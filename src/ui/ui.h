@@ -1,0 +1,38 @@
+#pragma once
+/*
+ * LVGL UI (800x480): the deck (record and play) and the browse screen (library
+ * + speakers). All functions lock the display themselves and may be called
+ * from any task.
+ */
+#include "app/app_state.h"
+#include "esp_err.h"
+
+esp_err_t ui_init(void);                 /* display + touch via BSP, boot screen */
+void      ui_show_deck(void);
+void      ui_set_state(deck_state_t s);
+void      ui_set_track(const td_track_meta_t *m);
+void      ui_set_art(uint8_t *jpeg, size_t len);    /* takes ownership */
+void      ui_set_source(const char *phone_name);    /* NULL = disconnected */
+void      ui_set_codec(const td_codec_info_t *c);
+void      ui_flash(const char *msg);                /* message line, ~5 s */
+
+/* play side */
+void      ui_show_browse(void);
+void      ui_show_deck_anim(void);
+bool      ui_browse_visible(void);
+void      ui_library_changed(void);
+void      ui_set_now_playing(const td_now_playing_t *np);
+void      ui_set_play_state(td_play_state_t st);
+void      ui_set_play_pos(uint32_t ms);
+void      ui_set_speaker(const char *name, bool connected);   /* NULL: none */
+void      ui_speakers_clear(bool scanning);
+void      ui_speaker_found(const td_peer_t *p);
+void      ui_speakers_done(void);
+void      ui_set_modes(bool shuffle, uint8_t repeat);
+
+/* settings, counter, screen */
+void      ui_show_settings(void);
+void      ui_settings_changed(void);                     /* after a setting changed */
+void      ui_settings_info(const char *storage, const char *about);
+void      ui_counter_reset(void);
+void      ui_wake(void);                                 /* a hardware key un-blanks the screen */

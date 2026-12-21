@@ -1,0 +1,165 @@
+#pragma once
+/*
+ * Central event bus for Tape Deck. Every subsystem (Bluetooth, recorder,
+ * player, library, UI) talks through these events so that the UI never calls
+ * into the Bluetooth stack directly and vice-versa.
+ */
+#include <stdint.h>
+#include <stdbool.h>
+#include "esp_event.h"
+
+ESP_EVENT_DECLARE_BASE(TAPEDECK_EVENT);
+
+typedef enum {
+    /* Record side (A2DP sink) */
+    TD_EVT_SINK_DISCOVERABLE,      /* "Tape Deck" is visible to phones          */
+    TD_EVT_SINK_CONNECTED,         /* td_peer_t                                  */
+    TD_EVT_SINK_DISCONNECTED,
+    TD_EVT_SINK_CODEC_CONFIGURED,  /* td_codec_info_t                            */
+    TD_EVT_SINK_STREAM_STARTED,
+    TD_EVT_SINK_STREAM_SUSPENDED,
+    TD_EVT_TRACK_CHANGED,          /* td_track_meta_t (AVRCP)                    */
+    TD_EVT_COVER_ART_READY,        /* td_cover_art_t  (AVRCP BIP)                */
+    TD_EVT_PLAY_POSITION,          /* uint32_t ms                                */
+
+    /* Recorder */
+    TD_EVT_REC_STARTED,
+    TD_EVT_REC_TRACK_SAVED,        /* path of finished file                      */
+    TD_EVT_REC_STOPPED,
+    TD_EVT_REC_ERROR,
+    TD_EVT_REC_DISCARDED,          /* too short / partial; payload td_saved_track_t */
+
+    /* Play side (A2DP source) */
+    TD_EVT_SPEAKER_FOUND,          /* td_peer_t                                  */
+    TD_EVT_SPEAKER_SCAN_DONE,
+    TD_EVT_SPEAKER_CONNECTED,
+    TD_EVT_SPEAKER_DISCONNECTED,
+    TD_EVT_SPEAKER_CODEC,          /* td_codec_info_t: what the speaker accepted */
+    TD_EVT_SPEAKER_STREAMING,      /* bool: A2DP media started / suspended       */
+    TD_EVT_SPEAKER_REMOTE,         /* td_key_t: a button pressed on the speaker  */
+    TD_EVT_PLAYBACK_TRACK,         /* td_now_playing_t                           */
+    TD_EVT_PLAYBACK_STATE,         /* td_play_state_t                            */
+    TD_EVT_PLAYBACK_POS,           /* uint32_t ms, about once a second           */
+    TD_EVT_PLAYBACK_ART,           /* td_cover_art_t of the now-playing track    */
+    TD_EVT_PLAYBACK_ENDED,         /* reached the end of the queue               */
+
+    /* Levels for the VU meters, ~30 Hz */
+    TD_EVT_VU_LEVELS,              /* td_vu_t                                    */
+
+    /* Input: physical buttons and touch keys */
+    TD_EVT_KEY,                    /* td_key_event_t                             */
+
+    /* Touch UI requests (handled by app_controller) */
+    TD_EVT_UI_PLAY_TRACK,          /* uint32_t library id                        */
+    TD_EVT_UI_CONNECT_SPEAKER,     /* td_peer_t                                  */
+    TD_EVT_UI_SCAN,
+    TD_EVT_UI_SHUFFLE,             /* bool                                       */
+    TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
+    TD_EVT_UI_BROWSE,              /* open the library / speakers screen         */
+    TD_EVT_UI_DECK,                /* back to the deck                           */
+    TD_EVT_UI_SETTINGS,            /* open the settings screen                   */
+    TD_EVT_UI_SETTING,             /* td_setting_change_t                        */
+    TD_EVT_UI_REBUILD_LIBRARY,
+    TD_EVT_LIBRARY_REBUILT,        /* int: number of songs                       */
+    TD_EVT_UI_COUNTER_RESET,
+    TD_EVT_UI_PLAY_GENRE,          /* td_genre_req_t                             */
+
+    /* Storage */
+    TD_EVT_SD_MOUNTED,
+    TD_EVT_SD_REMOVED,
+    TD_EVT_LIBRARY_UPDATED,
+} td_event_id_t;
+
+typedef enum {
+    TD_CODEC_SBC, TD_CODEC_AAC, TD_CODEC_APTX, TD_CODEC_APTX_HD,
+    TD_CODEC_LDAC, TD_CODEC_LC3, TD_CODEC_UNKNOWN
+} td_codec_t;
+
+typedef struct {
+    td_codec_t codec;
+    uint32_t sample_rate;
+    uint8_t  channels;
+    uint8_t  bits_per_sample;
+    uint32_t bitrate_kbps;     /* nominal / negotiated */
+} td_codec_info_t;
+
+typedef struct {
+    uint8_t bda[6];
+    char    name[64];
+    int8_t  rssi;
+} td_peer_t;
+
+#define TD_META_STR 128
+typedef struct {
+    char     title[TD_META_STR];
+    char     artist[TD_META_STR];
+    char     album[TD_META_STR];
+    char     genre[64];
+    uint16_t track_no;
+    uint16_t track_total;
+    uint32_t duration_ms;
+    bool     position_known_from_start; /* false if we joined mid-song */
+} td_track_meta_t;
+
+typedef struct {
+    uint8_t *jpeg;      /* PSRAM, owned by receiver after the event */
+    size_t   len;
+    uint16_t width, height;
+    bool     is_thumbnail;  /* 200x200 BIP thumbnail vs. larger native image */
+} td_cover_art_t;
+
+typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */
+
+typedef struct {
+    char     path[320];       /* final library path */
+    char     title[TD_META_STR];
+    char     artist[TD_META_STR];
+    uint32_t duration_ms;
+    bool     partial;
+} td_saved_track_t;           /* TD_EVT_REC_TRACK_SAVED */
+
+typedef enum {
+    TD_REC_NOTE_SBC_AS_OPUS,  /* not an error: DIRECT mode, phone sent SBC, recording Opus instead */
+    TD_REC_ERR_RATE,          /* sample rate we cannot record */
+    TD_REC_ERR_CODEC,         /* decoder/encoder failed to open */
+    TD_REC_ERR_SD_WRITE,      /* write/close failed: card full or removed */
+    TD_REC_ERR_OVERRUN,       /* SD too slow, audio dropped */
+} td_rec_error_t;             /* TD_EVT_REC_ERROR */
+
+/* settings the touch UI can change (applied by app_controller) */
+typedef enum {
+    TD_SET_REC_MODE, TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_MIN_TRACK_S, TD_SET_KEEP_PARTIAL,
+    TD_SET_SHUFFLE, TD_SET_REPEAT, TD_SET_RESUME, TD_SET_AUTO_RECONNECT,
+    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR,
+} td_setting_t;
+typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
+#define TD_MAX_GENRES 16
+typedef struct { uint8_t n; bool shuffle; char genre[TD_MAX_GENRES][64]; } td_genre_req_t;  /* "" = untagged */
+
+typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
+
+typedef struct {
+    uint32_t id;              /* library id */
+    uint32_t queue_pos, queue_len;
+    char     title[TD_META_STR];
+    char     artist[TD_META_STR];
+    char     album[TD_META_STR];
+    char     genre[64];
+    uint16_t track_no, track_total;
+    uint32_t duration_ms;
+    char     route[48];       /* e.g. "AAC passthrough", "Opus → SBC" */
+} td_now_playing_t;           /* TD_EVT_PLAYBACK_TRACK */
+
+typedef enum {
+    TD_KEY_REC, TD_KEY_PLAY, TD_KEY_STOP, TD_KEY_PAUSE, TD_KEY_SPLIT,
+    TD_KEY_REW, TD_KEY_FF, TD_KEY_VOL_UP, TD_KEY_VOL_DOWN,
+    TD_KEY_MODE,                   /* TYPE I · DIRECT <-> TYPE II · OPUS */
+} td_key_t;
+typedef struct { td_key_t key; bool long_press; } td_key_event_t;
+
+/* Tape Deck runs its own event loop (task "td_evt", 6 KB stack) so handlers may
+ * touch LVGL and the recorder without starving the system default loop. */
+esp_err_t td_events_init(void);
+esp_err_t td_post(td_event_id_t id, const void *data, size_t len);
+esp_err_t td_subscribe(int32_t id, esp_event_handler_t handler, void *arg); /* ESP_EVENT_ANY_ID ok */
+void      td_key(td_key_t key, bool long_press);

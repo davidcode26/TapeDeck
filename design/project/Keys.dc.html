@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transport keys</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.td-key{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;width:100px;height:60px;box-sizing:border-box;border-radius:6px;text-decoration:none;color:#1A191D;font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:12px;letter-spacing:1.5px}
+.td-key:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 640px; height: 64px; display: flex; gap: 8px; align-items: flex-start;">
+  <a class="td-key" href="RecStandby.dc.html" aria-label="Record" style="{{recStyle}}">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="#E5322B"></circle></svg>
+    <span style="color: #B3231D;">REC</span>
+  </a>
+  <a class="td-key" href="Speakers.dc.html" aria-label="Play" style="{{playStyle}}">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2 L16 9 L4 16 Z" fill="#1A191D"></path></svg>
+    <span>PLAY</span>
+  </a>
+  <a class="td-key" href="#" aria-label="Rewind or previous track" style="{{rewStyle}}">
+    <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true"><path d="M12 2 L2 9 L12 16 Z M22 2 L12 9 L22 16 Z" fill="#1A191D"></path></svg>
+    <span>REW</span>
+  </a>
+  <a class="td-key" href="#" aria-label="Fast forward or next track" style="{{ffStyle}}">
+    <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true"><path d="M2 2 L12 9 L2 16 Z M12 2 L22 9 L12 16 Z" fill="#1A191D"></path></svg>
+    <span>F.FWD</span>
+  </a>
+  <a class="td-key" href="Deck.dc.html" aria-label="Stop or eject" style="{{stopStyle}}">
+    <svg width="30" height="18" viewBox="0 0 30 18" aria-hidden="true"><rect x="1" y="3" width="12" height="12" fill="#1A191D"></rect><path d="M17 11 L23 3 L29 11 Z" fill="#1A191D"></path><rect x="17" y="13" width="12" height="2.5" fill="#1A191D"></rect></svg>
+    <span>STOP/EJECT</span>
+  </a>
+  <a class="td-key" href="#" aria-label="Pause" style="{{pauseStyle}}">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="2" width="4" height="14" fill="#1A191D"></rect><rect x="11" y="2" width="4" height="14" fill="#1A191D"></rect></svg>
+    <span>PAUSE</span>
+  </a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"down":{"editor":"text","default":""},"$preview":{"width":640,"height":64}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const down = String(this.props.down ?? '').split(',').map((s) => s.trim());
+    const up = 'background: linear-gradient(#ECEAF0, #B9B5C0); box-shadow: 0 4px 0 #6E6A75, 0 6px 8px rgba(0,0,0,.45); border: 1px solid #F7F6FA;';
+    const pressed = 'background: linear-gradient(#B9B5C0, #A29EAA); box-shadow: inset 0 2px 4px rgba(0,0,0,.35), 0 1px 0 #6E6A75; border: 1px solid #8E8A96; transform: translateY(3px);';
+    const s = (id) => (down.includes(id) ? pressed : up);
+    return {
+      recStyle: s('rec'), playStyle: s('play'), rewStyle: s('rew'),
+      ffStyle: s('ff'), stopStyle: s('stop'), pauseStyle: s('pause'),
+    };
+  }
+}
+</script>
+</body>
+</html>

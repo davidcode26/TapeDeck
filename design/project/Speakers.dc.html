@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: pick a speaker</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+@keyframes tdsweep{from{left:4%}to{left:94%}}
+.td-needle{animation:tdsweep 3.2s ease-in-out infinite alternate}
+@media (prefers-reduced-motion: reduce){.td-needle{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 14px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Deck.dc.html" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">
+      <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M8 1 L2 7 L8 13" fill="none" stroke="#E9E4DA" stroke-width="2"></path></svg>DECK
+    </a>
+    <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">PICK A SPEAKER</h1>
+    <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 22px; color: #FFB547;">SCANNING… 3 FOUND</div>
+  </div>
+
+  <div style="position: absolute; left: 16px; top: 60px; width: 768px; height: 136px; box-sizing: border-box; border-radius: 10px; border: 2px solid #34333a; background: #120d06; box-shadow: inset 0 0 40px rgba(255,160,40,.18); overflow: hidden;">
+    <div style="position: absolute; left: 24px; right: 24px; top: 10px; display: flex; justify-content: space-between; font-family: 'VT323', monospace; font-size: 20px; color: #FFB547;">
+      <span>88</span><span>90</span><span>92</span><span>94</span><span>96</span><span>98</span><span>100</span><span>102</span><span>104</span><span>106</span><span>108</span>
+    </div>
+    <div style="position: absolute; left: 30px; right: 30px; top: 36px; height: 18px; display: flex; justify-content: space-between; align-items: flex-start;">
+      <sc-for list="{{ticks}}" as="t" hint-placeholder-count="41">
+        <span style="width: 2px; height: {{t.h}}px; background: #C98A2E;"></span>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 30px; right: 30px; top: 56px; height: 1px; background: #6b4a18;"></div>
+    <sc-for list="{{stations}}" as="s" hint-placeholder-count="3">
+      <div style="position: absolute; left: {{s.left}}; top: 62px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <svg width="10" height="8" viewBox="0 0 10 8" aria-hidden="true"><path d="M5 0 L10 8 H0 Z" fill="#FFB547"></path></svg>
+        <span style="padding: 1px 6px; border-radius: 3px; background: #2a1d08; font-size: 14px; font-weight: 700; letter-spacing: 1px; color: #FFD08A; white-space: nowrap;">{{s.name}}</span>
+      </div>
+    </sc-for>
+    <div class="td-needle" style="position: absolute; left: 50%; top: 6px; width: 3px; height: 92px; background: #FF3B30; box-shadow: 0 0 8px #FF3B30;"></div>
+    <div style="position: absolute; left: 24px; bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: 3px; color: #9a7a4a;">BLUETOOTH BAND · AUDIO DEVICES</div>
+    <div style="position: absolute; right: 24px; bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: 3px; color: #9a7a4a;">STEREO ●</div>
+  </div>
+
+  <div style="position: absolute; left: 16px; top: 208px; width: 768px; display: flex; flex-direction: column; gap: 8px;">
+    <sc-for list="{{speakers}}" as="sp" hint-placeholder-count="3">
+      <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 14px; height: 58px; padding: 0 16px; border-radius: 8px; background: #242328; border: 1px solid {{sp.border}}; text-decoration: none; color: #E9E4DA;">
+        <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="1" y="1" width="24" height="28" rx="4" fill="none" stroke="#C9C5CF" stroke-width="2"></rect><circle cx="13" cy="19" r="6" fill="none" stroke="#C9C5CF" stroke-width="2"></circle><circle cx="13" cy="7" r="2" fill="#C9C5CF"></circle></svg>
+        <div style="display: flex; flex-direction: column; flex-grow: 1;">
+          <span style="font-size: 20px; line-height: 22px; font-weight: 700; letter-spacing: .5px;">{{sp.name}}</span>
+          <span style="font-size: 13px; line-height: 16px; color: #A8A4AE;">{{sp.detail}}</span>
+        </div>
+        <sc-if value="{{sp.last}}" hint-placeholder-val="{{ false }}">
+          <span style="padding: 2px 8px; background: #F4F1EA; color: #111; font-size: 12px; font-weight: 700; letter-spacing: 2px; transform: rotate(-2deg);">LAST USED</span>
+        </sc-if>
+        <div role="img" aria-label="Signal {{sp.bars}} of 4" style="display: flex; align-items: flex-end; gap: 3px; height: 22px;">
+          <span style="width: 5px; height: 6px; background: {{sp.b1}};"></span>
+          <span style="width: 5px; height: 11px; background: {{sp.b2}};"></span>
+          <span style="width: 5px; height: 16px; background: {{sp.b3}};"></span>
+          <span style="width: 5px; height: 22px; background: {{sp.b4}};"></span>
+        </div>
+      </a>
+    </sc-for>
+  </div>
+
+  <div style="position: absolute; left: 16px; top: 416px; width: 768px; height: 48px; display: flex; align-items: center; gap: 10px;">
+    <button type="button" style="height: 44px; padding: 0 20px; border-radius: 6px; border: 1px solid #FFB547; background: transparent; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 2px;">↻ RESCAN</button>
+    <span style="font-size: 14px; color: #A8A4AE;">Put your speaker in pairing mode. Tape Deck remembers the last one.</span>
+    <a href="Deck.dc.html" style="margin-left: auto; display: flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 15px; font-weight: 700; letter-spacing: 2px;">CANCEL</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const ticks = Array.from({ length: 41 }, (_, i) => ({ h: i % 4 === 0 ? 18 : i % 2 === 0 ? 11 : 7 }));
+    const stations = [
+      { name: 'BOOMBOX MINI', left: '24%' },
+      { name: 'KITCHEN SPEAKER', left: '53%' },
+      { name: 'STUDIO CANS', left: '80%' },
+    ];
+    const on = '#FFB547', off = '#4a4950';
+    const mk = (name, detail, bars, last) => ({
+      name, detail, bars, last, border: last ? '#FFB547' : '#34333a',
+      b1: bars >= 1 ? on : off, b2: bars >= 2 ? on : off, b3: bars >= 3 ? on : off, b4: bars >= 4 ? on : off,
+    });
+    return {
+      ticks, stations,
+      speakers: [
+        mk('Boombox Mini', 'Portable speaker · AAC, SBC · AAC recordings play untouched', 4, true),
+        mk('Kitchen Speaker', 'Speaker · SBC only', 3, false),
+        mk('Studio Cans', 'Headphones · AAC, SBC, aptX', 2, false),
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

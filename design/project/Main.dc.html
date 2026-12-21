@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: boot</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes tdslide{from{transform:translateY(-40px);opacity:.2}to{transform:translateY(0);opacity:1}}
+.td-in{animation:tdslide .9s ease-out both}
+@keyframes tdblink{0%,60%{opacity:1}61%,100%{opacity:.25}}
+.td-blink{animation:tdblink 1.1s steps(1) infinite}
+@media (prefers-reduced-motion: reduce){.td-in,.td-blink{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif;">
+  <div style="position: absolute; left: 0; right: 0; top: 0; height: 6px; background: #3A3940;"></div>
+  <div style="position: absolute; left: 0; right: 0; top: 24px; display: flex; flex-direction: column; align-items: center; gap: 2px;">
+    <h1 style="margin: 0; font-size: 40px; line-height: 44px; font-weight: 800; letter-spacing: 10px; color: #E9E4DA;">TAPE DECK</h1>
+    <div style="font-size: 12px; font-weight: 600; letter-spacing: 4px; color: #A8A4AE;">STEREO CASSETTE DECK · BLUETOOTH</div>
+  </div>
+  <div class="td-in" style="position: absolute; left: 170px; top: 96px;">
+    <dc-import name="Cassette" title="Tape Deck" subtitle="Record off the radio" side="A" art="doodle" spin="on" progress="0.1" footer="HELLO" hint-size="460px,290px"></dc-import>
+  </div>
+  <div style="position: absolute; left: 0; right: 0; top: 400px; text-align: center; font-family: 'Permanent Marker', cursive; font-size: 26px; line-height: 34px; color: #F2E8D0;">Record off the radio with Tape Deck</div>
+  <div style="position: absolute; left: 24px; bottom: 14px; font-family: 'VT323', monospace; font-size: 22px; color: #FFB547;"><span class="td-blink">▮</span> LOADING TAPE…</div>
+  <div style="position: absolute; right: 24px; bottom: 16px; font-size: 13px; letter-spacing: 1px; color: #A8A4AE;">v0.1 · ESP32-S31 · SD 58.2 GB free</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,94 @@
+#include "rec/rec_files.h"
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+void rf_sanitize(char *dst, size_t cap, const char *src, const char *fallback)
+{
+    size_t limit = cap - 1 < RF_NAME_MAX ? cap - 1 : RF_NAME_MAX;
+    size_t o = 0;
+    const unsigned char *s = (const unsigned char *)(src ? src : "");
+
+    while (*s == ' ' || *s == '.') s++;
+    while (*s) {
+        unsigned char c = *s;
+        size_t clen = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+        for (size_t k = 1; k < clen; k++) if ((s[k] & 0xC0) != 0x80) { clen = 1; break; }  /* invalid UTF-8 */
+        if (o + clen > limit) break;
+        if (clen == 1) {
+            if (c < 0x20 || c == 0x7F || strchr("/\\:*?\"<>|", c)) c = (c < 0x20 || c == 0x7F) ? ' ' : '_';
+            else if (c >= 0x80) c = '_';            /* stray continuation byte */
+            dst[o++] = (char)c;
+        } else {
+            memcpy(dst + o, s, clen);
+            o += clen;
+        }
+        s += clen;
+    }
+    while (o && (dst[o - 1] == ' ' || dst[o - 1] == '.')) o--;
+    dst[o] = 0;
+    if (!o) {
+        snprintf(dst, cap, "%s", fallback ? fallback : "Untitled");
+    }
+}
+
+int rf_mkdirs(const char *dir)
+{
+    char tmp[256];
+    size_t n = strlen(dir);
+    if (n >= sizeof tmp) return -1;
+    memcpy(tmp, dir, n + 1);
+    for (size_t i = 1; i <= n; i++) {
+        if (tmp[i] == '/' || tmp[i] == 0) {
+            char save = tmp[i];
+            tmp[i] = 0;
+            if (mkdir(tmp, 0775) != 0 && errno != EEXIST) return -1;
+            tmp[i] = save;
+        }
+    }
+    return 0;
+}
+
+bool rf_exists(const char *path)
+{
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+int rf_unique_path(char *out, size_t cap, const char *dir, const char *stem, const char *ext)
+{
+    for (int i = 1; i < 1000; i++) {
+        int n = (i == 1) ? snprintf(out, cap, "%s/%s.%s", dir, stem, ext)
+                         : snprintf(out, cap, "%s/%s (%d).%s", dir, stem, i, ext);
+        if (n < 0 || (size_t)n >= cap) return -1;
+        if (!rf_exists(out)) return 0;
+    }
+    return -1;
+}
+
+int rf_write_file(const char *path, const void *data, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    int rc = fwrite(data, 1, len, f) == len ? 0 : -1;
+    if (fclose(f) != 0) rc = -1;
+    return rc;
+}
+
+int rf_m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
+{
+    bool fresh = !rf_exists(playlist);
+    FILE *f = fopen(playlist, "a");
+    if (!f) return -1;
+    if (fresh) fputs("#EXTM3U\n", f);
+    fprintf(f, "#EXTINF:%u,%s - %s\n%s\n", (unsigned)secs, artist ? artist : "", title ? title : "", entry);
+    return fclose(f) == 0 ? 0 : -1;
+}
+
+uint64_t rf_fnv1a64(uint64_t h, const void *data, size_t len)
+{
+    const uint8_t *p = data;
+    for (size_t i = 0; i < len; i++) { h ^= p[i]; h *= 0x100000001b3ULL; }
+    return h;
+}

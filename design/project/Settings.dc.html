@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 14px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Deck.dc.html" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">
+      <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M8 1 L2 7 L8 13" fill="none" stroke="#E9E4DA" stroke-width="2"></path></svg>DECK
+    </a>
+    <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">SETTINGS</h1>
+    <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 20px; color: #B98535;">FW 0.1 · IDF 6.1.1</div>
+  </div>
+
+  <div style="position: absolute; left: 16px; top: 58px; width: 768px; height: 410px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;">
+    <sc-for list="{{columns}}" as="col" hint-placeholder-count="2">
+      <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
+        <div style="align-self: flex-start; padding: 2px 8px; margin-bottom: 4px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1deg);">{{col.title}}</div>
+        <sc-for list="{{col.rows}}" as="r" hint-placeholder-count="6">
+          <div style="display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #302f35;">
+            <div style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0;">
+              <span style="font-size: 16px; line-height: 18px; font-weight: 600;">{{r.label}}</span>
+              <span style="font-size: 12px; line-height: 14px; color: #A8A4AE;">{{r.hint}}</span>
+            </div>
+            <sc-if value="{{r.isToggle}}" hint-placeholder-val="{{ true }}">
+              <button type="button" role="switch" aria-checked="{{r.checked}}" aria-label="{{r.label}}" onClick="{{r.toggle}}" style="position: relative; width: 54px; height: 30px; flex-shrink: 0; border-radius: 15px; border: 1px solid #55535a; background: {{r.track}}; cursor: pointer; padding: 0;">
+                <span style="position: absolute; top: 2px; left: {{r.knobLeft}}; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(#F4F2F7, #A9A5AF); box-shadow: 0 1px 2px rgba(0,0,0,.5);"></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{r.isChoice}}" hint-placeholder-val="{{ false }}">
+              <div role="radiogroup" aria-label="{{r.label}}" style="display: flex; gap: 2px; padding: 2px; flex-shrink: 0; background: #0B0A0C; border-radius: 5px;">
+                <sc-for list="{{r.options}}" as="o" hint-placeholder-count="3">
+                  <button type="button" role="radio" aria-checked="{{o.sel}}" onClick="{{o.pick}}" style="{{o.style}}">{{o.label}}</button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      mode: 'DIRECT', bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
+      reconnect: true, resume: true, counter: '000', sounds: true, tape: 'OFF',
+    };
+  }
+  renderVals() {
+    const st = this.state;
+    const chipBase = "height: 30px; padding: 0 9px; border: 0; border-radius: 3px; font-family: 'Barlow Condensed', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: .5px; cursor: pointer;";
+    const choice = (key, label, hint, opts) => ({
+      label, hint, isChoice: true, isToggle: false,
+      options: opts.map((o) => ({
+        label: o, sel: st[key] === o ? 'true' : 'false',
+        style: chipBase + (st[key] === o ? ' background: #FFB547; color: #1A191D;' : ' background: transparent; color: #C9C5CF;'),
+        pick: () => this.setState({ [key]: o }),
+      })),
+    });
+    const toggle = (key, label, hint) => ({
+      label, hint, isToggle: true, isChoice: false,
+      checked: st[key] ? 'true' : 'false',
+      track: st[key] ? '#FFB547' : '#0B0A0C',
+      knobLeft: st[key] ? '26px' : '2px',
+      toggle: () => this.setState({ [key]: !st[key] }),
+    });
+    return {
+      columns: [
+        { title: 'RECORDING', rows: [
+          choice('mode', 'Tape type', 'DIRECT: AAC to .m4a · OPUS: transcode', ['DIRECT', 'OPUS']),
+          choice('bitrate', 'Opus bitrate', 'kbps, VBR', ['128', '160', '192', '256']),
+          choice('noaac', 'No AAC from phone?', 'In DIRECT mode', ['USE OPUS', 'SKIP']),
+          toggle('split', 'Split on track change', 'One file per song'),
+          toggle('partial', 'Keep partial songs', 'Songs you joined mid-way'),
+          choice('minlen', 'Minimum length', 'Drop ads and skips', ['10 s', '20 s', '30 s']),
+        ] },
+        { title: 'PLAYBACK & DECK', rows: [
+          toggle('reconnect', 'Auto-reconnect speaker', 'Use the last speaker on PLAY'),
+          toggle('resume', 'Resume where I left off', 'The tape stays put'),
+          choice('counter', 'Tape counter', 'Mechanical digits or time', ['000', 'M:SS']),
+          toggle('sounds', 'Deck sounds', 'Key clunks and motor whirr'),
+          choice('tape', 'Tape length', 'Auto-stop, just for fun', ['OFF', 'C60', 'C90']),
+          choice('web', 'Storage', 'SD 58.2 GB free · ≈61 h of tape', ['DETAILS']),
+        ] },
+      ],
+    };
+  }
+}
+</script>
+</body>
+</html>

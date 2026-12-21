@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VU meter</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes tdneedle{0%{transform:rotate(var(--a))}23%{transform:rotate(calc(var(--a) + 9deg))}41%{transform:rotate(calc(var(--a) - 5deg))}64%{transform:rotate(calc(var(--a) + 13deg))}82%{transform:rotate(calc(var(--a) - 3deg))}100%{transform:rotate(var(--a))}}
+.td-needle{transform-origin:63px 90px;transform:rotate(var(--a))}
+.td-needle.live{animation:tdneedle 1.3s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.td-needle.live{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 126px; height: 84px; box-sizing: border-box; border: 4px solid #0E0D10; border-radius: 6px; background: #F3D29A; overflow: hidden; font-family: 'Barlow Condensed', sans-serif; box-shadow: inset 0 0 18px rgba(196,120,20,.45);">
+  <svg width="118" height="76" viewBox="4 4 118 76" style="position: absolute; left: 0; top: 0;" role="img" aria-label="{{aria}}">
+    <path d="M19.2 46.2 A62 62 0 0 1 84.2 31.7" fill="none" stroke="#1A191D" stroke-width="1.5"></path>
+    <path d="M84.2 31.7 A62 62 0 0 1 106.8 46.2" fill="none" stroke="#D2261F" stroke-width="4"></path>
+    <text x="16.7" y="36" font-size="9" fill="#1A191D" text-anchor="middle">-20</text>
+    <text x="44.4" y="21" font-size="9" fill="#1A191D" text-anchor="middle">-7</text>
+    <text x="63" y="17" font-size="9" fill="#1A191D" text-anchor="middle">-3</text>
+    <text x="87.6" y="22" font-size="9" fill="#B3231D" text-anchor="middle">0</text>
+    <text x="109.3" y="36" font-size="9" fill="#B3231D" text-anchor="middle">+3</text>
+    <text x="63" y="62" font-size="13" font-weight="700" fill="#1A191D" text-anchor="middle" letter-spacing="1">VU</text>
+    <g class="td-needle {{liveClass}}" style="--a: {{angle}}deg">
+      <line x1="63" y1="90" x2="63" y2="22" stroke="#1A191D" stroke-width="1.6"></line>
+    </g>
+    <circle cx="63" cy="90" r="12" fill="#2B2A2E"></circle>
+  </svg>
+  <div style="position: absolute; left: 6px; bottom: 2px; font-size: 12px; font-weight: 700; color: #1A191D;">{{channel}}</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"level":{"editor":"range","min":0,"max":1,"step":0.05,"default":0.6},"channel":{"editor":"text","default":"L"},"live":{"editor":"boolean","default":true},"$preview":{"width":126,"height":84}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const lvl = Math.max(0, Math.min(1, Number(this.props.level ?? 0.6)));
+    const live = this.props.live ?? true;
+    return {
+      angle: Math.round(-48 + 90 * lvl),
+      liveClass: live && lvl > 0 ? 'live' : '',
+      channel: this.props.channel ?? 'L',
+      aria: 'VU meter, channel ' + (this.props.channel ?? 'L'),
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cassette</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes tdspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.td-reel{transform-origin:50% 50%}
+.td-reel.on{animation:tdspin 2.4s linear infinite}
+.td-reel.fast{animation:tdspin .45s linear infinite}
+@media (prefers-reduced-motion: reduce){.td-reel.on,.td-reel.fast{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 460px; height: 290px; font-family: 'Barlow Condensed', sans-serif;">
+  <div style="position: absolute; inset: 0; background: #2B2A2E; border-radius: 16px; box-shadow: inset 0 2px 0 #3d3c42, inset 0 -3px 0 #1c1b1f, 0 8px 18px rgba(0,0,0,.5);"></div>
+  <div style="position: absolute; left: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: #55535a;"></div>
+  <div style="position: absolute; right: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: #55535a;"></div>
+  <div style="position: absolute; left: 7px; bottom: 7px; width: 10px; height: 10px; border-radius: 50%; background: #55535a;"></div>
+  <div style="position: absolute; right: 7px; bottom: 7px; width: 10px; height: 10px; border-radius: 50%; background: #55535a;"></div>
+
+  <div style="position: absolute; left: 20px; top: 14px; width: 420px; height: 186px; background: #F2E8D0; border-radius: 6px; overflow: hidden;">
+    <div style="position: absolute; left: 12px; top: 10px; width: 28px; height: 28px; border: 2px solid #1F2A5C; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-family: 'Permanent Marker', cursive; font-size: 19px; color: #1F2A5C;">{{side}}</div>
+    <div style="position: absolute; left: 52px; top: 4px; width: 262px; font-family: 'Permanent Marker', cursive; font-size: 24px; line-height: 34px; color: #1F2A5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{title}}</div>
+    <div style="position: absolute; left: 52px; top: 37px; width: 262px; height: 1px; background: #C9BBA0;"></div>
+    <div style="position: absolute; left: 52px; top: 41px; width: 262px; font-family: 'Permanent Marker', cursive; font-size: 15px; line-height: 22px; color: #3A4373; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{subtitle}}</div>
+    <div style="position: absolute; left: 12px; top: 65px; width: 302px; height: 1px; background: #C9BBA0;"></div>
+
+    <div style="position: absolute; right: 12px; top: 8px; width: 80px; height: 80px; border-radius: 2px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.35);">
+      <sc-if value="{{artSunset}}" hint-placeholder-val="{{ true }}">
+        <svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label="Album art">
+          <rect width="80" height="80" fill="#2D1B4E"></rect>
+          <circle cx="40" cy="50" r="24" fill="#F29A3A"></circle>
+          <path d="M16 50 A24 24 0 0 0 64 50 Z" fill="#E0533D"></path>
+          <rect x="0" y="52" width="80" height="3" fill="#2D1B4E"></rect>
+          <rect x="0" y="59" width="80" height="4" fill="#2D1B4E"></rect>
+          <rect x="0" y="67" width="80" height="13" fill="#2D1B4E"></rect>
+          <path d="M0 74 L18 62 L30 70 L46 58 L62 70 L80 60 L80 80 L0 80 Z" fill="#14102a"></path>
+        </svg>
+      </sc-if>
+      <sc-if value="{{artOcean}}" hint-placeholder-val="{{ false }}">
+        <svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label="Album art">
+          <rect width="80" height="80" fill="#0F4C5C"></rect>
+          <circle cx="58" cy="22" r="10" fill="#F2E8D0"></circle>
+          <path d="M0 48 Q10 40 20 48 T40 48 T60 48 T80 48 V80 H0 Z" fill="#2A8C99"></path>
+          <path d="M0 60 Q10 52 20 60 T40 60 T60 60 T80 60 V80 H0 Z" fill="#7FC8C2"></path>
+          <path d="M0 72 Q10 64 20 72 T40 72 T60 72 T80 72 V80 H0 Z" fill="#F2E8D0"></path>
+        </svg>
+      </sc-if>
+      <sc-if value="{{artDoodle}}" hint-placeholder-val="{{ false }}">
+        <svg width="80" height="80" viewBox="0 0 80 80" role="img" aria-label="No album art: hand-drawn star">
+          <rect width="80" height="80" fill="#F7F0DE"></rect>
+          <path d="M40 12 L47 32 L68 32 L51 45 L58 66 L40 53 L22 66 L29 45 L12 32 L33 32 Z" fill="none" stroke="#E0533D" stroke-width="3" stroke-linejoin="round"></path>
+        </svg>
+      </sc-if>
+      <sc-if value="{{artNone}}" hint-placeholder-val="{{ false }}">
+        <div style="width: 80px; height: 80px; box-sizing: border-box; border: 2px dashed #B9AB8E; background: #F2E8D0; display: flex; align-items: center; justify-content: center; text-align: center; font-family: 'Permanent Marker', cursive; font-size: 13px; line-height: 15px; color: #8A7E66;">art<br>goes here</div>
+      </sc-if>
+    </div>
+    <div style="position: absolute; right: 30px; top: 1px; width: 44px; height: 14px; background: rgba(255,255,240,.6); transform: rotate(-7deg);"></div>
+
+    <div style="position: absolute; left: 0; right: 0; top: 98px; height: 10px; background: #E0533D;"></div>
+    <div style="position: absolute; left: 0; right: 0; top: 108px; height: 10px; background: #F29A3A;"></div>
+
+    <div style="position: absolute; left: 80px; top: 94px; width: 260px; height: 76px; border-radius: 38px; background: #15141A; border: 3px solid #CFC3A8; box-sizing: border-box; overflow: hidden;">
+      <div style="position: absolute; left: 10px; top: 5px; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;">
+        <div style="width: {{leftD}}px; height: {{leftD}}px; border-radius: 50%; background: #3B2A20; display: flex; align-items: center; justify-content: center;">
+          <svg class="td-reel {{spinClass}}" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+            <circle cx="15" cy="15" r="15" fill="#E9E4DA"></circle>
+            <circle cx="15" cy="15" r="7" fill="#15141A"></circle>
+            <rect x="13.5" y="7" width="3" height="4" fill="#E9E4DA"></rect>
+            <rect x="13.5" y="19" width="3" height="4" fill="#E9E4DA"></rect>
+            <rect x="7" y="13.5" width="4" height="3" fill="#E9E4DA"></rect>
+            <rect x="19" y="13.5" width="4" height="3" fill="#E9E4DA"></rect>
+          </svg>
+        </div>
+      </div>
+      <div style="position: absolute; right: 10px; top: 5px; width: 60px; height: 60px; display: flex; align-items: center; justify-content: center;">
+        <div style="width: {{rightD}}px; height: {{rightD}}px; border-radius: 50%; background: #3B2A20; display: flex; align-items: center; justify-content: center;">
+          <svg class="td-reel {{spinClass}}" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+            <circle cx="15" cy="15" r="15" fill="#E9E4DA"></circle>
+            <circle cx="15" cy="15" r="7" fill="#15141A"></circle>
+            <rect x="13.5" y="7" width="3" height="4" fill="#E9E4DA"></rect>
+            <rect x="13.5" y="19" width="3" height="4" fill="#E9E4DA"></rect>
+            <rect x="7" y="13.5" width="4" height="3" fill="#E9E4DA"></rect>
+            <rect x="19" y="13.5" width="4" height="3" fill="#E9E4DA"></rect>
+          </svg>
+        </div>
+      </div>
+      <div style="position: absolute; left: 96px; top: 28px; width: 62px; height: 14px; border-radius: 3px; background: #24222a; color: #8f8a98; font-size: 10px; line-height: 14px; text-align: center; letter-spacing: 1px;">C90</div>
+    </div>
+    <div style="position: absolute; left: 12px; top: 154px; width: 64px; font-size: 10px; line-height: 12px; color: #7a6f58; letter-spacing: .5px;">TYPE I<br>NORMAL</div>
+    <div style="position: absolute; right: 12px; top: 154px; width: 70px; font-size: 10px; line-height: 12px; color: #7a6f58; text-align: right; letter-spacing: .5px;">{{footer}}</div>
+  </div>
+
+  <div style="position: absolute; left: 90px; bottom: 0; width: 280px; height: 72px; background: #242327; clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);">
+    <div style="position: absolute; left: 44px; top: 30px; width: 16px; height: 16px; border-radius: 50%; background: #0E0D10;"></div>
+    <div style="position: absolute; right: 44px; top: 30px; width: 16px; height: 16px; border-radius: 50%; background: #0E0D10;"></div>
+    <div style="position: absolute; left: 116px; top: 36px; width: 12px; height: 12px; background: #0E0D10;"></div>
+    <div style="position: absolute; left: 152px; top: 36px; width: 12px; height: 12px; background: #0E0D10;"></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"title":{"editor":"text","default":"Midnight Static"},"subtitle":{"editor":"text","default":"The Dial Tones · FM Summer"},"side":{"editor":"text","default":"A"},"footer":{"editor":"text","default":"TAPE DECK"},"art":{"editor":"enum","options":["sunset","ocean","doodle","none"],"default":"sunset"},"spin":{"editor":"enum","options":["off","on","fast"],"default":"off"},"progress":{"editor":"range","min":0,"max":1,"step":0.05,"default":0.35},"$preview":{"width":460,"height":290}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = Math.max(0, Math.min(1, Number(this.props.progress ?? 0.35)));
+    const art = this.props.art ?? 'sunset';
+    const spin = this.props.spin ?? 'off';
+    return {
+      title: this.props.title ?? 'Midnight Static',
+      subtitle: this.props.subtitle ?? 'The Dial Tones · FM Summer',
+      side: this.props.side ?? 'A',
+      footer: this.props.footer ?? 'TAPE DECK',
+      artSunset: art === 'sunset',
+      artOcean: art === 'ocean',
+      artDoodle: art === 'doodle',
+      artNone: art === 'none',
+      spinClass: spin === 'fast' ? 'fast' : spin === 'on' ? 'on' : '',
+      leftD: Math.round(34 + 24 * (1 - p)),
+      rightD: Math.round(34 + 24 * p),
+    };
+  }
+}
+</script>
+</body>
+</html>
