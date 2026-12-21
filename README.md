@@ -116,3 +116,22 @@ test/host/run.sh
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/FEATURES.md` | Full feature specification |
+
+## License
+
+Tape Deck is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+## Credits
+
+Tape Deck builds on:
+
+| Project | Used for | License |
+|---------|----------|---------|
+| [ESP-IDF](https://github.com/espressif/esp-idf) | SDK, Bluedroid Bluetooth stack (patched by `tools/bt_patch`) | Apache-2.0 |
+| [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec) | AAC, SBC and Opus encoders/decoders | Espressif Modified MIT: prebuilt libraries, use only with Espressif chips |
+| [esp_muxer](https://components.espressif.com/components/espressif/esp_muxer) | Component dependency | Espressif Modified MIT |
+| [LVGL](https://lvgl.io) | User interface | MIT |
+| [ESP32-S31-Korvo-1 BSP](https://components.espressif.com/components/espressif/esp32_s31_korvo_1), [esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | Display, touch, SD, buttons, LED, audio codec | Apache-2.0 |
+
+None of these are stored in this repository. The ESP-IDF component manager downloads them at
+build time (versions are pinned in `dependencies.lock`), and each keeps its own license.
