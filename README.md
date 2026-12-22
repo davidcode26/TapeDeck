@@ -457,6 +457,14 @@ memory growth and leaks, the converter killed forty times, and the deleting of a
 test/host/soak.sh
 ```
 
+The deck's real screen code runs on the computer too, with a pretended finger. This checks the deck, the tape's case with its gestures, and the lyrics
+(not the library, settings, radio and other pages yet), and leaves a picture of each screen to look at. It works on macOS and Linux, needs no board, and takes LVGL from the
+firmware's build, so build that once first:
+
+```bash
+test/ui/run.sh
+```
+
 The exFAT driver has its own test, against disk images of 64 GB and 2 TB, formatted and checked by macOS:
 
 ```bash

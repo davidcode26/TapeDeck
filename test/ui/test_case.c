@@ -1,0 +1,131 @@
+/* The tape's case: opening it, swiping through the songs, the volume, and covers of every kind. */
+#include "rig.h"
+
+static bool at_rest(void) { return k.move == REST; }
+
+static void covers(void)
+{
+    size_t n;
+    uint8_t *b = cover_file("ocean", &n);
+    for (size_t cut = 0; cut < n; cut += n / 60) artwork_free(artwork_make(b, cut));     /* mustn't crash; may be a part of it */
+    srand(3);
+    for (int i = 0; i < 150; i++) {
+        uint8_t *d = malloc(n);
+        memcpy(d, b, n);
+        for (int j = 0; j < 8; j++) d[(size_t)rand() % (i % 2 ? n : 700)] = (uint8_t)rand();
+        artwork_free(artwork_make(d, n));
+        free(d);
+    }
+    OK(!artwork_make((const uint8_t *)"\x89PNG....", 8));
+    free(b);
+}
+
+int main(void)
+{
+    covers();
+    start();
+    shot("deck");
+    OK(!lv_obj_is_hidden(u.batt));
+
+    OK(!ui_case_is_open());
+    tap_on(ui_cassette_photo(u.cassette));
+    run(600);
+    OK(ui_case_is_open());
+    OK(lv_obj_is_hidden(u.batt));                        /* it would lie on the picture */
+    shot("case_opened");
+    run(6500);
+    OK(lv_obj_is_hidden(u.batt));
+    shot("case");
+
+    /* a little way, and let go: it comes back */
+    down(500, 200); drag(420, 205, 400);
+    shot("case_drag");
+    up(); run(400);
+    OK(at_rest() && !s_keys[TD_KEY_FF]);
+
+    /* the next song; its cover comes a little later than its name */
+    down(600, 200); drag(300, 210, 200); up();
+    OK(s_keys[TD_KEY_FF] == 1);
+    run(150); play(1, false); run(200); art(k_song[1].cover); run(600);
+    OK(at_rest() && !strcmp(k.title, "Midnight Static"));
+    shot("case_next");
+
+    /* the one before */
+    down(200, 200); drag(500, 210, 200); up();
+    OK(s_jumps == 1 && s_jump_to == 0);
+    run(300); play(0, true); run(600);
+    OK(at_rest());
+
+    /* before the first there is none: from the beginning */
+    down(200, 200); drag(500, 210, 200); up(); run(500);
+    OK(s_keys[TD_KEY_REW] == 1 && s_jumps == 1 && at_rest());
+
+    /* the next one never comes */
+    down(600, 200); drag(300, 210, 200); up(); run(1000);
+    OK(k.move == AWAY);
+    run(2500);
+    OK(at_rest() && lv_obj_get_x(k.img) == CASE_X);
+
+    /* up and down: the volume, and that is no tap */
+    down(300, 300); drag(302, 180, 300);
+    OK(s_keys[TD_KEY_VOL_UP] >= 4 && s_keys[TD_KEY_VOL_UP] <= 5);
+    ui_set_volume(80); run(100);
+    shot("case_volume");
+    drag(302, 300, 300); up();
+    OK(s_keys[TD_KEY_VOL_DOWN] >= 4 && ui_case_is_open());
+
+    tap(60, 450);
+    OK(s_keys[TD_KEY_PAUSE] == 1 && ui_case_is_open());
+    deck(DECK_PAUSED, TD_PLAY_PAUSED); run(1600);
+    OK(lv_obj_is_hidden(u.batt));
+    shot("case_paused");
+    deck(DECK_PLAYING, TD_PLAY_PLAYING);
+
+    /* small, long names, none, wide, in between */
+    for (uint32_t i = 2; i < SONGS; i++) {
+        char name[24];
+        play(i, true); run(2200);
+        OK(at_rest() && !strcmp(k.title, k_song[i].title));
+        snprintf(name, sizeof name, "case_song_%u", (unsigned)i);
+        shot(name);
+    }
+    /* after the last there is none */
+    const int ff = s_keys[TD_KEY_FF];
+    run(300); down(600, 200); drag(200, 210, 200); up(); run(400);
+    OK(at_rest() && s_keys[TD_KEY_FF] == ff);
+    ui_flash("This speaker has its own volume: use its buttons"); run(300);
+    shot("case_message");
+
+    tap(400, 200); run(500);
+    OK(!ui_case_is_open() && !k.pic);
+    OK(!lv_obj_is_hidden(u.batt));
+    shot("deck_again");
+
+    /* without a cover there is no case */
+    play(4, true); run(300);
+    OK(!ui_case_ready());
+    shot("deck_no_cover");
+
+    /* the tape ends while it is open */
+    play(3, true); run(300);
+    shot("deck_long_names");
+    tap(400, 130); run(500);
+    OK(ui_case_is_open());
+    deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(500);
+    OK(!ui_case_is_open() && !k.pic && !k.art);
+
+    /* nor while recording */
+    ui_set_state(DECK_RECORDING); art("sunset"); run(300);
+    tap(400, 130); run(400);
+    OK(!ui_case_is_open());
+    shot("deck_recording");
+
+    /* opened and closed at every moment */
+    ui_set_state(DECK_PLAYING);
+    for (int i = 0; i < 30; i++) { play((uint32_t)i % 4, true); run(60); tap(400, 130); run(i * 17 % 500); tap(400, 200); run(i * 29 % 400); }
+    run(1000); ui_show_deck(); run(500);
+    OK(!k.pic);
+
+    printf("case: %s\n", s_bad ? "FAILED" : "ok");
+    return s_bad != 0;
+}
