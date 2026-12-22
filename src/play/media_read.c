@@ -1,5 +1,7 @@
 #include "media_read.h"
 #include "mp3_file.h"
+#include "lib/bigfile.h"
+#include "dsp/pcm_conv.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +31,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!strcasecmp(dot, ".m4a") || !strcasecmp(dot, ".mp4") || !strcasecmp(dot, ".aac")) return MF_M4A;
     if (!strcasecmp(dot, ".opus") || !strcasecmp(dot, ".ogg")) return MF_OPUS;
     if (!strcasecmp(dot, ".mp3")) return MF_MP3;
+    if (!strcasecmp(dot, ".wav")) return MF_WAV;
     return MF_UNKNOWN;
 }
 
@@ -38,13 +41,14 @@ typedef struct { uint32_t first_chunk, per_chunk; } stsc_t;
 typedef struct {
     uint8_t  *moov;          /* whole moov box */
     size_t    moov_len;
-    long      moov_off;      /* file offset of moov */
+    uint64_t  moov_off;      /* file offset of moov */
     uint32_t *sizes;         /* stsz */
     uint32_t  nsamples, fixed_size;
     stsc_t   *stsc;          uint32_t nstsc;
     uint64_t *chunks;        uint32_t nchunks;
     uint32_t  timescale;
     uint64_t  cover_off;     size_t cover_len;
+    size_t    lyr_at, lyr_len;                 /* in moov */
 } mp4_t;
 
 /* finds child box `type` in [start, end) of buf; returns body offset, sets *body_end */
@@ -172,6 +176,7 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
             else if (!memcmp(type, "aART", 4) && !mi->artist[0]) copy_str(mi->artist, sizeof mi->artist, v, vl);
             else if (!memcmp(type, "\xA9" "alb", 4)) copy_str(mi->album, sizeof mi->album, v, vl);
             else if (!memcmp(type, "\xA9gen", 4)) copy_str(mi->genre, sizeof mi->genre, v, vl);
+            else if (!memcmp(type, "\xA9lyr", 4)) { m->lyr_at = (size_t)d + 8; m->lyr_len = vl; }
             else if (!memcmp(type, "trkn", 4) && vl >= 6) { mi->track_no = be16(v + 2); mi->track_total = be16(v + 4); }
             else if (!memcmp(type, "covr", 4) && vl > 4) {
                 mi->has_cover = true;
@@ -197,24 +202,23 @@ static void mp4_free(mp4_t *m)
 }
 
 /* Loads moov and parses it; tables only when want_tables. */
-static int mp4_parse(FILE *f, mp4_t *m, media_info_t *mi, bool want_tables)
+static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
 {
     memset(m, 0, sizeof *m);
     /* walk top-level boxes to find moov (it may follow a large mdat) */
-    long pos = 0;
+    uint64_t pos = 0;
     for (;;) {
         uint8_t h[16];
-        if (fseek(f, pos, SEEK_SET) || fread(h, 1, 8, f) != 8) return -1;
+        if (bf_seek(f, pos) || bf_read(f, h, 8) != 8) return -1;
         uint64_t size = be32(h);
         size_t hdr = 8;
         if (size == 1) {
-            if (fread(h + 8, 1, 8, f) != 8) return -1;
+            if (bf_read(f, h + 8, 8) != 8) return -1;
             size = be64(h + 8);
             hdr = 16;
         }
         if (size == 0) {                       /* to end of file */
-            fseek(f, 0, SEEK_END);
-            size = (uint64_t)(ftell(f) - pos);
+            size = bf_size(f) - pos;
         }
         if (size < hdr) return -1;
         if (!memcmp(h + 4, "moov", 4)) {
@@ -222,10 +226,11 @@ static int mp4_parse(FILE *f, mp4_t *m, media_info_t *mi, bool want_tables)
             m->moov_len = (size_t)size;
             m->moov_off = pos;
             m->moov = malloc(m->moov_len);
-            if (!m->moov || fseek(f, pos, SEEK_SET) || fread(m->moov, 1, m->moov_len, f) != m->moov_len) return -1;
+            if (!m->moov || bf_seek(f, pos) || bf_read(f, m->moov, m->moov_len) != m->moov_len) return -1;
             break;
         }
-        pos += (long)size;
+        if (size > bf_size(f)) return -1;
+        pos += size;
     }
 
     const uint8_t *b = m->moov;
@@ -340,20 +345,20 @@ typedef struct {
     int      nseg;
     uint8_t  flags;
     uint64_t granule;
-    long     off, body_off;
+    uint64_t off, body_off;
     size_t   body_len;
 } ogg_page_t;
 
-static int ogg_read_page(FILE *f, long off, ogg_page_t *pg)
+static int ogg_read_page(bf_t *f, uint64_t off, ogg_page_t *pg)
 {
-    if (fseek(f, off, SEEK_SET) || fread(pg->hdr, 1, 27, f) != 27) return -1;
+    if (bf_seek(f, off) || bf_read(f, pg->hdr, 27) != 27) return -1;
     if (memcmp(pg->hdr, "OggS", 4) || pg->hdr[4] != 0) return -1;
     pg->nseg = pg->hdr[26];
-    if (fread(pg->hdr + 27, 1, (size_t)pg->nseg, f) != (size_t)pg->nseg) return -1;
+    if (bf_read(f, pg->hdr + 27, (size_t)pg->nseg) != (size_t)pg->nseg) return -1;
     pg->flags = pg->hdr[5];
     pg->granule = le64(pg->hdr + 6);
     pg->off = off;
-    pg->body_off = off + 27 + pg->nseg;
+    pg->body_off = off + 27 + (uint64_t)pg->nseg;
     pg->body_len = 0;
     for (int i = 0; i < pg->nseg; i++) pg->body_len += pg->hdr[27 + i];
     return 0;
@@ -361,21 +366,21 @@ static int ogg_read_page(FILE *f, long off, ogg_page_t *pg)
 
 /* Reads one complete packet starting at the current lacing position. Generic packet assembler. */
 typedef struct {
-    FILE      *f;
+    bf_t      *f;
     ogg_page_t pg;
     bool       have_page;
     int        seg;           /* next lacing index in pg */
-    long       read_off;      /* file offset of the next body byte */
-    long       next_page;     /* offset of the page after pg */
+    uint64_t   read_off;      /* file offset of the next body byte */
+    uint64_t   next_page;     /* offset of the page after pg */
 } ogg_cursor_t;
 
-static int ogg_cursor_page(ogg_cursor_t *c, long off)
+static int ogg_cursor_page(ogg_cursor_t *c, uint64_t off)
 {
     if (ogg_read_page(c->f, off, &c->pg)) { c->have_page = false; return -1; }
     c->have_page = true;
     c->seg = 0;
     c->read_off = c->pg.body_off;
-    c->next_page = c->pg.body_off + (long)c->pg.body_len;
+    c->next_page = c->pg.body_off + c->pg.body_len;
     return 0;
 }
 
@@ -399,7 +404,7 @@ static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *le
         }
         uint8_t l = c->pg.hdr[27 + c->seg++];
         if (n + l <= cap) {
-            if (fseek(c->f, c->read_off, SEEK_SET) || fread(buf + n, 1, l, c->f) != l) return 0;
+            if (bf_seek(c->f, c->read_off) || bf_read(c->f, buf + n, l) != l) return 0;
         }
         n += l;
         c->read_off += l;
@@ -414,8 +419,9 @@ static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *le
 typedef struct {
     uint8_t  *tags;           /* OpusTags packet */
     size_t    tags_len;
-    long      audio_off;      /* first page after the headers */
+    uint64_t  audio_off;      /* first page after the headers */
     uint64_t  last_granule;
+    bool      multi;          /* packets hold several streams, all but the last with their length */
 } oggi_t;
 
 static int b64v(int c)
@@ -449,14 +455,14 @@ static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
     if (n < 16 || memcmp(t, "OpusTags", 8)) return;
     size_t p = 8;
     uint32_t vl = le32(t + p);
+    if (vl > n - 16) return;                              /* sizes from a file: never add them before checking */
     p += 4 + vl;
-    if (p + 4 > n) return;
     uint32_t count = le32(t + p);
     p += 4;
     for (uint32_t i = 0; i < count && p + 4 <= n; i++) {
         uint32_t l = le32(t + p);
         p += 4;
-        if (p + l > n) return;
+        if (l > n - p) return;
         const uint8_t *c = t + p, *eq = memchr(c, '=', l);
         p += l;
         if (!eq) continue;
@@ -484,13 +490,12 @@ static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
                 size_t rl = b64_decode(raw, v, val_len);
                 /* type, mime len, mime, desc len, desc, w, h, depth, colours, data len, data */
                 size_t q = 4;
-                if (q + 4 <= rl) { q += 4 + be32(raw + q); }
-                if (q + 4 <= rl) { q += 4 + be32(raw + q); }
+                for (int k = 0; k < 2 && q + 4 <= rl; k++) { uint32_t l2 = be32(raw + q); q = l2 > rl ? rl : q + 4 + l2; }
                 q += 16;
                 if (q + 4 <= rl) {
                     uint32_t dl = be32(raw + q);
                     q += 4;
-                    if (q + dl <= rl) {
+                    if (dl <= rl - q) {
                         memmove(raw, raw + q, dl);
                         *picture = raw;
                         *pic_len = dl;
@@ -504,7 +509,36 @@ static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
     }
 }
 
-static int ogg_parse(FILE *f, oggi_t *o, media_info_t *mi)
+static char *text_of(const uint8_t *v, size_t n)
+{
+    char *t = n && n <= 256 * 1024 ? malloc(n + 1) : NULL;
+    if (t) { memcpy(t, v, n); t[n] = 0; }
+    return t;
+}
+
+static char *opus_lyrics(const uint8_t *t, size_t n)
+{
+    static const char *const keys[] = { "SYNCEDLYRICS=", "LYRICS=", "UNSYNCEDLYRICS=" };      /* best first */
+    if (n < 16 || memcmp(t, "OpusTags", 8) || le32(t + 8) > n - 16) return NULL;
+    const uint8_t *best = NULL;
+    size_t best_len = 0, p = 12 + le32(t + 8);
+    int rank = 3;
+    uint32_t count = le32(t + p);
+    p += 4;
+    for (uint32_t i = 0; i < count && p + 4 <= n; i++) {
+        uint32_t l = le32(t + p);
+        p += 4;
+        if (l > n - p) break;
+        for (int k = 0; k < rank; k++) {
+            size_t kl = strlen(keys[k]);
+            if (l > kl && !strncasecmp((const char *)t + p, keys[k], kl)) { rank = k; best = t + p + kl; best_len = l - kl; }
+        }
+        p += l;
+    }
+    return best ? text_of(best, best_len) : NULL;
+}
+
+static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
 {
     memset(o, 0, sizeof *o);
     ogg_cursor_t c = { .f = f };
@@ -515,6 +549,13 @@ static int ogg_parse(FILE *f, oggi_t *o, media_info_t *mi)
         memcmp(head, "OpusHead", 8))
         return -1;
     mi->channels = head[9];
+    if (head[18]) {                                      /* streams, then how many of them are stereo */
+        if (hl < 21 || !head[19]) return -1;
+        o->multi = head[19] > 1;
+        mi->channels = head[20] ? 2 : 1;
+        if (head[9] > mi->channels) mi->file_channels = head[9];
+    }
+    if (mi->channels < 1 || mi->channels > 2) return -1;
     mi->pre_skip = (uint16_t)(head[10] | head[11] << 8);
     mi->sample_rate = 48000;
 
@@ -532,11 +573,10 @@ static int ogg_parse(FILE *f, oggi_t *o, media_info_t *mi)
     parse_opustags(o->tags, o->tags_len, mi, NULL, NULL);
 
     /* duration: granule of the last page */
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f), from = size > 65536 + 27 ? size - 65536 - 27 : 0;
+    uint64_t size = bf_size(f), from = size > 65536 + 27 ? size - 65536 - 27 : 0;
     uint8_t *tail = malloc((size_t)(size - from));
-    if (tail && fseek(f, from, SEEK_SET) == 0 && fread(tail, 1, (size_t)(size - from), f) == (size_t)(size - from)) {
-        for (long i = size - from - 27; i >= 0; i--) {
+    if (tail && bf_seek(f, from) == 0 && bf_read(f, tail, (size_t)(size - from)) == (size_t)(size - from)) {
+        for (long i = (long)(size - from) - 27; i >= 0; i--) {
             if (!memcmp(tail + i, "OggS", 4) && tail[i + 4] == 0) {
                 uint64_t g = le64(tail + i + 6);
                 if (g != UINT64_MAX) { o->last_granule = g; break; }
@@ -551,13 +591,48 @@ static int ogg_parse(FILE *f, oggi_t *o, media_info_t *mi)
     return 0;
 }
 
+/* The first stream of a multi-stream packet as a packet of its own, in place: its length field goes
+ * (RFC 6716 appendix B). Only one frame per packet, which is what 20 ms encoders write. 0 = can't. */
+static size_t first_stream(uint8_t *p, size_t n)
+{
+    if (n < 2 || (p[0] & 3)) return 0;
+    size_t hdr = p[1] < 252 ? 2 : 3;
+    if (n < hdr) return 0;
+    size_t l = p[1] < 252 ? p[1] : p[1] + 4u * p[2];
+    if (hdr + l > n) return 0;
+    memmove(p + 1, p + hdr, l);
+    return 1 + l;
+}
+
+/* ================================ WAV ============================================ */
+#define WAV_BLOCK 1024                     /* frames that come out at a time */
+
+static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
+{
+    if (wav_parse(f, w)) return -1;
+    uint32_t div = pconv_div(&w->fmt);
+    if (w->fmt.rate > 192000 || w->fmt.rate / div < 8000) return -1;
+    mi->sample_rate = w->fmt.rate / div;
+    mi->channels = w->fmt.channels > 2 ? 2 : w->fmt.channels;
+    if (w->fmt.channels > 2) mi->file_channels = w->fmt.channels;
+    mi->total_samples = w->frames / div;
+    mi->duration_ms = (uint32_t)(w->frames * 1000 / w->fmt.rate);
+    memcpy(mi->title, w->title, sizeof mi->title);
+    memcpy(mi->artist, w->artist, sizeof mi->artist);
+    memcpy(mi->album, w->album, sizeof mi->album);
+    memcpy(mi->genre, w->genre, sizeof mi->genre);
+    mi->track_no = w->track_no;
+    return 0;
+}
+
 /* ================================ public ========================================== */
 int media_probe(const char *path, media_info_t *mi)
 {
     memset(mi, 0, sizeof *mi);
     mi->fmt = media_fmt_from_path(path);
-    FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    bf_t *f = mi->fmt == MF_MP3 ? NULL : bf_open(path, BF_READ);
+    FILE *s = mi->fmt == MF_MP3 ? fopen(path, "rb") : NULL;
+    if (!f && !s) return -1;
     int rc = -1;
     if (mi->fmt == MF_M4A) {
         mp4_t m;
@@ -567,13 +642,41 @@ int media_probe(const char *path, media_info_t *mi)
         oggi_t o;
         rc = ogg_parse(f, &o, mi);
         free(o.tags);
+    } else if (mi->fmt == MF_WAV) {
+        wav_info_t w;
+        rc = wav_info(f, &w, mi);
     } else if (mi->fmt == MF_MP3) {
         mp3_t m;
-        rc = mp3_open(&m, f, mi);
+        rc = mp3_open(&m, s, mi);
         mp3_close(&m);
     }
-    fclose(f);
+    if (f) bf_close(f);
+    if (s) fclose(s);
     return rc;
+}
+
+char *media_lyrics(const char *path)
+{
+    media_info_t mi = { .fmt = media_fmt_from_path(path) };
+    char *t = NULL;
+    if (mi.fmt == MF_MP3) {
+        FILE *s = fopen(path, "rb");
+        if (s) { t = mp3_lyrics(s); fclose(s); }
+        return t;
+    }
+    bf_t *f = mi.fmt == MF_M4A || mi.fmt == MF_OPUS ? bf_open(path, BF_READ) : NULL;
+    if (!f) return NULL;
+    if (mi.fmt == MF_M4A) {
+        mp4_t m;
+        if (mp4_parse(f, &m, &mi, false) == 0 && m.lyr_len) t = text_of(m.moov + m.lyr_at, m.lyr_len);
+        mp4_free(&m);
+    } else {
+        oggi_t o;
+        if (ogg_parse(f, &o, &mi) == 0) t = opus_lyrics(o.tags, o.tags_len);
+        free(o.tags);
+    }
+    bf_close(f);
+    return t;
 }
 
 int media_cover(const char *path, uint8_t **img, size_t *len)
@@ -581,14 +684,15 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
     *img = NULL;
     *len = 0;
     media_info_t mi = { .fmt = media_fmt_from_path(path) };
-    FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    bf_t *f = mi.fmt == MF_MP3 ? NULL : bf_open(path, BF_READ);
+    FILE *s = mi.fmt == MF_MP3 ? fopen(path, "rb") : NULL;
+    if (!f && !s) return -1;
     int rc = -1;
     if (mi.fmt == MF_M4A) {
         mp4_t m;
         if (mp4_parse(f, &m, &mi, false) == 0 && m.cover_len) {
             *img = malloc(m.cover_len);
-            if (*img && fseek(f, (long)m.cover_off, SEEK_SET) == 0 && fread(*img, 1, m.cover_len, f) == m.cover_len) {
+            if (*img && bf_seek(f, m.cover_off) == 0 && bf_read(f, *img, m.cover_len) == m.cover_len) {
                 *len = m.cover_len;
                 rc = 0;
             } else {
@@ -606,9 +710,10 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         }
         free(o.tags);
     } else if (mi.fmt == MF_MP3) {
-        rc = mp3_cover(f, img, len);
+        rc = mp3_cover(s, img, len);
     }
-    fclose(f);
+    if (f) bf_close(f);
+    if (s) fclose(s);
     return rc;
 }
 
@@ -630,7 +735,8 @@ uint32_t opus_packet_samples(const uint8_t *pkt, size_t len)
 }
 
 struct media_reader {
-    FILE        *f;
+    bf_t        *f;
+    FILE        *mp3;           /* no MP3 is that long */
     media_info_t mi;
     /* m4a */
     mp4_t        m;
@@ -641,7 +747,11 @@ struct media_reader {
     ogg_cursor_t c;
     /* mp3 */
     mp3_t        p;
-    uint64_t     pos_samples;   /* m4a: decoded samples; opus: 48 kHz incl. pre-skip */
+    /* wav */
+    wav_info_t   w;
+    pconv_t     *pc;
+    uint8_t     *raw;           /* one block as it is in the file */
+    uint64_t     pos_samples;   /* m4a: decoded samples; opus: 48 kHz incl. pre-skip; wav: frames in the file */
 };
 
 static uint32_t per_chunk(media_reader_t *r)
@@ -662,8 +772,9 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
     media_reader_t *r = calloc(1, sizeof *r);
     if (!r) return NULL;
     r->mi.fmt = media_fmt_from_path(path);
-    r->f = fopen(path, "rb");
-    if (!r->f) goto fail;
+    if (r->mi.fmt == MF_MP3) r->mp3 = fopen(path, "rb");
+    else r->f = bf_open(path, BF_READ);
+    if (!r->f && !r->mp3) goto fail;
     if (r->mi.fmt == MF_M4A) {
         if (mp4_parse(r->f, &r->m, &r->mi, true)) goto fail;
         m4a_rewind(r);
@@ -671,8 +782,13 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
         if (ogg_parse(r->f, &r->o, &r->mi)) goto fail;
         r->c.f = r->f;
         if (ogg_cursor_page(&r->c, r->o.audio_off)) goto fail;
+    } else if (r->mi.fmt == MF_WAV) {
+        if (wav_info(r->f, &r->w, &r->mi)) goto fail;
+        r->pc = pconv_new(&r->w.fmt, 0, r->mi.channels);
+        r->raw = malloc(WAV_BLOCK * pconv_div(&r->w.fmt) * wav_frame_bytes(&r->w.fmt));
+        if (!r->pc || !r->raw || bf_seek(r->f, r->w.data_off)) goto fail;
     } else if (r->mi.fmt == MF_MP3) {
-        if (mp3_open(&r->p, r->f, &r->mi)) goto fail;
+        if (mp3_open(&r->p, r->mp3, &r->mi)) goto fail;
     } else {
         goto fail;
     }
@@ -690,7 +806,7 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         if (r->sample >= r->m.nsamples) return 0;
         uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
         *len = sz;
-        if (sz <= cap && (fseek(r->f, (long)r->off, SEEK_SET) || fread(buf, 1, sz, r->f) != sz)) return -1;
+        if (sz <= cap && (bf_seek(r->f, r->off) || bf_read(r->f, buf, sz) != sz)) return -1;
         *samples = 1024;
         r->off += sz;
         r->sample++;
@@ -704,12 +820,51 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
     if (r->mi.fmt == MF_OPUS) {
         uint64_t g;
         if (ogg_next_packet(&r->c, buf, cap, len, &g) != 1) return 0;
+        if (r->o.multi && *len <= cap && !(*len = first_stream(buf, *len))) *len = cap + 1;
         *samples = *len <= cap ? opus_packet_samples(buf, *len) : 960;
         r->pos_samples += *samples;
         if (g != UINT64_MAX) r->pos_samples = g;          /* resync on page ends */
         return 1;
     }
+    if (r->mi.fmt == MF_WAV) {
+        uint64_t left = r->w.frames - r->pos_samples;
+        size_t n = WAV_BLOCK * pconv_div(&r->w.fmt), fb = wav_frame_bytes(&r->w.fmt);
+        if (n > left) n = (size_t)left;
+        if (cap < WAV_BLOCK * 2u * sizeof(int16_t)) return -1;
+        n = n ? bf_read(r->f, r->raw, n * fb) / fb : 0;
+        if (!n) return left ? -1 : 0;
+        r->pos_samples += n;
+        *samples = (uint32_t)pconv_run(r->pc, r->raw, n, (int16_t *)(void *)buf);
+        *len = *samples * r->mi.channels * sizeof(int16_t);
+        return 1;
+    }
     return -1;
+}
+
+/* Halves the file until little is left to walk through page by page, so hour 40 is found as fast as
+ * minute 2. Returns a page that ends at or before `want`, or the first audio page. */
+static uint64_t ogg_bisect(media_reader_t *r, uint64_t want)
+{
+    enum { WIN = 65536 };                                 /* no page is longer */
+    uint64_t lo = r->o.audio_off, hi = bf_size(r->f);
+    ogg_page_t pg;
+    if (hi < lo + 4 * WIN || ogg_read_page(r->f, lo, &pg)) return lo;
+    uint8_t serial[4];
+    memcpy(serial, pg.hdr + 14, 4);
+    uint8_t *b = malloc(WIN);
+    while (b && hi - lo > 2 * WIN) {
+        uint64_t mid = lo + (hi - lo) / 2, at = 0;
+        bf_seek(r->f, mid);
+        size_t n = bf_read(r->f, b, WIN);
+        for (size_t i = 0; !at && i + 27 <= n; i++) {
+            if (memcmp(b + i, "OggS", 4) || b[i + 4] || memcmp(b + i + 14, serial, 4)) continue;
+            uint64_t g = le64(b + i + 6);
+            if (g != UINT64_MAX) { at = mid + i; if (g > want) hi = mid; else lo = at; }
+        }
+        if (!at) break;                                   /* damaged: walk from what is known */
+    }
+    free(b);
+    return lo;
 }
 
 int mr_seek_ms(media_reader_t *r, uint32_t ms)
@@ -735,11 +890,10 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
         /* start on the page after the last one ending ≥ 80 ms before the target (decoder pre-roll) */
         uint64_t target = (uint64_t)ms * 48 + r->mi.pre_skip;
         uint64_t want = target > 3840 ? target - 3840 : 0;
-        long off = r->o.audio_off, start = off;
-        uint64_t start_g = 0;
+        uint64_t off = ogg_bisect(r, want), start = off, start_g = 0;
         ogg_page_t pg;
         while (ogg_read_page(r->f, off, &pg) == 0) {
-            long next = pg.body_off + (long)pg.body_len;
+            uint64_t next = pg.body_off + pg.body_len;
             if (pg.granule != UINT64_MAX && pg.granule <= want) { start = next; start_g = pg.granule; }
             if (pg.granule != UINT64_MAX && pg.granule > want) break;
             off = next;
@@ -748,10 +902,21 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
         r->pos_samples = start_g;
         return 0;
     }
+    if (r->mi.fmt == MF_WAV) {
+        uint64_t at = (uint64_t)ms * r->w.fmt.rate / 1000;
+        if (at > r->w.frames) at = r->w.frames;
+        at -= at % pconv_div(&r->w.fmt);
+        r->pos_samples = at;
+        pconv_reset(r->pc);
+        return bf_seek(r->f, r->w.data_off + at * wav_frame_bytes(&r->w.fmt));
+    }
     return -1;
 }
 
-uint64_t mr_raw_samples(const media_reader_t *r) { return r->mi.fmt == MF_MP3 ? r->p.pos : r->pos_samples; }
+uint64_t mr_raw_samples(const media_reader_t *r)
+{
+    return r->mi.fmt == MF_MP3 ? r->p.pos : r->mi.fmt == MF_WAV ? r->pos_samples / pconv_div(&r->w.fmt) : r->pos_samples;
+}
 bool mr_pos_exact(const media_reader_t *r) { return r->mi.fmt != MF_MP3 || r->p.exact; }
 
 uint32_t mr_pos_ms(const media_reader_t *r)
@@ -764,15 +929,19 @@ uint32_t mr_pos_ms(const media_reader_t *r)
         uint64_t s = r->pos_samples > r->mi.pre_skip ? r->pos_samples - r->mi.pre_skip : 0;
         return (uint32_t)(s / 48);
     }
+    if (r->mi.fmt == MF_WAV) return (uint32_t)(r->pos_samples * 1000 / r->w.fmt.rate);
     return r->mi.sample_rate ? (uint32_t)(r->pos_samples * 1000 / r->mi.sample_rate) : 0;
 }
 
 void mr_close(media_reader_t *r)
 {
     if (!r) return;
-    if (r->f) fclose(r->f);
+    if (r->f) bf_close(r->f);
+    if (r->mp3) fclose(r->mp3);
     mp3_close(&r->p);
     mp4_free(&r->m);
     free(r->o.tags);
+    pconv_free(r->pc);
+    free(r->raw);
     free(r);
 }

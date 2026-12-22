@@ -1,0 +1,43 @@
+#pragma once
+/*
+ * The workbench's list of background jobs: WAV recordings to Opus, and effects on a song.
+ *
+ * One task of the lowest priority works through it. The list belongs to that task: the functions here
+ * put a message in its queue and return, and jobs_list hands out a copy. It keeps out of the way:
+ * nothing moves while recording, and it steps back for a few seconds whenever playback's lead shrinks.
+ *
+ * Nothing is lost by a power cut: the list is on the card, output is written to /TapeDeck/.jobs and
+ * moved next to its source only when complete, and a source is deleted last of all.
+ */
+#include "dsp/effects.h"
+#include "work/render.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+#define JOBS_MAX 64
+
+typedef enum { JOB_CONVERT, JOB_EFFECTS } job_kind_t;
+typedef enum { JOB_WAITING, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_GONE } job_state_t;    /* GONE: only in events */
+typedef enum { HOLD_NO, HOLD_PAUSED, HOLD_RECORDING, HOLD_PLAYBACK } job_hold_t;
+
+typedef struct {
+    uint32_t    id;                         /* given by the list */
+    uint8_t     kind, state, error;         /* error: rn_result_t */
+    bool        delete_source;              /* CONVERT: once the copy has been checked */
+    bool        source_deleted;
+    bool        to_wav;                     /* EFFECTS */
+    uint16_t    kbps;
+    uint16_t    permille;
+    fx_params_t fx;
+    char        src[256], dst[256];         /* dst: "" until the copy is complete */
+} job_t;
+
+bool     jobs_init(void);
+bool     jobs_add(const job_t *j);          /* kind, src and the options. false: no memory, or the queue is full */
+void     jobs_cancel(uint32_t id);          /* takes it off the list, in whatever state; files that exist stay */
+void     jobs_retry(uint32_t id);
+void     jobs_clear_done(void);
+void     jobs_pause(bool on);
+bool     jobs_paused(void);
+job_hold_t jobs_hold(void);                 /* why nothing moves just now */
+uint32_t jobs_list(job_t *out, uint32_t cap);   /* oldest first; returns how many */

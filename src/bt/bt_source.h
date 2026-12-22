@@ -37,6 +37,7 @@ esp_err_t bt_source_connect(const uint8_t bda[6]);
 void      bt_source_disconnect(void);
 bool      bt_source_connected(void);
 const char *bt_source_peer_name(void);
+bool      bt_source_last(uint8_t bda[6]);           /* the remembered one; false: there is none */
 
 /* Valid after TD_EVT_SPEAKER_CODEC. */
 const bt_src_link_t *bt_source_link(void);

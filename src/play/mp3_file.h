@@ -27,3 +27,4 @@ int  mp3_read(mp3_t *m, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples
 int  mp3_seek(mp3_t *m, uint64_t sample);              /* lands a few frames early: the decoder needs a run-up */
 void mp3_close(mp3_t *m);                              /* doesn't close f */
 int  mp3_cover(FILE *f, uint8_t **img, size_t *len);
+char *mp3_lyrics(FILE *f);

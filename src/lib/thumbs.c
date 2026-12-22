@@ -105,7 +105,7 @@ static char     s_idx[220], s_bin[220];
 static rec_t   *s_rec;                                            /* used by the worker only */
 static uint32_t s_nrec, s_rec_cap, s_slots;
 static bool     s_loaded;
-static volatile bool s_retry;
+static _Atomic bool s_retry;
 
 static bool rec_add(rec_t r)
 {
@@ -172,7 +172,7 @@ typedef struct { uint64_t key; uint32_t used; int8_t state; uint16_t *px; } slot
 static slot_t   s_small[NSMALL], s_large[NLARGE];
 static struct { uint64_t key; uint32_t id; bool large; } s_req[NREQ];                  /* the last is served first */
 static uint32_t s_nreq, s_clock;
-static volatile uint32_t s_gen;
+static _Atomic uint32_t s_gen;
 
 static uint64_t key_of(uint32_t id)
 {

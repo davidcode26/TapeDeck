@@ -4,6 +4,10 @@
 #include "esp_gap_bt_api.h"
 #include "esp_log.h"
 
+#if !CONFIG_BTDM_CTRL_MODE_BTDM || !CONFIG_BT_CTRL_BR_EDR_MAX_SYNC_CONN
+#error "The Bluetooth controller must run in dual mode with a call channel: see sdkconfig.defaults, delete sdkconfig.<board> to apply it"
+#endif
+
 static const char *TAG = "bt_core";
 static bool s_up;
 

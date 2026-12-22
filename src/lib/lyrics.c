@@ -1,0 +1,149 @@
+#include "lyrics.h"
+#include "play/media_read.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAX_BYTES (256 * 1024)
+
+/* "[mm:ss.xx]" or "<mm:ss.xx>" at p: its end, or NULL */
+static const char *stamp(const char *p, char open, char close, uint32_t *ms)
+{
+    if (*p != open || !isdigit((unsigned char)p[1])) return NULL;
+    char *e;
+    unsigned long m = strtoul(p + 1, &e, 10), s, frac = 0;
+    if (*e != ':' || !isdigit((unsigned char)e[1]) || m > 6000) return NULL;
+    s = strtoul(e + 1, &e, 10);
+    if (s > 59) return NULL;
+    if (*e == '.' || *e == ':') {
+        unsigned long unit = 100;
+        for (e++; isdigit((unsigned char)*e); e++) { frac += (unsigned long)(*e - '0') * unit; unit /= 10; }
+    }
+    if (*e != close) return NULL;
+    *ms = (uint32_t)(m * 60000 + s * 1000 + frac);
+    return e + 1;
+}
+
+typedef struct { lyric_t l; uint32_t at; } row_t;       /* at: keeps lines with the same time in their order */
+static int cmp(const void *a, const void *b)
+{
+    const row_t *x = a, *y = b;
+    if (x->l.ms != y->l.ms) return x->l.ms < y->l.ms ? -1 : 1;
+    return x->at < y->at ? -1 : x->at > y->at;
+}
+
+/* trims, and takes out <mm:ss.xx> */
+static char *clean(char *s)
+{
+    char *d = s;
+    for (char *p = s; *p;) {
+        uint32_t ms;
+        const char *e = stamp(p, '<', '>', &ms);
+        if (e) p = (char *)e; else *d++ = *p++;
+    }
+    while (d > s && isspace((unsigned char)d[-1])) d--;
+    *d = 0;
+    while (*s == ' ' || *s == '\t') s++;
+    return s;
+}
+
+bool lyrics_parse(char *text, lyrics_t *out)
+{
+    memset(out, 0, sizeof *out);
+    row_t *r = NULL;
+    uint32_t n = 0, cap = 0;
+    long offset = 0;
+    for (int timed = 1; timed >= 0 && !n; timed--) {     /* no stamps in it: once more, as plain text */
+        char *p = text;
+        if (!strncmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+        if (!timed) offset = 0;
+        for (char *next; *p; p = next) {
+            size_t len = strcspn(p, "\r\n");
+            next = p + len;
+            if (*next) next++;
+            char *q = p;
+            uint32_t ms, first = n;
+            const char *e;
+            if (timed && !strncasecmp(p, "[offset:", 8)) { offset = strtol(p + 8, NULL, 10); continue; }
+            do {
+                e = timed ? stamp(q, '[', ']', &ms) : NULL;
+                if (timed && !e) break;
+                if (n == cap) {
+                    cap = cap ? cap * 2 : 64;
+                    row_t *nr = realloc(r, cap * sizeof *r);
+                    if (!nr) { free(r); free(text); return false; }
+                    r = nr;
+                }
+                if (e) q = (char *)e; else ms = 0;
+                r[n] = (row_t){ { ms, NULL }, n };
+                n++;
+            } while (e);
+            if (n == first) continue;
+            /* ends the line where the break was; nothing before it is needed any more */
+            char was = p[len];
+            p[len] = 0;
+            char *t = q;
+            if (!timed && *t == '[') { n = first; p[len] = was; continue; }     /* [ar:…] and the like */
+            if (timed || was) t = clean(q);
+            for (uint32_t i = first; i < n; i++) r[i].l.text = t;
+            if (!timed) continue;
+        }
+        if (timed && !n) continue;
+        out->timed = timed;
+    }
+    if (!n) { free(r); free(text); return false; }
+    for (uint32_t i = 0; i < n; i++) {                   /* a positive offset: the words come sooner */
+        long t = (long)r[i].l.ms - offset;
+        r[i].l.ms = t < 0 ? 0 : (uint32_t)t;
+    }
+    qsort(r, n, sizeof *r, cmp);
+    out->line = malloc(n * sizeof *out->line);
+    if (!out->line) { free(r); free(text); return false; }
+    for (uint32_t i = 0; i < n; i++) out->line[i] = r[i].l;
+    out->n = n;
+    out->mem = text;
+    free(r);
+    return true;
+}
+
+static char *lrc_beside(const char *song)
+{
+    const char *dot = strrchr(song, '.'), *slash = strrchr(song, '/');
+    if (!dot || (slash && dot < slash)) return NULL;
+    char p[300];
+    if (snprintf(p, sizeof p, "%.*s.lrc", (int)(dot - song), song) >= (int)sizeof p) return NULL;
+    FILE *f = fopen(p, "rb");
+    if (!f) return NULL;
+    char *t = malloc(MAX_BYTES + 1);
+    size_t n = t ? fread(t, 1, MAX_BYTES, f) : 0;
+    fclose(f);
+    if (!n) { free(t); return NULL; }
+    t[n] = 0;
+    char *fit = realloc(t, n + 1);
+    return fit ? fit : t;
+}
+
+bool lyrics_load(const char *song, lyrics_t *out)
+{
+    memset(out, 0, sizeof *out);
+    char *t = lrc_beside(song);                          /* the user's own wins */
+    if (t && lyrics_parse(t, out)) return true;
+    t = media_lyrics(song);
+    return t && lyrics_parse(t, out);
+}
+
+void lyrics_free(lyrics_t *l)
+{
+    free(l->line);
+    free(l->mem);
+    memset(l, 0, sizeof *l);
+}
+
+int32_t lyrics_at(const lyrics_t *l, uint32_t ms)
+{
+    if (!l->timed) return -1;
+    uint32_t lo = 0, hi = l->n;                          /* lines before lo have started, from hi on not */
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (l->line[m].ms <= ms) lo = m + 1; else hi = m; }
+    return (int32_t)lo - 1;
+}

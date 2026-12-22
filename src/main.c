@@ -17,9 +17,23 @@
 #include "lib/history.h"
 #include "app/clock.h"
 #include "play/player.h"
+#include "audio/usb_mic.h"
 #include "ui/ui.h"
+#include "work/jobs.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 static const char *TAG = "tapedeck";
+
+/* Every ten minutes: if memory leaked or went to pieces, these numbers would creep down over days. */
+static void log_memory(void *arg)
+{
+    (void)arg;
+    ESP_LOGI(TAG, "memory: internal %u KB free, largest block %u KB, least ever %u KB; PSRAM %u, %u, %u KB",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
+}
 
 void app_main(void)
 {
@@ -50,10 +64,16 @@ void app_main(void)
         td_post(TD_EVT_SD_MOUNTED, NULL, 0);
     }
     player_init();
+    if (sd_ok && !jobs_init()) ESP_LOGE(TAG, "no memory for the workbench");
 
     vTaskDelay(pdMS_TO_TICKS(1500));     /* let the reels turn once on the boot screen */
     ui_show_deck();
     app_controller_init();
+    usb_mic_init();                      /* after the controller: it reports what is plugged in */
     if (!sd_ok) ui_flash("No SD card: insert one (exFAT or FAT32)");
+    esp_timer_handle_t t;
+    const esp_timer_create_args_t ta = { .callback = log_memory, .name = "memory" };
+    if (esp_timer_create(&ta, &t) == ESP_OK) esp_timer_start_periodic(t, 10 * 60 * 1000000ull);
+    log_memory(NULL);
     ESP_LOGI(TAG, "ready on %s: press REC to record", board_name());
 }

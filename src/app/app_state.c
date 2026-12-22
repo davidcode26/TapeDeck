@@ -1,5 +1,7 @@
 #include "app/app_state.h"
 #include "audio/mic.h"
+#include "audio/spk_out.h"
+#include "audio/usb_mic.h"
 #include "bt/bt_sink.h"
 #include "bt/bt_source.h"
 #include "rec/recorder.h"
@@ -9,7 +11,7 @@
 #include <string.h>
 
 static const char *TAG = "deck";
-static deck_state_t s_state = DECK_BOOT;
+static _Atomic deck_state_t s_state = DECK_BOOT;
 static deck_settings_t s_settings = {
     .rec_mode = REC_MODE_LOSSLESS,
     .opus_bitrate_kbps = 160,
@@ -26,6 +28,9 @@ static deck_settings_t s_settings = {
     .history = true,
     .mic_auto = true,
     .mic_level = 5,
+    .usb_khz = 48,
+    .sing_level = 50,
+    .sing_echo = true,
 };
 static deck_resume_t s_resume = { 0xFFFFFFFFu, 0 }, s_resume_saved = { 0xFFFFFFFFu, 0 };
 
@@ -100,22 +105,39 @@ void app_state_init(void)
 static bool is_rec(deck_state_t s) { return s == DECK_REC_STANDBY || s == DECK_RECORDING || s == DECK_REC_PAUSED; }
 static bool is_play(deck_state_t s) { return s == DECK_SPEAKER_PICK || s == DECK_PLAYING || s == DECK_PAUSED; }
 
-/* REC_STANDBY and up have one source armed: the Bluetooth sink or the microphones */
-static enum { ARM_NONE, ARM_PHONE, ARM_MIC } s_armed;
+/* REC_STANDBY and up have one source armed: the Bluetooth sink, or a microphone: on-board, USB, headset */
+static enum { ARM_NONE, ARM_PHONE, ARM_MIC, ARM_USB, ARM_BT } s_armed;
+static int source_arm(void)
+{
+    static const uint8_t arm[] = { [REC_SRC_PHONE] = ARM_PHONE, [REC_SRC_MIC] = ARM_MIC, [REC_SRC_USB] = ARM_USB, [REC_SRC_BT] = ARM_BT };
+    return s_settings.rec_source < sizeof arm ? arm[s_settings.rec_source] : ARM_PHONE;
+}
+
+bool app_mic_raw(void)
+{
+    if (s_settings.rec_source != REC_SRC_USB) return false;
+    return usb_mic_raw_only() || (s_settings.mic_wav && !s_settings.mic_voice);
+}
+bool app_mic_wav(void) { return s_settings.rec_source != REC_SRC_PHONE && (s_settings.mic_wav || app_mic_raw()); }
+
+static uint32_t s_raw_rate;                                   /* what the USB microphone was armed with; 0: not raw */
+static uint32_t raw_rate(void) { return app_mic_raw() ? (s_settings.usb_khz ? s_settings.usb_khz : 48) * 1000u : 0; }
 
 static void disarm(void)
 {
-    if (s_armed == ARM_MIC) mic_stop();
+    if (s_armed >= ARM_MIC) mic_stop();
     if (s_armed == ARM_PHONE) bt_sink_disable();
     s_armed = ARM_NONE;
 }
 
 static bool arm(void)
 {
-    if (s_settings.rec_source == REC_SRC_MIC) {
+    if (source_arm() != ARM_PHONE) {
         mic_set_level(s_settings.mic_auto, s_settings.mic_level);
-        if (mic_start() != ESP_OK) return false;
-        s_armed = ARM_MIC;
+        s_raw_rate = raw_rate();
+        mic_set_voice(s_settings.mic_voice);
+        if (mic_start(source_arm() == ARM_BT ? MIC_HEADSET : source_arm() == ARM_USB ? MIC_USB : MIC_BOARD, s_raw_rate) != ESP_OK) return false;
+        s_armed = source_arm();
     } else {
         bt_sink_enable("Tape Deck", s_settings.rec_mode);
         s_armed = ARM_PHONE;
@@ -126,8 +148,7 @@ static bool arm(void)
 void app_state_rearm(void)
 {
     if (s_state != DECK_REC_STANDBY) return;
-    bool mic = s_settings.rec_source == REC_SRC_MIC;
-    if (mic != (s_armed == ARM_MIC)) disarm();
+    if (source_arm() != (int)s_armed || raw_rate() != s_raw_rate) disarm();
     if (!arm()) { disarm(); s_state = DECK_STOPPED; }
 }
 
@@ -140,7 +161,7 @@ void app_state_request(deck_state_t next)
 
     /* Leaving a role entirely */
     if (is_rec(prev) && !is_rec(next)) { recorder_stop(); disarm(); }
-    if (is_play(prev) && !is_play(next)) { player_stop(); bt_source_disable(); }
+    if (is_play(prev) && !is_play(next)) { player_stop(); spk_out_select(false); bt_source_disable(); }
 
     switch (next) {
     case DECK_REC_STANDBY:
@@ -152,15 +173,20 @@ void app_state_request(deck_state_t next)
         break;
     case DECK_RECORDING:
         if (prev == DECK_REC_PAUSED) recorder_pause(false);
-        else if (recorder_start(s_settings.rec_mode, s_armed == ARM_MIC) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
+        else {
+            rec_input_t in = s_armed == ARM_PHONE ? REC_IN_PHONE : s_settings.mic_voice && !s_raw_rate ? REC_IN_VOICE : REC_IN_MIC;
+            const wav_fmt_t wav = in == REC_IN_VOICE ? (wav_fmt_t){ 16000, 1, 16, false } : s_raw_rate ? mic_raw_format() : (wav_fmt_t){ 48000, 2, 16, false };
+            if (recorder_start(s_settings.rec_mode, in, in != REC_IN_PHONE && app_mic_wav() ? &wav : NULL) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
+        }
         break;
     case DECK_REC_PAUSED:
         recorder_pause(true);
         break;
     case DECK_SPEAKER_PICK:
         if (!is_play(prev)) {                 /* entering PLAY: reconnects the last speaker too */
+            spk_out_select(s_settings.this_speaker);
             bt_source_enable();
-            bt_source_scan(10);
+            if (!s_settings.this_speaker) bt_source_scan(10);
         }
         break;
     default:

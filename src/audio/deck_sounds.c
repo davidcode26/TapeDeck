@@ -16,7 +16,7 @@ static const char *TAG = "sounds";
 static esp_codec_dev_handle_t s_spk;
 static QueueHandle_t s_q;
 static SemaphoreHandle_t s_released;
-static volatile bool s_held;
+static _Atomic bool s_held;
 static int16_t *s_buf[SND_COUNT];
 static size_t   s_len[SND_COUNT];        /* frames, stereo interleaved */
 
@@ -90,7 +90,7 @@ static void sound_task(void *arg)
     (void)arg;
     synth();
     esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 2, .sample_rate = RATE };
-    bool open = false;
+    bool open = false, released = false;
     deck_sound_t k;
     for (;;) {
         TickType_t wait = open ? pdMS_TO_TICKS(3000) : portMAX_DELAY;
@@ -102,9 +102,12 @@ static void sound_task(void *arg)
         if (k == SND_COUNT) {                                                 /* deck_sounds_hold */
             if (open) { vTaskDelay(pdMS_TO_TICKS(250)); esp_codec_dev_close(s_spk); }   /* let the last sound out */
             open = false;
+            released = true;
             xSemaphoreGive(s_released);
             continue;
         }
+        if (released && s_held) continue;                                     /* asked for just as the codec was handed over */
+        released = false;
         uint8_t lvl = app_settings()->sounds;
         if (!lvl || k >= SND_COUNT || !s_buf[k]) continue;
         if (!open) {

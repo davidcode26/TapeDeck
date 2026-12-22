@@ -26,7 +26,7 @@ static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static char     s_root[128], s_dir[160];
 static bool     s_on = true;
 static long     s_boot_at;                  /* undated.tsv: what's after this is from this session */
-static volatile uint32_t s_gen;
+static _Atomic uint32_t s_gen;
 static struct {
     bool     on;
     char     title[128], artist[128], album[128], path[256];

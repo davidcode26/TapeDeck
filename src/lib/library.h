@@ -60,6 +60,9 @@ bool     library_get(uint32_t id, lib_track_t *out);
 uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
 
+bool     library_remove(const char *path);   /* before a file is deleted: nothing can start to play it any more */
+uint32_t library_of_format(uint8_t format, uint32_t **ids);   /* media_fmt_t; in browse order, malloc'd. Returns how many */
+
 /* ---- shelves: songs sorted into tapes, the way the carousel shows them ---- */
 typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG } lib_by_t;
 typedef struct { uint32_t first, count; } lib_group_t;       /* a run of lib_shelf_t.ids */

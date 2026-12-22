@@ -1,0 +1,357 @@
+#include "work/jobs.h"
+#include "app/app_state.h"
+#include "lib/library.h"
+#include "lib/playlist.h"
+#include "play/media_read.h"
+#include "play/player.h"
+#include "rec/rec_files.h"
+#include "rec/recorder.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static const char *TAG = "jobs";
+
+#define DIR_TMP   TD_ROOT "/.jobs"
+#define LIST_FILE TD_ROOT "/jobs.bin"
+#define MAGIC     0x424A4454u               /* "TDJB" */
+#define VERSION   1
+#define LEAD_LOW  60                        /* ms: playback is being held up, perhaps by us */
+#define LEAD_OK   95
+#define CALM_MS   3000                      /* this long in good order before going on */
+#define STACK     (32 * 1024)               /* libopus */
+
+typedef enum { M_ADD, M_CANCEL, M_RETRY, M_CLEAR, M_PAUSE } msg_kind_t;
+typedef struct { msg_kind_t kind; uint32_t id; job_t *job; } msg_t;      /* job: owned by the message */
+
+static QueueHandle_t     s_msgs;
+static SemaphoreHandle_t s_lock;            /* s_jobs, s_n: written by the task under it, read by the task without */
+static job_t            *s_jobs;
+static uint32_t          s_n, s_next_id = 1;
+static _Atomic bool       s_paused;
+static _Atomic job_hold_t s_hold;
+/* the task's own */
+static bool      s_dirty;                   /* the list on the card is out of date */
+static uint32_t  s_running;                 /* id, 0 = none */
+static bool      s_cancel;                  /* the running one has been taken off the list */
+
+static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(s_lock); }
+
+static void tell(uint32_t id, job_state_t st, bool library)
+{
+    td_job_ev_t e = { .id = id, .state = (uint8_t)st, .library = library };
+    td_post(TD_EVT_JOBS, &e, sizeof e);
+}
+
+static job_t *find(uint32_t id) { for (uint32_t i = 0; i < s_n; i++) if (s_jobs[i].id == id) return &s_jobs[i]; return NULL; }
+
+static void drop(uint32_t i)                /* lock held */
+{
+    s_n--;
+    memmove(s_jobs + i, s_jobs + i + 1, (s_n - i) * sizeof *s_jobs);
+    s_dirty = true;
+}
+
+/* ---- the list on the card ---- */
+typedef struct { uint32_t magic, version, size, n, next_id, paused; } head_t;
+
+static void save(void)
+{
+    if (!s_dirty) return;
+    FILE *f = fopen(LIST_FILE ".tmp", "wb");
+    if (!f) return;
+    const head_t h = { MAGIC, VERSION, sizeof(job_t), s_n, s_next_id, s_paused };
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(s_jobs, sizeof *s_jobs, s_n, f) == s_n;
+    if (fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    if (ok) { remove(LIST_FILE); ok = rename(LIST_FILE ".tmp", LIST_FILE) == 0; }
+    if (ok) s_dirty = false;                /* else again after the next change */
+}
+
+static void load(void)
+{
+    FILE *f = fopen(LIST_FILE, "rb");
+    if (!f) f = fopen(LIST_FILE ".tmp", "rb");              /* cut off between remove and rename */
+    if (!f) return;
+    head_t h;
+    if (fread(&h, sizeof h, 1, f) == 1 && h.magic == MAGIC && h.version == VERSION && h.size == sizeof(job_t) && h.n <= JOBS_MAX
+        && fread(s_jobs, sizeof *s_jobs, h.n, f) == h.n) {
+        s_n = h.n;
+        s_next_id = h.next_id ? h.next_id : 1;
+        s_paused = h.paused != 0;
+        for (uint32_t i = 0; i < s_n; i++) {
+            job_t *j = &s_jobs[i];
+            j->src[sizeof j->src - 1] = j->dst[sizeof j->dst - 1] = 0;
+            if (j->id >= s_next_id) s_next_id = j->id + 1;
+            if (j->state != JOB_DONE && j->state != JOB_FAILED) { j->state = JOB_WAITING; j->permille = 0; }     /* cut off: from the start */
+        }
+    }
+    fclose(f);
+}
+
+/* ---- messages ---- */
+static void add(job_t *j)
+{
+    for (uint32_t i = 0; i < s_n; i++)                       /* asked for twice */
+        if (j->kind == JOB_CONVERT && s_jobs[i].kind == JOB_CONVERT && s_jobs[i].state <= JOB_RUNNING && !strcmp(s_jobs[i].src, j->src)) return;
+    lock();
+    if (s_n == JOBS_MAX) for (uint32_t i = 0; i < s_n; i++) if (s_jobs[i].state == JOB_DONE) { drop(i); break; }
+    bool ok = s_n < JOBS_MAX;
+    if (ok) {
+        j->id = s_next_id++;
+        j->state = JOB_WAITING;
+        j->error = 0;
+        j->permille = 0;
+        j->dst[0] = 0;
+        j->source_deleted = false;
+        s_jobs[s_n++] = *j;
+        s_dirty = true;
+    }
+    unlock();
+    if (ok) tell(j->id, JOB_WAITING, false);
+    else ESP_LOGW(TAG, "the list is full");
+}
+
+static void handle(msg_t *m)
+{
+    job_t *j = m->id ? find(m->id) : NULL;
+    switch (m->kind) {
+    case M_ADD:
+        add(m->job);
+        free(m->job);
+        break;
+    case M_CANCEL:
+        if (!j) break;
+        if (j->id == s_running) s_cancel = true;
+        lock(); drop((uint32_t)(j - s_jobs)); unlock();
+        tell(m->id, JOB_GONE, false);
+        break;
+    case M_RETRY:
+        if (!j || j->state != JOB_FAILED) break;
+        lock(); j->state = JOB_WAITING; j->error = 0; j->permille = 0; unlock();
+        s_dirty = true;
+        tell(m->id, JOB_WAITING, false);
+        break;
+    case M_CLEAR:
+        lock();
+        for (uint32_t i = s_n; i-- > 0;) if (s_jobs[i].state == JOB_DONE) drop(i);
+        unlock();
+        tell(0, JOB_GONE, false);
+        break;
+    case M_PAUSE:
+        s_paused = m->id != 0;
+        s_dirty = true;
+        tell(0, JOB_WAITING, false);
+        break;
+    }
+}
+
+static void read_messages(TickType_t wait)
+{
+    msg_t m;
+    for (; xQueueReceive(s_msgs, &m, wait) == pdTRUE; wait = 0) handle(&m);
+    save();
+}
+
+/* ---- keeping out of the way ---- */
+static job_hold_t in_the_way(void)
+{
+    deck_state_t st = app_state_get();
+    if (st == DECK_RECORDING || st == DECK_REC_PAUSED) return HOLD_RECORDING;
+    if (s_paused) return HOLD_PAUSED;
+    return player_lead_ms() < (s_hold == HOLD_PLAYBACK ? LEAD_OK : LEAD_LOW) ? HOLD_PLAYBACK : HOLD_NO;
+}
+
+/* returns when there's nothing in the way. false: the job isn't wanted any more */
+static bool gate(void)
+{
+    read_messages(0);
+    if (in_the_way() == HOLD_NO) return !s_cancel;
+    uint32_t calm = 0;
+    for (;;) {
+        job_hold_t h = in_the_way();
+        calm = h == HOLD_NO ? calm + 100 : 0;
+        if (s_cancel || calm > (s_hold == HOLD_PLAYBACK ? CALM_MS : 0)) break;
+        if (h != HOLD_NO && h != s_hold) { s_hold = h; tell(s_running, JOB_RUNNING, false); }
+        read_messages(pdMS_TO_TICKS(100));
+    }
+    s_hold = HOLD_NO;
+    tell(s_running, JOB_RUNNING, false);
+    return !s_cancel;
+}
+
+static bool tick(void *ctx, uint32_t permille)
+{
+    TickType_t *told = ctx, now = xTaskGetTickCount();
+    if (!gate()) return false;
+    if (now - *told > pdMS_TO_TICKS(1000)) {
+        *told = now;
+        job_t *j = find(s_running);
+        lock(); if (j) j->permille = (uint16_t)permille; unlock();
+        tell(s_running, JOB_RUNNING, false);
+    }
+    return true;
+}
+
+/* ---- one job ---- */
+static bool duration(const char *path, uint32_t *ms)
+{
+    media_info_t *mi = malloc(sizeof *mi);
+    bool ok = mi && media_probe(path, mi) == 0 && mi->duration_ms;
+    if (ok) *ms = mi->duration_ms;
+    free(mi);
+    return ok;
+}
+
+/* "dir/stem" and what comes after it */
+static bool name_next_to(const char *src, const char *suffix, const char *ext, char *out, size_t cap)
+{
+    const char *slash = strrchr(src, '/'), *dot = strrchr(src, '.');
+    if (!slash || !dot || dot < slash) return false;
+    char dir[256], stem[200];
+    snprintf(dir, sizeof dir, "%.*s", (int)(slash - src), src);
+    snprintf(stem, sizeof stem, "%.*s%s", (int)(dot - slash - 1), slash + 1, suffix);
+    return rf_unique_path(out, cap, dir, stem, ext) == 0;
+}
+
+/* The copy is in the library: put it in the source's place, and only then let go of the source. */
+static bool replace_source(const job_t *j)
+{
+    if (playlist_replace(TD_TAPE_DIR, j->src, j->dst) < 0) { ESP_LOGE(TAG, "a playlist couldn't be changed: %s stays", j->src); return false; }
+    uint32_t id = library_find(j->src);
+    library_remove(j->src);                                  /* from here on nobody can start to play it */
+    while (id != LIB_NONE && player_current_id() == id) {
+        s_hold = HOLD_PLAYBACK;                              /* it is being listened to: until the song is over */
+        read_messages(pdMS_TO_TICKS(500));
+        if (s_cancel) { library_add(j->src); s_hold = HOLD_NO; return false; }
+    }
+    s_hold = HOLD_NO;
+    return remove(j->src) == 0;
+}
+
+static void set_done(uint32_t id, job_state_t st, rn_result_t err, bool deleted)
+{
+    job_t *j = find(id);
+    if (j) {
+        lock();
+        j->state = (uint8_t)st;
+        j->error = (uint8_t)err;
+        j->permille = st == JOB_DONE ? 1000 : 0;
+        j->source_deleted = deleted;
+        unlock();
+        s_dirty = true;
+    }
+    save();
+    tell(id, j ? st : JOB_GONE, st == JOB_DONE);
+}
+
+static void run(const job_t *job)
+{
+    static job_t j;                                          /* a copy: the list may move while we work */
+    j = *job;
+    s_running = j.id;
+    s_cancel = false;
+    lock(); find(j.id)->state = JOB_RUNNING; unlock();
+    s_dirty = true;
+    tell(j.id, JOB_RUNNING, false);
+
+    bool wav = j.kind == JOB_EFFECTS && j.to_wav;
+    const char *ext = wav ? "wav" : "opus", *tmp = wav ? DIR_TMP "/work.wav" : DIR_TMP "/work.opus";
+    rn_result_t rc = RN_OK;
+    /* dst is written down before the file gets that name: if it is there, only the end is missing */
+    if (!j.dst[0] || !rf_exists(j.dst)) {
+        TickType_t told = xTaskGetTickCount();
+        if (!gate()) rc = RN_STOPPED;
+        else if (j.kind == JOB_CONVERT) rc = render_convert(j.src, tmp, j.kbps, tick, &told);
+        else rc = render_effects(j.src, tmp, wav, j.kbps, &j.fx, tick, &told);
+        /* read it back: a copy that isn't as long as its source is no copy */
+        uint32_t was = 0, is = 0;
+        if (rc == RN_OK && (!duration(tmp, &is) || !duration(j.src, &was) || (j.kind == JOB_CONVERT && (is + 30 < was || is > was + 30)))) {
+            ESP_LOGE(TAG, "%s: %u ms became %u", j.src, (unsigned)was, (unsigned)is);
+            rc = RN_ERR_WRITE;
+        }
+        if (rc == RN_OK && !name_next_to(j.src, j.kind == JOB_EFFECTS ? " (edited)" : "", ext, j.dst, sizeof j.dst)) rc = RN_ERR_WRITE;
+        if (rc == RN_OK) {
+            job_t *l = find(j.id);
+            lock(); if (l) memcpy(l->dst, j.dst, sizeof l->dst); unlock();
+            s_dirty = true;
+            save();
+            if (rename(tmp, j.dst) != 0) rc = RN_ERR_WRITE;
+        }
+        if (rc != RN_OK) remove(tmp);
+    }
+    if (rc == RN_STOPPED) { s_running = 0; save(); return; }
+    bool ok = rc == RN_OK, deleted = false;
+    if (ok && library_add(j.dst) == LIB_NONE) { ok = false; rc = RN_ERR_READ; }
+    if (ok && j.kind == JOB_CONVERT && j.delete_source && rf_exists(j.src)) deleted = replace_source(&j);
+    else if (ok && j.kind == JOB_CONVERT && j.delete_source) { library_remove(j.src); deleted = true; }
+    if (!ok) ESP_LOGE(TAG, "%s: failed (%d)", j.src, rc);
+    set_done(j.id, ok ? JOB_DONE : JOB_FAILED, rc, deleted);
+    s_running = 0;
+}
+
+static void jobs_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        const job_t *next = NULL;
+        for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING) next = &s_jobs[i];
+        s_hold = s_paused ? HOLD_PAUSED : HOLD_NO;
+        if (next && !s_paused) run(next);
+        else read_messages(portMAX_DELAY);
+        read_messages(0);
+    }
+}
+
+/* ---- any task ---- */
+bool jobs_init(void)
+{
+    if (s_msgs) return true;
+    if (rf_mkdirs(DIR_TMP)) return false;
+    remove(DIR_TMP "/work.wav");
+    remove(DIR_TMP "/work.opus");
+    s_lock = xSemaphoreCreateMutex();
+    s_jobs = heap_caps_calloc(JOBS_MAX, sizeof *s_jobs, MALLOC_CAP_SPIRAM);
+    s_msgs = xQueueCreate(16, sizeof(msg_t));
+    if (!s_lock || !s_jobs || !s_msgs) return false;
+    load();
+    /* The lowest priority there is, on the player's core: it only gets what nobody else wants. */
+    return xTaskCreatePinnedToCoreWithCaps(jobs_task, "jobs", STACK, NULL, 0, NULL, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+}
+
+static bool send(msg_t m) { return s_msgs && xQueueSend(s_msgs, &m, pdMS_TO_TICKS(50)) == pdTRUE; }
+
+bool jobs_add(const job_t *j)
+{
+    job_t *c = heap_caps_malloc(sizeof *c, MALLOC_CAP_SPIRAM);
+    if (!c) return false;
+    *c = *j;
+    if (send((msg_t){ .kind = M_ADD, .job = c })) return true;
+    free(c);
+    return false;
+}
+void jobs_cancel(uint32_t id)  { send((msg_t){ .kind = M_CANCEL, .id = id }); }
+void jobs_retry(uint32_t id)   { send((msg_t){ .kind = M_RETRY, .id = id }); }
+void jobs_clear_done(void)     { send((msg_t){ .kind = M_CLEAR }); }
+void jobs_pause(bool on)       { send((msg_t){ .kind = M_PAUSE, .id = on }); }
+bool jobs_paused(void)         { return s_paused; }
+job_hold_t jobs_hold(void)     { return s_hold; }
+
+uint32_t jobs_list(job_t *out, uint32_t cap)
+{
+    if (!s_lock || !s_jobs) return 0;
+    lock();
+    uint32_t n = s_n < cap ? s_n : cap;
+    memcpy(out, s_jobs, n * sizeof *out);
+    unlock();
+    return n;
+}

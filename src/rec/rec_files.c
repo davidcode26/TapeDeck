@@ -1,4 +1,5 @@
 #include "rec/rec_files.h"
+#include <pthread.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -76,7 +77,10 @@ int rf_write_file(const char *path, const void *data, size_t len)
     return rc;
 }
 
-int rf_m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
+static pthread_mutex_t s_playlists = PTHREAD_MUTEX_INITIALIZER;
+void rf_playlists_lock(bool take) { if (take) pthread_mutex_lock(&s_playlists); else pthread_mutex_unlock(&s_playlists); }
+
+static int m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
 {
     bool fresh = !rf_exists(playlist);
     FILE *f = fopen(playlist, "a");
@@ -84,6 +88,14 @@ int rf_m3u_append(const char *playlist, const char *entry, uint32_t secs, const 
     if (fresh) fputs("#EXTM3U\n", f);
     fprintf(f, "#EXTINF:%u,%s - %s\n%s\n", (unsigned)secs, artist ? artist : "", title ? title : "", entry);
     return fclose(f) == 0 ? 0 : -1;
+}
+
+int rf_m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
+{
+    rf_playlists_lock(true);
+    int rc = m3u_append(playlist, entry, secs, artist, title);
+    rf_playlists_lock(false);
+    return rc;
 }
 
 uint64_t rf_fnv1a64(uint64_t h, const void *data, size_t len)

@@ -257,7 +257,7 @@ dependencies:
       require: private
       version: '>=5.5.3'
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     targets:
     - esp32s2
@@ -331,7 +331,8 @@ direct_dependencies:
 - espressif/esp_audio_codec
 - espressif/esp_lcd_touch_gt911
 - espressif/esp_muxer
+- espressif/usb
 - idf
-manifest_hash: 1d127516b6fd255a1f627c877c31fd996c6275749fcfba68a35303302d49610a
+manifest_hash: 91f4e83221c326cbfb6f0c015bb3746a27ed4c705da4cb49114436061b145458
 target: esp32s31
 version: 3.0.0

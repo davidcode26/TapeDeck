@@ -22,15 +22,16 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
     </a>
     <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">SETTINGS</h1>
     <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 20px; color: #B98535;">FW 0.1 · IDF 6.1.1</div>
+    <a href="Workbench.dc.html" style="margin-left: auto; display: flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">WORKBENCH</a>
     <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
 
   <div style="position: absolute; left: 16px; top: 58px; width: 768px; height: 410px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;">
     <sc-for list="{{columns}}" as="col" hint-placeholder-count="2">
-      <div style="display: flex; flex-direction: column; gap: 3px; padding: 8px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
-        <div style="align-self: flex-start; padding: 2px 8px; margin-bottom: 4px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1deg);">{{col.title}}</div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 4px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
+        <div style="align-self: flex-start; padding: 2px 8px; margin-bottom: 1px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1deg);">{{col.title}}</div>
         <sc-for list="{{col.rows}}" as="r" hint-placeholder-count="6">
-          <div style="display: flex; align-items: center; gap: 8px; min-height: 42px; border-bottom: 1px solid #302f35;">
+          <div style="display: flex; align-items: center; gap: 8px; min-height: 36px; border-bottom: 1px solid #302f35;">
             <div style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0;">
               <span style="font-size: 16px; line-height: 18px; font-weight: 600;">{{r.label}}</span>
               <span style="font-size: 12px; line-height: 14px; color: #A8A4AE;">{{r.hint}}</span>
@@ -59,7 +60,7 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = {
-      source: 'PHONE', miclevel: 'AUTO', blank: '5 min', mode: 'DIRECT', bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
+      source: 'PHONE', miclevel: 'AUTO', nr: false, blank: '5 min', mode: 'DIRECT', micfmt: 'OPUS', usbkhz: '48', voice: 'NORMAL', echo: true, bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
       reconnect: true, resume: true, counter: '000', sounds: true, tape: 'OFF',
     };
   }
@@ -84,18 +85,23 @@ class Component extends DCLogic {
     return {
       columns: [
         { title: 'RECORDING', rows: [
-          choice('source', 'Record from', 'Bluetooth, or the room', ['PHONE', 'MICS']),
+          choice('source', 'Record from', 'Phone or microphone', ['PHONE', 'MICS', 'USB', 'HEADSET']),
           choice('miclevel', 'Microphone level', 'By hand: use the fader on the deck', ['AUTO', 'BY HAND']),
+          toggle('nr', 'Noise reduction', 'For speech: 16 kHz mono'),
+          choice('micfmt', 'Microphones record to', 'WAV: every sample, larger files', ['OPUS', 'WAV']),
+          choice('usbkhz', 'USB microphone to WAV', 'Highest rate, kHz', ['48', '96', '192']),
           choice('mode', 'Type (phone)', 'DIRECT: AAC to .m4a · OPUS: transcode', ['DIRECT', 'OPUS']),
           choice('bitrate', 'Opus bitrate', 'kbps, VBR', ['128', '160', '192', '256']),
           choice('noaac', 'No AAC from phone?', 'In DIRECT mode', ['USE OPUS', 'SKIP']),
           toggle('split', 'Split on track change', 'One file per song'),
           toggle('partial', 'Keep partial songs', 'Songs you joined mid-way'),
-          choice('minlen', 'Minimum length', 'Drop ads and skips', ['10 s', '20 s', '30 s']),
         ] },
         { title: 'PLAYBACK & DECK', rows: [
           toggle('reconnect', 'Auto-reconnect speaker', 'Use the last speaker on PLAY'),
           toggle('resume', 'Resume where I left off', 'The tape stays put'),
+          choice('minlen', 'Minimum length', 'Drop ads and skips', ['10 s', '20 s', '30 s']),
+          choice('voice', 'Karaoke voice', 'How loud over the music', ['SOFT', 'NORMAL', 'LOUD']),
+          toggle('echo', 'Echo on the voice', 'For singing along'),
           choice('counter', 'Tape counter', 'Mechanical digits or time', ['000', 'M:SS']),
           choice('blank', 'Blank screen after', 'On battery, also during tapes', ['NEVER', '1 min', '5 min']),
           toggle('sounds', 'Deck sounds', 'Key clunks and motor whirr'),

@@ -2,6 +2,8 @@
  * fake microphone counts blocks, so a lost, repeated or reordered block shows up in the file. */
 #include "fake.h"
 #include "audio/mic.h"
+#include "audio/usb_mic.h"
+#include "bt/bt_mic.h"
 #include "rec/recorder.h"
 #include <dirent.h>
 #include <sys/stat.h>
@@ -38,23 +40,23 @@ void *xRingbufferReceive(RingbufHandle_t r, size_t *n, TickType_t w)
 }
 void vRingbufferReturnItem(RingbufHandle_t r, void *p)
 { struct item *i = (struct item *)((uint8_t *)p - offsetof(struct item, d)); pthread_mutex_lock(&r->m); r->used -= i->n; pthread_mutex_unlock(&r->m); free(i); }
-size_t xRingbufferGetCurFreeSize(RingbufHandle_t r) { return r->cap - r->used; }
+size_t xRingbufferGetCurFreeSize(RingbufHandle_t r) { pthread_mutex_lock(&r->m); size_t n = r->cap - r->used; pthread_mutex_unlock(&r->m); return n; }
 
 /* codecs */
 esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; (void)h; CHECK(!"decoder used"); return -1; }
 esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; return -1; }
 esp_audio_err_t esp_aac_dec_close(void *h) { (void)h; return 0; }
-static int s_enc_open;
+static _Atomic int s_enc_open; static _Atomic bool s_voice_enc;
 esp_audio_err_t esp_opus_enc_open(void *c, uint32_t n, void **h)
-{ esp_opus_enc_config_t *e = c; (void)n; CHECK(e->sample_rate == 48000 && e->channel == 2 && e->bitrate == 160000); s_enc_open++; *h = malloc(1); return 0; }
+{ esp_opus_enc_config_t *e = c; (void)n; bool v = e->channel == 1; CHECK(v ? e->sample_rate == 16000 && e->bitrate == 32000 : e->sample_rate == 48000 && e->channel == 2 && e->bitrate == 160000); s_voice_enc = v; s_enc_open++; *h = malloc(1); return 0; }
 esp_audio_err_t esp_opus_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o)
-{ (void)h; CHECK(i->len == 960 * 4); o->buffer[0] = 0xfc; memcpy(o->buffer + 1, i->buffer, 4); o->encoded_bytes = 5; return 0; }
+{ (void)h; CHECK(i->len == (s_voice_enc ? 640 : 960 * 4)); o->buffer[0] = 0xfc; memcpy(o->buffer + 1, i->buffer, 4); o->encoded_bytes = 5; return 0; }
 esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { (void)h; (void)i; return -1; }
 esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { (void)h; *in = 3840; *out = 1500; return 0; }
 void esp_opus_enc_close(void *h) { s_enc_open--; free(h); }
 
 /* the codec chip: 100x faster than life; block n carries n on the left, -n on the right */
-static int s_reg[256], s_opened, s_held; static float s_gain; static volatile int s_block; static volatile bool s_go = true, s_loud, s_dead;
+static int s_reg[256], s_opened, s_held; static float s_gain; static _Atomic int s_block; static _Atomic bool s_go = true, s_loud, s_dead;
 int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *fs) { (void)d; CHECK(s_held); CHECK(fs->sample_rate == 48000 && fs->channel == 2 && fs->bits_per_sample == 16); s_opened++; return 0; }
 int esp_codec_dev_close(esp_codec_dev_handle_t d) { (void)d; s_opened--; return 0; }
 int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
@@ -73,18 +75,41 @@ int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db) { (void)d; s_g
 esp_codec_dev_handle_t board_codec(void) { static int x; return &x; }
 static int s_amp_off; void board_amp_off(void) { s_amp_off++; }
 bool deck_sounds_hold(bool h) { s_held = h; return true; }
-static volatile unsigned s_vu; void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t r, uint32_t in) { (void)p; (void)n; (void)ch; (void)r; (void)in; s_vu++; }
+static _Atomic unsigned s_vu; void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t r, uint32_t in) { (void)p; (void)n; (void)ch; (void)r; (void)in; s_vu++; }
 void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i) { (void)a; (void)l; (void)r; (void)c; (void)i; }
 void vu_reset(void) {}
+
+/* the other microphones have tests of their own (test_usb_mic, test_bt_mic); here a USB one stands in */
+static int s_usb_on, s_usb_level; static _Atomic bool s_usb_gone;
+esp_err_t usb_mic_start(void) { s_usb_on++; return 0; }
+void usb_mic_stop(void) { s_usb_on--; }
+void usb_mic_set_level(bool a, int l) { s_usb_level = a ? -1 : l; }
+esp_err_t usb_mic_read(int16_t *o, size_t n, bool *clip) { CHECK(n == 960); if (s_usb_gone) { usleep(1000); return -1; } int e = esp_codec_dev_read(NULL, o, 3840); if (s_loud) *clip = true; return e; }
+/* or, raw: 6 channels of 24 bit at 96 kHz; every sample carries its block and channel */
+static _Atomic unsigned s_rblock; static wav_fmt_t s_rfmt = { 96000, 6, 24, false };
+esp_err_t usb_mic_start_raw(uint32_t max, wav_fmt_t *f) { CHECK(max == 96000); s_usb_on++; *f = s_rfmt; return 0; }
+esp_err_t usb_mic_read_raw(void *o)
+{
+    while (!s_go) usleep(100);
+    usleep(200); s_block++;
+    uint8_t *p = o; unsigned b = ++s_rblock;
+    for (int i = 0; i < 960; i++) for (int c = 0; c < 6; c++) { *p++ = (uint8_t)b; *p++ = (uint8_t)(b >> 8); *p++ = (uint8_t)c; }
+    if (s_loud) p[-1] = 0x7f, p[-2] = 0xff;
+    return 0;
+}
+esp_err_t bt_mic_start(void) { return -1; }
+void bt_mic_stop(void) {}
+void bt_mic_set_level(bool a, int l) { (void)a; (void)l; }
+esp_err_t bt_mic_read(int16_t *o, size_t n, bool *clip) { (void)o; (void)n; (void)clip; return -1; }
 
 /* the app */
 static deck_settings_t s_set = { .rec_mode = REC_MODE_LOSSLESS, .opus_bitrate_kbps = 160, .auto_split_tracks = true, .min_track_seconds = 20 };
 deck_settings_t *app_settings(void) { return &s_set; }
-static td_saved_track_t s_saved[8]; static volatile int s_nsaved, s_ndisc, s_nerr, s_lasterr = -1;
+static td_saved_track_t s_saved[32]; static _Atomic int s_nsaved, s_ndisc, s_nerr, s_lasterr = -1;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
     (void)n;
-    if (id == TD_EVT_REC_TRACK_SAVED) { s_saved[s_nsaved] = *(const td_saved_track_t *)d; s_nsaved++; }
+    if (id == TD_EVT_REC_TRACK_SAVED) { CHECK(s_nsaved < 32); s_saved[s_nsaved] = *(const td_saved_track_t *)d; s_nsaved++; }
     if (id == TD_EVT_REC_DISCARDED) s_ndisc++;
     if (id == TD_EVT_REC_ERROR) { s_nerr++; s_lasterr = *(const td_rec_error_t *)d; }
     return 0;
@@ -92,14 +117,37 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 
 static void blocks(int n) { int to = s_block + n; s_go = true; while (s_block < to) usleep(50); s_go = false; usleep(3000); }
 
+static wav_info_t slurp(const char *path, uint8_t **d, size_t *n)
+{
+    bf_t *f = bf_open(path, BF_READ); wav_info_t w;
+    CHECK(f && wav_parse(f, &w) == 0);
+    *n = (size_t)w.frames * wav_frame_bytes(&w.fmt); *d = malloc(*n);
+    CHECK(bf_seek(f, w.data_off) == 0 && bf_read(f, *d, *n) == *n); bf_close(f);
+    return w;
+}
+
 int main(void)
 {
     s_go = false;
     CHECK(recorder_init() == 0);
 
+#ifdef BIGFILE_MAX
+    /* a card whose format allows only small files: the recording goes on in the next one by itself */
+    mic_set_level(true, 0);
+    CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL) == 0);
+    for (int i = 0; i < 4; i++) { blocks(100); usleep(1000000); }     /* files are named to the second */
+    recorder_stop();
+    s_go = true;                                       /* mic_stop waits for the block being read */
+    mic_stop();
+    CHECK(s_nerr == 0 && s_ndisc == 0 && s_nsaved >= 3);
+    for (int i = 0; i < s_nsaved; i++) printf("%s\n", s_saved[i].path);
+    fprintf(stderr, "test_mic (small files) OK: %d files\n", s_nsaved);
+    return 0;
+#endif
+
     /* ready to record: meters move, nothing is written, the level can be set either way */
     mic_set_level(true, 0);
-    CHECK(mic_start() == 0 && s_opened == 1 && s_amp_off == 1);
+    CHECK(mic_start(MIC_BOARD, 0) == 0 && s_opened == 1 && s_amp_off == 1);
     CHECK(s_reg[0x2b] == 0xF7 && (s_reg[0x2c] & 31) == 15 && (s_reg[0x2d] & 31) == 24 && s_gain == 18.5f);
     mic_set_level(false, 99); CHECK(s_reg[0x2b] == 0 && s_gain == 36.5f);
     mic_set_level(false, -1); CHECK(s_gain == 3.5f);
@@ -111,7 +159,7 @@ int main(void)
     recorder_push_meta(&phone);
     recorder_note_position(60000);
     recorder_new_tape();
-    CHECK(recorder_start(REC_MODE_LOSSLESS, true) == 0);
+    CHECK(recorder_start(REC_MODE_LOSSLESS, REC_IN_MIC, NULL) == 0);
     blocks(150);
     recorder_pause(true); blocks(40); recorder_pause(false);
     blocks(50);
@@ -127,17 +175,80 @@ int main(void)
     CHECK(strlen(s_saved[0].title) == 19 && strstr(s_saved[0].path, "/Microphones/Tape 01/") && strstr(s_saved[0].path, ".opus"));
 
     /* a slip of the finger is dropped, 1.5 s is not (the 20 s rule is for songs) */
-    CHECK(recorder_start(REC_MODE_OPUS, true) == 0); blocks(20); recorder_stop();
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL) == 0); blocks(20); recorder_stop();
     CHECK(s_ndisc == 1 && s_nsaved == 2);
-    CHECK(recorder_start(REC_MODE_OPUS, true) == 0); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == 3);
+
+    /* noise reduction: 16 kHz mono, and the clock still right */
+    mic_set_voice(true);
+    blocks(5);
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_VOICE, NULL) == 0); blocks(100); recorder_stop();
+    CHECK(s_nsaved == 4 && s_voice_enc && s_saved[3].duration_ms >= 1960 && s_saved[3].duration_ms <= 2040);
+    mic_set_voice(false);
+    blocks(5);
 
     /* microphones that stop answering are reported once */
     s_dead = true; s_go = true; usleep(1300000);
     CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_MIC);
     mic_stop();
     CHECK(s_opened == 0 && !s_held);
-    for (int i = 0; i < s_nsaved; i++) printf("%s\n", s_saved[i].path);
+
+    /* a USB microphone: same path, the codec chip stays closed; a headset that can't start leaves nothing held */
+    s_dead = false; s_go = false; s_nerr = 0;
+    mic_set_level(false, 7);
+    int regs = s_reg[0x2b];
+    CHECK(mic_start(MIC_USB, 0) == 0 && s_usb_on == 1 && s_opened == 0 && s_usb_level == 7 && s_held && s_reg[0x2b] == regs);
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL) == 0); blocks(100); recorder_stop();
+    CHECK(s_nsaved == 5 && s_saved[4].duration_ms >= 1960 && s_saved[4].duration_ms <= 2040);
+    s_loud = true; blocks(3); s_loud = false; CHECK(mic_clipped());
+    s_usb_gone = true; s_go = true; usleep(1400000); CHECK(s_nerr == 1);
+    mic_stop(); CHECK(s_usb_on == 0 && !s_held);
+    CHECK(mic_start(MIC_HEADSET, 0) != 0 && !s_held);
+    int opus = s_nsaved;
+
+    /* to WAV: the same 48 kHz stereo or 16 kHz mono; clips split without a gap; nothing encoded */
+    s_dead = false; s_nerr = 0; s_go = false;
+    const wav_fmt_t w48 = { 48000, 2, 16, false }, w16 = { 16000, 1, 16, false };
+    CHECK(mic_start(MIC_BOARD, 0) == 0);
+    blocks(5);
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, &w48) == 0); blocks(75); usleep(1100000); recorder_split_now(); blocks(75); recorder_stop();
+    CHECK(s_nsaved == opus + 2 && s_enc_open == 0 && strstr(s_saved[opus].path, ".wav") && s_saved[opus].duration_ms % 20 == 0);
+    uint8_t *a, *b; size_t an, bn;
+    wav_info_t wi = slurp(s_saved[opus].path, &a, &an), wj = slurp(s_saved[opus + 1].path, &b, &bn);
+    CHECK(wi.fmt.rate == 48000 && wi.fmt.channels == 2 && !strcmp(wi.artist, "Microphones") && wi.frames * 1000 / 48000 == s_saved[opus].duration_ms && wj.frames);
+    CHECK(((int16_t *)(void *)b)[0] == ((int16_t *)(void *)a)[an / 2 - 2] + 1);
+    for (size_t i = 0; i + 3840 < an; i += 3840) CHECK(((int16_t *)(void *)(a + i + 3840))[0] == ((int16_t *)(void *)(a + i))[0] + 1);
+    free(a); free(b);
+    mic_set_voice(true); blocks(5);
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_VOICE, &w16) == 0); blocks(75); recorder_stop();
+    CHECK(s_nsaved == opus + 3 && s_saved[opus + 2].duration_ms >= 1400 && s_saved[opus + 2].duration_ms <= 1600);
+    mic_set_voice(false);
+    s_go = true; mic_stop(); s_go = false;
+
+    /* a microphone with many channels: every bit of every one, in order, with a pause */
+    CHECK(mic_start(MIC_USB, 96000) == 0);
+    wav_fmt_t rf = mic_raw_format();
+    CHECK(rf.channels == 6 && rf.rate == 96000);
+    unsigned vu = s_vu; s_loud = true; blocks(5); s_loud = false; CHECK(s_vu >= vu + 5 && mic_clipped());
+    CHECK(recorder_start(REC_MODE_LOSSLESS, REC_IN_MIC, &rf) == 0);
+    blocks(150); recorder_pause(true); blocks(10); recorder_pause(false); blocks(150);
+    recorder_stop();
+    s_go = true; mic_stop();
+    CHECK(s_nsaved == opus + 4 && s_nerr == 0 && s_saved[opus + 3].duration_ms >= 2980 && s_saved[opus + 3].duration_ms <= 3020);
+    wi = slurp(s_saved[opus + 3].path, &a, &an);
+    CHECK(wi.fmt.channels == 6 && wi.fmt.bits == 24 && wi.fmt.rate == 96000);
+    unsigned was = 0, jumps = 0;
+    for (size_t i = 0; i < an; i += 3) {
+        unsigned bl = a[i] | a[i + 1] << 8;
+        CHECK(a[i + 2] == i / 3 % 6);
+        if (i % (960 * 18) == 0) { if (i && bl != was + 1) jumps++; } else CHECK(bl == was);
+        was = bl;
+    }
+    CHECK(jumps == 1);
+    free(a);
+
+    for (int i = 0; i < opus; i++) printf("%s\n", s_saved[i].path);
     fprintf(stderr, "test_mic OK\n");
     return 0;
 }

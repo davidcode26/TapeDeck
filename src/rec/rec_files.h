@@ -22,6 +22,7 @@ int      rf_write_file(const char *path, const void *data, size_t len);
 /* Appends an #EXTINF entry, creating the playlist with #EXTM3U if needed. */
 int      rf_m3u_append(const char *playlist, const char *entry_path, uint32_t seconds,
                        const char *artist, const char *title);
+void     rf_playlists_lock(bool take);                    /* for whoever rewrites one; rf_m3u_append takes it itself */
 uint64_t rf_fnv1a64(uint64_t h, const void *data, size_t len);
 #define  RF_FNV64_INIT 0xcbf29ce484222325ULL
 

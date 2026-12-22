@@ -1,6 +1,7 @@
 #include "play/player.h"
 #include "audio/vu.h"
-#include "play/media_read.h"
+#include "play/decoder.h"
+#include "audio/spk_out.h"
 #include "lib/cover.h"
 #include "lib/library.h"
 #include "bt/bt_source.h"
@@ -9,9 +10,6 @@
 #include "rec/recorder.h"      /* TD_LIB_DIR */
 #include "app/app_state.h"
 #include "app/app_events.h"
-#include "decoder/impl/esp_aac_dec.h"
-#include "decoder/impl/esp_opus_dec.h"
-#include "decoder/impl/esp_mp3_dec.h"
 #include "encoder/impl/esp_sbc_enc.h"
 #include "encoder/impl/esp_aac_enc.h"
 #include "esp_heap_caps.h"
@@ -28,14 +26,13 @@
 static const char *TAG = "player";
 
 #define LEAD_US        120000   /* keep this much audio queued ahead of real time in the stack */
+#define SPK_LEAD_US    70000    /* the board's own speaker: 100 ms fit, and sliders answer sooner */
 #define FRAME_MAX      8192     /* largest compressed input frame we read */
 #define FIFO_FRAMES    16384    /* PCM FIFO at the output rate, stereo */
 #define POS_EVERY_MS   1000
 
 typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE } cmd_kind_t;
-typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n; } cmd_t;    /* ids: C_PLAY, owned; NULL = the library */
-
-typedef enum { DEC_NONE, DEC_AAC, DEC_OPUS, DEC_MP3 } dec_kind_t;
+typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; } cmd_t;    /* ids: C_PLAY, owned; NULL = the library */
 
 /* everything about the track being read (which, in transcode mode, is what is heard
  * give or take one encoder frame) */
@@ -58,20 +55,16 @@ static uint32_t  s_qlen, s_qpos;
 static bool      s_shuffle;
 
 /* state, written only by the player task */
-static td_play_state_t s_state = TD_PLAY_STOPPED;
+static _Atomic td_play_state_t s_state = TD_PLAY_STOPPED;
 static track_t   s_cur;
-static volatile uint32_t s_pos_ms;
-static volatile uint32_t s_start_ms;          /* C_PLAY: start this far into the first track */
-static volatile uint32_t s_cur_id = 0xFFFFFFFFu;
+static _Atomic uint32_t s_pos_ms;
+
+static _Atomic uint32_t s_cur_id = 0xFFFFFFFFu;
 static uint32_t *s_list, s_nlist;             /* what is being played, in its own order; NULL = the library */
 static uint32_t  s_last_pos_post;
 
 /* decode */
-static dec_kind_t s_dec_kind;
-static void      *s_dec;
-static uint8_t    s_dec_ch;
-static uint32_t   s_dec_rate;
-static int16_t   *s_pcm;  static size_t s_pcm_cap;      /* decoder output, bytes */
+static decoder_t  s_dec;
 static rs_t      *s_rs;   static uint32_t s_rs_in;      /* resampler and its input rate */
 static int16_t   *s_rs_out; static size_t s_rs_out_frames;
 
@@ -87,12 +80,34 @@ static uint8_t   *s_frame;                               /* compressed input fra
 static uint32_t   s_rtp_ts;
 static int64_t    s_t0_us; static uint64_t s_sent_us;    /* pacing */
 static uint32_t   s_out_rate; static uint8_t s_out_ch;
+static bool       s_local;                               /* to the board's own speaker: PCM, no encoder */
+static _Atomic int32_t s_lead_ms = INT32_MAX;           /* see player_lead_ms */
+static _Atomic uint32_t s_heard_ms;
+
+/* effects, set from the workbench screen */
+static portMUX_TYPE s_fx_mux = portMUX_INITIALIZER_UNLOCKED;
+static fx_params_t  s_fx_want;
+static _Atomic bool s_fx_want_on;
+static _Atomic uint32_t s_fx_gen;
+static uint32_t     s_fx_seen;
+static fx_params_t  s_fx_now;
+static fx_t        *s_fx; static uint32_t s_fx_rate; static uint8_t s_fx_ch;
+static bool         s_fx_on;
+
+/* ---- where it goes: a Bluetooth speaker, or the one on the board --------------------- */
+static const bt_src_link_t k_spk = { .codec = TD_CODEC_UNKNOWN, .sample_rate = SPK_RATE, .channels = 2 };
+static const bt_src_link_t *out_link(void) { return spk_out_selected() ? &k_spk : bt_source_link(); }
+static bool out_streaming(void) { return spk_out_selected() ? spk_out_running() : bt_source_streaming(); }
+static bool out_connected(void) { return spk_out_selected() || bt_source_connected(); }
+static void out_start(void) { if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
+static void out_stop(void) { spk_out_stop(); bt_source_stream_stop(); }
+bool player_can_start(void) { return out_connected(); }
 
 static void *ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
 /* how long until audio produced now comes out of the speaker: what is queued ahead of
  * real time plus a typical A2DP sink delay */
-#define SPEAKER_DELAY_MS 150
+#define SPEAKER_DELAY_MS (s_local ? 30 : 150)
 static uint32_t heard_in_ms(void)
 {
     int64_t ahead = s_t0_us ? (int64_t)s_sent_us - (esp_timer_get_time() - s_t0_us) : 0;
@@ -106,53 +121,6 @@ static void post_state(td_play_state_t st)
     s_state = st;
     td_post(TD_EVT_PLAYBACK_STATE, &st, sizeof st);
     bt_avrc_play_set_status(st, s_pos_ms);
-}
-
-/* ---- decoder --------------------------------------------------------------------- */
-static void dec_close(void)
-{
-    if (s_dec_kind == DEC_AAC) esp_aac_dec_close(s_dec);
-    else if (s_dec_kind == DEC_OPUS) esp_opus_dec_close(s_dec);
-    else if (s_dec_kind == DEC_MP3) esp_mp3_dec_close(s_dec);
-    s_dec = NULL;
-    s_dec_kind = DEC_NONE;
-}
-
-static bool dec_open(const media_info_t *mi)
-{
-    dec_kind_t want = mi->fmt == MF_OPUS ? DEC_OPUS : mi->fmt == MF_MP3 ? DEC_MP3 : DEC_AAC;
-    uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
-    if (s_dec && s_dec_kind == want && s_dec_rate == rate && s_dec_ch == mi->channels) {
-        /* same stream shape: keep the decoder for a gapless join, but drop its state */
-        if (want == DEC_OPUS) esp_opus_dec_reset(s_dec);
-        if (want == DEC_MP3) esp_mp3_dec_reset(s_dec);
-        return true;
-    }
-    dec_close();
-    esp_audio_err_t rc;
-    if (want == DEC_AAC) {
-        esp_aac_dec_cfg_t c = ESP_AAC_DEC_CONFIG_DEFAULT();
-        c.sample_rate = rate;
-        c.channel = mi->channels;
-        c.bits_per_sample = 16;
-        c.no_adts_header = true;
-        rc = esp_aac_dec_open(&c, sizeof c, &s_dec);
-    } else if (want == DEC_MP3) {
-        rc = esp_mp3_dec_open(NULL, 0, &s_dec);
-    } else {
-        esp_opus_dec_cfg_t c = ESP_OPUS_DEC_CONFIG_DEFAULT();
-        c.sample_rate = 48000;
-        c.channel = mi->channels;
-        c.frame_duration = ESP_OPUS_DEC_FRAME_DURATION_INVALID;   /* any packet length */
-        c.self_delimited = false;
-        c.enable_plc = false;
-        rc = esp_opus_dec_open(&c, sizeof c, &s_dec);
-    }
-    if (rc != ESP_AUDIO_ERR_OK) { s_dec = NULL; ESP_LOGE(TAG, "decoder open failed: %d", rc); return false; }
-    s_dec_kind = want;
-    s_dec_rate = rate;
-    s_dec_ch = mi->channels;
-    return true;
 }
 
 /* ---- encoder ----------------------------------------------------------------------- */
@@ -206,7 +174,7 @@ static bool enc_open(const bt_src_link_t *l)
 /* ---- track handling ------------------------------------------------------------------ */
 static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 {
-    if (l->codec != TD_CODEC_AAC || mi->fmt != MF_M4A) return false;
+    if (l->codec != TD_CODEC_AAC || mi->fmt != MF_M4A || s_fx_on) return false;
     if (mi->aac_object != 2) return false;                         /* LC only */
     if (mi->sample_rate != l->sample_rate || mi->channels != l->channels) return false;
     if (mi->max_frame + BT_SRC_OVERHEAD > l->mtu) return false;
@@ -220,9 +188,10 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
-    const char *in = t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : "AAC";
+    const char *in = t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : "AAC";
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
-    if (t->pass) snprintf(out, cap, "AAC passthrough \xE2\x9C\x93");
+    if (l == &k_spk) snprintf(out, cap, "%s \xE2\x86\x92 this device", in);
+    else if (t->pass) snprintf(out, cap, "AAC passthrough \xE2\x9C\x93");
     else snprintf(out, cap, "%s \xE2\x86\x92 %s %u kHz", in, o, (unsigned)(l->sample_rate / 1000));
 }
 
@@ -244,8 +213,8 @@ static void load_art(const lib_track_t *t)
 
 static void close_track(void)
 {
-    s_cur_id = 0xFFFFFFFFu;
     mr_close(s_cur.r);
+    s_cur_id = 0xFFFFFFFFu;
     memset(&s_cur, 0, sizeof s_cur);
 }
 
@@ -253,15 +222,18 @@ static void close_track(void)
 static bool open_track(uint32_t qpos, bool announce)
 {
     close_track();
-    if (qpos >= s_qlen || !library_get(s_q[qpos], &s_cur.t)) return false;
+    if (qpos >= s_qlen) return false;
+    /* said before looking: a workbench job takes a song out of the library, then checks that it isn't
+     * this one, then deletes the file */
+    s_cur_id = s_q[qpos];
+    if (!library_get(s_q[qpos], &s_cur.t)) { close_track(); return false; }
     s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
-    if (!s_cur.r) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); return false; }
-    s_cur_id = s_cur.t.id;
-    const bt_src_link_t *l = bt_source_link();
+    if (!s_cur.r) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
+    const bt_src_link_t *l = out_link();
     s_cur.pass = can_pass(&s_cur.mi, l);
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
     s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
-    if (!s_cur.pass && !dec_open(&s_cur.mi)) { close_track(); return false; }
+    if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
     s_qpos = qpos;
     s_pos_ms = 0;
     s_last_pos_post = 0;
@@ -320,6 +292,7 @@ static void fifo_push(const int16_t *pcm, size_t frames, uint8_t ch)
             d[i] = (int16_t)(((int32_t)pcm[i * 2] + pcm[i * 2 + 1]) / 2);
         }
     }
+    if (s_fx) fx_process(s_fx, d, frames);
     s_fifo_n += frames;
 }
 
@@ -336,7 +309,7 @@ static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
         frames = s_cur.in_samples < s_cur.end ? (size_t)(s_cur.end - s_cur.in_samples) : 0;
     if (!frames) return;
     s_cur.in_samples += frames;
-    uint32_t rate = s_dec_rate;
+    uint32_t rate = s_dec.rate;
     s_pos_ms = (uint32_t)(s_cur.in_samples * 1000 / rate);
     if (rate == s_out_rate) { fifo_push(pcm, frames, ch); return; }
     if (!s_rs || s_rs_in != rate || rs_channels(s_rs) != ch) {
@@ -356,33 +329,11 @@ static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
     fifo_push(s_rs_out, n, ch);
 }
 
-static int decode_frame(const uint8_t *data, size_t len)
+static void decoded(void *ctx, int16_t *pcm, size_t frames, uint8_t ch)
 {
-    esp_audio_dec_in_raw_t in = { .buffer = (uint8_t *)data, .len = (uint32_t)len };
-    for (int guard = 0; in.len && guard < 4; guard++) {
-        esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)s_pcm, .len = (uint32_t)s_pcm_cap };
-        esp_audio_dec_info_t info = { 0 };
-        esp_audio_err_t rc = s_dec_kind == DEC_AAC ? esp_aac_dec_decode(s_dec, &in, &out, &info)
-                           : s_dec_kind == DEC_MP3 ? esp_mp3_dec_decode(s_dec, &in, &out, &info)
-                                                   : esp_opus_dec_decode(s_dec, &in, &out, &info);
-        if (rc == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > s_pcm_cap) {
-            int16_t *nb = heap_caps_realloc(s_pcm, out.needed_size, MALLOC_CAP_SPIRAM);
-            if (!nb) return -1;
-            s_pcm = nb;
-            s_pcm_cap = out.needed_size;
-            continue;
-        }
-        if (rc != ESP_AUDIO_ERR_OK) return -1;
-        uint8_t ch = info.channel ? info.channel : s_dec_ch;
-        if (out.decoded_size) {
-            vu_feed(s_pcm, out.decoded_size / (2u * ch), ch, s_dec_rate, heard_in_ms());
-            pcm_in(s_pcm, out.decoded_size / (2u * ch), ch);
-        }
-        if (s_dec_kind != DEC_AAC || !in.consumed) break;      /* Opus, MP3: one packet per call */
-        in.buffer += in.consumed;
-        in.len -= in.consumed;
-    }
-    return 0;
+    (void)ctx;
+    vu_feed(pcm, frames, ch, s_dec.rate, heard_in_ms());
+    pcm_in(pcm, frames, ch);
 }
 
 /* ---- sending ----------------------------------------------------------------------------- */
@@ -407,6 +358,13 @@ static bool flush_pkt(void)
 /* encode one encoder frame from the FIFO; packs SBC frames up to the MTU */
 static bool encode_one(void)
 {
+    if (s_local) {
+        spk_out_write(s_fifo, s_enc_frame_samples);
+        s_sent_us += (uint64_t)s_enc_frame_samples * 1000000u / s_out_rate;
+        s_fifo_n -= s_enc_frame_samples;
+        memmove(s_fifo, s_fifo + s_enc_frame_samples * 2, s_fifo_n * 2 * sizeof(int16_t));
+        return true;
+    }
     esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)s_fifo, .len = (uint32_t)s_enc_in_bytes };
     esp_audio_enc_out_frame_t out = { .buffer = s_enc_out, .len = (uint32_t)s_enc_out_bytes };
     esp_audio_err_t rc = s_enc_codec == TD_CODEC_SBC ? esp_sbc_enc_process(s_enc, &in, &out)
@@ -415,7 +373,7 @@ static bool encode_one(void)
     memmove(s_fifo, s_fifo + used * s_out_ch, (s_fifo_n - used) * s_out_ch * sizeof(int16_t));
     s_fifo_n -= used;
     if (rc != ESP_AUDIO_ERR_OK || !out.encoded_bytes) return true;
-    const bt_src_link_t *l = bt_source_link();
+    const bt_src_link_t *l = out_link();
     size_t room = l->mtu - BT_SRC_OVERHEAD;
     if (s_enc_codec == TD_CODEC_AAC) return send_packet(s_enc_out, out.encoded_bytes, 1, s_enc_frame_samples);
     if (s_pkt_len + out.encoded_bytes > room || s_pkt_frames >= 15) {   /* 4-bit frame count */
@@ -453,7 +411,7 @@ static bool pump(void)
         uint32_t samples;
         int rc = mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples);
         if (rc == 1 && len <= FRAME_MAX) {
-            if (decode_frame(s_frame, len) < 0) {
+            if (decoder_run(&s_dec, s_frame, len, decoded, NULL) < 0) {
                 ESP_LOGD(TAG, "bad frame");
                 /* right after an MP3 seek the first frames lack their predecessors: they still count */
                 s_cur.skip -= s_cur.skip < samples ? s_cur.skip : samples;
@@ -516,9 +474,10 @@ static void reset_output(void)
 static void stop_all(void)
 {
     close_track();
-    dec_close();
+    decoder_close(&s_dec);
+    if (s_fx) fx_reset(s_fx);
     reset_output();
-    bt_source_stream_stop();
+    out_stop();
     post_state(TD_PLAY_STOPPED);
     s_pos_ms = 0;
 }
@@ -538,26 +497,73 @@ static void seek_to(uint32_t ms)
         s_cur.in_samples = want;
         /* position only estimated: play to the end of the file rather than trim it */
         s_cur.end = mr_pos_exact(s_cur.r) ? s_cur.mi.total_samples : 0;
-        if (s_dec_kind == DEC_OPUS) esp_opus_dec_reset(s_dec);
-        if (s_dec_kind == DEC_MP3) esp_mp3_dec_reset(s_dec);
+        if (!s_cur.pass) decoder_reset(&s_dec);
     } else {
         s_cur.skip = 0;
-        s_cur.in_samples = (uint64_t)at * s_dec_rate / 1000;
-        if (s_dec_kind == DEC_AAC) { dec_close(); dec_open(&s_cur.mi); }
+        s_cur.in_samples = (uint64_t)at * s_cur.mi.sample_rate / 1000;
+        if (!s_cur.pass) decoder_reset(&s_dec);
     }
     s_pos_ms = s_cur.mi.fmt == MF_M4A ? at : ms;
     bt_avrc_play_set_status(s_state, s_pos_ms);
-    td_post(TD_EVT_PLAYBACK_POS, (const void *)&s_pos_ms, sizeof s_pos_ms);
+    uint32_t p = s_pos_ms;
+    td_post(TD_EVT_PLAYBACK_POS, &p, sizeof p);
+}
+
+/* ---- effects ------------------------------------------------------------------------------ */
+static void fx_ready(void)                                   /* one for the output as it is now */
+{
+    if (!s_out_rate) return;                                 /* link_ready comes back here */
+    if (!s_fx || s_fx_rate != s_out_rate || s_fx_ch != s_out_ch) {
+        fx_destroy(s_fx);
+        s_fx = fx_create(s_out_rate, s_out_ch);
+        s_fx_rate = s_out_rate;
+        s_fx_ch = s_out_ch;
+        if (!s_fx) ESP_LOGE(TAG, "no memory for effects");
+    }
+    if (s_fx) fx_set(s_fx, &s_fx_now);
+}
+
+/* a slider has moved. True: switched on or off, so passthrough has to be looked at again */
+static bool fx_poll(void)
+{
+    if (s_fx_gen == s_fx_seen) return false;
+    taskENTER_CRITICAL(&s_fx_mux);
+    s_fx_seen = s_fx_gen;
+    bool on = s_fx_want_on;
+    s_fx_now = on ? s_fx_want : (fx_params_t){ 0 };          /* off: glides to nothing, then costs nothing */
+    taskEXIT_CRITICAL(&s_fx_mux);
+    bool was = s_fx_on;
+    s_fx_on = on;
+    if (on || s_fx) fx_ready();
+    return on != was;
+}
+
+void player_set_fx(const fx_params_t *p)
+{
+    taskENTER_CRITICAL(&s_fx_mux);
+    s_fx_want_on = p != NULL;
+    if (p) s_fx_want = *p;
+    s_fx_gen++;
+    taskEXIT_CRITICAL(&s_fx_mux);
 }
 
 /* the link's codec is known: set up output for it */
 static bool link_ready(void)
 {
-    const bt_src_link_t *l = bt_source_link();
-    if (l->codec != TD_CODEC_AAC && l->codec != TD_CODEC_SBC) return false;
+    const bt_src_link_t *l = out_link();
+    s_local = l == &k_spk;
+    if (!s_local && l->codec != TD_CODEC_AAC && l->codec != TD_CODEC_SBC) return false;
+    if (s_out_rate != l->sample_rate && s_rs) { rs_destroy(s_rs); s_rs = NULL; }
+    if (s_out_rate != l->sample_rate || s_out_ch != l->channels) s_fifo_n = 0;
     s_out_rate = l->sample_rate;
     s_out_ch = l->channels;
-    return enc_open(l);
+    s_pkt_len = 0;
+    s_pkt_frames = 0;
+    if (s_fx_on || s_fx) fx_ready();                         /* even when off: it is still asked, and has to fit */
+    if (!s_local) return enc_open(l);
+    enc_close();
+    s_enc_frame_samples = SPK_RATE / 100;
+    return true;
 }
 
 static void handle(const cmd_t *c)
@@ -570,10 +576,9 @@ static void handle(const cmd_t *c)
         s_nlist = c->n;
         if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
         if (!open_track(0, true) && !advance(true)) { stop_all(); break; }
-        if (s_start_ms && s_qpos == 0 && s_start_ms + 5000 < s_cur.mi.duration_ms) seek_to(s_start_ms);
-        s_start_ms = 0;
-        post_state(bt_source_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
-        bt_source_stream_start();
+        if (c->start_ms && s_qpos == 0 && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);
+        post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+        out_start();
         break;
     case C_PAUSE:
     case C_RESUME:
@@ -582,12 +587,12 @@ static void handle(const cmd_t *c)
         bool pause = c->kind == C_PAUSE || (c->kind == C_TOGGLE && s_state != TD_PLAY_PAUSED);
         if (pause) {
             flush_pkt();
-            bt_source_stream_stop();
+            out_stop();
             post_state(TD_PLAY_PAUSED);
         } else {
             reset_output();
-            post_state(bt_source_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
-            bt_source_stream_start();
+            post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            out_start();
         }
         break;
     }
@@ -627,19 +632,21 @@ static void player_task(void *arg)
     s_fifo = ps_malloc((FIFO_FRAMES + 4096) * 2 * sizeof(int16_t));
     s_frame = ps_malloc(FRAME_MAX);
     s_pkt = malloc(1024 * 3);
-    s_pcm_cap = 6 * 1024 * 4;
-    s_pcm = ps_malloc(s_pcm_cap);
-    configASSERT(s_fifo && s_frame && s_pkt && s_pcm);
+    configASSERT(s_fifo && s_frame && s_pkt);
     bool have_enc = false;
 
     for (;;) {
         bool playing = s_cur.r && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
-        bool streaming = bt_source_streaming();
+        if (fx_poll()) have_enc = false;
+        bool streaming = out_streaming();
+        const int64_t lead = spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
+        if (!playing || !streaming) s_lead_ms = INT32_MAX;
         if (playing && streaming) {
             if (!s_t0_us) s_t0_us = esp_timer_get_time();
             int64_t ahead = (int64_t)s_sent_us - (esp_timer_get_time() - s_t0_us);
-            wait = ahead > LEAD_US ? pdMS_TO_TICKS((ahead - LEAD_US) / 1000 + 1) : 0;
+            wait = ahead > lead ? pdMS_TO_TICKS((ahead - lead) / 1000 + 1) : 0;
+            s_lead_ms = (int32_t)(ahead / 1000) + (lead < LEAD_US ? 50 : 0);
         } else if (playing) {
             wait = pdMS_TO_TICKS(50);                         /* waiting for the speaker */
         }
@@ -653,14 +660,14 @@ static void player_task(void *arg)
             have_enc = false;
             s_t0_us = 0;
             s_sent_us = 0;
-            if (bt_source_connected()) bt_source_stream_start();
+            if (out_connected()) out_start();
             continue;
         }
         if (!have_enc) {
             if (!link_ready()) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
             have_enc = true;
             /* the speaker's codec decides passthrough: re-evaluate for the open track */
-            bool pass = can_pass(&s_cur.mi, bt_source_link());
+            bool pass = can_pass(&s_cur.mi, out_link());
             if (pass != s_cur.pass) {
                 uint32_t at = s_pos_ms;
                 open_track(s_qpos, true);
@@ -676,6 +683,8 @@ static void player_task(void *arg)
             td_post(TD_EVT_PLAYBACK_ENDED, NULL, 0);
             continue;
         }
+        uint32_t lag = heard_in_ms();
+        s_heard_ms = s_pos_ms > lag ? s_pos_ms - lag : 0;
         if (s_pos_ms / POS_EVERY_MS != s_last_pos_post / POS_EVERY_MS) {
             s_last_pos_post = s_pos_ms;
             uint32_t p = s_pos_ms;
@@ -700,7 +709,6 @@ static void send_cmd(cmd_kind_t k, int32_t arg) { send((cmd_t){ .kind = k, .arg 
 
 esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle)
 {
-    s_start_ms = 0;
     app_settings()->shuffle = shuffle;
     if (send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .ids = ids, .n = n })) return ESP_OK;
     free(ids);
@@ -710,9 +718,7 @@ esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool sh
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms)
 {
     app_settings()->shuffle = shuffle;
-    s_start_ms = start_ms;
-    send_cmd(C_PLAY, (int32_t)first_id);
-    return ESP_OK;
+    return send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .start_ms = start_ms }) ? ESP_OK : ESP_FAIL;
 }
 esp_err_t player_play(uint32_t first_id, bool shuffle) { return player_play_at(first_id, shuffle, 0); }
 uint32_t player_current_id(void) { return s_cur_id; }
@@ -724,4 +730,6 @@ void     player_prev(void)           { send_cmd(C_PREV, 0); }
 void     player_seek_ms(int32_t d)   { send_cmd(C_SEEK, d); }
 void     player_set_shuffle(bool on) { send_cmd(C_SHUFFLE, on); }
 uint32_t player_position_ms(void)    { return s_pos_ms; }
+int32_t  player_lead_ms(void)        { return s_lead_ms; }
+uint32_t player_heard_ms(void)       { return s_heard_ms; }
 bool     player_active(void)         { return s_state != TD_PLAY_STOPPED; }

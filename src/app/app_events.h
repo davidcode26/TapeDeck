@@ -69,6 +69,13 @@ typedef enum {
     TD_EVT_UI_CLEAR_HISTORY,
     TD_EVT_UI_SET_CLOCK,           /* int64_t, local time                        */
 
+    TD_EVT_USB_MIC,                /* td_usb_mic_t: plugged in or out            */
+    TD_EVT_BT_MIC,                 /* td_bt_mic_t: the headset being recorded    */
+    TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
+    TD_EVT_UI_WORKBENCH,           /* open the workbench screen                  */
+    TD_EVT_UI_FX,                  /* td_fx_req_t: play a song to hear effects on */
+    TD_EVT_UI_SING,                /* karaoke: the next microphone, or none      */
+
     /* Storage */
     TD_EVT_SD_MOUNTED,
     TD_EVT_SD_REMOVED,
@@ -78,7 +85,7 @@ typedef enum {
 typedef enum {
     TD_CODEC_SBC, TD_CODEC_AAC, TD_CODEC_APTX, TD_CODEC_APTX_HD,
     TD_CODEC_LDAC, TD_CODEC_LC3, TD_CODEC_UNKNOWN,
-    TD_CODEC_MIC               /* not a codec: PCM from the on-board microphones */
+    TD_CODEC_MIC               /* not a codec: PCM from the on-board, a USB or a headset microphone */
 } td_codec_t;
 
 typedef struct {
@@ -133,15 +140,26 @@ typedef enum {
     TD_REC_ERR_OVERRUN,       /* SD too slow, audio dropped */
 } td_rec_error_t;             /* TD_EVT_REC_ERROR */
 
+typedef struct {
+    enum { TD_USB_MIC_READY, TD_USB_MIC_GONE, TD_USB_MIC_UNSUPPORTED, TD_USB_NOT_A_MIC } state;
+    char    name[48];
+    uint8_t channels;                  /* over 2: records to WAV whatever the settings say */
+} td_usb_mic_t;               /* TD_EVT_USB_MIC */
+
+typedef enum { TD_BT_MIC_READY, TD_BT_MIC_FAILED, TD_BT_MIC_LOST } td_bt_mic_t;   /* TD_EVT_BT_MIC */
+
 /* settings the touch UI can change (applied by app_controller) */
 typedef enum {
     TD_SET_REC_MODE, TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_MIN_TRACK_S, TD_SET_KEEP_PARTIAL,
     TD_SET_SHUFFLE, TD_SET_REPEAT, TD_SET_RESUME, TD_SET_AUTO_RECONNECT,
     TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
-    TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_LEVEL,
+    TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ,
+    TD_SET_SING_LEVEL, TD_SET_SING_ECHO,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
+typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
 typedef struct { uint32_t *ids, n, first; bool shuffle; } td_list_req_t;
 

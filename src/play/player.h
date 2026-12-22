@@ -1,17 +1,19 @@
 #pragma once
 /*
- * Playback to a Bluetooth speaker.
+ * Playback to a Bluetooth speaker, or to the board's own (audio/spk_out).
  *
  *   .m4a whose AAC fits the speaker's AAC link (same rate/channels, AUs < MTU)
  *        ─▶ demux ─▶ A2DP                           bit-exact passthrough
  *   anything else
- *        ─▶ demux ─▶ AAC/Opus decode ─▶ [44.1⇄48 kHz] ─▶ SBC or AAC encode ─▶ A2DP
+ *        ─▶ demux ─▶ decode ─▶ [44.1⇄48 kHz] ─▶ [effects] ─▶ SBC or AAC encode ─▶ A2DP
+ *                                                          └▶ codec chip
  *
  * Plays a queue of library ids (browse order or shuffled), gapless between
  * tracks, with repeat off/all/one. Position, track and state go out as events,
  * and to the speaker over AVRCP (bt_avrc_play.c) so it shows title, artist,
  * album, time and cover art the way it would for a phone.
  */
+#include "dsp/effects.h"
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,4 +36,10 @@ void      player_prev(void);                 /* restart the track if > 3 s in, l
 void      player_seek_ms(int32_t delta_ms);  /* relative cue */
 void      player_set_shuffle(bool on);       /* reshuffles what's left, keeps the current track */
 uint32_t  player_position_ms(void);
+bool      player_can_start(void);            /* there is a speaker */
+void      player_set_fx(const fx_params_t *p);   /* heard at once; NULL: none. From any task. */
+/* How far playback is ahead of what is heard, 120 ms when all is well; INT32_MAX while nothing plays.
+ * Whoever works in the background backs off when it shrinks. */
+int32_t   player_lead_ms(void);
+uint32_t  player_heard_ms(void);             /* the spot coming out of the speaker now, for lyrics */
 bool      player_active(void);               /* a queue is loaded (playing or paused) */

@@ -1,4 +1,5 @@
 #include "ogg_opus_writer.h"
+#include "lib/bigfile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,16 +11,17 @@
 #define VENDOR        "Tape Deck (libopus)"
 
 struct oo_writer {
-    FILE    *f;
+    bf_t    *f;
     char    *path;
     uint32_t serial, seq;
     uint8_t  channels;
     uint16_t pre_skip;
+    size_t   head_len;              /* the OpusHead page */
     size_t   tags_len;              /* padded OpusTags packet size */
     uint64_t granule;               /* 48 kHz samples incl. pre-skip at the end of the last packet */
     uint64_t audio_bytes;
     bool     io_error;
-    long     last_page_off;         /* -1 until the first audio page */
+    int64_t  last_page_off;         /* -1 until the first audio page */
     /* page under construction */
     uint8_t  lacing[MAX_LACING];
     int      nlacing;
@@ -51,7 +53,7 @@ static uint64_t rd64(const uint8_t *p) { return rd32(p) | (uint64_t)rd32(p + 4) 
 static void be32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 
 /* Writes one page. flags: 1 = continued packet, 2 = BOS, 4 = EOS. */
-static int write_page(FILE *f, uint32_t serial, uint32_t seq, uint8_t flags, uint64_t granule,
+static int write_page(bf_t *f, uint32_t serial, uint32_t seq, uint8_t flags, uint64_t granule,
                       const uint8_t *lacing, int nlacing, const uint8_t *body, size_t body_len)
 {
     uint8_t h[27 + MAX_LACING];
@@ -67,13 +69,13 @@ static int write_page(FILE *f, uint32_t serial, uint32_t seq, uint8_t flags, uin
     uint32_t c = crc_update(0, h, 27 + nlacing);
     c = crc_update(c, body, body_len);
     le32(h + 22, c);
-    if (fwrite(h, 1, 27 + nlacing, f) != (size_t)(27 + nlacing)) return -1;
-    if (body_len && fwrite(body, 1, body_len, f) != body_len) return -1;
+    if (bf_write(f, h, 27 + nlacing) != (size_t)(27 + nlacing)) return -1;
+    if (body_len && bf_write(f, body, body_len) != body_len) return -1;
     return 0;
 }
 
 /* Writes a whole packet as its own run of pages (header packets). Returns pages used, -1 on error. */
-static int write_packet_pages(FILE *f, uint32_t serial, uint32_t seq0, uint8_t first_flags,
+static int write_packet_pages(bf_t *f, uint32_t serial, uint32_t seq0, uint8_t first_flags,
                               const uint8_t *pkt, size_t len)
 {
     size_t total_lacing = len / 255 + 1;
@@ -202,7 +204,7 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
 size_t oo_tags_size(const rec_tags_t *tags) { return build_tags(NULL, tags); }
 
 /* Writes the OpusTags packet padded to exactly `padded` bytes at the current offset. */
-static int write_tags(FILE *f, uint32_t serial, const rec_tags_t *tags, size_t padded, int *pages)
+static int write_tags(bf_t *f, uint32_t serial, const rec_tags_t *tags, size_t padded, int *pages)
 {
     size_t need = oo_tags_size(tags);
     if (need > padded) return 1;
@@ -217,7 +219,7 @@ static int write_tags(FILE *f, uint32_t serial, const rec_tags_t *tags, size_t p
 }
 
 /* Sets EOS (and optionally the granule) on an already written page. */
-static int patch_page(FILE *f, long off, bool set_granule, uint64_t granule);
+static int patch_page(bf_t *f, uint64_t off, bool set_granule, uint64_t granule);
 
 /* ---- writing ----------------------------------------------------------------------------- */
 oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, uint16_t pre_skip,
@@ -226,10 +228,9 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     crc_init();
     oo_writer_t *w = calloc(1, sizeof *w);
     if (!w) return NULL;
-    w->f = fopen(path, "w+b");
+    w->f = bf_open(path, BF_CREATE);
     w->path = strdup(path);
     if (!w->f || !w->path) goto fail;
-    setvbuf(w->f, NULL, _IOFBF, 16384);
     w->channels = channels;
     w->pre_skip = pre_skip;
     w->granule = pre_skip;
@@ -238,7 +239,8 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     w->body = malloc(w->body_cap);
     if (!w->body) goto fail;
 
-    uint8_t head[19];
+    uint8_t head[21 + 255];
+    size_t hn = 19;
     memcpy(head, "OpusHead", 8);
     head[8] = 1;
     head[9] = channels;
@@ -246,7 +248,15 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     le32(head + 12, input_rate);
     le16(head + 16, 0);
     head[18] = 0;                            /* mapping family 0: mono/stereo */
-    if (write_packet_pages(w->f, w->serial, 0, 2, head, sizeof head) != 1) goto fail;
+    if (channels > 2) {
+        head[18] = 255;
+        head[19] = channels;                 /* streams */
+        head[20] = 0;                        /* of which stereo */
+        for (int i = 0; i < channels; i++) head[21 + i] = (uint8_t)i;
+        hn = 21u + channels;
+    }
+    if (write_packet_pages(w->f, w->serial, 0, 2, head, hn) != 1) goto fail;
+    w->head_len = 27 + hn / 255 + 1 + hn;
 
     size_t need = oo_tags_size(tags);
     w->tags_len = need > tags_reserve ? need : tags_reserve;
@@ -254,10 +264,10 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     if (write_tags(w->f, w->serial, tags, w->tags_len, &pages) != 0) goto fail;
     w->seq = 1 + pages;
     w->last_page_off = -1;
-    if (fflush(w->f) != 0) goto fail;
+    if (bf_flush(w->f) != 0) goto fail;
     return w;
 fail:
-    if (w->f) { fclose(w->f); remove(path); }
+    if (w->f) { bf_close(w->f); remove(path); }
     free(w->body);
     free(w->path);
     free(w);
@@ -267,7 +277,7 @@ fail:
 static int flush_page(oo_writer_t *w, uint8_t extra_flags, uint64_t granule)
 {
     if (!w->nlacing) return 0;
-    w->last_page_off = ftell(w->f);
+    w->last_page_off = (int64_t)bf_tell(w->f);
     if (write_page(w->f, w->serial, w->seq++, extra_flags, granule, w->lacing, w->nlacing, w->body, w->body_len)) {
         w->io_error = true;
         return -1;
@@ -275,6 +285,19 @@ static int flush_page(oo_writer_t *w, uint8_t extra_flags, uint64_t granule)
     w->nlacing = 0;
     w->body_len = 0;
     return 0;
+}
+
+size_t oo_join(uint8_t *dst, const uint8_t *pkt, size_t len, bool last)
+{
+    if (!len || (!last && (pkt[0] & 3))) return 0;
+    if (last) { memcpy(dst, pkt, len); return len; }
+    size_t n = len - 1, o = 0;
+    if (n > 1275) return 0;
+    dst[o++] = pkt[0];
+    if (n < 252) dst[o++] = (uint8_t)n;
+    else { dst[o] = (uint8_t)(252 + (n & 3)); dst[o + 1] = (uint8_t)((n - dst[o]) >> 2); o += 2; }
+    memcpy(dst + o, pkt + 1, n);
+    return o + n;
 }
 
 int oo_write_packet(oo_writer_t *w, const uint8_t *pkt, size_t len, uint32_t samples)
@@ -302,8 +325,7 @@ int oo_write_packet(oo_writer_t *w, const uint8_t *pkt, size_t len, uint32_t sam
 int oo_sync(oo_writer_t *w)
 {
     if (flush_page(w, 0, w->granule)) return -1;
-    if (fflush(w->f) != 0) { w->io_error = true; return -1; }
-    fsync(fileno(w->f));
+    if (bf_sync(w->f) != 0) { w->io_error = true; return -1; }
     return 0;
 }
 
@@ -311,6 +333,11 @@ uint64_t oo_samples(const oo_writer_t *w) { return w->granule - w->pre_skip; }
 uint32_t oo_duration_ms(const oo_writer_t *w) { return (uint32_t)(oo_samples(w) * 1000 / OO_RATE); }
 uint64_t oo_bytes(const oo_writer_t *w) { return w->audio_bytes; }
 size_t   oo_tags_capacity(const oo_writer_t *w) { return w->tags_len; }
+uint64_t oo_room(const oo_writer_t *w)
+{
+    uint64_t max = bf_max_size(w->f), at = bf_tell(w->f) + w->body_len;
+    return at < max ? max - at : 0;
+}
 
 static void writer_free(oo_writer_t *w)
 {
@@ -329,47 +356,46 @@ int oo_close(oo_writer_t *w, const rec_tags_t *tags, uint64_t end_samples, bool 
     } else if (w->last_page_off >= 0) {
         /* Everything already flushed (sync just ran): mark the last page instead of
          * writing an empty one, which would need granule -1. */
-        rc = (fflush(w->f) == 0 && patch_page(w->f, w->last_page_off, true, end) == 0) ? 0 : -1;
+        rc = (bf_flush(w->f) == 0 && patch_page(w->f, (uint64_t)w->last_page_off, true, end) == 0) ? 0 : -1;
     } else {
         rc = -1;                              /* no audio at all */
     }
     if (rc == 0 && tags) {
-        rc = fseek(w->f, HDR_PAGE0_LEN, SEEK_SET) ? -1 : write_tags(w->f, w->serial, tags, w->tags_len, NULL);
+        rc = bf_seek(w->f, w->head_len) ? -1 : write_tags(w->f, w->serial, tags, w->tags_len, NULL);
         if (tags_fit) *tags_fit = rc == 0;
         if (rc == 1) rc = 0;                 /* didn't fit: keep the tags written at open */
     }
-    if (fflush(w->f) != 0) rc = -1;
-    fsync(fileno(w->f));
-    if (fclose(w->f) != 0) rc = -1;
+    if (bf_sync(w->f) != 0) rc = -1;
+    if (bf_close(w->f) != 0) rc = -1;
     writer_free(w);
     return rc;
 }
 
 void oo_abort(oo_writer_t *w)
 {
-    fclose(w->f);
+    bf_close(w->f);
     remove(w->path);
     writer_free(w);
 }
 
 /* ---- recovery ------------------------------------------------------------------------------ */
-typedef struct { long off; size_t len, body; uint64_t granule; uint8_t flags; uint8_t last_lace; } page_info_t;
+typedef struct { uint64_t off; size_t len, body; uint64_t granule; uint8_t flags; uint8_t last_lace; } page_info_t;
 
 /* Reads the page at `off`; fills info and (optionally) the whole page into *buf. 0 = valid page. */
-static int read_page(FILE *f, long off, page_info_t *pi, uint8_t **buf)
+static int read_page(bf_t *f, uint64_t off, page_info_t *pi, uint8_t **buf)
 {
     uint8_t h[27 + MAX_LACING];
-    if (fseek(f, off, SEEK_SET) || fread(h, 1, 27, f) != 27) return -1;
+    if (bf_seek(f, off) || bf_read(f, h, 27) != 27) return -1;
     if (memcmp(h, "OggS", 4) || h[4] != 0) return -1;
     int n = h[26];
-    if (fread(h + 27, 1, n, f) != (size_t)n) return -1;
+    if (bf_read(f, h + 27, n) != (size_t)n) return -1;
     size_t body = 0;
     for (int i = 0; i < n; i++) body += h[27 + i];
     size_t total = 27 + n + body;
     uint8_t *p = malloc(total);
     if (!p) return -1;
     memcpy(p, h, 27 + n);
-    if (fread(p + 27 + n, 1, body, f) != body) { free(p); return -1; }
+    if (bf_read(f, p + 27 + n, body) != body) { free(p); return -1; }
     uint32_t want = rd32(p + 22);
     le32(p + 22, 0);
     uint32_t got = crc_update(0, p, total);
@@ -385,10 +411,27 @@ static int read_page(FILE *f, long off, page_info_t *pi, uint8_t **buf)
     return 0;
 }
 
+/* A good page of this stream within the last TAIL bytes, or 0. */
+#define TAIL (1024 * 1024)
+static uint64_t find_tail(bf_t *f, uint64_t from, uint32_t serial)
+{
+    uint64_t size = bf_size(f);
+    if (size < from + 2 * TAIL) return 0;
+    uint8_t *b = malloc(TAIL);
+    uint64_t at = size - TAIL, found = 0;
+    size_t n = b && bf_seek(f, at) == 0 ? bf_read(f, b, TAIL) : 0;
+    page_info_t pi;
+    for (size_t i = 0; !found && i + 27 <= n; i++) {
+        if (!memcmp(b + i, "OggS", 4) && rd32(b + i + 14) == serial && read_page(f, at + i, &pi, NULL) == 0) found = at + i;
+    }
+    free(b);
+    return found;
+}
+
 int oo_recover(const char *path, const rec_tags_t *tags, uint32_t *duration_ms)
 {
     crc_init();
-    FILE *f = fopen(path, "r+b");
+    bf_t *f = bf_open(path, BF_UPDATE);
     if (!f) return -1;
     int rc = -1;
     page_info_t pi, last = { 0 };
@@ -402,7 +445,10 @@ int oo_recover(const char *path, const rec_tags_t *tags, uint32_t *duration_ms)
     if (read_page(f, 0, &pi, &page0) || pi.len != HDR_PAGE0_LEN || memcmp(page0 + 28, "OpusHead", 8)) goto out;
     pre_skip = page0[28 + 10] | page0[28 + 11] << 8;
     serial = rd32(page0 + 14);
-    long off = (long)pi.len;
+    uint64_t off = pi.len;
+    /* Everything before the last sync is whole, so a long recording is checked only near its end:
+     * reading gigabytes would hold up the start for many minutes. */
+    bool jumped = false;
     while (read_page(f, off, &pi, NULL) == 0) {
         if (!tags_done) {
             tags_len += pi.body;
@@ -411,26 +457,30 @@ int oo_recover(const char *path, const rec_tags_t *tags, uint32_t *duration_ms)
             audio_pages++;
             last = pi;
         }
-        off = pi.off + (long)pi.len;
+        off = pi.off + pi.len;
+        if (tags_done && !jumped) {
+            jumped = true;
+            uint64_t tail = find_tail(f, off, serial);
+            if (tail) off = tail;
+        }
     }
     if (!audio_pages) goto out;
 
-    long end = last.off + (long)last.len;
-    if (ftruncate(fileno(f), end) != 0) goto out;
+    uint64_t end = last.off + last.len;
+    if (bf_truncate(f, end) != 0) goto out;
     if (!(last.flags & 4) && patch_page(f, last.off, false, 0)) goto out;   /* mark EOS */
     if (tags) {
-        if (fseek(f, HDR_PAGE0_LEN, SEEK_SET) == 0) write_tags(f, serial, tags, tags_len, NULL);
+        if (bf_seek(f, HDR_PAGE0_LEN) == 0) write_tags(f, serial, tags, tags_len, NULL);
     }
     if (duration_ms) *duration_ms = last.granule > pre_skip ? (uint32_t)((last.granule - pre_skip) * 1000 / OO_RATE) : 0;
-    rc = fflush(f) == 0 ? 0 : -1;
-    fsync(fileno(f));
+    rc = bf_sync(f) == 0 ? 0 : -1;
 out:
     free(page0);
-    fclose(f);
+    bf_close(f);
     return rc;
 }
 
-static int patch_page(FILE *f, long off, bool set_granule, uint64_t granule)
+static int patch_page(bf_t *f, uint64_t off, bool set_granule, uint64_t granule)
 {
     page_info_t pi;
     uint8_t *p = NULL;
@@ -439,7 +489,7 @@ static int patch_page(FILE *f, long off, bool set_granule, uint64_t granule)
     if (set_granule) le64(p + 6, granule);
     le32(p + 22, 0);
     le32(p + 22, crc_update(0, p, pi.len));
-    bool ok = fseek(f, off, SEEK_SET) == 0 && fwrite(p, 1, pi.len, f) == pi.len;
+    bool ok = bf_seek(f, off) == 0 && bf_write(f, p, pi.len) == pi.len;
     free(p);
     return ok ? 0 : -1;
 }

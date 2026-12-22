@@ -26,7 +26,7 @@ typedef enum {
     REC_MODE_OPUS,      /* best codec negotiated → decode → Opus */
 } rec_mode_t;
 
-typedef enum { REC_SRC_PHONE, REC_SRC_MIC } rec_source_t;   /* MIC always records Opus */
+typedef enum { REC_SRC_PHONE, REC_SRC_MIC, REC_SRC_USB, REC_SRC_BT } rec_source_t;   /* microphones record Opus or WAV */
 
 typedef struct {
     rec_mode_t rec_mode;
@@ -48,7 +48,13 @@ typedef struct {
     bool       history;               /* write down what is played and recorded */
     uint8_t    rec_source;            /* rec_source_t */
     bool       mic_auto;              /* the codec chip rides the microphone gain */
+    bool       mic_voice;             /* noise reduction for speech: 16 kHz mono */
     uint8_t    mic_level;             /* otherwise: 0..MIC_LEVELS-1 */
+    bool       mic_wav;               /* microphones to WAV instead of Opus */
+    uint8_t    usb_khz;               /* WAV from a USB microphone: the highest rate, 48 / 96 / 192 */
+    bool       this_speaker;          /* play through the board's own speaker */
+    uint8_t    sing_level;            /* karaoke: 0..100, 50 = as it comes */
+    bool       sing_echo;
 } deck_settings_t;
 
 /* where playback stopped, saved in NVS so it survives a reboot */
@@ -61,6 +67,8 @@ void           app_state_init(void);
 deck_state_t   app_state_get(void);
 void           app_state_request(deck_state_t next);
 void           app_state_rearm(void);      /* in REC_STANDBY: the type or source has changed */
+bool           app_mic_raw(void);          /* the USB microphone is recorded exactly as it comes */
+bool           app_mic_wav(void);          /* the microphone in use records to WAV */
 deck_settings_t *app_settings(void);
 void           app_settings_save(void);
 const char    *app_state_name(deck_state_t s);

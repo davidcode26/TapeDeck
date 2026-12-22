@@ -2,7 +2,7 @@
 /*
  * Ogg Opus (.opus, RFC 7845) writer for already-encoded Opus packets.
  *
- * Portable C (stdio + POSIX) so it can be unit-tested on a PC.
+ * Portable C (lib/bigfile for files over 2 GB) so it can be unit-tested on a PC.
  *
  *   page 0      OpusHead
  *   pages 1..k  OpusTags, padded to a fixed size so the tags can be rewritten
@@ -30,14 +30,20 @@ typedef struct oo_writer oo_writer_t;
 size_t   oo_tags_size(const rec_tags_t *tags);
 
 /* input_rate is informational (OpusHead), pre_skip = encoder lookahead in 48 kHz
- * samples. The OpusTags packet is padded to max(oo_tags_size(tags), tags_reserve). */
+ * samples. The OpusTags packet is padded to max(oo_tags_size(tags), tags_reserve).
+ * channels > 2: one mono stream per channel, with no particular place in the room (mapping family 255);
+ * oo_write_packet then takes packets joined with oo_join. */
 oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, uint16_t pre_skip,
                      const rec_tags_t *tags, size_t tags_reserve);
 /* samples = duration of this packet at 48 kHz (960 for 20 ms). */
 int      oo_write_packet(oo_writer_t *w, const uint8_t *pkt, size_t len, uint32_t samples);
-int      oo_sync(oo_writer_t *w);                 /* finish the page, fflush + fsync */
+/* Appends one stream's packet to dst (room for len + 2). Every stream but the last carries its length
+ * (RFC 6716 appendix B). Returns the bytes added, 0 if the packet holds more than one frame. */
+size_t   oo_join(uint8_t *dst, const uint8_t *pkt, size_t len, bool last);
+int      oo_sync(oo_writer_t *w);                 /* finish the page, write it to the card */
 uint64_t oo_samples(const oo_writer_t *w);        /* 48 kHz samples written, excl. pre-skip */
 uint32_t oo_duration_ms(const oo_writer_t *w);
+uint64_t oo_room(const oo_writer_t *w);           /* bytes until the card's format allows no more (FAT32: 4 GB) */
 uint64_t oo_bytes(const oo_writer_t *w);          /* audio packet bytes */
 size_t   oo_tags_capacity(const oo_writer_t *w);  /* largest oo_tags_size() oo_close can still fit */
 /* Writes the last page with EOS. end_samples = real audio length at 48 kHz

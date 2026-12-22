@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: workbench</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Settings.dc.html" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; height: 32px; padding: 0 14px; text-decoration: none;">BACK</a>
+    <div style="font-size: 20px; font-weight: 700; letter-spacing: 2px; flex-grow: 1;">{{title}}</div>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+  <div role="tablist" style="position: absolute; left: 8px; top: 56px; width: 784px; display: flex; gap: 8px;">
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+      <button type="button" role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
+    </sc-for>
+  </div>
+  <sc-if value="{{isJobs}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 8px; top: 116px; width: 784px; display: flex; flex-direction: column; gap: 6px;">
+      <sc-for list="{{jobs}}" as="j" hint-placeholder-count="5">
+        <div style="position: relative; display: flex; align-items: center; gap: 12px; height: 62px; box-sizing: border-box; padding: 0 12px 0 14px; background: #141317; border-radius: 6px;">
+          <div style="display: flex; flex-direction: column; flex-grow: 1;">
+            <span style="font-size: 20px; line-height: 24px; font-weight: 600;">{{j.name}}</span>
+            <span style="font-size: 15px; line-height: 18px; color: {{j.color}};">{{j.what}}</span>
+          </div>
+          <button type="button" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 104px; height: 40px;">{{j.act}}</button>
+          <div style="position: absolute; left: 3px; bottom: 2px; height: 3px; width: {{j.done}}; background: #FFB547; border-radius: 2px;"></div>
+        </div>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 16px; bottom: 10px; font-size: 14px; color: #A8A4AE;">Works in the background. Makes way for playback, and waits while you record.</div>
+  </sc-if>
+  <sc-if value="{{isConvert}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 8px; top: 116px; width: 784px; display: flex; flex-direction: column; gap: 6px;">
+      <sc-for list="{{wavs}}" as="v" hint-placeholder-count="4">
+        <button type="button" aria-pressed="{{v.sel}}" onClick="{{v.pick}}" style="display: flex; align-items: center; height: 62px; box-sizing: border-box; padding: 0 16px 0 14px; background: #141317; border: 1px solid {{v.edge}}; border-radius: 6px; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
+          <span style="display: flex; flex-direction: column; flex-grow: 1;"><span style="font-size: 20px; line-height: 24px; font-weight: 600;">{{v.name}}</span><span style="font-size: 15px; line-height: 18px; color: #A8A4AE;">{{v.info}}</span></span>
+          <span style="font-size: 24px; color: #FFB547;">{{v.mark}}</span>
+        </button>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
+      <button type="button" onClick="{{nextRate}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 120px; height: 46px;">OPUS {{rate}}</button>
+      <button type="button" aria-pressed="{{delSel}}" onClick="{{toggleDel}}" style="{{delStyle}}">{{delLabel}}</button>
+      <button type="button" onClick="{{toJobs}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; margin-left: auto; width: 220px; height: 46px;">{{goLabel}}</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{isFx}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 16px; top: 114px; font-size: 20px; font-weight: 600; color: #FFB547;">Low Tide Radio · Seafoam Sister</div>
+    <div style="position: absolute; left: 8px; top: 146px; width: 784px; display: flex; gap: 16px;">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+        <div style="flex: 1; height: 262px; box-sizing: border-box; padding: 12px 16px; background: #141317; border-radius: 8px;">
+          <div style="display: flex; align-items: center;"><div style="flex-grow: 1;"><div style="font-size: 20px; line-height: 22px; font-weight: 700; letter-spacing: 1px;">{{g.name}}</div><div style="font-size: 14px; color: #A8A4AE;">{{g.hint}}</div></div>
+            <button type="button" aria-label="{{g.name}}" aria-pressed="{{g.sel}}" onClick="{{g.toggle}}" style="{{g.style}}">{{g.state}}</button></div>
+          <sc-for list="{{g.faders}}" as="f" hint-placeholder-count="3">
+            <div style="margin-top: 14px;"><div style="display: flex; justify-content: space-between; font-size: 15px;"><span>{{f.label}}</span><span style="color: #FFB547;">{{f.value}}</span></div>
+              <div style="position: relative; height: 26px;"><div style="position: absolute; left: 0; right: 0; top: 11px; height: 5px; border-radius: 2px; background: #3A3940;"></div><div style="position: absolute; left: {{f.at}}; top: 0; width: 18px; height: 26px; border-radius: 3px; background: linear-gradient(#F4F2F7, #A9A5AF); border: 1px solid #6E6A75; box-sizing: border-box;"></div></div></div>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
+      <button type="button" aria-pressed="{{hearSel}}" onClick="{{hear}}" style="{{hearStyle}}">{{hearLabel}}</button>
+      <button type="button" onClick="{{fmt}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; margin-left: auto; width: 150px; height: 46px;">{{fmtLabel}}</button>
+      <button type="button" onClick="{{toJobs}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 226px; height: 46px;">SAVE AS A NEW SONG</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'jobs', picked: [0, 2], rate: 160, del: true, comp: true, rev: true, hear: true, wav: false }; }
+  renderVals() {
+    const st = this.state, set = (o) => () => this.setState(o);
+    const lit = (on, extra) => "display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; " + extra + (on ? ' background: #FFB547; color: #1A191D;' : '');
+    const job = (name, what, act, color, done) => ({ name, what, act, color, done });
+    const names = [['Rain on the roof', 'Tape 12 · 48:10 · 555 MB'], ['Interview at the café', 'Tape 12 · 31:42 · 365 MB'], ['Choir, 8 channels', 'Tape 13 · 22:05 · 3053 MB'], ['Train home', 'Tape 13 · 9:18 · 107 MB']];
+    const fader = (label, value, at) => ({ label, value, at });
+    return {
+      title: { jobs: 'WORKBENCH', convert: 'CONVERT WAV TO OPUS', fx: 'EFFECTS' }[st.tab],
+      isJobs: st.tab === 'jobs', isConvert: st.tab === 'convert', isFx: st.tab === 'fx',
+      tabs: [['jobs', 'JOBS'], ['convert', 'CONVERT WAV TO OPUS'], ['fx', 'ADD EFFECTS TO A SONG']].map(([k, label]) => ({ label, sel: st.tab === k ? 'true' : 'false', pick: set({ tab: k }), style: lit(st.tab === k, 'flex: 1; height: 50px;') })),
+      jobs: [
+        job('Rain on the roof.opus', 'Convert to Opus 160, then delete the WAV · Done, WAV deleted', 'CLEAR', '#A8A4AE', '0'),
+        job('Choir, 8 channels.wav', 'Convert to Opus 160, then delete the WAV · 42%', 'CANCEL', '#FFB547', '42%'),
+        job('Low Tide Radio.m4a', 'Effects: compressor + reverb · Waiting', 'CANCEL', '#A8A4AE', '0'),
+        job('Train home.wav', 'Convert to Opus 160 · Waiting', 'CANCEL', '#A8A4AE', '0'),
+      ],
+      wavs: names.map(([name, info], i) => { const on = st.picked.includes(i); return { name, info, sel: on ? 'true' : 'false', mark: on ? '✓' : '', edge: on ? '#FFB547' : '#141317', pick: set({ picked: on ? st.picked.filter((k) => k !== i) : [...st.picked, i] }) }; }),
+      rate: st.rate, nextRate: set({ rate: { 96: 128, 128: 160, 160: 192, 192: 256, 256: 96 }[st.rate] }),
+      delSel: st.del ? 'true' : 'false', toggleDel: set({ del: !st.del }), delLabel: st.del ? 'DELETE WAV WHEN DONE' : 'KEEP THE WAV', delStyle: lit(st.del, 'width: 230px; height: 46px;'),
+      goLabel: st.picked.length ? 'CONVERT ' + st.picked.length : 'PICK RECORDINGS', toJobs: set({ tab: 'jobs' }),
+      groups: [
+        { name: 'COMPRESSOR', hint: 'Evens out loud and quiet', sel: st.comp ? 'true' : 'false', state: st.comp ? 'ON' : 'OFF', toggle: set({ comp: !st.comp }), style: lit(st.comp, 'width: 74px; height: 36px;'),
+          faders: [fader('Hold back sound above', '-24 dB', '50%'), fader('How firmly', '4 : 1', '15%'), fader('Then turn up by', '+8 dB', '32%')] },
+        { name: 'REVERB', hint: 'Puts it in a room', sel: st.rev ? 'true' : 'false', state: st.rev ? 'ON' : 'OFF', toggle: set({ rev: !st.rev }), style: lit(st.rev, 'width: 74px; height: 36px;'),
+          faders: [fader('Room size', '50', '48%'), fader('Tone, dark to bright', '50', '48%'), fader('How much', '25%', '24%')] },
+      ],
+      hearSel: st.hear ? 'true' : 'false', hear: set({ hear: !st.hear }), hearLabel: st.hear ? 'EFFECTS ON' : 'LISTEN', hearStyle: lit(st.hear, 'width: 220px; height: 46px;'),
+      fmt: set({ wav: !st.wav }), fmtLabel: st.wav ? 'SAVE AS WAV' : 'SAVE AS OPUS',
+    };
+  }
+}
+</script>
+</body>
+</html>

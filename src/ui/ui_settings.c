@@ -27,8 +27,12 @@ typedef struct {
 
 /* choices in display order; the value sent is values[i] */
 static const item_t k_items[] = {
-    { "RECORDING", "Record from", TD_SET_REC_SOURCE, 2, { "Phone (Bluetooth)", "Microphones" }, { REC_SRC_PHONE, REC_SRC_MIC } },
+    { "RECORDING", "Record from", TD_SET_REC_SOURCE, 4, { "Phone (Bluetooth)", "Microphones", "USB microphone", "Bluetooth headset" },
+      { REC_SRC_PHONE, REC_SRC_MIC, REC_SRC_USB, REC_SRC_BT } },
     { NULL, "Microphone level", TD_SET_MIC_AUTO, 2, { "Set by hand", "Automatic" }, { 0, 1 } },
+    { NULL, "Noise reduction (speech)", TD_SET_MIC_VOICE, 2, { "Off (48 kHz stereo)", "On (16 kHz mono)" }, { 0, 1 } },
+    { NULL, "Microphones record to", TD_SET_MIC_WAV, 2, { "Opus", "WAV (no compression)" }, { 0, 1 } },
+    { NULL, "USB microphone to WAV, up to", TD_SET_USB_KHZ, 3, { "48 kHz", "96 kHz", "192 kHz" }, { 48, 96, 192 } },
     { NULL, "Type (phone)", TD_SET_REC_MODE, 2, { "I · DIRECT (.m4a)", "II · OPUS" }, { REC_MODE_LOSSLESS, REC_MODE_OPUS } },
     { NULL, "Opus bitrate", TD_SET_OPUS_KBPS, 5, { "96 kbps", "128 kbps", "160 kbps", "192 kbps", "256 kbps" }, { 96, 128, 160, 192, 256 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
@@ -38,6 +42,8 @@ static const item_t k_items[] = {
     { NULL, "Repeat", TD_SET_REPEAT, 3, { "Off", "All", "One" }, { 0, 1, 2 } },
     { NULL, "Resume where I left off", TD_SET_RESUME, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Reconnect last speaker", TD_SET_AUTO_RECONNECT, 2, { "Off", "On" }, { 0, 1 } },
+    { "KARAOKE", "Voice", TD_SET_SING_LEVEL, 4, { "Soft", "Normal", "Loud", "Very loud" }, { 35, 50, 70, 100 } },
+    { NULL, "Echo on the voice", TD_SET_SING_ECHO, 2, { "Off", "On" }, { 0, 1 } },
     { "DISPLAY", "Tape counter", TD_SET_COUNTER_TIME, 2, { "Mechanical 000", "Time m:ss" }, { 0, 1 } },
     { NULL, "Blank screen after", TD_SET_SCREEN_OFF_MIN, 5, { "Never", "1 min", "2 min", "5 min", "10 min" }, { 0, 1, 2, 5, 10 } },
     { "SOUND", "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
@@ -72,8 +78,13 @@ static int32_t current(td_setting_t w)
     case TD_SET_LED_MIRROR:     return c->led_mirror;
     case TD_SET_HISTORY:        return c->history;
     case TD_SET_REC_SOURCE:     return c->rec_source;
+    case TD_SET_MIC_VOICE:      return c->mic_voice;
     case TD_SET_MIC_AUTO:       return c->mic_auto;
     case TD_SET_MIC_LEVEL:      return c->mic_level;
+    case TD_SET_MIC_WAV:        return c->mic_wav;
+    case TD_SET_USB_KHZ:        return c->usb_khz;
+    case TD_SET_SING_LEVEL:     return c->sing_level;
+    case TD_SET_SING_ECHO:      return c->sing_echo;
     case TD_SET_CLOCK:          break;
     }
     return 0;
@@ -96,6 +107,7 @@ static void on_item(lv_event_t *e)
 }
 
 static void on_back(lv_event_t *e)    { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
+static void on_bench(lv_event_t *e)   { (void)e; td_post(TD_EVT_UI_WORKBENCH, NULL, 0); }
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
 
 void ui_settings_refresh(void)
@@ -169,6 +181,16 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
     lv_obj_center(txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_LEFT "  DECK"));
     txt(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
+
+    lv_obj_t *wb = lv_button_create(bar);
+    lv_obj_set_pos(wb, 540, 8);
+    lv_obj_set_size(wb, 160, 32);
+    lv_obj_set_style_bg_color(wb, C_FACE, 0);
+    lv_obj_set_style_border_width(wb, 1, 0);
+    lv_obj_set_style_border_color(wb, C_AMBER3, 0);
+    lv_obj_set_style_shadow_width(wb, 0, 0);
+    lv_obj_add_event_cb(wb, on_bench, LV_EVENT_CLICKED, NULL);
+    lv_obj_center(txt(wb, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_EDIT "  WORKBENCH"));
 
     s.list = lv_obj_create(s.scr);
     lv_obj_remove_style_all(s.list);

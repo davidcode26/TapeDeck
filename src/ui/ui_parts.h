@@ -1,0 +1,34 @@
+#pragma once
+/* The small parts the newer screens are made of. Call under the display lock. */
+#include "lvgl.h"
+
+#define C_FACE   lv_color_hex(0x1A191D)
+#define C_BAR    lv_color_hex(0x242328)
+#define C_ROW    lv_color_hex(0x141317)
+#define C_LINE   lv_color_hex(0x34333A)
+#define C_TEXT   lv_color_hex(0xE9E4DA)
+#define C_MUTED  lv_color_hex(0xA8A4AE)
+#define C_AMBER  lv_color_hex(0xFFB547)
+#define C_AMBER3 lv_color_hex(0xB98535)
+#define C_RED    lv_color_hex(0xFF3B30)
+#define C_KEY    lv_color_hex(0xD3D0D8)
+
+lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int radius);
+lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s);   /* w 0: as wide as it is; else one line, "…" */
+lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_obj_t **label, lv_event_cb_t cb, void *arg);
+void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched-on button is filled */
+lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg);
+
+/* A list of any length made of a few recycled rows. fill() puts item i into a row. */
+#define UL_ROWS 9
+typedef struct {
+    lv_obj_t *box, *space;
+    lv_obj_t *row[UL_ROWS];
+    uint32_t  at[UL_ROWS];                  /* the item each row shows, UINT32_MAX = none */
+    int       rh;
+    uint32_t  n;
+    void    (*fill)(int row, uint32_t i);
+} up_list_t;
+void up_list_init(up_list_t *l, lv_obj_t *p, int x, int y, int w, int h, int row_h, void (*fill)(int, uint32_t));   /* then add to each row */
+void up_list_set(up_list_t *l, uint32_t n);        /* contents changed; stays where it was if it can */
+void up_list_to(up_list_t *l, uint32_t i);

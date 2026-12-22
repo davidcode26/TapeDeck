@@ -1,0 +1,193 @@
+/* The workbench's background jobs, with the real library, playlists, files and renderer; the codecs are
+ * pretend. Run with no argument: everything. "make N": a card with N recordings and jobs for them.
+ * "crash MS": works on them and is gone after MS. "finish": the rest, and nothing may be lost or doubled. */
+#include "fake.h"
+#include "app/app_state.h"
+#include "lib/library.h"
+#include "lib/playlist.h"
+#include "play/media_read.h"
+#include "play/player.h"
+#include "rec/rec_files.h"
+#include "rec/recorder.h"
+#include "rec/wav_file.h"
+#include "work/jobs.h"
+#include <math.h>
+#include <malloc/malloc.h>
+#include <sys/stat.h>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)
+
+/* ---- the rest of the deck ---- */
+static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(void) { return s_deck; }
+static _Atomic int32_t s_lead = INT32_MAX; int32_t player_lead_ms(void) { return s_lead; }
+static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; }
+static _Atomic int s_done, s_failed, s_events;
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
+{ const td_job_ev_t *e = d; CHECK(id == TD_EVT_JOBS && n == sizeof *e); s_events++; if (e->state == JOB_DONE) s_done++; if (e->state == JOB_FAILED) s_failed++; return 0; }
+
+/* ---- codecs: a packet holds the first sample of each channel ---- */
+typedef struct { int ch, n; uint32_t frames; } enc_t;
+static _Atomic int s_open, s_slow, s_kbps;
+esp_audio_err_t esp_opus_enc_open(void *c, uint32_t n, void **h)
+{ esp_opus_enc_config_t *e = c; (void)n; enc_t *x = calloc(1, sizeof *x); x->ch = e->channel; x->n = e->sample_rate / 50 * e->channel; s_kbps = e->bitrate / 1000; *h = x; s_open++; return 0; }
+esp_audio_err_t esp_opus_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o)
+{ enc_t *x = h; CHECK(i->len == (uint32_t)x->n * 2); if (s_slow) usleep((useconds_t)s_slow); o->buffer[0] = x->ch == 2 ? 0xfc : 0xf8; memcpy(o->buffer + 1, i->buffer, 4); o->encoded_bytes = 5; return 0; }
+esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { (void)h; (void)i; return -1; }
+esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { *in = ((enc_t *)h)->n * 2; *out = 1500; return 0; }
+void esp_opus_enc_close(void *h) { s_open--; free(h); }
+esp_audio_err_t esp_opus_dec_open(void *c, uint32_t n, void **h) { (void)n; int *x = malloc(sizeof *x); *x = ((esp_opus_dec_cfg_t *)c)->channel; *h = x; s_open++; return 0; }
+esp_audio_err_t esp_opus_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f)
+{ int ch = *(int *)h; CHECK(i->len == 5 && o->len >= 960u * 2 * (uint32_t)ch); int16_t v; memcpy(&v, i->buffer + 1, 2); for (int k = 0; k < 960 * ch; k++) ((int16_t *)o->buffer)[k] = v; o->decoded_size = 1920u * (uint32_t)ch; i->consumed = 5; f->channel = (uint8_t)ch; return 0; }
+esp_audio_err_t esp_opus_dec_close(void *h) { s_open--; free(h); return 0; }
+esp_audio_err_t esp_opus_dec_reset(void *h) { (void)h; return 0; }
+esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; (void)h; return -1; }
+esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; return -1; }
+esp_audio_err_t esp_aac_dec_close(void *h) { (void)h; return 0; }
+
+/* ---- */
+#define DIR_MIC TD_LIB_DIR "/Microphones/Tape 01"
+static void make(const char *path, wav_fmt_t f, double sec)
+{
+    wav_writer_t *w = wav_open(path, &f); CHECK(w);
+    size_t fb = wav_frame_bytes(&f), n = (size_t)(sec * f.rate); uint8_t *b = calloc(n, fb);
+    for (size_t i = 0; i < n; i++) for (int c = 0; c < f.channels; c++) { int16_t v = (int16_t)(1000 * (c + 1)); memcpy(b + i * fb + (size_t)(c + 1) * f.bits / 8 - 2, &v, 2); }
+    CHECK(wav_write(w, b, n * fb) == 0); free(b);
+    const char *s = strrchr(path, '/') + 1; char t[64]; snprintf(t, sizeof t, "%.*s", (int)strcspn(s, "."), s);
+    rec_tags_t g = { .title = t, .artist = "Microphones", .album = "Tape 01", .genre = "Field", .recorded = "2026-12-22T01:02:03", .track_no = 3 };
+    CHECK(wav_close(w, &g) == 0);
+}
+static bool exists(const char *p) { return rf_exists(p); }
+static void add(job_kind_t k, const char *src, bool del, bool wav) { job_t j = { .kind = (uint8_t)k, .delete_source = del, .to_wav = wav, .kbps = 160, .fx = FX_DEFAULTS }; snprintf(j.src, sizeof j.src, "%s", src); CHECK(jobs_add(&j)); }
+static void until(_Atomic int *v, int n) { for (int i = 0; *v < n; i++) { CHECK(i < 20000); usleep(1000); } }
+static uint32_t list(job_t *l) { return jobs_list(l, JOBS_MAX); }
+static void start(void) { CHECK(rf_mkdirs(DIR_MIC) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0); CHECK(library_init_at(TD_LIB_DIR, TD_ROOT "/index.bin") == 0 && jobs_init()); }
+static bool tmp_empty(void) { return !exists(TD_ROOT "/.jobs/work.opus") && !exists(TD_ROOT "/.jobs/work.wav"); }
+
+/* another task looking at everything all the time, as the screen does */
+static _Atomic bool s_look = true;
+static void *look(void *a) { job_t *l = a; while (s_look) { list(l); lib_shelf_t s; if (library_shelf(LIB_BY_ARTIST, NULL, 0, &s)) library_shelf_free(&s); jobs_hold(); library_find(DIR_MIC "/a.wav"); usleep(300); } return NULL; }
+
+static int crash_test(int argc, char **argv)
+{
+    char p[300];
+    if (!strcmp(argv[1], "make")) {
+        rf_mkdirs(DIR_MIC); rf_mkdirs(TD_TAPE_DIR);
+        for (int i = 0; i < atoi(argv[2]); i++) { snprintf(p, sizeof p, DIR_MIC "/r%02d.wav", i); make(p, (wav_fmt_t){ 48000, 2, 16, false }, 1); snprintf(p, sizeof p, "../Library/Microphones/Tape 01/r%02d.wav", i); rf_m3u_append(TD_TAPE_DIR "/Tape 01.m3u8", p, 1, "Microphones", "r"); }
+        start();
+        jobs_pause(true);
+        for (int i = 0; i < atoi(argv[2]); i++) { snprintf(p, sizeof p, DIR_MIC "/r%02d.wav", i); add(JOB_CONVERT, p, true, false); }
+        usleep(100000); jobs_pause(false); usleep(1000);
+        return 0;
+    }
+    if (!strcmp(argv[1], "grow")) {                      /* the same work over and over: memory in use must not creep */
+        rf_mkdirs(DIR_MIC); make(DIR_MIC "/g.wav", (wav_fmt_t){ 48000, 2, 16, false }, 1); start();
+        static job_t l[JOBS_MAX]; size_t first = 0, last = 0;
+        for (int round = 0; round < 60; round++) {
+            for (int k = 0; k < 3; k++) {
+                int want = s_done + 1;
+                add(k == 1 ? JOB_EFFECTS : JOB_CONVERT, DIR_MIC "/g.wav", false, k == 1); until(&s_done, want);
+                uint32_t n = list(l); char made[sizeof l[0].dst]; snprintf(made, sizeof made, "%s", l[n - 1].dst);
+                CHECK(library_remove(made)); remove(made);
+            }
+            jobs_clear_done(); while (list(l)) usleep(500);
+            usleep(2000);
+            malloc_statistics_t st; malloc_zone_statistics(NULL, &st);
+            last = st.size_in_use; if (round == 20) first = last;
+        }
+        printf("180 jobs: %zu bytes in use after 60, %zu after 180\n", first, last);
+        CHECK(last < first + 16384 && s_open == 0);
+        return 0;
+    }
+    s_slow = 150;
+    if (!strcmp(argv[1], "crash")) { start(); usleep((useconds_t)atoi(argv[2]) * 1000); _exit(0); }
+    start(); s_slow = 0; (void)argc;
+    static job_t l[JOBS_MAX]; uint32_t n, busy;
+    for (int i = 0; ; i++) { n = list(l); busy = 0; for (uint32_t k = 0; k < n; k++) busy += l[k].state != JOB_DONE; if (!busy) break; CHECK(i < 20000); usleep(1000); }
+    CHECK(library_count() == n);
+    for (uint32_t i = 0; i < n; i++) { CHECK(l[i].source_deleted && !exists(l[i].src) && !strstr(l[i].dst, "(2)")); media_info_t mi; CHECK(media_probe(l[i].dst, &mi) == 0 && mi.duration_ms == 1000 && !strcmp(mi.artist, "Microphones")); }
+    uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 01", &ids) == n); for (uint32_t i = 0; i < n; i++) CHECK(strstr(library_text(ids[i], LIB_PATH), ".opus"));
+    CHECK(tmp_empty());
+    printf("%u recordings converted once each, in spite of the crashes\n", n);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1) return crash_test(argc, argv);
+    static job_t l[JOBS_MAX], l2[JOBS_MAX]; media_info_t mi; uint32_t n;
+    rf_mkdirs(DIR_MIC); rf_mkdirs(TD_TAPE_DIR);
+    make(DIR_MIC "/a.wav", (wav_fmt_t){ 48000, 2, 16, false }, 3.3);
+    make(DIR_MIC "/b.wav", (wav_fmt_t){ 96000, 6, 24, false }, 1.5);
+    make(DIR_MIC "/c.wav", (wav_fmt_t){ 16000, 1, 16, false }, 2);
+    make(DIR_MIC "/d.wav", (wav_fmt_t){ 44100, 2, 24, false }, 2);
+    rf_m3u_append(TD_TAPE_DIR "/Tape 01.m3u8", "../Library/Microphones/Tape 01/a.wav", 3, "x", "a");
+    rf_m3u_append(TD_TAPE_DIR "/Tape 01.m3u8", "../Library/Microphones/Tape 01/b.wav", 3, "x", "b");
+    start();
+    pthread_t t; pthread_create(&t, NULL, look, l2);
+    CHECK(library_count() == 4);
+    uint32_t *ids; CHECK(library_of_format(MF_WAV, &ids) == 4); free(ids);
+
+    /* stereo, and the WAV goes: tags, length, playlist and library follow. Asked twice, done once. */
+    s_deck = DECK_RECORDING;                             /* not a stroke while recording */
+    add(JOB_CONVERT, DIR_MIC "/a.wav", true, false); add(JOB_CONVERT, DIR_MIC "/a.wav", true, false);
+    usleep(400000);
+    n = list(l); CHECK(n == 1 && s_done == 0 && tmp_empty() && jobs_hold() == HOLD_RECORDING);
+    s_deck = DECK_PLAYING;
+    until(&s_done, 1);
+    n = list(l); CHECK(n == 1 && l[0].state == JOB_DONE && l[0].source_deleted && l[0].permille == 1000 && s_kbps == 160);
+    CHECK(!exists(DIR_MIC "/a.wav") && !strcmp(l[0].dst, DIR_MIC "/a.opus") && media_probe(l[0].dst, &mi) == 0);
+    CHECK(mi.channels == 2 && mi.duration_ms == 3300 && !strcmp(mi.title, "a") && !strcmp(mi.album, "Tape 01") && !strcmp(mi.genre, "Field") && mi.track_no == 3);
+    CHECK(library_count() == 4 && library_find(DIR_MIC "/a.wav") == LIB_NONE && library_find(l[0].dst) != LIB_NONE);
+    CHECK(playlist_load(TD_TAPE_DIR, "Tape 01", &ids) == 2 && ids[0] == library_find(l[0].dst)); free(ids);
+
+    /* six channels at 96 kHz: all six, the WAV stays; mono speech at its own rate; 44.1 kHz */
+    add(JOB_CONVERT, DIR_MIC "/b.wav", false, false); add(JOB_CONVERT, DIR_MIC "/c.wav", false, false); add(JOB_CONVERT, DIR_MIC "/d.wav", false, false);
+    until(&s_done, 4);
+    CHECK(exists(DIR_MIC "/b.wav") && media_probe(DIR_MIC "/b.opus", &mi) == 0 && mi.file_channels == 6 && mi.duration_ms == 1500);
+    CHECK(media_probe(DIR_MIC "/c.opus", &mi) == 0 && mi.channels == 1 && mi.duration_ms == 2000);
+    CHECK(media_probe(DIR_MIC "/d.opus", &mi) == 0 && mi.channels == 2 && mi.duration_ms == 2000);
+    /* and every one of them where it belongs: channel c carries 1000 (c + 1) */
+    bf_t *f = bf_open(DIR_MIC "/b.opus", BF_READ); size_t sz = (size_t)bf_size(f); uint8_t *d = malloc(sz); CHECK(bf_read(f, d, sz) == sz); bf_close(f);
+    int seen = 0;
+    for (size_t i = 0; i + 36 < sz; i++) {               /* 5 x (length, packet), then a packet */
+        bool hit = true;
+        for (int c = 0; c < 6 && hit; c++) { const uint8_t *q = d + i + c * 6; const uint8_t *k = q; hit = k[0] == 0xf8; if (hit && c < 5) hit = k[1] == 4; int16_t v; memcpy(&v, k + (c < 5 ? 2 : 1), 2); hit = hit && abs(v - 1000 * (c + 1)) < 30; }
+        seen += hit;
+    }
+    free(d); CHECK(seen > 60);
+
+    /* effects, to WAV and to Opus, from WAV and from Opus; the original stays */
+    add(JOB_EFFECTS, DIR_MIC "/d.wav", false, true); add(JOB_EFFECTS, DIR_MIC "/a.opus", false, false);
+    until(&s_done, 6);
+    n = list(l);
+    CHECK(!strcmp(l[4].dst, DIR_MIC "/d (edited).wav") && media_probe(l[4].dst, &mi) == 0 && mi.sample_rate == 44100 && mi.duration_ms >= 2000 && !strcmp(mi.title, "d (edited)") && exists(DIR_MIC "/d.wav"));
+    CHECK(!strcmp(l[5].dst, DIR_MIC "/a (edited).opus") && media_probe(l[5].dst, &mi) == 0 && mi.duration_ms >= 3300 && !strcmp(mi.title, "a (edited)") && exists(DIR_MIC "/a.opus"));
+
+    /* playback in trouble: hands off until it has been well for a while */
+    make(DIR_MIC "/e.wav", (wav_fmt_t){ 48000, 2, 16, false }, 20); CHECK(library_add(DIR_MIC "/e.wav") != LIB_NONE);
+    s_slow = 200; add(JOB_CONVERT, DIR_MIC "/e.wav", true, false); usleep(60000);
+    s_lead = 30; usleep(150000); CHECK(jobs_hold() == HOLD_PLAYBACK); s_lead = 120; usleep(1000000); CHECK(jobs_hold() == HOLD_PLAYBACK);
+    for (int i = 0; jobs_hold() != HOLD_NO; i++) { CHECK(i < 4000); usleep(1000); }
+    /* taken off the list half way: no trace, and the recording is still there */
+    CHECK(exists(TD_ROOT "/.jobs/work.opus"));
+    n = list(l); CHECK(n == 7 && l[6].state == JOB_RUNNING); jobs_cancel(l[6].id); usleep(300000);
+    CHECK(list(l) == 6 && tmp_empty() && exists(DIR_MIC "/e.wav") && !exists(DIR_MIC "/e.opus"));
+    s_slow = 0;
+
+    /* the song is being played: it is deleted only when that is over */
+    s_playing = library_find(DIR_MIC "/e.wav"); add(JOB_CONVERT, DIR_MIC "/e.wav", true, false);
+    for (int i = 0; library_find(DIR_MIC "/e.wav") != LIB_NONE; i++) { CHECK(i < 10000); usleep(1000); }
+    usleep(700000); CHECK(exists(DIR_MIC "/e.wav") && exists(DIR_MIC "/e.opus")); s_playing = LIB_NONE; until(&s_done, 7); CHECK(!exists(DIR_MIC "/e.wav"));
+
+    /* not a WAV file: says so, can be tried again; paused: nothing starts */
+    rf_write_file(DIR_MIC "/bad.wav", "RIFFxxxxWAVEnonsense", 20);
+    add(JOB_CONVERT, DIR_MIC "/bad.wav", true, false); until(&s_failed, 1);
+    n = list(l); CHECK(l[n - 1].state == JOB_FAILED && l[n - 1].error == RN_ERR_READ && exists(DIR_MIC "/bad.wav"));
+    jobs_pause(true); remove(DIR_MIC "/bad.wav"); make(DIR_MIC "/bad.wav", (wav_fmt_t){ 8000, 1, 16, false }, 1);
+    jobs_retry(l[n - 1].id); usleep(300000); CHECK(jobs_paused() && jobs_hold() == HOLD_PAUSED && s_done == 7);
+    jobs_pause(false); until(&s_done, 8);
+    jobs_clear_done(); usleep(100000); CHECK(list(l) == 0 && s_open == 0);
+    s_look = false; pthread_join(t, NULL);
+    puts("test_jobs OK");
+    return 0;
+}

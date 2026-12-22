@@ -5,6 +5,8 @@
  * from any task.
  */
 #include "app/app_state.h"
+#include "audio/spk_out.h"
+#include "lib/lyrics.h"
 #include "esp_err.h"
 
 esp_err_t ui_init(void);                 /* display + touch, boot screen */
@@ -30,6 +32,14 @@ void      ui_speakers_clear(bool scanning);
 void      ui_speaker_found(const td_peer_t *p);
 void      ui_speakers_done(void);
 void      ui_set_modes(bool shuffle, uint8_t repeat);
+
+void      ui_set_lyrics(lyrics_t *l);                    /* takes what's in it; NULL: none */
+void      ui_set_sing(sing_t mic);                       /* the microphone being sung into */
+
+/* workbench */
+void      ui_show_workbench(void);
+void      ui_workbench_changed(void);
+void      ui_workbench_say(const char *msg);
 
 /* settings, counter, screen */
 void      ui_show_settings(void);

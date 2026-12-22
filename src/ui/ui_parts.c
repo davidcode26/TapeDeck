@@ -1,0 +1,130 @@
+#include "ui/ui_parts.h"
+#include "ui/ui_text.h"
+
+lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int radius)
+{
+    lv_obj_t *o = lv_obj_create(p);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, x, y);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_style_bg_color(o, bg, 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);
+    return o;
+}
+
+lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s)
+{
+    lv_obj_t *l = lv_label_create(p);
+    lv_obj_set_pos(l, x, y);
+    if (w) { lv_obj_set_size(l, w, lv_font_get_line_height(f)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); }
+    lv_obj_set_style_text_font(l, f, 0);
+    lv_obj_set_style_text_color(l, c, 0);
+    ui_label(l, s);
+    return l;
+}
+
+lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_obj_t **label, lv_event_cb_t cb, void *arg)
+{
+    lv_obj_t *b = up_box(p, x, y, w, h, C_FACE, 4);
+    lv_obj_set_clickable(b, true);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, C_AMBER3, 0);
+    lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
+    lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg);
+    lv_obj_t *l = up_text(b, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, s);
+    lv_obj_center(l);
+    if (label) *label = l;
+    return b;
+}
+
+void up_lit(lv_obj_t *b, lv_obj_t *l, bool on)
+{
+    lv_obj_set_style_bg_color(b, on ? C_AMBER : C_FACE, 0);
+    if (l) lv_obj_set_style_text_color(l, on ? C_FACE : C_AMBER, 0);
+}
+
+lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg)
+{
+    lv_obj_t *s = lv_slider_create(p);
+    lv_obj_set_pos(s, x, y);
+    lv_obj_set_size(s, w, 6);
+    lv_obj_set_ext_click_area(s, 18);
+    lv_slider_set_range(s, lo, hi);
+    lv_obj_set_style_bg_color(s, lv_color_hex(0x3A3940), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(s, 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s, C_KEY, LV_PART_KNOB);
+    lv_obj_set_style_radius(s, 3, LV_PART_KNOB);
+    lv_obj_set_style_pad_hor(s, 7, LV_PART_KNOB);
+    lv_obj_set_style_pad_ver(s, 12, LV_PART_KNOB);
+    lv_obj_set_style_border_width(s, 2, LV_PART_KNOB);
+    lv_obj_set_style_border_color(s, lv_color_hex(0x6E6A75), LV_PART_KNOB);
+    lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, arg);
+    return s;
+}
+
+/* ---- recycled list ---- */
+static void layout(up_list_t *l, bool all)
+{
+    int32_t y = lv_obj_get_scroll_y(l->box);
+    uint32_t first = y > 0 ? (uint32_t)(y / l->rh) : 0;
+    for (uint32_t k = 0; k < UL_ROWS; k++) {
+        uint32_t i = first + k;
+        int r = (int)(i % UL_ROWS);
+        if (i >= l->n) {
+            if (l->at[r] != UINT32_MAX) lv_obj_set_hidden(l->row[r], true);
+            l->at[r] = UINT32_MAX;
+            continue;
+        }
+        if (!all && l->at[r] == i) continue;
+        if (l->at[r] == UINT32_MAX) lv_obj_set_hidden(l->row[r], false);
+        l->at[r] = i;
+        lv_obj_set_y(l->row[r], (int32_t)i * l->rh);
+        l->fill(r, i);
+    }
+}
+
+static void on_scroll(lv_event_t *e) { layout(lv_event_get_user_data(e), false); }
+
+void up_list_init(up_list_t *l, lv_obj_t *p, int x, int y, int w, int h, int row_h, void (*fill)(int, uint32_t))
+{
+    l->rh = row_h;
+    l->fill = fill;
+    l->box = up_box(p, x, y, w, h, C_FACE, 0);
+    lv_obj_set_scrollable(l->box, true);
+    lv_obj_set_clickable(l->box, true);
+    lv_obj_set_scroll_dir(l->box, LV_DIR_VER);
+    lv_obj_add_event_cb(l->box, on_scroll, LV_EVENT_SCROLL, l);
+    l->space = up_box(l->box, 0, 0, 1, 1, C_FACE, 0);
+    for (int i = 0; i < UL_ROWS; i++) {
+        l->row[i] = up_box(l->box, 0, 0, w, row_h - 6, C_ROW, 6);
+        lv_obj_set_hidden(l->row[i], true);
+        l->at[i] = UINT32_MAX;
+    }
+}
+
+void up_list_set(up_list_t *l, uint32_t n)
+{
+    if (n != l->n) {
+        l->n = n;
+        lv_obj_set_height(l->space, n ? (int32_t)n * l->rh : 1);
+        lv_obj_update_layout(l->box);
+        int32_t most = (int32_t)n * l->rh - lv_obj_get_height(l->box);
+        if (most < 0) most = 0;
+        if (lv_obj_get_scroll_y(l->box) > most) lv_obj_scroll_to_y(l->box, most, LV_ANIM_OFF);
+    }
+    layout(l, true);
+}
+
+void up_list_to(up_list_t *l, uint32_t i)
+{
+    lv_obj_update_layout(l->box);
+    int32_t most = (int32_t)l->n * l->rh - lv_obj_get_height(l->box), y = (int32_t)i * l->rh;
+    lv_obj_scroll_to_y(l->box, y > most ? (most > 0 ? most : 0) : y, LV_ANIM_OFF);
+    layout(l, true);
+}

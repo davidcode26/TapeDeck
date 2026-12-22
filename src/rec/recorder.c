@@ -3,9 +3,10 @@
  *
  *   BT task ──push──▶ ring buffer (PSRAM, audio + control items) ──▶ rec task
  *
- * Two kinds of track:
+ * Three kinds of track:
  *   .m4a   TYPE I · DIRECT with an AAC source: AAC access units remuxed, bit-exact
  *   .opus  TYPE II · OPUS, or any SBC source: decode → (44.1→48 kHz) → Opus → Ogg
+ *   .wav   microphones, if set so: the samples as they come
  *
  * The decoder and resampler run continuously across track splits, so cuts are
  * sample-accurate and gapless; every .opus file gets a fresh encoder.
@@ -37,13 +38,14 @@
 
 static const char *TAG = "rec";
 
-#define RB_BYTES         (1024 * 1024) /* in PSRAM: 5 s of microphone PCM, far more of Bluetooth audio */
+#define RB_BYTES         (2048 * 1024) /* in PSRAM: 10 s of 48 kHz stereo, 0.9 s of 8 channels at 96 kHz 24 bit */
 #define SYNC_EVERY_MS    5000          /* worst-case loss on power cut */
 #define MIC_MIN_MS       1000          /* a clip you made yourself is only dropped if it is a slip */
 #define PARTIAL_AFTER_MS 5000          /* joined later than this = partial song */
 #define HOLD_MS          8000          /* .opus: keep packets in RAM this long so tags/art are known */
 #define HOLD_MAX_BYTES   (256 * 1024)
 #define OPUS_FRAME       960           /* 20 ms at 48 kHz */
+#define VOICE_KBPS       32            /* 16 kHz mono speech: more adds nothing */
 #define TAG_MAGIC        0x47415454u   /* "TTAG" */
 #define FW_NAME          "Tape Deck 0.2"
 #define REC_STACK        (32 * 1024)   /* libopus wants a deep stack */
@@ -55,7 +57,7 @@ typedef struct { uint8_t *jpeg; size_t len; } art_ref_t;
 /* Sidecar written next to an in-progress file so a crash keeps its tags. */
 typedef struct { uint32_t magic; td_track_meta_t meta; uint8_t partial; uint16_t tape_no; } tag_rec_t;
 
-typedef enum { TK_NONE, TK_M4A, TK_OPUS } track_kind_t;
+typedef enum { TK_NONE, TK_M4A, TK_OPUS, TK_WAV } track_kind_t;
 
 typedef struct {
     track_kind_t    kind;
@@ -73,7 +75,10 @@ typedef struct {
     void           *enc;
     uint16_t        pre_skip;
     uint8_t         ch;
-    int16_t        *frame;          /* OPUS_FRAME * ch samples being filled */
+    int16_t        *frame;          /* frame_len * ch samples being filled */
+    uint8_t         div;            /* the encoder runs at 48 kHz / div (Opus counts time at 48 kHz anyway) */
+    size_t          frame_len;      /* 20 ms */
+    bool            rest;           /* goes on from a file that was full: keep it however short */
     uint32_t        frame_fill;
     uint8_t        *pkt;            /* encoder output */
     int             pkt_cap;
@@ -81,21 +86,27 @@ typedef struct {
     size_t          hold_len, hold_cap;
     uint64_t        real_samples;   /* 48 kHz samples fed (excl. padding) */
     uint64_t        last_sync_samples;
+    /* .wav (real_samples and last_sync_samples count its own frames) */
+    wav_writer_t   *ww;
 } track_t;
 
 /* ---- shared state ---------------------------------------------------------- */
 static RingbufHandle_t   s_rb;
 static TaskHandle_t      s_task;
 static SemaphoreHandle_t s_done, s_cache_lock;
-static volatile bool     s_running, s_paused;
+static _Atomic bool     s_running, s_paused;
+static _Atomic bool     s_accept;                  /* producers may add to s_rb … */
+static _Atomic int      s_busy;                    /* … and this many are at it right now */
+static _Atomic bool     s_alive;                   /* rec_task still has the state below */
 static rec_mode_t        s_mode;
+static wav_fmt_t         s_wav;                    /* .rate 0: not to WAV */
 static td_codec_info_t   s_codec_latest;           /* last negotiated (BT task) */
 static td_track_meta_t   s_last_meta;              /* latest metadata, even when idle */
 static uint8_t          *s_last_art;
 static size_t            s_last_art_len;
-static volatile uint32_t s_last_pos_ms;
-static volatile uint32_t s_session_ms, s_track_ms, s_dropped;
-static volatile uint16_t s_tape_no, s_saved;
+static _Atomic uint32_t s_last_pos_ms;
+static _Atomic uint32_t s_session_ms, s_track_ms, s_dropped;
+static _Atomic uint16_t s_tape_no, s_saved;
 
 /* ---- task-owned state ------------------------------------------------------ */
 static td_codec_info_t   s_codec;
@@ -145,6 +156,27 @@ static bool rb_push(uint8_t type, const void *data, size_t len, TickType_t wait)
 }
 
 /* ---- producers ---------------------------------------------------------------- */
+/* Between enter and leave a recording can't end, nor the next one start: nothing a producer has in its
+ * hands gets into the wrong file, and s_codec and s_wav stay as they are. */
+static bool enter(void)
+{
+    s_busy++;
+    if (s_accept) return true;
+    s_busy--;
+    return false;
+}
+static bool leave(bool ok) { s_busy--; return ok; }
+static void add(item_type_t t, const void *data, size_t len) { if (enter()) leave(rb_push(t, data, len, pdMS_TO_TICKS(10))); }
+
+static esp_err_t push_audio(item_type_t t, const void *data, size_t len, uint8_t pcm_ch, bool raw)
+{
+    if (!enter()) return ESP_ERR_INVALID_STATE;
+    if (s_paused || (pcm_ch && pcm_ch != s_codec.channels) || (raw && (!s_wav.rate || len % wav_frame_bytes(&s_wav)))) { leave(false); return ESP_ERR_INVALID_STATE; }
+    if (leave(rb_push(t, data, len, 0))) return ESP_OK;
+    s_dropped++;
+    return ESP_ERR_NO_MEM;
+}
+
 /* Producers run even without an SD card (no recorder_init): then they no-op. */
 void recorder_set_input_codec(const td_codec_info_t *c)
 {
@@ -152,22 +184,23 @@ void recorder_set_input_codec(const td_codec_info_t *c)
     xSemaphoreTake(s_cache_lock, portMAX_DELAY);
     s_codec_latest = *c;
     xSemaphoreGive(s_cache_lock);
-    if (s_running) rb_push(IT_CODEC, c, sizeof *c, pdMS_TO_TICKS(10));
+    add(IT_CODEC, c, sizeof *c);
 }
 
 esp_err_t recorder_push_encoded(const uint8_t *data, size_t len, uint16_t frames, uint32_t ts)
 {
     (void)frames; (void)ts;
-    if (!s_running || s_paused) return ESP_ERR_INVALID_STATE;
-    if (!rb_push(IT_AUDIO, data, len, 0)) { s_dropped++; return ESP_ERR_NO_MEM; }
-    return ESP_OK;
+    return push_audio(IT_AUDIO, data, len, 0, false);
 }
 
-esp_err_t recorder_push_pcm(const int16_t *pcm, size_t frames)
+esp_err_t recorder_push_pcm(const int16_t *pcm, size_t frames, uint8_t ch)
 {
-    if (!s_running || s_paused) return ESP_ERR_INVALID_STATE;
-    if (!rb_push(IT_PCM, pcm, frames * 2 * sizeof(int16_t), 0)) { s_dropped++; return ESP_ERR_NO_MEM; }
-    return ESP_OK;
+    return push_audio(IT_PCM, pcm, frames * ch * sizeof(int16_t), ch, false);
+}
+
+esp_err_t recorder_push_raw(const void *samples, size_t len)
+{
+    return push_audio(IT_PCM, samples, len, 0, true);
 }
 
 void recorder_push_meta(const td_track_meta_t *m)
@@ -176,13 +209,13 @@ void recorder_push_meta(const td_track_meta_t *m)
     xSemaphoreTake(s_cache_lock, portMAX_DELAY);
     s_last_meta = *m;
     xSemaphoreGive(s_cache_lock);
-    if (s_running) rb_push(IT_META, m, sizeof *m, pdMS_TO_TICKS(10));
+    add(IT_META, m, sizeof *m);
 }
 
 void recorder_push_art(uint8_t *jpeg, size_t len)
 {
     if (!s_cache_lock) { heap_caps_free(jpeg); return; }
-    uint8_t *copy = s_running ? dup_art(jpeg, len) : NULL;
+    uint8_t *copy = s_accept ? dup_art(jpeg, len) : NULL;
     xSemaphoreTake(s_cache_lock, portMAX_DELAY);
     uint8_t *old = s_last_art;
     s_last_art = jpeg; s_last_art_len = len;
@@ -190,12 +223,13 @@ void recorder_push_art(uint8_t *jpeg, size_t len)
     heap_caps_free(old);
     if (copy) {
         art_ref_t ref = { .jpeg = copy, .len = len };
-        if (!rb_push(IT_ART, &ref, sizeof ref, pdMS_TO_TICKS(10))) heap_caps_free(copy);
+        if (!enter()) heap_caps_free(copy);
+        else if (!leave(rb_push(IT_ART, &ref, sizeof ref, pdMS_TO_TICKS(10)))) heap_caps_free(copy);
     }
 }
 
-void recorder_mark_track_boundary(void) { if (s_running) rb_push(IT_BOUNDARY, NULL, 0, pdMS_TO_TICKS(10)); }
-void recorder_split_now(void)          { if (s_running) rb_push(IT_SPLIT_NOW, NULL, 0, pdMS_TO_TICKS(10)); }
+void recorder_mark_track_boundary(void) { add(IT_BOUNDARY, NULL, 0); }
+void recorder_split_now(void)          { add(IT_SPLIT_NOW, NULL, 0); }
 void recorder_note_position(uint32_t ms) { s_last_pos_ms = ms; }
 
 /* ---- naming ------------------------------------------------------------------ */
@@ -219,6 +253,12 @@ static void now_iso(char *out, size_t cap)
 }
 
 static bool is_mic(void) { return s_codec.codec == TD_CODEC_MIC; }
+static bool is_voice(void) { return is_mic() && s_codec.channels == 1; }       /* 16 kHz mono, noise reduced */
+static unsigned opus_kbps(void)
+{
+    unsigned k = app_settings()->opus_bitrate_kbps;
+    return is_voice() && k > VOICE_KBPS ? VOICE_KBPS : k;
+}
 
 /* A clip is named after the moment it starts; without a clock it becomes "Track NN". */
 static void mic_meta(td_track_meta_t *m)
@@ -304,6 +344,7 @@ static void announce_discard(const track_t *t, const names_t *n, uint32_t dur)
 
 static bool keep_track(const track_t *t, uint32_t dur)
 {
+    if (t->rest) return dur > 0;
     if (is_mic()) return dur >= MIC_MIN_MS;
     const deck_settings_t *cfg = app_settings();
     return dur >= cfg->min_track_seconds * 1000u && !(t->partial && !cfg->keep_partial_tracks);
@@ -413,7 +454,7 @@ static void opus_tags(const track_t *t, const names_t *n, rec_tags_t *g, char *c
                       char *id, char *when, bool with_art)
 {
     snprintf(comment, clen, "Recorded by Tape Deck · %s → Opus %u kbps", codec_name(s_codec.codec),
-             (unsigned)app_settings()->opus_bitrate_kbps);
+             opus_kbps());
     snprintf(id, 20, "%016" PRIx64, t->hash);
     now_iso(when, 24);
     *g = (rec_tags_t){
@@ -426,19 +467,20 @@ static void opus_tags(const track_t *t, const names_t *n, rec_tags_t *g, char *c
 
 static bool opus_encoder_open(track_t *t, uint8_t ch)
 {
-    const deck_settings_t *cfg = app_settings();
     /* Lower complexity when the ring buffer shows we are falling behind real time. */
     size_t free_b = xRingbufferGetCurFreeSize(s_rb);
     if (free_b < RB_BYTES / 2 && s_complexity > 2) s_complexity -= 2;
     else if (free_b > RB_BYTES * 9 / 10 && s_complexity < 8) s_complexity++;
 
     esp_opus_enc_config_t ec = ESP_OPUS_ENC_CONFIG_DEFAULT();
-    ec.sample_rate = OO_RATE;
+    t->div = is_voice() ? 3 : 1;
+    t->frame_len = OPUS_FRAME / t->div;
+    ec.sample_rate = OO_RATE / t->div;
     ec.channel = ch;
     ec.bits_per_sample = 16;
-    ec.bitrate = cfg->opus_bitrate_kbps * 1000;
+    ec.bitrate = (int)opus_kbps() * 1000;
     ec.frame_duration = ESP_OPUS_ENC_FRAME_DURATION_20_MS;
-    ec.application_mode = ESP_OPUS_ENC_APPLICATION_AUDIO;
+    ec.application_mode = is_voice() ? ESP_OPUS_ENC_APPLICATION_VOIP : ESP_OPUS_ENC_APPLICATION_AUDIO;
     ec.complexity = s_complexity;
     ec.enable_vbr = true;
     if (esp_opus_enc_open(&ec, sizeof ec, &t->enc) != ESP_AUDIO_ERR_OK) {
@@ -449,7 +491,7 @@ static bool opus_encoder_open(track_t *t, uint8_t ch)
     esp_opus_enc_get_frame_size(t->enc, &in_sz, &out_sz);
     t->ch = ch;
     t->pkt_cap = out_sz > 0 ? out_sz : 1500;
-    t->frame = heap_caps_calloc(OPUS_FRAME * ch, sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    t->frame = heap_caps_calloc(t->frame_len * ch, sizeof(int16_t), MALLOC_CAP_SPIRAM);
     t->pkt = heap_caps_malloc(t->pkt_cap, MALLOC_CAP_SPIRAM);
     if (!t->frame || !t->pkt) return false;
 
@@ -464,7 +506,7 @@ static bool opus_encoder_open(track_t *t, uint8_t ch)
     t->hash = RF_FNV64_INIT;
     new_tmp_path(t, "opus");
     ESP_LOGI(TAG, "encoding %s → Opus %u kbps, complexity %d, pre-skip %u", codec_name(s_codec.codec),
-             (unsigned)cfg->opus_bitrate_kbps, s_complexity, t->pre_skip);
+             opus_kbps(), s_complexity, t->pre_skip);
     return true;
 }
 
@@ -538,14 +580,14 @@ static void opus_emit(track_t *t, const uint8_t *pkt, size_t len)
 
 static void opus_encode_frame(track_t *t)
 {
-    esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)t->frame, .len = OPUS_FRAME * t->ch * sizeof(int16_t) };
+    esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)t->frame, .len = (uint32_t)(t->frame_len * t->ch * sizeof(int16_t)) };
     esp_audio_enc_out_frame_t out = { .buffer = t->pkt, .len = (uint32_t)t->pkt_cap };
     if (esp_opus_enc_process(t->enc, &in, &out) == ESP_AUDIO_ERR_OK && out.encoded_bytes)
         opus_emit(t, t->pkt, out.encoded_bytes);
     t->frame_fill = 0;
 }
 
-/* Feeds n frames of 48 kHz PCM to the current .opus track. */
+/* Feeds n frames of 48 kHz PCM (16 kHz for voice) to the current .opus track. */
 static void opus_feed(const int16_t *pcm, size_t n, uint8_t ch)
 {
     track_t *t = &s_cur;
@@ -561,15 +603,15 @@ static void opus_feed(const int16_t *pcm, size_t n, uint8_t ch)
     }
     t->hash = rf_fnv1a64(t->hash, pcm, n * ch * sizeof(int16_t));
     while (n) {
-        size_t take = OPUS_FRAME - t->frame_fill;
+        size_t take = t->frame_len - t->frame_fill;
         if (take > n) take = n;
         memcpy(t->frame + t->frame_fill * ch, pcm, take * ch * sizeof(int16_t));
         t->frame_fill += take;
         pcm += take * ch;
         n -= take;
-        t->real_samples += take;
-        s_session_samples48 += take;
-        if (t->frame_fill == OPUS_FRAME) opus_encode_frame(t);
+        t->real_samples += take * t->div;
+        s_session_samples48 += take * t->div;
+        if (t->frame_fill == t->frame_len) opus_encode_frame(t);
     }
     s_track_ms = (uint32_t)(t->real_samples / 48);
     s_session_ms = (uint32_t)(s_session_samples48 / 48)
@@ -594,10 +636,10 @@ static void opus_finish(track_t *t, const names_t *n)
     }
     /* flush: finish the partial frame, then one silent frame to push out the lookahead */
     if (t->frame_fill) {
-        memset(t->frame + t->frame_fill * t->ch, 0, (OPUS_FRAME - t->frame_fill) * t->ch * sizeof(int16_t));
+        memset(t->frame + t->frame_fill * t->ch, 0, (t->frame_len - t->frame_fill) * t->ch * sizeof(int16_t));
         opus_encode_frame(t);
     }
-    memset(t->frame, 0, OPUS_FRAME * t->ch * sizeof(int16_t));
+    memset(t->frame, 0, t->frame_len * t->ch * sizeof(int16_t));
     opus_encode_frame(t);
     if (!t->ow && (s_sd_failed || !opus_file_open(t))) return;
 
@@ -617,6 +659,55 @@ static void opus_finish(track_t *t, const names_t *n)
         s_sd_failed = true;
         post_error(TD_REC_ERR_SD_WRITE);
     }
+}
+
+/* ======================= .wav tracks ====================================== */
+static void wav_fail(void)
+{
+    ESP_LOGE(TAG, "write failed (card full or removed?)");
+    s_sd_failed = true;
+    post_error(TD_REC_ERR_SD_WRITE);
+}
+
+static void wav_feed(const uint8_t *data, size_t len)
+{
+    track_t *t = &s_cur;
+    if (!t->ww) {
+        new_tmp_path(t, "wav");
+        if (!(t->ww = wav_open(t->tmp, &s_wav))) { wav_fail(); return; }
+        t->kind = TK_WAV;
+        t->hash = rf_fnv1a64(RF_FNV64_INIT, data, len);
+        write_tag_sidecar(t);
+        ESP_LOGI(TAG, "recording %s (%u ch, %u bit, %" PRIu32 " Hz)", t->tmp, s_wav.channels, s_wav.bits, s_wav.rate);
+    }
+    if (wav_write(t->ww, data, len) != 0) { wav_fail(); return; }
+    size_t n = len / wav_frame_bytes(&s_wav);
+    t->real_samples += n;
+    s_session_samples48 += (uint64_t)n * OO_RATE / s_wav.rate;
+    if (t->real_samples - t->last_sync_samples >= (uint64_t)s_wav.rate * SYNC_EVERY_MS / 1000) {
+        t->last_sync_samples = t->real_samples;
+        if (wav_sync(t->ww) != 0) { wav_fail(); return; }
+    }
+    s_track_ms = (uint32_t)(t->real_samples * 1000 / s_wav.rate);
+    s_session_ms = (uint32_t)(s_session_samples48 / 48);
+}
+
+static void wav_finish(track_t *t, const names_t *n)
+{
+    uint32_t dur = (uint32_t)(t->real_samples * 1000 / s_wav.rate);
+    if (!keep_track(t, dur)) {
+        wav_abort(t->ww);
+        announce_discard(t, n, dur);
+        return;
+    }
+    char comment[80], when[24];
+    snprintf(comment, sizeof comment, "Recorded by Tape Deck · %u channel%s, %u bit, %.1f kHz", s_wav.channels,
+             s_wav.channels == 1 ? "" : "s", s_wav.bits, s_wav.rate / 1000.0);
+    now_iso(when, sizeof when);
+    rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
+                     .comment = comment, .encoder = FW_NAME, .recorded = when, .track_no = t->meta.track_no };
+    if (wav_close(t->ww, &g) == 0) file_into_library(t->tmp, "wav", n, t->meta.track_no, NULL, 0, dur, false);
+    else wav_fail();                              /* repaired at the next start */
 }
 
 /* ======================= decode chain ===================================== */
@@ -732,7 +823,7 @@ static void opus_audio(const uint8_t *data, size_t len)
 static bool track_has_audio(const track_t *t)
 {
     if (t->kind == TK_M4A) return t->mw && m4a_au_count(t->mw) > 0;
-    if (t->kind == TK_OPUS) return t->real_samples > 0;
+    if (t->kind == TK_OPUS || t->kind == TK_WAV) return t->real_samples > 0;
     return false;
 }
 
@@ -743,6 +834,7 @@ static void close_track(track_t *t)
         make_names(&t->meta, &n);
         if (t->kind == TK_M4A && t->mw) m4a_finish(t, &n);
         else if (t->kind == TK_OPUS && t->real_samples) opus_finish(t, &n);
+        else if (t->kind == TK_WAV) wav_finish(t, &n);
         if (t->tmp[0]) remove_tag_sidecar(t->tmp);
     }
     if (t->kind == TK_OPUS) opus_release(t);
@@ -772,6 +864,20 @@ static void rotate(bool carry)
     s_cur = next;
 }
 
+/* FAT32 can't hold a file over 4 GB, and an .m4a's index is kept in memory while recording. Go on
+ * in a new file, without a gap. On exFAT an .opus or .wav file can be as long as the card. */
+#define MIN_ROOM       (4u * 1024 * 1024)
+#define M4A_MAX_AUS    (1u << 20)                          /* 6 h 46 min at 44.1 kHz */
+static void rotate_if_full(void)
+{
+    if (s_split_countdown >= 0 || s_sd_failed) return;     /* cut coming up anyway */
+    if ((s_cur.ow && oo_room(s_cur.ow) < MIN_ROOM) || (s_cur.ww && wav_room(s_cur.ww) < MIN_ROOM) || (s_cur.mw && m4a_au_count(s_cur.mw) >= M4A_MAX_AUS)) {
+        ESP_LOGI(TAG, "file is full, going on in a new one");
+        rotate(true);
+        s_cur.rest = true;
+    }
+}
+
 static void handle_audio(const uint8_t *data, uint16_t len)
 {
     if (s_sd_failed) return;
@@ -787,6 +893,7 @@ static void handle_audio(const uint8_t *data, uint16_t len)
         vu_feed_aac(data, len, s_codec.sample_rate, s_codec.channels ? s_codec.channels : 2, 0);
     }
     else opus_audio(data, len);
+    rotate_if_full();
 }
 
 static void handle_meta(const td_track_meta_t *m)
@@ -834,6 +941,14 @@ static void handle_codec(const td_codec_info_t *c)
     s_note_sent = false;
 }
 
+static void handle_pcm(const uint8_t *p, size_t len)
+{
+    if (s_sd_failed) return;
+    if (s_wav.rate) wav_feed(p, len);
+    else opus_feed((const int16_t *)(const void *)p, len / (s_codec.channels * sizeof(int16_t)), s_codec.channels);
+    rotate_if_full();
+}
+
 static void rec_task(void *arg)
 {
     (void)arg;
@@ -850,7 +965,7 @@ static void rec_task(void *arg)
         const uint8_t *p = it + sizeof h;
         switch (h.type) {
         case IT_AUDIO:     handle_audio(p, h.len); break;
-        case IT_PCM:       if (!s_sd_failed) pcm_out((const int16_t *)p, h.len / (2 * sizeof(int16_t)), OO_RATE, 2); break;
+        case IT_PCM:       handle_pcm(p, h.len); break;
         case IT_META:      { td_track_meta_t m; memcpy(&m, p, sizeof m); handle_meta(&m); } break;
         case IT_ART:       { art_ref_t a; memcpy(&a, p, sizeof a); handle_art(&a); } break;
         case IT_BOUNDARY:  handle_boundary(); break;
@@ -871,6 +986,7 @@ static void rec_task(void *arg)
     heap_caps_free(s_next_art);
     s_next_art = NULL; s_next_art_len = 0; s_next_meta_set = false;
     s_task = NULL;
+    s_alive = false;
     xSemaphoreGive(s_done);
     vTaskDelete(NULL);
 }
@@ -890,7 +1006,7 @@ static void recover_pending(void)
     int count = 0;
     struct dirent *e;
     while ((e = readdir(d)) && count < 16) {
-        if (strlen(e->d_name) < sizeof names[0] && (has_ext(e->d_name, ".m4a") || has_ext(e->d_name, ".opus")))
+        if (strlen(e->d_name) < sizeof names[0] && (has_ext(e->d_name, ".m4a") || has_ext(e->d_name, ".opus") || has_ext(e->d_name, ".wav")))
             strcpy(names[count++], e->d_name);
     }
     closedir(d);
@@ -898,7 +1014,7 @@ static void recover_pending(void)
     uint16_t tape = s_tape_no;
     for (int i = 0; i < count; i++) {
         char path[96], side[104];
-        bool opus = has_ext(names[i], ".opus");
+        bool opus = has_ext(names[i], ".opus"), wav = has_ext(names[i], ".wav");
         snprintf(path, sizeof path, "%s/%s", TD_REC_DIR, names[i]);
         tag_rec_t tr = { 0 };
         snprintf(side, sizeof side, "%s.tag", path);
@@ -915,6 +1031,8 @@ static void recover_pending(void)
         int rc;
         if (opus) {
             rc = oo_recover(path, &tags, &dur);
+        } else if (wav) {
+            rc = wav_recover(path, &tags, &dur);
         } else {
             snprintf(side, sizeof side, "%s.idx", path);
             rc = rf_exists(side) ? m4a_recover(path, &tags, &dur) : 0;   /* no journal = closed cleanly */
@@ -924,7 +1042,7 @@ static void recover_pending(void)
             continue;
         }
         ESP_LOGI(TAG, "recovered %s (%" PRIu32 " s)", path, dur / 1000);
-        file_into_library(path, opus ? "opus" : "m4a", &n, tr.meta.track_no, NULL, 0, dur, true);
+        file_into_library(path, opus ? "opus" : wav ? "wav" : "m4a", &n, tr.meta.track_no, NULL, 0, dur, true);
         remove_tag_sidecar(path);
     }
     s_tape_no = tape;
@@ -961,15 +1079,19 @@ void recorder_new_tape(void)
     ESP_LOGI(TAG, "new tape: Tape %02u", (unsigned)s_tape_no);
 }
 
-esp_err_t recorder_start(rec_mode_t mode, bool mic)
+esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wav)
 {
     if (s_running) return ESP_OK;
     if (!s_rb) return ESP_ERR_INVALID_STATE;   /* no SD card */
+    if (s_alive) { ESP_LOGE(TAG, "still busy with the last recording"); return ESP_ERR_INVALID_STATE; }   /* the card has hung */
+    xSemaphoreTake(s_done, 0);                 /* one that came too late for recorder_stop */
 
     memset(&s_cur, 0, sizeof s_cur);
     xSemaphoreTake(s_cache_lock, portMAX_DELAY);
-    if (mic) {
-        s_codec = (td_codec_info_t){ .codec = TD_CODEC_MIC, .sample_rate = OO_RATE, .channels = 2, .bits_per_sample = 16 };
+    s_wav = wav ? *wav : (wav_fmt_t){ 0 };
+    if (input != REC_IN_PHONE) {
+        bool voice = input == REC_IN_VOICE;
+        s_codec = (td_codec_info_t){ .codec = TD_CODEC_MIC, .sample_rate = voice ? OO_RATE / 3 : OO_RATE, .channels = voice ? 1 : 2, .bits_per_sample = 16 };
         mic_meta(&s_cur.meta);
     } else {
         s_codec = s_codec_latest;
@@ -987,11 +1109,12 @@ esp_err_t recorder_start(rec_mode_t mode, bool mic)
     s_note_sent = s_sd_failed = false;
     s_split_countdown = -1;
     s_paused = false;
-    s_running = true;
+    s_running = s_alive = true;
     if (xTaskCreatePinnedToCore(rec_task, "rec", REC_STACK, NULL, 10, &s_task, 1) != pdPASS) {
-        s_running = false;
+        s_running = s_alive = false;
         return ESP_ERR_NO_MEM;
     }
+    s_accept = true;
     td_post(TD_EVT_REC_STARTED, NULL, 0);
     return ESP_OK;
 }
@@ -1003,6 +1126,8 @@ bool recorder_is_paused(void) { return s_paused; }
 void recorder_stop(void)
 {
     if (!s_running) return;
+    s_accept = false;
+    while (s_busy) vTaskDelay(1);              /* rec_task empties the buffer: 10 ms at most */
     s_running = false;
     if (xSemaphoreTake(s_done, pdMS_TO_TICKS(15000)) != pdTRUE) ESP_LOGE(TAG, "recorder did not stop in time");
     td_post(TD_EVT_REC_STOPPED, NULL, 0);

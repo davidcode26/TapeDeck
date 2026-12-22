@@ -1,5 +1,6 @@
 #include "lib/playlist.h"
 #include "lib/library.h"
+#include "rec/rec_files.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,6 +82,62 @@ uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
     }
     fclose(f);
     return n;
+}
+
+/* 1: changed, 0: not listed there */
+static int replace_in(const char *dir, const char *name, const char *from, const char *to)
+{
+    char path[300], tmp[310], line[512], full[300];
+    snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(path, "rb"), *o = NULL;
+    if (!f) return -1;
+    bool found = false, ok = true;
+    while (!found && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        found = *line && *line != '#' && resolve(full, sizeof full, dir, line) && !strcmp(full, from);
+    }
+    if (found) {
+        const char *slash = strrchr(dir, '/');
+        size_t up = slash ? (size_t)(slash - dir) : 0;
+        bool rel = !strncmp(to, dir, up) && to[up] == '/';
+        rewind(f);
+        ok = (o = fopen(tmp, "wb")) != NULL;
+        while (ok && fgets(line, sizeof line, f)) {
+            size_t l = strcspn(line, "\r\n");
+            char end = line[l];
+            line[l] = 0;
+            if (*line && *line != '#' && resolve(full, sizeof full, dir, line) && !strcmp(full, from)) {
+                ok = fprintf(o, "%s%s\n", rel ? ".." : "", rel ? to + up : to) > 0;
+            } else {
+                line[l] = end;
+                ok = fputs(line, o) >= 0;
+            }
+        }
+        if (o && (fflush(o) != 0 || fsync(fileno(o)) != 0)) ok = false;
+        if (o && fclose(o) != 0) ok = false;
+    }
+    fclose(f);
+    if (!found) return 0;
+    if (ok) { remove(path); ok = rename(tmp, path) == 0; }
+    else remove(tmp);
+    return ok ? 1 : -1;
+}
+
+int playlist_replace(const char *dir, const char *from, const char *to)
+{
+    playlist_t *l;
+    uint32_t n = playlist_list(dir, &l);
+    int changed = 0;
+    bool ok = true;
+    for (uint32_t i = 0; i < n; i++) {
+        rf_playlists_lock(true);                               /* the recorder adds to them too */
+        int r = replace_in(dir, l[i].name, from, to);
+        rf_playlists_lock(false);
+        if (r < 0) ok = false; else changed += r;
+    }
+    free(l);
+    return ok ? changed : -1;
 }
 
 int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made)

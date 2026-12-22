@@ -23,7 +23,7 @@ static size_t put_utf8(char *d, size_t cap, size_t n, uint32_t c)
 }
 
 /* ID3 text (first of several values) to UTF-8. enc: 0 Latin-1, 1 UTF-16 with BOM, 2 UTF-16BE, 3 UTF-8 */
-static void text_utf8(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len)
+static size_t text_raw(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len)
 {
     size_t n = 0, i = 0;
     if (enc == 1 || enc == 2) {
@@ -56,6 +56,13 @@ static void text_utf8(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t
             n = k;
         }
     }
+    d[n] = 0;
+    return n;
+}
+
+static void text_utf8(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len)
+{
+    size_t n = text_raw(d, cap, enc, s, len);
     while (n && d[n - 1] == ' ') n--;                           /* ID3v1 pads with spaces */
     d[n] = 0;
 }
@@ -129,9 +136,75 @@ static bool take_picture(uint8_t *b, uint32_t n, bool v22, uint8_t **img, size_t
     return true;
 }
 
-/* Parses one ID3v2 tag at file offset off. mi: fill text; img: extract the cover instead.
+/* ---- lyrics: LRC or plain text ---- */
+#define LYRICS_MAX (256u * 1024)
+typedef struct { char *text; bool timed; } words_t;
+
+/* past one zero-terminated string */
+static uint32_t skip_str(const uint8_t *b, uint32_t p, uint32_t n, uint8_t enc)
+{
+    if (enc == 1 || enc == 2) { while (p + 1 < n && (b[p] || b[p + 1])) p += 2; p += 2; }
+    else { while (p < n && b[p]) p++; p++; }
+    return p < n ? p : n;
+}
+
+/* USLT: encoding, language, description, text */
+static char *plain_words(const uint8_t *b, uint32_t n)
+{
+    if (n < 5) return NULL;
+    uint32_t p = skip_str(b, 4, n, b[0]);
+    size_t cap = (size_t)(n - p) * 2 + 4;
+    char *t = malloc(cap);
+    if (!t) return NULL;
+    text_utf8(t, cap, b[0], b + p, n - p);
+    if (!t[0]) { free(t); return NULL; }
+    return t;
+}
+
+/* SYLT: encoding, language, time unit, kind, description, then text and time in turn. Either a line each, or a
+ * syllable each with a line break in front of the ones that start a line. */
+static char *timed_words(const uint8_t *b, uint32_t n)
+{
+    if (n < 7 || b[4] != 2 || b[5] > 2) return NULL;           /* milliseconds only; words, not chords or events */
+    const uint8_t enc = b[0];
+    const uint32_t from = skip_str(b, 6, n, enc);
+    bool syllables = false;
+    size_t cap = 64, o = 0;
+    char *out = NULL;
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t p = from; p < n;) {
+            uint32_t e = skip_str(b, p, n, enc);
+            if (n - e < 4) break;
+            uint32_t ms = be32(b + e);
+            size_t tc = (size_t)(e - p) * 2 + 4;
+            if (!pass) {
+                char t[24];
+                text_utf8(t, sizeof t, enc, b + p, e - p);
+                if (t[0] == '\n' || t[0] == '\r') syllables = true;
+                cap += tc + 24;
+            } else {
+                char *t = out + o + 20;                        /* leaves room for the time in front of it */
+                text_raw(t, tc, enc, b + p, e - p);
+                bool nl = t[0] == '\n' || t[0] == '\r';
+                while (*t == '\n' || *t == '\r') t++;
+                if (!syllables || nl || !o)
+                    o += (size_t)snprintf(out + o, 20, "%s[%02u:%02u.%03u]", o ? "\n" : "", (unsigned)(ms / 60000), (unsigned)(ms / 1000 % 60), (unsigned)(ms % 1000));
+                size_t tl = strlen(t);
+                for (size_t i = 0; i < tl; i++) out[o + i] = t[i] == '\n' || t[i] == '\r' ? ' ' : t[i];
+                o += tl;
+                out[o] = 0;
+            }
+            p = e + 4;
+        }
+        if (!pass && !(out = calloc(1, cap))) return NULL;
+    }
+    if (!o) { free(out); return NULL; }
+    return out;
+}
+
+/* Parses one ID3v2 tag at file offset off. mi: fill text; img: extract the cover instead; ly: the lyrics.
  * Returns the tag's total size, 0 if there is none. */
-static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len)
+static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len, words_t *ly)
 {
     uint8_t h[10];
     if (fseek(f, (long)off, SEEK_SET) || fread(h, 1, 10, f) != 10 || memcmp(h, "ID3", 3) || h[3] == 0xFF) return 0;
@@ -188,6 +261,19 @@ static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, si
                 if (front || !*img) { free(*img); *img = got; *img_len = gl; have_front = front; b = NULL; }
             }
             free(b);
+            continue;
+        }
+        if (ly && (IS("SYLT", "SLT") || IS("USLT", "ULT"))) {
+            bool timed = fh[0] == 'S';
+            if (bn > LYRICS_MAX || (ly->text && (ly->timed || !timed))) continue;       /* the first, but timed ones win */
+            uint8_t *b = malloc(bn ? bn : 1);
+            char *t = NULL;
+            if (b && src_read(&s, body, b, bn)) {
+                if (uns) bn = deunsync(b, bn);
+                t = timed ? timed_words(b, bn) : plain_words(b, bn);
+            }
+            free(b);
+            if (t) { free(ly->text); *ly = (words_t){ t, timed }; }
             continue;
         }
         if (!mi || fh[0] != 'T' || bn < 2) continue;
@@ -289,7 +375,7 @@ int mp3_open(mp3_t *m, FILE *f, media_info_t *mi)
     if (fsz < 128) return -1;
     m->end = (uint32_t)fsz;
     uint32_t off = 0, n;
-    while (off < m->end && (n = id3v2(f, off, mi, NULL, NULL))) off += n;
+    while (off < m->end && (n = id3v2(f, off, mi, NULL, NULL, NULL))) off += n;
     uint8_t v1[128];
     if (fseek(f, fsz - 128, SEEK_SET) == 0 && fread(v1, 1, 128, f) == 128 && !memcmp(v1, "TAG", 3)) {
         id3v1(v1, mi);
@@ -411,6 +497,14 @@ void mp3_close(mp3_t *m)
 int mp3_cover(FILE *f, uint8_t **img, size_t *len)
 {
     uint32_t off = 0, n;
-    while (!*img && (n = id3v2(f, off, NULL, img, len))) off += n;
+    while (!*img && (n = id3v2(f, off, NULL, img, len, NULL))) off += n;
     return *img ? 0 : -1;
+}
+
+char *mp3_lyrics(FILE *f)
+{
+    words_t w = { 0 };
+    uint32_t off = 0, n;
+    while (!w.timed && (n = id3v2(f, off, NULL, NULL, NULL, &w))) off += n;
+    return w.text;
 }

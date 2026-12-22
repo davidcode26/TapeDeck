@@ -60,7 +60,7 @@ VALID=$(echo "$INFO" | python3 -I -c 'import json,sys; print(json.load(sys.stdin
 
 echo "== build and run Ogg Opus writer test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$HERE/test_ogg.c" -o "$OUT/test_ogg"
+   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_ogg.c" -o "$OUT/test_ogg"
 "$OUT/test_ogg" "$OUT/in.pkts" "$OUT/cover.jpg" "$PRIME" "$VALID" "$OUT"
 
 echo "== structure, CRCs, tags"
@@ -87,12 +87,19 @@ echo "decoded full.opus: $FRAMES frames (source $VALID, afinfo duration above is
 
 echo "== build and run media reader test (reads back what the writers made, and Apple's file)"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_media.c" -o "$OUT/test_media"
+   "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_media.c" -o "$OUT/test_media"
 "$OUT/test_media" "$OUT"
+
+echo "== WAV: every depth, 32 channels, power cuts, over 4 GB, and high rates brought down"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_wav.c" -o "$OUT/test_wav" -lm
+mkdir -p "$OUT/wav" && "$OUT/test_wav" "$OUT/wav"
+for f in w0 w3 w4 cut3 big; do afinfo "$OUT/wav/$f.wav" | grep -E "Data format|estimated duration" | sed "s/^/$f: /"; done
+rm "$OUT/wav/big.wav"
 
 echo "== build and run library test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" \
    "$HERE/test_library.c" -o "$OUT/test_library"
 "$OUT/test_library" "$OUT"
 
@@ -100,6 +107,12 @@ echo "== listening history: clock set late, power cuts, 80 years of entries"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/lib/history.c" "$HERE/test_history.c" -o "$OUT/test_history"
 TZ=UTC "$OUT/test_history" "$OUT"
+
+echo "== lyrics in the tags of MP3, M4A and Opus files, then 6,000 damaged ones"
+mkdir -p "$OUT/lyrics" && python3 -I "$HERE/make_lyrics.py" "$OUT/ref.m4a" "$OUT/lyrics"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/lyrics.c" "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_lyrics.c" -o "$OUT/test_lyrics" -lm
+"$OUT/test_lyrics" "$OUT/lyrics"
 
 if command -v lame >/dev/null; then
   echo "== MP3: tags of every kind, damaged files, seeking (encoded with lame)"
@@ -112,7 +125,7 @@ if command -v lame >/dev/null; then
   lame --quiet -m m -b 48 "$OUT/tone10.wav" "$M/low.mp3"
   python3 -I "$HERE/make_mp3s.py" "$OUT/cbr.mp3" "$OUT/vbr.mp3" "$OUT/cover.jpg" "$M"
   cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3"
+     "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3"
   "$OUT/test_mp3" "$M"
   python3 -I -c 'import sys
 a, b = (open(p, "rb").read() for p in sys.argv[1:])
@@ -122,7 +135,7 @@ print("MP3 frames identical to the file:", len(b), "bytes")' "$OUT/cbr.mp3" "$M/
   echo "== a library of 20,000 MP3s"
   python3 -I "$HERE/make_big.py" "$OUT/cbr.mp3" "$OUT/big"
   cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/library.c" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_big.c" -o "$OUT/test_big"
+     "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_big.c" -o "$OUT/test_big"
   "$OUT/test_big" "$OUT/big"
   rm -rf "$OUT/big"
 else
@@ -139,10 +152,18 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/bt/bip_xml.c" "$HERE/test_bip.c" -o "$OUT/test_bip"
 "$OUT/test_bip" "$OUT/cover.jpg"
 
+echo "== noise reduction: macOS's voice plus hiss, fan and hum"
+say -o "$OUT/say.aiff" "[[slnc 2000]] The quick brown fox jumps over the lazy dog. [[slnc 900]] She sells sea shells by the sea shore, and the shells she sells are surely sea shells. [[slnc 700]] Please bring the paper, five fresh figs, and a small cup of coffee. [[slnc 2000]]"
+afconvert -f WAVE -d LEI16@48000 -c 1 "$OUT/say.aiff" "$OUT/say.wav"
+python3 -I "$HERE/make_babble.py" "$OUT/babble.wav" 40
+cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/audio/denoise.c" "$HERE/test_denoise.c" -o "$OUT/test_denoise" -lm
+"$OUT/test_denoise" "$OUT/say.wav" "$OUT/babble.wav" "$OUT"
+
 echo "== microphones to .opus: the real recorder on fake hardware"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card\"" \
-   -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/rec/rec_files.c" \
-   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
+   -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" "$ROOT/src/rec/rec_files.c" \
+   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
    "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
 mkdir -p "$OUT/card"
 "$OUT/test_mic" > "$OUT/mic.txt"
@@ -157,5 +178,39 @@ gaps = [b - a for a, b in zip(n, n[1:]) if b - a != 1]
 assert 195 <= len(n) <= 205 and len(gaps) == 1 and 38 <= gaps[0] <= 44, (len(n), gaps)
 print(f"{len(n)} blocks in order, one gap of {gaps[0]} at the pause")
 PYEOF
+
+echo "== a card that can't hold longer files: on to the next one without a gap"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card2\"" \
+   -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" \
+   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
+   "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
+mkdir -p "$OUT/card2"
+"$OUT/test_mic2" > "$OUT/mic2.txt"
+i=0; while read -r f; do python3 -I "$HERE/oggdump.py" pkts "$f" "$OUT/small$i.pkts"; i=$((i + 1)); done < "$OUT/mic2.txt"
+python3 -I - "$OUT" "$i" <<'PYEOF'
+import re, sys
+n = []
+for i in range(int(sys.argv[2])):
+    d = open(f"{sys.argv[1]}/small{i}.pkts", "rb").read()
+    k = [int.from_bytes(m[1:3], "little", signed=True) for m in re.findall(rb"(?s)\xfc.{4}", d)]
+    while k[-1] == 0: k.pop()                    # the silent frame that flushes the encoder
+    n += k
+assert len(n) >= 395 and n == list(range(n[0], n[0] + len(n))), n
+print(f"{len(n)} blocks across {sys.argv[2]} files, none lost or repeated")
+PYEOF
+
+echo "== USB microphones: Audio Class 1.0 and 2.0 on a pretend USB host"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/audio/usb_mic.c" "$ROOT/src/rec/resample.c" \
+   "$HERE/test_usb_mic.c" -o "$OUT/test_usb_mic" -lm
+"$OUT/test_usb_mic"
+
+echo "== the microphone of a Bluetooth headset, on a pretend headset"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/bt/bt_mic.c" "$ROOT/src/audio/hfp_pcm.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/rec/resample.c" \
+   "$HERE/test_bt_mic.c" -o "$OUT/test_bt_mic" -lm
+"$OUT/test_bt_mic"
+
+sh "$HERE/soak.sh"
 
 echo "ALL HOST TESTS PASSED  (artifacts in $OUT)"

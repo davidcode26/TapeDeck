@@ -23,9 +23,10 @@ static SemaphoreHandle_t s_lock, s_file;
 #else
 #include <dirent.h>
 #include <sys/stat.h>
-static int s_lock, s_file;
-#define TAKE(m)  ((void)(m))
-#define GIVE(m)  ((void)(m))
+#include <pthread.h>
+static pthread_mutex_t s_lock, s_file;       /* real ones here too: the tests look for races */
+#define TAKE(m)  pthread_mutex_lock(&(m))
+#define GIVE(m)  pthread_mutex_unlock(&(m))
 #define LOGI(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
 #endif
 #include <unistd.h>
@@ -54,8 +55,9 @@ typedef struct {
 } entry_t;
 
 static entry_t  *s_blk[MAX_BLOCKS];
-static uint32_t  s_slots;                      /* ids given out */
-static uint32_t *s_sorted, *s_titles, s_count, s_sorted_cap;   /* living songs in browse order; by title */
+static _Atomic uint32_t s_slots;               /* ids given out */
+static uint32_t *s_sorted, *s_titles, s_sorted_cap;   /* living songs in browse order; by title */
+static _Atomic uint32_t s_count;
 typedef struct chunk { struct chunk *next; size_t used; char mem[]; } chunk_t;
 static chunk_t  *s_chunk;
 typedef struct { void *slot; uint32_t cap, n; } hash_t;
@@ -591,6 +593,17 @@ int library_scan(void (*tick)(void))
 
 static void init_tables(const char *lib_dir, const char *index_path)
 {
+#ifndef ESP_PLATFORM
+    static bool made;
+    if (!made) {
+        pthread_mutexattr_t a;
+        pthread_mutexattr_init(&a);
+        pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+        pthread_mutex_init(&s_lock, &a);
+        pthread_mutex_init(&s_file, &a);
+        made = true;
+    }
+#endif
 #ifdef ESP_PLATFORM
     if (!s_lock) s_lock = xSemaphoreCreateRecursiveMutex();
     if (!s_file) s_file = xSemaphoreCreateRecursiveMutex();
@@ -683,6 +696,27 @@ uint32_t library_add(const char *path)
     uint32_t id = see_file(path, size, mtime);
     if (id != LIB_NONE && !s_st.scanning) flush_index();      /* a running scan writes it soon anyway */
     return id;
+}
+
+bool library_remove(const char *path)
+{
+    LOCK();
+    uint32_t id = find_path(path);
+    if (id != LIB_NONE) { E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
+    bool scanning = s_st.scanning;
+    UNLOCK();
+    if (id != LIB_NONE && !scanning) flush_index();
+    return id != LIB_NONE;
+}
+
+uint32_t library_of_format(uint8_t format, uint32_t **ids)
+{
+    LOCK();
+    uint32_t n = 0;
+    *ids = malloc((s_count ? s_count : 1) * sizeof **ids);
+    for (uint32_t i = 0; *ids && i < s_count; i++) if (E(s_sorted[i])->format == format) (*ids)[n++] = s_sorted[i];
+    UNLOCK();
+    return n;
 }
 
 uint32_t library_find(const char *path) { LOCK(); uint32_t id = find_path(path); UNLOCK(); return id; }

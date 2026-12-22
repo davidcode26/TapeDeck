@@ -20,7 +20,7 @@ static const char *TAG = "bt_src";
 typedef enum { MS_IDLE, MS_CHECKING, MS_STARTING, MS_STARTED, MS_STOPPING } media_state_t;
 
 static bool            s_enabled, s_initialised, s_connected;
-static volatile media_state_t s_media;
+static _Atomic media_state_t s_media;
 static bool            s_want_stream;
 static esp_a2d_conn_hdl_t s_conn;
 static uint8_t         s_bda[6];
@@ -51,6 +51,8 @@ static bool recall(uint8_t bda[6])
     }
     return ok;
 }
+
+bool bt_source_last(uint8_t bda[6]) { return recall(bda); }
 
 /* ---- codec negotiation ------------------------------------------------------------ */
 static void register_endpoints(void)
@@ -243,7 +245,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
         if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
             register_endpoints();
             uint8_t bda[6];
-            if (s_enabled && app_settings()->auto_reconnect && recall(bda)) bt_source_connect(bda);   /* the speaker from last time */
+            if (s_enabled && app_settings()->auto_reconnect && !app_settings()->this_speaker && recall(bda)) bt_source_connect(bda);   /* the speaker from last time */
         }
         break;
     case ESP_A2D_CONNECTION_STATE_EVT:
