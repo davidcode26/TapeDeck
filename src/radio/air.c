@@ -91,12 +91,22 @@ bool air_at_home(const uint8_t *ip, size_t n)
     return n != 16 || (ip[0] & 0xE0) != 0x20;                  /* all of the public IPv6 is 2000::/3 */
 }
 
-int air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles)
+int air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles, uint64_t from)
+{
+    char at[8] = "", range[48] = "";
+    if (port != (tls ? 443 : 80)) snprintf(at, sizeof at, ":%u", port);
+    if (from) snprintf(range, sizeof range, "Range: bytes=%llu-\r\n", (unsigned long long)from);
+    const int n = snprintf(out, cap, "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: TapeDeck/0.2\r\nAccept: */*\r\n%s%sConnection: close\r\n\r\n",
+                           *path == '/' ? "" : "/", (int)strcspn(path, "#"), path, host, at, titles ? "Icy-MetaData: 1\r\n" : "", range);
+    return n > 0 && (size_t)n < cap ? n : 0;
+}
+
+int air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, const char *action, size_t len)
 {
     char at[8] = "";
     if (port != (tls ? 443 : 80)) snprintf(at, sizeof at, ":%u", port);
-    const int n = snprintf(out, cap, "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: TapeDeck/0.2\r\nAccept: */*\r\n%sConnection: close\r\n\r\n",
-                           *path == '/' ? "" : "/", (int)strcspn(path, "#"), path, host, at, titles ? "Icy-MetaData: 1\r\n" : "");
+    const int n = snprintf(out, cap, "POST %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: TapeDeck/0.2 UPnP/1.0 DLNADOC/1.50\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nSOAPACTION: \"%s\"\r\nContent-Length: %u\r\nConnection: close\r\n\r\n",
+                           *path == '/' ? "" : "/", (int)strcspn(path, "#"), path, host, at, action, (unsigned)len);
     return n > 0 && (size_t)n < cap ? n : 0;
 }
 
@@ -160,10 +170,26 @@ static size_t frame_at(const uint8_t *p, air_fmt_t *f, size_t *head, uint32_t *s
     return h.size;
 }
 
+/* An ID3 tag in front of a file may have a picture larger than what we would search for sound. True: wait, or it's being skipped */
+static bool tagged(air_t *a)
+{
+    if (!a->to.song || a->eaten || (a->partial && a->to.from) || memcmp(a->buf, "ID3", a->n < 3 ? a->n : 3)) return false;
+    if (a->n < 10) return true;
+    const uint8_t *b = a->buf;
+    const uint64_t size = 10 + ((uint64_t)(b[6] & 127) << 21 | (uint32_t)(b[7] & 127) << 14 | (uint32_t)(b[8] & 127) << 7 | (b[9] & 127)) + (b[5] & 0x10 ? 10 : 0);
+    const size_t k = size < a->n ? (size_t)size : a->n;
+    a->skip = size - k;
+    a->eaten = k;
+    a->n -= k;
+    memmove(a->buf, a->buf + k, a->n);
+    return a->skip != 0;
+}
+
 static air_result_t frames(air_t *a)
 {
     size_t at = 0;
     air_result_t rc = AIR_OK;
+    if (tagged(a)) return AIR_OK;
     if (!a->frames && a->n >= 7 && (!memcmp(a->buf, "#EXTM3U", 7) || !strncasecmp((char *)a->buf, "http://", 7) || !strncasecmp((char *)a->buf, "https:/", 7) || !memcmp(a->buf, "[playli", 7))) {
         a->list = true;
         return AIR_OK;
@@ -188,18 +214,29 @@ static air_result_t frames(air_t *a)
         a->lost = 0;
         a->fmt = f;
         a->frames++;
+        a->at = (a->partial ? a->to.from : 0) + a->eaten + at;
         a->to.frame(a->to.ctx, &f, p + head, size - head);
         at += size;
     }
     a->n -= at;
+    a->eaten += at;
     memmove(a->buf, a->buf + at, a->n);
     return rc;
 }
 
 static air_result_t sound(air_t *a, const uint8_t *p, size_t len)
 {
+    a->passed += len;
     if (a->to.body) { a->to.body(a->to.ctx, p, len); return AIR_OK; }
     while (len) {
+        if (a->skip) {
+            const size_t s = len < a->skip ? len : (size_t)a->skip;
+            a->skip -= s;
+            a->eaten += s;
+            p += s;
+            len -= s;
+            continue;
+        }
         const size_t room = sizeof a->buf - 1 - a->n, k = len < room ? len : room;
         memcpy(a->buf + a->n, p, k);
         a->n += k;
@@ -307,6 +344,8 @@ static air_result_t header(air_t *a)        /* a line of it */
     if (*l) {
         if ((v = value(l, "Location"))) a->moved = move_to(a, v);
         else if ((v = value(l, "Transfer-Encoding"))) a->chunked = !strncasecmp(v, "chunked", 7);
+        else if ((v = value(l, "Content-Length"))) a->length = *v >= '0' && *v <= '9' ? strtoull(v, NULL, 10) : UINT64_MAX;
+        else if ((v = value(l, "Content-Range"))) a->partial = !strncasecmp(v, "bytes ", 6) && v[6] >= '0' && v[6] <= '9' && strtoull(v + 6, NULL, 10) == a->to.from;
         else if ((v = value(l, "icy-metaint"))) { const long m = atol(v); a->meta_every = a->meta_left = m > 0 && m < 1 << 24 ? (uint32_t)m : 0; }
         else if ((v = value(l, "Content-Type")))
             a->list = !strncasecmp(v, "audio/x-mpegurl", 15) || !strncasecmp(v, "audio/mpegurl", 13) || !strncasecmp(v, "application/vnd.apple.mpegurl", 29) ||
@@ -315,7 +354,8 @@ static air_result_t header(air_t *a)        /* a line of it */
     }
     if (a->status == 100) { a->first_line = true; return AIR_OK; }
     if (a->status >= 300 && a->status < 400) return a->moved ? AIR_GO_TO : AIR_REFUSED;
-    if (a->status != 200) return AIR_REFUSED;
+    if (a->status != 200 && !(a->status == 206 && (a->to.file || a->to.song) && a->to.from && a->partial)) return AIR_REFUSED;
+    a->partial = a->status == 206;
     a->in_body = true;
     if (a->to.body) a->list = false;
     return AIR_OK;
@@ -328,6 +368,7 @@ void air_begin(air_t *a, const char *url, const air_to_t *to)
     snprintf(a->url, sizeof a->url, "%s", url);
     a->first_line = true;
     a->meta_n = -1;
+    a->length = UINT64_MAX;
 }
 
 air_result_t air_feed(air_t *a, const uint8_t *data, size_t len)
@@ -350,3 +391,4 @@ air_result_t air_feed(air_t *a, const uint8_t *data, size_t len)
 }
 
 air_result_t air_end(air_t *a) { return a->failed ? AIR_REFUSED : a->list && a->n ? from_list(a) : AIR_OK; }
+bool         air_whole(const air_t *a) { return a->in_body && (a->chunked ? a->chunk_at == CH_DONE : a->passed == a->length); }

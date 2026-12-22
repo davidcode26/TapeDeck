@@ -35,7 +35,7 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP, C_RADIO } cmd_kind_t;
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP, C_RADIO, C_ART } cmd_kind_t;
 /* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
 typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
@@ -45,6 +45,7 @@ typedef struct {
     media_reader_t *r;
     media_info_t    mi;
     lib_track_t     t;
+    bool            net;           /* it comes from a music server, by way of the tuner; r is NULL */
     bool            pass;          /* AAC passthrough */
     uint32_t        rate;          /* what the three below are counted in: AAC+ turns out to have twice as much */
     uint64_t        in_samples;    /* samples consumed from this track (after trim) */
@@ -85,6 +86,15 @@ static bool         s_radio_go;              /* enough is there */
 static uint32_t     s_radio_need, s_radio_tape;          /* the tape it was last told about: recorder_radio() */
 static radio_song_t s_song;
 static air_fmt_t    s_air;                   /* .rate 0: nothing came yet */
+
+/* a song of a music server: s_cur.net. It shares s_radio_go and s_radio_need */
+#define NET_AHEAD_MS 20000                   /* so long before a song of the card ends, the next is asked for */
+static uint32_t     s_net_next = LIB_NONE;   /* the tuner has been told to go on with this one */
+static bool         s_net_fresh;             /* nothing of s_cur has been taken yet */
+static bool         s_net_busy;              /* the tuner still has something of an earlier song, or of s_cur */
+static uint8_t      s_net_bad;               /* songs in a row that couldn't be had */
+static uint64_t     s_net_at;                /* paused: the file goes on at this byte */
+static bool         s_art_later;             /* its cover is on its way */
 
 /* output */
 static void      *s_enc;
@@ -219,7 +229,7 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
     char in[20];
-    int k = snprintf(in, sizeof in, "%s", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_FLAC ? "FLAC" : "AAC");
+    int k = snprintf(in, sizeof in, "%s%s", t->net ? "\xEF\x87\xAB " : "", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_FLAC ? "FLAC" : "AAC");
     if (t->mi.channels > 2) { in[k++] = ' '; cm_name(&t->mi.map, in + k, sizeof in - (size_t)k); }
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
     if (l == &k_spk) snprintf(out, cap, "%s \xE2\x86\x92 this device", in);
@@ -233,7 +243,7 @@ static void load_art(const lib_track_t *t)
     uint8_t *img = NULL;
     size_t len = 0;
     bt_avrc_play_set_art_path(t ? t->path : "");           /* for the album's thumb.jpg */
-    if (t) cover_load(t, &img, &len);
+    s_art_later = t && cover_find(t, &img, &len) == COVER_LATER;
     bt_avrc_play_set_art(img, len, t ? t->id : LIB_NONE);                 /* copies what it needs */
     if (img) {
         td_cover_art_t a = { .jpeg = img, .len = len, .is_thumbnail = false };
@@ -251,6 +261,52 @@ static void close_track(void)
     memset(&s_cur, 0, sizeof s_cur);
 }
 
+/* ---- songs of a music server ---- */
+static bool net_file(const lib_track_t *t, uint32_t from_ms, uint64_t at, radio_file_t *f)
+{
+    const char *id = strrchr(t->path, '/');
+    *f = (radio_file_t){ .raw = t->format == MF_MP3, .ms = t->duration_ms, .from_ms = from_ms, .size = t->size, .at = at };
+    return id && strlcpy(f->id, id + 1, sizeof f->id) < sizeof f->id;
+}
+
+/* at: the byte that is at from_ms, 0: about there will do */
+static bool net_tune(uint32_t from_ms, uint64_t at)
+{
+    static radio_file_t f;
+    if (!net_file(&s_cur.t, from_ms, at, &f)) return false;
+    s_net_next = LIB_NONE;
+    s_net_fresh = true;
+    s_net_at = at;
+    s_radio_go = false;
+    s_radio_need = RADIO_FIRST_MS;
+    if (s_state == TD_PLAY_PAUSED) return true;               /* C_RESUME does it */
+    s_net_busy = true;
+    radio_play(&f);
+    return true;
+}
+
+/* The next song, while this one still plays: then there is no gap */
+static void net_ahead(void)
+{
+    if (s_radio || s_net_next != LIB_NONE || (s_cur.net ? radio_state() != RADIO_DONE : !s_cur.mi.duration_ms || s_pos_ms + NET_AHEAD_MS < s_cur.mi.duration_ms)) return;
+    const uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_id(p);
+    static lib_track_t t;
+    static radio_file_t f;
+    if (!library_served(id) || !library_get(id, &t) || !net_file(&t, 0, 0, &f)) return;
+    if (s_cur.net) { if (!radio_follow(&f)) return; }
+    else radio_play(&f);
+    s_net_next = id;
+}
+
+static void net_off(void)
+{
+    s_net_next = LIB_NONE;
+    s_net_busy = false;
+    radio_off();
+}
+
+static bool has_track(void) { return s_cur.r || s_cur.net; }
+
 /* opens queue entry qpos; false if unreadable */
 static bool open_track(uint32_t qpos, bool announce)
 {
@@ -261,8 +317,24 @@ static bool open_track(uint32_t qpos, bool announce)
      * this one, then deletes the file */
     s_cur_id = id;
     if (!library_get(id, &s_cur.t)) { close_track(); return false; }
-    s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
-    if (!s_cur.r) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
+    if (s_cur.t.served) {
+        s_cur.net = true;
+        /* what it really is shows when it comes */
+        s_cur.mi = (media_info_t){ .fmt = MF_MP3, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
+        cm_default(&s_cur.mi.map, 2);
+        if (s_net_next == id && !s_net_busy) {                /* it is on its way already */
+            s_net_next = LIB_NONE;
+            s_net_at = 0;
+            s_net_fresh = s_net_busy = true;
+            s_radio_go = radio_ahead_ms() >= RADIO_AGAIN_MS / 10 || radio_state() == RADIO_DONE;
+            s_radio_need = RADIO_FIRST_MS;
+        }
+        else if (!net_tune(0, 0)) { close_track(); return false; }
+    } else {
+        net_off();
+        s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
+    }
+    if (!has_track()) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
     if (!media_playable(&s_cur.mi)) {
         td_cant_play_t no = { .channels = s_cur.mi.channels };
         strlcpy(no.title, s_cur.t.title, sizeof no.title);
@@ -504,6 +576,39 @@ static bool radio_take(bool play)
     return true;
 }
 
+static radio_got_t net_take(void)
+{
+    air_fmt_t f;
+    radio_song_t none;
+    size_t len;
+    const radio_got_t got = radio_read(s_frame, FRAME_MAX, &len, &f, &none);
+    if (got == RADIO_TRIM && s_net_fresh) {
+        uint64_t total;
+        uint32_t skip;
+        radio_trim(&skip, &total);
+        s_cur.skip = skip;
+        s_cur.end = total;
+    }
+    if (got != RADIO_FRAME) return got;
+    s_net_bad = 0;
+    if (s_net_fresh || f.codec != s_air.codec || f.rate != s_air.rate || f.ch != s_air.ch) {
+        const bool other = !s_net_fresh && f.rate != s_air.rate;
+        s_net_fresh = false;
+        s_air = f;
+        s_cur.mi.fmt = f.codec == AIR_MP3 ? MF_MP3 : MF_M4A;
+        s_cur.mi.sample_rate = f.rate;
+        s_cur.mi.channels = s_cur.mi.file_channels = f.ch;
+        cm_default(&s_cur.mi.map, f.ch);
+        if (!other && s_cur.rate != f.rate) { s_cur.in_samples = (uint64_t)s_pos_ms * f.rate / 1000; s_cur.rate = f.rate; }      /* until now it was a guess */
+        if (!decoder_open(&s_dec, &s_cur.mi)) ESP_LOGE(TAG, "no decoder for this song");
+    }
+    if (decoder_run(&s_dec, s_frame, len, decoded, NULL) < 0) {
+        ESP_LOGD(TAG, "bad frame");                           /* after a jump the first ones lack what was before them: they count */
+        s_cur.skip -= s_cur.skip < f.samples ? s_cur.skip : f.samples;
+    }
+    return got;
+}
+
 static void radio_begin(const station_t *st)
 {
     memset(&s_song, 0, sizeof s_song);
@@ -517,6 +622,7 @@ static void radio_begin(const station_t *st)
 /* Produce and send roughly one packet's worth. Returns false at the end of the queue. */
 static bool pump(void)
 {
+    net_ahead();
     if (s_radio) {
         for (int i = 0; s_fifo_n < s_enc_frame_samples; i++) {
             if (i == RADIO_AT_ONCE) return true;              /* whatever it sends: look at the keys in between */
@@ -525,6 +631,26 @@ static bool pump(void)
             s_radio_go = false;                               /* ran dry: gather some more first */
             s_radio_need = RADIO_AGAIN_MS;
             return true;
+        }
+        encode_one();
+        return true;
+    }
+    if (s_cur.net) {
+        for (int i = 0; s_fifo_n < s_enc_frame_samples; i++) {
+            if (i == RADIO_AT_ONCE) return true;
+            const radio_got_t got = net_take();
+            if (got == RADIO_END) {
+                s_net_busy = false;
+                if (!advance(false)) { flush_pkt(); return false; }
+                if (s_cur.pass) s_fifo_n = 0;
+                if (!s_cur.net) return true;
+                if (!radio_any() && radio_state() == RADIO_OFF) return true;      /* the loop says why */
+            } else if (got == RADIO_NOTHING) {
+                flush_pkt();
+                s_radio_go = false;
+                s_radio_need = RADIO_AGAIN_MS;
+                return true;
+            }
         }
         encode_one();
         return true;
@@ -570,6 +696,7 @@ static bool pump(void)
             flush_pkt();
             return false;
         }
+        if (s_cur.net) return true;
         if (s_cur.pass) {                                     /* next file can pass through */
             s_fifo_n = 0;                                     /* (drops < 1 frame of the previous tail) */
             return true;
@@ -611,7 +738,7 @@ static void reset_output(void)
 
 static void halt(void)
 {
-    if (s_radio) radio_off();
+    net_off();
     s_radio = false;
     close_track();
     decoder_close(&s_dec);
@@ -627,8 +754,26 @@ static void stop_all(void)
     post_state(TD_PLAY_STOPPED);
 }
 
+static void net_seek(uint32_t ms, uint64_t at)
+{
+    reset_output();
+    s_cur.skip = s_cur.end = 0;
+    s_cur.in_samples = (uint64_t)ms * s_cur.rate / 1000;
+    decoder_reset(&s_dec);
+    net_tune(ms, at);
+    s_pos_ms = ms;
+}
+
 static void seek_to(uint32_t ms)
 {
+    if (s_cur.net) {
+        const uint32_t all = s_cur.mi.duration_ms;
+        net_seek(all && ms >= all ? (all > 1000 ? all - 1000 : 0) : ms, 0);
+        bt_avrc_play_set_status(s_state, s_pos_ms);
+        const uint32_t p = s_pos_ms;
+        td_post(TD_EVT_PLAYBACK_POS, &p, sizeof p);
+        return;
+    }
     if (!s_cur.r) return;
     if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms > 1000 ? s_cur.mi.duration_ms - 1000 : 0;
     if (mr_seek_ms(s_cur.r, ms) != 0) ESP_LOGW(TAG, "seek failed");
@@ -752,13 +897,14 @@ static void handle(const cmd_t *c)
     case C_PAUSE:
     case C_RESUME:
     case C_TOGGLE: {
-        if (!s_cur.r && !s_radio) break;
+        if (!has_track() && !s_radio) break;
         if (s_radio && c->kind == C_RESUME && s_state != TD_PLAY_PAUSED) break;
         bool pause = c->kind == C_PAUSE || (c->kind == C_TOGGLE && s_state != TD_PLAY_PAUSED);
         if (pause) {
             flush_pkt();
             out_stop();
-            if (s_radio) radio_off();
+            if (s_cur.net && !s_net_fresh) s_net_at = radio_at();
+            net_off();
             post_state(TD_PLAY_PAUSED);
         } else {
             reset_output();
@@ -770,7 +916,8 @@ static void handle(const cmd_t *c)
                 out_start();
                 break;
             }
-            post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            post_state(!s_cur.net && out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            if (s_cur.net) net_seek(s_pos_ms, s_net_at);      /* the server wasn't kept waiting */
             out_start();
         }
         break;
@@ -793,40 +940,63 @@ static void handle(const cmd_t *c)
         stop_all();
         break;
     case C_NEXT:
-        if (!s_cur.r) break;
+        if (!has_track()) break;
         reset_output();
         if (!advance(true)) stop_all();
         break;
     case C_PREV:
-        if (!s_cur.r) break;
+        if (!has_track()) break;
         if (s_pos_ms > 3000 || queue_pos() == 0) { seek_to(0); break; }
         reset_output();
-        if (!open_track(queue_pos() - 1, true)) stop_all();
+        {
+            uint32_t p = queue_pos();
+            bool ok = false;
+            while (!ok && p) ok = open_track(--p, true);         /* over those that are gone, or on a server that isn't connected */
+            if (!ok && !advance(true)) stop_all();
+        }
         break;
     case C_JUMP:
         /* the queue may have changed since it was on the screen: then the tap means nothing */
-        if (!s_cur.r || queue_id((uint32_t)c->arg) != c->n) break;
+        if (!has_track() || queue_id((uint32_t)c->arg) != c->n) break;
         reset_output();
         queue_go((uint32_t)c->arg);
         if (!open_track((uint32_t)c->arg, true) && !advance(true)) { stop_all(); break; }
         if (s_state == TD_PLAY_PAUSED) {                         /* choosing a song means hearing it */
-            post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            post_state(!s_cur.net && out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            if (s_cur.net) net_seek(0, 0);
             out_start();
         }
         break;
     case C_SEEK: {
-        if (!s_cur.r) break;
+        if (!has_track()) break;
         int64_t t = (int64_t)s_pos_ms + c->arg;
         seek_to(t < 0 ? 0 : (uint32_t)t);
         break;
     }
     case C_SHUFFLE:
-        if (s_cur.r && (bool)c->arg != s_shuffle) {
+        if (has_track() && (bool)c->arg != s_shuffle) {
             build_queue(s_cur.t.id, c->arg);                 /* current track stays put, rest re-ordered */
         }
         s_shuffle = c->arg;
         break;
+    case C_ART:
+        if (s_art_later && s_cur.net) load_art(&s_cur.t);
+        break;
     }
+}
+
+/* The song can't be had. If that is because of the song, the others may be */
+static void net_gave_up(void)
+{
+    const radio_trouble_t why = radio_trouble();
+    const bool on = why == RADIO_CANT_PLAY || why == RADIO_REFUSED;
+    td_cant_play_t no = { .served = true, .trouble = (uint8_t)why };
+    strlcpy(no.title, s_cur.t.title, sizeof no.title);
+    reset_output();
+    s_net_busy = false;
+    no.over = !on || ++s_net_bad >= 5 || !advance(false);     /* not a whole library the server can't convert */
+    if (no.over) { s_net_bad = 0; stop_all(); }
+    td_post(TD_EVT_PLAYBACK_CANT, &no, sizeof no);
 }
 
 static void player_task(void *arg)
@@ -842,25 +1012,26 @@ static void player_task(void *arg)
     bool have_enc = false;
 
     for (;;) {
-        bool playing = (s_cur.r || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
+        bool playing = (has_track() || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) have_enc = false;
         if (s_restarted) { s_restarted = false; have_enc = false; }
         bool streaming = out_streaming();
         const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
-        if (playing && s_radio) {
+        if (playing && (s_radio || s_cur.net)) {
+            const radio_state_t rs = radio_state();           /* before looking: what came with it is there then */
             const uint32_t there = radio_ahead_ms();
-            if (!there && radio_state() == RADIO_OFF) {       /* it has given up; the controller says why */
-                stop_all();
+            if (rs == RADIO_OFF && !radio_any()) {            /* it has given up; the controller says why */
+                if (s_cur.net) net_gave_up(); else stop_all();
                 continue;
             }
-            if (!s_radio_go && (there >= s_radio_need || (there && radio_state() == RADIO_OFF))) { s_radio_go = true; s_t0_us = 0; s_sent_us = 0; }
+            if (!s_radio_go && (there >= s_radio_need || rs == RADIO_OFF || rs == RADIO_DONE)) { s_radio_go = true; s_t0_us = 0; s_sent_us = 0; }
             if (!s_radio_go || !streaming) {
                 s_lead_ms = INT32_MAX;
                 if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
                 if (!streaming) {                             /* nobody hears it, but it may be recorded */
                     have_enc = false;
-                    if (recorder_radio()) for (int i = 0; i < 4 * RADIO_AT_ONCE && radio_take(false); i++) { }
+                    if (s_radio && recorder_radio()) for (int i = 0; i < 4 * RADIO_AT_ONCE && radio_take(false); i++) { }
                     if (out_connected()) out_start();
                 }
                 cmd_t c;
@@ -895,7 +1066,7 @@ static void player_task(void *arg)
             have_enc = true;
             /* the speaker's codec decides passthrough: re-evaluate for the open track */
             bool pass = can_pass(&s_cur.mi, out_link());
-            if (!s_radio && pass != s_cur.pass) {
+            if (!s_radio && !s_cur.net && pass != s_cur.pass) {
                 uint32_t at = s_pos_ms;
                 open_track(queue_pos(), true);
                 if (at) seek_to(at);
@@ -962,6 +1133,7 @@ uint32_t player_current_id(void) { return s_cur_id; }
 void     player_pause(bool p)        { send_cmd(p ? C_PAUSE : C_RESUME, 0); }
 void     player_toggle(void)         { send_cmd(C_TOGGLE, 0); }
 void     player_stop(void)           { send_cmd(C_STOP, 0); }
+void     player_cover_came(void)     { send_cmd(C_ART, 0); }
 void     player_next(void)           { send_cmd(C_NEXT, 0); }
 void     player_prev(void)           { send_cmd(C_PREV, 0); }
 void     player_jump(uint32_t at, uint32_t id) { send((cmd_t){ .kind = C_JUMP, .arg = (int32_t)at, .n = id }); }

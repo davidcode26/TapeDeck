@@ -2,6 +2,7 @@
  * turns the dial as fast as they can and the player reads. Time runs 100 times as fast. */
 #include "radio/radio.h"
 #include "radio/fetch.h"
+#include "server/server.h"
 #include "app/app_events.h"
 #include "app/awake.h"
 #include "net/net_hold.h"
@@ -66,10 +67,49 @@ static void *wifi(void *a) { (void)a; for (int seen = -1;;) { const int n = s_ne
 static atomic_int s_events;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)d; (void)n; CHECK(id == TD_EVT_RADIO); s_events++; return ESP_OK; }
 
+/* ---- the music server: songs of 1000 frames; the number of a frame is in it ---- */
+#define FRAMES 1000
+#define FSIZE  417
+static atomic_int  s_cut_at, s_no_ranges, s_offsets, s_info, s_not_there, s_lost, s_from_seen;
+bool sv_can_start_at(void) { return s_offsets; }
+void sv_song_lost(void) { s_lost++; }
+fetch_t sv_song_url(char *out, size_t cap, const char *song, bool raw, uint32_t from_s, bool (*go_on)(void *), void *arg)
+{ CHECK(go_on(arg) || true); CHECK(!raw || !from_s); if (s_not_there) return FETCH_NO_ANSWER; if (!strcmp(song, "flac")) return FETCH_CANT_PLAY; snprintf(out, cap, "song %s %d %u", song, raw, (unsigned)from_s); return FETCH_OK; }
+
+static void info_frame(uint8_t *fr)            /* as LAME writes it: 576 samples in front, 1000 behind, and 999 frames after this one */
+{
+    memset(fr, 0, FSIZE); memcpy(fr, "\xFF\xFB\x90\x00", 4); memcpy(fr + 36, "Info\0\0\0\x01", 8); fr[46] = 999 >> 8; fr[47] = 999 & 255; memcpy(fr + 48, "LAME3.100", 9);
+    const uint32_t g = 576u << 12 | 1000; fr[69] = (uint8_t)(g >> 16); fr[70] = (uint8_t)(g >> 8); fr[71] = (uint8_t)g;
+}
+static fetch_t song(air_t *a, const char *url, const air_to_t *to, bool (*go_on)(void *), void *arg)
+{
+    char id[80]; int raw; unsigned from_s; CHECK(sscanf(url, "song %79s %d %u", id, &raw, &from_s) == 3 && to->song);
+    if (!strcmp(id, "gone")) return FETCH_REFUSED;
+    if (!strcmp(id, "words")) return FETCH_OK;             /* an error, and not one frame */
+    const air_fmt_t f = { .codec = AIR_MP3, .ch = 2, .samples = 1152, .kbps = 128, .rate = 44100 };
+    CHECK(raw || !to->from);
+    int i = from_s ? (int)(from_s * 44100ull / 1152) : 0;
+    if (to->from && !s_no_ranges) { a->partial = true; i = (int)((to->from + FSIZE - 1) / FSIZE); } else a->partial = false;
+    s_from_seen = i;
+    int left = s_cut_at; if (left) s_cut_at = 0;
+    for (; i < FRAMES; i++) {
+        uint8_t fr[FSIZE]; memset(fr, 0, sizeof fr);
+        if (!go_on(arg)) return FETCH_STOPPED;
+        if (left && !--left) return FETCH_NO_ANSWER;
+        if (!i && s_info) info_frame(fr);
+        fr[200] = (uint8_t)(i >> 8); fr[201] = (uint8_t)i; fr[202] = (uint8_t)atoi(id);
+        a->at = (uint64_t)i * FSIZE; a->frames++;
+        to->frame(to->ctx, &f, fr, FSIZE);
+    }
+    return FETCH_OK;
+}
+
 /* "good7": plays for ever; "cut7": 300 frames at a time; "no": no answer; "gone": refused; "odd": can't be played */
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
 {
     s_fetches++;
+    a->frames = 0;
+    if (!strncmp(url, "song ", 5)) return song(a, url, to, go_on, arg);
     CHECK(home);                                       /* these have no id: written by hand */
     a->frames = 0;
     usleep((useconds_t)(rand() % 300));
@@ -124,6 +164,73 @@ static bool frames(void)   { return s_got > 1000; }
 static void tune(const char *url) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S %s", url); snprintf(s.url, sizeof s.url, "%s", url); s_now = 0; radio_tune(&s); s_now = !strncmp(url, "good", 4) ? atoi(url + 4) : !strncmp(url, "cut", 3) ? atoi(url + 3) : 0; }
 static void off(void) { s_now = 0; radio_off(); }
 
+/* what comes out until the end of a song: the first frame, how many, and that none is missing */
+static int s_first, s_count; static uint32_t s_skip; static uint64_t s_total, s_byte;
+static bool song_out(int tag, int most)
+{
+    static uint8_t b[2048]; size_t n; air_fmt_t f; radio_song_t none;
+    s_first = -1; s_count = 0; s_skip = 0; s_total = 0;
+    for (int idle = 0; idle < 40000;) {
+        const bool any = radio_any();
+        const radio_got_t g = radio_read(b, sizeof b, &n, &f, &none);
+        if (g == RADIO_NOTHING) { if (radio_state() == RADIO_OFF && !radio_any()) return false; idle++; usleep(100); continue; }
+        CHECK(any || g); idle = 0;
+        if (g == RADIO_END) return true;
+        if (g == RADIO_TRIM) { CHECK(!s_count); radio_trim(&s_skip, &s_total); continue; }
+        CHECK(g == RADIO_FRAME && n == FSIZE && b[202] == tag);
+        const int i = b[200] << 8 | b[201];
+        if (s_first < 0) s_first = i;
+        if (s_offsets && i == s_first + s_count - 1) s_count--;         /* a second needn't begin with a frame */
+        CHECK(i == s_first + s_count);
+        s_byte = radio_at();
+        if (++s_count == most) return true;
+    }
+    CHECK(!"it never ended"); return false;
+}
+static radio_file_t file(int tag, bool raw, uint32_t from_ms, uint64_t at) { radio_file_t f = { .raw = raw, .ms = FRAMES * 1152000ull / 44100, .size = FRAMES * FSIZE, .from_ms = from_ms, .at = at }; snprintf(f.id, sizeof f.id, "%d", tag); return f; }
+static bool done(void) { return radio_state() == RADIO_DONE; }
+static bool follow(int tag) { const radio_file_t f = file(tag, true, 0, 0); return radio_follow(&f); }
+
+static void songs(void)
+{
+    radio_file_t f = file(5, true, 0, 0);
+    CHECK(!radio_follow(&f));                                           /* there is nothing to follow */
+    /* one after the other, none missing, the end between them */
+    radio_play(&f); CHECK(radio_is_song() && song_out(5, 0) && !s_first && s_count == FRAMES && s_byte == FRAMES * FSIZE && until(done));
+    CHECK(follow(6) && !follow(7)); CHECK(song_out(6, 0) && s_count == FRAMES && until(done) && follow(7) && song_out(7, 100) && awake_held());
+    /* another one instead: nothing of the old one comes out any more */
+    f = file(8, true, 0, 0); radio_play(&f); CHECK(song_out(8, 0) && !s_first && s_count == FRAMES);
+    /* the encoder's own frame isn't sound, but says how much of the rest is */
+    s_info = 1; f = file(9, true, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first == 1 && s_count == FRAMES - 1 && s_skip == 576 + 529 && s_total == 999 * 1152 - 1576);
+    f = file(9, true, 5000, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first > 180 && s_first < 200 && !s_total); s_info = 0;
+    /* it breaks off, several times: on from there, whether the server can do that or not */
+    for (int k = 0; k < 8; k++) {
+        s_no_ranges = k & 1; s_offsets = (k & 2) != 0; const bool raw = k & 4;
+        s_cut_at = 700; f = file(3, raw, 0, 0); radio_play(&f); CHECK(song_out(3, 300)); s_cut_at = 600; CHECK(!s_first); const int n = s_count; CHECK(song_out(3, 0) && s_first == n && s_count == FRAMES - n);
+        /* from the middle: to the frame if the byte is known, else about there */
+        f = file(3, raw, 10000, raw ? 400 * FSIZE : 0); radio_play(&f); CHECK(song_out(3, 0) && s_count == FRAMES - s_first && s_first >= (raw ? 400 : 382) && s_first <= (raw ? 400 : 384));
+        if (!raw) CHECK((s_from_seen > 300) == (s_offsets == 1));       /* asked for from there, if it can */
+    }
+    s_no_ranges = s_offsets = 0;
+    f = file(3, true, 10000, 0); f.size = 0; radio_play(&f); CHECK(song_out(3, 0) && s_first >= 382 && s_first <= 384);      /* it doesn't say how long the file is */
+    /* it can't be had; also when it was to follow: what is there of the one before still plays */
+    static const char *const bad[] = { "gone", "words", "flac" };
+    for (int k = 0; k < 3; k++) {
+        f = file(1, true, 0, 0); snprintf(f.id, sizeof f.id, "%s", bad[k]); radio_play(&f); CHECK(!song_out(1, 0) && radio_trouble() == (k == 2 ? RADIO_CANT_PLAY : RADIO_REFUSED));
+        const radio_file_t no = f; f = file(2, true, 0, 0); radio_play(&f); CHECK(song_out(2, FRAMES - 100) && until(done) && radio_follow(&no) && until(is_off));
+        CHECK(radio_any() && song_out(2, 0) && s_count == 100 && !radio_any() && radio_trouble()); radio_off(); CHECK(until(let_go));
+    }
+    s_not_there = 1; s_lost = 0; f = file(4, true, 0, 0); radio_play(&f); CHECK(!song_out(4, 0) && radio_trouble() == RADIO_NO_ANSWER && s_lost); s_not_there = 0;
+    s_wifi = false; radio_play(&f); CHECK(!song_out(4, 0) && radio_trouble() == RADIO_NO_WIFI); s_wifi = true;
+    /* as fast as somebody can press keys, songs and stations */
+    for (int i = 0; i < 2000; i++) {
+        const int k = rand() % 6;
+        if (k == 0) radio_off(); else if (k == 1) tune("good2"); else if (k == 2) follow(1 + rand() % 9); else { f = file(1 + rand() % 9, rand() & 1, rand() % 3 ? 0 : 5000, 0); radio_play(&f); }
+        if (k > 2 && rand() % 3) CHECK(song_out(atoi(f.id), 1 + rand() % 1200));
+    }
+    f = file(9, true, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_count == FRAMES); radio_off(); CHECK(is_off() && until(let_go) && !radio_any());
+}
+
 int main(void)
 {
     pthread_t w, p;
@@ -150,6 +257,7 @@ int main(void)
     tune("good6"); s_got = 0; CHECK(until(is_on) && until(frames)); off(); CHECK(is_off() && until(let_go));
     usleep(20000); CHECK(is_off() && !s_ahead && !s_wrong);
     s_stop = true; pthread_join(p, NULL);
+    songs();
     fprintf(stderr, "test_tuner OK: %d changes of state\n", (int)s_events);
     return 0;
 }

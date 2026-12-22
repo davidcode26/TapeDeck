@@ -116,6 +116,12 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
    "$HERE/test_library.c" -o "$OUT/test_library" -lm
 "$OUT/test_library" "$OUT"
 
+echo "== a music server's songs among those of the card"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_served.c" -o "$OUT/test_served" -lm
+"$OUT/test_served" "$OUT"
+
 echo "== what plays next, read while it changes"
 for s in thread address,undefined; do
   cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=$s -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/play/play_queue.c" "$HERE/test_queue.c" -o "$OUT/test_queue"
@@ -257,6 +263,15 @@ echo "== the tuner: stations that break off, refuse and come back, and a dial tu
 for s in thread address,undefined; do
   cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
   "$OUT/test_tuner"
+done
+
+echo "== a music server: what it says, finding one, and copying from one that refuses, breaks off and lies"
+for s in address,undefined thread; do
+  mkdir -p "$OUT/server_$s"
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCALM_US=100000 -DAGAIN_MS=50 -DTD_ROOT="\"$OUT/server_$s\"" -I"$HERE/fake" -I"$ROOT/src" \
+     "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" \
+     "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_server.c" -o "$OUT/test_server_$s" -lm
+  "$OUT/test_server_$s"
 done
 
 echo "== any number of channels to any other"

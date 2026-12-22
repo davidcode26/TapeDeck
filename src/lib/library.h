@@ -10,6 +10,9 @@
  * Tracks have stable ids (their slot in the index; never reused), so a play queue survives
  * songs being added and removed. The browse order is Artist → Album → track number → title.
  *
+ * Songs of a music server can stand among them ("served"): they have no file, only a path that begins with
+ * LIB_SERVED, aren't in the index, and are gone after a restart. Their ids are from another range.
+ *
  * Portable C; thread-safe on the device.
  */
 #include <stdbool.h>
@@ -21,6 +24,7 @@ extern "C" {
 #endif
 
 #define LIB_NONE UINT32_MAX
+#define LIB_SERVED "sub:/"               /* "sub:/<album>/<song>", with the server's ids */
 
 typedef struct {
     uint32_t id;
@@ -33,9 +37,10 @@ typedef struct {
     uint8_t  format;         /* media_fmt_t */
     bool     has_art, partial;
     bool     ours;           /* recorded or made here: it can be labelled */
-    char     place[64];      /* where, as it was labelled */
+    bool     served;         /* on a music server: has to be streamed */
+    char     place[64];      /* where, as it was labelled; served: the server's id of its cover */
     uint64_t size;
-    int64_t  mtime;          /* only compared, never shown: see dir_t in library.c */
+    int64_t  mtime;          /* only compared, never shown: see dir_t in library.c. served: a number for the server, see library_served_by */
 } lib_track_t;
 
 typedef struct {
@@ -67,6 +72,24 @@ bool     library_remove(const char *path);   /* before a file is deleted: nothin
 /* Another title and place for a song, which keeps its id. written: the file has them now as well, so its new size
  * and time are taken in and it isn't read again. */
 bool     library_label(const char *path, const char *title, const char *place, bool written);
+/* ---- a music server's songs ---- */
+/* Its catalogue, some at a time: begin, serve …, end. Songs that were there before keep their ids; those not
+ * mentioned since begin are gone after end. serve returns how many it could take: fewer than n, memory is full. */
+void     library_serve_begin(void);
+uint32_t library_serve(const lib_track_t *t, uint32_t n);     /* path, title, artist, album, genre, place, track_no, duration_ms, size, format, mtime */
+uint32_t library_serve_has(const char *path);        /* its id if it was served since begin, else LIB_NONE */
+void     library_serve_end(void);
+void     library_unserve(void);              /* all gone, until they are served again */
+uint32_t library_served_by(uint32_t id);     /* which server that was, also when the song is gone. 0: none */
+bool     library_served(uint32_t id);        /* whether it still is there or not */
+uint32_t library_served_ids(uint32_t **ids);         /* all of them, in browse order, malloc'd. Returns how many */
+uint32_t library_served_count(void);         /* library_count has them as well */
+/* Which of them the browser and the queue of "everything" have. With both, a served song that is on the card too
+ * (the same title, artist and album, as long to 3 s) is left out. Set at first: both. */
+typedef enum { LIB_CARD = 1, LIB_SERVER, LIB_BOTH } lib_from_t;
+void       library_show(lib_from_t from);
+lib_from_t library_shown(void);
+
 /* false: the title is one the recorder made up (a date, "Track 07"), or nobody knows the artist */
 bool     library_named(uint32_t id);
 uint32_t library_of_format(uint8_t format, uint32_t **ids);   /* media_fmt_t; in browse order, malloc'd. Returns how many */
@@ -87,10 +110,11 @@ typedef struct {
     uint32_t     ng;         /* items on the shelf */
 } lib_shelf_t;
 /* Groups songs, A–Z ("The Beatles" under B; no name last). within: only these songs (n of them), which
- * is how an artist opens into albums; NULL = the whole library. An album is its name plus its folder, so
- * compilations stay together and two "Greatest Hits" stay apart. LIB_BY_SONG sorts the whole library by
+ * is how an artist opens into albums; NULL = all that is on the card. An album is its name plus its folder, so
+ * compilations stay together and two "Greatest Hits" stay apart. LIB_BY_SONG sorts all of it by
  * title, and keeps the order of `within`. Free with library_shelf_free. */
 bool     library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out);
+bool     library_shelf_shown(lib_by_t by, lib_shelf_t *out);      /* of what library_show says */
 void     library_shelf_free(lib_shelf_t *s);
 /* The songs of item i: a pointer into s->ids, count in *n. */
 const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n);
@@ -100,7 +124,7 @@ const char *library_shelf_name(const lib_shelf_t *s, uint32_t i);
 uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
 
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
-typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH, LIB_PLACE } lib_text_t;
+typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH, LIB_PLACE, LIB_COVER } lib_text_t;      /* COVER: a served one's */
 const char *library_text(uint32_t id, lib_text_t what);
 bool     library_has(uint32_t id);           /* still there */
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
@@ -113,7 +137,7 @@ uint32_t library_find_song(const char *artist, const char *title);   /* the firs
 void     library_heard(const char *path, uint32_t order);
 void     library_unheard(void);              /* forgets it for every song */
 
-/* Play queue of every track: browse order, or shuffled with `first` (id) kept first.
+/* Play queue of every track shown: browse order, or shuffled with `first` (id) kept first.
  * Shuffled: songs never heard, then those heard longest ago, loosely: a song comes at most three eighths
  * of the list early, so in a long list what was heard last stays out of the first half.
  * Fills up to cap ids, returns how many. */

@@ -61,7 +61,7 @@ static lv_obj_t *question(const char *title, const char *text)
 
 void ui_delete_song(uint32_t id, void (*done)(uint32_t id))
 {
-    if (!library_has(id)) return;
+    if (!library_has(id) || library_served(id)) return;       /* those aren't ours to delete */
     uint32_t songs;
     const uint32_t tapes = playlist_shared(TD_TAPE_DIR, "", &id, 1, &songs);
     char q[160], t[160], on[48] = "";

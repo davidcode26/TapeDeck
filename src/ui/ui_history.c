@@ -212,13 +212,13 @@ static void play_from(uint32_t start)
     for (uint32_t i = 0; i < n; i++) {
         uint32_t id = library_id(m, first + i), k = 0;
         if (i == start) {
-            if (id == LIB_NONE) { free(r.ids); ui_label(h.sum_l, "That song isn't on the card any more"); return; }
+            if (id == LIB_NONE) { free(r.ids); ui_label(h.sum_l, "That song isn't in the library now"); return; }
             r.first = id;
         }
         while (k < r.n && r.ids[k] != id) k++;
         if (id != LIB_NONE && k == r.n) r.ids[r.n++] = id;
     }
-    if (!r.n) ui_label(h.sum_l, "None of these songs are on the card any more");
+    if (!r.n) ui_label(h.sum_l, "None of these songs are in the library now");
     if (!r.n || td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) != ESP_OK) free(r.ids);
 }
 

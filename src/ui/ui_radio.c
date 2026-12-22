@@ -2,6 +2,7 @@
 #include "ui/ui_dial.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
+#include "ui/ui_server.h"
 #include "ui/ui_text.h"
 #include "ui/ui_wifi.h"
 #include "ui/ui.h"
@@ -44,7 +45,7 @@ static bool get(int i, station_t *s) { return r.see == SEE_SAVED ? saved_get(i, 
 static bool on_air(const station_t *s)
 {
     static station_t now;
-    if (radio_state() == RADIO_OFF) return false;
+    if (radio_state() == RADIO_OFF || radio_is_song()) return false;
     radio_station(&now);
     return station_same(&now, s);
 }
@@ -81,7 +82,7 @@ static void dial(void)
 
 static void needle(void)
 {
-    const radio_state_t rs = radio_state();
+    const radio_state_t rs = radio_is_song() ? RADIO_OFF : radio_state();
     int to = 0;
     if ((r.see != SEE_SAVED && dir_state(shown_list()) == DIR_BUSY) || rs == RADIO_TUNING || rs == RADIO_JOINING) to = -1;
     else if (rs != RADIO_OFF) { radio_station(&s_st); to = s_st.fm; }
@@ -245,11 +246,13 @@ static void on_where(lv_event_t *e)
 }
 
 static void on_wifi(lv_event_t *e) { (void)e; to_wifi(); }
+static void on_servers(lv_event_t *e) { (void)e; ui_server_open(lv_obj_get_parent(r.over)); }
 
 void ui_radio_close(void)
 {
     if (!r.over) return;
-    ui_wifi_close();                         /* it was opened from here */
+    ui_wifi_close();                         /* these were opened from here */
+    ui_server_close();
     net_release(r.hold);
     r.hold = NULL;
     lv_timer_delete(r.timer);
@@ -283,6 +286,7 @@ void ui_radio_open(lv_obj_t *screen)
     up_box(r.over, 0, 0, 800, 48, C_BAR, 0);
     up_button(r.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
     up_text(r.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "RADIO");
+    up_button(r.over, 250, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
     r.tab[0] = up_button(r.over, 440, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
     r.tab[1] = up_button(r.over, 596, 8, 102, 32, "FIND", &r.tab_l[1], on_tab, (void *)1);
     ui_dial_build_fm(&r.dial, r.over, 8, 56, 784);

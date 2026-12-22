@@ -19,6 +19,7 @@
 #include "lib/history.h"
 #include "app/clock.h"
 #include "app/power.h"
+#include "server/server.h"
 #include "net/net_clock.h"
 #include "net/net_wifi.h"
 #include "play/player.h"
@@ -83,6 +84,7 @@ void app_main(void)
     usb_spk_init();
     uc_run();
     net_init();
+    sv_init();
     net_clock_init();
     if (!sd_ok) ui_flash("No SD card: insert one (exFAT or FAT32)");
     esp_timer_handle_t t;

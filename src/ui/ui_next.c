@@ -33,7 +33,11 @@ static void fill(int r, uint32_t i)
     snprintf(b, sizeof b, "%u", (unsigned)i + 1);
     ui_label(x.r[r].no, b);
     ui_label(x.r[r].title, library_text(id, LIB_TITLE));
-    ui_label(x.r[r].sub, here ? library_text(id, LIB_ARTIST) : "No longer on the card");
+    const bool served = library_served(id);
+    char by[140];
+    snprintf(by, sizeof by, "%s%s", served ? LV_SYMBOL_WIFI "  " : "", library_text(id, LIB_ARTIST));
+    ui_label(x.r[r].sub, here ? by : served ? "The server isn't connected" : "No longer on the card");
+    lv_obj_set_style_bg_color(x.list.row[r], served ? C_SERVED : C_CARD, 0);
     lv_obj_set_style_text_opa(x.r[r].title, here ? LV_OPA_COVER : LV_OPA_50, 0);
 }
 
@@ -105,6 +109,7 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
     lv_obj_set_style_text_color(l, C_INK, 0);
     up_box(x.card, 0, 42, 484, 3, lv_color_hex(0xE0533D), 0);
     up_list_init(&x.list, x.card, 0, 46, 484, 258, 50, fill);
+    up_list_two(&x.list);
     lv_obj_set_style_bg_color(x.list.box, C_CARD, 0);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *r = x.list.row[i];
@@ -117,10 +122,9 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
         lv_obj_set_style_border_color(r, C_RULE, 0);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_song, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        x.r[i].no = up_text(r, 6, 15, 46, F14, C_PENCIL, "");
-        lv_obj_set_style_text_align(x.r[i].no, LV_TEXT_ALIGN_RIGHT, 0);
-        x.r[i].title = up_text(r, 64, 4, 404, F20, C_INK, "");
-        x.r[i].sub = up_text(r, 64, 28, 404, F14, C_PENCIL, "");
+        x.r[i].no = up_text(r, 12, 28, 40, F14, C_PENCIL, "");
+        x.r[i].title = up_text(r, 12, 4, 218, F20, C_INK, "");
+        x.r[i].sub = up_text(r, 52, 28, 178, F14, C_PENCIL, "");
     }
     x.empty = up_text(x.card, 0, 150, 484, F20, C_PENCIL, "This is the last song");
     lv_obj_set_style_text_align(x.empty, LV_TEXT_ALIGN_CENTER, 0);

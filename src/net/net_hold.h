@@ -11,7 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define NET_HOLDS 6                         /* made once: nothing is allocated */
+#define NET_HOLDS 10                        /* made once: nothing is allocated */
 
 typedef struct net_hold net_hold_t;
 typedef void (*net_cb_t)(bool available, void *arg);

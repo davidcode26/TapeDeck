@@ -174,7 +174,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
   every pairing outside that window, also of a device that uses a known address without its key. While playing, only the speaker the user has just tapped can pair.
 - A new phone is asked about on the screen. Until **ALLOW**, its sound, titles and pictures are dropped. **NO** hangs up and deletes the pairing.
 - `bt/bt_known` keeps who was allowed: 8 phones and 8 speakers, in NVS. Others are hung up on, even when paired. Settings › Phones and speakers forgets one.
-  That list, the Wi-Fi networks and the speakers found are shown in two columns, about ten at a time.
+  That list, the Wi-Fi networks and the speakers found are shown in two columns, about ten at a time. So are lists of songs: an open case, up next, the workbench and the music server.
 - One source at a time. Keys shorter than 16 bytes are refused. The cover-art server for speakers wants an encrypted link.
 - The screen shows the connected phone's name on a "dymo label" strip under the cassette.
 
@@ -537,6 +537,38 @@ Played like a tape, and recorded from there: the player takes the station's fram
 - **Memory:** ring, lists, task stacks, TCP/IP and encryption buffers are in PSRAM where the IDF lets them.
 - **To check on hardware:** Wi-Fi with a Bluetooth speaker (one antenna), free internal memory with Bluetooth, Wi-Fi and https together, and AAC+ stations.
 
+### 5.17 A music server: playing from it and copying (as built, not yet run on hardware)
+
+The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like the radio but found in the library, or copied to the card as files.
+
+- **Connected or not** is the user's choice (`sv_connect`, `sv_disconnect`), from the page under RADIO or in Settings. Connected, a Wi-Fi hold is kept and what fails is tried again every 20 s. Disconnected, the song from there stops, its songs
+  leave the library, and the hold goes. The deck starts disconnected.
+- **In the library** (`library_serve`): songs without a file, path `sub:/<album>/<song>`, ids from 131072 up, never written to `index.bin`. The catalogue comes from `search3` with nothing to search for, 200 at a time, or album by album
+  from servers that don't answer that. The same song keeps its id over a reconnect until the deck is switched off. One that is on the card too (title, artist, album, length to 3 s) isn't shown twice. `library_show` picks card, server or both.
+- **On tapes** a served song is the line `sub:/<album>/<song>#<server>`, the last being 8 hex digits made of a DLNA server's `udn`, or else the address and user. It is found by its path, and stays when the server isn't connected or no longer has it: playing skips it.
+- **DOWNLOAD** on an open tape copies its served songs, and puts each file in its line's place on every tape. What fails stays as it was.
+- **CLEAN UP** in the workbench: the whole catalogue is asked for again; then the lines of this server that aren't in it are listed, with the number of tapes. They go after a second tap. Same artist and title elsewhere in the library: the line is changed to
+  that instead. Without a whole catalogue (no answer, not enough memory) nothing is listed or changed. A Subsonic server whose address was typed another way counts as another server, so its older lines are left alone.
+- **Look:** blue paper and a Wi-Fi sign on served songs, albums and playlists; the sign alone where an artist or genre has both.
+- **Playing** (`radio/radio`, `play/player`): the tuner's task fetches one song after another into the radio's ring. MP3 files come with `format=raw`, all else with `format=mp3`. The next song is asked for as soon as this one is in, or 20 s
+  before a song of the card ends, so there is no gap; the encoder's padding is cut by the LAME tag. A broken connection goes on with a `Range`, or by leaving out what has been heard. Winding uses `Range` for MP3,
+  `timeOffset` for converted songs where the server has that extension, else it fetches from the beginning. Paused, the connection is let go. A song the server can't give is skipped with a message; five in a row stop it.
+- **Covers** are fetched when they are to be seen, and kept in `.covers/`.
+- **Finding one** (`net/mdns_ask`): our own one-shot mDNS question for `_subsonic._tcp.local`, from a port of its own, repeated while the page looks for servers. The answers are Bonjour's or Avahi's;
+  a TXT entry `path=` is the server's folder. The usual servers (Navidrome, gonic) don't announce themselves, so an address can be typed. `.local` names are asked for the same way, and again
+  when nobody answers at the last number. Discovery doesn't cross from one subnet to another.
+- **Language** (`server/subsonic`): API 1.16.1 with XML answers, read as they arrive in a fixed amount of memory. Login by `t = md5(password + salt)` with a new salt for every question. `getAlbumList2`, `search3`, `getAlbum`, `getPlaylists`, `getPlaylist`, `getCoverArt`, `getOpenSubsonicExtensions`.
+- **DLNA** (`server/dlna`): SSDP `M-SEARCH` finds servers, and finds a saved one again (by its `udn`) when it has another address. ContentDirectory `Search` for all music, 200 at a time, or the folders one by one (3,000 at most) where it can't search. An album's
+  id is made of its name and artist. Only addresses on the server itself are followed. Played: MP3, its own or one it offers as another `res`; everything the deck can play is copied. If a server builds its database anew its songs may get other ids: CLEAN UP finds them by name.
+- **The page:** albums in seven orders of the server's (`getAlbumList2`), its playlists (a copied one becomes a tape), and its search.
+- **Copying** (`server/server`): `download` gives the original file. Refused, `stream` with `format=raw` gives the same, and the deck stops asking for downloads until the next login or restart.
+  What the deck doesn't play comes as MP3 from `stream` with `format=mp3`. An error in place of a file is recognised by its first bytes, and every file is opened and looked through before it goes into the library.
+- **Interrupted**, it goes on with an HTTP `Range`, or from the beginning if the server doesn't know those; five tries without getting further end it. A file whose length was announced must have that length.
+- **In the background:** one task at low priority, which stops while recording and while the player's lead is short (as the workbench does), and leaves 32 MB on the card. Files grow in `.get/` and are renamed into `Library/<Artist>/<Album>/`.
+  A song is there already if that name is, with any of the deck's file types. The list, up to 100 albums or songs, is in memory only.
+- **The way into the house** stays shut (`radio/fetch`): a server out there can't redirect the deck to an address at home.
+- **To check on hardware:** speed to the card, streaming and copying while playing to a Bluetooth speaker (one antenna), and free internal memory with https.
+
 ## 6. PLAY: Bluetooth speaker playback
 
 > **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The library
@@ -746,17 +778,18 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 2. **Deck (stopped):** cassette, counter, VU meter at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
 3. **Rec standby:** blinking REC lamp, "Tape Deck is ready. Pick it on your phone", tape-type switch (DIRECT / OPUS).
 4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), counter, VU meter, SPLIT and PAUSE.
-5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), open case with J-card list, letters on the base, mix tray.
+5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), a connected music server's among them on blue paper with a Wi-Fi sign, open case with J-card list, letters on the base, mix tray.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
 8. **Settings:** recording mode, Opus bitrate, AAC fallback, splitting rules, art size, sounds, counter style, storage, about.
 9. **History:** spiral-bound wall calendar beside a leather diary open at the chosen day.
-10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates.
+10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates; clean up (songs on tapes that the connected music server no longer has).
 11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
 12. **Name:** name, place, suggestions and keyboard, for a recording or a tape.
 13. **Wi-Fi:** on/off, the tuning dial with up to 12 networks as stations, networks around and saved, with signal strength and FORGET; the same keyboard for the password.
-14. **Radio stations:** the FM dial, MY STATIONS and FIND (country, state, search), SAVE and REMOVE; a tap plays and goes back to the deck.
+14. **Radio stations:** the FM dial, MUSIC SERVERS (16), MY STATIONS and FIND (country, state, search), SAVE and REMOVE; a tap plays and goes back to the deck.
 15. **Radio on air:** the deck with the song and station on the label; REC records it.
+16. **Music servers:** the servers found, with CONNECT and DISCONNECT, and *Another address*; of the connected one ALBUMS in seven orders, PLAYLISTS, SEARCH, and their songs with COPY; what is being copied, at the bottom, with STOP.
 
 ---
 
@@ -765,7 +798,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has Type, Opus bitrate,
 > split on track change, shortest song kept, keep partial songs, shuffle, repeat, resume,
 > reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the board LED,
-> history on/off, **Erase all history** (asks first), clock, Wi-Fi, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
+> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
 > storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
 > choices. "Screen dim" is a black screen (the backlight also goes off on the Waveshare board) that any
 > tap or key brings back. It stays on while recording or playing (the cassette shows the
@@ -816,12 +849,12 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ### 9.2 Wi-Fi (as built, not yet run on hardware)
 
-- **On demand** (`net/net_hold`): whoever needs the network holds a handle, from a fixed set of six. While anyone holds one the
+- **On demand** (`net/net_hold`): whoever needs the network holds a handle, from a fixed set of ten. While anyone holds one the
   Wi-Fi tries to connect and keeps trying; when the last is let go it goes off and gives its memory back. A callback tells the holder when the network
   becomes available and when it no longer is, or can't be had for now. Nothing else switches it off but the user, neither Bluetooth nor sleep: the
   Wi-Fi holds a stay-awake handle while its radio is on.
 - **The page** scans again and again, a second apart, and shows networks at their channel's frequency (2.4 GHz only: the chip has no 5 GHz). One the user picks closes it once connected.
-- **Holders now:** the internet radio while tuned in (§5.16), the pages for it and for Wi-Fi (while the screen is lit), and the clock once a day (`net/net_clock`): it gives up after a minute, tries again half an hour later, and doesn't try while
+- **Holders now:** the internet radio while tuned in (§5.16), the pages for it and for Wi-Fi (while the screen is lit), a music server while it is connected, asked or copied from (§5.17), a song from it while it is streamed, and the clock once a day (`net/net_clock`): it gives up after a minute, tries again half an hour later, and doesn't try while
   the screen is dark.
 - **Networks** (`net/net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
   vain it waits 5 s to 5 min. A new network is saved once it has given an address. An open network with the name of a saved one with a password is never joined.

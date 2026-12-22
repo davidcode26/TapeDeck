@@ -56,14 +56,14 @@ static int at_home(esp_tls_t *t)
 static bool would_wait(ssize_t n, bool tls) { return n == ESP_TLS_ERR_SSL_WANT_READ || n == ESP_TLS_ERR_SSL_WANT_WRITE || (!tls && n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)); }
 
 /* *home: may it be a device in the house? Afterwards: is it one */
-static esp_tls_t *connect_to(const char *url, bool titles, bool *home, const asker_t *q)
+static esp_tls_t *connect_to(const char *url, const air_to_t *to, bool titles, uint64_t from, bool *home, const asker_t *q)
 {
     bool tls;
-    char host[128], req[AIR_URL + 300];
+    char host[128], req[AIR_URL + 400];
     uint16_t port;
     const char *path;
     if (!air_split_url(url, &tls, host, sizeof host, &port, &path)) return NULL;
-    const int n = air_request(req, sizeof req, host, port, tls, path, titles);
+    const int more = to->post ? (int)strlen(to->post) : 0, n = more ? air_post(req, sizeof req, host, port, tls, path, to->action, (size_t)more) : air_request(req, sizeof req, host, port, tls, path, titles, from);
     esp_tls_t *t = n ? esp_tls_init() : NULL;
     if (!t) return NULL;
     const esp_tls_cfg_t cfg = { .crt_bundle_attach = esp_crt_bundle_attach, .is_plain_tcp = !tls, .non_block = true, .timeout_ms = (int)(TCP_US / 1000) };
@@ -84,13 +84,13 @@ static esp_tls_t *connect_to(const char *url, bool titles, bool *home, const ask
         if (is && !*home) { why = "it is in the house, and nobody here asked for that"; up = -1; }
         *home = is;
     }
-    while (up == 1 && sent < n) {
+    while (up == 1 && sent < n + more) {
         if (!q->go_on(q->arg) || esp_timer_get_time() - t0 > CONNECT_US) break;
-        const ssize_t k = esp_tls_conn_write(t, req + sent, (size_t)(n - sent));
+        const ssize_t k = sent < n ? esp_tls_conn_write(t, req + sent, (size_t)(n - sent)) : esp_tls_conn_write(t, to->post + sent - n, (size_t)(n + more - sent));
         if (k > 0) { sent += (int)k; continue; }
         if (!would_wait(k, tls) || wait_for(t, true) < 0) break;
     }
-    if (sent == n) return t;
+    if (sent == n + more) return t;
     ESP_LOGW(TAG, "no connection to %s:%u: %s", host, port, why);
     esp_tls_conn_destroy(t);
     return NULL;
@@ -102,6 +102,7 @@ static bool too_long(const air_t *a, int64_t began, int64_t heard, size_t got)
     const int64_t now = esp_timer_get_time();
     if (now - heard > SILENT_US) return true;
     if (!a->in_body) return now - began > HEAD_US || got > HEAD_MAX;
+    if (a->to.file) return false;
     if (a->to.body) return now - began > BODY_US || got > BODY_MAX;
     return !a->frames && now - began > SOUND_US;
 }
@@ -113,11 +114,12 @@ fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*g
     const asker_t q = { go_on, arg };
     char at[AIR_URL];
     strlcpy(at, url, sizeof at);
+    const bool file = to->file || to->song;
     fetch_t res = FETCH_NO_ANSWER;
     for (int hop = 0; hop < HOPS; hop++) {
         air_begin(a, at, to);
         const bool tls = !strncasecmp(at, "https:", 6);
-        esp_tls_t *t = go_on(arg) ? connect_to(at, !to->body, &home, &q) : NULL;
+        esp_tls_t *t = go_on(arg) ? connect_to(at, to, !to->body && !to->song, file ? to->from : 0, &home, &q) : NULL;
         res = go_on(arg) ? FETCH_NO_ANSWER : FETCH_STOPPED;
         if (!t) break;
         air_result_t rc = AIR_OK;
@@ -131,11 +133,16 @@ fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*g
             if (!there) continue;
             const ssize_t n = esp_tls_conn_read(t, buf, BUF);
             if (would_wait(n, tls)) continue;
-            if (n <= 0) { rc = air_end(a); if (!rc && a->in_body) res = FETCH_OK; break; }
+            if (n <= 0) {
+                rc = air_end(a);
+                if (!rc && a->in_body && (!file || air_whole(a) || (!n && !a->chunked && a->length == UINT64_MAX))) res = FETCH_OK;
+                break;
+            }
             heard = esp_timer_get_time();
             got += (size_t)n;
             if (got > BODY_MAX) got = BODY_MAX + 1;                          /* a station goes on for days */
             if ((rc = air_feed(a, buf, (size_t)n)) != AIR_OK) break;
+            if (file && air_whole(a)) { res = go_on(arg) ? FETCH_OK : FETCH_STOPPED; break; }      /* some don't hang up */
         }
         esp_tls_conn_destroy(t);
         if (rc == AIR_REFUSED) { ESP_LOGW(TAG, "refused: %d", a->status); res = FETCH_REFUSED; }

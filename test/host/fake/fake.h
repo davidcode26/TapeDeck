@@ -58,8 +58,9 @@ typedef struct { void (*fn)(void *); void *arg; } fake_task_t;
 static inline void *fake_task(void *p) { fake_task_t t = *(fake_task_t *)p; free(p); t.fn(t.arg); return NULL; }
 static inline int xTaskCreatePinnedToCore(void (*fn)(void *), const char *n, int st, void *arg, int pr, TaskHandle_t *h, int core)
 {
-    (void)n; (void)st; (void)pr; (void)core; (void)h;
+    (void)n; (void)st; (void)pr; (void)core;
     fake_task_t *t = malloc(sizeof *t);
+    if (h) *h = (TaskHandle_t)t;             /* only to be told from none */
     *t = (fake_task_t){ fn, arg };
     pthread_t id;
     if (pthread_create(&id, NULL, fake_task, t)) return 0;

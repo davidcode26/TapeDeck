@@ -8,4 +8,6 @@ typedef enum { FETCH_OK, FETCH_STOPPED, FETCH_NO_ANSWER, FETCH_REFUSED, FETCH_CA
 /* a: lent for the time being, in PSRAM. OK: the server had no more to say (a station: the connection broke).
  * go_on is asked several times a second, but finding and calling the server can take 8 s and more in one piece.
  * home: the address may be one in the house, because the user wrote it. Where a public server sends us never may. */
+/* A file (to.file, to.song) is OK when it is whole, or when it ends properly and nobody said how long it is. It may take for
+ * ever as long as something comes; go_on is where to stop it, also when it can't be stored. */
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *arg), void *arg);

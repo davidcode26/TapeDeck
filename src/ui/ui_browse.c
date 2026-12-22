@@ -9,6 +9,7 @@
 #include "lib/playlist.h"
 #include "lib/thumbs.h"
 #include "rec/recorder.h"      /* TD_TAPE_DIR */
+#include "server/server.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,7 @@
 #define C_INK    lv_color_hex(0x1F2A5C)
 #define C_PENCIL lv_color_hex(0x5A5040)
 #define C_MANILA lv_color_hex(0xD9BE8A)
+#define C_SERVED lv_color_hex(0xCFE0EE)      /* the paper of what is on the music server, not on the card */
 
 #define BROWSE_H 424
 #define MAX_SPK  12
@@ -44,8 +46,10 @@
 #define NFACE    4                           /* faces drawn (three can show) */
 #define TAB_W    46                          /* the pull tab at the end of a spine */
 
-#define CASE_ROWS 9                          /* recycled rows of the open case's song list */
-#define CASE_RH   38
+#define CASE_ROWS 14                         /* recycled rows of the open case's song list, in two columns: 1 2, 3 4, … */
+#define CASE_RH   48
+#define CASE_W    552                        /* right of it: the button for deleting */
+#define CASE_CW   ((CASE_W - 6) / 2)
 
 enum { TAB_ARTISTS, TAB_ALBUMS, TAB_GENRES, TAB_SONGS, TAB_TAPES, NTABS };
 
@@ -70,6 +74,9 @@ static struct {
     uint32_t  built_for;                     /* library size when the shelf was sorted */
     playlist_t *lists;
     uint32_t  nlists;
+    uint32_t  nserved;                       /* the server's playlists, after them */
+    lv_obj_t *from, *from_l;                 /* the card, the music server, or both */
+    bool      connected;
     /* touch */
     int32_t   x0;
     float     pos0, speed;
@@ -80,7 +87,9 @@ static struct {
     bool      bin;                           /* the tabs delete instead */
     lv_obj_t *bin_btn;
     char      cas_from[100];
-    lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen;
+    lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen, *cas_get, *cas_get_l;
+    sub_album_t cas_what;                    /* what the button to download is about; no id and no name: nothing */
+    uint32_t  cas_away;                      /* songs of this tape on a server that isn't connected */
     char      cas_tape[64];                  /* the open case is this tape; "" = an album */
     case_row_t cr[CASE_ROWS];
     lv_image_dsc_t cas_dsc;
@@ -275,7 +284,16 @@ static void send_list(td_event_id_t ev, const uint32_t *ids, uint32_t n, uint32_
 
 /* ---- what is on the shelf ------------------------------------------------------------------ */
 static const lib_shelf_t *shelf(void) { return b.drilled ? &b.sub : &b.shelf; }
-static uint32_t n_items(void) { return b.view == TAB_TAPES ? b.nlists : shelf()->ng; }
+static uint32_t n_items(void) { return b.view == TAB_TAPES ? b.nlists + b.nserved : shelf()->ng; }
+static bool served_tape(uint32_t i) { return b.view == TAB_TAPES && i >= b.nlists; }
+
+/* 0: all of them are on the card, 1: some, 2: none */
+static int served_of(const uint32_t *ids, uint32_t n)
+{
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < n; i++) k += library_served(ids[i]);
+    return !k ? 0 : k < n ? 1 : 2;
+}
 
 /* sides of the rack: at least six, so a short shelf leaves gaps instead of repeating */
 static int32_t n_faces(void)
@@ -311,7 +329,15 @@ static void spine_fill(spine_t *s, uint32_t i)
     int in = 0;
     bool now = false;
     s->rep = LIB_NONE;
-    if (b.view == TAB_TAPES) {
+    int from = 0;
+    char tape[64] = "";
+    if (served_tape(i)) {
+        sv_tape((int)(i - b.nlists), tape, sizeof tape);
+        name = tape;
+        from = 2;
+        snprintf(title, sizeof title, "%s", name);
+        snprintf(sub, sizeof sub, "On the music server");
+    } else if (b.view == TAB_TAPES) {
         name = b.lists[i].name;
         const char *label = playlist_title(name);
         snprintf(title, sizeof title, "%s", label);
@@ -335,7 +361,14 @@ static void spine_fill(spine_t *s, uint32_t i)
             snprintf(sub, sizeof sub, "%u song%s", (unsigned)n, n == 1 ? "" : "s");
         }
         in = mix_state(ids, n);
+        from = served_of(ids, n);
     }
+    if (from) {
+        char t[sizeof sub];
+        snprintf(t, sizeof t, LV_SYMBOL_WIFI "  %.140s", sub);
+        memcpy(sub, t, sizeof sub);
+    }
+    lv_obj_set_style_bg_color(s->box, from == 2 ? C_SERVED : C_PAPER, 0);
     initial(ini, name);
     lv_color_t c = tape_color(name);
     ui_label(s->title, title);
@@ -344,7 +377,7 @@ static void spine_fill(spine_t *s, uint32_t i)
     lv_obj_set_style_text_color(s->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
     lv_obj_set_style_bg_color(s->stripe, c, 0);
     lv_obj_set_style_bg_color(s->letter, c, 0);
-    lv_obj_set_hidden(s->tab, !has_tab());
+    lv_obj_set_hidden(s->tab, !has_tab() || (b.bin && from == 2));      /* the server's aren't ours to delete */
     tab_look(s->tab, in);
     lv_obj_set_x(s->box, in ? 10 : 4);                       /* pulled out of the rack a little */
     spine_thumb(s);
@@ -378,7 +411,8 @@ static void rack_refill(void)
     rack_place();
     bool none = !n_items();
     lv_obj_set_hidden(b.empty, !none);
-    if (none) ui_label(b.empty, b.view == TAB_TAPES ? "No tapes yet.\nRecording makes one, and so does saving a mix."
+    if (none && library_shown() == LIB_SERVER) ui_label(b.empty, sv_state(SV_LIBRARY) == SV_BUSY ? "The server's songs are on their way..." : b.view == TAB_TAPES ? "The music server has no playlists." : "Nothing has come from the music server.\nMUSIC SERVERS under RADIO shows how it goes.");
+    else if (none) ui_label(b.empty, b.view == TAB_TAPES ? "No tapes yet.\nRecording makes one, and so does saving a mix."
         : "No songs yet.\nPress REC, connect your phone to \"Tape Deck\" and play something,\n"
           "or copy music to TapeDeck/Library on the SD card from a computer.");
     lv_obj_set_hidden(b.letters, b.view == TAB_TAPES || b.drilled || none);
@@ -430,11 +464,13 @@ static void shelf_build(void)
     b.dirty = false;
     if (b.view == TAB_TAPES) {
         free(b.lists);
-        b.nlists = playlist_list(TD_TAPE_DIR, &b.lists);
+        b.lists = NULL;
+        b.nlists = library_shown() & LIB_CARD ? playlist_list(TD_TAPE_DIR, &b.lists) : 0;
+        b.nserved = library_shown() & LIB_SERVER ? (uint32_t)sv_tape_count() : 0;
         return;
     }
     library_shelf_free(&b.shelf);
-    library_shelf(by[b.view], NULL, 0, &b.shelf);
+    library_shelf_shown(by[b.view], &b.shelf);
     b.built_for = library_count();
 }
 
@@ -451,19 +487,19 @@ static void back_refresh(const char *name)
 static void case_rows(void)
 {
     int32_t y = lv_obj_get_scroll_y(b.cas_list);
-    uint32_t first = y > 0 ? (uint32_t)(y / CASE_RH) : 0;
+    uint32_t first = y > 0 ? (uint32_t)(y / CASE_RH) * 2 : 0;
     for (uint32_t k = 0; k < CASE_ROWS; k++) {
         case_row_t *r = &b.cr[k];
         r->i = first + k;
         bool there = r->i < b.cas_n;
         lv_obj_set_hidden(r->row, !there);
         if (!there) continue;
-        lv_obj_set_y(r->row, (int32_t)(r->i * CASE_RH));
+        lv_obj_set_pos(r->row, r->i & 1 ? CASE_W - CASE_CW : 0, (int32_t)(r->i / 2 * CASE_RH));
         uint32_t id = b.cas_ids[r->i];
         lib_track_t t;
-        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); lv_obj_set_hidden(r->pen, true); continue; }
+        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); ui_label(r->dur, ""); lv_obj_set_style_bg_color(r->row, C_PAPER, 0); lv_obj_set_hidden(r->pen, true); continue; }
         lv_obj_set_hidden(r->pen, !t.ours);
-        lv_obj_set_width(r->title, t.ours ? 306 : 350);
+        lv_obj_set_width(r->title, CASE_CW - (t.ours ? 106 : 64));
         char no[8], d[16], title[170];
         snprintf(no, sizeof no, "%u", (unsigned)(r->i + 1));
         snprintf(title, sizeof title, "%s%s", t.title, t.partial ? "  (partial)" : "");
@@ -471,7 +507,9 @@ static void case_rows(void)
         bool now = id == b.playing_id;
         ui_label(r->no, now ? LV_SYMBOL_PLAY : no);
         ui_label(r->title, title);
-        ui_label(r->dur, d);
+        if (t.served) { char w[sizeof d + 8]; snprintf(w, sizeof w, LV_SYMBOL_WIFI "  %s", d); ui_label(r->dur, w); } else ui_label(r->dur, d);
+        lv_obj_set_style_bg_color(r->row, t.served ? C_SERVED : C_PAPER, 0);
+        lv_obj_set_hidden(r->tab, b.bin && t.served);
         lv_obj_set_style_text_color(r->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
         bool in = mix_has(id);
         tab_look(r->tab, in ? 2 : 0);
@@ -488,12 +526,43 @@ static void case_cover(void)
     if (r == 1) lv_obj_invalidate(b.cas_img);
 }
 
+/* the button that copies what is on the server to the card */
+static void case_get(void)
+{
+    const bool can = (b.cas_what.id[0] || b.cas_what.name[0]) && (b.cas_away || served_of(b.cas_ids, b.cas_n));
+    lv_obj_set_hidden(b.cas_get, !can);
+    lv_obj_set_width(b.cas_title, CASE_W - (can ? 224 : 84));
+    lv_obj_set_width(b.cas_sub, CASE_W - (can ? 224 : 84));
+    if (!can) return;
+    const get_state_t g = sv_get_state(&b.cas_what, NULL);
+    get_info_t i;
+    char t[40] = LV_SYMBOL_DOWNLOAD "  DOWNLOAD";
+    sv_get_info(&i);
+    if (g == GET_WAITING) snprintf(t, sizeof t, "WAITING");
+    else if (g == GET_RUNNING) snprintf(t, sizeof t, LV_SYMBOL_DOWNLOAD "  %u OF %u", i.no, i.of);
+    else if (g == GET_DONE && b.cas_what.id[0]) snprintf(t, sizeof t, LV_SYMBOL_OK "  ON THE CARD");
+    else if (g == GET_FAILED) snprintf(t, sizeof t, LV_SYMBOL_REFRESH "  AGAIN");
+    ui_label(b.cas_get_l, t);
+}
+
+static void on_case_get(lv_event_t *e)
+{
+    (void)e;
+    const get_state_t g = sv_get_state(&b.cas_what, NULL);
+    if (!sv_connected()) ui_browse_note("Connect to the music server first: RADIO, MUSIC SERVERS");
+    else if (g == GET_WAITING || g == GET_RUNNING) ui_browse_note("Under way. RADIO, MUSIC SERVERS can stop it");
+    else if (!sv_get(&b.cas_what, NULL)) ui_browse_note("Too much is waiting to be copied already");
+    case_get();
+}
+
 static void case_count(void)
 {
-    char s[140];
-    snprintf(s, sizeof s, "%s%s%u song%s", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s");
+    char s[200], away[60] = "";
+    if (b.cas_away) snprintf(away, sizeof away, sv_connected() && sv_state(SV_LIBRARY) == SV_FINE ? "  ·  %u not on this server" : "  ·  %u more on a server", (unsigned)b.cas_away);
+    snprintf(s, sizeof s, "%s%s%s%u song%s%s", served_of(b.cas_ids, b.cas_n) ? LV_SYMBOL_WIFI "  " : "", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s", away);
     ui_label(b.cas_sub, s);
-    lv_obj_set_height(b.cas_space, (int32_t)(b.cas_n * CASE_RH));
+    case_get();
+    lv_obj_set_height(b.cas_space, (int32_t)((b.cas_n + 1) / 2 * CASE_RH));
 }
 
 static void case_open(const uint32_t *ids, uint32_t n, const char *title, const char *sub)
@@ -506,6 +575,8 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     b.cas_ids = t;
     b.cas_n = k;
     b.cas_tape[0] = 0;                                      /* open_item says so if it is one */
+    b.cas_away = 0;
+    memset(&b.cas_what, 0, sizeof b.cas_what);
     lv_obj_set_hidden(b.cas_pen, true);
     char ini[8];
     initial(ini, title);
@@ -521,6 +592,17 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     case_cover();
 }
 
+/* how many of its songs are on a server that isn't connected, or no longer has them */
+static uint32_t tape_away(const char *name)
+{
+    char **p;
+    const uint32_t n = playlist_served(TD_TAPE_DIR, name, &p);
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < n; i++) k += library_find(p[i]) == LIB_NONE;
+    playlist_paths_free(p, n);
+    return k;
+}
+
 static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
 {
     const char *label = playlist_title(name);
@@ -530,6 +612,27 @@ static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
     case_open(ids, n, label, no);
     memcpy(b.cas_tape, tape, sizeof tape);
     lv_obj_set_hidden(b.cas_pen, false);
+    b.cas_away = tape_away(tape);
+    b.cas_what.list = true;                                 /* without an id: a tape of the card */
+    memcpy(b.cas_what.name, tape, sizeof tape);
+    case_count();
+}
+
+/* its songs may be on the card by now */
+static void tape_again(void)
+{
+    if (!b.cas_tape[0] || (!b.cas_away && !served_of(b.cas_ids, b.cas_n))) return;
+    uint32_t *ids;
+    const uint32_t n = playlist_load(TD_TAPE_DIR, b.cas_tape, &ids);
+    if (!n) { free(ids); return; }
+    if (n != b.cas_n || memcmp(ids, b.cas_ids, n * sizeof *ids)) {
+        free(b.cas_ids);
+        b.cas_ids = ids;
+        b.cas_n = n;
+        case_cover();
+    } else free(ids);
+    b.cas_away = tape_away(b.cas_tape);
+    case_count();
 }
 
 static void case_close(void);
@@ -538,6 +641,17 @@ static void case_open_album(const uint32_t *ids, uint32_t n)
     const char *al = library_text(ids[0], LIB_ALBUM), *ar = library_text(ids[0], LIB_ARTIST);
     bool mixed = library_text(ids[n - 1], LIB_ARTIST) != ar || library_text(ids[n / 2], LIB_ARTIST) != ar;
     case_open(ids, n, *al ? al : "Loose songs", mixed ? "Various artists" : ar);
+    for (uint32_t i = 0; i < b.cas_n && *al; i++) {
+        if (!library_served(b.cas_ids[i])) continue;
+        const char *p = library_text(b.cas_ids[i], LIB_PATH) + sizeof LIB_SERVED - 1;      /* "<album>/<song>" */
+        const size_t k = strcspn(p, "/");
+        if (k >= sizeof b.cas_what.id || (k == 1 && *p == '-')) break;                      /* it doesn't say which album */
+        memcpy(b.cas_what.id, p, k);
+        snprintf(b.cas_what.name, sizeof b.cas_what.name, "%s", al);
+        snprintf(b.cas_what.artist, sizeof b.cas_what.artist, "%s", ar);
+        break;
+    }
+    case_get();
 }
 
 static void on_case_row(lv_event_t *e)
@@ -566,7 +680,7 @@ static void on_case_tab(lv_event_t *e)
 {
     case_row_t *r = lv_event_get_user_data(e);
     if (r->i >= b.cas_n) return;
-    if (b.bin) { ui_delete_song(b.cas_ids[r->i], song_deleted); return; }
+    if (b.bin) { ui_delete_song(b.cas_ids[r->i], song_deleted); return; }        /* its button isn't there for a served one */
     mix_toggle(&b.cas_ids[r->i], 1);
     case_rows();
 }
@@ -597,11 +711,19 @@ static void on_case_close(lv_event_t *e) { (void)e; case_close(); }
 static void open_item(uint32_t i)
 {
     uint32_t n;
+    if (served_tape(i)) {
+        char name[64];
+        uint32_t *ids = NULL;
+        n = sv_tape((int)(i - b.nlists), name, sizeof name) ? sv_tape_songs((int)(i - b.nlists), &ids) : 0;
+        if (n) { case_open(ids, n, name, "On the music server"); sv_tape_get((int)(i - b.nlists), &b.cas_what); case_get(); }
+        free(ids);
+        return;
+    }
     if (b.view == TAB_TAPES) {
         uint32_t *ids;
         n = playlist_load(TD_TAPE_DIR, b.lists[i].name, &ids);
         if (n) tape_open(ids, n, b.lists[i].name);
-        else ui_browse_note("Nothing on this tape is in the library any more");
+        else ui_browse_note(!tape_away(b.lists[i].name) ? "Nothing on this tape is in the library any more" : sv_connected() ? "The music server doesn't have these songs" : "These songs are on a music server: connect to play them");
         free(ids);
         return;
     }
@@ -641,10 +763,11 @@ static void rack_tap(int32_t x, int32_t y)
     if (row < 0 || row >= ROWS) return;
     uint32_t i = (uint32_t)(wrap(at, n_faces()) * ROWS + row);
     if (i >= n_items()) return;
-    if (has_tab() && dx > FACE_W / 2 - TAB_W - 8) {
+    if (has_tab() && !served_tape(i) && dx > FACE_W / 2 - TAB_W - 8) {
         if (b.view == TAB_TAPES) { ui_delete_tape(b.lists[i].name); return; }
         uint32_t n;
         const uint32_t *ids = library_shelf_songs(shelf(), i, &n);
+        if (b.bin && library_served(ids[0])) return;
         if (b.bin) { ui_delete_song(ids[0], song_deleted); return; }
         mix_toggle(ids, n);
         rack_refill();
@@ -718,6 +841,37 @@ static void show_view(int view)
 
 static void on_tab(lv_event_t *e) { show_view((int)(intptr_t)lv_event_get_user_data(e)); }
 
+/* ---- the music server's songs, among those of the card ---- */
+static void from_look(void)
+{
+    static const char *const icon[] = { [LIB_CARD] = LV_SYMBOL_SD_CARD, [LIB_SERVER] = LV_SYMBOL_WIFI, [LIB_BOTH] = LV_SYMBOL_SD_CARD "\n" LV_SYMBOL_WIFI };
+    lv_obj_set_hidden(b.from, !b.connected);
+    ui_label(b.from_l, icon[library_shown()]);
+}
+
+static void on_from(lv_event_t *e)
+{
+    (void)e;
+    const lib_from_t now = library_shown(), next = now == LIB_BOTH ? LIB_SERVER : now == LIB_SERVER ? LIB_CARD : LIB_BOTH;
+    library_show(next);
+    from_look();
+    show_view(b.view);
+    ui_browse_note(next == LIB_BOTH ? "The card and the server" : next == LIB_SERVER ? "Only the music server" : "Only the card");
+}
+
+void ui_browse_server(void)
+{
+    if (!b.scr) return;
+    if (!lv_obj_is_hidden(b.cas)) case_get();               /* how far it is */
+    if (b.connected == sv_connected()) return;
+    b.connected = !b.connected;
+    library_show(LIB_BOTH);
+    from_look();
+    if (b.connected) return;                                /* its songs come by and by: ui_browse_reload. Those on the mix stay there for the next time */
+    if (b.drilled || (!lv_obj_is_hidden(b.cas) && served_of(b.cas_ids, b.cas_n))) show_view(b.view);
+    else ui_browse_reload();
+}
+
 /* ---- keeping up ----------------------------------------------------------------------------------- */
 static void look_around(void);
 static void on_timer(lv_timer_t *t)
@@ -741,7 +895,7 @@ void ui_browse_reload(void)
     bool idle = !b.down && !b.drilled && lv_obj_is_hidden(b.cas) && !lv_anim_get(&b.pos, turn_cb);
     if (!idle) {                                            /* not under someone's finger */
         b.dirty = true;
-        if (!lv_obj_is_hidden(b.cas)) case_rows();
+        if (!lv_obj_is_hidden(b.cas)) { tape_again(); case_rows(); }
         return;
     }
     lib_status_t st;
@@ -790,7 +944,13 @@ void ui_browse_note(const char *msg)
 static bool    s_shuffle;
 static uint8_t s_repeat;
 
-static void on_mix_go(lv_event_t *e) { send_list(TD_EVT_UI_PLAY_LIST, b.mix, b.nmix, LIB_NONE, (bool)(uintptr_t)lv_event_get_user_data(e)); }
+static void on_mix_go(lv_event_t *e)
+{
+    uint32_t there = 0;
+    for (uint32_t i = 0; i < b.nmix; i++) there += library_has(b.mix[i]);
+    if (!there) { ui_browse_note("These songs are on a music server: connect to play them"); return; }
+    send_list(TD_EVT_UI_PLAY_LIST, b.mix, b.nmix, LIB_NONE, (bool)(uintptr_t)lv_event_get_user_data(e));
+}
 static void on_mix_save(lv_event_t *e) { (void)e; send_list(TD_EVT_UI_SAVE_LIST, b.mix, b.nmix, LIB_NONE, false); }
 static void on_mix_clear(lv_event_t *e)
 {
@@ -1105,7 +1265,7 @@ static void build_rack(void)
 /* a case taken out of the rack: cover on the left, the J-card with its songs on the right */
 static void build_case(void)
 {
-    b.cas = mk_box(b.scr, 40, 54, 720, 366, C_SMOKE);
+    b.cas = mk_box(b.scr, 8, 54, 748, 366, C_SMOKE);
     lv_obj_set_clickable(b.cas, true);
     lv_obj_set_style_radius(b.cas, 8, 0);
     lv_obj_set_style_border_width(b.cas, 2, 0);
@@ -1123,14 +1283,15 @@ static void build_case(void)
     mk_btn(b.cas, 14, 264, 156, 42, "", &b.cas_add_l, on_case_add, NULL);
     mk_btn(b.cas, 14, 311, 156, 42, LV_SYMBOL_CLOSE "  PUT BACK", NULL, on_case_close, NULL);
 
-    lv_obj_t *card = mk_box(b.cas, 184, 8, 524, 346, C_PAPER);
+    lv_obj_t *card = mk_box(b.cas, 184, 8, CASE_W, 346, C_PAPER);
     lv_obj_set_style_radius(card, 3, 0);
-    mk_box(card, 0, 0, 524, 6, lv_color_hex(0xE0533D));
-    mk_box(card, 0, 6, 524, 4, lv_color_hex(0xF29A3A));
-    b.cas_title = mk_label(card, 14, 15, 440, &lv_font_montserrat_20, C_INK, "");
-    b.cas_pen = mk_btn(card, 466, 14, 46, 42, LV_SYMBOL_EDIT, NULL, on_case_pen, NULL);
-    b.cas_sub = mk_label(card, 14, 40, 440, &lv_font_montserrat_14, C_PENCIL, "");
-    b.cas_list = mk_box(card, 0, 62, 524, 284, C_PAPER);
+    mk_box(card, 0, 0, CASE_W, 6, lv_color_hex(0xE0533D));
+    mk_box(card, 0, 6, CASE_W, 4, lv_color_hex(0xF29A3A));
+    b.cas_title = mk_label(card, 14, 15, CASE_W - 84, &lv_font_montserrat_20, C_INK, "");
+    b.cas_pen = mk_btn(card, CASE_W - 58, 14, 46, 42, LV_SYMBOL_EDIT, NULL, on_case_pen, NULL);
+    b.cas_get = mk_btn(card, CASE_W - 206, 14, 142, 42, "", &b.cas_get_l, on_case_get, NULL);
+    b.cas_sub = mk_label(card, 14, 40, CASE_W - 84, &lv_font_montserrat_14, C_PENCIL, "");
+    b.cas_list = mk_box(card, 0, 62, CASE_W, 284, C_PAPER);
     lv_obj_set_scrollable(b.cas_list, true);
     lv_obj_set_clickable(b.cas_list, true);
     lv_obj_set_scroll_dir(b.cas_list, LV_DIR_VER);
@@ -1138,24 +1299,22 @@ static void build_case(void)
     b.cas_space = mk_box(b.cas_list, 0, 0, 1, 1, C_PAPER);
     for (int i = 0; i < CASE_ROWS; i++) {
         case_row_t *r = &b.cr[i];
-        r->row = mk_box(b.cas_list, 0, 0, 524, CASE_RH, C_PAPER);
+        r->row = mk_box(b.cas_list, 0, 0, CASE_CW, CASE_RH, C_PAPER);
         lv_obj_set_clickable(r->row, true);
         lv_obj_set_style_bg_color(r->row, C_MANILA, LV_STATE_PRESSED);
         lv_obj_set_style_border_width(r->row, 1, 0);
         lv_obj_set_style_border_side(r->row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(r->row, lv_color_hex(0xC9BBA0), 0);
         lv_obj_add_event_cb(r->row, on_case_row, LV_EVENT_CLICKED, r);
-        r->no = mk_label(r->row, 6, 11, 34, &lv_font_montserrat_14, C_PENCIL, "");
-        lv_obj_set_style_text_align(r->no, LV_TEXT_ALIGN_RIGHT, 0);
-        r->title = mk_label(r->row, 50, 7, 350, &lv_font_montserrat_20, C_INK, "");
-        r->dur = mk_label(r->row, 402, 11, 52, &lv_font_montserrat_14, C_PENCIL, "");
-        lv_obj_set_style_text_align(r->dur, LV_TEXT_ALIGN_RIGHT, 0);
-        r->pen = mk_box(r->row, 360, 0, 44, CASE_RH - 1, C_PAPER);
+        r->no = mk_label(r->row, 12, 27, 40, &lv_font_montserrat_14, C_PENCIL, "");
+        r->title = mk_label(r->row, 12, 4, CASE_CW - 64, &lv_font_montserrat_20, C_INK, "");
+        r->dur = mk_label(r->row, 54, 27, 80, &lv_font_montserrat_14, C_PENCIL, "");
+        r->pen = mk_box(r->row, CASE_CW - 92, 0, 42, CASE_RH - 1, C_PAPER);
         lv_obj_set_style_bg_color(r->pen, C_MANILA, LV_STATE_PRESSED);
         lv_obj_set_clickable(r->pen, true);
         lv_obj_add_event_cb(r->pen, on_row_pen, LV_EVENT_CLICKED, r);
         lv_obj_center(mk_label(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_SYMBOL_EDIT));
-        r->tab = mk_tab(r->row, 468, 3, 42, CASE_RH - 8);
+        r->tab = mk_tab(r->row, CASE_CW - 48, 4, 42, CASE_RH - 10);
         lv_obj_set_clickable(r->tab, true);
         lv_obj_set_ext_click_area(r->tab, 6);
         lv_obj_add_event_cb(r->tab, on_case_tab, LV_EVENT_CLICKED, r);
@@ -1171,6 +1330,8 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_set_scrollable(b.scr, false);
 
     build_rack();
+    b.from = mk_btn(b.scr, 3, 376, 34, 46, "", &b.from_l, on_from, NULL);          /* an open case lies over it */
+    lv_obj_set_style_text_align(b.from_l, LV_TEXT_ALIGN_CENTER, 0);
     build_case();
 
     lv_obj_t *bar = mk_box(b.scr, 0, 0, 800, 48, C_BAR);
@@ -1215,6 +1376,8 @@ lv_obj_t *ui_browse_create(void)
     ui_browse_set_modes(s_shuffle, s_repeat);
     spk_state_text();
     tray_refresh();
+    b.connected = sv_connected();
+    from_look();
     show_view(TAB_ALBUMS);
     lv_timer_create(on_timer, 150, NULL);
     return b.scr;

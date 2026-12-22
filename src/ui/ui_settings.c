@@ -2,6 +2,8 @@
 #include "ui/ui_text.h"
 #include "ui/ui_history.h"
 #include "ui/ui_wifi.h"
+#include "ui/ui_server.h"
+#include "server/server.h"
 #include "ui/ui_devices.h"
 #include "net/net_wifi.h"
 #include "app/clock.h"
@@ -60,6 +62,7 @@ static const item_t k_items[] = {
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
     { "BLUETOOTH", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
     { "WI-FI", "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
+    { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
@@ -119,6 +122,7 @@ static void on_item(lv_event_t *e)
     if (it->which == TD_SET_CLOCK) { ui_clock_open(s.scr); return; }
     if (it->which == TD_SET_DEVICES) { ui_devices_open(s.scr); return; }
     if (it->which == TD_SET_WIFI) { ui_wifi_open(s.scr, false); return; }
+    if (it->which == TD_SET_SERVER) { ui_server_open(s.scr); return; }
     if (it->which == ERASE) { lv_obj_set_hidden(s.ask, false); return; }
     int i = index_of(it);
     td_setting_change_t c = { it->which, it->values[(i + 1) % it->n] };
@@ -136,9 +140,10 @@ void ui_settings_refresh(void)
     if (!s.scr) return;
     for (size_t k = 0; k < N_ITEMS; k++) {
         int i = index_of(&k_items[k]);
-        char b[40];
+        char b[40], server[22];
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
         else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? "On, when needed" : "Off");
+        else if (k_items[k].which == TD_SET_SERVER) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, !sv_server(server, sizeof server, NULL) ? "Stream or copy from it" : sv_connected() ? "Connected" : "Not connected");
         else if (k_items[k].which == TD_SET_DEVICES) snprintf(b, sizeof b, "Known to the deck " LV_SYMBOL_RIGHT);
         else if (k_items[k].which == ERASE) snprintf(b, sizeof b, "Every page " LV_SYMBOL_RIGHT);
         else if (i >= 0) snprintf(b, sizeof b, "%s", k_items[k].names[i]);

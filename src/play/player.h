@@ -38,6 +38,7 @@ bool      player_radio_on(void);
 void      player_pause(bool paused);
 void      player_toggle(void);
 void      player_stop(void);
+void     player_cover_came(void);            /* a music server's: the song may have waited for it */
 void      player_next(void);
 void      player_prev(void);                 /* restart the track if > 3 s in, like a CD player */
 void      player_jump(uint32_t at, uint32_t id);   /* to the song seen at this place in the queue (play_queue.h) */

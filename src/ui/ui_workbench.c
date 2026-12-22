@@ -6,6 +6,7 @@
 #include "lib/library.h"
 #include "play/media_read.h"
 #include "play/player.h"
+#include "server/server.h"
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
@@ -18,7 +19,7 @@
 #define F20 &lv_font_montserrat_20
 #define F28 &lv_font_montserrat_28
 
-enum { V_JOBS, V_CONVERT, V_SONGS, V_FX, V_DOUBLES, V_EQ, V_COUNT };
+enum { V_JOBS, V_CONVERT, V_SONGS, V_FX, V_DOUBLES, V_EQ, V_TIDY, V_COUNT };
 enum { S_THRESHOLD, S_RATIO, S_GAIN, S_SIZE, S_TONE, S_MIX, S_COUNT };
 enum { E_HZ, E_GAIN, E_WIDTH, E_COUNT };
 #define EQ_PTS 99                           /* points of the big curve, 8 pixels apart */
@@ -51,6 +52,11 @@ static struct {
     uint8_t  *out;                           /* ticked: may go */
     bool      sure;                          /* asked once */
     lv_obj_t *dempty, *dgo, *dgo_l;
+    /* songs on tapes that the server no longer has */
+    up_list_t tl;
+    struct { lv_obj_t *title, *sub; } tr[UL_ROWS];
+    lv_obj_t *tsay, *thint, *tgo, *tgo_l;
+    bool      tsure;
     /* songs */
     up_list_t sl;
     struct { lv_obj_t *title, *sub; } sr[UL_ROWS];
@@ -83,7 +89,7 @@ static void hear(bool on)
 
 static void show(int v)
 {
-    static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER" };
+    static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER", "SERVER SONGS THAT ARE GONE" };
     if (v != V_FX && v != V_EQ) hear(false);
     w.v = v;
     for (int i = 0; i < V_COUNT; i++) lv_obj_set_hidden(w.view[i], i != v);
@@ -161,8 +167,10 @@ static void on_job(lv_event_t *e)
 static void on_pause(lv_event_t *e) { (void)e; jobs_pause(!jobs_paused()); }
 static void on_clear(lv_event_t *e) { (void)e; jobs_clear_done(); }
 
+static void tidy_text(void);
 void ui_workbench_refresh(void)
 {
+    if (w.scr && w.v == V_TIDY) tidy_text();
     if (!w.scr || w.v != V_JOBS || !w.jobs) return;
     w.nj = jobs_list(w.jobs, JOBS_MAX);
     up_list_set(&w.jl, w.nj);
@@ -633,6 +641,63 @@ static void row_texts(lv_obj_t *row, int width, lv_obj_t **title, lv_obj_t **sub
     *sub = up_text(row, 14, 31, width, F14, C_MUTED, "");
 }
 
+/* ---- songs that tapes have from the connected server, and which are gone there ------------------------------ */
+static void fill_gone(int r, uint32_t i)
+{
+    char t[260], s[60];
+    int tapes = 0;
+    if (!sv_tidy_gone((int)i, t, sizeof t, &tapes)) t[0] = 0;
+    ui_label(w.tr[r].title, t);
+    snprintf(s, sizeof s, "On %d %s", tapes, tapes == 1 ? "tape" : "tapes");
+    ui_label(w.tr[r].sub, s);
+}
+
+static void tidy_text(void)
+{
+    char name[64] = "", s[220] = "";
+    int moved = 0;
+    sv_server(name, sizeof name, NULL);
+    const bool on = sv_connected();
+    const sv_state_t st = sv_state(SV_TIDY);
+    const int gone = on && st == SV_FINE ? sv_tidy_count(&moved) : 0;
+    if (!on) snprintf(s, sizeof s, "Connect to the music server first:\nRADIO, MUSIC SERVERS.");
+    else if (st == SV_BUSY) snprintf(s, sizeof s, "Asking \"%s\" for all of its songs...", name);
+    else if (st == SV_NO_MEMORY) snprintf(s, sizeof s, "The server has more songs than the deck can hold,\nso it can't tell which are gone.");
+    else if (st != SV_FINE) snprintf(s, sizeof s, "The server didn't give its whole list, so nothing is changed.\nGo back and try again.");
+    else if (!gone && moved) snprintf(s, sizeof s, "Nothing is gone, but %d %s moved on the server.\nUPDATE makes the tapes find %s again.", moved, moved == 1 ? "song has" : "songs have", moved == 1 ? "it" : "them");
+    else if (!gone) snprintf(s, sizeof s, "The tapes are tidy.\n\nEvery song they have from \"%s\" is still there.", name);
+    ui_label(w.tsay, s);
+    lv_obj_set_hidden(w.tsay, !s[0]);
+    lv_obj_set_hidden(w.tl.box, !gone);
+    up_list_set(&w.tl, (uint32_t)gone);
+    s[0] = 0;
+    if (gone) snprintf(s, sizeof s, moved ? "No longer on the server. %d more only moved and will be found again." : "On your tapes, but no longer on the server.", moved);
+    ui_label(w.thint, s);
+    if (!gone) w.tsure = false;
+    lv_obj_set_hidden(w.tgo, !gone && !moved);
+    snprintf(s, sizeof s, !gone ? LV_SYMBOL_REFRESH "  UPDATE %d" : w.tsure ? "REALLY TAKE OFF %d?" : LV_SYMBOL_TRASH "  TAKE OFF %d", gone ? gone : moved);
+    ui_label(w.tgo_l, s);
+    lv_obj_set_style_bg_color(w.tgo, w.tsure ? lv_color_hex(0xB3231D) : C_ROW, 0);
+}
+
+static void on_tidy(lv_event_t *e)
+{
+    (void)e;
+    if (sv_tidy_count(NULL) && !w.tsure) w.tsure = true;
+    else { w.tsure = false; if (!sv_tidy()) ui_workbench_note("The server's list has changed: go back and look again"); }
+    tidy_text();
+}
+
+static void on_open_tidy(lv_event_t *e)
+{
+    (void)e;
+    w.tsure = false;
+    sv_tidy_look();
+    show(V_TIDY);
+    tidy_text();
+    up_list_to(&w.tl, 0);
+}
+
 static lv_obj_t *mk_view(int i)
 {
     return w.view[i] = up_box(w.scr, 0, 48, 800, 432, C_FACE, 0);
@@ -684,11 +749,12 @@ lv_obj_t *ui_workbench_create(void)
 
     /* jobs */
     lv_obj_t *v = mk_view(V_JOBS);
-    up_button(v, 352, 8, 164, 52, LV_SYMBOL_COPY "  DUPLICATES", NULL, on_open_doubles, NULL);
-    up_button(v, 8, 8, 164, 52, LV_SYMBOL_AUDIO "  CONVERT", NULL, on_open_convert, NULL);
-    up_button(v, 180, 8, 164, 52, LV_SYMBOL_EDIT "  EFFECTS", NULL, on_open_fx, NULL);
-    w.pause = up_button(v, 524, 8, 130, 52, "", &w.pause_l, on_pause, NULL);
-    w.clear = up_button(v, 662, 8, 130, 52, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
+    up_button(v, 248, 8, 132, 52, LV_SYMBOL_COPY "  DUPLICATES", NULL, on_open_doubles, NULL);
+    up_button(v, 8, 8, 112, 52, LV_SYMBOL_AUDIO "  CONVERT", NULL, on_open_convert, NULL);
+    up_button(v, 128, 8, 112, 52, LV_SYMBOL_EDIT "  EFFECTS", NULL, on_open_fx, NULL);
+    up_button(v, 388, 8, 122, 52, LV_SYMBOL_WIFI "  CLEAN UP", NULL, on_open_tidy, NULL);
+    w.pause = up_button(v, 530, 8, 116, 52, "", &w.pause_l, on_pause, NULL);
+    w.clear = up_button(v, 654, 8, 138, 52, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
     w.hold = up_text(v, 16, 68, 768, F14, C_AMBER, "");
     up_list_init(&w.jl, v, 8, 92, 784, 340, 64, fill_job);
     for (int i = 0; i < UL_ROWS; i++) {
@@ -703,10 +769,11 @@ lv_obj_t *ui_workbench_create(void)
     /* convert */
     v = mk_view(V_CONVERT);
     up_list_init(&w.cl, v, 8, 8, 784, 360, 62, fill_wav);
+    up_list_two(&w.cl);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *r = w.cl.row[i];
-        row_texts(r, 680, &w.cr[i].title, &w.cr[i].sub);
-        w.cr[i].mark = up_text(r, 736, 16, 0, F20, C_AMBER, "");
+        row_texts(r, 326, &w.cr[i].title, &w.cr[i].sub);
+        w.cr[i].mark = up_text(r, 352, 16, 0, F20, C_AMBER, "");
         lv_obj_set_style_border_width(r, 1, 0);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_wav, LV_EVENT_CLICKED, (void *)(intptr_t)i);
@@ -736,11 +803,23 @@ lv_obj_t *ui_workbench_create(void)
     up_button(v, 8, 380, 110, 44, "ALL / NONE", NULL, on_all_doubles, NULL);
     w.dgo = up_button(v, 572, 380, 220, 44, "", &w.dgo_l, on_delete, NULL);
 
+    /* gone from the server */
+    v = mk_view(V_TIDY);
+    up_list_init(&w.tl, v, 8, 8, 784, 360, 62, fill_gone);
+    up_list_two(&w.tl);
+    for (int i = 0; i < UL_ROWS; i++) row_texts(w.tl.row[i], 356, &w.tr[i].title, &w.tr[i].sub);
+    w.tsay = up_text(v, 60, 140, 0, F20, C_MUTED, "");
+    lv_obj_set_width(w.tsay, 680);
+    lv_obj_set_style_text_align(w.tsay, LV_TEXT_ALIGN_CENTER, 0);
+    w.thint = up_text(v, 16, 393, 546, F14, C_MUTED, "");
+    w.tgo = up_button(v, 572, 380, 220, 44, "", &w.tgo_l, on_tidy, NULL);
+
     /* songs */
     v = mk_view(V_SONGS);
     up_list_init(&w.sl, v, 8, 8, 744, 416, 62, fill_song);
+    up_list_two(&w.sl);
     for (int i = 0; i < UL_ROWS; i++) {
-        row_texts(w.sl.row[i], 710, &w.sr[i].title, &w.sr[i].sub);
+        row_texts(w.sl.row[i], 342, &w.sr[i].title, &w.sr[i].sub);
         lv_obj_set_clickable(w.sl.row[i], true);
         lv_obj_set_style_bg_color(w.sl.row[i], C_LINE, LV_STATE_PRESSED);
         lv_obj_add_event_cb(w.sl.row[i], on_song, LV_EVENT_CLICKED, (void *)(intptr_t)i);

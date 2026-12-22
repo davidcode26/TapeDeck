@@ -12,6 +12,7 @@
 #define C_AMBER3 lv_color_hex(0xB98535)
 #define C_RED    lv_color_hex(0xFF3B30)
 #define C_KEY    lv_color_hex(0xD3D0D8)
+#define C_SERVED lv_color_hex(0xCFE0EE)      /* the paper of what is on a music server, not on the card */
 
 lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int radius);
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s);   /* w 0: as wide as it is; else one line, "…" */
@@ -20,7 +21,7 @@ void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched
 lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg);
 
 /* A list of any length made of a few recycled rows. fill() puts item i into a row. */
-#define UL_ROWS 14
+#define UL_ROWS 16                           /* two columns of seven and a bit, half scrolled */
 typedef struct {
     lv_obj_t *box, *space;
     lv_obj_t *row[UL_ROWS];

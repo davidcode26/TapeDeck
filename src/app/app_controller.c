@@ -19,6 +19,7 @@
 #include "lib/history.h"
 #include "app/clock.h"
 #include "rec/recorder.h"
+#include "server/server.h"
 #include "ui/ui.h"
 #include "audio/deck_sounds.h"
 #include "audio/mic.h"
@@ -218,6 +219,7 @@ static void next_station(int by)
 
 static void radio_event(void)
 {
+    if (radio_is_song()) { ui_radio_changed(); return; }       /* the player sees to those */
     const radio_state_t rs = radio_state();
     const radio_trouble_t why = radio_trouble();
     station_t s;
@@ -493,7 +495,7 @@ static void on_key(const td_key_event_t *k)
     case TD_KEY_STOP:
         if (taping) { end_radio_tape(); break; }             /* once more for the radio */
         if (st == DECK_PLAYING || st == DECK_PAUSED) {
-            if (player_current_id() != LIB_NONE) app_resume_set(player_current_id(), player_position_ms());
+            if (player_current_id() != LIB_NONE && !library_served(player_current_id())) app_resume_set(player_current_id(), player_position_ms());
             app_resume_flush();
             player_stop();
             go(DECK_SPEAKER_PICK);                    /* keep the speaker */
@@ -729,6 +731,13 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_PLAYBACK_CANT: {
         const td_cant_play_t *c = data;
+        if (c->served) {
+            static const char *const say[] = { [RADIO_NO_WIFI] = "No Wi-Fi: the music server can't be reached", [RADIO_NO_ANSWER] = "The music server stopped answering", [RADIO_REFUSED] = "Skipped %.60s: the server no longer has it",
+                                               [RADIO_CANT_PLAY] = "Skipped %.60s: the server can't make an MP3 of it. Copy it instead", [RADIO_NO_MEMORY] = "Not enough memory to stream" };
+            snprintf(msg, sizeof msg, c->trouble <= RADIO_NO_MEMORY && say[c->trouble] ? say[c->trouble] : say[RADIO_NO_ANSWER], c->title);
+            ui_flash(msg);
+            break;
+        }
         snprintf(msg, sizeof msg, "Skipped %.60s: it has %u channels in AAC", c->title, c->channels);
         ui_flash(msg);
         break;
@@ -789,7 +798,7 @@ static void handle(int32_t id, void *data)
             break;
         }
         s_last_id = np->id;
-        app_resume_set(np->id, 0);
+        if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */
         history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
         ui_set_now_playing(np);
         lyrics_t words;
@@ -812,7 +821,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_PLAYBACK_POS:
         ui_set_play_pos(*(const uint32_t *)data);
         history_play_pos(*(const uint32_t *)data);
-        if (player_current_id() != LIB_NONE) app_resume_set(player_current_id(), *(const uint32_t *)data);
+        if (player_current_id() != LIB_NONE && !library_served(player_current_id())) app_resume_set(player_current_id(), *(const uint32_t *)data);
         break;
     case TD_EVT_PLAYBACK_ART: {
         const td_cover_art_t *a = data;
@@ -1023,6 +1032,17 @@ static void handle(int32_t id, void *data)
     case TD_EVT_STATIONS:
         ui_stations_changed();
         break;
+    case TD_EVT_SERVER: {
+        const td_server_ev_t *e = data;
+        if (e->save) sv_save();
+        if (e->off && library_served(player_current_id())) player_stop();
+        if (e->cover) { thumbs_again(); player_cover_came(); }
+        if (e->library) ui_library_changed();
+        ui_server_changed();
+        if (e->over && e->failed) ui_flash("Some songs couldn't be copied: see Settings, Music server");
+        else if (e->over && e->got) { snprintf(msg, sizeof msg, "%u %s copied from the music server", e->got, e->got == 1 ? "song" : "songs"); ui_flash(msg); }
+        break;
+    }
     case TD_EVT_UI_RADIO:
         ui_show_radio();
         break;

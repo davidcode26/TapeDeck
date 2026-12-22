@@ -24,6 +24,8 @@ static struct {
     char      ssid[33];
     lv_obj_t *say, *show_l, *save_l, *what[2];
     void    (*found)(const char *text);      /* words to search for */
+    bool      kinds;                         /* … with kinds of music to pick from */
+    void    (*login)(const char *user, const char *pass);     /* wifi is set as well: it has a secret */
 } n;
 
 bool ui_name_can(uint32_t id)
@@ -47,6 +49,7 @@ static const char *const k_kinds[] = { "Rock", "Jazz", "Classical", "News", "Cou
 
 static void show_picks(void)
 {
+    if (n.found && !n.kinds) { lv_obj_set_hidden(n.picks, true); return; }
     if (n.found) {
         for (uint32_t i = 0; i < LABEL_PICKS; i++) { lv_obj_set_hidden(n.pick[i], i >= KINDS); if (i < KINDS) ui_label(n.pick_l[i], k_kinds[i]); }
         return;
@@ -95,7 +98,7 @@ static void trimmed(char *out, size_t cap, const char *s)
 }
 
 /* ---- a Wi-Fi password ---- */
-static lv_obj_t *secret(void) { return n.field[n.ssid[0] ? 0 : 1]; }
+static lv_obj_t *secret(void) { return n.field[n.ssid[0] && !n.login ? 0 : 1]; }
 
 static void join(void)
 {
@@ -109,6 +112,18 @@ static void join(void)
     memset(&r, 0, sizeof r);
 }
 
+static void log_in(void)
+{
+    char user[64], pass[64];
+    trimmed(user, sizeof user, lv_textarea_get_text(n.field[0]));
+    snprintf(pass, sizeof pass, "%s", lv_textarea_get_text(n.field[1]));
+    if (!user[0] || !pass[0]) { ui_label(n.say, "It takes both: a name and a password"); return; }
+    void (*done)(const char *, const char *) = n.login;
+    shut();
+    done(user, pass);
+    memset(pass, 0, sizeof pass);
+}
+
 static void on_show(lv_event_t *e)
 {
     (void)e;
@@ -120,6 +135,7 @@ static void on_show(lv_event_t *e)
 static void save(void)
 {
     if (!n.over) return;
+    if (n.login) { log_in(); return; }
     if (n.wifi) { join(); return; }
     if (n.found) {
         char t[TD_LABEL_NAME];
@@ -196,7 +212,8 @@ static const lv_buttonmatrix_ctrl_t k_signs_ctrl[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1
 static void (*s_search)(const char *);       /* for build */
 static void build(const char *head, const char *about, const char *name, const char *hint, uint32_t max, const char *place)
 {
-    n.wifi = false;
+    n.wifi = n.kinds = false;
+    n.login = NULL;
     if (s_search) { n.found = s_search; s_search = NULL; } else n.found = NULL;
     n.over = up_box(lv_screen_active(), 0, 0, 800, 480, C_FACE, 0);
     lv_obj_set_clickable(n.over, true);                                 /* nothing gets through to what's behind */
@@ -277,8 +294,29 @@ void ui_name_search(const char *text, void (*done)(const char *))
     if (n.over) return;
     s_search = done;
     build("SEARCH FOR STATIONS", "By name, city or kind of music", text, "Part of a name, a city, or a kind of music", 39, NULL);
+    n.kinds = true;
+    lv_obj_set_hidden(n.picks, false);
+    show_picks();
     ui_label(n.what[0], "WORDS");
     ui_label(n.save_l, LV_SYMBOL_OK "  FIND");
+}
+
+void ui_name_album(const char *text, void (*done)(const char *))
+{
+    if (n.over) return;
+    s_search = done;
+    build("SEARCH THE SERVER", "Albums, artists and songs", text, "Part of a name", 39, NULL);
+    ui_label(n.what[0], "WORDS");
+    ui_label(n.save_l, LV_SYMBOL_OK "  FIND");
+}
+
+void ui_name_server(const char *text, void (*done)(const char *))
+{
+    if (n.over) return;
+    s_search = done;
+    build("MUSIC SERVER", "Where it is, as you would open it in a browser", text, "macbook.local:4533, 192.168.1.20:4533 or https://music.example.com", 120, NULL);
+    ui_label(n.what[0], "ADDRESS");
+    ui_label(n.save_l, LV_SYMBOL_OK "  NEXT");
 }
 
 void ui_name_wifi(const char *ssid)
@@ -299,4 +337,23 @@ void ui_name_wifi(const char *ssid)
     n.say = up_text(n.over, 144, 140, 640, &lv_font_montserrat_14, C_MUTED, ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
     lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
     go_to(0);
+}
+
+void ui_name_login(const char *server, const char *user, void (*done)(const char *, const char *))
+{
+    if (n.over) return;
+    build("LOG IN", server, user, "Name", 60, "");
+    n.wifi = true;                           /* a password: the same button to see it */
+    n.login = done;
+    lv_obj_set_hidden(n.picks, true);
+    ui_label(n.save_l, LV_SYMBOL_OK "  LOG IN");
+    ui_label(n.what[1], "PASSWORD");
+    lv_obj_t *p = secret();
+    lv_textarea_set_max_length(p, 60);
+    lv_textarea_set_placeholder_text(p, "Password");
+    lv_textarea_set_password_mode(p, true);
+    up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
+    n.say = up_text(n.over, 144, 140, 640, &lv_font_montserrat_14, C_MUTED, "As on the server. Capitals count. It is kept on the deck, for next time.");
+    lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
+    go_to(user[0] ? 1 : 0);
 }

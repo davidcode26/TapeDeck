@@ -11,6 +11,7 @@
 
 lv_obj_t *ui_browse_create(void);                 /* screen object */
 void      ui_browse_reload(void);                 /* library changed */
+void      ui_browse_server(void);                 /* the music server was connected or disconnected */
 void      ui_browse_tape_named(const char *old, const char *name);
 void      ui_browse_note(const char *msg);        /* shown in the tray for a few seconds */
 void      ui_browse_mark_playing(uint32_t id);    /* LIB_NONE = nothing */

@@ -332,6 +332,39 @@ If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. On
 - The directory is told which station you play, because its order is made of that. It isn't told anything else about you.
 - Not tried on a board yet, least of all with a Bluetooth speaker, which shares its antenna with the Wi-Fi.
 
+## Music from your own server
+
+If you keep your music on a [Subsonic](https://www.subsonic.org/pages/api.jsp)-compatible server, such as [Navidrome](https://www.navidrome.org/) on a Mac, or on a DLNA (UPnP) media server,
+such as [MiniDLNA](https://sourceforge.net/projects/minidlna/) or the one built into many network drives, the deck can play from it over [Wi-Fi](#wi-fi), and copy albums, songs and playlists to its card. **RADIO › MUSIC SERVERS** lists the servers in your network; **Settings › Music server** is the same page.
+
+- **CONNECT** and **DISCONNECT** are up to you. While connected the Wi-Fi stays on, and the server's songs stand in the library among those on the card. After DISCONNECT they're gone from it, and the Wi-Fi may
+  go off. The deck always starts disconnected; the first time it asks a Subsonic server's name and password. DLNA has neither. One server at a time.
+- **In the library** what comes from the server is on blue paper with a Wi-Fi sign: songs, albums, and its playlists under **TAPES**. An artist or genre with songs in both places keeps the usual paper and gets the sign.
+  The button at the bottom left switches between card and server, only the server, and only the card. A song that is in both places is shown once, from the card.
+- **Played like any other song:** artists, albums, search by letter, shuffle, mixes, up next, pausing and winding. MP3 comes as it is, everything else as an MP3 made by the server, without gaps
+  between the songs if the network keeps up. A mix saved as a tape can have songs of the server in it: they play while it is connected. They can't be deleted, renamed or put through the workbench: copy them first.
+- **Tapes keep them.** While the server isn't connected its songs on a tape are skipped, and they play again after CONNECT. The open tape says how many there are.
+- **DOWNLOAD** on an open tape, a playlist of the server or one of its albums copies the server's songs to the card. The tape then has the copies in the same places, and plays them without the server.
+  A song that can't be copied stays on it as the server's.
+- **Deleted on the server:** such a song is skipped, too. **Workbench › CLEAN UP** asks the connected server for all of its songs, lists those on your tapes that it no longer has, and takes them off when you say so.
+  It only looks at songs put on a tape from that server, and does nothing if the server didn't give its whole list. A song that only moved is found again by its artist and title.
+- **Copying:** tap the connected server.
+- **DLNA servers** are listed by themselves. They can't make MP3s for the deck: it plays their MP3s, and other files only if the server offers those as MP3. The rest can be copied, then they play.
+- **Finding a Subsonic server:** those that announce themselves with Bonjour (Avahi on Linux) as `_subsonic._tcp` are listed by themselves. Navidrome doesn't do that, but a Mac can
+  do it for it, for as long as this runs in the Terminal: `dns-sd -R "Navidrome" _subsonic._tcp local 4533`. On Linux it is `avahi-publish -s "Navidrome" _subsonic._tcp 4533`.
+  (If the server is in a folder, add `path=/folder`.)
+- **Or type it:** *Another address* takes what you would open in a browser, such as `macbook.local:4533`. A `.local` name goes on working when the computer gets another number.
+- **ALBUMS** has the server's own orders: newest, by artist, by title, most played, last played, starred, random. From a DLNA server only by artist, by title and random. **PLAYLISTS** become tapes when they are copied. **SEARCH** asks the server.
+  Tap an album for its songs. **COPY** gets one song, or all of it. You can go on listening, and leave the page.
+- **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (Apple Lossless, WMA, Ogg Vorbis)
+  is fetched as an MP3 made by the server.
+- They go to `Library/<Artist>/<Album>/` with the album's cover, and are then songs like any others. What is there already isn't copied again.
+- It waits while you record, and makes way when the music is about to stutter. After a break in the connection it goes on where it was. Songs still waiting are forgotten when you switch the deck off.
+- **The login** is kept in the deck's flash, not encrypted, as the Wi-Fi passwords are. The password itself is never sent, only a checksum of it. With a plain `http` address others on your network
+  could still read along and use that checksum, so a separate user on the server is a good idea.
+- The page for copying lists up to 3,000 albums, and 500 songs in one; SEARCH finds the rest. The library takes all of the server's songs, as far as the memory goes.
+- Not tried on a board yet.
+
 ## When the card is full
 
 A recording ends by itself while there is still room to finish its files properly, with 32 MB left. REC comes back up with a clunk, and the deck says that the
@@ -345,8 +378,8 @@ A network is saved once joining it has worked. The deck remembers 16 and joins t
 The tuning dial shows each network at its real frequency, up to 12 of them, and the list below has them all. It keeps scanning for as long as the page is open: the
 needle sweeps, and stops at the one being joined. Once that is connected, you're back where you came from.
 
-- **It connects only when something needs it.** That's the radio while it plays, the clock for a few seconds once a day, and the radio's and the Wi-Fi's
-  own pages while they're open. The rest of the time the radio is off, so it hardly matters to the battery.
+- **It connects only when something needs it.** That's the radio while it plays, a music server while it is connected or copied from, the clock for a few seconds once a day, and the radio's, the music server's and the Wi-Fi's
+  own pages while they're in use. The rest of the time the radio is off, so it hardly matters to the battery.
 - **The clock:** set it once by hand, to within 7 minutes. The deck works out your time zone from that, and from then on
   the internet (`pool.ntp.org`) keeps it right, also after a power-off. **Summer time is still changed by hand:** set the clock an hour on or back.
 - WPA2, WPA3 and open networks work, on 2.4 GHz. Old ones (WEP, the first WPA) and company networks with a user name don't, nor do
@@ -358,7 +391,7 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 
 Tap the gear on the deck's top bar: recording type and bitrate, splitting rules, shuffle /
 repeat, resume where you left off, reconnect the last speaker, counter style, screen blanking,
-deck sounds, the REC lamp on the board LED, Wi-Fi, **Phones and speakers** (who may connect), the **Workbench**,
+deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## Host tests
@@ -416,10 +449,11 @@ test/host/bigfile.sh fat32
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it) |
-| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet) |
+| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
+| `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, Wi-Fi, settings, the cassette widget |
+| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |

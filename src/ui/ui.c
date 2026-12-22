@@ -4,6 +4,7 @@
 #include "ui/ui_browse.h"
 #include "ui/ui_settings.h"
 #include "ui/ui_wifi.h"
+#include "ui/ui_server.h"
 #include "ui/ui_devices.h"
 #include "ui/ui_radio.h"
 #include "radio/radio.h"
@@ -551,10 +552,11 @@ static void tick_cb(lv_timer_t *t)
     if (now - busy_at < quiet) quiet = now - busy_at;
     bool idle = off && !busy && quiet > (uint32_t)off * 60000u;
     if (idle != !lv_obj_is_hidden(u.blank)) set_blank(idle);
-    if (radio_on() && u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) {
+    const bool served = !radio_on() && library_served(player_current_id());
+    if ((radio_on() || served) && u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) {
         const radio_state_t rs = radio_state();
         ui_label(u.vfd_time, rs == RADIO_JOINING || (rs == RADIO_AGAIN && radio_trouble() == RADIO_NO_WIFI) ? "Waiting for the Wi-Fi…" : rs == RADIO_AGAIN ? "The connection broke: trying again…"
-                           : rs == RADIO_ON && !u.speaker_connected ? "Waiting for the speaker…" : rs == RADIO_ON ? "Nearly there…" : "Looking for the station…");
+                           : rs != RADIO_ON && rs != RADIO_DONE ? (served ? "Asking the server for the song…" : "Looking for the station…") : !u.speaker_connected ? "Waiting for the speaker…" : "Nearly there…");
     } else if (u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || (u.taping && u.state == DECK_PLAYING)) {
         snprintf(b, sizeof b, "TRACK %s  TOTAL %s", fmt_ms(t1, sizeof t1, track), fmt_ms(t2, sizeof t2, total));
         ui_label(u.vfd_time, b);
@@ -1239,6 +1241,16 @@ void ui_net_changed(void)
 {
     board_display_lock(0);
     ui_wifi_changed();
+    board_display_unlock();
+}
+
+void ui_server_changed(void)
+{
+    board_display_lock(0);
+    ui_server_refresh();
+    ui_browse_server();
+    ui_workbench_refresh();
+    ui_settings_refresh();
     board_display_unlock();
 }
 

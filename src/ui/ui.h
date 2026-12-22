@@ -66,6 +66,7 @@ void      ui_workbench_say(const char *msg);
 void      ui_show_settings(void);
 void      ui_show_history(void);
 void      ui_net_changed(void);                          /* Wi-Fi */
+void      ui_server_changed(void);                       /* the music server */
 void      ui_settings_changed(void);                     /* after a setting changed */
 void      ui_settings_info(const char *storage, const char *about);
 void      ui_counter_reset(void);

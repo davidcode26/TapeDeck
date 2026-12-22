@@ -239,18 +239,19 @@ static bool work_one(void)
         lib_track_t *t = malloc(sizeof *t);
         uint8_t *img = NULL;
         size_t len;
-        state = t && library_get(id, t) && cover_load(t, &img, &len) && thumb_make(img, len, s, l) ? 1 : -1;
+        const cover_t c = t && library_get(id, t) ? cover_find(t, &img, &len) : COVER_NONE;
+        if (c != COVER_LATER) state = c == COVER_HERE && thumb_make(img, len, s, l) ? 1 : -1;
         free(img);
         free(t);
-        store(key, state > 0, s, l);
+        if (state) store(key, state > 0, s, l);
     }
     LOCK();
-    mem_put(key, large, state, large ? l : s);
+    if (state) mem_put(key, large, state, large ? l : s);      /* else: thumbs_again */
     for (uint32_t i = 0; i < s_nreq;) {
         if (s_req[i].key == key && s_req[i].large == large) { memmove(&s_req[i], &s_req[i + 1], (--s_nreq - i) * sizeof s_req[0]); }
         else i++;
     }
-    s_gen++;
+    if (state) s_gen++;
     UNLOCK();
     return true;
 }
@@ -313,6 +314,7 @@ asked:
 }
 
 uint32_t thumbs_generation(void) { return s_gen; }
+void     thumbs_again(void)      { s_gen++; }
 
 void thumbs_retry_missing(void)
 {

@@ -96,6 +96,8 @@ typedef enum {
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
 
+    TD_EVT_SERVER,                 /* td_server_ev_t: a music server has answered, or something was copied from it */
+
     TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
     TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
     TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
@@ -152,7 +154,8 @@ typedef struct {
     bool     is_thumbnail;  /* 200x200 BIP thumbnail vs. larger native image */
 } td_cover_art_t;
 
-typedef struct { char title[TD_META_STR]; uint8_t channels; } td_cant_play_t;     /* TD_EVT_PLAYBACK_CANT */
+typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served, over; } td_cant_play_t;    /* served: from a music server, and why (radio_trouble_t); over: the player has stopped */
+                                                 /* TD_EVT_PLAYBACK_CANT */
 
 typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */
 
@@ -200,6 +203,7 @@ typedef enum {
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
     TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
     TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */
+    TD_SET_SERVER,                 /* likewise: server/server.h */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
 /* value: dB; on or off; the inputs to record, a bit each. done: false while a fader is still moving */
@@ -208,6 +212,8 @@ typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
 typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+/* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */
+typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t got, failed; } td_server_ev_t;
 #define TD_LABEL_NAME  128
 #define TD_LABEL_PLACE 40
 typedef struct {
