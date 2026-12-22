@@ -49,7 +49,10 @@ void      ui_speaker_found(const td_peer_t *p);
 void      ui_speakers_done(void);
 void      ui_set_modes(bool shuffle, uint8_t repeat);
 
-void      ui_set_lyrics(lyrics_t *l);                    /* takes what's in it; NULL: none */
+typedef enum { FIND_CANT, FIND_CAN, FIND_BUSY } ui_find_t;                    /* timed lyrics on the internet, for the song that plays */
+void      ui_set_lyrics(lyrics_t *l, ui_find_t find);    /* takes what's in it; NULL: none */
+void      ui_set_find(ui_find_t find);
+void      ui_show_lyrics(void);                          /* as if LYRICS had been tapped */
 void      ui_set_sing(sing_t mic);                       /* the microphone being sung into */
 
 void      ui_set_monitor(monitor_t m);                   /* where the recording is heard */

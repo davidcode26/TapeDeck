@@ -271,7 +271,18 @@ the list by name. Music goes there from then on, unless a song is already playin
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it
 plays. Lyrics inside the song's own
 tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung; plain text
-scrolls by hand. [LRCLIB](https://lrclib.net) has many.
+scrolls by hand.
+
+**FIND LYRICS** is there instead when a song has none. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
+account, shows them at once and saves them as a `.lrc` file next to the song, so the next time they are there without Wi-Fi. On words without
+time stamps the button is **FIND TIMED LYRICS**.
+
+- It only asks when you tap, and tells LRCLIB the song's title, artist and length.
+- Only words timed for a recording of the same length (within 3 seconds) are taken. If they are wrong all the same, delete the `.lrc` file on a computer.
+- A `.lrc` file that is there already is never replaced.
+- Words for a song that is still on your music server are shown, but not saved.
+- Songs are timed line by line, not word by word.
+- Not tried on a board yet.
 
 **SING** mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
 with **This device** as the speaker, because Bluetooth is too late to sing to. If it howls, lower
@@ -482,7 +493,7 @@ test/host/bigfile.sh fat32
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
-| `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it) |
+| `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it), `words` (fetches timed lyrics) |
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |

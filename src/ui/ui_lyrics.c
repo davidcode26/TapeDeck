@@ -49,6 +49,8 @@ lv_obj_t *ui_lyrics_create(lv_obj_t *p)
 }
 
 bool ui_lyrics_have(void) { return y.l.n != 0; }
+void ui_lyrics_room(int below) { lv_obj_set_height(y.plain_box, 312 - below); }
+bool ui_lyrics_timed(void) { return y.l.n && y.l.timed; }
 
 void ui_lyrics_set(lyrics_t *l)
 {

@@ -263,6 +263,13 @@ echo "== servers that mean no good: endless answers, the way into the house"
 cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -Dselect=fake_select -Dgetpeername=fake_getpeername -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_fetch.c" -o "$OUT/test_fetch"
 "$OUT/test_fetch"
 
+echo "== timed lyrics from the internet: which are this song's, damaged answers, and the file"
+for s in thread address,undefined; do
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/words.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
+     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_words.c" -o "$OUT/test_words" -lm
+  mkdir -p "$OUT/words" && "$OUT/test_words" "$OUT/words"
+done
+
 echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"
 for s in thread address,undefined; do
   cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"

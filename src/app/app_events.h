@@ -92,6 +92,8 @@ typedef enum {
 
     TD_EVT_RADIO,                  /* radio.h: the station has come, gone or can't be had */
     TD_EVT_STATIONS,               /* directory.h: an answer is there           */
+    TD_EVT_UI_FIND_WORDS,          /* timed lyrics for the song that plays       */
+    TD_EVT_WORDS,                  /* words.h: there they are, or not           */
     TD_EVT_UI_RADIO,               /* open the radio page                        */
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */

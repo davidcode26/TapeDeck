@@ -12,6 +12,7 @@
 #include "play/player.h"
 #include "radio/directory.h"
 #include "radio/radio.h"
+#include "radio/words.h"
 #include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
@@ -456,6 +457,48 @@ static void start_tape(void)
     if (app_state_get() == DECK_RECORDING) ui_notice(NULL);
 }
 
+/* ---- timed lyrics from the internet ---- */
+/* The user's own .lrc file is never replaced, so with one there is nothing to look for */
+static ui_find_t words_find_state(uint32_t id, bool timed)
+{
+    const char *song = library_text(id, LIB_PATH);
+    if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
+    return words_busy(song) ? FIND_BUSY : FIND_CAN;
+}
+
+static void find_words(void)
+{
+    const uint32_t id = player_current_id();
+    static lib_track_t t;                                   /* this task's */
+    if (id == LIB_NONE || !library_get(id, &t) || words_find_state(id, false) != FIND_CAN) return;
+    if (!net_on()) { ui_flash("Lyrics need Wi-Fi: it is off in Settings"); return; }
+    if (!net_known()) { ui_flash("Lyrics need Wi-Fi: see Settings"); return; }
+    static lf_song_t s;
+    s.ms = t.duration_ms;
+    snprintf(s.title, sizeof s.title, "%s", t.title);
+    snprintf(s.artist, sizeof s.artist, "%s", strcmp(t.artist, "Unknown Artist") ? t.artist : "");
+    words_find(library_text(id, LIB_PATH), !library_served(id), &s);
+    ui_set_find(FIND_BUSY);
+}
+
+static void words_came(void)
+{
+    static char path[300];                                  /* this task's */
+    char *text;
+    const words_state_t st = words_take(path, sizeof path, &text);
+    const uint32_t id = player_current_id();
+    if (st == WORDS_IDLE || id == LIB_NONE || strcmp(library_text(id, LIB_PATH), path)) { free(text); return; }     /* another song by now: its file is there */
+    lyrics_t words;
+    if (text && lyrics_parse(text, &words)) {
+        ui_set_lyrics(&words, FIND_CANT);
+        ui_show_lyrics();
+        if (st == WORDS_NOT_SAVED) ui_flash("These lyrics couldn't be saved on the card");
+        return;
+    }
+    ui_set_find(FIND_CAN);
+    ui_flash(st == WORDS_NONE ? "No timed lyrics found for this song" : st == WORDS_NO_WIFI ? "No lyrics: the deck can't get online" : "The lyrics service didn't answer properly");
+}
+
 static void on_key(const td_key_event_t *k)
 {
     ui_wake();
@@ -792,7 +835,7 @@ static void handle(int32_t id, void *data)
             char now[2 * TD_META_STR];
             snprintf(now, sizeof now, "%s\n%s", np->album, np->title);
             ui_set_now_playing(np);
-            ui_set_lyrics(NULL);
+            ui_set_lyrics(NULL, FIND_CANT);
             if (!strcmp(now, last) && player_position_ms() > 3000) break;
             memcpy(last, now, sizeof last);
             history_play_start(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->album, "", 0);
@@ -803,7 +846,9 @@ static void handle(int32_t id, void *data)
         history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
         ui_set_now_playing(np);
         lyrics_t words;
-        ui_set_lyrics(lyrics_load(library_text(np->id, LIB_PATH), &words) ? &words : NULL);
+        const char *song = library_text(np->id, LIB_PATH);
+        const bool have = lyrics_load(song, &words);
+        ui_set_lyrics(have ? &words : NULL, words_find_state(np->id, have && words.timed));
         break;
     }
     case TD_EVT_PLAYBACK_STATE: {
@@ -1027,6 +1072,12 @@ static void handle(int32_t id, void *data)
         break;
     }
 
+    case TD_EVT_UI_FIND_WORDS:
+        find_words();
+        break;
+    case TD_EVT_WORDS:
+        words_came();
+        break;
     case TD_EVT_RADIO:
         radio_event();
         break;

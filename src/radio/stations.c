@@ -169,18 +169,19 @@ void st_json_begin(st_json_t *j, void (*pair)(void *, const char *, const char *
     memset(j, 0, sizeof *j);
     j->pair = pair;
     j->ctx = ctx;
+    j->level = 2;
 }
 
 static void put(st_json_t *j, char c)       /* what is too long is cut: air_utf8 takes care of half a character */
 {
-    char *b = j->is_val ? j->val : j->key;
-    const size_t cap = j->is_val ? sizeof j->val : sizeof j->key;
+    char *b = !j->is_val ? j->key : j->to ? j->to : j->val;
+    const size_t cap = !j->is_val ? sizeof j->key : j->to ? j->to_cap : sizeof j->val;
     if (j->n < cap - 1) b[j->n++] = c;
 }
 
 static void put_uni(st_json_t *j, uint32_t c)
 {
-    if (c < 0x20) c = ' ';
+    if (c < 0x20 && !(c == '\n' && j->to && j->is_val)) c = ' ';
     if (c < 0x80) { put(j, (char)c); return; }
     if (c < 0x800) put(j, (char)(0xC0 | c >> 6));
     else {
@@ -193,12 +194,13 @@ static void put_uni(st_json_t *j, uint32_t c)
 
 static void ended(st_json_t *j)
 {
-    (j->is_val ? j->val : j->key)[j->n] = 0;
+    char *v = j->to ? j->to : j->val;
+    (j->is_val ? v : j->key)[j->n] = 0;
     if (j->is_val) {
         size_t k = j->n;                    /* cut in the middle of a character? */
-        while (k && k + 4 > j->n && (j->val[k - 1] & 0xC0) == 0x80) k--;
-        if (k && (j->val[k - 1] & 0xC0) == 0xC0 && k - 1 + ((uint8_t)j->val[k - 1] >= 0xF0 ? 4u : (uint8_t)j->val[k - 1] >= 0xE0 ? 3u : 2u) > j->n) j->val[k - 1] = 0;
-        if (j->depth == 2) j->pair(j->ctx, j->key, j->val);
+        while (k && k + 4 > j->n && (v[k - 1] & 0xC0) == 0x80) k--;
+        if (k && (v[k - 1] & 0xC0) == 0xC0 && k - 1 + ((uint8_t)v[k - 1] >= 0xF0 ? 4u : (uint8_t)v[k - 1] >= 0xE0 ? 3u : 2u) > j->n) v[k - 1] = 0;
+        if (j->depth == j->level) j->pair(j->ctx, j->key, v);
     }
     j->at = J_OUT;
 }
@@ -211,7 +213,7 @@ bool st_json_feed(st_json_t *j, const char *p, size_t len)
             if (j->esc == 1) {
                 j->esc = 0;
                 if (c == 'u') { j->esc = 2; j->uni = 0; }
-                else put_uni(j, c == 'n' || c == 't' || c == 'r' || c == 'b' || c == 'f' ? ' ' : (uint8_t)c);
+                else put_uni(j, c == 'n' ? '\n' : c == 't' || c == 'r' || c == 'b' || c == 'f' ? ' ' : (uint8_t)c);
             } else if (j->esc) {
                 const int d = isdigit((unsigned char)c) ? c - '0' : isxdigit((unsigned char)c) ? (c | 32) - 'a' + 10 : -1;
                 if (d < 0) { j->bad = true; break; }
@@ -235,7 +237,7 @@ bool st_json_feed(st_json_t *j, const char *p, size_t len)
         case '[': case '{': if (++j->depth > 8) j->bad = true; j->is_val = false; j->n = 0; break;
         case ']': case '}':
             if (!j->depth) { j->bad = true; break; }
-            if (c == '}' && j->depth == 2) j->pair(j->ctx, NULL, NULL);
+            if (c == '}' && j->depth == j->level) j->pair(j->ctx, NULL, NULL);
             j->depth--;
             break;
         case ':': j->is_val = true; break;

@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define MAX_BYTES (256 * 1024)
 
@@ -46,6 +47,14 @@ static char *clean(char *s)
     *d = 0;
     while (*s == ' ' || *s == '\t') s++;
     return s;
+}
+
+bool lyrics_stamped(const char *p)
+{
+    uint32_t ms;
+    if (!strncmp(p, "\xEF\xBB\xBF", 3)) p += 3;
+    for (; *p; p += strcspn(p, "\r\n"), p += *p != 0) if (stamp(p, '[', ']', &ms)) return true;
+    return false;
 }
 
 bool lyrics_parse(char *text, lyrics_t *out)
@@ -107,12 +116,23 @@ bool lyrics_parse(char *text, lyrics_t *out)
     return true;
 }
 
-static char *lrc_beside(const char *song)
+static bool lrc_path(char *p, size_t cap, const char *song)
 {
     const char *dot = strrchr(song, '.'), *slash = strrchr(song, '/');
-    if (!dot || (slash && dot < slash)) return NULL;
+    return dot && !(slash && dot < slash) && snprintf(p, cap, "%.*s.lrc", (int)(dot - song), song) < (int)cap;
+}
+
+bool lyrics_beside(const char *song)
+{
     char p[300];
-    if (snprintf(p, sizeof p, "%.*s.lrc", (int)(dot - song), song) >= (int)sizeof p) return NULL;
+    struct stat st;
+    return lrc_path(p, sizeof p, song) && stat(p, &st) == 0;
+}
+
+static char *lrc_beside(const char *song)
+{
+    char p[300];
+    if (!lrc_path(p, sizeof p, song)) return NULL;
     FILE *f = fopen(p, "rb");
     if (!f) return NULL;
     char *t = malloc(MAX_BYTES + 1);

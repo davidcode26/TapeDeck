@@ -58,6 +58,8 @@ static struct {
     bool      radio, taping, tape_waits; /* a station is on; and is recorded; and that is paused */
     uint16_t  fm;
     char      notice[96];
+    lv_obj_t *find_btn, *find_l;        /* on words without times */
+    ui_find_t find;
     bool      words_on;                 /* wanted; shown when the song has some */
     sing_t    sing;
     lv_obj_t *vu_seg[20];
@@ -510,7 +512,13 @@ static void refresh_level(void)
     lv_obj_set_y(u.vfd_msg, u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK ? 92 : show || play || phone ? 106 : 150);
     refresh_next();
     bool have = play && ui_lyrics_have();
-    lv_obj_set_state(u.words_btn, LV_STATE_DISABLED, !have);
+    const bool ask = !have && u.find != FIND_CANT;
+    ui_label(u.words_l, !ask ? LV_SYMBOL_LIST "  LYRICS" : u.find == FIND_BUSY ? "SEARCHING" : "FIND LYRICS");
+    lv_obj_set_state(u.words_btn, LV_STATE_DISABLED, ask ? u.find == FIND_BUSY : !have);
+    lv_obj_set_hidden(u.find_btn, ui_lyrics_timed() || u.find == FIND_CANT);
+    ui_lyrics_room(u.find == FIND_CANT ? 0 : 58);
+    ui_label(u.find_l, u.find == FIND_BUSY ? "SEARCHING" : "FIND TIMED LYRICS");
+    lv_obj_set_state(u.find_btn, LV_STATE_DISABLED, u.find == FIND_BUSY);
     up_lit(u.words_btn, u.words_l, have && u.words_on);
     lv_obj_set_hidden(u.words, !(have && u.words_on));
     ui_label(u.sing_l, u.sing == SING_USB ? "USB MIC" : u.sing == SING_BOARD ? "DECK MICS" : "SING");
@@ -719,7 +727,13 @@ static void monitor_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_MONITOR, NULL
 static void pair_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_PAIR, NULL, 0); }
 static void mon_vol_cb(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
 static void inputs_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_INPUTS, NULL, 0); }
-static void words_cb(lv_event_t *e) { (void)e; u.words_on = !u.words_on; refresh_level(); }
+static void find_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_WORDS, NULL, 0); }
+static void words_cb(lv_event_t *e)
+{
+    if (!ui_lyrics_have()) { find_cb(e); return; }
+    u.words_on = !u.words_on;
+    refresh_level();
+}
 static void sing_cb(lv_event_t *e)  { (void)e; td_post(TD_EVT_UI_SING, NULL, 0); }
 
 static void radio_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_RADIO, NULL, 0); }
@@ -807,6 +821,7 @@ static void build_deck(void)
     u.words = up_box(bay, 0, 0, 484, 312, C_BAY, 12);       /* lies over it */
     ui_lyrics_create(u.words);
     ui_lyrics_set(NULL);
+    u.find_btn = up_button(u.words, 132, 262, 220, 40, "FIND TIMED LYRICS", &u.find_l, find_cb, NULL);
     lv_obj_set_hidden(u.words, true);
 
     u.lamp = panel(u.scr_deck, 520, 72, 16, 16, C_RED_OFF, LV_RADIUS_CIRCLE);
@@ -1182,10 +1197,27 @@ void ui_set_play_state(td_play_state_t st)
     board_display_unlock();
 }
 
-void ui_set_lyrics(lyrics_t *l)
+void ui_set_lyrics(lyrics_t *l, ui_find_t find)
 {
     board_display_lock(0);
     ui_lyrics_set(l);
+    u.find = find;
+    refresh_level();
+    board_display_unlock();
+}
+
+void ui_set_find(ui_find_t find)
+{
+    board_display_lock(0);
+    u.find = find;
+    refresh_level();
+    board_display_unlock();
+}
+
+void ui_show_lyrics(void)
+{
+    board_display_lock(0);
+    u.words_on = true;
     refresh_level();
     board_display_unlock();
 }

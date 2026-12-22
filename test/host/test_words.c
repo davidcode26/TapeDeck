@@ -1,0 +1,166 @@
+/* Timed lyrics from the internet: what is asked, which answer is taken, and the file that comes of it. */
+#include "radio/words.h"
+#include "radio/fetch.h"
+#include "lib/lyrics.h"
+#include "app/app_events.h"
+#include "net/net_hold.h"
+#include "net/net_wifi.h"
+#include <stdatomic.h>
+#include <sys/stat.h>
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
+
+/* ---- the pretended rest of the deck ---- */
+static atomic_bool s_online = true;
+static atomic_int s_events, s_calls, s_holds, s_slow;
+static const char *s_get, *s_search;            /* the answers; NULL: 404 */
+static fetch_t s_result = FETCH_OK;
+static char s_url[2][AIR_URL];
+static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t s_c = PTHREAD_COND_INITIALIZER; static int s_note;
+void xTaskNotifyGive(TaskHandle_t t) { (void)t; pthread_mutex_lock(&s_m); s_note = 1; pthread_cond_signal(&s_c); pthread_mutex_unlock(&s_m); }
+uint32_t ulTaskNotifyTake(int c, TickType_t w) { (void)c; (void)w; pthread_mutex_lock(&s_m); while (!s_note) pthread_cond_wait(&s_c, &s_m); s_note = 0; pthread_mutex_unlock(&s_m); return 1; }
+int64_t esp_timer_get_time(void) { return 0; }
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)d; (void)n; CHECK(id == TD_EVT_WORDS); s_events++; return 0; }
+bool net_on(void) { return true; }
+net_hold_t *net_acquire(net_cb_t cb, void *arg) { s_holds++; cb(s_online, arg); return (net_hold_t *)&s_holds; }
+void net_release(net_hold_t *h) { CHECK(h); s_holds--; }
+fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go)(void *), void *arg)
+{
+    const bool search = strstr(url, "/api/search?") != NULL;
+    CHECK(!home && strlen(url) < AIR_URL);
+    strcpy(s_url[search], url);
+    s_calls++;
+    while (s_slow && go(arg)) usleep(200);
+    if (!go(arg)) return FETCH_STOPPED;
+    if (s_result != FETCH_OK) { a->status = 503; return s_result; }
+    const char *t = search ? s_search : s_get;
+    if (!t) { a->status = 404; return FETCH_REFUSED; }
+    for (size_t n = strlen(t), k; n; t += k, n -= k) { k = n > 7 ? 7 : n; to->body(to->ctx, (const uint8_t *)t, k); }
+    return FETCH_OK;
+}
+
+static char s_file[300], s_lrc[300];
+static words_state_t find(const char *title, const char *artist, uint32_t ms, bool card, char **text)
+{
+    lf_song_t s = { .ms = ms };
+    snprintf(s.title, sizeof s.title, "%s", title); snprintf(s.artist, sizeof s.artist, "%s", artist);
+    const int before = s_events;
+    words_find(s_file, card, &s);
+    while (s_events == before) usleep(200);
+    CHECK(!words_busy(s_file));
+    char p[300];
+    const words_state_t st = words_take(p, sizeof p, text);
+    CHECK(!strcmp(p, s_file) && words_take(p, sizeof p, &(char *){ 0 }) == WORDS_IDLE);
+    CHECK((st == WORDS_FOUND || st == WORDS_NOT_SAVED) == (*text != NULL));
+    CHECK(s_holds == 0);
+    return st;
+}
+static bool is(const char *path, const char *want)
+{
+    char b[300] = ""; FILE *f = fopen(path, "rb");
+    if (!f) return !want;
+    b[fread(b, 1, sizeof b - 1, f)] = 0; fclose(f);
+    return want && !strcmp(b, want);
+}
+static lf_t s_f;
+static const char *pick(const char *title, const char *artist, uint32_t ms, int ask, const char *json)
+{
+    lf_song_t s = { .ms = ms };
+    snprintf(s.title, sizeof s.title, "%s", title); snprintf(s.artist, sizeof s.artist, "%s", artist);
+    lf_begin(&s_f, &s, ask);
+    lf_feed(&s_f, json, strlen(json));
+    return lf_found(&s_f);
+}
+#define T(title, artist, dur, words) "{\"id\":1,\"name\":\"" title "\",\"trackName\":\"" title "\",\"artistName\":\"" artist "\",\"albumName\":null,\"duration\":" dur ",\"instrumental\":false,\"hasWordSync\":false,\"plainLyrics\":\"x\\ny\",\"syncedLyrics\":" words ",\"lyricsfile\":null}"
+#define W(x) "\"[00:01.00] " x "\\n[00:02.50] b\\n\""
+#define EQ(got, want) do { const char *g_ = (got); CHECK(g_ && !strcmp(g_, "[00:01.00] " want "\n[00:02.50] b\n")); } while (0)
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2);
+    /* ---- addresses ---- */
+    char u[AIR_URL];
+    CHECK(lf_url(u, sizeof u, &(lf_song_t){ "Björk & Co?", "A=B", 200600 }, 0) && !strcmp(u, "https://lrclib.net/api/get?track_name=Bj%C3%B6rk%20%26%20Co%3F&artist_name=A%3DB&duration=201"));
+    CHECK(lf_url(u, sizeof u, &(lf_song_t){ "S", "A", 0 }, 0) && !strstr(u, "duration"));
+    CHECK(lf_url(u, sizeof u, &(lf_song_t){ "S", "A", 3700000 }, 0) && !strstr(u, "duration"));
+    CHECK(!lf_url(u, sizeof u, &(lf_song_t){ "", "A", 1000 }, 1) && !lf_url(u, sizeof u, &(lf_song_t){ "S", "", 1000 }, 0));
+    CHECK(lf_url(u, sizeof u, &(lf_song_t){ "Song (feat. X) - 2011 Remaster", "One; Two", 1000 }, 1) && !strcmp(u, "https://lrclib.net/api/search?track_name=Song&artist_name=One"));
+    CHECK(lf_url(u, sizeof u, &(lf_song_t){ "(What)", "A feat. B", 1000 }, 1) && !strcmp(u, "https://lrclib.net/api/search?track_name=%28What%29&artist_name=A"));
+    lf_song_t l = { .ms = 1000 };
+    for (int i = 0; i < 42; i++) { strcat(l.title, "\xE6\x97\xA5"); strcat(l.artist, "\xE6\x9C\xAC"); }
+    CHECK(!lf_url(u, sizeof u, &l, 0) && lf_url(u, sizeof u, &l, 1) && strstr(u, "%97%A5&artist_name=%E6") && !strcmp(u + strlen(u) - 9, "%E6%9C%AC"));
+    for (size_t cap = 1; cap < 120; cap++) { char *b = malloc(cap); lf_url(b, cap, &(lf_song_t){ "Björk", "Someone Else", 200000 }, cap & 1); free(b); }
+
+    /* ---- which one ---- */
+    EQ(pick("Song", "A", 200000, 0, T("Song", "A", "201.3", W("a"))), "a");
+    CHECK(!pick("Song", "A", 200000, 0, T("Song", "A", "204.0", W("a"))) && !pick("Song", "A", 200000, 0, T("Song", "A", "200.0", "null")));
+    CHECK(!pick("Song", "A", 200000, 0, T("Song", "A", "200.0", "\"no stamps\\n[ar:me]\"")) && !pick("S", "A", 1000, 1, "[]") && !pick("S", "A", 1000, 1, "<html>"));
+    EQ(pick("Song", "Abc", 200000, 1, "[" T("Song", "Abc", "202", W("far")) "," T("Song", "Abc", "200.5", W("near")) "," T("Song", "Abc", "190", W("wrong")) "," T("Other", "Abc", "200", W("other")) "," T("Song", "Xyz", "200", W("stranger")) "]"), "near");
+    EQ(pick("Song", "Abc", 200000, 1, "[" T("Song (Live)", "Abc", "200", W("live")) "," T("Song", "Abc", "201", W("right")) "]"), "right");
+    EQ(pick("Déjà Vu (Remastered)", "Beyoncé", 200000, 1, "[" T("Deja vu", "BEYONC\\u00c9 & Jay-Z", "200", W("\\u00e9\\ud83d\\ude00")) "]"), "\xC3\xA9\xF0\x9F\x98\x80");
+    EQ(pick("Don’t", "The Band", 200000, 1, "[" T("Don't", "Band", "200", W("a")) "]"), "a");
+    EQ(pick("Song", "", 200000, 1, "[" T("Song", "Whoever", "200", W("a")) "]"), "a");
+    CHECK(!pick("Song", "", 0, 1, "[" T("Song", "Whoever", "200", W("a")) "]") && !pick("Song", "U2", 200000, 1, "[" T("Song", "U2 Tribute", "200", W("a")) "]"));
+    CHECK(!pick("???", "Abc", 200000, 1, "[" T("!!!", "Abc", "200", W("a")) "]"));
+    EQ(pick("日本", "Abc", 200000, 1, "[" T("日本", "Abc", "200", W("a")) "]"), "a");
+    char *big = malloc(400000);                 /* too long: cut, so not taken; and one behind it is */
+    size_t n = (size_t)sprintf(big, "[{\"trackName\":\"Song\",\"artistName\":\"Abc\",\"duration\":200,\"syncedLyrics\":\"[00:01.00] ");
+    memset(big + n, 'x', 200000); strcpy(big + n + 200000, "\"}]");
+    CHECK(!pick("Song", "Abc", 200000, 1, big));
+    strcpy(big + n + 200000, "\"}," T("Song", "Abc", "202", W("ok")) "]");
+    EQ(pick("Song", "Abc", 200000, 1, big), "ok");
+    free(big);
+    /* damaged */
+    const char *all = "[" T("Song", "Abc", "200", W("\\u00e9\\ud83d\\ude00")) "," T("Song (x)", "Abc", "201", W("b")) "]";
+    const size_t len = strlen(all);
+    uint32_t r = 7;
+    for (int i = 0; i < 20000; i++) {
+        char *b = malloc(len + 1); memcpy(b, all, len + 1);
+        for (int k = 0; k < 1 + i % 6; k++) { r = r * 1664525 + 1013904223; b[(r >> 8) % len] = (char)(r >> 24 ? r >> 24 : 1); }
+        const char *t = pick("Song", "Abc", 200000, i & 1, b);
+        if (t) { lyrics_t w; CHECK(lyrics_parse(strdup(t), &w) && w.timed); lyrics_free(&w); }
+        free(b);
+    }
+
+    /* ---- all the way ---- */
+    char *text;
+    snprintf(s_file, sizeof s_file, "%s/A.Song.opus", argv[1]); snprintf(s_lrc, sizeof s_lrc, "%s/A.Song.lrc", argv[1]);
+    remove(s_lrc); fclose(fopen(s_file, "w"));
+    s_get = T("Song", "Abc", "200", W("got"));
+    CHECK(!lyrics_beside(s_file) && find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 1);
+    lyrics_t w;
+    CHECK(lyrics_parse(text, &w) && w.timed && w.n == 2 && w.line[1].ms == 2500 && !strcmp(w.line[0].text, "got")); lyrics_free(&w);
+    CHECK(is(s_lrc, "[00:01.00] got\n[00:02.50] b\n") && lyrics_beside(s_file) && lyrics_load(s_file, &w) && w.timed); lyrics_free(&w);
+    char tmp[310]; snprintf(tmp, sizeof tmp, "%s.tmp", s_lrc); CHECK(is(tmp, NULL));
+    FILE *f = fopen(s_lrc, "w"); fputs("mine", f); fclose(f);                    /* the user's own stays */
+    CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NOT_SAVED && is(s_lrc, "mine")); free(text); remove(s_lrc);
+    CHECK(find("Song", "Abc", 200000, false, &text) == WORDS_FOUND && is(s_lrc, NULL)); free(text);        /* a server's */
+    s_get = NULL; s_search = "[" T("Song", "Abc", "199", W("searched")) "]"; s_calls = 0;
+    CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 2 && is(s_lrc, "[00:01.00] searched\n[00:02.50] b\n")); free(text); remove(s_lrc);
+    s_get = T("Song", "Abc", "200", "null");                                    /* it is known, but without times */
+    CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND); free(text); remove(s_lrc);
+    s_search = "[]"; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NONE && is(s_lrc, NULL));
+    s_search = "<html>"; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FAILED);
+    s_result = FETCH_REFUSED; s_calls = 0; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FAILED && s_calls == 1);
+    s_result = FETCH_NO_ANSWER; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FAILED);
+    s_result = FETCH_OK; s_online = false; s_calls = 0; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NO_WIFI && !s_calls);
+    s_online = true; s_get = T("Song", "Abc", "200", W("got"));
+    remove(s_file); CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NOT_SAVED && is(s_lrc, NULL)); free(text);    /* deleted meanwhile */
+    fclose(fopen(s_file, "w"));
+    for (int i = 0; i < 200; i++) {             /* asked for the next one while it is still looking: one answer, for the last */
+        const int before = s_events;
+        lf_song_t s = { "Song", "Abc", 200000 };
+        s_slow = 1;
+        words_find("/nowhere/first.mp3", false, &s);
+        if (i % 3) usleep((useconds_t)(i * 7));
+        words_find(s_file, false, &s);
+        CHECK(!words_busy("/nowhere/first.mp3"));
+        s_slow = 0;
+        while (s_events == before) usleep(100);
+        char p[300];
+        CHECK(words_take(p, sizeof p, &text) == WORDS_FOUND && !strcmp(p, s_file)); free(text);
+        CHECK(s_events == before + 1);
+    }
+    remove(s_file);
+    puts("addresses, matching, 20,000 damaged answers, the file, and a newer question: ok");
+    return 0;
+}

@@ -41,6 +41,9 @@ typedef struct {
     void (*pair)(void *ctx, const char *key, const char *value);     /* key NULL: that was all of this one */
     void  *ctx;
     char   key[24], val[512];
+    char  *to;                              /* set after st_json_begin: where values go instead of val, with their line breaks */
+    size_t to_cap;
+    uint8_t level;                          /* how deep the objects are: 2 in a list, 1 for a single one */
     size_t n;
     uint8_t depth, at, esc;
     uint16_t uni, high;

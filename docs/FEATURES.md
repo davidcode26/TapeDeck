@@ -120,6 +120,7 @@ so the percentage may be off until it matches the battery.
 | `radio` | 0 | 6 | Internet radio: fetches the station into a 512 KB buffer |
 | `net` | 0 | 4 | Wi-Fi: joins, leaves, looks around |
 | `stations` | 0 | 3 | Asks the station directory |
+| `lyrics` | 0 | 3 | Fetches timed lyrics |
 | `libscan`, `sounds`, `power` | 0 | 2 | Library scan, deck sounds, when to sleep |
 | `jobs` | 1 | 0 | Workbench: converting and effects, only with time nobody else wants |
 
@@ -736,6 +737,11 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus and FLAC `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
   the words: the current line large, the next three below, and a count-in after long pauses. Without time stamps it's a
   page to scroll. The line follows what is being heard, not what has been decoded.
+- **FIND LYRICS** (`lib/lyrics_find`, `radio/words`) asks lrclib.net, over https and only on a tap: first `/api/get` with title, artist and length, then
+  `/api/search` with the title and artist without "(feat. …)" and "Remastered". From the search, title and artist have to agree (small and
+  capital letters, Western accents and punctuation don't count); from both, the length has to be within 3 s. The nearest length wins. Only timed
+  lyrics are taken. They go to `Song.lrc.tmp`, then `Song.lrc`; a file that is there is never replaced. A song played from a music server gets
+  them for this once. Word stamps are dropped: the deck shows lines.
 - **SING** mixes a USB microphone or the on-board ones into the music, with level and echo in Settings. Only through *This
   device*: Bluetooth would return the voice at least 0.15 s late. The on-board microphones can howl; a USB one is better.
 - **To check on hardware:** the delay from microphone to speaker, and howling.
