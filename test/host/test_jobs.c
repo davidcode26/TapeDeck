@@ -99,8 +99,8 @@ static int crash_test(int argc, char **argv)
         return 0;
     }
     s_slow = 150;
-    if (!strcmp(argv[1], "crash")) { start(); usleep((useconds_t)atoi(argv[2]) * 1000); _exit(0); }
-    start(); s_slow = 0; (void)argc;
+    if (!strcmp(argv[1], "crash")) { start(); jobs_pause(false); usleep((useconds_t)atoi(argv[2]) * 1000); _exit(0); }
+    start(); jobs_pause(false); s_slow = 0; (void)argc;         /* "make" may be gone before its own is saved */
     static job_t l[JOBS_MAX]; uint32_t n, busy;
     for (int i = 0; ; i++) { n = list(l); busy = 0; for (uint32_t k = 0; k < n; k++) busy += l[k].state != JOB_DONE; if (!busy) break; CHECK(i < 20000); usleep(1000); }
     CHECK(library_count() == n);

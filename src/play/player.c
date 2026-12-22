@@ -1,4 +1,5 @@
 #include "play/player.h"
+#include "play/play_queue.h"
 #include "audio/vu.h"
 #include "play/decoder.h"
 #include "audio/spk_out.h"
@@ -31,8 +32,9 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO at the output rate, stereo */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE } cmd_kind_t;
-typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; } cmd_t;    /* ids: C_PLAY, owned; NULL = the library */
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP } cmd_kind_t;
+/* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
+typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; } cmd_t;
 
 /* everything about the track being read (which, in transcode mode, is what is heard
  * give or take one encoder frame) */
@@ -49,10 +51,7 @@ typedef struct {
 static QueueHandle_t s_cmds;
 static TaskHandle_t  s_task;
 
-/* queue */
-static uint32_t *s_q;
-static uint32_t  s_qlen, s_qpos;
-static bool      s_shuffle;
+static bool      s_shuffle;                   /* how the queue (play_queue.c) was made */
 
 /* state, written only by the player task */
 static _Atomic td_play_state_t s_state = TD_PLAY_STOPPED;
@@ -222,11 +221,12 @@ static void close_track(void)
 static bool open_track(uint32_t qpos, bool announce)
 {
     close_track();
-    if (qpos >= s_qlen) return false;
+    const uint32_t id = queue_id(qpos), qlen = queue_len();
+    if (id == QUEUE_NONE) return false;
     /* said before looking: a workbench job takes a song out of the library, then checks that it isn't
      * this one, then deletes the file */
-    s_cur_id = s_q[qpos];
-    if (!library_get(s_q[qpos], &s_cur.t)) { close_track(); return false; }
+    s_cur_id = id;
+    if (!library_get(id, &s_cur.t)) { close_track(); return false; }
     s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
     if (!s_cur.r) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
     const bt_src_link_t *l = out_link();
@@ -234,11 +234,11 @@ static bool open_track(uint32_t qpos, bool announce)
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
     s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
     if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
-    s_qpos = qpos;
+    queue_go(qpos);
     s_pos_ms = 0;
     s_last_pos_post = 0;
     if (announce) {
-        td_now_playing_t np = { .id = s_cur.t.id, .queue_pos = qpos, .queue_len = s_qlen,
+        td_now_playing_t np = { .id = s_cur.t.id, .queue_pos = qpos, .queue_len = qlen,
                                 .track_no = s_cur.t.track_no, .track_total = s_cur.t.track_total,
                                 .duration_ms = s_cur.mi.duration_ms ? s_cur.mi.duration_ms : s_cur.t.duration_ms };
         strlcpy(np.title, s_cur.t.title, sizeof np.title);
@@ -246,7 +246,7 @@ static bool open_track(uint32_t qpos, bool announce)
         strlcpy(np.album, s_cur.t.album, sizeof np.album);
         strlcpy(np.genre, s_cur.t.genre, sizeof np.genre);
         route_name(np.route, sizeof np.route, &s_cur, l);
-        ESP_LOGI(TAG, "[%u/%u] %s — %s (%s)", (unsigned)qpos + 1, (unsigned)s_qlen, np.artist, np.title, np.route);
+        ESP_LOGI(TAG, "[%u/%u] %s — %s (%s)", (unsigned)qpos + 1, (unsigned)qlen, np.artist, np.title, np.route);
         td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);
         bt_avrc_play_set_track(&np);
         load_art(&s_cur.t);
@@ -254,23 +254,14 @@ static bool open_track(uint32_t qpos, bool announce)
     return true;
 }
 
-/* next queue position honouring repeat; LIB_NONE at the end */
-static uint32_t next_pos(bool user)
-{
-    uint8_t rep = app_settings()->repeat;
-    if (rep == 2 && !user) return s_qpos;                     /* repeat one */
-    if (s_qpos + 1 < s_qlen) return s_qpos + 1;
-    if (rep >= 1 || user) return s_qlen ? 0 : LIB_NONE;       /* repeat all; user NEXT wraps */
-    return LIB_NONE;
-}
 
 /* advance to the following playable track; false at the end of the queue */
 static bool advance(bool user)
 {
-    for (uint32_t tries = 0; tries < s_qlen; tries++) {
-        uint32_t p = next_pos(user);
-        if (p == LIB_NONE) return false;
-        s_qpos = p;
+    for (uint32_t tries = 0, n = queue_len(); tries < n; tries++) {
+        uint32_t p = queue_next(app_settings()->repeat, user);
+        if (p == QUEUE_NONE) return false;
+        queue_go(p);
         if (open_track(p, true)) return true;
         user = true;                                          /* skip broken files */
     }
@@ -447,17 +438,16 @@ static bool build_queue(uint32_t first, bool shuffle)
     if (!n) return false;
     uint32_t *q = ps_malloc(n * sizeof *q);
     if (!q) return false;
+    uint32_t len;
     if (s_list) {
         memcpy(q, s_list, n * sizeof *q);
-        s_qlen = library_arrange(q, n, shuffle, esp_random(), first);
+        len = library_arrange(q, n, shuffle, esp_random(), first);
     } else {
-        s_qlen = library_queue(q, n, shuffle, esp_random(), first);
+        len = library_queue(q, n, shuffle, esp_random(), first);
     }
-    free(s_q);
-    s_q = q;
-    s_qpos = 0;
+    queue_set(q, len);
     s_shuffle = shuffle;
-    return s_qlen > 0;
+    return len > 0;
 }
 
 static void reset_output(void)
@@ -576,7 +566,7 @@ static void handle(const cmd_t *c)
         s_nlist = c->n;
         if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
         if (!open_track(0, true) && !advance(true)) { stop_all(); break; }
-        if (c->start_ms && s_qpos == 0 && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);
+        if (c->start_ms && queue_pos() == 0 && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);
         post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
         out_start();
         break;
@@ -606,9 +596,20 @@ static void handle(const cmd_t *c)
         break;
     case C_PREV:
         if (!s_cur.r) break;
-        if (s_pos_ms > 3000 || s_qpos == 0) { seek_to(0); break; }
+        if (s_pos_ms > 3000 || queue_pos() == 0) { seek_to(0); break; }
         reset_output();
-        if (!open_track(s_qpos - 1, true)) stop_all();
+        if (!open_track(queue_pos() - 1, true)) stop_all();
+        break;
+    case C_JUMP:
+        /* the queue may have changed since it was on the screen: then the tap means nothing */
+        if (!s_cur.r || queue_id((uint32_t)c->arg) != c->n) break;
+        reset_output();
+        queue_go((uint32_t)c->arg);
+        if (!open_track((uint32_t)c->arg, true) && !advance(true)) { stop_all(); break; }
+        if (s_state == TD_PLAY_PAUSED) {                         /* choosing a song means hearing it */
+            post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
+            out_start();
+        }
         break;
     case C_SEEK: {
         if (!s_cur.r) break;
@@ -618,8 +619,7 @@ static void handle(const cmd_t *c)
     }
     case C_SHUFFLE:
         if (s_cur.r && (bool)c->arg != s_shuffle) {
-            uint32_t cur = s_cur.t.id;
-            if (build_queue(cur, c->arg)) s_qpos = 0;        /* current track stays put, rest re-ordered */
+            build_queue(s_cur.t.id, c->arg);                 /* current track stays put, rest re-ordered */
         }
         s_shuffle = c->arg;
         break;
@@ -670,7 +670,7 @@ static void player_task(void *arg)
             bool pass = can_pass(&s_cur.mi, out_link());
             if (pass != s_cur.pass) {
                 uint32_t at = s_pos_ms;
-                open_track(s_qpos, true);
+                open_track(queue_pos(), true);
                 if (at) seek_to(at);
             }
             post_state(TD_PLAY_PLAYING);
@@ -727,6 +727,7 @@ void     player_toggle(void)         { send_cmd(C_TOGGLE, 0); }
 void     player_stop(void)           { send_cmd(C_STOP, 0); }
 void     player_next(void)           { send_cmd(C_NEXT, 0); }
 void     player_prev(void)           { send_cmd(C_PREV, 0); }
+void     player_jump(uint32_t at, uint32_t id) { send((cmd_t){ .kind = C_JUMP, .arg = (int32_t)at, .n = id }); }
 void     player_seek_ms(int32_t d)   { send_cmd(C_SEEK, d); }
 void     player_set_shuffle(bool on) { send_cmd(C_SHUFFLE, on); }
 uint32_t player_position_ms(void)    { return s_pos_ms; }

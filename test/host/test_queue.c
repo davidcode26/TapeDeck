@@ -1,0 +1,64 @@
+/* The play queue: what comes next in every mode, then one task changing it while others read. */
+#include "play/play_queue.h"
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
+
+static uint32_t *ids(uint32_t n, uint32_t base) { uint32_t *q = malloc((n + 1) * 4); for (uint32_t i = 0; i < n; i++) q[i] = base + i; return q; }
+
+static _Atomic int s_stop;
+/* every queue is base, base + 1 ...: a mix of two would show */
+static void *reader(void *a)
+{
+    (void)a;
+    uint32_t seen = 0;
+    while (!s_stop) {
+        queue_view_t v;
+        for (uint8_t r = 0; r < 3; r++) {
+            queue_view(r, &v);
+            CHECK(v.len >= 1 && v.pos < v.len && v.ahead < v.len);
+            CHECK(v.next == QUEUE_NONE ? r == REPEAT_OFF && !v.ahead : v.next % 1000 < v.len);
+        }
+        uint32_t at, id;
+        if (queue_ahead(v.pos % 7, &at, &id)) CHECK(id % 1000 == at);
+        CHECK(!queue_ahead(500, &at, &id));
+        if (queue_generation() != seen) seen = queue_generation();
+    }
+    return NULL;
+}
+
+int main(void)
+{
+    queue_view_t v;
+    uint32_t at, id;
+    queue_view(REPEAT_ALL, &v);
+    CHECK(!v.len && !v.ahead && v.next == QUEUE_NONE && !queue_ahead(0, &at, &id) && queue_next(REPEAT_ALL, true) == QUEUE_NONE);
+
+    queue_set(ids(4, 100), 4);
+    CHECK(queue_len() == 4 && queue_pos() == 0 && queue_id(3) == 103 && queue_id(4) == QUEUE_NONE);
+    queue_view(REPEAT_OFF, &v); CHECK(v.next == 101 && v.ahead == 3);
+    queue_view(REPEAT_ONE, &v); CHECK(v.next == 100 && v.ahead == 3 && queue_next(REPEAT_ONE, true) == 1);
+    uint32_t g = queue_generation();
+    queue_go(9); queue_go(0); CHECK(queue_generation() == g && queue_pos() == 0);       /* nothing changed */
+    queue_go(3); CHECK(queue_generation() != g);
+    queue_view(REPEAT_OFF, &v); CHECK(v.next == QUEUE_NONE && !v.ahead && queue_next(REPEAT_OFF, true) == 0);
+    queue_view(REPEAT_ALL, &v); CHECK(v.next == 100 && v.ahead == 3);
+    CHECK(queue_ahead(0, &at, &id) && at == 0 && id == 100 && queue_ahead(2, &at, &id) && id == 102 && !queue_ahead(3, &at, &id));
+    queue_set(ids(1, 7), 1);
+    queue_view(REPEAT_ALL, &v); CHECK(v.next == 7 && !v.ahead);
+    queue_set(NULL, 5); CHECK(!queue_len());
+
+    queue_set(ids(20, 1000), 20);
+    pthread_t t[2];
+    for (int i = 0; i < 2; i++) pthread_create(&t[i], NULL, reader, NULL);
+    for (uint32_t i = 0; i < 30000; i++) {
+        if (i % 5 == 0) queue_set(ids(1 + i % 20, 1000 * (1 + i % 9)), 1 + i % 20);
+        else queue_go(i % 23);
+    }
+    s_stop = 1;
+    for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);
+    queue_set(NULL, 0);
+    puts("test_queue OK");
+    return 0;
+}

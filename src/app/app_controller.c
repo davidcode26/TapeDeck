@@ -248,7 +248,11 @@ static void scan_tick(void)
 static void scan_task(void *arg)
 {
     (void)arg;
+    history_played_all(library_heard, scan_tick);           /* for shuffle: the songs known from the index */
     library_scan(scan_tick);
+    lib_status_t s;
+    library_status(&s);
+    if (s.added) history_played_all(library_heard, scan_tick);          /* and the ones just found */
     td_post(TD_EVT_LIBRARY_REBUILT, NULL, 0);
     vTaskDelete(NULL);
 }
@@ -596,6 +600,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     case TD_EVT_UI_CLEAR_HISTORY:
         ui_flash(history_clear() ? "History erased" : "Couldn't erase all of the history");
+        library_unheard();
         break;
     case TD_EVT_UI_SET_CLOCK:
         clock_set((time_t)*(const int64_t *)data);

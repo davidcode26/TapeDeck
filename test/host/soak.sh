@@ -59,5 +59,6 @@ while [ $i -lt 40 ]; do
   "$OUT/a/jobs" crash $(( (i * 37) % 120 + 5 )) > "$OUT/crash.log" 2>&1 || { cat "$OUT/crash.log"; exit 1; }
   i=$((i + 1))
 done
-"$OUT/a/jobs" finish 2>&1 | tail -1
+"$OUT/a/jobs" finish > "$OUT/finish.log" 2>&1 || { tail -20 "$OUT/finish.log"; exit 1; }
+tail -1 "$OUT/finish.log"
 echo "SOAK PASSED"

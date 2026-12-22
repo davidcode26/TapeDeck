@@ -46,5 +46,11 @@ bool        history_range(int *y0, int *m0, int *y1, int *m1);        /* first a
 bool        history_has_undated(void);
 uint32_t    history_generation(void);                    /* changes with every entry */
 
+/* For shuffling what hasn't been heard lately. order: later is larger; 0 = just now, with no clock to
+ * say when. path is a full one and may no longer exist. Don't call back into history from it. */
+typedef void (*hist_played_fn)(const char *path, uint32_t order);
+void        history_on_played(hist_played_fn fn);        /* told of every song as it is logged */
+void        history_played_all(hist_played_fn fn, void (*tick)(void));   /* the whole of it; slow. tick: between months */
+
 int         hist_days_in(int year, int month);
 int         hist_weekday(int year, int month, int day);  /* 0 = Sunday */

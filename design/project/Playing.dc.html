@@ -13,7 +13,9 @@
 body{margin:0}
 a{color:#FFB547}a:hover{color:#FFD08A}
 a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
-.td-tog:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-tog:focus-visible,.td-next:focus-visible,.td-song:focus-visible,.td-x:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-next{background:none}.td-next:hover,.td-next:active{background:#34333a}
+.td-song{background:none}.td-song:hover,.td-song:active{background:#C9BBA0}
 </style>
 </helmet>
 <div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
@@ -45,8 +47,32 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
     </sc-if>
     <sc-if value="{{cassette}}" hint-placeholder-val="{{ true }}">
     <div style="position: absolute; left: 12px; top: 11px;">
-      <dc-import name="Cassette" title="Low Tide Radio" subtitle="Seafoam Sister · Saltwater Tapes" side="B" art="ocean" spin="on" progress="0.58" footer="TRACK 6 / 9" hint-size="460px,290px"></dc-import>
+      <dc-import name="Cassette" title="{{title}}" subtitle="{{subtitle}}" side="B" art="ocean" spin="on" progress="0.58" footer="{{footer}}" hint-size="460px,290px"></dc-import>
     </div>
+    </sc-if>
+    <sc-if value="{{card}}" hint-placeholder-val="{{ false }}">
+      <div style="position: absolute; inset: 0; overflow: hidden; border-radius: 12px; background: #F2E8D0; color: #1F2A5C;">
+        <div style="display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 4px 0 16px;">
+          <span style="font-size: 20px; font-weight: 800; letter-spacing: 2px;">UP NEXT</span>
+          <span style="flex-grow: 1; font-size: 14px; font-weight: 600; letter-spacing: 1px; color: #5a5040;">{{about}}</span>
+          <button type="button" class="td-x" aria-label="Close" onClick="{{toggleCard}}" style="width: 48px; height: 40px; border: 0; background: none; color: #1F2A5C; font-size: 22px; font-weight: 800; cursor: pointer;">×</button>
+        </div>
+        <div style="height: 3px; background: #E0533D;"></div>
+        <div style="height: 266px; overflow-y: auto;">
+          <sc-for list="{{songs}}" as="s" hint-placeholder-count="5">
+            <button type="button" class="td-song" onClick="{{s.go}}" style="display: flex; align-items: center; gap: 14px; width: 100%; height: 50px; padding: 0 16px; border: 0; border-bottom: 1px solid #C9BBA0; text-align: left; font-family: inherit; cursor: pointer;">
+              <span style="width: 26px; text-align: right; font-size: 14px; font-weight: 700; color: #5a5040;">{{s.n}}</span>
+              <span style="display: flex; flex-direction: column; min-width: 0;">
+                <span style="font-family: 'Permanent Marker', cursive; font-size: 18px; line-height: 24px; color: #1F2A5C;">{{s.title}}</span>
+                <span style="font-size: 13px; line-height: 16px; font-weight: 600; color: #5a5040;">{{s.artist}}</span>
+              </span>
+            </button>
+          </sc-for>
+          <sc-if value="{{last}}" hint-placeholder-val="{{ false }}">
+            <div style="padding-top: 110px; text-align: center; font-size: 20px; font-weight: 600; color: #5a5040;">This is the last song</div>
+          </sc-if>
+        </div>
+      </div>
     </sc-if>
   </div>
 
@@ -68,9 +94,12 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
   <div style="position: absolute; left: 520px; top: 114px; width: 264px; height: 224px; box-sizing: border-box; padding: 12px 14px; background: #0B0A0C; border: 1px solid #34333a; border-radius: 8px; font-family: 'VT323', monospace; color: #FFB547; display: flex; flex-direction: column; gap: 4px;">
     <div style="display: flex; justify-content: space-between; font-size: 26px; line-height: 26px; letter-spacing: 1px;"><span>2:14</span><span style="color: #B98535;">/ 3:52</span></div>
     <div style="height: 6px; border-radius: 3px; background: #3a2a10; overflow: hidden;"><div style="width: 58%; height: 6px; background: #FFB547;"></div></div>
-    <div style="font-size: 20px; line-height: 21px; color: #E8A23C;">→ Boombox Mini · AAC</div>
-    <div style="font-size: 18px; line-height: 20px; color: #7CE08A;">✓ PASSTHROUGH</div>
-    <div style="display: flex; gap: 8px; margin-top: 6px;">
+    <div style="font-size: 18px; line-height: 19px; color: #E8A23C;">→ Boombox Mini · AAC <span style="color: #7CE08A;">✓ DIRECT</span></div>
+    <button type="button" class="td-next" aria-expanded="{{cardOn}}" onClick="{{toggleCard}}" style="margin: 0 -8px; padding: 3px 8px; border: 0; border-radius: 4px; text-align: left; font-family: inherit; cursor: pointer;">
+      <span style="display: flex; justify-content: space-between; font-size: 16px; line-height: 16px; color: #B98535;"><span>{{nextWhat}}</span><svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path d="M0 1h2M4 1h10M0 6h2M4 6h10M0 11h2M4 11h10" stroke="#B98535" stroke-width="2"></path></svg></span>
+      <span style="display: block; font-size: 22px; line-height: 22px; color: #FFB547; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{nextSong}}</span>
+    </button>
+    <div style="display: flex; gap: 8px; margin-top: 2px;">
       <button type="button" class="td-tog" aria-pressed="{{lyrOn}}" onClick="{{toggleLyrics}}" style="{{lyrStyle}}">LYRICS</button>
       <button type="button" class="td-tog" aria-label="Sing along: {{singLabel}}" onClick="{{cycleSing}}" style="{{singStyle}}">{{singLabel}}</button>
     </div>
@@ -100,14 +129,28 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { shuffle: true, repeat: 0, lyrics: false, sing: 0 }; }
+  constructor(props) { super(props); this.state = { shuffle: true, repeat: 0, lyrics: false, sing: 0, card: false, at: 5 }; }
   renderVals() {
+    /* as on the deck: the order is made once, shuffling puts the songs after this one in another */
+    const inOrder = [['Tin Roof Rain', 'Juniper Heights', 'Walkman Weather'], ['Neon Glass', 'Neon Arcade', 'Neon Glass'], ['Side B Forever', 'The Dial Tones', 'FM Summer'], ['Grey Skies', 'Velvet Static', 'Grey Skies'], ['Echo Park', 'Polaroid Kids', 'Echo Park'], ['Low Tide Radio', 'Seafoam Sister', 'Saltwater Tapes'], ['Harbour Lights', 'Neon Arcade', 'Harbour Lights'], ['Long Way Home', 'Copper Moon', 'Long Way Home'], ['Midnight Static', 'The Dial Tones', 'FM Summer']];
+    const mixed = [3, 8, 1, 6, 0, 5, 7, 2, 4];
+    const queue = this.state.shuffle ? mixed.map((i) => inOrder[i]) : inOrder;
+    const { at, repeat, shuffle } = this.state;
+    const n = queue.length, ahead = repeat === 1 ? n - 1 : n - 1 - at;
+    const next = repeat === 2 ? queue[at] : ahead ? queue[(at + 1) % n] : null;
+    const rep = ['', ' · REPEAT ALL', ' · REPEAT ONE'][repeat];
     const base = "flex: 1; height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 6px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;";
     const on = base + ' background: #FFB547; color: #1A191D; border: 1px solid #FFB547;';
     const off = base + ' background: #2f2e34; color: #E9E4DA; border: 1px solid #55535a;';
     const labels = ['REPEAT OFF', 'REPEAT ALL', 'REPEAT ONE'];
     const small = (o) => (o ? on : off).replace('height: 44px', 'height: 40px');
     return {
+      card: this.state.card, cardOn: this.state.card ? 'true' : 'false',
+      toggleCard: () => this.setState({ card: !this.state.card }),
+      title: queue[at][0], subtitle: queue[at][1] + ' · ' + queue[at][2], footer: `TRACK ${at + 1} / ${n}`,
+      nextWhat: 'NEXT' + (shuffle && repeat !== 2 ? ' · SHUFFLE' : rep), nextSong: next ? next[0] : 'End of the tape',
+      about: ahead ? `${ahead} ${ahead === 1 ? 'song' : 'songs'}${shuffle ? ' · SHUFFLE' : ''}${rep}` : '', last: !ahead,
+      songs: Array.from({ length: ahead }, (_, k) => (at + 1 + k) % n).map((i, k) => ({ n: k + 1, title: queue[i][0], artist: queue[i][1], go: () => this.setState({ at: i }) })),
       lyrics: this.state.lyrics, cassette: !this.state.lyrics,
       lyrOn: this.state.lyrics ? 'true' : 'false', lyrStyle: small(this.state.lyrics),
       toggleLyrics: () => this.setState({ lyrics: !this.state.lyrics }),
@@ -117,7 +160,7 @@ class Component extends DCLogic {
       shufStyle: this.state.shuffle ? on : off,
       repStyle: this.state.repeat ? on : off,
       repeatLabel: labels[this.state.repeat],
-      toggleShuffle: () => this.setState({ shuffle: !this.state.shuffle }),
+      toggleShuffle: () => this.setState({ shuffle: !shuffle, at: shuffle ? mixed[at] : mixed.indexOf(at) }),
       cycleRepeat: () => this.setState({ repeat: (this.state.repeat + 1) % 3 }),
     };
   }

@@ -63,6 +63,40 @@ int main(int argc, char **argv)
     t0 = now();
     CHECK(library_queue(q, 20000, true, 5, 123) == 20000 && q[0] == 123);
     printf("shuffled all in %.1f ms\n", now() - t0);
+    /* shuffle, with every other song heard, higher ids later: unheard ones first, the latest far back */
+    char *paths = malloc(20000 * 256);
+    for (uint32_t i = 0; i < 20000; i++) { lib_track_t t; CHECK(library_get(i, &t)); snprintf(paths + i * 256, 256, "%s", t.path); }
+    for (uint32_t i = 0; i < 20000; i += 2) library_heard(paths + i * 256, 1000 + i);
+    t0 = now();
+    CHECK(library_queue(q, 20000, true, 9, LIB_NONE) == 20000);
+    printf("and by when they were heard in %.1f ms\n", now() - t0);
+    uint32_t early = 0, sum[4] = { 0 }, cnt[4] = { 0 }, first = 20000;
+    uint8_t *once = calloc(20000, 1);
+    for (uint32_t i = 0; i < 20000; i++) {
+        CHECK(!once[q[i]]++);
+        if (i < 5000 && q[i] % 2 == 0) early++;
+        if (q[i] % 2 == 0) { sum[q[i] / 5000] += i; cnt[q[i] / 5000]++; if (q[i] >= 19900 && i < first) first = i; }
+    }
+    printf("heard songs among the first 5000: %u; mean place by age:", early);
+    for (int i = 0; i < 4; i++) printf(" %u", sum[i] / cnt[i]);
+    printf("; first of the latest 50 at %u\n", first);
+    CHECK(early == 0 && first > 10000);
+    for (int i = 0; i < 3; i++) CHECK(sum[i] / cnt[i] < sum[i + 1] / cnt[i + 1]);
+    /* everything heard, one just now: a small list keeps it back too, whatever the seed */
+    for (uint32_t i = 1; i < 20000; i += 2) library_heard(paths + i * 256, 500 + i);
+    library_heard(paths + 40 * 256, 0);
+    uint32_t firsts = 0;
+    for (uint32_t s = 1; s <= 200; s++) {
+        for (uint32_t i = 0; i < 80; i++) q[i] = i;
+        CHECK(library_arrange(q, 80, true, s, LIB_NONE) == 80);
+        for (uint32_t i = 0; i < 40; i++) CHECK(q[i] != 40);
+        firsts |= 1u << q[0] % 32;
+    }
+    CHECK(__builtin_popcount(firsts) > 8);          /* and it is still a shuffle */
+    library_unheard();
+    CHECK(library_arrange(q, 80, true, 3, 17) == 80 && q[0] == 17);
+    free(once);
+    free(paths);
     free(q);
     puts("test_big OK");
     return 0;

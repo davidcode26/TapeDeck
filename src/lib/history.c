@@ -27,6 +27,7 @@ static char     s_root[128], s_dir[160];
 static bool     s_on = true;
 static long     s_boot_at;                  /* undated.tsv: what's after this is from this session */
 static _Atomic uint32_t s_gen;
+static _Atomic hist_played_fn s_told;
 static struct {
     bool     on;
     char     title[128], artist[128], album[128], path[256];
@@ -52,6 +53,12 @@ static void file_name(char *out, size_t n, int y, int m)
 {
     if (y) snprintf(out, n, "%s/%04d-%02d.tsv", s_dir, y, m);
     else snprintf(out, n, "%s/undated.tsv", s_dir);
+}
+
+/* local time as a number that only has to grow; undated entries come before all of these */
+static uint32_t order_of(int y, int m, int d, uint32_t at)
+{
+    return y < 2000 ? 1 : (uint32_t)(((y - 2000) * 12 + m - 1) * 31 + d - 1) * 86400u + at + 2;
 }
 
 /* ---- writing --------------------------------------------------------------------------------- */
@@ -126,7 +133,16 @@ static void play_end(void)
     if (!s_on || !s_dir[0] || s_play.heard < need) return;
     if (s_play.dur && s_play.heard + 3000 > s_play.dur && s_play.heard < s_play.dur) s_play.heard = s_play.dur;
     add(HIST_PLAYED, s_play.up, (s_play.heard + 500) / 1000, s_play.title, s_play.artist, s_play.album, s_play.path);
+    hist_played_fn told = s_told;
+    if (!told) return;
+    time_t t = now();
+    struct tm tm;
+    bool dated = t >= EPOCH_2025;
+    if (dated) { t -= uptime() - s_play.up; dated = localtime_r(&t, &tm) != NULL; }
+    told(s_play.path, dated ? order_of(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, (uint32_t)(tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec)) : 0);
 }
+
+void history_on_played(hist_played_fn fn) { s_told = fn; }
 
 void history_play_start(const char *title, const char *artist, const char *album, const char *path, uint32_t dur)
 {
@@ -341,6 +357,51 @@ bool history_month(int year, int month, hist_month_t *m)
         m->first[d] = i;
     }
     return true;
+}
+
+static void played_in(int y, int m, hist_played_fn fn, char *line, size_t cap)
+{
+    char p[200], full[400];
+    pthread_mutex_lock(&s_lock);                 /* one month at a time, so whoever logs a song isn't kept long */
+    file_name(p, sizeof p, y, m);
+    FILE *f = fopen(p, "rb");
+    if (f) setvbuf(f, NULL, _IOFBF, 8192);
+    while (f && fgets(line, (int)cap, f)) {
+        char *c[FIELDS], *s = line;
+        int n = 0, yy, mo, d, h, mi, sec;
+        size_t len = strlen(line);
+        if (line[len - 1] != '\n') continue;     /* torn off */
+        line[len - 1] = 0;
+        while (s && n < FIELDS) {
+            c[n++] = s;
+            if ((s = strchr(s, '\t'))) *s++ = 0;
+        }
+        if (n < FIELDS || strcmp(c[2], "played")) continue;
+        uint32_t order = 1;
+        if (y) {
+            if (sscanf(c[0], "%d-%d-%d", &yy, &mo, &d) != 3 || sscanf(c[1], "%d:%d:%d", &h, &mi, &sec) != 3 ||
+                yy != y || mo != m || d < 1 || d > 31) continue;
+            order = order_of(y, m, d, (uint32_t)(h * 3600 + mi * 60 + sec));
+        }
+        snprintf(full, sizeof full, "%s/%s", s_root, c[7]);
+        fn(full, order);
+    }
+    if (f) fclose(f);
+    pthread_mutex_unlock(&s_lock);
+}
+
+void history_played_all(hist_played_fn fn, void (*tick)(void))
+{
+    int y, m, y1, m1;
+    char *line = s_dir[0] ? malloc(1200) : NULL;
+    if (!line) return;
+    played_in(0, 0, fn, line, 1200);
+    if (history_range(&y, &m, &y1, &m1))
+        for (; y * 12 + m <= y1 * 12 + m1; m == 12 ? (y++, m = 1) : m++) {
+            if (tick) tick();
+            played_in(y, m, fn, line, 1200);
+        }
+    free(line);
 }
 
 const char *history_text(const hist_month_t *m, uint32_t i, hist_field_t f)

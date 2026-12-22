@@ -13,6 +13,9 @@
 body{margin:0}
 a{color:#FFB547}a:hover{color:#FFD08A}
 a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-letter{flex:1;height:26px;padding:0;border:0;border-radius:4px;background:none;color:#FFB547;font:700 14px 'Barlow Condensed',sans-serif;cursor:pointer}
+.td-letter:hover{background:#55535a}
+.td-letter:active{background:#FFB547;color:#1A191D}
 </style>
 </helmet>
 <div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
@@ -51,7 +54,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
 
   <nav aria-label="Jump to letter" style="position: absolute; left: 40px; top: 396px; width: 720px; height: 26px; box-sizing: border-box; padding: 0 14px; border-radius: 13px; background: #3B3A41; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; color: #FFB547;">
     <sc-for list="{{letters}}" as="l" hint-placeholder-count="27">
-      <span>{{l}}</span>
+      <button type="button" class="td-letter" onClick="{{l.go}}" aria-label="{{l.label}}">{{l.name}}</button>
     </sc-for>
   </nav>
 
@@ -166,7 +169,15 @@ class Component extends DCLogic {
     const durs = ['3:41', '4:02', '3:18', '3:55', '2:59', '4:27', '3:36'];
     return {
       tabs, faces, key, prev: turn(-1), next: turn(1),
-      letters: '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+      /* the side with the first tape at or after the letter, as on the deck */
+      letters: '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((name) => ({
+        name,
+        label: name === '#' ? 'Go to the beginning' : 'Go to ' + name,
+        go: () => {
+          const i = name === '#' ? 0 : shelf.findIndex((a) => a.title[0].toUpperCase() >= name);
+          this.setState({ side: Math.floor((i < 0 ? shelf.length - 1 : i) / 7) });
+        },
+      })),
       tray: count ? `YOUR MIX: ${count} songs` : 'Pull tapes out with + to make a mix',
       trayKeys: count
         ? [trayKey('PLAY', 100, none), trayKey('SHUFFLE', 110, none), trayKey('SAVE TAPE', 120, none), trayKey('PUT ALL BACK', 136, () => this.setState({ mix: {} }))]

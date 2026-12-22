@@ -162,7 +162,10 @@ headsets, and you can't listen to music while recording. For better sound use th
 4. Sort the tapes by **ARTISTS**, **ALBUMS**, **GENRES** or **SONGS**. The **+** on a tape pulls it out
    into your mix (a whole artist or genre, an album, or one song); then **PLAY**, **SHUFFLE** or
    **SAVE TAPE** at the bottom. Saved mixes and recording sessions are under **TAPES**.
-5. The speaker (or car) should show title, artist, album, time and the cover. That needs the
+5. The deck's display shows what plays **NEXT**. Tap it for the songs to come, and tap one to jump to it.
+   Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
+   **History**, so what you play with History off, or erase, counts as never played.
+6. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
@@ -275,7 +278,7 @@ test/host/bigfile.sh fat32
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB) |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects) |
 | `src/dsp` | `effects` (compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meters, counter, lyrics), workbench, browse (tape carousel, mixes, FM tuning dial), history (calendar and diary), settings, the cassette widget |
+| `src/ui` | LVGL screens: deck (VU meters, counter, lyrics, up next), workbench, browse (tape carousel, mixes, FM tuning dial), history (calendar and diary), settings, the cassette widget |
 | `src/audio` | `vu` (level meters, side-decoding AAC), `mic`, `usb_mic` (USB microphone driver, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |

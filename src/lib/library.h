@@ -88,9 +88,17 @@ uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
 typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH } lib_text_t;
 const char *library_text(uint32_t id, lib_text_t what);
+bool     library_has(uint32_t id);           /* still there */
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
 
+/* When a song was last heard, for shuffling (history_played_all, history_on_played): a larger number
+ * is later, 0 is just now. Not kept in the index: History has it. */
+void     library_heard(const char *path, uint32_t order);
+void     library_unheard(void);              /* forgets it for every song */
+
 /* Play queue of every track: browse order, or shuffled with `first` (id) kept first.
+ * Shuffled: songs never heard, then those heard longest ago, loosely: a song comes at most three eighths
+ * of the list early, so in a long list what was heard last stays out of the first half.
  * Fills up to cap ids, returns how many. */
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed, uint32_t first);
 /* Puts a list of songs in playing order, in place: as it is but starting at `first` and wrapping, or

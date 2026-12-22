@@ -60,6 +60,7 @@ void app_main(void)
         library_init();                  /* from its index; the controller then checks the card */
         thumbs_init(TD_ROOT);
         history_init(TD_ROOT);
+        history_on_played(library_heard);
         history_enable(app_settings()->history);
         td_post(TD_EVT_SD_MOUNTED, NULL, 0);
     }

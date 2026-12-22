@@ -103,6 +103,12 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
    "$HERE/test_library.c" -o "$OUT/test_library"
 "$OUT/test_library" "$OUT"
 
+echo "== what plays next, read while it changes"
+for s in thread address,undefined; do
+  cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=$s -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/play/play_queue.c" "$HERE/test_queue.c" -o "$OUT/test_queue"
+  "$OUT/test_queue"
+done
+
 echo "== listening history: clock set late, power cuts, 80 years of entries"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/lib/history.c" "$HERE/test_history.c" -o "$OUT/test_history"

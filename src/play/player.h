@@ -33,6 +33,7 @@ void      player_toggle(void);
 void      player_stop(void);
 void      player_next(void);
 void      player_prev(void);                 /* restart the track if > 3 s in, like a CD player */
+void      player_jump(uint32_t at, uint32_t id);   /* to the song seen at this place in the queue (play_queue.h) */
 void      player_seek_ms(int32_t delta_ms);  /* relative cue */
 void      player_set_shuffle(bool on);       /* reshuffles what's left, keeps the current track */
 uint32_t  player_position_ms(void);

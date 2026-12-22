@@ -47,6 +47,7 @@ enum { F_ART = 1, F_PARTIAL = 2, F_DEAD = 4 };
  * interned, so equal text is the same pointer. Written once, then read-only except flags and seen. */
 typedef struct {
     const char *path, *title, *artist, *album, *genre;
+    uint32_t heard;                /* see library_heard; 0 = never. Fits a gap on the device. */
     uint64_t size;
     int64_t  mtime;
     uint32_t duration_ms, sample_rate;
@@ -517,9 +518,10 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime)
             E(id)->seen = s_pass;
             got = id;
         } else {
-            if (id != LIB_NONE) { E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
+            uint32_t heard = 0;
+            if (id != LIB_NONE) { heard = E(id)->heard; E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
             got = take(t, true);
-            if (got != LIB_NONE) s_st.added++;
+            if (got != LIB_NONE) { s_st.added++; E(got)->heard = heard; }
         }
         UNLOCK();
     } else {
@@ -719,6 +721,7 @@ uint32_t library_of_format(uint8_t format, uint32_t **ids)
     return n;
 }
 
+bool library_has(uint32_t id) { return id < s_slots && !(E(id)->flags & F_DEAD); }
 uint32_t library_find(const char *path) { LOCK(); uint32_t id = find_path(path); UNLOCK(); return id; }
 
 const char *library_text(uint32_t id, lib_text_t what)
@@ -866,6 +869,57 @@ uint32_t library_shelf_letter(const lib_shelf_t *s, char letter)
 /* xorshift32: deterministic for a seed, so a shuffle can be reproduced */
 static uint32_t rnd(uint32_t *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return *s; }
 
+static uint32_t s_heard_last;
+
+void library_heard(const char *path, uint32_t order)
+{
+    LOCK();
+    if (!order) order = s_heard_last + 1;
+    if (order > s_heard_last) s_heard_last = order;
+    uint32_t id = find_path(path);
+    if (id != LIB_NONE && order > E(id)->heard) E(id)->heard = order;
+    UNLOCK();
+}
+
+void library_unheard(void)
+{
+    LOCK();
+    for (uint32_t i = 0; i < s_slots; i++) E(i)->heard = 0;
+    s_heard_last = 0;
+    UNLOCK();
+}
+
+/* Already mixed: puts the never heard first and then the longest ago, and loosens that up again.
+ * Linear: the player does this between two packets. */
+static void by_heard(uint32_t *ids, uint32_t n, uint32_t *seed)
+{
+    typedef struct { uint32_t id, heard; } it_t;
+    it_t *a = malloc(n * sizeof *a), *b = malloc(n * sizeof *b);
+    uint32_t m = 0, k = 0;
+    if (a && b) {
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t h = E(ids[i])->heard;
+            if (h) a[m++] = (it_t){ ids[i], h };
+            else ids[k++] = ids[i];
+        }
+        for (int s = 0; m > 1 && s < 32; s += 8) {             /* radix sort */
+            uint32_t at[257] = { 0 };
+            for (uint32_t i = 0; i < m; i++) at[(a[i].heard >> s & 255) + 1]++;
+            for (int i = 0; i < 256; i++) at[i + 1] += at[i];
+            for (uint32_t i = 0; i < m; i++) b[at[a[i].heard >> s & 255]++] = a[i];
+            it_t *t = a; a = b; b = t;
+        }
+        for (uint32_t i = 0; i < m; i++) ids[k + i] = a[i].id;
+        for (uint32_t i = 0; m && i + 1 < n; i++) {
+            uint32_t w = n / 4 + 1, j = i + rnd(seed) % (w < n - i ? w : n - i), t = ids[i];
+            ids[i] = ids[j];
+            ids[j] = t;
+        }
+    }
+    free(a);
+    free(b);
+}
+
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed, uint32_t first)
 {
     LOCK();
@@ -888,10 +942,13 @@ uint32_t library_arrange(uint32_t *ids, uint32_t total, bool shuffle, uint32_t s
             ids[i] = ids[j];
             ids[j] = t;
         }
+        by_heard(ids, n, &s);
         /* Avoid the same artist twice in a row where a later swap can fix it. */
         for (uint32_t i = 1; i + 1 < n; i++) {
             if (E(ids[i])->artist != E(ids[i - 1])->artist) continue;
-            for (uint32_t k = i + 1; k < n && k < i + 500; k++) {      /* don't search a huge one-artist tail each time */
+            /* not far: it would bring back what was just heard, and a huge one-artist tail takes long */
+            const uint32_t far = n / 8 < 500 ? n / 8 + 2 : 500;
+            for (uint32_t k = i + 1; k < n && k < i + far; k++) {
                 if (E(ids[k])->artist != E(ids[i - 1])->artist) {
                     uint32_t t = ids[i]; ids[i] = ids[k]; ids[k] = t;
                     break;
@@ -902,7 +959,7 @@ uint32_t library_arrange(uint32_t *ids, uint32_t total, bool shuffle, uint32_t s
     if (first != LIB_NONE) {
         for (uint32_t i = 0; i < n; i++) {
             if (ids[i] != first) continue;
-            if (shuffle) { ids[i] = ids[0]; ids[0] = first; }
+            if (shuffle) { memmove(ids + 1, ids, i * sizeof *ids); ids[0] = first; }
             /* browse order: the queue simply starts there and wraps */
             else if (i) {
                 uint32_t *tmp = malloc(i * sizeof *tmp);

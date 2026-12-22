@@ -5,6 +5,7 @@
 #include "ui/ui_settings.h"
 #include "ui/ui_history.h"
 #include "ui/ui_lyrics.h"
+#include "ui/ui_next.h"
 #include "ui/ui_workbench.h"
 #include "ui/ui_parts.h"
 #include "play/player.h"
@@ -328,6 +329,16 @@ static void refresh_codec(void)
     ui_label(u.vfd_codec, b);
 }
 
+/* while playing, what comes next shares its place with passing messages */
+static void refresh_next(void)
+{
+    bool play = u.state == DECK_PLAYING || u.state == DECK_PAUSED;
+    bool line = play && u.queue_len && !u.flash_until;
+    ui_next_show(play && u.queue_len, line);
+    ui_next_poll();
+    lv_obj_set_hidden(u.vfd_msg, line);
+}
+
 /* AUTO: the chip sets the level. MANUAL: a fader, set against the meters below it. */
 static void refresh_level(void)
 {
@@ -338,6 +349,7 @@ static void refresh_level(void)
     bool play = u.state == DECK_PLAYING || u.state == DECK_PAUSED;
     lv_obj_set_hidden(u.play_row, !play);
     lv_obj_set_y(u.vfd_msg, show || play ? 106 : 150);
+    refresh_next();
     bool have = play && ui_lyrics_have();
     lv_obj_set_state(u.words_btn, LV_STATE_DISABLED, !have);
     up_lit(u.words_btn, u.words_l, have && u.words_on);
@@ -461,6 +473,7 @@ static void tick_cb(lv_timer_t *t)
         snprintf(saved, sizeof saved, "%u SONGS SAVED ON THIS TAPE", (unsigned)recorder_saved_count());
         ui_label(u.vfd_msg, recorder_saved_count() ? saved : "");
     }
+    refresh_next();
     static uint32_t last_status;
     if (now - last_status > 10000) { last_status = now; refresh_status(); }
 }
@@ -620,6 +633,7 @@ static void build_deck(void)
     u.words_btn = up_button(u.play_row, 12, 3, 114, 38, LV_SYMBOL_LIST "  LYRICS", &u.words_l, words_cb, NULL);
     u.sing_btn = up_button(u.play_row, 136, 3, 114, 38, "SING", &u.sing_l, sing_cb, NULL);
     lv_obj_set_hidden(u.play_row, true);
+    ui_next_create(vfd, 104, bay);                          /* the card goes over the words */
     lv_obj_t *lm = u.lvl_btn = lv_button_create(u.lvl_row);
     lv_obj_set_pos(lm, 12, 3);
     lv_obj_set_size(lm, 84, 38);
@@ -782,6 +796,7 @@ void ui_flash(const char *msg)
     ui_label(u.vfd_msg, msg);
     u.flash_until = lv_tick_get() + 5000;
     if (!u.flash_until) u.flash_until = 1;
+    refresh_next();
     board_display_unlock();
 }
 
@@ -816,6 +831,7 @@ void ui_library_changed(void)
 {
     board_display_lock(0);
     ui_browse_reload();
+    ui_next_changed();
     board_display_unlock();
 }
 
@@ -836,6 +852,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     ui_browse_mark_playing(np->id);
     refresh_label();
     refresh_codec();
+    refresh_next();
     board_display_unlock();
 }
 

@@ -13,6 +13,9 @@ static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); 
 static time_t at(int y, int mo, int d, int h, int mi) { struct tm t = { .tm_year = y - 1900, .tm_mon = mo - 1, .tm_mday = d, .tm_hour = h, .tm_min = mi }; return mktime(&t); }
 static void pass(uint32_t s) { hist_test_up += s; if (hist_test_now) hist_test_now += s; }
 
+static uint32_t s_n, s_last, s_back;
+static char s_path[400];
+static void told(const char *p, uint32_t order) { if (order && order < s_last) s_back++; s_last = order; s_n++; snprintf(s_path, sizeof s_path, "%s", p); }
 static char root[300], path[400];
 static void play(const char *title, uint32_t dur_s, uint32_t heard_s)
 {
@@ -126,6 +129,17 @@ int main(int argc, char **argv)
     printf("one more entry in %.1f ms\n", ms() - t0);
     CHECK(history_month(2106, 12, &m) && m.n == 31 * 120 + 1);
     history_month_free(&m);
+    /* all of it for the shuffle, in order; then one more as it is logged, the latest of all */
+    t0 = ms();
+    history_played_all(told, NULL);
+    printf("all %u plays read back in %.0f ms\n", s_n, ms() - t0);
+    CHECK(s_n >= total && !s_back && !strcmp(s_path, path));
+    history_on_played(told);
+    pass(60);
+    uint32_t before = s_last, n0 = s_n;
+    play("Skip", 200, 10); play("Bonus", 200, 200); history_play_end();
+    CHECK(s_n == n0 + 1 && s_last > before && !strcmp(s_path, path) && strstr(path, "Bonus"));
+    history_on_played(NULL);
     CHECK(history_clear() && !history_range(&y0, &m0, &y1, &m1));
 
     CHECK(hist_weekday(2026, 12, 22) == 2 && hist_weekday(2024, 2, 29) == 4 && hist_days_in(2100, 2) == 28);

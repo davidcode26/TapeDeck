@@ -60,6 +60,8 @@ static void *player(void *a)
     return NULL;
 }
 
+#define SOON(x) do { for (int i_ = 0; i_ < 5000 && !(x); i_++) usleep(1000); CHECK(x); } while (0)     /* the Mac may be busy */
+
 int main(void)
 {
     spk_out_stop(); spk_out_select(false); CHECK(!spk_out_start() && !spk_out_running());
@@ -78,8 +80,8 @@ int main(void)
         }
         usleep((useconds_t)(rand() % 12000));
     }
-    s_plugged = true; spk_out_sing(SING_OFF, 0, false); usleep(200000); spk_out_sing(SING_USB, 50, true); usleep(300000); CHECK(spk_out_singing() && s_usb);
-    s_plugged = false; usleep(300000); CHECK(!spk_out_singing() && spk_out_running() && !s_usb);      /* the music goes on */
+    s_plugged = true; spk_out_sing(SING_OFF, 0, false); usleep(200000); spk_out_sing(SING_USB, 50, true); SOON(spk_out_singing() && s_usb);
+    s_plugged = false; SOON(!spk_out_singing() && spk_out_running() && !s_usb);      /* the music goes on */
     spk_out_select(false); CHECK(!s_opened && !s_held && !spk_out_write((int16_t[2]){ 0 }, 1));
     s_go = false; pthread_join(t, NULL);
     printf("test_spk OK: %ld blocks\n", (long)s_out);

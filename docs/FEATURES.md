@@ -56,9 +56,9 @@ The table describes the Korvo-1; §2.2 lists what differs on the Waveshare board
 | Buttons | PLAY, SET, VOL−, VOL+ (+ BOOT, RESET) | Physical transport keys |
 | LED | WS2812 RGB on GPIO37 | REC lamp mirror / status |
 
-**Note on the local speaker:** the S31 MCLK pin is not connected on Korvo-1 and the BSP
-recommends 16 kHz. The onboard speaker is used only for **monitoring** and UI sounds, never as the
-main playback path.
+**Note on the local speaker:** the S31 MCLK pin is not connected on either board, so the codec runs from
+BCLK; the Korvo-1 BSP recommends 16 kHz. UI sounds use 16 kHz. Music through *This device* uses 48 kHz, which the
+codec driver has a setting for at this BCLK. **To check on hardware:** how that sounds.
 
 ### 2.1 Physical button mapping
 
@@ -520,11 +520,22 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 | ▶ PLAY / ❚❚ PAUSE | Toggle |
 | ■ STOP/EJECT | Stop; a second press returns to the library |
 | ◀◀ REW / ▶▶ FF | Tap: previous/next track. Hold: cue/review at 4× with reels spinning fast. Previous restarts the track if more than 3 s in. |
-| 🔀 SHUFFLE | Off / **Shuffle** (Fisher–Yates, no repeats until the list is exhausted) / **Smart shuffle** (avoids the same artist twice in a row) |
+| 🔀 SHUFFLE | Off / On: no repeats until the list is exhausted, least recently heard first, avoids the same artist twice in a row |
 | 🔁 REPEAT | Off / All / One |
 | Volume | AVRCP absolute volume to the speaker, shown as a rotary knob |
 
 Play position and queue survive reboot ("the tape stays where you left it").
+
+**Shuffle (as built).** Songs never heard come first, in random order, then the others from the longest ago to the
+latest. Then the order is loosened: each song can come up to a quarter of the list early, and an eighth more to keep an artist
+from playing twice running. In a long list, what you heard last stays out of the first half. The library keeps the time each song was last heard in
+memory, read from History in the background after start-up and updated as songs are logged (30 s heard, or half of a short song).
+Songs played with History off, erased from it, or renamed since, count as never heard.
+
+**Up next (as built).** While playing, the display window shows the next song, following shuffle and repeat, or *End of the
+tape*. Tapping it lays a card with the songs to come over the cassette; tapping a song goes there, and plays if
+paused. The order lives in `src/play/play_queue.c`: only the player task changes it, others read it under a short lock. A tap
+names the place and the song, so one that arrives after the order changed does nothing.
 
 ### 6.5 Now playing
 
