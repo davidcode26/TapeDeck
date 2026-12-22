@@ -1,0 +1,50 @@
+#pragma once
+/*
+ * Everything that differs between the supported boards. One board_*.c file is
+ * active per build, picked by the TAPEDECK_BOARD_* define in boards/<board>.json.
+ */
+#include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
+#include "esp_err.h"
+#include "esp_codec_dev.h"
+
+#if defined(TAPEDECK_BOARD_KORVO1) + defined(TAPEDECK_BOARD_WS43C) != 1
+#error "Define exactly one TAPEDECK_BOARD_* (see boards/*.json)"
+#endif
+
+#define BOARD_SD_ROOT "/sdcard"
+
+typedef struct {
+    uint8_t percent;            /* state of charge, 0..100 */
+    bool    charging;
+    bool    on_battery;         /* nothing plugged in: the battery is running the board */
+} board_battery_t;
+
+const char *board_name(void);
+
+/* 800x480 LCD + touch, with LVGL running in its own task. */
+esp_err_t board_display_start(void);
+bool      board_display_lock(uint32_t timeout_ms);     /* 0 = wait forever */
+void      board_display_unlock(void);
+void      board_backlight(bool on);                    /* no-op if the board cannot switch it */
+
+esp_err_t board_sd_mount(void);                        /* at BOARD_SD_ROOT; never formats */
+bool      board_sd_space(uint64_t *total, uint64_t *free_bytes);   /* false: no card */
+esp_codec_dev_handle_t board_codec(void);              /* speaker and microphones, one device; NULL on failure */
+void      board_amp_off(void);                         /* until the codec is next opened */
+
+/* Physical buttons: presses arrive through td_key(). */
+void board_buttons_init(void);
+bool board_has_volume_keys(void);                      /* false: the UI shows touch volume keys */
+
+/* The LED that mirrors the REC lamp. */
+esp_err_t board_rec_led_init(void);
+void      board_rec_led_set(bool on);
+
+/* The battery-backed clock chip, local time. False: the board has none, or it lost power. */
+bool board_rtc_read(struct tm *out);
+bool board_rtc_write(const struct tm *t);
+
+/* False when the board has no fuel gauge, or no battery is connected. */
+bool board_battery_read(board_battery_t *out);

@@ -133,6 +133,20 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.1.1
+  espressif/esp_lcd_touch_gt911:
+    component_hash: 9cfaca794ce4a3f822357550ec64482659b3d5d455a806158804dc58903b79ab
+    dependencies:
+    - name: espressif/esp_lcd_touch
+      registry_url: https://components.espressif.com
+      require: public
+      version: ^1.2.0
+    - name: idf
+      require: private
+      version: '>=5.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.2.2
   espressif/esp_lvgl_port:
     component_hash: d16fdafdd68b6bd55f824fe8b63ccfad459c67edb00442c495666afaf462951b
     dependencies:
@@ -315,8 +329,9 @@ dependencies:
 direct_dependencies:
 - espressif/esp32_s31_korvo_1
 - espressif/esp_audio_codec
+- espressif/esp_lcd_touch_gt911
 - espressif/esp_muxer
 - idf
-manifest_hash: cb6bf2fefac889f8f46e49a4df28964371cf827c4837f6b8a8379b9816a5eb92
+manifest_hash: 1d127516b6fd255a1f627c877c31fd996c6275749fcfba68a35303302d49610a
 target: esp32s31
 version: 3.0.0

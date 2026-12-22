@@ -1,19 +1,22 @@
 #include "audio/deck_sounds.h"
 #include "app/app_state.h"
-#include "bsp/esp-bsp.h"
+#include "board/board.h"
 #include "esp_codec_dev.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <math.h>
 
 static const char *TAG = "sounds";
-#define RATE 16000                       /* the Korvo-1 BSP's recommended rate (no MCLK) */
+#define RATE 16000                       /* works on both boards' codec clocking (no MCLK) */
 
 static esp_codec_dev_handle_t s_spk;
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_released;
+static volatile bool s_held;
 static int16_t *s_buf[SND_COUNT];
 static size_t   s_len[SND_COUNT];        /* frames, stereo interleaved */
 
@@ -96,6 +99,12 @@ static void sound_task(void *arg)
             open = false;
             continue;
         }
+        if (k == SND_COUNT) {                                                 /* deck_sounds_hold */
+            if (open) { vTaskDelay(pdMS_TO_TICKS(250)); esp_codec_dev_close(s_spk); }   /* let the last sound out */
+            open = false;
+            xSemaphoreGive(s_released);
+            continue;
+        }
         uint8_t lvl = app_settings()->sounds;
         if (!lvl || k >= SND_COUNT || !s_buf[k]) continue;
         if (!open) {
@@ -109,15 +118,28 @@ static void sound_task(void *arg)
 
 esp_err_t deck_sounds_init(void)
 {
-    s_spk = bsp_audio_codec_speaker_init();
+    s_spk = board_codec();
     if (!s_spk) { ESP_LOGW(TAG, "no speaker codec: deck sounds off"); return ESP_FAIL; }
     s_q = xQueueCreate(4, sizeof(deck_sound_t));
-    if (!s_q) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(sound_task, "sounds", 4096, NULL, 2, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
+    s_released = xSemaphoreCreateBinary();
+    if (!s_q || !s_released) { s_q = NULL; return ESP_ERR_NO_MEM; }
+    if (xTaskCreatePinnedToCore(sound_task, "sounds", 4096, NULL, 2, NULL, 0) != pdPASS) { s_q = NULL; return ESP_ERR_NO_MEM; }
     return ESP_OK;
+}
+
+bool deck_sounds_hold(bool hold)
+{
+    s_held = hold;
+    if (!hold || !s_q) return true;
+    const deck_sound_t release = SND_COUNT;
+    xSemaphoreTake(s_released, 0);
+    if (xQueueSend(s_q, &release, pdMS_TO_TICKS(2000)) == pdTRUE &&
+        xSemaphoreTake(s_released, pdMS_TO_TICKS(3000)) == pdTRUE) return true;
+    s_held = false;
+    return false;
 }
 
 void deck_sound(deck_sound_t s)
 {
-    if (s_q && app_settings()->sounds) xQueueSend(s_q, &s, 0);
+    if (s_q && !s_held && app_settings()->sounds) xQueueSend(s_q, &s, 0);
 }

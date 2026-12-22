@@ -3,20 +3,22 @@
 "Main.dc.html":{"x":0,"y":0,"w":800,"h":480,"title":"1 · Boot"},
 "Deck.dc.html":{"x":880,"y":0,"w":800,"h":480,"title":"2 · Deck (stopped)","is_interactive":true},
 "RecStandby.dc.html":{"x":1760,"y":0,"w":800,"h":480,"title":"3 · Record standby","is_interactive":true},
-"Recording.dc.html":{"x":2640,"y":0,"w":800,"h":480,"title":"4 · Recording","is_interactive":true},
+"Recording.dc.html":{"x":2640,"y":0,"w":800,"h":480,"title":"4 · Recording (phone)","is_interactive":true},
+"RecordingMic.dc.html":{"x":3520,"y":0,"w":800,"h":480,"title":"4b · Recording (microphones)","is_interactive":true},
 "Library.dc.html":{"x":0,"y":900,"w":800,"h":480,"title":"5 · Library","is_interactive":true},
 "Speakers.dc.html":{"x":880,"y":900,"w":800,"h":480,"title":"6 · Pick a speaker","is_interactive":true},
 "Playing.dc.html":{"x":1760,"y":900,"w":800,"h":480,"title":"7 · Now playing","is_interactive":true},
 "Settings.dc.html":{"x":2640,"y":900,"w":800,"h":480,"title":"8 · Settings","is_interactive":true},
+"History.dc.html":{"x":3520,"y":900,"w":800,"h":480,"title":"9 · History","is_interactive":true},
 "Cassette.dc.html":{"x":0,"y":1800,"w":460,"h":290,"title":"Cassette (component)"},
 "Keys.dc.html":{"x":540,"y":1800,"w":640,"h":64,"title":"Transport keys (component)","is_interactive":true},
-"VU.dc.html":{"x":1260,"y":1800,"w":126,"h":84,"title":"VU meter (component)"}
+"VU.dc.html":{"x":1260,"y":1800,"w":236,"h":40,"title":"Level meters (component)"}
 },
-"order":["Main.dc.html","Deck.dc.html","RecStandby.dc.html","Recording.dc.html","Library.dc.html","Speakers.dc.html","Playing.dc.html","Settings.dc.html","Cassette.dc.html","Keys.dc.html","VU.dc.html"],
+"order":["Main.dc.html","Deck.dc.html","RecStandby.dc.html","Recording.dc.html","RecordingMic.dc.html","Library.dc.html","Speakers.dc.html","Playing.dc.html","Settings.dc.html","History.dc.html","Cassette.dc.html","Keys.dc.html","VU.dc.html"],
 "notes":{
 "t_rec":{"x":0,"y":-300,"text":"Record side — 800 × 480 LCD","kind":"title1","maxW":3440},
 "t_play":{"x":0,"y":600,"text":"Play side","kind":"title1","maxW":3440},
 "t_comp":{"x":0,"y":1500,"text":"Shared components","kind":"title1","maxW":1400},
-"howto":{"x":3520,"y":0,"w":340,"text":"Feedback welcome! Comment on any element and tell Claude Code what to change.\n\nPress Play on a screen to click through: REC → standby, PLAY → speakers, the shoebox button → library, the gear → settings.","fill":"orange"}
+"howto":{"x":4400,"y":0,"w":340,"text":"Feedback welcome! Comment on any element and tell Claude Code what to change.\n\nPress Play on a screen to click through: REC → standby, PLAY → speakers, the library button → tape carousel, the calendar → history, the gear → settings.","fill":"orange"}
 },
 "designSystems":[]}

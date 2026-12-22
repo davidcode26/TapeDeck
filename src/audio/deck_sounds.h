@@ -10,4 +10,6 @@
 typedef enum { SND_CLUNK, SND_CLICK, SND_WHIRR, SND_AUTOSTOP, SND_COUNT } deck_sound_t;
 
 esp_err_t deck_sounds_init(void);
+/* The microphones need the codec: true = stop using it and drop sounds until false. */
+bool deck_sounds_hold(bool hold);
 void      deck_sound(deck_sound_t s);

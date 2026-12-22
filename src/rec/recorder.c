@@ -37,8 +37,9 @@
 
 static const char *TAG = "rec";
 
-#define RB_BYTES         (256 * 1024)  /* ~6-8 s of compressed BT audio, in PSRAM */
+#define RB_BYTES         (1024 * 1024) /* in PSRAM: 5 s of microphone PCM, far more of Bluetooth audio */
 #define SYNC_EVERY_MS    5000          /* worst-case loss on power cut */
+#define MIC_MIN_MS       1000          /* a clip you made yourself is only dropped if it is a slip */
 #define PARTIAL_AFTER_MS 5000          /* joined later than this = partial song */
 #define HOLD_MS          8000          /* .opus: keep packets in RAM this long so tags/art are known */
 #define HOLD_MAX_BYTES   (256 * 1024)
@@ -47,7 +48,7 @@ static const char *TAG = "rec";
 #define FW_NAME          "Tape Deck 0.2"
 #define REC_STACK        (32 * 1024)   /* libopus wants a deep stack */
 
-typedef enum { IT_AUDIO = 1, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC } item_type_t;
+typedef enum { IT_AUDIO = 1, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC, IT_PCM } item_type_t;
 typedef struct { uint8_t type; uint8_t rsv; uint16_t len; } item_hdr_t;
 typedef struct { uint8_t *jpeg; size_t len; } art_ref_t;
 
@@ -162,6 +163,13 @@ esp_err_t recorder_push_encoded(const uint8_t *data, size_t len, uint16_t frames
     return ESP_OK;
 }
 
+esp_err_t recorder_push_pcm(const int16_t *pcm, size_t frames)
+{
+    if (!s_running || s_paused) return ESP_ERR_INVALID_STATE;
+    if (!rb_push(IT_PCM, pcm, frames * 2 * sizeof(int16_t), 0)) { s_dropped++; return ESP_ERR_NO_MEM; }
+    return ESP_OK;
+}
+
 void recorder_push_meta(const td_track_meta_t *m)
 {
     if (!s_cache_lock) return;
@@ -208,6 +216,18 @@ static void now_iso(char *out, size_t cap)
     time_t now = time(NULL);
     struct tm tm;
     if (localtime_r(&now, &tm) && tm.tm_year + 1900 >= 2025) strftime(out, cap, "%Y-%m-%dT%H:%M:%S", &tm);
+}
+
+static bool is_mic(void) { return s_codec.codec == TD_CODEC_MIC; }
+
+/* A clip is named after the moment it starts; without a clock it becomes "Track NN". */
+static void mic_meta(td_track_meta_t *m)
+{
+    memset(m, 0, sizeof *m);
+    now_iso(m->title, sizeof m->title);
+    for (char *c = m->title; *c; c++) *c = *c == 'T' ? ' ' : *c == ':' ? '.' : *c;
+    snprintf(m->artist, sizeof m->artist, "Microphones");
+    snprintf(m->genre, sizeof m->genre, "Field Recording");
 }
 
 static void write_tag_sidecar(const track_t *t)
@@ -284,11 +304,12 @@ static void announce_discard(const track_t *t, const names_t *n, uint32_t dur)
 
 static bool keep_track(const track_t *t, uint32_t dur)
 {
+    if (is_mic()) return dur >= MIC_MIN_MS;
     const deck_settings_t *cfg = app_settings();
     return dur >= cfg->min_track_seconds * 1000u && !(t->partial && !cfg->keep_partial_tracks);
 }
 
-static const char *codec_name(td_codec_t c) { return c == TD_CODEC_AAC ? "AAC" : c == TD_CODEC_SBC ? "SBC" : "?"; }
+static const char *codec_name(td_codec_t c) { return c == TD_CODEC_AAC ? "AAC" : c == TD_CODEC_SBC ? "SBC" : c == TD_CODEC_MIC ? "Microphones" : "?"; }
 
 /* Which kind of file the current source and mode produce. */
 static track_kind_t kind_for_source(void)
@@ -457,7 +478,7 @@ static bool opus_file_open(track_t *t)
     opus_tags(t, &n, &g, comment, sizeof comment, id, when, true);
     size_t need = oo_tags_size(&g);
     /* room for tags that are still to come: a little if we already have art, more if not */
-    size_t reserve = need + (t->art ? 4096 : 48 * 1024);
+    size_t reserve = need + (t->art || is_mic() ? 4096 : 48 * 1024);
     t->ow = oo_open(t->tmp, t->ch, s_codec.sample_rate, t->pre_skip, &g, reserve);
     if (!t->ow) {
         ESP_LOGE(TAG, "cannot create %s", t->tmp);
@@ -510,7 +531,8 @@ static void opus_emit(track_t *t, const uint8_t *pkt, size_t len)
     memcpy(t->hold + t->hold_len + 2, pkt, len);
     t->hold_len += 2 + len;
     /* Tags and cover art have usually arrived by now; start writing to the card. */
-    if (!s_sd_failed && (t->real_samples >= (uint64_t)OO_RATE * HOLD_MS / 1000 || t->hold_len >= HOLD_MAX_BYTES))
+    uint32_t hold_ms = is_mic() ? MIC_MIN_MS : HOLD_MS;      /* nothing more to learn about a clip */
+    if (!s_sd_failed && (t->real_samples >= (uint64_t)OO_RATE * hold_ms / 1000 || t->hold_len >= HOLD_MAX_BYTES))
         opus_file_open(t);
 }
 
@@ -736,6 +758,7 @@ static void rotate(bool carry)
     track_t next = { 0 };
     if (carry) {
         next.meta = s_cur.meta;
+        if (is_mic()) mic_meta(&next.meta);
         next.art = dup_art(s_cur.art, s_cur.art_len);
         next.art_len = next.art ? s_cur.art_len : 0;
     } else {
@@ -827,6 +850,7 @@ static void rec_task(void *arg)
         const uint8_t *p = it + sizeof h;
         switch (h.type) {
         case IT_AUDIO:     handle_audio(p, h.len); break;
+        case IT_PCM:       if (!s_sd_failed) pcm_out((const int16_t *)p, h.len / (2 * sizeof(int16_t)), OO_RATE, 2); break;
         case IT_META:      { td_track_meta_t m; memcpy(&m, p, sizeof m); handle_meta(&m); } break;
         case IT_ART:       { art_ref_t a; memcpy(&a, p, sizeof a); handle_art(&a); } break;
         case IT_BOUNDARY:  handle_boundary(); break;
@@ -937,19 +961,24 @@ void recorder_new_tape(void)
     ESP_LOGI(TAG, "new tape: Tape %02u", (unsigned)s_tape_no);
 }
 
-esp_err_t recorder_start(rec_mode_t mode)
+esp_err_t recorder_start(rec_mode_t mode, bool mic)
 {
     if (s_running) return ESP_OK;
     if (!s_rb) return ESP_ERR_INVALID_STATE;   /* no SD card */
 
     memset(&s_cur, 0, sizeof s_cur);
     xSemaphoreTake(s_cache_lock, portMAX_DELAY);
-    s_codec = s_codec_latest;
-    s_cur.meta = s_last_meta;
-    s_cur.art = dup_art(s_last_art, s_last_art_len);
-    s_cur.art_len = s_cur.art ? s_last_art_len : 0;
+    if (mic) {
+        s_codec = (td_codec_info_t){ .codec = TD_CODEC_MIC, .sample_rate = OO_RATE, .channels = 2, .bits_per_sample = 16 };
+        mic_meta(&s_cur.meta);
+    } else {
+        s_codec = s_codec_latest;
+        s_cur.meta = s_last_meta;
+        s_cur.art = dup_art(s_last_art, s_last_art_len);
+        s_cur.art_len = s_cur.art ? s_last_art_len : 0;
+        s_cur.partial = s_last_pos_ms > PARTIAL_AFTER_MS;   /* joined mid-song */
+    }
     xSemaphoreGive(s_cache_lock);
-    s_cur.partial = s_last_pos_ms > PARTIAL_AFTER_MS;   /* joined mid-song */
 
     s_mode = mode;
     s_session_ms = s_track_ms = s_dropped = 0;

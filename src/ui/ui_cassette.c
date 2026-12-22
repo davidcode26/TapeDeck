@@ -1,4 +1,5 @@
 #include "ui/ui_cassette.h"
+#include "ui/ui_text.h"
 #include "esp_heap_caps.h"
 #include <string.h>
 
@@ -22,6 +23,7 @@ typedef struct {
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
     uint8_t *art_data;
+    lv_draw_buf_t *art_small;
     bool spinning, fast;
     float progress;
 } cassette_t;
@@ -43,10 +45,10 @@ static lv_obj_t *text(lv_obj_t *parent, int x, int y, int w, const lv_font_t *fo
 {
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_pos(l, x, y);
-    if (w > 0) { lv_obj_set_width(l, w); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); }
+    if (w > 0) { lv_obj_set_size(l, w, lv_font_get_line_height(font)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); }
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, c, 0);
-    lv_label_set_text(l, s);
+    ui_label(l, s);
     return l;
 }
 
@@ -78,6 +80,7 @@ static void delete_cb(lv_event_t *e)
     lv_anim_delete(c->hub[0], spin_cb);
     lv_anim_delete(c->hub[1], spin_cb);
     if (c->art_data) { lv_image_cache_drop(&c->art_dsc); heap_caps_free(c->art_data); }
+    if (c->art_small) lv_draw_buf_destroy(c->art_small);
     lv_free(c);
 }
 
@@ -145,33 +148,37 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
 void ui_cassette_set_label(lv_obj_t *cas, const char *title, const char *subtitle)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
-    lv_label_set_text(c->title, title ? title : "");
-    lv_label_set_text(c->subtitle, subtitle ? subtitle : "");
+    ui_label(c->title, title ? title : "");
+    ui_label(c->subtitle, subtitle ? subtitle : "");
 }
 
 void ui_cassette_set_side(lv_obj_t *cas, char side)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
     char s[2] = { side, 0 };
-    lv_label_set_text(c->side, s);
+    ui_label(c->side, s);
 }
 
 void ui_cassette_set_footer(lv_obj_t *cas, const char *footer)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
-    lv_label_set_text(c->footer, footer ? footer : "");
+    ui_label(c->footer, footer ? footer : "");
 }
 
 void ui_cassette_set_type(lv_obj_t *cas, const char *type)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
-    lv_label_set_text(c->type, type ? type : "");
+    ui_label(c->type, type ? type : "");
 }
 
 void ui_cassette_set_art(lv_obj_t *cas, uint8_t *jpeg, size_t len)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
     lv_image_set_src(c->art, NULL);
+    if (c->art_small) {
+        lv_draw_buf_destroy(c->art_small);
+        c->art_small = NULL;
+    }
     if (c->art_data) {
         lv_image_cache_drop(&c->art_dsc);
         heap_caps_free(c->art_data);
@@ -192,12 +199,23 @@ void ui_cassette_set_art(lv_obj_t *cas, uint8_t *jpeg, size_t len)
     lv_image_set_src(c->art, &c->art_dsc);
 
     lv_image_header_t hdr;
-    uint32_t w = 200;
-    if (lv_image_decoder_get_info(&c->art_dsc, &hdr) == LV_RESULT_OK && hdr.w) w = hdr.w;
-    lv_image_set_scale(c->art, (uint32_t)(LV_SCALE_NONE * 80 / w));
-    lv_image_set_inner_align(c->art, LV_IMAGE_ALIGN_CENTER);
-    lv_obj_set_hidden(c->art, false);
-    lv_obj_set_hidden(c->art_empty, true);
+    bool ok = lv_image_decoder_get_info(&c->art_dsc, &hdr) == LV_RESULT_OK && hdr.w && hdr.h;   /* no: PNG, progressive */
+    if (ok) {
+        uint32_t side = hdr.w > hdr.h ? hdr.w : hdr.h;
+        lv_image_set_scale(c->art, (uint32_t)(LV_SCALE_NONE * 80 / side));
+        lv_image_set_inner_align(c->art, LV_IMAGE_ALIGN_CENTER);
+        lv_obj_set_hidden(c->art, false);
+        /* Covers in music files are often 1000 pixels and more: decode once, keep the 80x80 result. */
+        c->art_small = lv_snapshot_take(c->art, LV_COLOR_FORMAT_RGB565);
+        ok = c->art_small != NULL;
+    }
+    lv_image_set_src(c->art, ok ? c->art_small : NULL);
+    lv_image_set_scale(c->art, LV_SCALE_NONE);
+    lv_image_cache_drop(&c->art_dsc);
+    heap_caps_free(c->art_data);
+    c->art_data = NULL;
+    lv_obj_set_hidden(c->art, !ok);
+    lv_obj_set_hidden(c->art_empty, ok);
 }
 
 void ui_cassette_set_spinning(lv_obj_t *cas, bool on, bool fast)

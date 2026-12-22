@@ -1,0 +1,15 @@
+#pragma once
+/*
+ * The history screen: a spiral-bound paper calendar with a highlighter stroke for each day's
+ * listening, and a diary open at the chosen day. One month is in memory at a time.
+ * Everything is called under the display lock.
+ */
+#include "lvgl.h"
+#include <stdint.h>
+
+lv_obj_t *ui_history_create(void);
+void      ui_history_open(void);            /* at today, just before the screen shows */
+void      ui_history_refresh(void);         /* the clock or the on/off setting changed */
+
+/* The page for setting the clock, laid over the given screen. */
+void      ui_clock_open(lv_obj_t *screen);

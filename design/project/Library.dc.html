@@ -16,106 +16,167 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
 </style>
 </helmet>
 <div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
-  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: #242328; border-bottom: 1px solid #34333a;">
-    <a href="Deck.dc.html" style="display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 8px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Deck.dc.html" style="display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">
       <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M8 1 L2 7 L8 13" fill="none" stroke="#E9E4DA" stroke-width="2"></path></svg>DECK
     </a>
-    <div role="tablist" aria-label="Browse by" style="display: flex; gap: 8px; margin-left: 8px;">
-      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+    <div role="tablist" aria-label="Sort the tapes by" style="display: flex; gap: 6px; margin-left: 4px;">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
         <button type="button" role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
       </sc-for>
     </div>
-    <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 20px; color: #B98535;">37 TAPES · 1,284 SONGS</div>
+    <a href="Speakers.dc.html" style="margin-left: auto; display: flex; align-items: center; justify-content: center; width: 168px; height: 32px; border: 1px solid #B98535; border-radius: 4px; color: #FFB547; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">KITCHEN SPEAKER</a>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
 
-  <div style="position: absolute; left: 16px; top: 58px; width: 320px; height: 410px; box-sizing: border-box; padding: 10px 14px 10px 8px; background: #A8784A; border-radius: 8px; box-shadow: inset 0 0 0 3px #8d6038, inset 0 8px 14px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 6px;">
-    <div style="align-self: flex-start; padding: 2px 8px; background: #111; color: #F4F1EA; font-size: 12px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1.5deg);">ALBUMS A–Z</div>
-    <sc-for list="{{albums}}" as="a" hint-placeholder-count="7">
-      <button type="button" onClick="{{a.pick}}" aria-pressed="{{a.sel}}" style="{{a.style}}">
-        <span style="width: 8px; align-self: stretch; background: {{a.color}};"></span>
-        <span style="width: 34px; height: 34px; flex-shrink: 0; border-radius: 2px; background: {{a.color}}; color: #F2E8D0; font-family: 'Permanent Marker', cursive; font-size: 18px; line-height: 34px; text-align: center;">{{a.initial}}</span>
-        <span style="display: flex; flex-direction: column; align-items: flex-start; min-width: 0; flex-grow: 1;">
-          <span style="font-family: 'Permanent Marker', cursive; font-size: 16px; line-height: 20px; color: #1F2A5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px;">{{a.title}}</span>
-          <span style="font-size: 12px; line-height: 14px; font-weight: 600; color: #5a5040;">{{a.artist}}</span>
-        </span>
-        <span style="font-size: 12px; font-weight: 700; color: #5a5040; padding-right: 8px;">{{a.count}}</span>
-      </button>
-    </sc-for>
-  </div>
-
-  <div style="position: absolute; left: 352px; top: 58px; width: 396px; height: 410px; box-sizing: border-box; background: #F2E8D0; border-radius: 4px; box-shadow: 0 6px 14px rgba(0,0,0,.5); overflow: hidden;">
-    <div style="height: 10px; background: #E0533D;"></div>
-    <div style="height: 6px; background: #F29A3A;"></div>
-    <div style="display: flex; gap: 12px; padding: 10px 14px 8px;">
-      <div style="width: 72px; height: 72px; flex-shrink: 0; border-radius: 2px; background: {{selColor}}; color: #F2E8D0; font-family: 'Permanent Marker', cursive; font-size: 36px; line-height: 72px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.35);">{{selInitial}}</div>
-      <div style="display: flex; flex-direction: column; min-width: 0; flex-grow: 1; gap: 2px;">
-        <div style="font-family: 'Permanent Marker', cursive; font-size: 22px; line-height: 28px; color: #1F2A5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{selTitle}}</div>
-        <div style="font-size: 14px; font-weight: 600; color: #4a4232;">{{selArtist}} · {{selCount}} songs</div>
-        <div style="display: flex; gap: 8px; margin-top: 4px;">
-          <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 4px; background: #1F2A5C; color: #F2E8D0; text-decoration: none; font-size: 13px; font-weight: 700; letter-spacing: 1.5px;">▶ PLAY ALL</a>
-          <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 4px; border: 2px solid #1F2A5C; color: #1F2A5C; text-decoration: none; font-size: 13px; font-weight: 700; letter-spacing: 1.5px;">SHUFFLE</a>
+  <div style="position: absolute; left: 72px; top: 50px; width: 656px; height: 8px; border-radius: 4px; background: #3B3A41;"></div>
+  <sc-for list="{{faces}}" as="f" hint-placeholder-count="3">
+    <div style="{{f.style}}">
+      <sc-for list="{{f.spines}}" as="s" hint-placeholder-count="7">
+        <div style="{{s.style}}">
+          <button type="button" onClick="{{s.open}}" aria-label="{{s.openLabel}}" style="display: flex; align-items: center; gap: 8px; flex-grow: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;">
+            <span style="{{s.cover}}">{{s.initial}}</span>
+            <span style="display: flex; flex-direction: column; min-width: 0;">
+              <span style="font-family: 'Permanent Marker', cursive; font-size: 17px; line-height: 22px; color: #1F2A5C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{s.title}}</span>
+              <span style="font-size: 13px; line-height: 15px; font-weight: 600; color: #5a5040; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{s.sub}}</span>
+            </span>
+          </button>
+          <button type="button" onClick="{{s.pull}}" aria-pressed="{{s.pulled}}" aria-label="{{s.pullLabel}}" style="{{s.tab}}">{{s.mark}}</button>
         </div>
-      </div>
-    </div>
-    <div style="padding: 0 14px;">
-      <sc-for list="{{tracks}}" as="tr" hint-placeholder-count="8">
-        <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 10px; height: 30px; border-bottom: 1px solid #C9BBA0; text-decoration: none; color: #1F2A5C;">
-          <span style="width: 20px; font-size: 13px; font-weight: 700; color: #7a6f58;">{{tr.n}}</span>
-          <span style="flex-grow: 1; min-width: 0; font-family: 'Permanent Marker', cursive; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{tr.title}}</span>
-          <sc-if value="{{tr.partial}}" hint-placeholder-val="{{ false }}">
-            <span title="Joined mid-song" style="padding: 0 5px; border: 1px solid #B3231D; border-radius: 3px; font-size: 11px; font-weight: 700; color: #B3231D;">PARTIAL</span>
-          </sc-if>
-          <span style="font-size: 11px; font-weight: 700; letter-spacing: .5px; color: #7a6f58;">{{tr.fmt}}</span>
-          <span style="width: 34px; text-align: right; font-size: 13px; font-weight: 600; color: #4a4232;">{{tr.dur}}</span>
-        </a>
       </sc-for>
     </div>
-  </div>
+  </sc-for>
+  <button type="button" onClick="{{prev}}" aria-label="Turn left" style="position: absolute; left: 62px; top: 56px; width: 168px; height: 340px; border: 0; background: linear-gradient(90deg, rgba(0,0,0,.65), rgba(0,0,0,.3)); cursor: pointer;"></button>
+  <button type="button" onClick="{{next}}" aria-label="Turn right" style="position: absolute; left: 570px; top: 56px; width: 168px; height: 340px; border: 0; background: linear-gradient(270deg, rgba(0,0,0,.65), rgba(0,0,0,.3)); cursor: pointer;"></button>
 
-  <nav aria-label="Jump to letter" style="position: absolute; left: 758px; top: 58px; width: 30px; height: 410px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: #A8A4AE;">
-    <sc-for list="{{letters}}" as="l" hint-placeholder-count="26">
-      <span style="{{l.style}}">{{l.ch}}</span>
+  <nav aria-label="Jump to letter" style="position: absolute; left: 40px; top: 396px; width: 720px; height: 26px; box-sizing: border-box; padding: 0 14px; border-radius: 13px; background: #3B3A41; display: flex; justify-content: space-between; align-items: center; font-size: 14px; font-weight: 700; color: #FFB547;">
+    <sc-for list="{{letters}}" as="l" hint-placeholder-count="27">
+      <span>{{l}}</span>
     </sc-for>
   </nav>
+
+  <sc-if value="{{caseOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 40px; top: 54px; width: 720px; height: 366px; box-sizing: border-box; border: 2px solid #3B3A41; border-radius: 8px; background: #0E0D10;">
+      <div style="{{caseCover}}">{{caseInitial}}</div>
+      <div style="position: absolute; left: 14px; top: 170px; width: 156px; display: flex; flex-direction: column; gap: 5px;">
+        <a href="Playing.dc.html" style="{{key}}">PLAY</a>
+        <a href="Playing.dc.html" style="{{key}}">SHUFFLE</a>
+        <button type="button" onClick="{{casePull}}" style="{{key}}">{{caseMark}}</button>
+        <button type="button" onClick="{{closeCase}}" style="{{key}}">PUT BACK</button>
+      </div>
+      <div style="position: absolute; left: 184px; top: 8px; width: 524px; height: 346px; overflow: hidden; border-radius: 3px; background: #F2E8D0;">
+        <div style="height: 6px; background: #E0533D;"></div>
+        <div style="height: 4px; background: #F29A3A;"></div>
+        <div style="padding: 4px 14px 0; font-family: 'Permanent Marker', cursive; font-size: 21px; line-height: 28px; color: #1F2A5C;">{{caseTitle}}</div>
+        <div style="padding: 0 14px 4px; font-size: 14px; font-weight: 600; color: #5a5040;">{{caseSub}}</div>
+        <sc-for list="{{tracks}}" as="tr" hint-placeholder-count="7">
+          <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 12px; height: 37px; padding: 0 14px; border-bottom: 1px solid #C9BBA0; text-decoration: none; color: #1F2A5C;">
+            <span style="width: 20px; text-align: right; font-size: 14px; font-weight: 700; color: #5a5040;">{{tr.n}}</span>
+            <span style="flex-grow: 1; font-family: 'Permanent Marker', cursive; font-size: 17px;">{{tr.title}}</span>
+            <span style="font-size: 14px; font-weight: 600; color: #5a5040;">{{tr.dur}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
+  <div style="position: absolute; left: 0; top: 428px; width: 800px; height: 52px; box-sizing: border-box; padding: 0 8px 0 16px; display: flex; align-items: center; gap: 8px; background: #242328;">
+    <div style="flex-grow: 1; font-size: 20px; font-weight: 600; letter-spacing: .5px;">{{tray}}</div>
+    <sc-for list="{{trayKeys}}" as="k" hint-placeholder-count="4">
+      <button type="button" onClick="{{k.go}}" style="{{k.style}}">{{k.label}}</button>
+    </sc-for>
+  </div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'ALBUMS', album: 1 }; }
+  constructor(props) { super(props); this.state = { tab: 'ALBUMS', side: 1, open: null, mix: { 'Kitchen Radio': 8, 'Midnight Signal': 10 } }; }
+  shelf() {
+    const albums = [
+      ['Analog Hearts', 'Satellite Choir', 9], ['Backseat Cassettes', 'Neon Arcade', 10], ['Copper Harbour', 'Ghost Avenue', 7],
+      ['Drive-In Moon', 'Seafoam Sister', 11], ['Echo Park', 'Polaroid Kids', 12], ['Electric River', 'Winter Parade', 8], ['FM Summer', 'The Dial Tones', 11],
+      ['Grey Skies', 'Velvet Static', 14], ['Harbour Lights', 'Neon Arcade', 9], ['Kitchen Radio', 'Marigold Lane', 8],
+      ['Late Night FM', 'The Dial Tones', 10], ['Long Way Home', 'Copper Moon', 12], ['Midnight Signal', 'Ghost Avenue', 10], ['Neon Glass', 'Neon Arcade', 7],
+      ['Paper Lanterns', 'Glass Harbour', 9], ['Postcards', 'Marigold Lane', 6], ['Rewind', 'Polaroid Kids', 13],
+      ['Saltwater Tapes', 'Seafoam Sister', 9], ['Side B Stories', 'Copper Moon', 10], ['Static & Starlight', 'Polaroid Kids', 12], ['Walkman Weather', 'Juniper Heights', 7],
+    ].map(([title, artist, n]) => ({ title, sub: artist, n }));
+    const songs = (n) => n + ' songs';
+    const by = {
+      ALBUMS: albums,
+      ARTISTS: ['Copper Moon', 'Ghost Avenue', 'Glass Harbour', 'Juniper Heights', 'Marigold Lane', 'Neon Arcade', 'Polaroid Kids', 'Satellite Choir', 'Seafoam Sister', 'The Dial Tones', 'Velvet Static', 'Winter Parade']
+        .map((title, i) => ({ title, n: 14 + (i * 23) % 60, sub: songs(14 + (i * 23) % 60) })),
+      GENRES: [['Dream Pop', 212], ['Electronic', 340], ['Folk', 96], ['Indie Rock', 418], ['Synthpop', 218]].map(([title, n]) => ({ title, n, sub: songs(n) })),
+      SONGS: ['Car Window Down', 'Late Night DJ', 'Midnight Static', 'Ninety-Nine Point Five', 'Pause Button Heart', 'Request Line', 'Side B Forever', 'Turn the Dial']
+        .map((title) => ({ title, n: 1, sub: 'The Dial Tones' })),
+      TAPES: [['Mix 01', 'Your mix', 23], ['Tape 01', 'Recorded', 12], ['Tape 02', 'Recorded', 14], ['Tape 03', 'Recorded', 9]].map(([title, sub, n]) => ({ title, sub, n })),
+    };
+    return by[this.state.tab];
+  }
+  color(name) {
+    const inks = ['#E0533D', '#0F7C8C', '#B5821B', '#7A3FA0', '#3E8E4E', '#2D5BA8', '#C2467A', '#55606E'];
+    let h = 7;
+    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return inks[h % 8];
+  }
+  toggle(item) {
+    const mix = { ...this.state.mix };
+    if (mix[item.title]) delete mix[item.title]; else mix[item.title] = item.n;
+    this.setState({ mix });
+  }
   renderVals() {
-    const tabNames = ['TAPES', 'ARTISTS', 'ALBUMS', 'SONGS'];
-    const tabBase = "height: 34px; padding: 0 12px; border: 0; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 2px; cursor: pointer;";
-    const tabs = tabNames.map((label) => ({
+    const { tab, side, open, mix } = this.state;
+    const shelf = this.shelf();
+    const sides = Math.max(6, Math.ceil(shelf.length / 7));
+    const turn = (d) => () => this.setState({ side: (side + d + sides) % sides });
+    const tabBase = "height: 32px; padding: 0 10px; border: 0; border-radius: 2px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;";
+    const tabs = ['ARTISTS', 'ALBUMS', 'GENRES', 'SONGS', 'TAPES'].map((label) => ({
       label,
-      sel: this.state.tab === label ? 'true' : 'false',
-      style: tabBase + (this.state.tab === label ? ' background: #F4F1EA; color: #111; transform: rotate(-1deg);' : ' background: #111; color: #C9C5CF;'),
-      pick: () => this.setState({ tab: label }),
+      sel: tab === label ? 'true' : 'false',
+      style: tabBase + (tab === label ? ' background: #F4F1EA; color: #111; transform: rotate(-1deg);' : ' background: #111; color: #C9C5CF;'),
+      pick: () => this.setState({ tab: label, side: 0, open: null }),
     }));
-    const data = [
-      { title: 'Backseat Cassettes', artist: 'Neon Arcade', color: '#7A3FA0', count: 10 },
-      { title: 'FM Summer', artist: 'The Dial Tones', color: '#E0533D', count: 11 },
-      { title: 'Grey Skies Mixtape', artist: 'Various · Tape 03', color: '#55606E', count: 14 },
-      { title: 'Kitchen Radio', artist: 'Marigold Lane', color: '#D8A12B', count: 8 },
-      { title: 'Saltwater Tapes', artist: 'Seafoam Sister', color: '#0F7C8C', count: 9 },
-      { title: 'Static & Starlight', artist: 'Polaroid Kids', color: '#2D5BA8', count: 12 },
-      { title: 'Walkman Weather', artist: 'Juniper Heights', color: '#3E8E4E', count: 7 },
-    ];
-    const rowBase = 'display: flex; align-items: center; gap: 8px; height: 46px; padding: 0; border: 0; border-radius: 3px; background: #F2E8D0; text-align: left; cursor: pointer; overflow: hidden;';
-    const albums = data.map((a, i) => ({
-      ...a,
-      initial: a.title[0],
-      sel: this.state.album === i ? 'true' : 'false',
-      style: rowBase + (this.state.album === i ? ' transform: translateX(10px); box-shadow: 0 0 0 3px #FFB547, 0 4px 8px rgba(0,0,0,.4);' : ' box-shadow: 0 2px 3px rgba(0,0,0,.35);'),
-      pick: () => this.setState({ album: i }),
-    }));
-    const sel = data[this.state.album];
-    const names = ['Midnight Static', 'Turn the Dial', 'Ninety-Nine Point Five', 'Request Line', 'Car Window Down', 'Pause Button Heart', 'Late Night DJ', 'Side B Forever'];
-    const durs = ['3:41', '4:02', '3:18', '3:55', '2:59', '4:27', '3:36', '5:04'];
-    const tracks = names.map((t, i) => ({ n: i + 1, title: t, dur: durs[i], fmt: i === 6 ? 'OPUS' : 'M4A', partial: i === 3 }));
-    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((ch) => ({ ch, style: ch === 'F' ? 'color: #FFB547;' : '' }));
+    const faces = [-1, 1, 0].map((d) => {
+      const at = (side + d + sides) % sides;
+      return {
+        style: `position: absolute; top: 56px; left: ${d === 0 ? 230 : d < 0 ? 62 : 570}px; width: ${d === 0 ? 340 : 168}px; height: 340px; box-sizing: border-box; overflow: hidden; background: #0E0D10; border: solid #3B3A41; border-width: 0 2px;`,
+        spines: shelf.slice(at * 7, at * 7 + 7).map((a) => {
+          const inMix = !!mix[a.title];
+          const c = this.color(a.title);
+          return {
+            title: a.title, sub: a.sub, initial: a.title[0], mark: inMix ? '\u2713' : '+',
+            pulled: inMix ? 'true' : 'false',
+            openLabel: 'Open ' + a.title,
+            pullLabel: (inMix ? 'Put back ' : 'Add to your mix: ') + a.title,
+            style: `display: flex; align-items: center; width: 328px; height: 44px; margin: 3px 0 4px ${inMix ? 10 : 4}px; border-radius: 2px; overflow: hidden; background: #F2E8D0;`,
+            cover: `width: 44px; height: 44px; flex-shrink: 0; border-right: 6px solid ${c}; background: linear-gradient(150deg, ${c}, ${this.color(a.sub + a.title)}); color: #F2E8D0; font-family: 'Permanent Marker', cursive; font-size: 22px; line-height: 44px; text-align: center;`,
+            tab: `width: 40px; height: 36px; flex-shrink: 0; margin: 0 4px; border: 0; border-radius: 5px; background: ${inMix ? '#FFB547' : '#D9BE8A'}; color: #1F2A5C; font-size: 22px; font-weight: 800; cursor: pointer;`,
+            open: () => this.setState({ open: a }),
+            pull: () => this.toggle(a),
+          };
+        }),
+      };
+    });
+    const key = "display: flex; align-items: center; justify-content: center; width: 156px; height: 42px; box-sizing: border-box; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; text-decoration: none; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;";
+    const count = Object.values(mix).reduce((a, n) => a + n, 0);
+    const trayKey = (label, w, go) => ({ label, go, style: key.replace('width: 156px; height: 42px', `width: ${w}px; height: 40px; flex-shrink: 0`) });
+    const none = () => {};
+    const o = open || { title: '', sub: '', n: 0 };
+    const c = this.color(o.title);
+    const names = ['Midnight Static', 'Turn the Dial', 'Ninety-Nine Point Five', 'Request Line', 'Car Window Down', 'Pause Button Heart', 'Late Night DJ'];
+    const durs = ['3:41', '4:02', '3:18', '3:55', '2:59', '4:27', '3:36'];
     return {
-      tabs, albums, tracks, letters,
-      selTitle: sel.title, selArtist: sel.artist, selCount: sel.count, selColor: sel.color, selInitial: sel.title[0],
+      tabs, faces, key, prev: turn(-1), next: turn(1),
+      letters: '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+      tray: count ? `YOUR MIX: ${count} songs` : 'Pull tapes out with + to make a mix',
+      trayKeys: count
+        ? [trayKey('PLAY', 100, none), trayKey('SHUFFLE', 110, none), trayKey('SAVE TAPE', 120, none), trayKey('PUT ALL BACK', 136, () => this.setState({ mix: {} }))]
+        : [trayKey('HISTORY', 110, none), trayKey('SHUFFLE', 130, none), trayKey('REPEAT', 130, none)],
+      caseOpen: !!open, caseTitle: o.title, caseInitial: o.title[0] || '', caseSub: `${o.sub} \u00b7 ${o.n} songs`,
+      caseCover: `position: absolute; left: 20px; top: 14px; width: 144px; height: 144px; background: linear-gradient(150deg, ${c}, ${this.color(o.sub + o.title)}); color: #F2E8D0; font-family: 'Permanent Marker', cursive; font-size: 64px; line-height: 144px; text-align: center;`,
+      caseMark: mix[o.title] ? '\u2713 IN YOUR MIX' : '+ ADD TO MIX',
+      casePull: () => this.toggle(o),
+      closeCase: () => this.setState({ open: null }),
+      tracks: names.map((title, i) => ({ n: i + 1, title, dur: durs[i] })),
     };
   }
 }

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: history</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #1F2A5C;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 10px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Deck.dc.html" style="display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 6px; background: #2f2e34; color: #E9E4DA; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">
+      <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M8 1 L2 7 L8 13" fill="none" stroke="#E9E4DA" stroke-width="2"></path></svg>DECK
+    </a>
+    <div style="font-size: 20px; font-weight: 700; letter-spacing: 2px; color: #E9E4DA;">HISTORY</div>
+    <button type="button" onClick="{{toggle}}" aria-pressed="{{onPressed}}" style="margin-left: auto; display: flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{onLabel}}</button>
+    <button type="button" onClick="{{askErase}}" style="display: flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">ERASE ALL</button>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+
+  <div style="position: absolute; left: 14px; top: 74px; width: 418px; height: 398px; border-radius: 3px; background: #F7F1E1; box-shadow: 3px 3px 0 #D8CDB4, 6px 6px 0 #BDB197; overflow: hidden;">
+    <div style="height: 54px; box-sizing: border-box; padding: 10px 4px 0; display: flex; align-items: center; background: #B3231D; color: #F7F1E1;">
+      <button type="button" onClick="{{prevYear}}" aria-label="Previous year" style="height: 42px; width: 40px; border: 0; background: none; color: #F7F1E1; font-size: 22px; font-weight: 800; cursor: pointer;">&laquo;</button>
+      <button type="button" onClick="{{prevMonth}}" aria-label="Previous month" style="height: 42px; width: 40px; border: 0; background: none; color: #F7F1E1; font-size: 22px; font-weight: 800; cursor: pointer;">&lsaquo;</button>
+      <div style="flex-grow: 1; text-align: center; font-family: 'Permanent Marker', cursive; font-size: 26px;">{{monthName}} <span style="font-size: 18px; color: #F3C9BF;">{{year}}</span></div>
+      <button type="button" onClick="{{nextMonth}}" aria-label="Next month" style="height: 42px; width: 40px; border: 0; background: none; color: #F7F1E1; font-size: 22px; font-weight: 800; cursor: pointer;">&rsaquo;</button>
+      <button type="button" onClick="{{nextYear}}" aria-label="Next year" style="height: 42px; width: 40px; border: 0; background: none; color: #F7F1E1; font-size: 22px; font-weight: 800; cursor: pointer;">&raquo;</button>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(7, 58px); padding: 4px 6px 0; text-align: center; font-size: 14px; font-weight: 700; color: #5A5040;">
+      <sc-for list="{{weekdays}}" as="w" hint-placeholder-count="7"><span>{{w}}</span></sc-for>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(7, 58px); padding: 2px 6px 0;">
+      <sc-for list="{{cells}}" as="c" hint-placeholder-count="35">
+        <button type="button" onClick="{{c.pick}}" aria-label="{{c.label}}" aria-pressed="{{c.sel}}" style="{{c.style}}">
+          <span style="{{c.num}}">{{c.day}}</span>
+          <span style="{{c.mark}}">{{c.hours}}</span>
+          <span style="{{c.dot}}"></span>
+          <span style="{{c.ring}}"></span>
+        </button>
+      </sc-for>
+    </div>
+    <div style="position: absolute; left: 14px; bottom: 8px; font-size: 15px; font-weight: 600; color: #5A5040;">{{total}}</div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; left: 29px; top: 60px; display: flex; gap: 16px;">
+    <sc-for list="{{rings}}" as="r" hint-placeholder-count="17"><span style="width: 8px; height: 26px; display: flex; justify-content: center; background: radial-gradient(circle at 4px 22px, #3A0F0D 4px, transparent 4.5px);"><span style="width: 4px; height: 23px; border-radius: 2px; background: linear-gradient(90deg, #E6E4EA, #77757E);"></span></span></sc-for>
+  </div>
+
+  <div style="position: absolute; left: 446px; top: 58px; width: 344px; height: 416px; box-sizing: border-box; padding: 11px; border-radius: 10px; background: #5C2E1B; box-shadow: inset 0 0 0 4px #5C2E1B, inset 0 0 0 5px #B07B4F;">
+    <div style="position: relative; width: 319px; height: 391px; border-radius: 3px; background: #F7F1E1; box-shadow: 3px 3px 0 #D8CDB4; overflow: hidden;">
+      <div style="height: 58px; box-sizing: border-box; padding: 8px 40px 0 14px; border-bottom: 2px solid #E58A84;">
+        <div style="font-family: 'Permanent Marker', cursive; font-size: 19px; line-height: 26px; white-space: nowrap;">{{dayTitle}}</div>
+        <div style="font-size: 14px; font-weight: 600; color: #5A5040;">{{daySum}}</div>
+      </div>
+      <div style="height: 288px; overflow-y: auto; background: linear-gradient(90deg, transparent 78px, #E58A84 78px, #E58A84 79px, transparent 79px);">
+        <sc-for list="{{songs}}" as="s" hint-placeholder-count="6">
+          <a href="Playing.dc.html" style="display: flex; gap: 14px; height: 48px; box-sizing: border-box; padding-top: 4px; border-bottom: 1px solid #BFD0DE; color: #1F2A5C; text-decoration: none;">
+            <span style="width: 70px; flex-shrink: 0; text-align: right; font-size: 14px; font-weight: 600; color: #5A5040;">{{s.time}}<span style="{{s.rec}}">REC</span></span>
+            <span style="min-width: 0;">
+              <span style="display: block; font-family: 'Permanent Marker', cursive; font-size: 17px; line-height: 23px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{s.title}}</span>
+              <span style="display: block; font-size: 14px; line-height: 15px; font-weight: 600; color: #5A5040;">{{s.artist}}</span>
+            </span>
+          </a>
+        </sc-for>
+      </div>
+      <a href="Playing.dc.html" style="position: absolute; left: 76px; bottom: 6px; width: 166px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #1F2A5C; color: #F7F1E1; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1.5px;">PLAY THIS DAY</a>
+    </div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; left: 754px; top: 54px; width: 14px; height: 58px; background: linear-gradient(90deg, #B3231D 70%, #8C1A15 70%); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%);"></div>
+
+  <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; top: 0; width: 800px; height: 480px; background: rgba(0,0,0,.6);">
+      <div role="dialog" aria-label="Erase all history?" style="position: absolute; left: 190px; top: 140px; width: 420px; height: 200px; box-sizing: border-box; padding: 24px; border-top: 8px solid #B3231D; border-radius: 4px; background: #F7F1E1; text-align: center;">
+        <div style="font-family: 'Permanent Marker', cursive; font-size: 26px;">Erase all history?</div>
+        <div style="margin: 8px 0 18px; font-size: 15px; font-weight: 600; color: #5A5040;">Every page, for every year. This can't be undone.<br>Your songs and tapes stay.</div>
+        <div style="display: flex; gap: 14px;">
+          <button type="button" onClick="{{keep}}" style="flex: 1; height: 46px; border: 0; border-radius: 4px; background: #1F2A5C; color: #F7F1E1; font-family: inherit; font-size: 18px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;">KEEP IT</button>
+          <button type="button" onClick="{{erase}}" style="flex: 1; height: 46px; border: 0; border-radius: 4px; background: #B3231D; color: #F7F1E1; font-family: inherit; font-size: 18px; font-weight: 700; letter-spacing: 1.5px; cursor: pointer;">ERASE</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { y: 2026, m: 11, d: 22, on: true, asking: false, erased: false }; }
+  secs(y, m, d) {
+    if (this.state.erased || new Date(y, m, d) > new Date(2026, 11, 22)) return 0;
+    const v = (y * 7 + m * 31 + d * 17 + (d * d) % 11) % 12;
+    return v < 1 ? 0 : v * 3000 + (d * 611) % 1800;
+  }
+  recorded(y, m, d) { return this.secs(y, m, d) > 0 && (d * 5 + m) % 9 === 0; }
+  go(months) {
+    const t = new Date(this.state.y, this.state.m + months, 1);
+    this.setState({ y: t.getFullYear(), m: t.getMonth(), d: 1 });
+  }
+  renderVals() {
+    const { y, m, d, on, asking } = this.state;
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const lead = new Date(y, m, 1).getDay();
+    const len = new Date(y, m + 1, 0).getDate();
+    const long = (s) => (s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, '0')} min`);
+    let sum = 0;
+    const cells = Array.from({ length: Math.ceil((lead + len) / 7) * 7 }, (_, i) => {
+      const day = i - lead + 1;
+      const inside = day >= 1 && day <= len;
+      const s = inside ? this.secs(y, m, day) : 0;
+      sum += s;
+      const today = y === 2026 && m === 11 && day === 22;
+      const w = Math.round(8 + (42 * Math.min(s, 28800)) / 28800);
+      return {
+        day: inside ? day : '', label: inside ? `${months[m]} ${day}` : '', sel: inside && day === d ? 'true' : 'false',
+        hours: s ? (s < 3570 ? `${Math.ceil(s / 60)} m` : `${Math.round(s / 3600)} h`) : '',
+        style: `position: relative; height: 48px; padding: 0; border: 0; border-top: 1px solid ${inside ? '#D8CDB4' : 'transparent'}; background: none; font-family: inherit; cursor: ${inside ? 'pointer' : 'default'};`,
+        num: `display: block; font-family: 'Permanent Marker', cursive; font-size: 18px; line-height: 24px; color: ${today ? '#B3231D' : i % 7 === 0 ? '#8C3A34' : '#1F2A5C'};`,
+        mark: `display: block; width: 44px; margin: 0 7px; height: 17px; border-radius: 3px; font-size: 14px; line-height: 17px; font-weight: 600; color: #5A5040; ${s ? `background: linear-gradient(90deg, #FFE066 ${w}px, transparent ${w}px);` : ''}`,
+        dot: inside && this.recorded(y, m, day) ? 'position: absolute; right: 6px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: #FF3B30;' : 'display: none;',
+        ring: inside && day === d ? 'position: absolute; left: 1px; top: -3px; width: 50px; height: 44px; border: 3px solid #D2352C; border-radius: 48% 52% 46% 54%; transform: rotate(-4deg);' : 'display: none;',
+        pick: () => inside && this.setState({ d: day }),
+      };
+    });
+    const names = [['Midnight Static', 'The Dial Tones'], ['Turn the Dial', 'The Dial Tones'], ['Kitchen Radio', 'Marigold Lane'], ['Saltwater', 'Seafoam Sister'], ['Pause Button Heart', 'Polaroid Kids'], ['Ghost River', 'Copper Moon'], ['Neon Glass', 'Neon Arcade'], ['Request Line', 'The Dial Tones'], ['Paper Lanterns', 'Glass Harbour'], ['Long Way Home', 'Copper Moon']];
+    const s = this.secs(y, m, d);
+    const n = Math.round(s / 215);
+    const rec = this.recorded(y, m, d);
+    const songs = Array.from({ length: Math.min(n, 40) }, (_, i) => {
+      const at = 8 * 60 + (d * 13) % 90 + Math.floor((i * 215) / 60);
+      const [title, artist] = names[(i * 3 + d) % names.length];
+      return {
+        title, artist, time: `${(Math.floor(at / 60) + 11) % 12 + 1}:${String(at % 60).padStart(2, '0')} ${at < 720 ? 'AM' : 'PM'}`,
+        rec: rec && i === 2 ? 'display: block; width: 32px; margin: 2px 0 0 auto; border-radius: 3px; background: #D2352C; color: #F7F1E1; font-size: 12px; line-height: 15px; text-align: center;' : 'display: none;',
+      };
+    });
+    return {
+      year: y, monthName: months[m], weekdays: days.map((x) => x.slice(0, 3)), rings: Array.from({ length: 17 }, (_, i) => i), cells, songs,
+      total: sum ? `${Math.round(sum / 3600)} h of music this month` : 'Nothing written down this month',
+      dayTitle: `${days[new Date(y, m, d).getDay()]}, ${months[m]} ${d}`,
+      daySum: n ? `${n} songs, ${long(s)}${rec ? '  \u2022  1 recorded' : ''}` : 'Nothing written',
+      prevYear: () => this.go(-12), prevMonth: () => this.go(-1), nextMonth: () => this.go(1), nextYear: () => this.go(12),
+      onLabel: on ? 'WRITING: ON' : 'WRITING: OFF', onPressed: on ? 'true' : 'false', toggle: () => this.setState({ on: !on }),
+      asking, askErase: () => this.setState({ asking: true }), keep: () => this.setState({ asking: false }), erase: () => this.setState({ asking: false, erased: true }),
+    };
+  }
+}
+</script>
+</body>
+</html>

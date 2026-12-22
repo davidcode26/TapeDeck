@@ -2,7 +2,7 @@
 
 > **Record off the radio with Tape Deck**
 
-Version 0.1 · December 2026 · Target: Espressif ESP32-S31-Korvo-1 V1.1
+Version 0.1 · December 2026 · Targets: Espressif ESP32-S31-Korvo-1 V1.1 and Waveshare ESP32-S31-Touch-LCD-4.3C
 
 ---
 
@@ -18,7 +18,7 @@ to PLAY**, pick a Bluetooth speaker, and listen to your recordings like a 90s mi
 modern MP3 player, with shuffle.
 
 The whole UI is a love letter to the home cassette deck: a cassette with a handwritten label that
-shows the track info and album art, reels that turn, VU needles that bounce, piano-key transport
+shows the track info and album art, reels that turn, level meters that bounce, piano-key transport
 buttons, a red REC lamp, and a mechanical tape counter.
 
 ### 1.1 Goals
@@ -44,6 +44,8 @@ buttons, a red REC lamp, and a mechanical tape counter.
 
 ## 2. Hardware
 
+The table describes the Korvo-1; §2.2 lists what differs on the Waveshare board.
+
 | Item | Detail | Used for |
 |------|--------|----------|
 | SoC/module | ESP32-S31-WROOM-3: dual-core RISC-V @ 320 MHz, 16 MB flash, 16 MB PSRAM | Everything |
@@ -60,7 +62,7 @@ main playback path.
 
 ### 2.1 Physical button mapping
 
-As built in M1 (`src/app/app_controller.c`). The touch keys on the deck screen send the same
+As built in M1 for the Korvo-1 (`src/board/board_korvo1.c`). The touch keys on the deck screen send the same
 key events, so either works.
 
 | Button | Short press | Long press |
@@ -71,6 +73,25 @@ key events, so either works.
 
 Tapping the cassette (when not recording) opens the browse screen.
 
+### 2.2 Waveshare ESP32-S31-Touch-LCD-4.3C
+
+Build target `ws43c`. Same module, LCD bus, SD and I2C pins; the rest is in `src/board/board_ws43c.c`.
+
+| Item | Difference from the Korvo-1 |
+|------|-----------------------------|
+| Touch | GT911 (INT GPIO2, RST GPIO46) |
+| Backlight | PWM on GPIO47, so a blanked screen really goes dark |
+| Audio | ES8389 on I2S BCLK 37 / WS 38 / DOUT 39 / DIN 42, amp enable GPIO57, left channel only; 2 mics (left and right) |
+| SD power | GPIO56, active low |
+| Buttons | BOOT (GPIO61) only: short PLAY / pause, long STOP. VOL−/VOL+ replace SPLIT on screen in PLAY |
+| LED | Red USER LED on GPIO55 (active low) mirrors the REC lamp |
+| Battery | Li-ion charger + BQ27220 fuel gauge (I2C 0x55) |
+
+**Battery icon:** level and percentage at the right of the top bar on every screen after boot, with a bolt
+while charging, red at 15 % or less. Read every 10 s. Hidden when the gauge doesn't answer (no battery
+connected) and always on the Korvo-1, which has no gauge. The gauge's design capacity isn't programmed yet,
+so the percentage may be off until it matches the battery.
+
 ---
 
 ## 3. Software platform
@@ -78,7 +99,7 @@ Tapping the cassette (when not recording) opens the browse screen.
 | Layer | Choice |
 |-------|--------|
 | Build | PlatformIO, `framework = espidf`, **pioarduino platform 61.04.00** (bundles ESP-IDF **v6.1.1**, the first tagged IDF with official S31 support) |
-| Board | `boards/esp32-s31-korvo-1.json` (local definition) |
+| Boards | `boards/esp32-s31-korvo-1.json`, `boards/esp32-s31-touch-lcd-4.3c.json` (local definitions); code in `src/board/` |
 | BSP | `espressif/esp32_s31_korvo_1` ^1.1 (LCD, touch, SD, codec, buttons, LVGL port) |
 | BT stack | Bluedroid: A2DP sink + source with **external codec** data path, AVRCP CT with **cover art (BIP)** |
 | Codecs | `espressif/esp_audio_codec` ^2.7 (SBC, AAC, LC3 decode; Opus, SBC, AAC encode) + custom aptX/LDAC decoders |
@@ -147,6 +168,8 @@ The user picks a mode in Settings (and on the REC STANDBY screen) with a two-pos
 > which cannot carry AAC. Bluetooth AAC is MPEG-4 AAC-LC, and the standard container for it with
 > tags and cover art is MPEG-4 Part 14 audio, **`.m4a`**. Tape Deck writes `.m4a`. If raw frames
 > are ever wanted, an ADTS `.aac` export can be added, but ADTS cannot hold cover art.
+
+**MIC** is a third position of the same switch: the on-board microphones instead of a phone, always Opus (§5.10).
 
 #### 5.2.1 TYPE I · DIRECT (lossless remux to .m4a)
 
@@ -257,7 +280,7 @@ Tape Deck runs an **AVRCP 1.6 controller** against the phone's target:
 | Track # / total | `TRACK_NUM`, `NUM_TRACKS` | `trkn` / `TRACKNUMBER`, `TRACKTOTAL` |
 | Genre | `GENRE` | `©gen` / `GENRE` |
 | Duration | `PLAYING_TIME` | used for split validation |
-| Recorded on | device clock (set by SNTP whenever Wi-Fi has been used; the board has no backup RTC) | `----:com.tapedeck:recorded` / `RECORDED_ON` (`©day`/`DATE` are left for the album year) |
+| Recorded on | device clock (set by hand in Settings; the Waveshare board has a battery-backed clock chip, the Korvo-1 has none) | `----:com.tapedeck:recorded` / `RECORDED_ON` (`©day`/`DATE` are left for the album year) |
 | Source | phone name + codec | `©cmt` / `COMMENT`: "Recorded by Tape Deck from Pixel 9 · AAC 256k" |
 | Encoder | firmware version | `©too` / `ENCODER` |
 
@@ -307,19 +330,21 @@ default).
 /sdcard/TapeDeck/
 ├── Library/
 │   └── <Artist>/<Album>/
-│       ├── 01 <Title>.m4a | .opus
+│       ├── 01 <Title>.m4a | .opus | .mp3   (your own files: any folders, up to 8 deep)
 │       ├── 01 <Title>.tdmeta.json     (optional sidecar, see §10.3)
 │       └── cover.jpg
-├── Tapes/<Tape name>.m3u8
+├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions | mixes saved on the carousel)
+├── History/2026-12.tsv                 (what was played and recorded, one file a month, §6.7)
 ├── Stems/                              (reserved for the separation companion, §10.3)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
+├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
 └── index.bin                           (library cache, rebuilt if missing)
 ```
 
-- **Card:** SDHC/SDXC formatted **FAT32**, Class 10 / U1 or better. ESP-IDF's FatFs is built
-  with exFAT off (`FF_FS_EXFAT 0` is hard-coded, no Kconfig option), and SDXC cards (64 GB+) ship
-  as exFAT, so reformat them first (macOS: `diskutil eraseDisk FAT32 TAPEDECK MBRFormat diskN`).
-  The deck never formats a card itself. exFAT would need a patched `ffconf.h` (M4).
+- **Card:** SDHC (FAT32) or SDXC (exFAT) as sold, Class 10 / U1 or better, with an MBR partition table
+  or none (GPT isn't supported). The deck never formats a card itself. ESP-IDF hard-codes exFAT off
+  (`FF_FS_EXFAT 0`, no Kconfig option), so `tools/fatfs_patch/patch_fatfs.py` generates `components/fatfs`
+  with it on before every build. `test/host/exfat.sh` checks that driver against an image made by macOS.
 - **Throughput:** the worst case is 256 kbps Opus or about 320 kbps AAC, tiny. Writes are
   batched in 32 KB aligned chunks and `fsync`'d every 5 s so power loss costs at most 5 s.
 - **Power-loss recovery:** in-progress `.m4a` files sit in `.rec/` with two small companions: a
@@ -328,17 +353,37 @@ default).
   `moov`, tags it *partial*, and files it into the library. Plain (non-fragmented) MP4 keeps the
   files maximally compatible. `.opus` files need no journal: Ogg pages carry CRCs, so
   `oo_recover` keeps every complete page, cuts the torn tail, sets EOS and marks the tags *partial*.
+- **Library index** (as built): `index.bin` holds every song's tags, path, size and date, and is only
+  ever added to, so a power cut costs at most the last entry. At boot it is loaded, then a
+  background scan compares it with the card and reads the tags of new or changed files only.
+  Playing and browsing work meanwhile; the scan waits while recording. In memory a song takes about
+  260 bytes (names shared by many songs are stored once), and 3 MB of PSRAM is always left free;
+  if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
+  MP3s; speed on the board is not measured yet.
 - **Free-space gauge:** shown as remaining "minutes of tape" at the current bitrate.
+
+### 5.10 Microphones (as built)
+
+48 kHz stereo PCM goes from the ES8389 to the meters, and while the tape runs through the same ring buffer,
+Opus encoder and crash recovery as Bluetooth audio. REC arms the microphones so the level can be set; PLAY
+starts the tape.
+
+- **AUTO:** the ES8389's own level control: 18.5 dB of preamp plus up to 24 dB, aiming at -12 dB and staying
+  under -4 dB, moving about 12 dB a second. The bits are from Everest's datasheet (rev 5.0, registers 0x29 to
+  0x2D). Linux's driver mislabels the fields and leaves the gain limit at -31 dB, so don't copy it.
+- **MANUAL:** a 12-step fader over the preamp, 3.5 to 36.5 dB, 3 dB a step. It can be moved while recording.
+- **One codec, one user:** speaker and microphones share a chip and a clock, so `board_codec()` is a single
+  device, and the deck sounds let go of it while the microphones are on.
+- **To check on hardware:** the AUTO settings by ear, whether its two channels move together (if not, the
+  stereo image will wander), and how much screen or radio noise the microphones pick up.
 
 ---
 
 ## 6. PLAY: Bluetooth speaker playback
 
-> **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The browse
-> screen has two tabs: **SONGS** (one list sorted Artist → Album → track) and **GENRES** (§6.3.1).
-> Speakers sit on an FM tuning dial beside it (§6.1). REW/FF tap skip tracks; the speaker's own
-> FF/REW hold seeks ±10 s. The song and position survive a reboot when *Resume* is on. Not built
-> yet: Tapes/Artists/Albums views, the shoebox of spines and the A–Z strip. See §6.6 for how
+> **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The library
+> is a turning tape carousel (§6.3), with the FM tuning dial for speakers in a drawer beside it (§6.1). REW/FF tap skip tracks; the speaker's own
+> FF/REW hold seeks ±10 s. The song and position survive a reboot when *Resume* is on. See §6.6 for how
 > track info and cover art reach the speaker.
 
 ### 6.1 Finding a speaker
@@ -358,6 +403,7 @@ default).
 | `.m4a` | No | Decode AAC → SBC (bitpool 53, or the highest the speaker accepts) |
 | `.opus` | Yes | Decode Opus → AAC 256k |
 | `.opus` | No | Decode Opus → SBC |
+| `.mp3` | Either | Decode MP3 → AAC 256k or SBC. Rates from 8 to 48 kHz; encoder delay and padding are trimmed when the file has a LAME header, so albums stay gapless. Free-format MP3 isn't supported. |
 
 Tape Deck asks the speaker for 44.1 kHz stereo (what recordings and almost all music are), so
 `.m4a` passes through and Opus is resampled 48 → 44.1 kHz once. Tracks join gaplessly: the PCM
@@ -367,24 +413,27 @@ cut using the file's duration. Sending is paced to real time with ~120 ms queued
 aptX/LDAC *source* output (the LDAC encoder is open-source) is a stretch goal tied to the §5.3
 vendor-codec patch.
 
-### 6.3 Library browsing (the "shoebox of tapes")
+### 6.3 Library browsing: the tape carousel (as built)
 
-- Browse by **Tapes** (sessions), **Artists**, **Albums**, **Songs**, **Recently recorded**.
-- Kinetic touch scrolling plus an **A–Z index strip** on the right edge. VOL+/VOL− long-press
-  steps through the list when you're across the room.
-- Albums appear as **cassette spines in a shoebox**, each spine showing a thumbnail of the art and a
-  handwritten title. Songs are a ruled J-card track list.
-- Tapping a song plays it in the context of the current list (album, tape, artist or all songs).
+A six-sided cassette rack on a turntable, seen from the front, seven tapes to a side.
 
-#### 6.3.1 Genres (as built)
-
-The GENRES tab lists every genre in the library with its song count, A–Z, and songs with no
-genre tag last as *No genre*. Genre comes from each file's own tag (`©gen` in `.m4a`, `GENRE`
-in Opus; for recordings, whatever the phone sent). Tags are grouped ignoring case and spaces at
-the ends, so "Rock" and "rock " are one genre. **Tap any number of genres to tick them**; the bar
-at the bottom shows how many genres and songs are picked, with **▶ PLAY** (browse order),
-**SHUFFLE** and **CLEAR**. Picks are kept while you move around and dropped only if a genre
-disappears from the library. Up to 16 genres at once.
+- **Turning:** drag it, flick it (it coasts and clicks to a side), tap a neighbouring side, or tap / slide
+  along the **# A–Z** letters on its base.
+- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, or TAPES (recording sessions and saved mixes). Upper
+  and lower case and a leading "The" don't matter. Songs with no artist, album or genre tag take the
+  folder's name or come last.
+- **Each tape** shows the cover, the name in ink and a line below (artist, or how many songs). No cover:
+  the initial on a coloured label, always the same colour for the same name.
+- **Tapping a tape** opens an artist or genre as a rack of its albums, and an album or tape as an
+  open case: large cover, J-card song list, PLAY, SHUFFLE, ADD TO MIX. Tapping a song plays on
+  through that case; on the SONGS shelf, through the whole shelf.
+- **Pulling a tape out** with its **+** tab adds all its songs to the mix, in the order pulled; again puts
+  them back. The tray below then shows the count with PLAY, SHUFFLE, SAVE TAPE
+  (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts.
+- **Covers** are made in the background as tapes come into view, once per album (§5.9), and wait while
+  recording. The decoder reads baseline JPEG only.
+- Only four sides exist as objects and are refilled as they come round, so 20,000 songs scroll like 20.
+- The font has basic Latin only: accents are dropped on screen and other alphabets show as `?`.
 
 ### 6.4 Transport and play order
 
@@ -442,6 +491,22 @@ units fetch art from a source (many only do with phones they recognise), and whe
 speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` and the
 `extra_scripts` line.
 
+### 6.7 Listening history (as built)
+
+- **What:** every song played for 30 s (or half its length, if shorter) and every song recorded, with start
+  time, seconds heard, title, artist, album and file. Seeking doesn't count as listening, pausing doesn't split
+  an entry, and a repeat is a new one. Entries carry their own names, so they outlive the files.
+- **Where:** `History/YYYY-MM.tsv`, tab-separated text, only ever added to and synced after each song. A power
+  cut loses at most the song playing. About 130 bytes each: 6 MB a year at 120 songs a day.
+- **Reading:** one month is in memory at a time (about 0.5 MB for a heavy one), so the size of the whole
+  history doesn't matter. `test/host/test_history.c` checks 80 years, 3.5 million entries.
+- **Without a clock** entries go to `undated.tsv` with the time since power-on. Setting the clock dates
+  the ones from this session; older ones stay listed as *Before the clock was set*.
+- **Clock:** local time, no time zones; summer time is changed by hand. Waveshare: PCF85063A with a coin cell.
+  Korvo-1: lost at power-off.
+- **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, faded titles
+  are no longer on the card. Tapping a song plays the day on from there, each song once.
+
 ---
 
 ## 7. Nostalgia design language
@@ -450,13 +515,13 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 |---------|----------------------|--------------|
 | Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label |
 | Reels | Hubs visible through the window | Spin while recording/playing. Wound-tape amount tracks progress |
-| REC lamp | Red LED next to the REC key | Blinks in standby, solid while recording, mirrored on the RGB LED |
+| REC lamp | Red LED next to the REC key | Blinks in standby, solid while recording, mirrored on the board's LED |
 | Transport keys | Chunky silver piano keys | Touch buttons with a 3D "pressed down" state; REC is red |
 | Tape counter | 3-digit mechanical counter with reset button | Rolling digits. Tap to reset, like the real thing |
-| VU meters | Analogue needle meters, amber backlight | Two meters driven by decoded PCM (≈30 Hz, VU ballistics). *As built:* 20-segment LED-bar meters in the display window (−36…0 dBFS, top three red). DIRECT recordings and AAC passthrough are decoded on the side just for the meters; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
+| VU meters | Segmented LED level meters on a 90s deck | Two meters driven by decoded PCM (≈30 Hz, VU ballistics): 20-segment LED-bar meters in the display window (−36…0 dBFS, top three red). DIRECT recordings and AAC passthrough are decoded on the side just for the meters; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery and Auracast stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
-| Shoebox | Box of tapes under the bed | Library album view |
+| Tape carousel | Spinning cassette rack on the shelf | Library |
 | Sounds (optional) | *Clunk* of keys, motor whirr, auto-stop | Short samples on the onboard speaker; can be muted. *As built:* synthesized at boot (no sample files) at 16 kHz: clunk for REC/PLAY/STOP/PAUSE, click for SPLIT/TYPE, motor whirr for FF/REW, auto-stop thunk at the end of the tape. The speaker's own buttons don't clunk |
 
 **Palette:** faceplate charcoal `#1A191D`, brushed-metal greys, label cream `#F2E8D0`, stripe
@@ -471,13 +536,14 @@ readouts, and a marker/handwriting face for label text.
 The interactive mockups on the design canvas are the visual reference. Summary:
 
 1. **Boot:** cassette slides in, reels turn once, tagline "Record off the radio with Tape Deck".
-2. **Deck (stopped):** cassette, counter, VU meters at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT).
+2. **Deck (stopped):** cassette, counter, VU meters at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
 3. **Rec standby:** blinking REC lamp, "Tape Deck is ready. Pick it on your phone", tape-type switch (DIRECT / OPUS).
 4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), counter, VU meters, SPLIT and PAUSE.
-5. **Library:** tabs (Tapes · Artists · Albums · Songs), shoebox of spines / J-card list, A–Z strip.
+5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), open case with J-card list, letters on the base, mix tray.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
 8. **Settings:** recording mode, Opus bitrate, AAC fallback, splitting rules, art size, sounds, counter style, storage, about.
+9. **History:** spiral-bound wall calendar beside a leather diary open at the chosen day.
 
 ---
 
@@ -485,11 +551,12 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has Type, Opus bitrate,
 > split on track change, shortest song kept, keep partial songs, shuffle, repeat, resume,
-> reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the RGB LED,
+> reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the board LED,
+> history on/off, clock, record from phone or microphones, microphone level,
 > storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
-> choices. The Korvo-1 LCD has no backlight control, so "screen dim" is a black screen that any
-> tap or key brings back. It never blanks while recording or playing (the cassette shows the
-> track); paused or stopped counts as idle, timed from the later of the last touch and when the
+> choices. "Screen dim" is a black screen (the backlight also goes off on the Waveshare board) that any
+> tap or key brings back. It stays on while recording or playing (the cassette shows the
+> track), except on battery, detected by the fuel gauge reading a discharge (no pin senses USB or DC power); paused or stopped counts as idle, timed from the later of the last touch and when the
 > tape stopped. Rows below without a control on the device are not built yet.
 
 | Group | Setting | Default |
@@ -568,7 +635,7 @@ with an NPU) that processes the SDXC card offline:
 
 - **Auracast "radio" mode** (§5.4) with a station memory, like presets on a car radio.
 - **Dubbing:** "high-speed dub" one Tape (session) into a new mixtape.
-- **Line-in recording** from the onboard mics or a future line-in board, like taping the radio by mic.
+- **Line-in recording** from a future line-in board.
 - **J-card printing:** export a printable cassette J-card (PDF via the web UI) for a Tape.
 - **Scrobbling** to Last.fm/ListenBrainz when Wi-Fi is on.
 
@@ -582,7 +649,7 @@ with an NPU) that processes the SDXC card offline:
 | **M1: Record DIRECT** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
 | **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in DIRECT, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
 | **M3: Play** ✅ code complete, not yet run on hardware | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
-| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meters, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, multi-genre play. Still to do: Tapes/Artists/Albums views + shoebox + A–Z strip, VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
+| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meters, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, microphone recording. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M5: More codecs** | aptX / aptX HD (vendor-codec patch), LDAC experiment |
 | **M6: LE Audio** | LC3 unicast sink, Auracast "radio" |
 | **M7+** | Web manager, DJ mode, stem companion |
@@ -606,6 +673,7 @@ with an NPU) that processes the SDXC card offline:
 ## References
 
 - ESP32-S31-Korvo-1 user guide: https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html
+- Waveshare ESP32-S31-Touch-LCD-4.3C: https://docs.waveshare.com/ESP32-S31-Touch-LCD-4.3C · pins: https://github.com/waveshareteam/waveshare_boards
 - BSP: https://github.com/espressif/esp-bsp/tree/master/bsp/esp32_s31_korvo_1
 - ESP-IDF A2DP / AVRCP APIs (v6.1.1): `components/bt/host/bluedroid/api/include/api/esp_a2dp_api.h`, `esp_avrc_api.h`
 - pioarduino platform: https://github.com/pioarduino/platform-espressif32

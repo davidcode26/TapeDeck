@@ -71,7 +71,25 @@ int main(void)
         double snr = snr_db(out44, n, 2, 1000.0 * 48000.0 / 44100.0);
         printf("resample 48k->44.1k 1000 Hz: %zu frames, SNR %.1f dB\n", n, snr);
         CHECK(snr > 75);
-        CHECK(rs_create_rate(2, 32000, 48000) == NULL);
+        CHECK(rs_create_rate(2, 96000, 48000) == NULL);
+    }
+
+    /* the lower MP3 rates, to both link rates */
+    {
+        static const uint32_t lows[] = { 8000, 11025, 12000, 16000, 22050, 24000, 32000 };
+        static int16_t lin[32000 * 2], lout[48100 * 2];
+        for (size_t k = 0; k < 14; k++) {
+            uint32_t ir = lows[k / 2], or_ = k & 1 ? 48000 : 44100;
+            for (uint32_t i = 0; i < ir; i++) lin[2 * i] = lin[2 * i + 1] = (int16_t)lrint(16000 * sin(2 * M_PI * 1000.0 * i / ir));
+            rs_t *d = rs_create_rate(2, ir, or_);
+            CHECK(d && rs_max_out_of(d, ir) <= 48100);
+            size_t n = rs_process(d, lin, ir, lout, rs_max_out_of(d, ir));
+            rs_destroy(d);
+            CHECK(n + 1 >= or_ && n <= or_ + 1);
+            double snr = snr_db(lout, n, 2, 1000.0 * 48000.0 / or_);
+            printf("resample %u -> %u: SNR %.1f dB\n", (unsigned)ir, (unsigned)or_, snr);
+            CHECK(snr > 65);
+        }
     }
 
     /* mono path */

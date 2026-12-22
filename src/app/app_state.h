@@ -13,7 +13,7 @@
 typedef enum {
     DECK_BOOT,
     DECK_STOPPED,
-    DECK_REC_STANDBY,   /* sink discoverable, waiting for audio  */
+    DECK_REC_STANDBY,   /* sink discoverable, waiting for audio; or microphones live, waiting for PLAY */
     DECK_RECORDING,
     DECK_REC_PAUSED,
     DECK_SPEAKER_PICK,  /* inquiry scan for A2DP sinks           */
@@ -25,6 +25,8 @@ typedef enum {
     REC_MODE_LOSSLESS,  /* AAC passthrough → .m4a, no re-encode  */
     REC_MODE_OPUS,      /* best codec negotiated → decode → Opus */
 } rec_mode_t;
+
+typedef enum { REC_SRC_PHONE, REC_SRC_MIC } rec_source_t;   /* MIC always records Opus */
 
 typedef struct {
     rec_mode_t rec_mode;
@@ -43,6 +45,10 @@ typedef struct {
     uint8_t    screen_off_min;        /* 0 = never */
     uint8_t    sounds;                /* deck sounds: 0 off, 1 low, 2 high */
     bool       led_mirror;            /* RGB LED mirrors the REC lamp */
+    bool       history;               /* write down what is played and recorded */
+    uint8_t    rec_source;            /* rec_source_t */
+    bool       mic_auto;              /* the codec chip rides the microphone gain */
+    uint8_t    mic_level;             /* otherwise: 0..MIC_LEVELS-1 */
 } deck_settings_t;
 
 /* where playback stopped, saved in NVS so it survives a reboot */
@@ -54,6 +60,7 @@ void           app_resume_flush(void);                         /* writes NVS if 
 void           app_state_init(void);
 deck_state_t   app_state_get(void);
 void           app_state_request(deck_state_t next);
+void           app_state_rearm(void);      /* in REC_STANDBY: the type or source has changed */
 deck_settings_t *app_settings(void);
 void           app_settings_save(void);
 const char    *app_state_name(deck_state_t s);

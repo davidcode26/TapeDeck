@@ -1,4 +1,7 @@
 #include "ui/ui_settings.h"
+#include "ui/ui_text.h"
+#include "ui/ui_history.h"
+#include "app/clock.h"
 #include "app/app_state.h"
 #include <stdio.h>
 #include <string.h>
@@ -24,7 +27,9 @@ typedef struct {
 
 /* choices in display order; the value sent is values[i] */
 static const item_t k_items[] = {
-    { "RECORDING", "Type", TD_SET_REC_MODE, 2, { "I · DIRECT (.m4a)", "II · OPUS" }, { REC_MODE_LOSSLESS, REC_MODE_OPUS } },
+    { "RECORDING", "Record from", TD_SET_REC_SOURCE, 2, { "Phone (Bluetooth)", "Microphones" }, { REC_SRC_PHONE, REC_SRC_MIC } },
+    { NULL, "Microphone level", TD_SET_MIC_AUTO, 2, { "Set by hand", "Automatic" }, { 0, 1 } },
+    { NULL, "Type (phone)", TD_SET_REC_MODE, 2, { "I · DIRECT (.m4a)", "II · OPUS" }, { REC_MODE_LOSSLESS, REC_MODE_OPUS } },
     { NULL, "Opus bitrate", TD_SET_OPUS_KBPS, 5, { "96 kbps", "128 kbps", "160 kbps", "192 kbps", "256 kbps" }, { 96, 128, 160, 192, 256 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Shortest song kept", TD_SET_MIN_TRACK_S, 4, { "10 s", "20 s", "30 s", "60 s" }, { 10, 20, 30, 60 } },
@@ -36,7 +41,9 @@ static const item_t k_items[] = {
     { "DISPLAY", "Tape counter", TD_SET_COUNTER_TIME, 2, { "Mechanical 000", "Time m:ss" }, { 0, 1 } },
     { NULL, "Blank screen after", TD_SET_SCREEN_OFF_MIN, 5, { "Never", "1 min", "2 min", "5 min", "10 min" }, { 0, 1, 2, 5, 10 } },
     { "SOUND", "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
-    { NULL, "REC lamp on the RGB LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
+    { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
+    { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
+    { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
 };
 #define N_ITEMS (sizeof k_items / sizeof k_items[0])
 
@@ -63,6 +70,11 @@ static int32_t current(td_setting_t w)
     case TD_SET_SCREEN_OFF_MIN: return c->screen_off_min;
     case TD_SET_SOUNDS:         return c->sounds;
     case TD_SET_LED_MIRROR:     return c->led_mirror;
+    case TD_SET_HISTORY:        return c->history;
+    case TD_SET_REC_SOURCE:     return c->rec_source;
+    case TD_SET_MIC_AUTO:       return c->mic_auto;
+    case TD_SET_MIC_LEVEL:      return c->mic_level;
+    case TD_SET_CLOCK:          break;
     }
     return 0;
 }
@@ -77,6 +89,7 @@ static int index_of(const item_t *it)
 static void on_item(lv_event_t *e)
 {
     const item_t *it = lv_event_get_user_data(e);
+    if (it->which == TD_SET_CLOCK) { ui_clock_open(s.scr); return; }
     int i = index_of(it);
     td_setting_change_t c = { it->which, it->values[(i + 1) % it->n] };
     td_post(TD_EVT_UI_SETTING, &c, sizeof c);
@@ -90,18 +103,19 @@ void ui_settings_refresh(void)
     if (!s.scr) return;
     for (size_t k = 0; k < N_ITEMS; k++) {
         int i = index_of(&k_items[k]);
-        char b[32];
-        if (i >= 0) snprintf(b, sizeof b, "%s", k_items[k].names[i]);
+        char b[40];
+        if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
+        else if (i >= 0) snprintf(b, sizeof b, "%s", k_items[k].names[i]);
         else snprintf(b, sizeof b, "%ld", (long)current(k_items[k].which));
-        lv_label_set_text(s.val[k], b);
+        ui_label(s.val[k], b);
     }
 }
 
 void ui_settings_set_info(const char *storage, const char *about)
 {
     if (!s.scr) return;
-    if (storage) lv_label_set_text(s.storage, storage);
-    if (about) lv_label_set_text(s.about, about);
+    if (storage) ui_label(s.storage, storage);
+    if (about) ui_label(s.about, about);
 }
 
 static lv_obj_t *txt(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *t)
@@ -111,7 +125,7 @@ static lv_obj_t *txt(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_co
     if (w) { lv_obj_set_width(l, w); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); }
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, c, 0);
-    lv_label_set_text(l, t);
+    ui_label(l, t);
     return l;
 }
 

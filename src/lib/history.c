@@ -1,0 +1,356 @@
+#include "lib/history.h"
+#include <dirent.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_timer.h"
+static time_t   now(void)    { return time(NULL); }
+static uint32_t uptime(void) { return (uint32_t)(esp_timer_get_time() / 1000000); }
+#else
+time_t   hist_test_now;
+uint32_t hist_test_up;
+static time_t   now(void)    { return hist_test_now; }
+static uint32_t uptime(void) { return hist_test_up; }
+#endif
+
+#define EPOCH_2025 1735689600               /* before this the clock was never set */
+#define FIELDS     8
+
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
+static char     s_root[128], s_dir[160];
+static bool     s_on = true;
+static long     s_boot_at;                  /* undated.tsv: what's after this is from this session */
+static volatile uint32_t s_gen;
+static struct {
+    bool     on;
+    char     title[128], artist[128], album[128], path[256];
+    uint32_t dur, pos, heard, up;           /* ms; up: uptime in s when it began */
+} s_play;
+
+int hist_days_in(int y, int m)
+{
+    static const uint8_t d[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    return m == 2 && ((y % 4 == 0 && y % 100) || y % 400 == 0) ? 29 : d[m - 1];
+}
+
+int hist_weekday(int y, int m, int d)
+{
+    static const uint8_t t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    if (m < 3) y--;
+    return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+}
+
+uint32_t history_generation(void) { return s_gen; }
+
+static void file_name(char *out, size_t n, int y, int m)
+{
+    if (y) snprintf(out, n, "%s/%04d-%02d.tsv", s_dir, y, m);
+    else snprintf(out, n, "%s/undated.tsv", s_dir);
+}
+
+/* ---- writing --------------------------------------------------------------------------------- */
+static void put_field(FILE *f, const char *s)
+{
+    fputc('\t', f);
+    for (; *s; s++) fputc((uint8_t)*s < ' ' ? ' ' : *s, f);
+}
+
+/* for appending; a line torn off by a power cut is closed first, so it can't swallow the next one */
+static FILE *open_end(int y, int m)
+{
+    char p[200];
+    file_name(p, sizeof p, y, m);
+    FILE *f = fopen(p, "r+b");
+    if (!f) return fopen(p, "wb");
+    if (fseek(f, -1, SEEK_END) == 0) {
+        int c = fgetc(f);
+        fseek(f, 0, SEEK_END);
+        if (c != '\n') fputc('\n', f);
+    }
+    return f;
+}
+
+static bool finish(FILE *f)
+{
+    bool ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+    return fclose(f) == 0 && ok;
+}
+
+/* rest: everything after the time, with its leading tab */
+static bool write_line(time_t t, uint32_t up, const char *rest)
+{
+    struct tm tm = { 0 };
+    bool dated = t >= EPOCH_2025 && localtime_r(&t, &tm);
+    FILE *f = dated ? open_end(tm.tm_year + 1900, tm.tm_mon + 1) : open_end(0, 0);
+    if (!f) return false;
+    if (dated) fprintf(f, "%04d-%02d-%02d\t%02d:%02d:%02d%s\n", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                       tm.tm_hour, tm.tm_min, tm.tm_sec, rest);
+    else fprintf(f, "@\t%u%s\n", (unsigned)up, rest);
+    return finish(f);
+}
+
+static void add(hist_kind_t kind, uint32_t up, uint32_t secs, const char *title, const char *artist, const char *album, const char *path)
+{
+    char *rest = NULL;
+    size_t len;
+    FILE *b = open_memstream(&rest, &len);
+    if (!b) return;
+    size_t r = strlen(s_root);
+    if (!strncmp(path, s_root, r) && path[r] == '/') path += r + 1;
+    fprintf(b, "\t%s\t%u", kind == HIST_RECORDED ? "recorded" : "played", (unsigned)secs);
+    put_field(b, title);
+    put_field(b, artist);
+    put_field(b, album);
+    put_field(b, path);
+    if (fclose(b) == 0 && rest) {
+        time_t t = now();
+        if (t >= EPOCH_2025) t -= uptime() - up;
+        write_line(t, up, rest);
+        s_gen++;
+    }
+    free(rest);
+}
+
+/* ---- what is playing --------------------------------------------------------------------------- */
+static void play_end(void)
+{
+    if (!s_play.on) return;
+    s_play.on = false;
+    uint32_t need = s_play.dur && s_play.dur / 2 < 30000 ? s_play.dur / 2 : 30000;
+    if (!s_on || !s_dir[0] || s_play.heard < need) return;
+    if (s_play.dur && s_play.heard + 3000 > s_play.dur && s_play.heard < s_play.dur) s_play.heard = s_play.dur;
+    add(HIST_PLAYED, s_play.up, (s_play.heard + 500) / 1000, s_play.title, s_play.artist, s_play.album, s_play.path);
+}
+
+void history_play_start(const char *title, const char *artist, const char *album, const char *path, uint32_t dur)
+{
+    pthread_mutex_lock(&s_lock);
+    /* the player reopens a song in the middle when the speaker's codec changes: still one listen */
+    if (!s_play.on || strcmp(path, s_play.path) || s_play.pos + 5000 > s_play.dur) {
+        play_end();
+        memset(&s_play, 0, sizeof s_play);
+        s_play.on = true;
+        s_play.up = uptime();
+        s_play.dur = dur;
+        snprintf(s_play.title, sizeof s_play.title, "%s", title);
+        snprintf(s_play.artist, sizeof s_play.artist, "%s", artist);
+        snprintf(s_play.album, sizeof s_play.album, "%s", album);
+        snprintf(s_play.path, sizeof s_play.path, "%s", path);
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
+void history_play_pos(uint32_t ms)
+{
+    pthread_mutex_lock(&s_lock);
+    if (ms > s_play.pos && ms - s_play.pos <= 3000) s_play.heard += ms - s_play.pos;    /* more is a seek */
+    s_play.pos = ms;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void history_play_end(void)
+{
+    pthread_mutex_lock(&s_lock);
+    play_end();
+    pthread_mutex_unlock(&s_lock);
+}
+
+void history_recorded(const char *title, const char *artist, const char *album, const char *path, uint32_t dur)
+{
+    pthread_mutex_lock(&s_lock);
+    uint32_t s = (dur + 500) / 1000, up = uptime();
+    if (s_on && s_dir[0]) add(HIST_RECORDED, up > s ? up - s : 0, s, title, artist, album, path);
+    pthread_mutex_unlock(&s_lock);
+}
+
+/* ---- housekeeping ---------------------------------------------------------------------------------- */
+void history_init(const char *root)
+{
+    snprintf(s_root, sizeof s_root, "%s", root);
+    snprintf(s_dir, sizeof s_dir, "%s/History", root);
+    mkdir(s_dir, 0775);
+    char p[200];
+    struct stat st;
+    file_name(p, sizeof p, 0, 0);
+    s_boot_at = stat(p, &st) == 0 ? (long)st.st_size : 0;
+}
+
+void history_enable(bool on) { s_on = on; }
+
+void history_clock_was_set(void)
+{
+    pthread_mutex_lock(&s_lock);
+    char p[200], line[1200];
+    file_name(p, sizeof p, 0, 0);
+    FILE *f = now() >= EPOCH_2025 && s_dir[0] ? fopen(p, "rb") : NULL;
+    if (f) {
+        bool ok = fseek(f, s_boot_at, SEEK_SET) == 0;
+        while (ok && fgets(line, sizeof line, f)) {
+            char *rest;
+            size_t n = strlen(line);
+            if (strncmp(line, "@\t", 2) || line[n - 1] != '\n') continue;
+            line[n - 1] = 0;
+            uint32_t up = (uint32_t)strtoul(line + 2, &rest, 10);
+            ok = write_line(now() - (time_t)(uptime() - up), up, rest);
+        }
+        fclose(f);
+        if (ok && s_boot_at) ok = truncate(p, s_boot_at) == 0;
+        else if (ok) remove(p);
+        s_gen++;
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
+static bool month_of(const char *name, int *y, int *m)
+{
+    int end = 0;
+    return sscanf(name, "%4d-%2d.tsv%n", y, m, &end) == 2 && end == 11 && !name[11] && *y >= 2000 && *m >= 1 && *m <= 12;
+}
+
+bool history_clear(void)
+{
+    pthread_mutex_lock(&s_lock);
+    bool ok = true, again = true;
+    while (ok && again) {                       /* deleting while listing may skip some: list again */
+        again = false;
+        DIR *d = opendir(s_dir);
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            int y, m;
+            if (!month_of(e->d_name, &y, &m) && strcmp(e->d_name, "undated.tsv")) continue;
+            char p[200];
+            if (e->d_name[0] == 'u') file_name(p, sizeof p, 0, 0);
+            else file_name(p, sizeof p, y, m);
+            if (remove(p) != 0) ok = false;
+            else again = true;
+        }
+        if (d) closedir(d);
+    }
+    s_boot_at = 0;
+    s_play.on = false;                          /* the song playing now included */
+    s_gen++;
+    pthread_mutex_unlock(&s_lock);
+    return ok;
+}
+
+bool history_range(int *y0, int *m0, int *y1, int *m1)
+{
+    int lo = 99999 * 12, hi = 0, y, m;
+    DIR *d = s_dir[0] ? opendir(s_dir) : NULL;
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        if (!month_of(e->d_name, &y, &m)) continue;
+        int v = y * 12 + m - 1;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+    }
+    if (d) closedir(d);
+    if (!hi) return false;
+    *y0 = lo / 12; *m0 = lo % 12 + 1;
+    *y1 = hi / 12; *m1 = hi % 12 + 1;
+    return true;
+}
+
+bool history_has_undated(void)
+{
+    char p[200];
+    struct stat st;
+    file_name(p, sizeof p, 0, 0);
+    return s_dir[0] && stat(p, &st) == 0 && st.st_size > 0;
+}
+
+/* ---- reading ---------------------------------------------------------------------------------------- */
+void history_month_free(hist_month_t *m)
+{
+    free(m->text);
+    free(m->e);
+    memset(m, 0, sizeof *m);
+}
+
+/* splits one line in place; false if it isn't a whole entry of this month */
+static bool parse(hist_month_t *m, char *line, hist_entry_t *e)
+{
+    char *f[FIELDS];
+    for (int i = 0; i < FIELDS; i++) {
+        f[i] = line;
+        line = strchr(line, '\t');
+        if (!line != (i == FIELDS - 1)) return false;
+        if (line) *line++ = 0;
+    }
+    if (m->year) {
+        int y, mo, d, h, mi, s;
+        if (sscanf(f[0], "%d-%d-%d", &y, &mo, &d) != 3 || sscanf(f[1], "%d:%d:%d", &h, &mi, &s) != 3 ||
+            y != m->year || mo != m->month || d < 1 || d > 31) return false;
+        e->day = (uint8_t)d;
+        e->at = (uint32_t)(h * 3600 + mi * 60 + s);
+    } else {
+        e->day = 1;
+        e->at = 0;
+    }
+    e->kind = f[2][0] == 'r' ? HIST_RECORDED : HIST_PLAYED;
+    e->secs = (uint32_t)strtoul(f[3], NULL, 10);
+    e->text = (uint32_t)(f[4] - m->text);
+    return true;
+}
+
+bool history_month(int year, int month, hist_month_t *m)
+{
+    memset(m, 0, sizeof *m);
+    m->year = year;
+    m->month = month;
+    if (!s_dir[0]) return true;
+    pthread_mutex_lock(&s_lock);
+    char p[200];
+    file_name(p, sizeof p, year, month);
+    FILE *f = fopen(p, "rb");
+    bool ok = true;
+    if (f) {
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        ok = size >= 0 && (m->text = malloc((size_t)size + 1));
+        size_t got = ok ? fread(m->text, 1, (size_t)size, f) : 0;
+        fclose(f);
+        uint32_t lines = 0;
+        for (size_t i = 0; i < got; i++) lines += m->text[i] == '\n';
+        ok = ok && (m->e = malloc((lines ? lines : 1) * sizeof *m->e));
+        char *s = m->text, *nl;
+        while (ok && (nl = memchr(s, '\n', got - (size_t)(s - m->text)))) {
+            *nl = 0;
+            hist_entry_t e;
+            if (parse(m, s, &e)) {
+                /* nearly always the latest; earlier only if the clock was put back */
+                uint32_t i = m->n++;
+                for (; i && (m->e[i - 1].day > e.day || (m->e[i - 1].day == e.day && m->e[i - 1].at > e.at)); i--) m->e[i] = m->e[i - 1];
+                m->e[i] = e;
+                *(e.kind == HIST_RECORDED ? &m->recorded[e.day] : &m->played[e.day]) += e.secs;
+            }
+            s = nl + 1;
+        }
+    }
+    pthread_mutex_unlock(&s_lock);
+    if (!ok) { history_month_free(m); return false; }
+    for (uint32_t d = 0, i = 0; d < 33; d++) {
+        while (i < m->n && m->e[i].day < d) i++;
+        m->first[d] = i;
+    }
+    return true;
+}
+
+const char *history_text(const hist_month_t *m, uint32_t i, hist_field_t f)
+{
+    const char *s = m->text + m->e[i].text;
+    while (f--) s += strlen(s) + 1;
+    return s;
+}
+
+void history_full_path(const hist_month_t *m, uint32_t i, char *out, size_t n)
+{
+    snprintf(out, n, "%s/%s", s_root, history_text(m, i, HIST_PATH));
+}

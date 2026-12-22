@@ -39,12 +39,18 @@ CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
 CONFIG_FATFS_API_ENCODING_UTF_8=y
 CONFIG_FATFS_USE_FASTSEEK=y
+# FatFs does not compile with exFAT on (tools/fatfs_patch) unless this is set
+CONFIG_FATFS_USE_LABEL=y
 CONFIG_FATFS_VFS_FSTAT_BLKSIZE=4096
 CONFIG_BSP_SD_MOUNT_POINT="/sdcard"
 
 # ---- LVGL ---------------------------------------------------------------------
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_USE_SNAPSHOT=y
+# LVGL objects live in PSRAM: src/ui/lv_mem_psram.c
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+# app_main reads the song index and repairs interrupted recordings
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 CONFIG_LV_USE_TJPGD=y
 CONFIG_LV_USE_PNG=y
 CONFIG_LV_FONT_MONTSERRAT_14=y

@@ -17,7 +17,7 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 </style>
 </helmet>
 <div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
-  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 10px; background: #242328; border-bottom: 1px solid #34333a;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 16px; display: flex; align-items: center; gap: 8px; background: #242328; border-bottom: 1px solid #34333a;">
     <div style="display: flex; flex-direction: column; flex-grow: 1;">
       <span style="font-size: 20px; line-height: 20px; font-weight: 800; letter-spacing: 5px;">TAPE DECK</span>
       <span style="font-size: 10px; font-weight: 600; letter-spacing: 3px; color: #A8A4AE;">STEREO CASSETTE DECK</span>
@@ -30,6 +30,7 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
     <a href="Settings.dc.html" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 40px; border-radius: 6px; background: #2f2e34;">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5" fill="none" stroke="#E9E4DA" stroke-width="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="#E9E4DA" stroke-width="2" stroke-linecap="round"></path></svg>
     </a>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
 
   <div style="position: absolute; left: 16px; top: 56px; width: 488px; height: 316px; box-sizing: border-box; background: #0E0D10; border: 2px solid #2f2e34; border-radius: 14px; box-shadow: inset 0 4px 14px rgba(0,0,0,.7);">
@@ -53,16 +54,14 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
     </div>
   </div>
 
-  <div style="position: absolute; left: 520px; top: 114px; width: 264px; display: flex; gap: 12px;">
-    <dc-import name="VU" level="0.5" channel="L" hint-size="126px,84px"></dc-import>
-    <dc-import name="VU" level="0.58" channel="R" hint-size="126px,84px"></dc-import>
-  </div>
-
-  <div style="position: absolute; left: 520px; top: 210px; width: 264px; height: 128px; box-sizing: border-box; padding: 12px 14px; background: #0B0A0C; border: 1px solid #34333a; border-radius: 8px; font-family: 'VT323', monospace; color: #FFB547; display: flex; flex-direction: column; gap: 4px;">
+  <div style="position: absolute; left: 520px; top: 114px; width: 264px; height: 224px; box-sizing: border-box; padding: 12px 14px; background: #0B0A0C; border: 1px solid #34333a; border-radius: 8px; font-family: 'VT323', monospace; color: #FFB547; display: flex; flex-direction: column; gap: 4px;">
     <div style="display: flex; justify-content: space-between; font-size: 26px; line-height: 26px; letter-spacing: 1px;"><span>2:14</span><span style="color: #B98535;">/ 3:52</span></div>
     <div style="height: 6px; border-radius: 3px; background: #3a2a10; overflow: hidden;"><div style="width: 58%; height: 6px; background: #FFB547;"></div></div>
     <div style="font-size: 20px; line-height: 21px; color: #E8A23C;">→ Boombox Mini · AAC</div>
     <div style="margin-top: auto; font-size: 18px; line-height: 20px; color: #7CE08A;">✓ PASSTHROUGH, NO RE-ENCODE</div>
+  </div>
+  <div style="position: absolute; left: 534px; top: 286px;">
+    <dc-import name="VU" left="0.6" right="0.7" hint-size="236px,40px"></dc-import>
   </div>
 
   <div style="position: absolute; left: 520px; top: 344px; width: 264px; display: flex; gap: 8px;">
@@ -80,7 +79,7 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 
   <a href="Library.dc.html" aria-label="Open the library" style="position: absolute; left: 672px; top: 394px; width: 112px; height: 60px; box-sizing: border-box; border-radius: 6px; background: #A8784A; box-shadow: 0 4px 0 #6d4a2a, 0 6px 8px rgba(0,0,0,.45); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none;">
     <span style="padding: 2px 8px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-2deg);">LIBRARY</span>
-    <span style="font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #2a1a0c;">SHOEBOX</span>
+    <span style="font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #2a1a0c;">TAPE CAROUSEL</span>
   </a>
 </div>
 </x-dc>

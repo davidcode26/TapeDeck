@@ -10,52 +10,25 @@
 #include "bt/bt_avrc_play.h"
 #include "play/player.h"
 #include "lib/library.h"
+#include "lib/playlist.h"
+#include "lib/thumbs.h"
+#include "lib/history.h"
+#include "app/clock.h"
 #include "rec/recorder.h"
 #include "ui/ui.h"
 #include "audio/deck_sounds.h"
+#include "audio/mic.h"
 #include "app/rec_lamp.h"
-#include "bsp/esp-bsp.h"
-#include "iot_button.h"
+#include "board/board.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
 #include "esp_idf_version.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
-#include <sys/statvfs.h>
+#include <stdlib.h>
 
 static const char *TAG = "ctrl";
-
-/* ---- physical buttons -----------------------------------------------------------
- *   PLAY (BSP "MODE")  short: PLAY / pause / resume   · long: STOP
- *   SET                short: REC                    · long: SPLIT track
- *   VOL+ / VOL−        short: speaker volume         · long: next / previous track
- *                                                      (the phone's while recording, ours while playing)
- */
-typedef struct { td_key_t short_key, long_key; } btn_map_t;
-static const btn_map_t k_map[BSP_BUTTON_NUM] = {
-    [BSP_BUTTON_SET]  = { TD_KEY_REC,      TD_KEY_SPLIT },
-    [BSP_BUTTON_MODE] = { TD_KEY_PLAY,     TD_KEY_STOP  },
-    [BSP_BUTTON_VOLP] = { TD_KEY_VOL_UP,   TD_KEY_FF    },
-    [BSP_BUTTON_VOLM] = { TD_KEY_VOL_DOWN, TD_KEY_REW   },
-};
-
-static void btn_short(void *h, void *arg) { (void)h; td_key(k_map[(int)(intptr_t)arg].short_key, false); }
-static void btn_long(void *h, void *arg)  { (void)h; td_key(k_map[(int)(intptr_t)arg].long_key, true); }
-
-static void buttons_init(void)
-{
-    button_handle_t btns[BSP_BUTTON_NUM] = { 0 };
-    int n = 0;
-    if (bsp_iot_button_create(btns, &n, BSP_BUTTON_NUM) != ESP_OK) {
-        ESP_LOGW(TAG, "buttons unavailable");
-        return;
-    }
-    for (int i = 0; i < n && i < BSP_BUTTON_NUM; i++) {
-        iot_button_register_cb(btns[i], BUTTON_SINGLE_CLICK, NULL, btn_short, (void *)(intptr_t)i);
-        iot_button_register_cb(btns[i], BUTTON_LONG_PRESS_START, NULL, btn_long, (void *)(intptr_t)i);
-    }
-}
 
 /* ---- keys -> state ------------------------------------------------------------------ */
 static void go(deck_state_t s)
@@ -75,6 +48,7 @@ static void enter_play(void)
     go(DECK_SPEAKER_PICK);
 }
 
+static bool s_scanning;                    /* a library scan is running */
 static void play_from_at(uint32_t id, uint32_t start_ms);
 static void play_from(uint32_t id) { play_from_at(id, 0); }
 
@@ -90,7 +64,7 @@ static void play_resume(void)
 static void play_from_at(uint32_t id, uint32_t start_ms)
 {
     enter_play();
-    if (!library_count()) { ui_flash("No songs yet: record some first"); ui_show_browse(); return; }
+    if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); ui_show_browse(); return; }
     if (id == LIB_NONE || library_pos_of(id) == LIB_NONE) {
         lib_track_t t;
         id = library_at(0, &t) ? t.id : 0;
@@ -111,13 +85,31 @@ static void change_volume(int delta)
     ui_flash(m);
 }
 
+/* ---- microphones ---- */
+static bool mic_source(void) { return app_settings()->rec_source == REC_SRC_MIC; }
+
+static void set_mic_level(bool automatic, int level)
+{
+    deck_settings_t *cfg = app_settings();
+    cfg->mic_auto = automatic;
+    cfg->mic_level = (uint8_t)(level < 0 ? 0 : level >= MIC_LEVELS ? MIC_LEVELS - 1 : level);
+    mic_set_level(cfg->mic_auto, cfg->mic_level);
+}
+
+/* the source or type changed while the deck was ready to record */
+static void rearm(void)
+{
+    if (app_state_get() != DECK_REC_STANDBY) return;
+    app_state_rearm();
+    if (app_state_get() == DECK_STOPPED) ui_flash("The microphones didn't start");
+}
+
 /* ---- settings ---- */
 static void settings_info(void)
 {
     char st[160], ab[200];
-    struct statvfs v;
-    if (statvfs(TD_ROOT, &v) == 0) {
-        uint64_t fr = (uint64_t)v.f_bavail * v.f_frsize, tot = (uint64_t)v.f_blocks * v.f_frsize;
+    uint64_t tot, fr;
+    if (board_sd_space(&tot, &fr)) {
         snprintf(st, sizeof st, "%u songs in the library\n%.1f GB free of %.1f GB  (about %lu h of Opus 160)",
                  (unsigned)library_count(), fr / 1e9, tot / 1e9, (unsigned long)(fr * 8 / 160000 / 3600));
     } else {
@@ -136,13 +128,18 @@ static void apply_setting(const td_setting_change_t *c)
     bool writing = st == DECK_RECORDING || st == DECK_REC_PAUSED;
     int32_t v = c->value;
     switch (c->which) {
+    case TD_SET_REC_SOURCE:
     case TD_SET_REC_MODE:
     case TD_SET_OPUS_KBPS:
         if (writing) { ui_flash("Stop recording to change this"); return; }
-        if (c->which == TD_SET_REC_MODE) cfg->rec_mode = (rec_mode_t)v;
+        if (c->which == TD_SET_REC_SOURCE) cfg->rec_source = (uint8_t)v;
+        else if (c->which == TD_SET_REC_MODE) cfg->rec_mode = (rec_mode_t)v;
         else cfg->opus_bitrate_kbps = (uint16_t)v;
-        if (st == DECK_REC_STANDBY) bt_sink_enable("Tape Deck", cfg->rec_mode);   /* re-advertise codecs */
+        if (c->which != TD_SET_OPUS_KBPS && !(mic_source() && c->which == TD_SET_REC_MODE)) rearm();
+        ui_set_state(app_state_get());
         break;
+    case TD_SET_MIC_AUTO:       set_mic_level(v, cfg->mic_level); break;
+    case TD_SET_MIC_LEVEL:      set_mic_level(false, v); break;
     case TD_SET_AUTO_SPLIT:     cfg->auto_split_tracks = v; break;
     case TD_SET_MIN_TRACK_S:    cfg->min_track_seconds = (uint16_t)v; break;
     case TD_SET_KEEP_PARTIAL:   cfg->keep_partial_tracks = v; break;
@@ -154,19 +151,59 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_SCREEN_OFF_MIN: cfg->screen_off_min = (uint8_t)v; break;
     case TD_SET_SOUNDS:         cfg->sounds = (uint8_t)v; break;
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
+    case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
+    case TD_SET_CLOCK:          return;
     }
     app_settings_save();
     ui_settings_changed();
 }
 
-static bool s_rebuilding;
+/* before each file: recording has the card to itself, and the lists follow along every 2 s */
+static void scan_tick(void)
+{
+    static TickType_t last;
+    static uint32_t shown;
+    while (app_state_get() == DECK_RECORDING) vTaskDelay(pdMS_TO_TICKS(1000));
+    TickType_t now = xTaskGetTickCount();
+    if (now - last < pdMS_TO_TICKS(2000)) return;
+    last = now;
+    lib_status_t s;
+    library_status(&s);
+    if (s.added != shown) td_post(TD_EVT_LIBRARY_PROGRESS, NULL, 0);
+    shown = s.added;
+}
 
-static void rebuild_task(void *arg)
+static void scan_task(void *arg)
 {
     (void)arg;
-    int n = library_rescan();
-    td_post(TD_EVT_LIBRARY_REBUILT, &n, sizeof n);
+    library_scan(scan_tick);
+    td_post(TD_EVT_LIBRARY_REBUILT, NULL, 0);
     vTaskDelete(NULL);
+}
+
+/* checks the card for new, changed and removed songs; everything works meanwhile */
+static void start_scan(void)
+{
+    if (s_scanning) return;
+    s_scanning = true;
+    if (xTaskCreatePinnedToCore(scan_task, "libscan", 8192, NULL, 2, NULL, 0) != pdPASS) s_scanning = false;
+}
+
+static void scan_info(void)
+{
+    lib_status_t s;
+    library_status(&s);
+    char m[120];
+    if (s.scanning) {
+        snprintf(m, sizeof m, "Reading the card: %u songs so far (%u new)", (unsigned)library_count(), (unsigned)s.added);
+        ui_settings_info(m, NULL);
+        return;
+    }
+    settings_info();
+    if (s.full) snprintf(m, sizeof m, "The library is full at %u songs", (unsigned)library_count());
+    else if (s.added) snprintf(m, sizeof m, "Library: %u song%s added", (unsigned)s.added, s.added == 1 ? "" : "s");
+    else return;
+    ui_flash(m);
 }
 
 static void on_key(const td_key_event_t *k)
@@ -177,12 +214,17 @@ static void on_key(const td_key_event_t *k)
     switch (k->key) {
     case TD_KEY_REC:
         if (play) go(DECK_STOPPED);
-        if (app_state_get() == DECK_STOPPED) go(DECK_REC_STANDBY);
+        if (app_state_get() == DECK_STOPPED) {
+            go(DECK_REC_STANDBY);
+            if (app_state_get() == DECK_STOPPED) ui_flash("The microphones didn't start");
+        }
+        else if (st == DECK_REC_STANDBY && mic_source()) go(DECK_RECORDING);
         break;
     case TD_KEY_PLAY:
     case TD_KEY_PAUSE:
         if (st == DECK_RECORDING) go(DECK_REC_PAUSED);
         else if (st == DECK_REC_PAUSED) go(DECK_RECORDING);
+        else if (st == DECK_REC_STANDBY && mic_source()) go(DECK_RECORDING);
         else if (st == DECK_REC_STANDBY && k->key == TD_KEY_PLAY) bt_sink_remote_play_pause();  /* start the phone */
         else if (st == DECK_PLAYING) player_pause(true);
         else if (st == DECK_PAUSED) player_pause(false);
@@ -202,33 +244,42 @@ static void on_key(const td_key_event_t *k)
         else if (st != DECK_STOPPED) { go(DECK_STOPPED); ui_show_deck_anim(); }
         break;
     case TD_KEY_SPLIT:
-        if (st == DECK_RECORDING) { recorder_split_now(); bt_sink_refresh_metadata(); ui_flash("CUT"); }
+        if (st == DECK_RECORDING) { recorder_split_now(); if (!mic_source()) bt_sink_refresh_metadata(); ui_flash("CUT"); }
         break;
     case TD_KEY_MODE: {
         if (st != DECK_STOPPED && st != DECK_REC_STANDBY) { ui_flash("Stop recording to change TYPE"); break; }
         deck_settings_t *cfg = app_settings();
-        cfg->rec_mode = cfg->rec_mode == REC_MODE_LOSSLESS ? REC_MODE_OPUS : REC_MODE_LOSSLESS;
+        if (mic_source()) { cfg->rec_source = REC_SRC_PHONE; cfg->rec_mode = REC_MODE_LOSSLESS; }
+        else if (cfg->rec_mode == REC_MODE_LOSSLESS) cfg->rec_mode = REC_MODE_OPUS;
+        else cfg->rec_source = REC_SRC_MIC;
         app_settings_save();
-        ui_set_state(st);
-        ui_flash(cfg->rec_mode == REC_MODE_LOSSLESS
+        ui_settings_changed();
+        ui_flash(mic_source() ? "MIC: records the room to Opus" : cfg->rec_mode == REC_MODE_LOSSLESS
                      ? "TYPE I · DIRECT: AAC kept bit-for-bit as .m4a (SBC phones record Opus)"
                      : "TYPE II · OPUS: any phone, re-encoded to Opus");
+        rearm();
+        ui_set_state(app_state_get());
         break;
     }
     case TD_KEY_FF:
-        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) bt_sink_remote_next();
+        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_next(); }
         else if (st == DECK_PLAYING || st == DECK_PAUSED) { if (k->long_press) player_seek_ms(10000); else player_next(); }
         break;
     case TD_KEY_REW:
-        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) bt_sink_remote_prev();
+        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_prev(); }
         else if (st == DECK_PLAYING || st == DECK_PAUSED) { if (k->long_press) player_seek_ms(-10000); else player_prev(); }
         break;
     case TD_KEY_VOL_UP:
-        if (play) change_volume(8);
+    case TD_KEY_VOL_DOWN: {
+        int d = k->key == TD_KEY_VOL_UP ? 1 : -1;
+        if (play) change_volume(8 * d);
+        else if (mic_source() && !app_settings()->mic_auto && st != DECK_STOPPED) {
+            set_mic_level(false, (int)app_settings()->mic_level + d);
+            app_settings_save();
+            ui_settings_changed();
+        }
         break;
-    case TD_KEY_VOL_DOWN:
-        if (play) change_volume(-8);
-        break;
+    }
     default:
         break;
     }
@@ -283,7 +334,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
     case TD_EVT_REC_TRACK_SAVED: {
         const td_saved_track_t *t = data;
-        if (library_add(t->path) != LIB_NONE) ui_library_changed();
+        uint32_t lib = library_add(t->path);
+        if (lib != LIB_NONE) ui_library_changed();
+        history_recorded(t->title, t->artist, lib != LIB_NONE ? library_text(lib, LIB_ALBUM) : "", t->path, t->duration_ms);
         snprintf(msg, sizeof msg, "SAVED %s%s", t->title, t->partial ? " (partial)" : "");
         ui_flash(msg);
         break;
@@ -297,6 +350,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         case TD_REC_ERR_RATE:     ui_flash("Unsupported sample rate"); break;
         case TD_REC_ERR_CODEC:    ui_flash("Codec error: not recording"); break;
         case TD_REC_ERR_SD_WRITE: ui_flash("SD card error: is it full?"); break;
+        case TD_REC_ERR_MIC:      ui_flash("The microphones stopped"); break;
         case TD_REC_ERR_OVERRUN:  ui_flash("SD card too slow: audio dropped"); break;
         }
         break;
@@ -334,12 +388,14 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const td_now_playing_t *np = data;
         s_last_id = np->id;
         app_resume_set(np->id, 0);
+        history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
         ui_set_now_playing(np);
         break;
     }
     case TD_EVT_PLAYBACK_STATE: {
         td_play_state_t ps = *(const td_play_state_t *)data;
         if (ps == TD_PLAY_PAUSED) app_resume_flush();
+        if (ps == TD_PLAY_STOPPED) history_play_end();
         if (!is_play_state(st)) break;
         if (ps == TD_PLAY_PLAYING) app_state_request(DECK_PLAYING);
         else if (ps == TD_PLAY_PAUSED || ps == TD_PLAY_WAITING) app_state_request(DECK_PAUSED);
@@ -350,6 +406,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
     case TD_EVT_PLAYBACK_POS:
         ui_set_play_pos(*(const uint32_t *)data);
+        history_play_pos(*(const uint32_t *)data);
         if (player_current_id() != LIB_NONE) app_resume_set(player_current_id(), *(const uint32_t *)data);
         break;
     case TD_EVT_PLAYBACK_ART: {
@@ -368,19 +425,36 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         play_from(*(const uint32_t *)data);
         ui_show_deck_anim();
         break;
-    case TD_EVT_UI_PLAY_GENRE: {
-        const td_genre_req_t *r = data;
+    case TD_EVT_UI_PLAY_LIST: {
+        const td_list_req_t *r = data;
         enter_play();
         if (!bt_source_connected()) ui_flash("Pick a speaker: the music starts when it connects");
-        const char *g[TD_MAX_GENRES];
-        for (int i = 0; i < r->n && i < TD_MAX_GENRES; i++) g[i] = r->genre[i];
-        player_play_genres(g, r->n, r->shuffle);
-        if (r->n == 1) snprintf(msg, sizeof msg, "%s%s", r->shuffle ? "SHUFFLE  " : "", r->genre[0][0] ? r->genre[0] : "No genre");
-        else snprintf(msg, sizeof msg, "%s%u GENRES", r->shuffle ? "SHUFFLE  " : "", (unsigned)r->n);
-        ui_flash(msg);
+        player_play_list(r->ids, r->n, r->first, r->shuffle);        /* takes the list */
+        ui_set_modes(r->shuffle, app_settings()->repeat);
         ui_show_deck_anim();
         break;
     }
+    case TD_EVT_UI_SAVE_LIST: {
+        const td_list_req_t *r = data;
+        playlist_t made;
+        if (playlist_save_mix(TD_TAPE_DIR, r->ids, r->n, &made) == 0)
+            snprintf(msg, sizeof msg, "Saved as %s: it's under TAPES", made.name);
+        else snprintf(msg, sizeof msg, "Couldn't save the mix: is the card full?");
+        free(r->ids);
+        ui_note(msg);
+        break;
+    }
+    case TD_EVT_UI_HISTORY:
+        ui_show_history();
+        break;
+    case TD_EVT_UI_CLEAR_HISTORY:
+        ui_flash(history_clear() ? "History erased" : "Couldn't erase all of the history");
+        break;
+    case TD_EVT_UI_SET_CLOCK:
+        clock_set((time_t)*(const int64_t *)data);
+        history_clock_was_set();
+        ui_settings_changed();
+        break;
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;
         enter_play();
@@ -419,20 +493,17 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         apply_setting((const td_setting_change_t *)data);
         break;
     case TD_EVT_UI_REBUILD_LIBRARY: {
-        if (s_rebuilding) break;
-        if (st != DECK_STOPPED && st != DECK_SPEAKER_PICK && st != DECK_REC_STANDBY) {
-            ui_settings_info("Stop the tape first, then rebuild.", NULL);
-            break;
-        }
-        s_rebuilding = true;
-        ui_settings_info("Rebuilding the library…", NULL);
-        if (xTaskCreatePinnedToCore(rebuild_task, "librescan", 8192, NULL, 3, NULL, 0) != pdPASS) s_rebuilding = false;
+        ui_settings_info("Checking the card for songs…", NULL);
+        thumbs_retry_missing();
+        start_scan();
         break;
     }
     case TD_EVT_LIBRARY_REBUILT:
-        s_rebuilding = false;
+        s_scanning = false;
+        /* fall through */
+    case TD_EVT_LIBRARY_PROGRESS:
         ui_library_changed();
-        settings_info();
+        scan_info();
         break;
     case TD_EVT_UI_COUNTER_RESET:
         ui_counter_reset();
@@ -453,10 +524,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 void app_controller_init(void)
 {
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);
-    buttons_init();
+    board_buttons_init();
     rec_lamp_init();
     deck_sounds_init();
     ui_set_modes(app_settings()->shuffle, app_settings()->repeat);
     ui_library_changed();
     ui_set_state(app_state_get());
+    start_scan();
 }

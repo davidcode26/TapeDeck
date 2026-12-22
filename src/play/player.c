@@ -1,6 +1,7 @@
 #include "play/player.h"
 #include "audio/vu.h"
 #include "play/media_read.h"
+#include "lib/cover.h"
 #include "lib/library.h"
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
@@ -10,6 +11,7 @@
 #include "app/app_events.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_opus_dec.h"
+#include "decoder/impl/esp_mp3_dec.h"
 #include "encoder/impl/esp_sbc_enc.h"
 #include "encoder/impl/esp_aac_enc.h"
 #include "esp_heap_caps.h"
@@ -31,9 +33,9 @@ static const char *TAG = "player";
 #define POS_EVERY_MS   1000
 
 typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE } cmd_kind_t;
-typedef struct { cmd_kind_t kind; int32_t arg; } cmd_t;
+typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n; } cmd_t;    /* ids: C_PLAY, owned; NULL = the library */
 
-typedef enum { DEC_NONE, DEC_AAC, DEC_OPUS } dec_kind_t;
+typedef enum { DEC_NONE, DEC_AAC, DEC_OPUS, DEC_MP3 } dec_kind_t;
 
 /* everything about the track being read (which, in transcode mode, is what is heard
  * give or take one encoder frame) */
@@ -43,7 +45,7 @@ typedef struct {
     lib_track_t     t;
     bool            pass;          /* AAC passthrough */
     uint64_t        in_samples;    /* source-rate samples consumed from this track (after trim) */
-    uint64_t        skip;          /* Opus pre-skip still to drop */
+    uint64_t        skip;          /* decoded samples still to drop (Opus and MP3: encoder delay, seek run-up) */
     uint64_t        end;           /* total samples to output (0 = unknown) */
 } track_t;
 
@@ -61,10 +63,7 @@ static track_t   s_cur;
 static volatile uint32_t s_pos_ms;
 static volatile uint32_t s_start_ms;          /* C_PLAY: start this far into the first track */
 static volatile uint32_t s_cur_id = 0xFFFFFFFFu;
-static char      s_genre[PLAYER_MAX_GENRES][64];   /* queue filter */
-static const char *s_genre_p[PLAYER_MAX_GENRES];
-static uint32_t  s_ngenre;
-static bool      s_genre_on;
+static uint32_t *s_list, s_nlist;             /* what is being played, in its own order; NULL = the library */
 static uint32_t  s_last_pos_post;
 
 /* decode */
@@ -114,17 +113,19 @@ static void dec_close(void)
 {
     if (s_dec_kind == DEC_AAC) esp_aac_dec_close(s_dec);
     else if (s_dec_kind == DEC_OPUS) esp_opus_dec_close(s_dec);
+    else if (s_dec_kind == DEC_MP3) esp_mp3_dec_close(s_dec);
     s_dec = NULL;
     s_dec_kind = DEC_NONE;
 }
 
 static bool dec_open(const media_info_t *mi)
 {
-    dec_kind_t want = mi->fmt == MF_OPUS ? DEC_OPUS : DEC_AAC;
+    dec_kind_t want = mi->fmt == MF_OPUS ? DEC_OPUS : mi->fmt == MF_MP3 ? DEC_MP3 : DEC_AAC;
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
     if (s_dec && s_dec_kind == want && s_dec_rate == rate && s_dec_ch == mi->channels) {
         /* same stream shape: keep the decoder for a gapless join, but drop its state */
         if (want == DEC_OPUS) esp_opus_dec_reset(s_dec);
+        if (want == DEC_MP3) esp_mp3_dec_reset(s_dec);
         return true;
     }
     dec_close();
@@ -136,6 +137,8 @@ static bool dec_open(const media_info_t *mi)
         c.bits_per_sample = 16;
         c.no_adts_header = true;
         rc = esp_aac_dec_open(&c, sizeof c, &s_dec);
+    } else if (want == DEC_MP3) {
+        rc = esp_mp3_dec_open(NULL, 0, &s_dec);
     } else {
         esp_opus_dec_cfg_t c = ESP_OPUS_DEC_CONFIG_DEFAULT();
         c.sample_rate = 48000;
@@ -217,7 +220,7 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
-    const char *in = t->mi.fmt == MF_OPUS ? "Opus" : "AAC";
+    const char *in = t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : "AAC";
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
     if (t->pass) snprintf(out, cap, "AAC passthrough \xE2\x9C\x93");
     else snprintf(out, cap, "%s \xE2\x86\x92 %s %u kHz", in, o, (unsigned)(l->sample_rate / 1000));
@@ -228,25 +231,7 @@ static void load_art(const lib_track_t *t)
     uint8_t *img = NULL;
     size_t len = 0;
     bt_avrc_play_set_art_path(t->path);                    /* for the album's thumb.jpg */
-    if (t->has_art) media_cover(t->path, &img, &len);
-    if (!img) {                                            /* the album folder's cover.jpg */
-        char p[300];
-        snprintf(p, sizeof p, "%s", t->path);
-        char *slash = strrchr(p, '/');
-        if (slash) {
-            strcpy(slash + 1, "cover.jpg");
-            FILE *f = fopen(p, "rb");
-            if (f) {
-                fseek(f, 0, SEEK_END);
-                long n = ftell(f);
-                fseek(f, 0, SEEK_SET);
-                if (n > 0 && n < 2 * 1024 * 1024 && (img = ps_malloc((size_t)n)) && fread(img, 1, (size_t)n, f) == (size_t)n)
-                    len = (size_t)n;
-                else { free(img); img = NULL; }
-                fclose(f);
-            }
-        }
-    }
+    cover_load(t, &img, &len);
     bt_avrc_play_set_art(img, len, t->id);                 /* copies what it needs */
     if (img) {
         td_cover_art_t a = { .jpeg = img, .len = len, .is_thumbnail = false };
@@ -274,12 +259,8 @@ static bool open_track(uint32_t qpos, bool announce)
     s_cur_id = s_cur.t.id;
     const bt_src_link_t *l = bt_source_link();
     s_cur.pass = can_pass(&s_cur.mi, l);
-    if (s_cur.mi.fmt == MF_OPUS) {
-        s_cur.skip = s_cur.mi.pre_skip;
-        s_cur.end = s_cur.mi.total_samples;
-    } else {
-        s_cur.end = s_cur.mi.total_samples;    /* stts total; trims encoder padding at the end */
-    }
+    s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
+    s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
     if (!s_cur.pass && !dec_open(&s_cur.mi)) { close_track(); return false; }
     s_qpos = qpos;
     s_pos_ms = 0;
@@ -364,7 +345,7 @@ static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
         s_rs_in = rate;
         if (!s_rs) { ESP_LOGE(TAG, "no resampler %lu -> %lu", (unsigned long)rate, (unsigned long)s_out_rate); return; }
     }
-    size_t need = rs_max_out(frames);
+    size_t need = rs_max_out_of(s_rs, frames);
     if (need > s_rs_out_frames) {
         free(s_rs_out);
         s_rs_out = ps_malloc(need * 2 * sizeof(int16_t));
@@ -382,6 +363,7 @@ static int decode_frame(const uint8_t *data, size_t len)
         esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)s_pcm, .len = (uint32_t)s_pcm_cap };
         esp_audio_dec_info_t info = { 0 };
         esp_audio_err_t rc = s_dec_kind == DEC_AAC ? esp_aac_dec_decode(s_dec, &in, &out, &info)
+                           : s_dec_kind == DEC_MP3 ? esp_mp3_dec_decode(s_dec, &in, &out, &info)
                                                    : esp_opus_dec_decode(s_dec, &in, &out, &info);
         if (rc == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > s_pcm_cap) {
             int16_t *nb = heap_caps_realloc(s_pcm, out.needed_size, MALLOC_CAP_SPIRAM);
@@ -396,7 +378,7 @@ static int decode_frame(const uint8_t *data, size_t len)
             vu_feed(s_pcm, out.decoded_size / (2u * ch), ch, s_dec_rate, heard_in_ms());
             pcm_in(s_pcm, out.decoded_size / (2u * ch), ch);
         }
-        if (s_dec_kind == DEC_OPUS || !in.consumed) break;     /* Opus: one packet per call */
+        if (s_dec_kind != DEC_AAC || !in.consumed) break;      /* Opus, MP3: one packet per call */
         in.buffer += in.consumed;
         in.len -= in.consumed;
     }
@@ -471,7 +453,11 @@ static bool pump(void)
         uint32_t samples;
         int rc = mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples);
         if (rc == 1 && len <= FRAME_MAX) {
-            if (decode_frame(s_frame, len) < 0) ESP_LOGD(TAG, "bad frame");
+            if (decode_frame(s_frame, len) < 0) {
+                ESP_LOGD(TAG, "bad frame");
+                /* right after an MP3 seek the first frames lack their predecessors: they still count */
+                s_cur.skip -= s_cur.skip < samples ? s_cur.skip : samples;
+            }
             if (s_cur.end && s_cur.in_samples >= s_cur.end) rc = 0;     /* trimmed to the end */
             else continue;
         }
@@ -499,11 +485,16 @@ static bool pump(void)
 /* ---- queue ------------------------------------------------------------------------------- */
 static bool build_queue(uint32_t first, bool shuffle)
 {
-    uint32_t n = library_count();
+    uint32_t n = s_list ? s_nlist : library_count();
     if (!n) return false;
     uint32_t *q = ps_malloc(n * sizeof *q);
     if (!q) return false;
-    s_qlen = library_queue_genres(q, n, s_genre_on ? s_genre_p : NULL, s_ngenre, shuffle, esp_random(), first);
+    if (s_list) {
+        memcpy(q, s_list, n * sizeof *q);
+        s_qlen = library_arrange(q, n, shuffle, esp_random(), first);
+    } else {
+        s_qlen = library_queue(q, n, shuffle, esp_random(), first);
+    }
     free(s_q);
     s_q = q;
     s_qpos = 0;
@@ -535,23 +526,26 @@ static void stop_all(void)
 static void seek_to(uint32_t ms)
 {
     if (!s_cur.r) return;
-    if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms - 1000;
-    mr_seek_ms(s_cur.r, ms);
+    if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms > 1000 ? s_cur.mi.duration_ms - 1000 : 0;
+    if (mr_seek_ms(s_cur.r, ms) != 0) ESP_LOGW(TAG, "seek failed");
     reset_output();
     uint32_t at = mr_pos_ms(s_cur.r);
-    if (s_cur.mi.fmt == MF_OPUS) {
-        /* the reader lands up to 80 ms early for decoder pre-roll; drop up to the target */
-        uint64_t page = (uint64_t)at * 48;
-        uint64_t want = (uint64_t)ms * 48;
-        s_cur.skip = want > page ? want - page : 0;
-        s_cur.in_samples = page;
-        if (s_dec) esp_opus_dec_reset(s_dec);
+    if (s_cur.mi.fmt != MF_M4A) {
+        /* the reader lands early for decoder pre-roll; drop up to the target */
+        uint64_t raw = mr_raw_samples(s_cur.r);
+        uint64_t want = (uint64_t)ms * s_cur.mi.sample_rate / 1000;
+        s_cur.skip = want + s_cur.mi.pre_skip > raw ? want + s_cur.mi.pre_skip - raw : 0;
+        s_cur.in_samples = want;
+        /* position only estimated: play to the end of the file rather than trim it */
+        s_cur.end = mr_pos_exact(s_cur.r) ? s_cur.mi.total_samples : 0;
+        if (s_dec_kind == DEC_OPUS) esp_opus_dec_reset(s_dec);
+        if (s_dec_kind == DEC_MP3) esp_mp3_dec_reset(s_dec);
     } else {
         s_cur.skip = 0;
         s_cur.in_samples = (uint64_t)at * s_dec_rate / 1000;
         if (s_dec_kind == DEC_AAC) { dec_close(); dec_open(&s_cur.mi); }
     }
-    s_pos_ms = s_cur.mi.fmt == MF_OPUS ? ms : at;
+    s_pos_ms = s_cur.mi.fmt == MF_M4A ? at : ms;
     bt_avrc_play_set_status(s_state, s_pos_ms);
     td_post(TD_EVT_PLAYBACK_POS, (const void *)&s_pos_ms, sizeof s_pos_ms);
 }
@@ -571,6 +565,9 @@ static void handle(const cmd_t *c)
     switch (c->kind) {
     case C_PLAY:
         stop_all();
+        free(s_list);
+        s_list = c->ids;
+        s_nlist = c->n;
         if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
         if (!open_track(0, true) && !advance(true)) { stop_all(); break; }
         if (s_start_ms && s_qpos == 0 && s_start_ms + 5000 < s_cur.mi.duration_ms) seek_to(s_start_ms);
@@ -698,31 +695,20 @@ esp_err_t player_init(void)
     return ESP_OK;
 }
 
-static void send_cmd(cmd_kind_t k, int32_t arg)
-{
-    if (!s_cmds) return;
-    cmd_t c = { k, arg };
-    xQueueSend(s_cmds, &c, pdMS_TO_TICKS(50));
-}
+static bool send(cmd_t c) { return s_cmds && xQueueSend(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE; }
+static void send_cmd(cmd_kind_t k, int32_t arg) { send((cmd_t){ .kind = k, .arg = arg }); }
 
-esp_err_t player_play_genres(const char *const *genres, uint32_t n, bool shuffle)
+esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle)
 {
-    if (n > PLAYER_MAX_GENRES) n = PLAYER_MAX_GENRES;
-    for (uint32_t i = 0; i < n; i++) {
-        snprintf(s_genre[i], sizeof s_genre[i], "%s", genres[i]);
-        s_genre_p[i] = s_genre[i];
-    }
-    s_ngenre = n;
-    s_genre_on = true;
-    app_settings()->shuffle = shuffle;
     s_start_ms = 0;
-    send_cmd(C_PLAY, (int32_t)0xFFFFFFFFu);
-    return ESP_OK;
+    app_settings()->shuffle = shuffle;
+    if (send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .ids = ids, .n = n })) return ESP_OK;
+    free(ids);
+    return ESP_FAIL;
 }
 
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms)
 {
-    s_genre_on = false;
     app_settings()->shuffle = shuffle;
     s_start_ms = start_ms;
     send_cmd(C_PLAY, (int32_t)first_id);

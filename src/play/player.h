@@ -22,11 +22,10 @@ esp_err_t player_init(void);
 esp_err_t player_play(uint32_t first_id, bool shuffle);
 /* Same, starting `start_ms` into the first track ("the tape stays where you left it"). */
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms);
-uint32_t  player_current_id(void);
-/* Play every song in any of the given genres ("" = songs with no genre), in browse order
- * or shuffled. Up to PLAYER_MAX_GENRES. */
-#define PLAYER_MAX_GENRES 16
-esp_err_t player_play_genres(const char *const *genres, uint32_t n, bool shuffle);           /* library id of the open track, LIB_NONE if none */
+uint32_t  player_current_id(void);          /* library id of the open track, LIB_NONE if none */
+/* Plays a list of songs in its order, starting at first_id (LIB_NONE = the top), or shuffled.
+ * Takes ownership of ids (malloc). */
+esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle);
 void      player_pause(bool paused);
 void      player_toggle(void);
 void      player_stop(void);

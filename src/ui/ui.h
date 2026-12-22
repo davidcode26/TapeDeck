@@ -7,7 +7,7 @@
 #include "app/app_state.h"
 #include "esp_err.h"
 
-esp_err_t ui_init(void);                 /* display + touch via BSP, boot screen */
+esp_err_t ui_init(void);                 /* display + touch, boot screen */
 void      ui_show_deck(void);
 void      ui_set_state(deck_state_t s);
 void      ui_set_track(const td_track_meta_t *m);
@@ -21,6 +21,7 @@ void      ui_show_browse(void);
 void      ui_show_deck_anim(void);
 bool      ui_browse_visible(void);
 void      ui_library_changed(void);
+void      ui_note(const char *msg);                 /* like ui_flash, and on the library screen too */
 void      ui_set_now_playing(const td_now_playing_t *np);
 void      ui_set_play_state(td_play_state_t st);
 void      ui_set_play_pos(uint32_t ms);
@@ -32,6 +33,7 @@ void      ui_set_modes(bool shuffle, uint8_t repeat);
 
 /* settings, counter, screen */
 void      ui_show_settings(void);
+void      ui_show_history(void);
 void      ui_settings_changed(void);                     /* after a setting changed */
 void      ui_settings_info(const char *storage, const char *about);
 void      ui_counter_reset(void);

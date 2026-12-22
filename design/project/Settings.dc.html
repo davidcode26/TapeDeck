@@ -22,14 +22,15 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
     </a>
     <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">SETTINGS</h1>
     <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 20px; color: #B98535;">FW 0.1 · IDF 6.1.1</div>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
 
   <div style="position: absolute; left: 16px; top: 58px; width: 768px; height: 410px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;">
     <sc-for list="{{columns}}" as="col" hint-placeholder-count="2">
-      <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
+      <div style="display: flex; flex-direction: column; gap: 3px; padding: 8px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
         <div style="align-self: flex-start; padding: 2px 8px; margin-bottom: 4px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1deg);">{{col.title}}</div>
         <sc-for list="{{col.rows}}" as="r" hint-placeholder-count="6">
-          <div style="display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 1px solid #302f35;">
+          <div style="display: flex; align-items: center; gap: 8px; min-height: 42px; border-bottom: 1px solid #302f35;">
             <div style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0;">
               <span style="font-size: 16px; line-height: 18px; font-weight: 600;">{{r.label}}</span>
               <span style="font-size: 12px; line-height: 14px; color: #A8A4AE;">{{r.hint}}</span>
@@ -58,7 +59,7 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = {
-      mode: 'DIRECT', bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
+      source: 'PHONE', miclevel: 'AUTO', blank: '5 min', mode: 'DIRECT', bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
       reconnect: true, resume: true, counter: '000', sounds: true, tape: 'OFF',
     };
   }
@@ -83,7 +84,9 @@ class Component extends DCLogic {
     return {
       columns: [
         { title: 'RECORDING', rows: [
-          choice('mode', 'Tape type', 'DIRECT: AAC to .m4a · OPUS: transcode', ['DIRECT', 'OPUS']),
+          choice('source', 'Record from', 'Bluetooth, or the room', ['PHONE', 'MICS']),
+          choice('miclevel', 'Microphone level', 'By hand: use the fader on the deck', ['AUTO', 'BY HAND']),
+          choice('mode', 'Type (phone)', 'DIRECT: AAC to .m4a · OPUS: transcode', ['DIRECT', 'OPUS']),
           choice('bitrate', 'Opus bitrate', 'kbps, VBR', ['128', '160', '192', '256']),
           choice('noaac', 'No AAC from phone?', 'In DIRECT mode', ['USE OPUS', 'SKIP']),
           toggle('split', 'Split on track change', 'One file per song'),
@@ -94,6 +97,7 @@ class Component extends DCLogic {
           toggle('reconnect', 'Auto-reconnect speaker', 'Use the last speaker on PLAY'),
           toggle('resume', 'Resume where I left off', 'The tape stays put'),
           choice('counter', 'Tape counter', 'Mechanical digits or time', ['000', 'M:SS']),
+          choice('blank', 'Blank screen after', 'On battery, also during tapes', ['NEVER', '1 min', '5 min']),
           toggle('sounds', 'Deck sounds', 'Key clunks and motor whirr'),
           choice('tape', 'Tape length', 'Auto-stop, just for fun', ['OFF', 'C60', 'C90']),
           choice('web', 'Storage', 'SD 58.2 GB free · ≈61 h of tape', ['DETAILS']),

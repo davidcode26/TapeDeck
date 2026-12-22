@@ -60,9 +60,14 @@ typedef enum {
     TD_EVT_UI_SETTINGS,            /* open the settings screen                   */
     TD_EVT_UI_SETTING,             /* td_setting_change_t                        */
     TD_EVT_UI_REBUILD_LIBRARY,
-    TD_EVT_LIBRARY_REBUILT,        /* int: number of songs                       */
+    TD_EVT_LIBRARY_PROGRESS,       /* a scan has added songs                     */
+    TD_EVT_LIBRARY_REBUILT,        /* a scan is done                             */
     TD_EVT_UI_COUNTER_RESET,
-    TD_EVT_UI_PLAY_GENRE,          /* td_genre_req_t                             */
+    TD_EVT_UI_PLAY_LIST,           /* td_list_req_t                              */
+    TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
+    TD_EVT_UI_HISTORY,             /* open the history calendar                  */
+    TD_EVT_UI_CLEAR_HISTORY,
+    TD_EVT_UI_SET_CLOCK,           /* int64_t, local time                        */
 
     /* Storage */
     TD_EVT_SD_MOUNTED,
@@ -72,7 +77,8 @@ typedef enum {
 
 typedef enum {
     TD_CODEC_SBC, TD_CODEC_AAC, TD_CODEC_APTX, TD_CODEC_APTX_HD,
-    TD_CODEC_LDAC, TD_CODEC_LC3, TD_CODEC_UNKNOWN
+    TD_CODEC_LDAC, TD_CODEC_LC3, TD_CODEC_UNKNOWN,
+    TD_CODEC_MIC               /* not a codec: PCM from the on-board microphones */
 } td_codec_t;
 
 typedef struct {
@@ -123,6 +129,7 @@ typedef enum {
     TD_REC_ERR_RATE,          /* sample rate we cannot record */
     TD_REC_ERR_CODEC,         /* decoder/encoder failed to open */
     TD_REC_ERR_SD_WRITE,      /* write/close failed: card full or removed */
+    TD_REC_ERR_MIC,           /* the microphones stopped delivering */
     TD_REC_ERR_OVERRUN,       /* SD too slow, audio dropped */
 } td_rec_error_t;             /* TD_EVT_REC_ERROR */
 
@@ -130,11 +137,13 @@ typedef enum {
 typedef enum {
     TD_SET_REC_MODE, TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_MIN_TRACK_S, TD_SET_KEEP_PARTIAL,
     TD_SET_SHUFFLE, TD_SET_REPEAT, TD_SET_RESUME, TD_SET_AUTO_RECONNECT,
-    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR,
+    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
+    TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_LEVEL,
+    TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
-#define TD_MAX_GENRES 16
-typedef struct { uint8_t n; bool shuffle; char genre[TD_MAX_GENRES][64]; } td_genre_req_t;  /* "" = untagged */
+/* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
+typedef struct { uint32_t *ids, n, first; bool shuffle; } td_list_req_t;
 
 typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
 
@@ -153,7 +162,7 @@ typedef struct {
 typedef enum {
     TD_KEY_REC, TD_KEY_PLAY, TD_KEY_STOP, TD_KEY_PAUSE, TD_KEY_SPLIT,
     TD_KEY_REW, TD_KEY_FF, TD_KEY_VOL_UP, TD_KEY_VOL_DOWN,
-    TD_KEY_MODE,                   /* TYPE I · DIRECT <-> TYPE II · OPUS */
+    TD_KEY_MODE,                   /* TYPE I · DIRECT > TYPE II · OPUS > MIC */
 } td_key_t;
 typedef struct { td_key_t key; bool long_press; } td_key_event_t;
 

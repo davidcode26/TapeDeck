@@ -181,8 +181,6 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
     size_t count_at = t.len;
     tb_u32(&t, 0);
     if (g) {
-        char date[11] = "";
-        if (g->recorded && strlen(g->recorded) >= 10) { memcpy(date, g->recorded, 10); date[10] = 0; }
         tb_field(&t, "TITLE", g->title);
         tb_field(&t, "ARTIST", g->artist);
         tb_field(&t, "ALBUMARTIST", g->artist);
@@ -190,7 +188,6 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
         tb_field(&t, "GENRE", g->genre);
         tb_num(&t, "TRACKNUMBER", g->track_no);
         tb_num(&t, "TRACKTOTAL", g->track_total);
-        tb_field(&t, "DATE", date);
         tb_field(&t, "COMMENT", g->comment);
         tb_field(&t, "ENCODER", g->encoder);
         tb_field(&t, "TAPEDECK_ID", g->track_id);

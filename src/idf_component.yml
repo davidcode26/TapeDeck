@@ -1,8 +1,11 @@
 ## Managed components, fetched by the IDF Component Manager at build time.
 dependencies:
   idf: ">=6.1.1"
-  # Board support: RGB LCD + GT1151 touch, SD (SDMMC 4-bit), ES8389 codec, buttons, LED, LVGL port
+  # Korvo-1 board support. Both builds fetch it: it also brings LVGL, the LVGL port, esp_codec_dev and
+  # the button driver, which src/board/board_ws43c.c uses too.
   espressif/esp32_s31_korvo_1: "^1.1.0"
+  # Touch controller on the Waveshare 4.3C
+  espressif/esp_lcd_touch_gt911: "^1.2.0"
   # Decoders: SBC, AAC, LC3 (+ aptX/LDAC added as custom decoders); encoders: Opus, SBC, AAC
   espressif/esp_audio_codec: "^2.7.0"
   # Containers: MP4/M4A (lossless AAC remux) and Ogg (Opus)

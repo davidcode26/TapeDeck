@@ -8,6 +8,8 @@
 managed_components/
 # Generated before each build by tools/bt_patch/patch_bt.py
 components/bt/
+# Generated before each build by tools/fatfs_patch/patch_fatfs.py
+components/fatfs/
 # Written to the project root by the espressif/usb component's CMake requirements scan
 usb_hal_isr.lf
 .DS_Store

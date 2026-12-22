@@ -9,3 +9,6 @@ Espressif Systems (Shanghai) CO., LTD and the Android Open Source Project, also
 licensed under the Apache License, Version 2.0. The generated components/bt
 directory is a modified copy of that stack; each patched file is marked as
 changed by Tape Deck.
+
+src/board/board_ws43c.c uses the pin map and LCD timings published in Waveshare's
+waveshare_boards component (https://github.com/waveshareteam/waveshare_boards).

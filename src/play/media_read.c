@@ -1,4 +1,5 @@
 #include "media_read.h"
+#include "mp3_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!dot) return MF_UNKNOWN;
     if (!strcasecmp(dot, ".m4a") || !strcasecmp(dot, ".mp4") || !strcasecmp(dot, ".aac")) return MF_M4A;
     if (!strcasecmp(dot, ".opus") || !strcasecmp(dot, ".ogg")) return MF_OPUS;
+    if (!strcasecmp(dot, ".mp3")) return MF_MP3;
     return MF_UNKNOWN;
 }
 
@@ -565,6 +567,10 @@ int media_probe(const char *path, media_info_t *mi)
         oggi_t o;
         rc = ogg_parse(f, &o, mi);
         free(o.tags);
+    } else if (mi->fmt == MF_MP3) {
+        mp3_t m;
+        rc = mp3_open(&m, f, mi);
+        mp3_close(&m);
     }
     fclose(f);
     return rc;
@@ -599,6 +605,8 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
             rc = *img ? 0 : -1;
         }
         free(o.tags);
+    } else if (mi.fmt == MF_MP3) {
+        rc = mp3_cover(f, img, len);
     }
     fclose(f);
     return rc;
@@ -631,6 +639,8 @@ struct media_reader {
     /* opus */
     oggi_t       o;
     ogg_cursor_t c;
+    /* mp3 */
+    mp3_t        p;
     uint64_t     pos_samples;   /* m4a: decoded samples; opus: 48 kHz incl. pre-skip */
 };
 
@@ -661,6 +671,8 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
         if (ogg_parse(r->f, &r->o, &r->mi)) goto fail;
         r->c.f = r->f;
         if (ogg_cursor_page(&r->c, r->o.audio_off)) goto fail;
+    } else if (r->mi.fmt == MF_MP3) {
+        if (mp3_open(&r->p, r->f, &r->mi)) goto fail;
     } else {
         goto fail;
     }
@@ -673,6 +685,7 @@ fail:
 
 int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples)
 {
+    if (r->mi.fmt == MF_MP3) return mp3_read(&r->p, buf, cap, len, samples);
     if (r->mi.fmt == MF_M4A) {
         if (r->sample >= r->m.nsamples) return 0;
         uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
@@ -701,6 +714,7 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
 
 int mr_seek_ms(media_reader_t *r, uint32_t ms)
 {
+    if (r->mi.fmt == MF_MP3) return mp3_seek(&r->p, (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip);
     if (r->mi.fmt == MF_M4A) {
         uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 / 1024;
         if (target >= r->m.nsamples) target = r->m.nsamples ? r->m.nsamples - 1 : 0;
@@ -737,8 +751,15 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
     return -1;
 }
 
+uint64_t mr_raw_samples(const media_reader_t *r) { return r->mi.fmt == MF_MP3 ? r->p.pos : r->pos_samples; }
+bool mr_pos_exact(const media_reader_t *r) { return r->mi.fmt != MF_MP3 || r->p.exact; }
+
 uint32_t mr_pos_ms(const media_reader_t *r)
 {
+    if (r->mi.fmt == MF_MP3) {
+        uint64_t s = r->p.pos > r->mi.pre_skip ? r->p.pos - r->mi.pre_skip : 0;
+        return (uint32_t)(s * 1000 / r->mi.sample_rate);
+    }
     if (r->mi.fmt == MF_OPUS) {
         uint64_t s = r->pos_samples > r->mi.pre_skip ? r->pos_samples - r->mi.pre_skip : 0;
         return (uint32_t)(s / 48);
@@ -750,6 +771,7 @@ void mr_close(media_reader_t *r)
 {
     if (!r) return;
     if (r->f) fclose(r->f);
+    mp3_close(&r->p);
     mp4_free(&r->m);
     free(r->o.tags);
     free(r);

@@ -1,15 +1,16 @@
 #pragma once
 /*
- * The library: every .m4a / .opus under /sdcard/TapeDeck/Library/<Artist>/<Album>/.
+ * The library: every .mp3 / .m4a / .opus under /sdcard/TapeDeck/Library/, in any folders.
  *
- * Tags are read once and cached in /sdcard/TapeDeck/index.bin, keyed by path,
- * size and mtime, so boot only probes new or changed files.
+ * Built for many thousands of songs. Tags are read once and kept in memory in a compact form
+ * (about 200 bytes a song) and in /sdcard/TapeDeck/index.bin, so boot is one file read.
+ * library_scan() then compares the card with the index in the background: it only opens
+ * new or changed files, and everything stays usable meanwhile.
  *
- * Tracks have stable ids (their slot; never reused until a full rescan), so a
- * play queue survives new recordings being added while it plays. The browse
- * order is Artist → Album → track number → title.
+ * Tracks have stable ids (their slot in the index; never reused), so a play queue survives
+ * songs being added and removed. The browse order is Artist → Album → track number → title.
  *
- * Portable C; thread-safe on the device (a mutex around every call).
+ * Portable C; thread-safe on the device.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,38 +30,70 @@ typedef struct {
     uint32_t duration_ms;
     uint32_t sample_rate;
     uint8_t  channels;
-    uint8_t  format;         /* media_fmt_t: 1 = m4a/AAC, 2 = opus */
+    uint8_t  format;         /* media_fmt_t */
     bool     has_art, partial;
     uint64_t size;
-    int64_t  mtime;
+    int64_t  mtime;          /* only compared, never shown: see dir_t in library.c */
 } lib_track_t;
 
-/* lib_dir: folder to scan; index_path: cache file (NULL = no cache). 0 on success. */
+typedef struct {
+    bool     scanning;
+    uint32_t added;          /* songs read by this (or the last) scan */
+    uint32_t removed;
+    uint32_t unreadable;     /* files that look like music but couldn't be read */
+    uint32_t too_long;       /* skipped: path over 255 bytes */
+    bool     full;           /* out of memory for more songs */
+} lib_status_t;
+
+/* Loads the index and scans. lib_dir: folder to scan; index_path: cache file (NULL = none). 0 on success. */
 int      library_init_at(const char *lib_dir, const char *index_path);
-int      library_init(void);                 /* TD_LIB_DIR + /sdcard/TapeDeck/index.bin */
-int      library_rescan(void);               /* re-walk the folder (uses the cache) */
+int      library_init(void);                 /* device: loads the index only; call library_scan() next */
+/* Brings the library up to date with the card. Can take minutes for a large new library, so give it a
+ * task of its own. tick (may be NULL) runs before each file is looked at and may block. 0 on success. */
+int      library_scan(void (*tick)(void));
+void     library_status(lib_status_t *out);
+
 uint32_t library_count(void);
 /* pos-th track in browse order. false if out of range. */
 bool     library_at(uint32_t pos, lib_track_t *out);
 bool     library_get(uint32_t id, lib_track_t *out);
 uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
+
+/* ---- shelves: songs sorted into tapes, the way the carousel shows them ---- */
+typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG } lib_by_t;
+typedef struct { uint32_t first, count; } lib_group_t;       /* a run of lib_shelf_t.ids */
+typedef struct {
+    lib_by_t     by;
+    uint32_t    *ids, n;     /* songs, group after group */
+    lib_group_t *g;          /* NULL for LIB_BY_SONG: every song is its own */
+    uint32_t     ng;         /* items on the shelf */
+} lib_shelf_t;
+/* Groups songs, A–Z ("The Beatles" under B; no name last). within: only these songs (n of them), which
+ * is how an artist opens into albums; NULL = the whole library. An album is its name plus its folder, so
+ * compilations stay together and two "Greatest Hits" stay apart. LIB_BY_SONG sorts the whole library by
+ * title, and keeps the order of `within`. Free with library_shelf_free. */
+bool     library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out);
+void     library_shelf_free(lib_shelf_t *s);
+/* The songs of item i: a pointer into s->ids, count in *n. */
+const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n);
+/* What item i is filed under ("" = no name). */
+const char *library_shelf_name(const lib_shelf_t *s, uint32_t i);
+/* First item under a letter ('A'..'Z') or after it; anything else = the start. */
+uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
+
+/* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
+typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH } lib_text_t;
+const char *library_text(uint32_t id, lib_text_t what);
+uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
+
 /* Play queue of every track: browse order, or shuffled with `first` (id) kept first.
  * Fills up to cap ids, returns how many. */
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed, uint32_t first);
-/* Same, only tracks whose genre matches (case-insensitive; "" = songs with no genre;
- * NULL = everything). first may be LIB_NONE. */
-uint32_t library_queue_genre(uint32_t *ids, uint32_t cap, const char *genre, bool shuffle, uint32_t seed,
-                             uint32_t first);
-/* Any of several genres (a song matches if its genre is one of them). */
-uint32_t library_queue_genres(uint32_t *ids, uint32_t cap, const char *const *genres, uint32_t n_genres,
-                              bool shuffle, uint32_t seed, uint32_t first);
-
-/* Genres present in the library, A–Z, songs with no genre tag last (name ""). Returns how
- * many there are (may exceed cap; only cap are filled). */
-typedef struct { char name[64]; uint32_t count; } lib_genre_t;
-uint32_t library_genres(lib_genre_t *out, uint32_t cap);
-uint32_t library_probe_count(void);          /* files probed since init (tests: cache hits) */
+/* Puts a list of songs in playing order, in place: as it is but starting at `first` and wrapping, or
+ * shuffled with `first` at the front. Drops songs that are gone; returns how many are left. */
+uint32_t library_arrange(uint32_t *ids, uint32_t n, bool shuffle, uint32_t seed, uint32_t first);
+uint32_t library_probe_count(void);          /* files probed since init (tests: index hits) */
 
 #ifdef __cplusplus
 }

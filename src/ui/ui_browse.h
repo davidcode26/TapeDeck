@@ -1,15 +1,17 @@
 #pragma once
 /*
- * The browse screen: the library on the left (scrolls through any number of
- * tracks with a small pool of recycled rows), speakers on the right, and
- * SHUFFLE / REPEAT / DECK along the top. Build and calls happen under the
- * display lock (ui.c takes it).
+ * The library screen: a turning cassette carousel with cover thumbnails, sorted by artist, album,
+ * genre or song, plus the recorded tapes. Drag or flick to turn it, tap a tape to open it, pull
+ * its tab to add it to a mix. Speakers are in a drawer on the right. Everything on screen is
+ * recycled, so the library's size doesn't matter. Build and calls happen under the display lock
+ * (ui.c takes it).
  */
 #include "lvgl.h"
 #include "app/app_events.h"
 
 lv_obj_t *ui_browse_create(void);                 /* screen object */
 void      ui_browse_reload(void);                 /* library changed */
+void      ui_browse_note(const char *msg);        /* shown in the tray for a few seconds */
 void      ui_browse_mark_playing(uint32_t id);    /* LIB_NONE = nothing */
 void      ui_browse_set_modes(bool shuffle, uint8_t repeat);
 void      ui_browse_speakers_clear(bool scanning);

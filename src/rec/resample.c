@@ -4,12 +4,12 @@
 #include <string.h>
 
 #define TAPS  56           /* per phase */
-#define LMAX  160
+#define LMAX  640          /* 11.025 -> 48 kHz */
+#define RATIOS 16          /* every rate pair there is: 7 low rates x 2, and 44.1 <-> 48 */
 #define QBITS 14           /* coefficient scale; keeps the int32 sum clear of overflow */
 
-/* [L][TAPS] per direction, shared by all instances */
-static int16_t *s_coef_up;    /* 44.1 -> 48:  L=160, M=147 */
-static int16_t *s_coef_down;  /* 48 -> 44.1:  L=147, M=160 */
+/* [L][TAPS] per rate pair, shared by all instances and never freed */
+static struct { uint32_t in, out; int16_t *coef; } s_tab[RATIOS];
 
 static double bessel_i0(double x)
 {
@@ -17,6 +17,7 @@ static double bessel_i0(double x)
     for (int k = 1; k < 40; k++) {
         term *= (x / (2 * k)) * (x / (2 * k));
         sum += term;
+        if (term < sum * 1e-13) break;
     }
     return sum;
 }
@@ -59,17 +60,22 @@ struct rs {
 rs_t *rs_create_rate(uint8_t channels, uint32_t in_rate, uint32_t out_rate)
 {
     if (channels < 1 || channels > 2) return NULL;
-    const int16_t *coef;
-    uint32_t L, M;
-    if (in_rate == 44100 && out_rate == 48000) {
-        if (!s_coef_up) s_coef_up = build_coefs(160, 22000.0, 44100.0);   /* images above 24 kHz go */
-        coef = s_coef_up; L = 160; M = 147;
-    } else if (in_rate == 48000 && out_rate == 44100) {
-        if (!s_coef_down) s_coef_down = build_coefs(147, 20500.0, 48000.0); /* must stop before 22.05 kHz */
-        coef = s_coef_down; L = 147; M = 160;
-    } else {
-        return NULL;
+    if (in_rate < 8000 || in_rate > 48000 || out_rate < 44100 || out_rate > 48000 || in_rate == out_rate) return NULL;
+    uint32_t a = in_rate, b = out_rate;
+    while (b) { uint32_t t = a % b; a = b; b = t; }
+    const uint32_t L = out_rate / a, M = in_rate / a;
+    if (L > LMAX) return NULL;
+    int i = 0;
+    while (i < RATIOS && s_tab[i].coef && (s_tab[i].in != in_rate || s_tab[i].out != out_rate)) i++;
+    if (i == RATIOS) return NULL;
+    if (!s_tab[i].coef) {
+        /* up: images above the input's band go; down: must stop before half the output rate */
+        double fc = out_rate > in_rate ? in_rate * (22000.0 / 44100.0) : out_rate * (20500.0 / 44100.0);
+        s_tab[i].coef = build_coefs((int)L, fc, in_rate);
+        s_tab[i].in = in_rate;
+        s_tab[i].out = out_rate;
     }
+    const int16_t *coef = s_tab[i].coef;
     if (!coef) return NULL;
     rs_t *r = calloc(1, sizeof *r);
     if (!r) return NULL;
@@ -89,7 +95,8 @@ void rs_reset(rs_t *r)
     r->pos = 0;
 }
 
-size_t rs_max_out(size_t in_frames) { return in_frames * LMAX / 147 + 2; }   /* worst case: upsampling */
+size_t rs_max_out(size_t in_frames) { return in_frames * 160 / 147 + 2; }
+size_t rs_max_out_of(const rs_t *r, size_t in_frames) { return in_frames * r->L / r->M + 2; }
 
 static int16_t clip(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v; }
 

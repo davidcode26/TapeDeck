@@ -87,13 +87,47 @@ echo "decoded full.opus: $FRAMES frames (source $VALID, afinfo duration above is
 
 echo "== build and run media reader test (reads back what the writers made, and Apple's file)"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/play/media_read.c" "$HERE/test_media.c" -o "$OUT/test_media"
+   "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_media.c" -o "$OUT/test_media"
 "$OUT/test_media" "$OUT"
 
 echo "== build and run library test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/play/media_read.c" "$HERE/test_library.c" -o "$OUT/test_library"
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" \
+   "$HERE/test_library.c" -o "$OUT/test_library"
 "$OUT/test_library" "$OUT"
+
+echo "== listening history: clock set late, power cuts, 80 years of entries"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/history.c" "$HERE/test_history.c" -o "$OUT/test_history"
+TZ=UTC "$OUT/test_history" "$OUT"
+
+if command -v lame >/dev/null; then
+  echo "== MP3: tags of every kind, damaged files, seeking (encoded with lame)"
+  M="$OUT/mp3" && mkdir -p "$M"
+  python3 -I "$HERE/make_tone.py" "$OUT/tone60.wav" 60
+  lame --quiet -b 192 --id3v2-only "$OUT/tone60.wav" "$OUT/cbr.mp3"
+  lame --quiet -V2 "$OUT/tone60.wav" "$OUT/vbr.mp3"
+  lame --quiet -t -b 128 "$OUT/tone60.wav" "$M/abr.mp3"
+  python3 -I "$HERE/make_tone.py" "$OUT/tone10.wav" 10 22050 1
+  lame --quiet -m m -b 48 "$OUT/tone10.wav" "$M/low.mp3"
+  python3 -I "$HERE/make_mp3s.py" "$OUT/cbr.mp3" "$OUT/vbr.mp3" "$OUT/cover.jpg" "$M"
+  cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3"
+  "$OUT/test_mp3" "$M"
+  python3 -I -c 'import sys
+a, b = (open(p, "rb").read() for p in sys.argv[1:])
+assert a.endswith(b) and len(b) > 0.99 * len(a), "frames differ from the file"
+print("MP3 frames identical to the file:", len(b), "bytes")' "$OUT/cbr.mp3" "$M/cbr_frames.mp3"
+
+  echo "== a library of 20,000 MP3s"
+  python3 -I "$HERE/make_big.py" "$OUT/cbr.mp3" "$OUT/big"
+  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/library.c" \
+     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$HERE/test_big.c" -o "$OUT/test_big"
+  "$OUT/test_big" "$OUT/big"
+  rm -rf "$OUT/big"
+else
+  echo "== SKIPPED: MP3 and large-library tests (install lame to run them)"
+fi
 
 echo "== build and run resampler test"
 cc -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" \
@@ -104,5 +138,24 @@ echo "== build and run cover-art (BIP) XML test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/bt/bip_xml.c" "$HERE/test_bip.c" -o "$OUT/test_bip"
 "$OUT/test_bip" "$OUT/cover.jpg"
+
+echo "== microphones to .opus: the real recorder on fake hardware"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card\"" \
+   -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/rec/rec_files.c" \
+   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
+   "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
+mkdir -p "$OUT/card"
+"$OUT/test_mic" > "$OUT/mic.txt"
+while read -r f; do python3 -I "$HERE/oggdump.py" check "$f"; done < "$OUT/mic.txt"
+# every microphone block is in the file once, in order; only the pause (40 blocks) is missing
+python3 -I "$HERE/oggdump.py" pkts "$(head -1 "$OUT/mic.txt")" "$OUT/mic.pkts"
+python3 -I - "$OUT/mic.pkts" <<'PYEOF'
+import re, sys
+d = open(sys.argv[1], "rb").read()
+n = [int.from_bytes(m[1:3], "little", signed=True) for m in re.findall(rb"(?s)\xfc.{4}", d)][:-1]
+gaps = [b - a for a, b in zip(n, n[1:]) if b - a != 1]
+assert 195 <= len(n) <= 205 and len(gaps) == 1 and 38 <= gaps[0] <= 44, (len(n), gaps)
+print(f"{len(n)} blocks in order, one gap of {gaps[0]} at the pause")
+PYEOF
 
 echo "ALL HOST TESTS PASSED  (artifacts in $OUT)"

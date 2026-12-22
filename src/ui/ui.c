@@ -1,17 +1,19 @@
 #include "ui/ui.h"
+#include "ui/ui_text.h"
 #include "ui/ui_cassette.h"
 #include "ui/ui_browse.h"
 #include "ui/ui_settings.h"
+#include "ui/ui_history.h"
 #include "lib/library.h"
+#include "audio/mic.h"
 #include "audio/vu.h"
 #include "app/rec_lamp.h"
 #include "rec/recorder.h"
-#include "bsp/esp-bsp.h"
+#include "board/board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <stdio.h>
 #include <string.h>
-#include <sys/statvfs.h>
 
 static const char *TAG = "ui";
 
@@ -29,12 +31,15 @@ static const char *TAG = "ui";
 #define C_KEY     lv_color_hex(0xD3D0D8)
 #define C_KEY_DN  lv_color_hex(0xA29EAA)
 
-enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_COUNT };
+enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
 
 static struct {
-    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
+    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
+    lv_obj_t *batt, *batt_pct, *batt_fill, *batt_bolt;
+    bool      batt_shown, on_battery;
     lv_obj_t *vfd_big, *vfd_codec, *vfd_time, *vfd_msg;
     lv_obj_t *keys[K_COUNT];
+    lv_obj_t *lvl_row, *lvl_mode, *lvl_fader, *lvl_text;   /* microphone level, above the meters */
     lv_obj_t *vu_seg[2][20];
     float     vu_db[2];                 /* meter ballistics state, dBFS */
     int8_t    vu_lit[2];
@@ -71,10 +76,10 @@ static lv_obj_t *label(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_
 {
     lv_obj_t *l = lv_label_create(p);
     lv_obj_set_pos(l, x, y);
-    if (w > 0) { lv_obj_set_width(l, w); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); }
+    if (w > 0) { lv_obj_set_size(l, w, lv_font_get_line_height(f)); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); }
     lv_obj_set_style_text_font(l, f, 0);
     lv_obj_set_style_text_color(l, c, 0);
-    lv_label_set_text(l, s);
+    ui_label(l, s);
     return l;
 }
 
@@ -86,12 +91,13 @@ static const char *fmt_ms(char *b, size_t n, uint32_t ms)
     return b;
 }
 
+static bool mic_source(void) { return app_settings()->rec_source == REC_SRC_MIC; }
+
 static void sd_hours(char *b, size_t n)
 {
-    struct statvfs v;
-    if (statvfs(TD_ROOT, &v) != 0) { snprintf(b, n, "NO SD"); return; }
-    uint64_t free_bytes = (uint64_t)v.f_bavail * v.f_frsize;
-    uint32_t kbps = u.codec.bitrate_kbps ? u.codec.bitrate_kbps : 256;
+    uint64_t total, free_bytes;
+    if (!board_sd_space(&total, &free_bytes)) { snprintf(b, n, "NO SD"); return; }
+    uint32_t kbps = mic_source() ? app_settings()->opus_bitrate_kbps : u.codec.bitrate_kbps ? u.codec.bitrate_kbps : 256;
     snprintf(b, n, "SD %lu h of tape", (unsigned long)(free_bytes * 8 / 1000 / kbps / 3600));
 }
 
@@ -148,28 +154,93 @@ static void set_down(int k, bool down)
 
 static bool is_play_role(void) { return u.state == DECK_SPEAKER_PICK || u.state == DECK_PLAYING || u.state == DECK_PAUSED; }
 
+static void set_blank(bool on)
+{
+    lv_obj_set_hidden(u.blank, !on);
+    if (on) lv_obj_move_foreground(u.blank);
+    board_backlight(!on);
+}
+
+/* ---- battery ---------------------------------------------------------------------------
+ * Sits on the top layer, at the right end of the bar that every screen has, so one widget
+ * serves every screen. Hidden when no battery is connected. */
+#define BATT_X 714
+#define BATT_FILL_W 22
+static void build_battery(void)
+{
+    u.batt = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(u.batt);
+    lv_obj_set_pos(u.batt, BATT_X, 14);
+    lv_obj_set_size(u.batt, 74, 20);
+    lv_obj_set_clickable(u.batt, false);
+    lv_obj_set_scrollable(u.batt, false);
+    u.batt_pct = label(u.batt, 0, 2, 42, &lv_font_montserrat_14, C_AMBER, "");
+    lv_obj_set_style_text_align(u.batt_pct, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_t *body = panel(u.batt, 45, 3, BATT_FILL_W + 4, 14, C_BAR, 3);
+    lv_obj_set_style_border_width(body, 1, 0);
+    lv_obj_set_style_border_color(body, C_TEXT, 0);
+    lv_obj_set_clickable(body, false);
+    panel(u.batt, 45 + BATT_FILL_W + 4, 7, 2, 6, C_TEXT, 0);
+    u.batt_fill = panel(body, 1, 1, BATT_FILL_W, 10, C_AMBER, 1);
+    u.batt_bolt = label(body, 0, 0, 0, &lv_font_montserrat_14, C_TEXT, LV_SYMBOL_CHARGE);
+    lv_obj_center(u.batt_bolt);
+    lv_obj_set_hidden(u.batt, true);
+}
+
+static void refresh_battery(void)
+{
+    static uint32_t read_at;
+    uint32_t now = lv_tick_get();
+    if (!u.batt || (read_at && now - read_at < 5000)) return;
+    read_at = now ? now : 1;
+    board_battery_t v;
+    bool shown = board_battery_read(&v);
+    u.on_battery = shown && v.on_battery;
+    if (shown) {
+        char b[8];
+        snprintf(b, sizeof b, "%u%%", (unsigned)v.percent);
+        ui_label(u.batt_pct, b);
+        bool low = v.percent <= 15 && !v.charging;
+        lv_obj_set_style_text_color(u.batt_pct, low ? C_RED : C_AMBER, 0);
+        lv_obj_set_style_bg_color(u.batt_fill, low ? C_RED : v.charging ? C_AMBER3 : C_AMBER, 0);
+        int w = (v.percent * BATT_FILL_W + 50) / 100;
+        lv_obj_set_width(u.batt_fill, w < 1 ? 1 : w);
+        lv_obj_set_hidden(u.batt_bolt, !v.charging);
+    }
+    if (shown == u.batt_shown) return;
+    /* make room for it on the deck's status line */
+    u.batt_shown = shown;
+    lv_obj_set_hidden(u.batt, !shown);
+    lv_obj_set_x(u.status, shown ? 480 : 500);
+    lv_obj_set_width(u.status, shown ? 226 : 284);
+}
+
 /* ---- refresh ------------------------------------------------------------------------ */
 static void refresh_status(void)
 {
     char sd[32], b[160];
+    refresh_battery();
     sd_hours(sd, sizeof sd);
     const deck_settings_t *cfg = app_settings();
     bool direct = cfg->rec_mode == REC_MODE_LOSSLESS;
     char mode[40];
-    if (direct) snprintf(mode, sizeof mode, "TYPE I · DIRECT  " LV_SYMBOL_DOWN);
+    if (mic_source()) snprintf(mode, sizeof mode, "MIC · OPUS %u  " LV_SYMBOL_DOWN, (unsigned)cfg->opus_bitrate_kbps);
+    else if (direct) snprintf(mode, sizeof mode, "TYPE I · DIRECT  " LV_SYMBOL_DOWN);
     else snprintf(mode, sizeof mode, "TYPE II · OPUS %u  " LV_SYMBOL_DOWN, (unsigned)cfg->opus_bitrate_kbps);
-    lv_label_set_text(u.mode_lbl, mode);
-    ui_cassette_set_type(u.cassette, direct ? "TYPE I" : "TYPE II");
+    ui_label(u.mode_lbl, mode);
+    ui_cassette_set_type(u.cassette, mic_source() ? "MIC" : direct ? "TYPE I" : "TYPE II");
     /* the mode can change only while no file is being written */
     bool can_change = u.state == DECK_STOPPED || u.state == DECK_REC_STANDBY;
     lv_obj_set_style_opa(u.mode_btn, can_change ? LV_OPA_COVER : LV_OPA_60, 0);
     if (is_play_role())
         snprintf(b, sizeof b, "%s    BT " LV_SYMBOL_RIGHT " %s", sd,
                  u.speaker_connected ? u.speaker : (u.speaker[0] ? "CONNECTING…" : "NO SPEAKER"));
+    else if (mic_source())
+        snprintf(b, sizeof b, "%s", sd);
     else
         snprintf(b, sizeof b, "%s    BT %s", sd,
-                 u.source[0] ? u.source : (u.state == DECK_REC_STANDBY ? "VISIBLE AS \"TAPE DECK\"" : "IDLE"));
-    lv_label_set_text(u.status, b);
+                 u.source[0] ? u.source : u.state != DECK_REC_STANDBY ? "IDLE" : u.batt_shown ? "VISIBLE" : "VISIBLE AS \"TAPE DECK\"");
+    ui_label(u.status, b);
 }
 
 static void refresh_label(void)
@@ -184,13 +255,13 @@ static void refresh_label(void)
         snprintf(sub, sizeof sub, "Tap the cassette to pick a song");
     } else if (rec) {
         snprintf(title, sizeof title, "Tape %02u", (unsigned)recorder_tape_no());
-        snprintf(sub, sizeof sub, "%s", u.state == DECK_REC_STANDBY ? "waiting for music…" : "");
+        snprintf(sub, sizeof sub, "%s", mic_source() ? "Microphones" : u.state == DECK_REC_STANDBY ? "waiting for music…" : "");
     } else {
         snprintf(title, sizeof title, "Side A");
         snprintf(sub, sizeof sub, "Press REC to record");
     }
-    if (is_play_role() && u.queue_len) snprintf(foot, sizeof foot, "SONG %u / %u", (unsigned)u.queue_pos + 1, (unsigned)u.queue_len);
-    else if (u.meta.track_no && u.meta.track_total) snprintf(foot, sizeof foot, "TRACK %u / %u", u.meta.track_no, u.meta.track_total);
+    if (is_play_role() && u.queue_len) snprintf(foot, sizeof foot, "%u / %u", (unsigned)u.queue_pos + 1, (unsigned)u.queue_len);
+    else if (u.meta.track_no && u.meta.track_total) snprintf(foot, sizeof foot, "%u / %u", u.meta.track_no, u.meta.track_total);
     else snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
     ui_cassette_set_label(u.cassette, title, sub);
     ui_cassette_set_footer(u.cassette, foot);
@@ -200,10 +271,15 @@ static void refresh_codec(void)
 {
     char b[64];
     if (is_play_role()) {
-        lv_label_set_text(u.vfd_codec, u.route[0] ? u.route : (u.speaker_connected ? "" : "PLAY TO A SPEAKER"));
+        ui_label(u.vfd_codec, u.route[0] ? u.route : (u.speaker_connected ? "" : "PLAY TO A SPEAKER"));
         return;
     }
-    if (!u.codec.sample_rate) { lv_label_set_text(u.vfd_codec, u.source[0] ? u.source : ""); return; }
+    if (mic_source()) {
+        snprintf(b, sizeof b, "Stereo mics " LV_SYMBOL_RIGHT " Opus %u", (unsigned)app_settings()->opus_bitrate_kbps);
+        ui_label(u.vfd_codec, u.state == DECK_STOPPED ? "" : b);
+        return;
+    }
+    if (!u.codec.sample_rate) { ui_label(u.vfd_codec, u.source[0] ? u.source : ""); return; }
     const deck_settings_t *cfg = app_settings();
     const char *src = u.codec.codec == TD_CODEC_AAC ? "AAC" : "SBC";
     unsigned khz = (unsigned)((u.codec.sample_rate + 500) / 1000);
@@ -211,20 +287,40 @@ static void refresh_codec(void)
         snprintf(b, sizeof b, "AAC %u kHz " LV_SYMBOL_RIGHT " .m4a  " LV_SYMBOL_OK, khz);
     else
         snprintf(b, sizeof b, "%s %u kHz " LV_SYMBOL_RIGHT " Opus %u", src, khz, (unsigned)cfg->opus_bitrate_kbps);
-    lv_label_set_text(u.vfd_codec, b);
+    ui_label(u.vfd_codec, b);
+}
+
+/* AUTO: the chip sets the level. MANUAL: a fader, set against the meters below it. */
+static void refresh_level(void)
+{
+    const deck_settings_t *cfg = app_settings();
+    bool rec = u.state == DECK_REC_STANDBY || u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED;
+    bool show = rec && mic_source();
+    lv_obj_set_hidden(u.lvl_row, !show);
+    lv_obj_set_y(u.vfd_msg, show ? 106 : 150);
+    if (!show) return;
+    ui_label(u.lvl_mode, cfg->mic_auto ? "AUTO" : "MANUAL");
+    lv_obj_set_hidden(u.lvl_fader, cfg->mic_auto);
+    lv_obj_set_hidden(u.lvl_text, !cfg->mic_auto);
+    if (!lv_obj_has_state(u.lvl_fader, LV_STATE_PRESSED)) lv_slider_set_value(u.lvl_fader, cfg->mic_level, LV_ANIM_OFF);
 }
 
 static void refresh_state(void)
 {
     static const char *big[] = {
-        [DECK_BOOT] = "", [DECK_STOPPED] = "STOPPED", [DECK_REC_STANDBY] = "READY TO RECORD",
+        [DECK_BOOT] = "", [DECK_STOPPED] = "STOPPED", [DECK_REC_STANDBY] = "READY",
         [DECK_RECORDING] = "RECORDING", [DECK_REC_PAUSED] = "REC PAUSE", [DECK_SPEAKER_PICK] = "SELECT",
         [DECK_PLAYING] = "PLAYING", [DECK_PAUSED] = "PAUSED",
     };
-    lv_label_set_text(u.vfd_big, u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING ? "WAITING" : big[u.state]);
+    ui_label(u.vfd_big, u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING ? "WAITING" : big[u.state]);
     bool rec = u.state == DECK_REC_STANDBY || u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED;
-    lv_label_set_text(u.lamp_text, rec ? (u.state == DECK_REC_STANDBY ? "STANDBY" : "REC") : "REC");
+    ui_label(u.lamp_text, rec ? (u.state == DECK_REC_STANDBY ? "STANDBY" : "REC") : "REC");
     set_down(K_REC, rec);
+    if (u.keys[K_VOL_UP]) {             /* SPLIT only matters while recording, volume only while playing */
+        lv_obj_set_hidden(u.keys[K_SPLIT], is_play_role());
+        lv_obj_set_hidden(u.keys[K_VOL_DN], !is_play_role());
+        lv_obj_set_hidden(u.keys[K_VOL_UP], !is_play_role());
+    }
     set_down(K_PLAY, u.state == DECK_RECORDING || u.state == DECK_PLAYING);
     set_down(K_PAUSE, u.state == DECK_REC_PAUSED || u.state == DECK_PAUSED);
     ui_cassette_set_spinning(u.cassette, u.state == DECK_RECORDING || u.state == DECK_PLAYING, false);
@@ -236,21 +332,24 @@ static void refresh_state(void)
     if (u.state == DECK_SPEAKER_PICK) {
         memset(&u.meta, 0, sizeof u.meta);
         ui_cassette_set_art(u.cassette, NULL, 0);
-        lv_label_set_text(u.vfd_time, u.speaker_connected ? "Tap the cassette for the library" : "Pick a speaker in the library");
+        ui_label(u.vfd_time, u.speaker_connected ? "Tap the cassette for the library" : "Pick a speaker in the library");
     } else if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) {
-        lv_label_set_text(u.vfd_time, "Waiting for the speaker…");
+        ui_label(u.vfd_time, "Waiting for the speaker…");
     }
     if (u.state == DECK_STOPPED) {
         memset(&u.meta, 0, sizeof u.meta);
         memset(&u.codec, 0, sizeof u.codec);
         ui_cassette_set_art(u.cassette, NULL, 0);
-        lv_label_set_text(u.vfd_time, "REC  record from your phone\nPLAY  play to a speaker");
+        ui_label(u.vfd_time, mic_source() ? "REC  record with the microphones\nPLAY  play to a speaker" : "REC  record from your phone\nPLAY  play to a speaker");
+    } else if (u.state == DECK_REC_STANDBY && mic_source()) {
+        ui_label(u.vfd_time, "Press PLAY to start the tape");
     } else if (u.state == DECK_REC_STANDBY && !u.source[0]) {
-        lv_label_set_text(u.vfd_time, "On your phone, pick \"Tape Deck\"");
+        ui_label(u.vfd_time, "On your phone, pick \"Tape Deck\"");
     }
     refresh_label();
     refresh_status();
     refresh_codec();
+    refresh_level();
 }
 
 /* 4 Hz: counter, lamp, reel progress, message timeout */
@@ -278,36 +377,38 @@ static void tick_cb(lv_timer_t *t)
         /* Mechanical counter: about 600 counts per 45-minute side, like a real deck. */
         snprintf(b, sizeof b, "%03lu", (unsigned long)((shown / 1000) * 10 / 45 % 1000));
     }
-    lv_label_set_text(u.counter, b);
-    /* blank the screen when idle (the Korvo-1 LCD has no backlight control), but never while
-     * recording or playing: then the cassette shows the track. The idle time counts from
-     * the last touch or key, or from when the tape stopped, whichever is later. */
+    ui_label(u.counter, b);
+    /* blank the screen when idle (black, and dark where the board can switch the light). While
+     * recording or playing the cassette shows the track, so it stays on, unless the board is
+     * running from its battery. The idle time counts from the last touch or key, or from when the
+     * tape stopped or the power was unplugged, whichever is later. */
     uint8_t off = app_settings()->screen_off_min;
     static uint32_t busy_at;
-    bool busy = u.state == DECK_RECORDING || u.state == DECK_PLAYING;
+    bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING) && !u.on_battery;
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
     bool idle = off && !busy && quiet > (uint32_t)off * 60000u;
-    if (idle != !lv_obj_is_hidden(u.blank)) {
-        lv_obj_set_hidden(u.blank, !idle);
-        if (idle) lv_obj_move_foreground(u.blank);
-    }
+    if (idle != !lv_obj_is_hidden(u.blank)) set_blank(idle);
     if (u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED) {
         snprintf(b, sizeof b, "TRACK %s  TOTAL %s", fmt_ms(t1, sizeof t1, track), fmt_ms(t2, sizeof t2, total));
-        lv_label_set_text(u.vfd_time, b);
+        ui_label(u.vfd_time, b);
         float p = u.meta.duration_ms ? (float)track / (float)u.meta.duration_ms : (float)(total % 2700000) / 2700000.0f;
         ui_cassette_set_progress(u.cassette, p);
     } else if (play && u.meta.title[0]) {
         snprintf(b, sizeof b, "%s / %s", fmt_ms(t1, sizeof t1, u.play_pos), fmt_ms(t2, sizeof t2, u.meta.duration_ms));
-        if (u.state == DECK_PLAYING || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING)) lv_label_set_text(u.vfd_time, b);
+        if (u.state == DECK_PLAYING || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING)) ui_label(u.vfd_time, b);
         ui_cassette_set_progress(u.cassette, u.meta.duration_ms ? (float)u.play_pos / (float)u.meta.duration_ms : 0);
+    }
+    if (mic_clipped() && !lv_obj_is_hidden(u.lvl_row) && !u.flash_until) {
+        ui_label(u.vfd_msg, app_settings()->mic_auto ? "TOO LOUD" : "TOO LOUD: turn it down");
+        u.flash_until = now + 1500;
     }
     if (u.flash_until && (int32_t)(now - u.flash_until) > 0) {
         u.flash_until = 0;
         char saved[48];
         snprintf(saved, sizeof saved, "%u SONGS SAVED ON THIS TAPE", (unsigned)recorder_saved_count());
-        lv_label_set_text(u.vfd_msg, recorder_saved_count() ? saved : "");
+        ui_label(u.vfd_msg, recorder_saved_count() ? saved : "");
     }
     static uint32_t last_status;
     if (now - last_status > 10000) { last_status = now; refresh_status(); }
@@ -317,6 +418,7 @@ static void tick_cb(lv_timer_t *t)
 static void vu_cb(lv_timer_t *t)
 {
     (void)t;
+    if (!lv_obj_is_hidden(u.blank)) return;             /* nobody is looking */
     int16_t l = -600, r = -600;
     bool fresh = vu_take(&l, &r);
     bool live = u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.state == DECK_REC_STANDBY ||
@@ -351,11 +453,31 @@ static void gear_cb(lv_event_t *e)
     td_post(TD_EVT_UI_SETTINGS, NULL, 0);
 }
 
+static void lvl_mode_cb(lv_event_t *e)
+{
+    (void)e;
+    td_setting_change_t c = { TD_SET_MIC_AUTO, !app_settings()->mic_auto };
+    td_post(TD_EVT_UI_SETTING, &c, sizeof c);
+}
+
+static void lvl_fader_cb(lv_event_t *e)
+{
+    (void)e;
+    td_setting_change_t c = { TD_SET_MIC_LEVEL, lv_slider_get_value(u.lvl_fader) };
+    if (c.value != app_settings()->mic_level) td_post(TD_EVT_UI_SETTING, &c, sizeof c);
+}
+
+static void history_cb(lv_event_t *e)
+{
+    (void)e;
+    td_post(TD_EVT_UI_HISTORY, NULL, 0);
+}
+
 static void blank_cb(lv_event_t *e)
 {
     (void)e;
     lv_display_trigger_activity(NULL);
-    lv_obj_set_hidden(u.blank, true);
+    set_blank(false);
 }
 
 static void cassette_cb(lv_event_t *e)
@@ -376,8 +498,8 @@ static void build_deck(void)
     label(bar, 16, 28, 0, &lv_font_montserrat_14, C_MUTED, "STEREO CASSETTE DECK");
     /* recording TYPE: tap to switch (like the tape-type switch on a real deck) */
     u.mode_btn = lv_button_create(bar);
-    lv_obj_set_pos(u.mode_btn, 232, 8);
-    lv_obj_set_size(u.mode_btn, 212, 32);
+    lv_obj_set_pos(u.mode_btn, 200, 8);
+    lv_obj_set_size(u.mode_btn, 184, 32);
     lv_obj_set_style_bg_color(u.mode_btn, lv_color_hex(0x1A191D), 0);
     lv_obj_set_style_bg_color(u.mode_btn, lv_color_hex(0x34333A), LV_STATE_PRESSED);
     lv_obj_set_style_border_width(u.mode_btn, 1, 0);
@@ -387,17 +509,20 @@ static void build_deck(void)
     lv_obj_add_event_cb(u.mode_btn, key_cb, LV_EVENT_CLICKED, (void *)(intptr_t)TD_KEY_MODE);
     u.mode_lbl = label(u.mode_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "");
     lv_obj_center(u.mode_lbl);
-    lv_obj_t *gear = lv_button_create(bar);
-    lv_obj_set_pos(gear, 452, 8);
-    lv_obj_set_size(gear, 40, 32);
-    lv_obj_set_style_bg_color(gear, lv_color_hex(0x1A191D), 0);
-    lv_obj_set_style_bg_color(gear, lv_color_hex(0x34333A), LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(gear, 1, 0);
-    lv_obj_set_style_border_color(gear, C_AMBER3, 0);
-    lv_obj_set_style_radius(gear, 4, 0);
-    lv_obj_set_style_shadow_width(gear, 0, 0);
-    lv_obj_add_event_cb(gear, gear_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(label(gear, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_SETTINGS));
+    /* history and settings */
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *gear = lv_button_create(bar);
+        lv_obj_set_pos(gear, 388 + i * 44, 8);
+        lv_obj_set_size(gear, 40, 32);
+        lv_obj_set_style_bg_color(gear, lv_color_hex(0x1A191D), 0);
+        lv_obj_set_style_bg_color(gear, lv_color_hex(0x34333A), LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(gear, 1, 0);
+        lv_obj_set_style_border_color(gear, C_AMBER3, 0);
+        lv_obj_set_style_radius(gear, 4, 0);
+        lv_obj_set_style_shadow_width(gear, 0, 0);
+        lv_obj_add_event_cb(gear, i ? gear_cb : history_cb, LV_EVENT_CLICKED, NULL);
+        lv_obj_center(label(gear, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, i ? LV_SYMBOL_SETTINGS : LV_SYMBOL_LIST));
+    }
     u.status = label(bar, 500, 16, 284, &lv_font_montserrat_14, C_AMBER, "");
     lv_obj_set_style_text_align(u.status, LV_TEXT_ALIGN_RIGHT, 0);
 
@@ -427,9 +552,40 @@ static void build_deck(void)
     u.vfd_codec = label(vfd, 14, 54, 236, &lv_font_montserrat_20, C_AMBER2, "");
     u.vfd_time = label(vfd, 14, 86, 236, &lv_font_montserrat_14, C_AMBER2, "");
     lv_label_set_long_mode(u.vfd_time, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(u.vfd_time, LV_SIZE_CONTENT);
     u.vfd_msg = label(vfd, 14, 150, 236, &lv_font_montserrat_20, C_AMBER3, "");
     lv_label_set_long_mode(u.vfd_msg, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(u.vfd_msg, 52);
+    u.lvl_row = panel(vfd, 0, 156, 262, 46, lv_color_hex(0x0B0A0C), 0);
+    lv_obj_t *lm = lv_button_create(u.lvl_row);
+    lv_obj_set_pos(lm, 12, 3);
+    lv_obj_set_size(lm, 84, 38);
+    lv_obj_set_style_bg_color(lm, C_FACE, 0);
+    lv_obj_set_style_border_width(lm, 1, 0);
+    lv_obj_set_style_border_color(lm, C_AMBER3, 0);
+    lv_obj_set_style_radius(lm, 4, 0);
+    lv_obj_set_style_shadow_width(lm, 0, 0);
+    lv_obj_add_event_cb(lm, lvl_mode_cb, LV_EVENT_CLICKED, NULL);
+    u.lvl_mode = label(lm, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "AUTO");
+    lv_obj_center(u.lvl_mode);
+    u.lvl_text = label(u.lvl_row, 108, 14, 146, &lv_font_montserrat_14, C_AMBER3, "sets its own level");
+    u.lvl_fader = lv_slider_create(u.lvl_row);              /* a slot with a metal cap */
+    lv_obj_set_pos(u.lvl_fader, 120, 19);
+    lv_obj_set_size(u.lvl_fader, 118, 6);
+    lv_obj_set_ext_click_area(u.lvl_fader, 18);
+    lv_slider_set_range(u.lvl_fader, 0, MIC_LEVELS - 1);
+    lv_obj_set_style_bg_color(u.lvl_fader, lv_color_hex(0x3A3940), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(u.lvl_fader, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_radius(u.lvl_fader, 2, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(u.lvl_fader, LV_OPA_TRANSP, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(u.lvl_fader, C_KEY, LV_PART_KNOB);
+    lv_obj_set_style_radius(u.lvl_fader, 3, LV_PART_KNOB);
+    lv_obj_set_style_pad_hor(u.lvl_fader, 6, LV_PART_KNOB);
+    lv_obj_set_style_pad_ver(u.lvl_fader, 12, LV_PART_KNOB);
+    lv_obj_set_style_border_width(u.lvl_fader, 2, LV_PART_KNOB);
+    lv_obj_set_style_border_color(u.lvl_fader, lv_color_hex(0x6E6A75), LV_PART_KNOB);
+    lv_obj_add_event_cb(u.lvl_fader, lvl_fader_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_set_hidden(u.lvl_row, true);
     /* VU meters: two rows of amber LED segments, the top three red, like a 90s deck */
     for (int c = 0; c < 2; c++) {
         label(vfd, 14, 204 + c * 24, 0, &lv_font_montserrat_14, C_AMBER3, c ? "R" : "L");
@@ -448,6 +604,10 @@ static void build_deck(void)
     u.keys[K_STOP]  = key(u.scr_deck, 448, 100, LV_SYMBOL_STOP, "STOP/EJECT", TD_KEY_STOP);
     u.keys[K_PAUSE] = key(u.scr_deck, 556, 100, LV_SYMBOL_PAUSE, "PAUSE", TD_KEY_PAUSE);
     u.keys[K_SPLIT] = key(u.scr_deck, 672, 112, LV_SYMBOL_CUT, "SPLIT", TD_KEY_SPLIT);
+    if (!board_has_volume_keys()) {     /* share the SPLIT key's place */
+        u.keys[K_VOL_DN] = key(u.scr_deck, 672, 53, LV_SYMBOL_VOLUME_MID, "VOL-", TD_KEY_VOL_DOWN);
+        u.keys[K_VOL_UP] = key(u.scr_deck, 731, 53, LV_SYMBOL_VOLUME_MAX, "VOL+", TD_KEY_VOL_UP);
+    }
 
     lv_timer_create(tick_cb, 250, NULL);
     lv_timer_create(vu_cb, 33, NULL);
@@ -485,109 +645,119 @@ static void boot_screen(void)
 /* ---- public ------------------------------------------------------------------------- */
 esp_err_t ui_init(void)
 {
-    lv_display_t *disp = bsp_display_start();
-    if (!disp) { ESP_LOGE(TAG, "display start failed"); return ESP_FAIL; }
-    bsp_display_backlight_on();
-    bsp_display_lock(0);
+    if (board_display_start() != ESP_OK) { ESP_LOGE(TAG, "display start failed"); return ESP_FAIL; }
+    board_display_lock(0);
     boot_screen();
     build_deck();
     u.scr_browse = ui_browse_create();
     u.scr_settings = ui_settings_create();
+    u.scr_history = ui_history_create();
+    build_battery();
     build_blank();
-    bsp_display_unlock();
+    lv_refr_now(NULL);                  /* first frame drawn before the light comes on */
+    board_backlight(true);
+    board_display_unlock();
     return ESP_OK;
 }
 
 void ui_show_deck(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     lv_screen_load(u.scr_deck);
     if (u.scr_boot) { lv_obj_delete(u.scr_boot); u.scr_boot = NULL; }
     refresh_state();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_state(deck_state_t s)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     u.state = s;
     refresh_state();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_track(const td_track_meta_t *m)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     u.meta = *m;
     refresh_label();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_art(uint8_t *jpeg, size_t len)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_cassette_set_art(u.cassette, jpeg, len);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_source(const char *name)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     snprintf(u.source, sizeof u.source, "%s", name ? (name[0] ? name : "PHONE") : "");
     if (!name) { memset(&u.codec, 0, sizeof u.codec); memset(&u.meta, 0, sizeof u.meta); ui_cassette_set_art(u.cassette, NULL, 0); }
-    if (name && u.state == DECK_REC_STANDBY) lv_label_set_text(u.vfd_time, "Press play on your phone");
+    if (name && u.state == DECK_REC_STANDBY) ui_label(u.vfd_time, "Press play on your phone");
     refresh_status();
     refresh_codec();
     refresh_label();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_codec(const td_codec_info_t *c)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     u.codec = *c;
     refresh_codec();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_flash(const char *msg)
 {
-    bsp_display_lock(0);
-    lv_label_set_text(u.vfd_msg, msg);
+    board_display_lock(0);
+    ui_label(u.vfd_msg, msg);
     u.flash_until = lv_tick_get() + 5000;
     if (!u.flash_until) u.flash_until = 1;
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 /* ---- play side -------------------------------------------------------------------------- */
 void ui_show_browse(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_reload();
     lv_screen_load_anim(u.scr_browse, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_show_deck_anim(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     if (lv_screen_active() != u.scr_deck) lv_screen_load_anim(u.scr_deck, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 200, 0, false);
     refresh_state();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 bool ui_browse_visible(void) { return lv_screen_active() == u.scr_browse; }
 
+void ui_note(const char *msg)
+{
+    ui_flash(msg);
+    board_display_lock(0);
+    ui_browse_note(msg);
+    board_display_unlock();
+}
+
 void ui_library_changed(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_reload();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_now_playing(const td_now_playing_t *np)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     memset(&u.meta, 0, sizeof u.meta);
     snprintf(u.meta.title, sizeof u.meta.title, "%s", np->title);
     snprintf(u.meta.artist, sizeof u.meta.artist, "%s", np->artist);
@@ -602,102 +772,113 @@ void ui_set_now_playing(const td_now_playing_t *np)
     ui_browse_mark_playing(np->id);
     refresh_label();
     refresh_codec();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_play_state(td_play_state_t st)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     u.play_state = st;
     if (st == TD_PLAY_STOPPED) ui_browse_mark_playing(LIB_NONE);
     refresh_state();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_play_pos(uint32_t ms)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     u.play_pos = ms;
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_speaker(const char *name, bool connected)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     snprintf(u.speaker, sizeof u.speaker, "%s", name ? name : "");
     u.speaker_connected = connected && name;
     ui_browse_set_speaker(name, connected);
     refresh_status();
     refresh_codec();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_speakers_clear(bool scanning)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_speakers_clear(scanning);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_speaker_found(const td_peer_t *p)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_speaker_found(p);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_speakers_done(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_scan_done();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_set_modes(bool shuffle, uint8_t repeat)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_browse_set_modes(shuffle, repeat);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 /* ---- settings, counter, wake ------------------------------------------------------------- */
 void ui_show_settings(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_settings_refresh();
     lv_screen_load_anim(u.scr_settings, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
-    bsp_display_unlock();
+    board_display_unlock();
+}
+
+void ui_show_history(void)
+{
+    board_display_lock(0);
+    ui_history_refresh();
+    ui_history_open();
+    lv_screen_load_anim(u.scr_history, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    board_display_unlock();
 }
 
 void ui_settings_changed(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_settings_refresh();
+    ui_history_refresh();
     ui_browse_set_modes(app_settings()->shuffle, app_settings()->repeat);
     refresh_status();
     refresh_codec();
-    bsp_display_unlock();
+    refresh_level();
+    board_display_unlock();
 }
 
 void ui_settings_info(const char *storage, const char *about)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     ui_settings_set_info(storage, about);
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_counter_reset(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     bool play = is_play_role();
     u.counter_zero = play ? u.play_pos : recorder_elapsed_ms();
-    bsp_display_unlock();
+    board_display_unlock();
 }
 
 void ui_wake(void)
 {
-    bsp_display_lock(0);
+    board_display_lock(0);
     lv_display_trigger_activity(NULL);
-    if (u.blank) lv_obj_set_hidden(u.blank, true);
-    bsp_display_unlock();
+    if (u.blank && !lv_obj_is_hidden(u.blank)) set_blank(false);
+    board_display_unlock();
 }

@@ -1,10 +1,12 @@
 /* Host test for src/lib/library.c:  test_library OUT_DIR */
 #include "lib/library.h"
+#include "lib/playlist.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 
@@ -74,24 +76,57 @@ int main(int argc, char **argv)
     library_queue(q2, 8, true, 1234, start);
     CHECK(!memcmp(q, q2, sizeof(uint32_t) * 5));   /* same seed, same order */
 
-    /* genres: tagged files are "Synthpop"; untagged ones group last as "" */
-    lib_genre_t g[8];
-    uint32_t ng = library_genres(g, 8), sum = 0;
-    CHECK(ng >= 1 && ng <= 2);
-    for (uint32_t i = 0; i < ng; i++) { sum += g[i].count; printf("  genre \"%s\" x%u\n", g[i].name, (unsigned)g[i].count); }
-    CHECK(sum == 5);
-    CHECK(!strcmp(g[0].name, "Synthpop"));
-    if (ng == 2) CHECK(g[1].name[0] == 0);
-    n = library_queue_genre(q, 8, " synthpop ", false, 0, LIB_NONE);   /* trimmed, any case */
-    CHECK(n == g[0].count);
-    for (uint32_t i = 0; i < n; i++) { lib_track_t u; CHECK(library_get(q[i], &u) && !strcasecmp(u.genre, "Synthpop")); }
-    n = library_queue_genre(q, 8, "", true, 7, LIB_NONE);
-    CHECK(n == (ng == 2 ? g[1].count : 0));
-    CHECK(library_queue_genre(q, 8, "Polka", false, 0, LIB_NONE) == 0);
-    const char *two[] = { "SYNTHPOP", "" };                              /* several genres at once */
-    CHECK(library_queue_genres(q, 8, two, ng, true, 99, LIB_NONE) == 5);
-    const char *odd[] = { "Polka", "synthpop" };
-    CHECK(library_queue_genres(q, 8, odd, 2, false, 0, LIB_NONE) == g[0].count);
+    /* shelves */
+    lib_shelf_t sh, in;
+    CHECK(library_shelf(LIB_BY_GENRE, NULL, 0, &sh) && sh.n == 5);
+    CHECK(!strcmp(library_shelf_name(&sh, 0), "Synthpop"));
+    CHECK(sh.ng == 1 || (sh.ng == 2 && !*library_shelf_name(&sh, 1)));          /* no genre: last */
+    library_shelf_free(&sh);
+    CHECK(library_shelf(LIB_BY_ARTIST, NULL, 0, &sh));
+    uint32_t dt = library_shelf_letter(&sh, 'D');
+    CHECK(!strcmp(library_shelf_name(&sh, dt), "The Dial Tones") && library_shelf_letter(&sh, '#') == 0);
+    const uint32_t *songs = library_shelf_songs(&sh, dt, &n);
+    CHECK(n == 4 && library_shelf(LIB_BY_ALBUM, songs, n, &in) && in.n == 4);
+    for (uint32_t i = 0; i < in.ng; i++) { uint32_t c; library_shelf_songs(&in, i, &c); printf("  %s: %u\n", library_shelf_name(&in, i), c); }
+    CHECK(in.ng == 4);                          /* the same two albums, each in two folders */
+    library_shelf_free(&in);
+    library_shelf_free(&sh);
+
+    /* a removed file goes, everyone else keeps their id, here and after a restart */
+    CHECK(library_at(4, &t));
+    uint32_t keep = t.id;
+    char title[128];
+    strcpy(title, t.title);
+    CHECK(library_at(0, &t) && remove(t.path) == 0);
+    uint32_t gone = t.id;
+    CHECK(library_scan(NULL) == 0 && library_count() == 4 && !library_get(gone, &t) && library_pos_of(gone) == LIB_NONE);
+    CHECK(library_get(keep, &t) && !strcmp(t.title, title));
+    CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && library_get(keep, &t) && !strcmp(t.title, title));
+
+    /* an index cut off by a power failure: what is whole is used, the rest is read again */
+    struct stat st;
+    CHECK(library_init_at(lib, idx) == 0 && stat(idx, &st) == 0);
+    snprintf(b, sizeof b, "%s/Blondie/Parallel/02 New.m4a", lib);
+    snprintf(a, sizeof a, "%s/full.m4a", out);
+    cp(a, b);
+    CHECK(library_add(b) != LIB_NONE && library_count() == 5);
+    CHECK(truncate(idx, st.st_size + 30) == 0);
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 1);
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 0);
+
+    /* mixes: saved, listed, loaded back in the same order */
+    char tapes[400];
+    snprintf(tapes, sizeof tapes, "%s/libtest/Tapes", out);
+    mkdir(tapes, 0755);
+    n = library_queue(q, 8, true, 77, LIB_NONE);
+    playlist_t made, *lists;
+    CHECK(playlist_save_mix(tapes, q, n, &made) == 0 && !strcmp(made.name, "Mix 01"));
+    CHECK(playlist_save_mix(tapes, q, 1, &made) == 0 && !strcmp(made.name, "Mix 02"));
+    CHECK(playlist_list(tapes, &lists) == 2 && !strcmp(lists[1].name, "Mix 02"));
+    uint32_t *got;
+    CHECK(playlist_load(tapes, "Mix 01", &got) == n && !memcmp(got, q, n * 4));
+    free(got);
+    free(lists);
     puts("test_library OK");
     return 0;
 }

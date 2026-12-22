@@ -1,4 +1,5 @@
 #include "app/app_state.h"
+#include "audio/mic.h"
 #include "bt/bt_sink.h"
 #include "bt/bt_source.h"
 #include "rec/recorder.h"
@@ -22,6 +23,9 @@ static deck_settings_t s_settings = {
     .screen_off_min = 5,
     .sounds = 1,
     .led_mirror = true,
+    .history = true,
+    .mic_auto = true,
+    .mic_level = 5,
 };
 static deck_resume_t s_resume = { 0xFFFFFFFFu, 0 }, s_resume_saved = { 0xFFFFFFFFu, 0 };
 
@@ -96,6 +100,37 @@ void app_state_init(void)
 static bool is_rec(deck_state_t s) { return s == DECK_REC_STANDBY || s == DECK_RECORDING || s == DECK_REC_PAUSED; }
 static bool is_play(deck_state_t s) { return s == DECK_SPEAKER_PICK || s == DECK_PLAYING || s == DECK_PAUSED; }
 
+/* REC_STANDBY and up have one source armed: the Bluetooth sink or the microphones */
+static enum { ARM_NONE, ARM_PHONE, ARM_MIC } s_armed;
+
+static void disarm(void)
+{
+    if (s_armed == ARM_MIC) mic_stop();
+    if (s_armed == ARM_PHONE) bt_sink_disable();
+    s_armed = ARM_NONE;
+}
+
+static bool arm(void)
+{
+    if (s_settings.rec_source == REC_SRC_MIC) {
+        mic_set_level(s_settings.mic_auto, s_settings.mic_level);
+        if (mic_start() != ESP_OK) return false;
+        s_armed = ARM_MIC;
+    } else {
+        bt_sink_enable("Tape Deck", s_settings.rec_mode);
+        s_armed = ARM_PHONE;
+    }
+    return true;
+}
+
+void app_state_rearm(void)
+{
+    if (s_state != DECK_REC_STANDBY) return;
+    bool mic = s_settings.rec_source == REC_SRC_MIC;
+    if (mic != (s_armed == ARM_MIC)) disarm();
+    if (!arm()) { disarm(); s_state = DECK_STOPPED; }
+}
+
 /* Called only from the Tape Deck event loop (app_controller), so no locking. */
 void app_state_request(deck_state_t next)
 {
@@ -104,20 +139,20 @@ void app_state_request(deck_state_t next)
     ESP_LOGI(TAG, "%s -> %s", k_names[prev], k_names[next]);
 
     /* Leaving a role entirely */
-    if (is_rec(prev) && !is_rec(next)) { recorder_stop(); bt_sink_disable(); }
+    if (is_rec(prev) && !is_rec(next)) { recorder_stop(); disarm(); }
     if (is_play(prev) && !is_play(next)) { player_stop(); bt_source_disable(); }
 
     switch (next) {
     case DECK_REC_STANDBY:
         if (prev == DECK_RECORDING || prev == DECK_REC_PAUSED) recorder_stop();  /* phone left */
         if (!is_rec(prev)) {
+            if (!arm()) { s_state = DECK_STOPPED; return; }
             recorder_new_tape();                              /* every REC press = a new Tape */
-            bt_sink_enable("Tape Deck", s_settings.rec_mode);
         }
         break;
     case DECK_RECORDING:
         if (prev == DECK_REC_PAUSED) recorder_pause(false);
-        else if (recorder_start(s_settings.rec_mode) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
+        else if (recorder_start(s_settings.rec_mode, s_armed == ARM_MIC) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
         break;
     case DECK_REC_PAUSED:
         recorder_pause(true);
