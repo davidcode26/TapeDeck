@@ -10,5 +10,10 @@ licensed under the Apache License, Version 2.0. The generated components/bt
 directory is a modified copy of that stack; each patched file is marked as
 changed by Tape Deck.
 
+src/ui/fonts/ui_marker_*.c are made from the font "Permanent Marker"
+(https://github.com/googlefonts/permanentmarker), Copyright (c) 2010 by Font
+Diner, Inc., licensed under the Apache License, Version 2.0; its Latin letters
+converted to pictures with lv_font_conv.
+
 src/board/board_ws43c.c uses the pin map and LCD timings published in Waveshare's
 waveshare_boards component (https://github.com/waveshareteam/waveshare_boards).

@@ -241,6 +241,10 @@ echo "== a volume for each speaker"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/volume.c" "$HERE/test_volume.c" -o "$OUT/test_volume"
 "$OUT/test_volume"
 
+echo "== the stripes of a label, in the colours of the cover"
+cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/stripes.c" "$HERE/test_stripes.c" -o "$OUT/test_stripes" -lm
+"$OUT/test_stripes"
+
 echo "== when it may sleep, and the power log"
 cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/app/awake.c" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
 "$OUT/test_power"

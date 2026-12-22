@@ -1,6 +1,7 @@
 #include "ui/ui.h"
 #include "ui/ui_text.h"
 #include "ui/ui_cassette.h"
+#include "ui/ui_case.h"
 #include "ui/ui_browse.h"
 #include "ui/ui_settings.h"
 #include "ui/ui_wifi.h"
@@ -15,6 +16,7 @@
 #include "ui/ui_workbench.h"
 #include "ui/ui_inputs.h"
 #include "ui/ui_parts.h"
+#include "play/play_queue.h"
 #include "play/player.h"
 #include "lib/library.h"
 #include "audio/mic.h"
@@ -26,6 +28,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "ui";
@@ -38,7 +41,7 @@ static const char *TAG = "ui";
 enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_MON_DN, K_MON_UP, K_COUNT };
 
 static struct {
-    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
+    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
     lv_obj_t *batt, *batt_pct, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
     lv_timer_t *vu_timer;
@@ -74,6 +77,8 @@ static struct {
     uint32_t flash_until;
     uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
     bool blink;
+    bool has_art;
+    stripes_t stripes;                   /* of that cover */
 } u;
 
 /* ---- helpers ------------------------------------------------------------------ */
@@ -281,9 +286,74 @@ static void refresh_battery(void)
     if (shown == u.batt_shown) return;
     /* make room for it on the deck's status line */
     u.batt_shown = shown;
-    lv_obj_set_hidden(u.batt, !shown);
+    lv_obj_set_hidden(u.batt, !shown || ui_case_is_open());
     lv_obj_set_x(u.status, shown ? 480 : 500);
     lv_obj_set_width(u.status, shown ? 226 : 284);
+}
+
+/* ---- the cover, and the case of the tape --------------------------------------------- */
+static bool case_fits(void) { return (u.state == DECK_PLAYING || u.state == DECK_PAUSED) && !u.radio; }
+
+static void refresh_stripes(void)
+{
+    /* in the colours of the cover while a tape plays; a tape being recorded, the radio and songs without one have the deck's own */
+    ui_cassette_set_stripes(u.cassette, u.has_art && case_fits() ? &u.stripes : NULL);
+}
+
+static void set_art(artwork_t *a)               /* takes ownership */
+{
+    u.has_art = a != NULL;
+    if (a) u.stripes = a->stripes;
+    ui_cassette_set_art(u.cassette, a ? a->small : NULL, a ? a->sw : 0, a ? a->sh : 0);
+    ui_case_set_art(a);
+    refresh_stripes();
+}
+
+static void case_away(void)
+{
+    if (!ui_case_is_open()) return;
+    lv_screen_load_anim(u.scr_deck, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 200, 0, false);
+}
+
+static bool case_song(int step)
+{
+    if (step > 0) { td_key(TD_KEY_FF, false); return true; }
+    /* REW goes to the start of this song first; a hand that takes the case away wants the one before */
+    for (uint32_t at = queue_pos(); at--;) {
+        const uint32_t id = queue_id(at);
+        if (library_has(id)) { player_jump(at, id); return true; }
+    }
+    td_key(TD_KEY_REW, false);
+    return false;
+}
+
+static void case_volume(int step) { td_key(step > 0 ? TD_KEY_VOL_UP : TD_KEY_VOL_DOWN, false); }
+static void case_pause(void)      { td_key(TD_KEY_PAUSE, false); }
+
+static void refresh_case(void)
+{
+    const bool open = ui_case_is_open(), hide = open || !u.batt_shown;      /* the battery would lie on the picture */
+    if (u.batt && lv_obj_is_hidden(u.batt) != hide) lv_obj_set_hidden(u.batt, hide);
+    if (!open) return;
+    const uint8_t repeat = app_settings()->repeat;
+    queue_view_t v;
+    queue_view(repeat, &v);
+    const case_now_t n = {
+        .pos_ms = u.play_pos, .duration_ms = u.meta.duration_ms,
+        .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
+        .next = v.next != QUEUE_NONE ? library_text(v.next, LIB_TITLE) : NULL,
+        .say = u.flash_until || u.notice[0] ? lv_label_get_text(u.vfd_msg) : NULL,
+        .can_next = queue_next(repeat, true) != QUEUE_NONE,
+    };
+    ui_case_now(&n);
+}
+
+static void photo_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!case_fits() || !ui_case_ready() || !ui_case_open()) return;
+    lv_screen_load_anim(u.scr_case, LV_SCREEN_LOAD_ANIM_MOVE_TOP, 200, 0, false);
+    refresh_case();
 }
 
 /* ---- refresh ------------------------------------------------------------------------ */
@@ -348,6 +418,10 @@ static void refresh_label(void)
     else snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
     ui_cassette_set_label(u.cassette, title, sub);
     ui_cassette_set_footer(u.cassette, foot);
+    refresh_stripes();
+    if (!case_fits()) { case_away(); return; }
+    const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot };
+    ui_case_set_label(&l);
 }
 
 static void refresh_codec(void)
@@ -492,7 +566,7 @@ static void refresh_state(void)
     }
     if (u.state == DECK_SPEAKER_PICK) {
         memset(&u.meta, 0, sizeof u.meta);
-        ui_cassette_set_art(u.cassette, NULL, 0);
+        set_art(NULL);
         ui_label(u.vfd_time, u.speaker_connected ? "Tap the cassette for the library" : "Pick a speaker in the library");
     } else if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING && !u.radio) {
         ui_label(u.vfd_time, "Waiting for the speaker…");
@@ -500,7 +574,7 @@ static void refresh_state(void)
     if (u.state == DECK_STOPPED) {
         memset(&u.meta, 0, sizeof u.meta);
         memset(&u.codec, 0, sizeof u.codec);
-        ui_cassette_set_art(u.cassette, NULL, 0);
+        set_art(NULL);
         ui_label(u.vfd_time, mic_source() ? src_text()->hint : "REC  record from your phone\nPLAY  play to a speaker");
     } else if (u.state == DECK_REC_STANDBY && mic_source()) {
         ui_label(u.vfd_time, "Press PLAY to start the tape");
@@ -585,6 +659,7 @@ static void tick_cb(lv_timer_t *t)
         msg_rest();
     }
     refresh_next();
+    refresh_case();
     static uint32_t last_status;
     if (now - last_status > 10000) { last_status = now; refresh_status(); }
 }
@@ -726,6 +801,9 @@ static void build_deck(void)
     lv_obj_set_pos(u.cassette, 12, 11);
     lv_obj_set_clickable(u.cassette, true);                 /* tap: the library */
     lv_obj_add_event_cb(u.cassette, cassette_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *photo = ui_cassette_photo(u.cassette);        /* the photo on it: the case, with the cover large */
+    lv_obj_set_clickable(photo, true);
+    lv_obj_add_event_cb(photo, photo_cb, LV_EVENT_CLICKED, NULL);
     u.words = up_box(bay, 0, 0, 484, 312, C_BAY, 12);       /* lies over it */
     ui_lyrics_create(u.words);
     ui_lyrics_set(NULL);
@@ -860,6 +938,7 @@ esp_err_t ui_init(void)
     if (board_display_start() != ESP_OK) { ESP_LOGE(TAG, "display start failed"); return ESP_FAIL; }
     board_display_lock(0);
     boot_screen();
+    u.scr_case = ui_case_create(case_away, case_song, case_volume, case_pause);
     build_deck();
     u.scr_browse = ui_browse_create();
     u.scr_settings = ui_settings_create();
@@ -905,8 +984,17 @@ void ui_set_track(const td_track_meta_t *m)
 
 void ui_set_art(uint8_t *jpeg, size_t len)
 {
+    artwork_t *a = artwork_make(jpeg, len);              /* takes a while: the screen goes on meanwhile */
+    free(jpeg);
     board_display_lock(0);
-    ui_cassette_set_art(u.cassette, jpeg, len);
+    set_art(a);
+    board_display_unlock();
+}
+
+void ui_set_volume(uint8_t v)
+{
+    board_display_lock(0);
+    ui_case_volume((v * 100 + 63) / 127);
     board_display_unlock();
 }
 
@@ -914,7 +1002,7 @@ void ui_set_source(const char *name)
 {
     board_display_lock(0);
     snprintf(u.source, sizeof u.source, "%s", name ? (name[0] ? name : "PHONE") : "");
-    if (!name) { memset(&u.codec, 0, sizeof u.codec); memset(&u.meta, 0, sizeof u.meta); ui_cassette_set_art(u.cassette, NULL, 0); }
+    if (!name) { memset(&u.codec, 0, sizeof u.codec); memset(&u.meta, 0, sizeof u.meta); set_art(NULL); }
     if (u.state == DECK_REC_STANDBY) { refresh_state(); if (name) ui_label(u.vfd_time, "Press play on your phone"); }
     refresh_status();
     refresh_codec();

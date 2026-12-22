@@ -295,6 +295,7 @@ static void change_volume(int delta)
     else if (of->kind == VOL_USB) usb_spk_volume((uint8_t)v);
     else spk_out_volume((uint8_t)v);
     keep_volume(of, (uint8_t)v);
+    ui_set_volume((uint8_t)v);
 }
 
 /* ---- microphones ---- */

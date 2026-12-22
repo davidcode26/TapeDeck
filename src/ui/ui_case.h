@@ -1,0 +1,32 @@
+#pragma once
+/*
+ * The case of the tape that plays, held up in front of the deck: the cover as large as the screen allows, behind clear
+ * plastic, with the spine and the paper insert. It has no buttons:
+ *   swipe left / right   the next / previous song: the case goes with the finger
+ *   swipe up / down      the volume
+ *   tap                  puts it away; on the reels below: pause
+ * Call under the display lock.
+ */
+#include "lib/artwork.h"
+#include "lvgl.h"
+
+typedef struct {
+    const char *title, *artist, *album, *track;      /* "3 / 12" */
+} case_label_t;
+
+typedef struct {
+    uint32_t    pos_ms, duration_ms;
+    bool        turning, paused;
+    const char *next;                /* the song that comes next, or NULL */
+    const char *say;                 /* a passing message, or NULL */
+    bool        can_next;
+} case_now_t;
+
+lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int step), void (*volume)(int step), void (*pause)(void));   /* a screen. song: false if no other one will come */
+void      ui_case_set_art(artwork_t *art);           /* takes ownership; NULL: none */
+void      ui_case_set_label(const case_label_t *l);
+bool      ui_case_ready(void);                       /* there is a cover to show */
+bool      ui_case_open(void);                        /* false: no memory for it */
+bool      ui_case_is_open(void);
+void      ui_case_now(const case_now_t *n);          /* a few times a second while it is open */
+void      ui_case_volume(int percent);

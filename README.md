@@ -242,7 +242,10 @@ headsets, and you can't listen to music while recording. For better sound use th
 6. The deck's display shows what plays **NEXT**. Tap it for the songs to come, and tap one to jump to it.
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
-7. The speaker (or car) should show title, artist, album, time and the cover. That needs the
+7. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
+   and up or down for the volume. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
+   The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.
+8. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
@@ -318,7 +321,7 @@ first start after copying thousands of songs takes a while but you can already p
 - **Sorting** uses the files' tags; untagged files go by their folder names (`Artist/Album/`).
 - **Covers** come from the file, or `cover.jpg` / `folder.jpg` beside it. Small copies are made once and kept on
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
-  a coloured label instead.
+  a coloured label instead, and no large picture.
 - **MP3** is decoded and re-encoded for the speaker, since Bluetooth speakers rarely take MP3 itself.
 - **Size:** tested on a Mac with 20,000 songs, about 270 bytes of memory each.
 - **Names** in other alphabets: the screen's font has only basic Latin letters, so *Björk* shows as *Bjork* and
@@ -478,13 +481,13 @@ test/host/bigfile.sh fat32
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
-| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it) |
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget |
+| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget and the tape's case |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |

@@ -1,6 +1,6 @@
 #include "ui/ui_cassette.h"
+#include "ui/ui_stripes.h"
 #include "ui/ui_text.h"
-#include "esp_heap_caps.h"
 #include <math.h>
 #include <string.h>
 
@@ -9,8 +9,6 @@
 #define C_SCREW   lv_color_hex(0x55535A)
 #define C_LABEL   lv_color_hex(0xF2E8D0)
 #define C_RULE    lv_color_hex(0xC9BBA0)
-#define C_RED     lv_color_hex(0xE0533D)
-#define C_ORANGE  lv_color_hex(0xF29A3A)
 #define C_INK     lv_color_hex(0x1F2A5C)
 #define C_INK2    lv_color_hex(0x3A4373)
 #define C_SMALL   lv_color_hex(0x7A6F58)
@@ -22,11 +20,10 @@
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
-    lv_obj_t *side, *title, *subtitle, *footer, *type, *art, *art_empty;
+    lv_obj_t *side, *title, *subtitle, *footer, *type, *art, *art_empty, *stripes;
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
-    uint8_t *art_data;
-    lv_draw_buf_t *art_small;
+    uint16_t *art_px;                        /* 80 x 80 */
     bool spinning, fast;
     uint32_t turn[2], rad[2], at;            /* 1/1000 degree; how far out the tape goes; when they were last turned */
     float progress;
@@ -142,8 +139,7 @@ static void delete_cb(lv_event_t *e)
 {
     cassette_t *c = lv_event_get_user_data(e);
     lv_anim_delete(c, reels_cb);
-    if (c->art_data) { lv_image_cache_drop(&c->art_dsc); heap_caps_free(c->art_data); }
-    if (c->art_small) lv_draw_buf_destroy(c->art_small);
+    if (c->art_px) { lv_image_cache_drop(&c->art_dsc); lv_free(c->art_px); }
     lv_free(c);
 }
 
@@ -186,8 +182,7 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_set_size(c->art, 80, 80);
     lv_obj_set_hidden(c->art, true);
 
-    box(label, 0, 98, 420, 10, C_RED, 0);
-    box(label, 0, 108, 420, 10, C_ORANGE, 0);
+    c->stripes = ui_stripes_create(label, 0, 98, 420, 20);
 
     lv_obj_t *window = box(label, 80, 94, 260, 76, C_SHELL, 38);
     lv_obj_set_style_border_width(window, 3, 0);
@@ -238,51 +233,35 @@ void ui_cassette_set_type(lv_obj_t *cas, const char *type)
     ui_label(c->type, type ? type : "");
 }
 
-void ui_cassette_set_art(lv_obj_t *cas, uint8_t *jpeg, size_t len)
+void ui_cassette_set_art(lv_obj_t *cas, const uint16_t *px, int w, int h)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
     lv_image_set_src(c->art, NULL);
-    if (c->art_small) {
-        lv_draw_buf_destroy(c->art_small);
-        c->art_small = NULL;
-    }
-    if (c->art_data) {
-        lv_image_cache_drop(&c->art_dsc);
-        heap_caps_free(c->art_data);
-        c->art_data = NULL;
-    }
-    if (!jpeg || len < 4) {
-        heap_caps_free(jpeg);
-        lv_obj_set_hidden(c->art, true);
-        lv_obj_set_hidden(c->art_empty, false);
-        return;
-    }
-    c->art_data = jpeg;
-    memset(&c->art_dsc, 0, sizeof c->art_dsc);
-    c->art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-    c->art_dsc.header.cf = LV_COLOR_FORMAT_RAW;
-    c->art_dsc.data = jpeg;
-    c->art_dsc.data_size = len;
-    lv_image_set_src(c->art, &c->art_dsc);
-
-    lv_image_header_t hdr;
-    bool ok = lv_image_decoder_get_info(&c->art_dsc, &hdr) == LV_RESULT_OK && hdr.w && hdr.h;   /* no: PNG, progressive */
-    if (ok) {
-        uint32_t side = hdr.w > hdr.h ? hdr.w : hdr.h;
-        lv_image_set_scale(c->art, (uint32_t)(LV_SCALE_NONE * 80 / side));
-        lv_image_set_inner_align(c->art, LV_IMAGE_ALIGN_CENTER);
-        lv_obj_set_hidden(c->art, false);
-        /* Covers in music files are often 1000 pixels and more: decode once, keep the 80x80 result. */
-        c->art_small = lv_snapshot_take(c->art, LV_COLOR_FORMAT_RGB565);
-        ok = c->art_small != NULL;
-    }
-    lv_image_set_src(c->art, ok ? c->art_small : NULL);
-    lv_image_set_scale(c->art, LV_SCALE_NONE);
     lv_image_cache_drop(&c->art_dsc);
-    heap_caps_free(c->art_data);
-    c->art_data = NULL;
+    if (px && !c->art_px) c->art_px = lv_malloc(80 * 80 * 2);
+    const bool ok = px && c->art_px && w > 0 && h > 0 && w <= 80 && h <= 80;
+    if (ok) {
+        memcpy(c->art_px, px, (size_t)(w * h * 2));
+        memset(&c->art_dsc, 0, sizeof c->art_dsc);
+        c->art_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        c->art_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+        c->art_dsc.header.w = (uint32_t)w;
+        c->art_dsc.header.h = (uint32_t)h;
+        c->art_dsc.header.stride = (uint32_t)w * 2;
+        c->art_dsc.data = (const uint8_t *)c->art_px;
+        c->art_dsc.data_size = (uint32_t)(w * h * 2);
+        lv_image_set_src(c->art, &c->art_dsc);
+    }
     lv_obj_set_hidden(c->art, !ok);
     lv_obj_set_hidden(c->art_empty, ok);
+}
+
+lv_obj_t *ui_cassette_photo(lv_obj_t *cas) { return ((cassette_t *)lv_obj_get_user_data(cas))->art; }
+
+void ui_cassette_set_stripes(lv_obj_t *cas, const stripes_t *s)
+{
+    cassette_t *c = lv_obj_get_user_data(cas);
+    ui_stripes_set(c->stripes, s);
 }
 
 void ui_cassette_set_spinning(lv_obj_t *cas, bool on, bool fast)

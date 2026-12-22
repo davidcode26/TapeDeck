@@ -40,6 +40,7 @@ void      ui_set_taping(bool on, bool paused);      /* what the radio plays is r
 
 void      ui_set_play_state(td_play_state_t st);
 void      ui_set_play_pos(uint32_t ms);
+void      ui_set_volume(uint8_t v);                 /* 0..127, after a change: shown while the case is open */
 void      ui_set_speaker(const char *name, bool connected);   /* NULL: none */
 void      ui_speakers_clear(bool scanning);
 void      ui_speakers_scanning(void);        /* it asks for that itself: TD_EVT_UI_SCAN */

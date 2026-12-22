@@ -326,6 +326,16 @@ Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS
 5. No art provided? The label shows a **hand-drawn placeholder**: a doodled star/heart/lightning bolt
    chosen from a hash of the album name, like kids drew on their tapes.
 
+**The case** (`ui/ui_case`): while a tape plays, a tap on the photo on its label brings up the case, with the cover 388 pixels high. It is
+drawn once into a picture (620 KB of PSRAM while it is open), so following the finger is only copying. Sideways is the next or previous song,
+up and down the volume (a step every 22 pixels), a tap on the reels pauses, and any other tap puts it away. Covers up to 320 pixels, as phones
+send, are taped on as a photo and not blown up.
+
+**The stripes** (`lib/stripes`): two flat colours from the cover, chosen in OKLab. First the hue with the most weight (area × strength²), then another
+at least 35° away with a tenth of that weight, or else a lighter shade of the first. Both are kept darker than the paper and apart from each
+other, and the darker one is on top. Covers with hardly any colour give black and grey. Recordings in progress, the radio and songs without a
+cover keep red over orange.
+
 ### 5.7 Splitting tracks
 
 | Situation | Behaviour |
