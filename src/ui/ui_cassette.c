@@ -4,6 +4,12 @@
 #include <math.h>
 #include <string.h>
 
+/* what is written by hand; the small print stays printed */
+LV_FONT_DECLARE(ui_marker_28)
+LV_FONT_DECLARE(ui_marker_22)
+LV_FONT_DECLARE(ui_marker_17)
+LV_FONT_DECLARE(ui_marker_15)
+
 /* Palette (docs/FEATURES.md §7) */
 #define C_SHELL   lv_color_hex(0x2B2A2E)
 #define C_SCREW   lv_color_hex(0x55535A)
@@ -143,6 +149,9 @@ static void delete_cb(lv_event_t *e)
     lv_free(c);
 }
 
+#define TITLE_Y 6
+#define TITLE_W 262
+
 lv_obj_t *ui_cassette_create(lv_obj_t *parent)
 {
     cassette_t *c = lv_malloc_zeroed(sizeof(cassette_t));
@@ -162,13 +171,12 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_t *side_box = box(label, 12, 10, 28, 28, C_LABEL, 4);
     lv_obj_set_style_border_width(side_box, 2, 0);
     lv_obj_set_style_border_color(side_box, C_INK, 0);
-    c->side = text(side_box, 0, 0, 0, &lv_font_montserrat_20, C_INK, "A");
+    c->side = text(side_box, 0, 0, 0, &ui_marker_22, C_INK, "A");
     lv_obj_center(c->side);
 
-    /* TODO(M4): marker-style handwriting font converted with lv_font_conv */
-    c->title = text(label, 52, 8, 262, &lv_font_montserrat_28, C_INK, "");
+    c->title = text(label, 52, TITLE_Y, TITLE_W, &ui_marker_28, C_INK, "");
     box(label, 52, 40, 262, 1, C_RULE, 0);
-    c->subtitle = text(label, 52, 44, 262, &lv_font_montserrat_14, C_INK2, "");
+    c->subtitle = text(label, 52, 45, 262, &ui_marker_15, C_INK2, "");
     box(label, 12, 65, 302, 1, C_RULE, 0);
 
     lv_obj_t *frame = box(label, 328, 8, 80, 80, C_LABEL, 2);
@@ -210,7 +218,22 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
 void ui_cassette_set_label(lv_obj_t *cas, const char *title, const char *subtitle)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
-    ui_label(c->title, title ? title : "");
+    char t[200];
+    ui_text(t, sizeof t, title ? title : "");
+    static const lv_font_t *const sizes[] = { &ui_marker_28, &ui_marker_22, &ui_marker_17 };
+    const lv_font_t *f = sizes[2];                                                /* a long one is written smaller */
+    for (int i = 0; i < 2; i++) {
+        lv_point_t size;
+        lv_text_get_size(&size, t, sizes[i], 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size.x <= TITLE_W) { f = sizes[i]; break; }
+    }
+    if (lv_obj_get_style_text_font(c->title, 0) != f) {
+        const int h = lv_font_get_line_height(f);
+        lv_obj_set_style_text_font(c->title, f, 0);
+        lv_obj_set_height(c->title, h);
+        lv_obj_set_y(c->title, TITLE_Y + lv_font_get_line_height(&ui_marker_28) - h);      /* on the same line */
+    }
+    ui_label(c->title, t);
     ui_label(c->subtitle, subtitle ? subtitle : "");
 }
 
