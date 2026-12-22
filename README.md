@@ -1,7 +1,7 @@
 # Tape Deck
 
-**A pocket cassette deck for the digital age.** It records from Bluetooth, built-in, USB and headset microphones, and
-plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
+**A pocket cassette deck for the digital age.** It records from your phone over Bluetooth, from built-in, USB and headset
+microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
 and a live microphone make it a small karaoke machine.
 
 Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif **ESP32-S31-Korvo-1** and the
@@ -358,13 +358,14 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 
 Tap the gear on the deck's top bar: recording type and bitrate, splitting rules, shuffle /
 repeat, resume where you left off, reconnect the last speaker, counter style, screen blanking,
-deck sounds, the REC lamp on the board LED, Wi-Fi, and **Rebuild library** to check the card again without restarting.
+deck sounds, the REC lamp on the board LED, Wi-Fi, **Phones and speakers** (who may connect), the **Workbench**,
+**Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## Host tests
 
 The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
 frames, seek), MP3 tags and seeking, the library index (up to 20,000 songs), playlists, the listening history, the resampler, the cover-art XML and JPEG
-parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset, the Wi-Fi's decisions against a pretend network, and the internet radio against pretend stations that break off, refuse and come back. The recorder is also tested with a card that fills up and one that fails while it is written. They're tested on the Mac against Apple's own encoders and decoders
+parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset, the Wi-Fi's decisions against a pretend network, the internet radio against pretend stations that break off, refuse and come back, and who gets in over Bluetooth against pretend phones and speakers. The recorder is also tested with a card that fills up and one that fails while it is written. They're tested on the Mac against Apple's own encoders and decoders
 (`afconvert`, `afinfo`). The MP3 and 20,000-song tests need `lame` and the FLAC exchange with the reference program needs `flac` (`brew install lame flac`); they are skipped without them:
 
 ```bash
@@ -372,7 +373,7 @@ test/host/run.sh
 ```
 
 It ends with the checks for threads and memory: the recorder, microphones, speaker, workbench and the Wi-Fi and stay-awake handles under ThreadSanitizer,
-memory growth and leaks, and the converter killed forty times. On their own, in about a minute:
+memory growth and leaks, the converter killed forty times, and the deleting of a 200-song tape killed twenty times. On their own:
 
 ```bash
 test/host/soak.sh
