@@ -27,7 +27,11 @@ static const char *TAG = "jobs";
 #define MAGIC     0x424A4454u               /* "TDJB" */
 #define VERSION   2
 #define JOURNAL   DIR_TMP "/label.bin"
+#ifndef LABEL_AGAIN_MS
 #define LABEL_AGAIN_MS 5000                 /* the file was busy */
+#endif
+#define DELETE_AT_ONCE 20                   /* songs of a tape, before looking at the messages again */
+#define DELETE_TRIES   60                   /* the file was busy, and nobody plays it */
 #define LEAD_LOW  60                        /* ms: playback is being held up, perhaps by us */
 #define LEAD_OK   95
 #define CALM_MS   3000                      /* this long in good order before going on */
@@ -102,6 +106,52 @@ static void load(void)
     fclose(f);
 }
 
+/* ---- what is to be deleted ---- */
+/* the files a JOB_DELETE is about: one song, or what is left of a tape's list */
+static uint32_t doomed(const job_t *j, char ***paths)
+{
+    if (j->dst[0]) return playlist_paths(TD_TAPE_DIR, j->src, paths);
+    *paths = malloc(sizeof **paths);
+    if (*paths && !(**paths = strdup(j->src))) { free(*paths); *paths = NULL; }
+    return *paths ? 1 : 0;
+}
+
+/* out of sight, and out of every job that waits for one of them */
+static void hide(const job_t *j)
+{
+    char **p;
+    const uint32_t n = doomed(j, &p);
+    library_remove_all(p, n);
+    lock();
+    for (uint32_t i = s_n; i-- > 0;) {
+        const job_t *o = &s_jobs[i];
+        if (o->kind == JOB_DELETE || o->state > JOB_RUNNING) continue;
+        for (uint32_t k = 0; k < n; k++) {
+            if (strcmp(o->src, p[k])) continue;
+            if (o->id == s_running) s_cancel = true;
+            drop(i);
+            break;
+        }
+    }
+    unlock();
+    playlist_paths_free(p, n);
+}
+
+/* the user has changed their mind, or it can't be done: what is still there is in the library again */
+static void bring_back(const job_t *j)
+{
+    char **p;
+    const uint32_t n = doomed(j, &p);
+    for (uint32_t i = 0; i < n; i++) if (rf_exists(p[i])) library_add(p[i]);
+    playlist_paths_free(p, n);
+    if (!j->dst[0]) return;
+    char to[300];
+    snprintf(to, sizeof to, TD_TAPE_DIR "/%s.m3u8", j->dst);
+    rf_playlists_lock(true);
+    if (!rf_exists(to) && rename(j->src, to) != 0) ESP_LOGE(TAG, "%s couldn't be put back", j->dst);
+    rf_playlists_lock(false);
+}
+
 /* ---- messages ---- */
 static void add(job_t *j)
 {
@@ -122,15 +172,18 @@ static void add(job_t *j)
         j->state = JOB_WAITING;
         j->error = 0;
         j->permille = 0;
-        if (j->kind != JOB_DOUBLE && j->kind != JOB_LABEL) j->dst[0] = 0;
+        if (j->kind != JOB_DOUBLE && j->kind != JOB_LABEL && j->kind != JOB_DELETE) j->dst[0] = 0;
         j->source_deleted = false;
         s_jobs[s_n++] = *j;
         s_dirty = true;
     }
     unlock();
     if (ok && j->kind == JOB_LABEL) library_label(j->src, j->dst, j->dst + strlen(j->dst) + 1, false);   /* shown at once */
-    if (ok) tell(j->id, JOB_WAITING, j->kind == JOB_LABEL);
-    else ESP_LOGW(TAG, "the list is full");
+    if (ok && j->kind == JOB_DELETE) hide(j);
+    if (ok) { tell(j->id, JOB_WAITING, j->kind == JOB_LABEL || j->kind == JOB_DELETE); return; }
+    ESP_LOGW(TAG, "the list is full");
+    if (j->kind == JOB_DELETE && j->dst[0]) bring_back(j);
+    tell(0, JOB_FAILED, j->kind == JOB_DELETE);
 }
 
 static void handle(msg_t *m)
@@ -144,14 +197,17 @@ static void handle(msg_t *m)
     case M_CANCEL:
         if (!j) break;
         if (j->id == s_running) s_cancel = true;
+        const bool back = j->kind == JOB_DELETE;
+        if (back) bring_back(j);
         lock(); drop((uint32_t)(j - s_jobs)); unlock();
-        tell(m->id, JOB_GONE, false);
+        tell(m->id, JOB_GONE, back);
         break;
     case M_RETRY:
         if (!j || j->state != JOB_FAILED) break;
         lock(); j->state = JOB_WAITING; j->error = 0; j->permille = 0; unlock();
         s_dirty = true;
-        tell(m->id, JOB_WAITING, false);
+        if (j->kind == JOB_DELETE) hide(j);
+        tell(m->id, JOB_WAITING, true);
         break;
     case M_CLEAR:
         lock();
@@ -341,6 +397,94 @@ static void run(const job_t *job)
     s_running = 0;
 }
 
+/* false: it is being played, or read */
+static bool delete_file(const char *path, bool *played)
+{
+    const uint32_t id = player_current_id();
+    if (id != LIB_NONE && !strcmp(library_text(id, LIB_PATH), path)) { *played = true; return false; }
+    library_remove(path);                                    /* a scan may have found it again */
+    if (remove(path) == 0) library_remove(path);
+    return !rf_exists(path);
+}
+
+/* what is left of a tape's list */
+static bool write_list(const char *file, char *const *paths, uint32_t n)
+{
+    char tmp[270];
+    snprintf(tmp, sizeof tmp, "%s.tmp", file);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool ok = true;
+    for (uint32_t i = 0; i < n && ok; i++) ok = fprintf(f, "%s\n", paths[i]) > 0;
+    if (fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
+    if (fclose(f) != 0) ok = false;
+    if (ok) { remove(file); ok = rename(tmp, file) == 0; }
+    else remove(tmp);
+    return ok;
+}
+
+/* A few files of job i. Those that are gone leave its list at once: a new recording may get the name of one, and has to stay.
+ * NOW: there is more to do, LATER: the rest is busy */
+typedef enum { DEL_DONE, DEL_NOW, DEL_LATER, DEL_FAILED } del_t;
+static del_t delete_some(uint32_t i)
+{
+    static job_t j;                                          /* a copy, as in run */
+    j = s_jobs[i];
+    char **p;
+    const uint32_t n = doomed(&j, &p), some = n < DELETE_AT_ONCE ? n : DELETE_AT_ONCE;
+    char *busy[DELETE_AT_ONCE], *gone[DELETE_AT_ONCE];
+    uint32_t nbusy = 0, ngone = 0;
+    bool played = false;
+    for (uint32_t k = 0; k < some; k++) {
+        if (delete_file(p[k], &played)) gone[ngone++] = p[k];
+        else busy[nbusy++] = p[k];
+    }
+    if (playlist_drop(TD_TAPE_DIR, gone, ngone) < 0) ESP_LOGW(TAG, "a tape still lists a deleted song");      /* it is skipped there */
+    /* the busy ones to the end */
+    const uint32_t left = n - ngone;
+    memmove(p, p + some, (n - some) * sizeof *p);
+    memcpy(p + (n - some), busy, nbusy * sizeof *p);
+    for (uint32_t k = 0; k < ngone; k++) free(gone[k]);
+    bool ok = true;
+    if (j.dst[0] && ngone) ok = left ? write_list(j.src, p, left) : remove(j.src) == 0;
+    else if (j.dst[0] && !n) remove(j.src);
+    playlist_paths_free(p, left);
+    if (!left) return DEL_DONE;
+    if (ngone && ok) return DEL_NOW;
+    if (ngone || played) return DEL_LATER;
+    lock(); const bool enough = ++s_jobs[i].permille >= DELETE_TRIES; unlock();
+    return enough ? DEL_FAILED : DEL_LATER;
+}
+
+/* Goes over what is to be deleted. Returns how long to wait before the next time. */
+static TickType_t deletes(void)
+{
+    const deck_state_t st = app_state_get();
+    const bool taping = st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio();
+    TickType_t wait = portMAX_DELAY;
+    for (uint32_t i = 0; i < s_n;) {
+        const uint32_t id = s_jobs[i].id;
+        if (s_jobs[i].kind != JOB_DELETE || s_jobs[i].state != JOB_WAITING) { i++; continue; }
+        const del_t r = taping ? DEL_LATER : delete_some(i);
+        if (r == DEL_DONE) { lock(); drop(i); unlock(); tell(id, JOB_GONE, true); continue; }
+        if (r == DEL_NOW) wait = 0;
+        else if (r == DEL_LATER && wait) wait = pdMS_TO_TICKS(LABEL_AGAIN_MS);
+        else if (r == DEL_FAILED) {
+            static job_t j;
+            j = s_jobs[i];
+            ESP_LOGE(TAG, "%s can't be deleted", j.src);
+            char **p;                                        /* the tape stays off, its songs come back; RETRY finds them in the list */
+            const uint32_t n = doomed(&j, &p);
+            for (uint32_t k = 0; k < n; k++) if (rf_exists(p[k])) library_add(p[k]);
+            playlist_paths_free(p, n);
+            set_done(id, JOB_FAILED, RN_ERR_WRITE, false);
+        }
+        i++;
+    }
+    save();
+    return wait;
+}
+
 /* Goes once over the labels that wait; those whose file is busy stay. Returns whether any are left. */
 static bool labels(void)
 {
@@ -379,9 +523,10 @@ static void jobs_task(void *arg)
     (void)arg;
     for (;;) {
         const job_t *next = NULL;
-        TickType_t wait = portMAX_DELAY;
-        if (labels()) wait = pdMS_TO_TICKS(LABEL_AGAIN_MS);
-        for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING && s_jobs[i].kind != JOB_LABEL) next = &s_jobs[i];
+        TickType_t wait = deletes();
+        if (labels() && wait) wait = pdMS_TO_TICKS(LABEL_AGAIN_MS);
+        if (!wait) { read_messages(1); continue; }           /* a long tape: the screen may have something to say */
+        for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING && s_jobs[i].kind != JOB_LABEL && s_jobs[i].kind != JOB_DELETE) next = &s_jobs[i];
         s_hold = s_paused ? HOLD_PAUSED : HOLD_NO;
         if (next && !s_paused) run(next);
         else read_messages(wait);
@@ -426,6 +571,30 @@ bool jobs_label(const char *path, const char *title, const char *place)
     snprintf(j.dst + strlen(j.dst) + 1, TE_PLACE, "%s", place);
     return j.dst[0] && jobs_add(&j);
 }
+bool jobs_delete(const char *path)
+{
+    job_t j = { .kind = JOB_DELETE };
+    return (size_t)snprintf(j.src, sizeof j.src, "%s", path) < sizeof j.src && jobs_add(&j);
+}
+bool jobs_delete_tape(const char *name)
+{
+    job_t j = { .kind = JOB_DELETE };
+    char from[300];
+    snprintf(from, sizeof from, TD_TAPE_DIR "/%s.m3u8", name);
+    snprintf(j.dst, sizeof j.dst, "%s", name);
+    /* moved away first: what is recorded on a tape of that name from now on is another tape */
+    rf_playlists_lock(true);
+    bool ok = false;
+    for (unsigned i = 1; i < 1000 && !ok; i++) {
+        snprintf(j.src, sizeof j.src, DIR_TMP "/tape%u.m3u8", i);
+        if (rf_exists(j.src)) continue;
+        ok = rename(from, j.src) == 0;
+        break;
+    }
+    rf_playlists_lock(false);
+    if (ok && !jobs_add(&j)) { rename(j.src, from); ok = false; }
+    return ok;
+}
 void jobs_cancel(uint32_t id)  { send((msg_t){ .kind = M_CANCEL, .id = id }); }
 void jobs_retry(uint32_t id)   { send((msg_t){ .kind = M_RETRY, .id = id }); }
 void jobs_clear_done(void)     { send((msg_t){ .kind = M_CLEAR }); }
@@ -438,7 +607,7 @@ bool jobs_busy(void)
     if (!s_lock || !s_jobs || s_paused) return false;
     bool any = false;
     lock();
-    for (uint32_t i = 0; i < s_n && !any; i++) any = s_jobs[i].kind != JOB_LABEL && (s_jobs[i].state == JOB_WAITING || s_jobs[i].state == JOB_RUNNING);
+    for (uint32_t i = 0; i < s_n && !any; i++) any = s_jobs[i].kind != JOB_LABEL && s_jobs[i].kind != JOB_DELETE && (s_jobs[i].state == JOB_WAITING || s_jobs[i].state == JOB_RUNNING);
     unlock();
     return any;
 }

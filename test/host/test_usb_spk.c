@@ -106,7 +106,8 @@ static usb_host_client_config_t s_cc;
 static usb_host_client_event_msg_t s_msg[8]; static int s_nmsg;
 static usb_transfer_t *s_q[16]; static int s_nq;
 static _Atomic bool s_wake, s_in_cb; static _Atomic int s_allocs; static _Atomic int s_refuse;
-static _Alignas(4) uint8_t s_cfg[400];
+static _Atomic unsigned s_slow;                             /* ms before each answer */
+static uint8_t *s_cfg; static size_t s_cut;                 /* s_cut: bytes it promises but never sends */
 static int s_installs;
 
 esp_err_t usb_host_install(const usb_host_config_t *c) { s_installs++; CHECK(c->fifo_settings_custom.ptx_fifo_lines == 256); return 0; }
@@ -185,10 +186,10 @@ esp_err_t usb_host_client_handle_events(usb_host_client_handle_t h, TickType_t w
 esp_err_t usb_host_device_open(usb_host_client_handle_t h, uint8_t a, usb_device_handle_t *d) { (void)h; CHECK(a == 5); if (!s_port) return -1; CHECK(!s_port->open); s_port->open = true; *d = s_port; return 0; }
 esp_err_t usb_host_device_close(usb_host_client_handle_t h, usb_device_handle_t d) { (void)h; CHECK(d->open && !d->claimed && !d->pending && !d->ctl_pending); d->open = false; return 0; }
 esp_err_t usb_host_device_info(usb_device_handle_t d, usb_device_info_t *i)
-{ static _Alignas(2) uint8_t nm[] = { 10, 3, 'T',0,'e',0,'s',0,'t',0 }; i->speed = d->speed; i->str_desc_product = (void *)nm; return 0; }
+{ static _Alignas(2) uint8_t nm[] = { 10, 3, 'T',0,'e',0,'s',0,'t',0 }; i->speed = d->speed; i->bMaxPacketSize0 = 64; i->str_desc_product = (void *)nm; return 0; }
 esp_err_t usb_host_get_device_descriptor(usb_device_handle_t d, const usb_device_desc_t **dd) { static const usb_device_desc_t k = { 0x1234, 0x5678 }; (void)d; *dd = &k; return 0; }
 esp_err_t usb_host_get_active_config_descriptor(usb_device_handle_t d, const usb_config_desc_t **c)
-{ size_t n = d->cfg[2] | d->cfg[3] << 8; CHECK(n <= sizeof s_cfg); memcpy(s_cfg, d->cfg, n); *c = (void *)s_cfg; return 0; }
+{ size_t n = d->cfg[2] | d->cfg[3] << 8; free(s_cfg); s_cfg = malloc(n - s_cut); memcpy(s_cfg, d->cfg, n - s_cut); *c = (void *)s_cfg; return 0; }
 esp_err_t usb_host_interface_claim(usb_host_client_handle_t h, usb_device_handle_t d, uint8_t i, uint8_t alt) { (void)h; CHECK(!d->claimed && i == 1 && alt == d->set); d->claimed = alt; return 0; }
 esp_err_t usb_host_interface_release(usb_host_client_handle_t h, usb_device_handle_t d, uint8_t i) { (void)h; (void)i; CHECK(d->claimed && !d->pending); d->claimed = 0; d->halted = 0; return 0; }
 esp_err_t usb_host_endpoint_halt(usb_device_handle_t d, uint8_t ep) { CHECK((ep & 0x7F) == 2 && d->claimed); d->halted = 1; return 0; }
@@ -220,7 +221,7 @@ esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t h, usb_trans
 {
     (void)h;
     usb_setup_packet_t *p = (void *)t->data_buffer; uint8_t *b = t->data_buffer + 8; struct fake_dev *d = t->device_handle;
-    CHECK(!s_in_cb && t->num_bytes == 8 + p->wLength);
+    CHECK(!s_in_cb && t->num_bytes == 8 + (p->bmRequestType & 0x80 ? (p->wLength + 63) / 64 * 64 : p->wLength) && (size_t)t->num_bytes <= t->data_buffer_size);
     uint8_t type = p->bmRequestType, req = p->bRequest; uint16_t idx = p->wIndex, val = p->wValue;
     int n = -1; bool v2 = d->speed == USB_SPEED_HIGH;
     if (type == 0x01 && req == 0x0B) { d->alt = val; n = 0; }
@@ -234,6 +235,7 @@ esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t h, usb_trans
         else if (v2) { b[0] = 1; b[1] = 0; memcpy(b + 2, &lo, 2); memcpy(b + 4, &hi, 2); b[6] = (uint8_t)(d->step ? d->step : 1); b[7] = (uint8_t)(d->step >> 8); n = 8; }
         else { const int16_t st = (int16_t)(d->step ? d->step : 1); memcpy(b, req == 0x82 ? &lo : req == 0x83 ? &hi : &st, 2); n = 2; }
     }
+    if (s_slow) usleep(s_slow * 1000);
     t->status = n < 0 ? USB_TRANSFER_STATUS_STALL : USB_TRANSFER_STATUS_COMPLETED;
     t->actual_num_bytes = 8 + (n < 0 ? 0 : n);
     return enqueue(t);
@@ -340,6 +342,11 @@ int main(void)
     for (int i = 1; i <= 4; i++) { s_refuse = i; CHECK(!usb_spk_start() && !v.claimed && s_allocs == 1); }
     s_refuse = 0; CHECK(usb_spk_start());
     v.mute_ctrl = true; usb_spk_stop(); CHECK(!v.claimed); unplug(&v);  /* it no longer answers */
+
+    /* one that answers each question as late as it may: stopping it doesn't take minutes */
+    struct fake_dev w = { .cfg = k_hs71, .speed = USB_SPEED_HIGH, .ch = 8, .by = 4, .set = 1, .clock = 48000 };
+    plug(&w, true); s_slow = 700; struct timespec a0, a1; clock_gettime(CLOCK_MONOTONIC, &a0); usb_spk_start(); usb_spk_stop(); clock_gettime(CLOCK_MONOTONIC, &a1);
+    CHECK(a1.tv_sec - a0.tv_sec < 9 && !w.claimed); s_slow = 0; unplug(&w);
 
     /* things that aren't for us make no sound and no message */
     int n = s_nev; struct fake_dev dk = { .cfg = k_disk, .speed = USB_SPEED_HIGH }; plug(&dk, false); usleep(20000); CHECK(s_nev == n && !usb_spk_ready()); unplug(&dk);

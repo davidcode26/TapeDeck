@@ -59,6 +59,11 @@ static const char *TAG = "rec";
 #define SPACE_EVERY_MS   2000
 #define SPACE_MIN        (32ull * 1024 * 1024)   /* the tape ends here: enough for 2 s of anything, and for finishing files and repairing them */
 #define FW_NAME          "Tape Deck 0.2"
+/* A title that comes sooner takes over the file: a jingle before a song gets no file of its own, and a station
+ * that changes its title all the time can't fill the card with them. */
+#ifndef RADIO_SONG_MS
+#define RADIO_SONG_MS    20000
+#endif
 #define REC_STACK        (32 * 1024)   /* libopus wants a deep stack */
 
 typedef enum { IT_AUDIO = 1, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC, IT_PCM } item_type_t;
@@ -245,6 +250,7 @@ static void keep(const void *data, size_t len)
 
 static esp_err_t push_audio(item_type_t t, const void *data, size_t len, uint8_t pcm_ch, bool raw)
 {
+    if (!len) return ESP_ERR_INVALID_SIZE;         /* a phone may send a packet with nothing in it */
     const in_t in = enter();
     if (in == IN_OFF) return ESP_ERR_INVALID_STATE;
     if ((in == IN_TAPE && s_paused) || (in == IN_READY && t != IT_PCM) || (pcm_ch && pcm_ch != s_codec.channels) || (raw && (!s_wav.rate || len % wav_frame_bytes(&s_wav)))) { leave(false); return ESP_ERR_INVALID_STATE; }
@@ -433,7 +439,13 @@ static void file_into_library(const char *tmp, const char *ext, const names_t *n
     if (track_no) snprintf(stem, sizeof stem, "%02u %s", (unsigned)track_no, title);
     else snprintf(stem, sizeof stem, "%s", title);
 
-    if (rf_mkdirs(dir) != 0 || rf_unique_path(dest, sizeof dest, dir, stem, ext) != 0 || rename(tmp, dest) != 0) {
+    bool filed = rf_mkdirs(dir) == 0 && rf_unique_path(dest, sizeof dest, dir, stem, ext) == 0 && rename(tmp, dest) == 0;
+    if (!filed && rf_exists(tmp)) {                /* a name the card won't take: a plain one, the tags have the real one */
+        snprintf(dir, sizeof dir, "%s/Unknown Artist/Unknown Album", TD_LIB_DIR);
+        snprintf(stem, sizeof stem, "Recording %08" PRIx32, esp_random());
+        filed = rf_mkdirs(dir) == 0 && rf_unique_path(dest, sizeof dest, dir, stem, ext) == 0 && rename(tmp, dest) == 0;
+    }
+    if (!filed) {
         ESP_LOGE(TAG, "could not move %s into the library", tmp);
         post_error(TD_REC_ERR_SD_WRITE);
         return;
@@ -720,6 +732,15 @@ static void opus_encode_frame(track_t *t)
     t->frame_fill = 0;
 }
 
+/* A phone's AAC can change between mono and stereo in the middle of a song; the file stays as it began. */
+static void as_track(int16_t *to, uint8_t to_ch, const int16_t *pcm, uint8_t ch, size_t frames)
+{
+    for (; frames--; to += to_ch, pcm += ch) {
+        if (to_ch == 1) { to[0] = (int16_t)((pcm[0] + pcm[1]) / 2); continue; }
+        for (int c = 0; c < to_ch; c++) to[c] = pcm[c < ch ? c : 0];
+    }
+}
+
 /* Feeds n frames of 48 kHz PCM (16 kHz for voice) to the current .opus track. */
 static void opus_feed(const int16_t *pcm, size_t n, uint8_t ch)
 {
@@ -738,7 +759,9 @@ static void opus_feed(const int16_t *pcm, size_t n, uint8_t ch)
     while (n) {
         size_t take = t->frame_len - t->frame_fill;
         if (take > n) take = n;
-        memcpy(t->frame + t->frame_fill * ch, pcm, take * ch * sizeof(int16_t));
+        int16_t *to = t->frame + t->frame_fill * t->ch;
+        if (ch == t->ch) memcpy(to, pcm, take * ch * sizeof(int16_t));
+        else as_track(to, t->ch, pcm, ch, take);
         t->frame_fill += take;
         pcm += take * ch;
         n -= take;
@@ -992,7 +1015,7 @@ static void opus_audio(const uint8_t *data, size_t len)
         if (out.decoded_size && info.channel)
             pcm_out((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel),
                     info.sample_rate ? info.sample_rate : s_codec.sample_rate, info.channel);
-        if (!in.consumed) break;
+        if (!in.consumed || in.consumed > in.len) break;
         in.buffer += in.consumed;
         in.len -= in.consumed;
     }
@@ -1101,7 +1124,7 @@ static void handle_art(const art_ref_t *a)
 
 static void handle_boundary(void)
 {
-    if (s_radio) { if (track_has_audio(&s_cur)) rotate(false); return; }       /* the title is about to follow */
+    if (s_radio) { if (track_has_audio(&s_cur) && s_track_ms >= RADIO_SONG_MS) rotate(false); return; }    /* the title is about to follow */
     if (!app_settings()->auto_split_tracks) return;
     if (s_split_countdown >= 0) rotate(false);      /* two changes in quick succession */
     if (!track_has_audio(&s_cur)) {
@@ -1210,14 +1233,16 @@ static bool has_ext(const char *name, const char *ext)
     return l > e && !strcmp(name + l - e, ext);
 }
 
+#define RECOVER_MAX 128           /* files at one start: some that can't be repaired mustn't keep the others out */
 static void recover_pending(void)
 {
     DIR *d = opendir(TD_REC_DIR);
     if (!d) return;
-    char names[16][32];
+    char (*names)[32] = heap_caps_malloc(RECOVER_MAX * sizeof *names, MALLOC_CAP_SPIRAM);
+    if (!names) { closedir(d); return; }
     int count = 0;
     struct dirent *e;
-    while ((e = readdir(d)) && count < 16) {
+    while ((e = readdir(d)) && count < RECOVER_MAX) {
         if (strlen(e->d_name) < sizeof names[0] && (has_ext(e->d_name, ".m4a") || has_ext(e->d_name, ".opus") || has_ext(e->d_name, ".wav") || has_ext(e->d_name, ".flac") || has_ext(e->d_name, ".mp3")))
             strcpy(names[count++], e->d_name);
     }
@@ -1232,6 +1257,9 @@ static void recover_pending(void)
         snprintf(side, sizeof side, "%s.tag", path);
         FILE *f = fopen(side, "rb");
         if (f) { if (fread(&tr, 1, sizeof tr, f) != sizeof tr || tr.magic != TAG_MAGIC) memset(&tr, 0, sizeof tr); fclose(f); }
+#define ENDED(a) (a)[sizeof(a) - 1] = 0            /* whatever the card says */
+        ENDED(tr.meta.title); ENDED(tr.meta.artist); ENDED(tr.meta.album); ENDED(tr.meta.genre); ENDED(tr.source); ENDED(tr.url);
+#undef ENDED
 
         names_t n;
         if (tr.tape_no) s_tape_no = tr.tape_no;
@@ -1259,8 +1287,9 @@ static void recover_pending(void)
         }
         ESP_LOGI(TAG, "recovered %s (%" PRIu32 " s)", path, dur / 1000);
         file_into_library(path, opus ? "opus" : wav ? "wav" : flac ? "flac" : mp3 ? "mp3" : "m4a", &n, tr.meta.track_no, NULL, 0, dur, true);
-        remove_tag_sidecar(path);
+        if (!rf_exists(path)) remove_tag_sidecar(path);
     }
+    heap_caps_free(names);
     s_tape_no = tape;
 }
 

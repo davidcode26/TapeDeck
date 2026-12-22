@@ -46,8 +46,9 @@ static void on_net(bool available, void *arg)
     xTaskNotifyGive(s_task);
 }
 
-typedef struct { int what; uint32_t asked; st_json_t j; } job_t;
-static bool go_on(void *arg) { const job_t *j = arg; return j->what < 0 || j->asked == s_asked[j->what]; }
+#define CLICK_US (10 * 1000000ll)            /* it needn't arrive, and others wait */
+typedef struct { int what; uint32_t asked; int64_t until; st_json_t j; } job_t;
+static bool go_on(void *arg) { const job_t *j = arg; return j->what < 0 ? esp_timer_get_time() < j->until : j->asked == s_asked[j->what]; }
 static void on_body(void *ctx, const uint8_t *d, size_t n) { st_json_feed(&((job_t *)ctx)->j, (const char *)d, n); }
 
 /* one question to its end; FETCH_OK: the answer is in the work space */
@@ -65,7 +66,7 @@ static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
         for (int tag = 0; tag < (w->q.text[0] ? 2 : 1); tag++) {        /* words: in names first, then kinds of music */
             st_json_begin(&j->j, st_found_pair, f);
             if (!st_url_search(url, sizeof url, &w->q, tag)) break;
-            r = fetch(a, url, &to, go_on, j);
+            r = fetch(a, url, &to, false, go_on, j);
             if (r == FETCH_OK && j->j.bad) r = FETCH_REFUSED;
             if (r != FETCH_OK) break;
         }
@@ -76,7 +77,7 @@ static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
     st_areas_t as = { .a = s_area_work, .max = ST_AREAS };
     st_json_begin(&j->j, st_areas_pair, &as);
     if (!(j->what == DIR_COUNTRIES ? st_url_countries(url, sizeof url) : st_url_states(url, sizeof url, w->country))) return FETCH_REFUSED;
-    r = fetch(a, url, &to, go_on, j);
+    r = fetch(a, url, &to, false, go_on, j);
     if (r == FETCH_OK && j->j.bad) r = FETCH_REFUSED;
     st_areas_sort(&as);
     *n = as.n;
@@ -133,11 +134,12 @@ static void dir_task(void *arg)
             if (!j) { td_post(TD_EVT_STATIONS, NULL, 0); continue; }
             j->what = what;
             j->asked = asked;
+            j->until = esp_timer_get_time() + CLICK_US;
             if (what >= 0) { one(a, j, &w); continue; }
             char url[128];
             st_json_begin(&j->j, nothing, NULL);
             const air_to_t to = { .ctx = j, .body = on_body };
-            if (st_url_click(url, sizeof url, click)) fetch(a, url, &to, go_on, j);
+            if (st_url_click(url, sizeof url, click)) fetch(a, url, &to, false, go_on, j);
         }
         heap_caps_free(j);
         heap_caps_free(a);

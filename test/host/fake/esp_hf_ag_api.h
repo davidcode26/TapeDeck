@@ -1,7 +1,6 @@
 #pragma once
 /* The parts of Espressif's hands-free gateway that src/bt/bt_mic.c uses; test_bt_mic.c plays the headset. */
-#include "fake.h"
-typedef uint8_t esp_bd_addr_t[6];
+#include "esp_gap_bt_api.h"
 typedef uint16_t esp_hf_sync_conn_hdl_t;
 typedef struct { uint16_t buff_size, data_len; uint8_t *data; } esp_hf_audio_buff_t;
 typedef enum { ESP_HF_CONNECTION_STATE_EVT, ESP_HF_AUDIO_STATE_EVT, ESP_HF_UNAT_RESPONSE_EVT, ESP_HF_CIND_RESPONSE_EVT,
@@ -12,7 +11,9 @@ enum { ESP_HF_AUDIO_STATE_DISCONNECTED, ESP_HF_AUDIO_STATE_CONNECTING, ESP_HF_AU
 enum { ESP_HF_CALL_STATUS_NO_CALLS, ESP_HF_CALL_SETUP_STATUS_IDLE = 0, ESP_HF_NETWORK_STATE_AVAILABLE = 1, ESP_HF_ROAMING_STATUS_INACTIVE = 0,
     ESP_HF_CALL_HELD_STATUS_NONE = 0, ESP_HF_CALL_ADDR_TYPE_UNKNOWN = 129, ESP_HF_AT_RESPONSE_CODE_ERR = 1, ESP_HF_CME_AG_FAILURE = 0 };
 typedef union {
-    struct { int state; } prof_stat, conn_stat, audio_stat;
+    struct { int state; } prof_stat;
+    struct { esp_bd_addr_t remote_bda; int state; } conn_stat;
+    struct { esp_bd_addr_t remote_addr; int state; } audio_stat;
     struct { esp_bd_addr_t remote_addr; } cind_rep, cops_rep, clcc_rep, unat_rep, out_call;
 } esp_hf_cb_param_t;
 esp_err_t esp_hf_ag_register_callback(void (*cb)(esp_hf_cb_event_t, esp_hf_cb_param_t *));

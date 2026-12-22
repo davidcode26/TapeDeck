@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 void rf_sanitize(char *dst, size_t cap, const char *src, const char *fallback)
 {
@@ -18,6 +19,9 @@ void rf_sanitize(char *dst, size_t cap, const char *src, const char *fallback)
         unsigned char c = *s;
         size_t clen = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
         for (size_t k = 1; k < clen; k++) if ((s[k] & 0xC0) != 0x80) { clen = 1; break; }  /* invalid UTF-8 */
+        /* too long for what they say, half a UTF-16 pair, past the last character: the card refuses such a name */
+        if ((clen == 2 && c < 0xC2) || (clen == 3 && ((c == 0xE0 && s[1] < 0xA0) || (c == 0xED && s[1] >= 0xA0))) ||
+            (clen == 4 && ((c == 0xF0 && s[1] < 0x90) || c > 0xF4 || (c == 0xF4 && s[1] >= 0x90)))) clen = 1;
         if (o + clen > limit) break;
         if (clen == 1) {
             if (c < 0x20 || c == 0x7F || strchr("/\\:*?\"<>|", c)) c = (c < 0x20 || c == 0x7F) ? ' ' : '_';
@@ -67,6 +71,11 @@ int rf_unique_path(char *out, size_t cap, const char *dir, const char *stem, con
         if (n < 0 || (size_t)n >= cap) return -1;
         if (!rf_exists(out)) return 0;
     }
+    for (unsigned long t = (unsigned long)time(NULL), i = 0; i < 100; i++) {       /* all taken: a number that is hardly */
+        int n = snprintf(out, cap, "%s/%s (%lu).%s", dir, stem, t + i, ext);
+        if (n < 0 || (size_t)n >= cap) return -1;
+        if (!rf_exists(out)) return 0;
+    }
     return -1;
 }
 
@@ -106,13 +115,23 @@ int rf_playlists_repair(const char *dir)
     return saved;
 }
 
+/* a line break in a title would start an entry of its own */
+static void one_line(FILE *f, const char *s)
+{
+    for (; s && *s; s++) fputc((unsigned char)*s < 0x20 ? ' ' : *s, f);
+}
+
 static int m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
 {
     bool fresh = !rf_exists(playlist);
     FILE *f = fopen(playlist, "a");
     if (!f) return -1;
     if (fresh) fputs("#EXTM3U\n", f);
-    fprintf(f, "#EXTINF:%u,%s - %s\n%s\n", (unsigned)secs, artist ? artist : "", title ? title : "", entry);
+    fprintf(f, "#EXTINF:%u,", (unsigned)secs);
+    one_line(f, artist);
+    fputs(" - ", f);
+    one_line(f, title);
+    fprintf(f, "\n%s\n", entry);
     return fclose(f) == 0 ? 0 : -1;
 }
 

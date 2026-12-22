@@ -127,6 +127,7 @@ class Component extends DCLogic {
           choice('touchwake', 'Asleep: touch wakes for', 'On battery. Then only BOOT', ['BOOT', '10 min', '1 h', 'ALWAYS']),
           toggle('sounds', 'Deck sounds', 'Key clunks and motor whirr'),
           button('Erase all history', st.erased ? 'Nothing written down' : 'Every page, for every year', 'ERASE', () => this.setState({ asking: true })),
+          choice('devices', 'Phones and speakers', 'Who may connect; forget one here', ['SHOW']),
           { label: 'Wi-Fi', hint: 'Only when needed: radio and clock', isWifi: true, isChoice: false, isToggle: false },
           choice('tape', 'Tape length', 'Auto-stop, just for fun', ['OFF', 'C60', 'C90']),
           choice('web', 'Storage', 'SD 58.2 GB free · ≈61 h of tape', ['DETAILS']),

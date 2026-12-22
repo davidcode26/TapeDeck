@@ -408,7 +408,7 @@ UINT16 avrc_tg_cover_art_psm(void)
     if (!s_svr_ok) {
         tOBEX_SVR_INFO svr = { .tl = OBEX_OVER_L2CAP };
         svr.l2cap.psm = CA_PSM;
-        svr.l2cap.sec_mask = BTM_SEC_NONE;          /* the ACL is already paired */
+        svr.l2cap.sec_mask = BTM_SEC_IN_AUTHENTICATE | BTM_SEC_IN_ENCRYPT;     /* only for a paired speaker */
         svr.l2cap.pref_mtu = 0;                     /* L2CAP_MTU_SIZE */
         if (OBEX_RegisterServer(&svr, obex_cb, &s_svr) != OBEX_SUCCESS) {
             BTC_TRACE_ERROR("BIP: OBEX server registration failed");

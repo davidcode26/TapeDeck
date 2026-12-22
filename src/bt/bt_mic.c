@@ -68,6 +68,10 @@ static void on_event(esp_hf_cb_event_t ev, esp_hf_cb_param_t *p)
         break;
     case ESP_HF_CONNECTION_STATE_EVT:
         if (s_prof != P_ON) break;
+        if (memcmp(p->conn_stat.remote_bda, s_bda, 6)) {                     /* another one that has paired once */
+            if (p->conn_stat.state == ESP_HF_CONNECTION_STATE_SLC_CONNECTED) esp_hf_ag_slc_disconnect(p->conn_stat.remote_bda);
+            break;
+        }
         if (p->conn_stat.state == ESP_HF_CONNECTION_STATE_SLC_CONNECTED) {
             s_slc = true;
             if (s_want) esp_hf_ag_audio_connect(s_bda);
@@ -78,7 +82,7 @@ static void on_event(esp_hf_cb_event_t ev, esp_hf_cb_param_t *p)
         }
         break;
     case ESP_HF_AUDIO_STATE_EVT:
-        if (s_prof != P_ON || !s_want) break;
+        if (s_prof != P_ON || !s_want || memcmp(p->audio_stat.remote_addr, s_bda, 6)) break;
         if (p->audio_stat.state == ESP_HF_AUDIO_STATE_CONNECTED || p->audio_stat.state == ESP_HF_AUDIO_STATE_CONNECTED_MSBC) {
             s_wide = p->audio_stat.state == ESP_HF_AUDIO_STATE_CONNECTED_MSBC;
             ESP_LOGI(TAG, "headset microphone on, %s", s_wide ? "mSBC 16 kHz" : "8 kHz");

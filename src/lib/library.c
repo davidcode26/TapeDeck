@@ -718,16 +718,22 @@ uint32_t library_add(const char *path)
     return id;
 }
 
-bool library_remove(const char *path)
+uint32_t library_remove_all(char *const *paths, uint32_t n)
 {
+    uint32_t known = 0;
     LOCK();
-    uint32_t id = find_path(path);
-    if (id != LIB_NONE) { E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t id = find_path(paths[i]);
+        if (id != LIB_NONE) { E(id)->flags |= F_DEAD; known++; }
+    }
+    if (known) { drop_dead(); s_rewrite = true; }
     bool scanning = s_st.scanning;
     UNLOCK();
-    if (id != LIB_NONE && !scanning) flush_index();
-    return id != LIB_NONE;
+    if (known && !scanning) flush_index();
+    return known;
 }
+
+bool library_remove(const char *path) { char *p = (char *)path; return library_remove_all(&p, 1) != 0; }
 
 bool library_label(const char *path, const char *title, const char *place, bool written)
 {

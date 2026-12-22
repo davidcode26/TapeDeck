@@ -17,6 +17,13 @@ int main(int argc, char **argv)
     SAN("...", "Fallback");
     SAN("tab\there", "tab here");
     SAN("bad \xff byte", "bad _ byte");
+    /* what only looks like UTF-8: the card refuses such names. Real emoji and the last character are fine */
+    SAN("a\xc0\xaf" "b", "a__b");
+    SAN("\xed\xa0\xbd\xed\xb8\x80 hi", "______ hi");
+    SAN("\xe0\x80\xaf", "___");
+    SAN("\xf0\x80\x80\xaf", "____");
+    SAN("\xf4\x90\x80\x80", "____");
+    SAN("\xf0\x9f\x98\x80 \xf4\x8f\xbf\xbf \xed\x9f\xbf", "\xf0\x9f\x98\x80 \xf4\x8f\xbf\xbf \xed\x9f\xbf");
     /* truncation never splits a multi-byte character */
     char longs[200] = { 0 };
     for (int i = 0; i < 60; i++) strcat(longs, "é");   /* 120 bytes */
@@ -39,6 +46,14 @@ int main(int argc, char **argv)
     CHECK(rf_m3u_append(p, "../Library/b.m4a", 199, "B", "T2") == 0);
     FILE *f = fopen(p, "r"); char all[256] = { 0 }; fread(all, 1, sizeof all - 1, f); fclose(f);
     CHECK(!strcmp(all, "#EXTM3U\n#EXTINF:221,A - T1\n../Library/a.m4a\n#EXTINF:199,B - T2\n../Library/b.m4a\n"));
+
+    /* a title can't add a song of its own; a thousand of the same name still find a place */
+    snprintf(p, sizeof p, "%s/Tape 08.m3u8", argv[1]); remove(p);
+    CHECK(rf_m3u_append(p, "../Library/a.m4a", 1, "A\n#x", "T\r\n../Library/evil.m4a\n") == 0);
+    f = fopen(p, "r"); memset(all, 0, sizeof all); fread(all, 1, sizeof all - 1, f); fclose(f);
+    CHECK(!strcmp(all, "#EXTM3U\n#EXTINF:1,A #x - T  ../Library/evil.m4a \n../Library/a.m4a\n"));
+    snprintf(dir, sizeof dir, "%s/many", argv[1]); CHECK(rf_mkdirs(dir) == 0);
+    for (int i = 0; i < 1005; i++) { CHECK(rf_unique_path(p, sizeof p, dir, "Jingle", "mp3") == 0 && !rf_exists(p)); CHECK(rf_write_file(p, "x", 1) == 0); }
 
     /* the power went while a playlist was being replaced: before the old one was removed, and after */
     char d[300], q[400];

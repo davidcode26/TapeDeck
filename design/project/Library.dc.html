@@ -44,7 +44,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
               <span style="font-size: 13px; line-height: 15px; font-weight: 600; color: #5a5040; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{s.sub}}</span>
             </span>
           </button>
-          <button type="button" onClick="{{s.pull}}" aria-pressed="{{s.pulled}}" aria-label="{{s.pullLabel}}" style="{{s.tab}}">{{s.mark}}</button>
+          <sc-if value="{{s.mix}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{s.pull}}" aria-pressed="{{s.pulled}}" aria-label="{{s.pullLabel}}" style="{{s.tab}}">{{s.mark}}</button></sc-if>
+          <sc-if value="{{s.del}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{s.ask}}" aria-label="{{s.delLabel}}" style="{{binTab}}"><svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true"><path d="M1 4h16M6 4V1.5h6V4M3 4l1 14.5h10L15 4M7 8v7M11 8v7" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button></sc-if>
         </div>
       </sc-for>
     </div>
@@ -57,6 +58,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       <button type="button" class="td-letter" onClick="{{l.go}}" aria-label="{{l.label}}">{{l.name}}</button>
     </sc-for>
   </nav>
+
+  <button type="button" onClick="{{toggleBin}}" aria-pressed="{{binOn}}" aria-label="Delete songs or tapes" style="{{binStyle}}"><svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true"><path d="M1 4h16M6 4V1.5h6V4M3 4l1 14.5h10L15 4M7 8v7M11 8v7" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button>
 
   <sc-if value="{{caseOpen}}" hint-placeholder-val="{{ false }}">
     <div style="position: absolute; left: 40px; top: 54px; width: 720px; height: 366px; box-sizing: border-box; border: 2px solid #3B3A41; border-radius: 8px; background: #0E0D10;">
@@ -74,12 +77,15 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
         <div style="padding: 0 14px 4px; font-size: 14px; font-weight: 600; color: #5a5040;">{{caseSub}}</div>
         <a href="Name.dc.html" aria-label="Name this tape" style="{{casePen}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4.5L14 2.5l3.5 3.5-10 10z" fill="currentColor"></path></svg></a>
         <sc-for list="{{tracks}}" as="tr" hint-placeholder-count="7">
-          <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 12px; height: 37px; padding: 0 14px; border-bottom: 1px solid #C9BBA0; text-decoration: none; color: #1F2A5C;">
+          <div style="display: flex; align-items: center; height: 37px; border-bottom: 1px solid #C9BBA0;">
+          <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 12px; flex-grow: 1; height: 37px; padding: 0 14px; text-decoration: none; color: #1F2A5C;">
             <span style="width: 20px; text-align: right; font-size: 14px; font-weight: 700; color: #5a5040;">{{tr.n}}</span>
             <span style="flex-grow: 1; font-family: 'Permanent Marker', cursive; font-size: 17px;">{{tr.title}}</span>
             <span style="{{tr.pen}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4.5L14 2.5l3.5 3.5-10 10z" fill="currentColor"></path></svg></span>
             <span style="font-size: 14px; font-weight: 600; color: #5a5040;">{{tr.dur}}</span>
           </a>
+          <sc-if value="{{bin}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{tr.ask}}" aria-label="{{tr.delLabel}}" style="{{binTab}}"><svg width="18" height="20" viewBox="0 0 18 20" aria-hidden="true"><path d="M1 4h16M6 4V1.5h6V4M3 4l1 14.5h10L15 4M7 8v7M11 8v7" fill="none" stroke="currentColor" stroke-width="2"></path></svg></button></sc-if>
+          </div>
         </sc-for>
       </div>
     </div>
@@ -91,11 +97,25 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       <button type="button" onClick="{{k.go}}" style="{{k.style}}">{{k.label}}</button>
     </sc-for>
   </div>
+
+  <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,.6);">
+      <div role="dialog" aria-label="Delete" style="position: absolute; left: 150px; top: 130px; width: 500px; height: 220px; box-sizing: border-box; padding: 22px 16px; border-radius: 4px; background: #F7F1E1; color: #2B2A33; text-align: center;">
+        <div style="font-size: 24px; line-height: 28px; font-weight: 700;">Delete {{askName}}?</div>
+        <div style="margin-top: 10px; font-size: 16px; line-height: 20px; color: #5E5747;">{{askText}}<br>{{askMore}}</div>
+        <div style="position: absolute; left: 16px; right: 16px; top: 154px; display: flex; gap: 10px;">
+          <sc-for list="{{answers}}" as="k" hint-placeholder-count="2">
+            <button type="button" onClick="{{k.go}}" style="{{k.style}}">{{k.label}}</button>
+          </sc-for>
+        </div>
+      </div>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'ALBUMS', side: 1, open: null, mix: { 'Kitchen Radio': 8, 'Midnight Signal': 10 } }; }
+  constructor(props) { super(props); this.state = { tab: 'ALBUMS', side: 1, open: null, bin: false, ask: null, gone: {}, mix: { 'Kitchen Radio': 8, 'Midnight Signal': 10 } }; }
   shelf() {
     const albums = [
       ['Analog Hearts', 'Satellite Choir', 9], ['Backseat Cassettes', 'Neon Arcade', 10], ['Copper Harbour', 'Ghost Avenue', 7],
@@ -115,7 +135,7 @@ class Component extends DCLogic {
         .map((title) => ({ title, n: 1, sub: 'The Dial Tones' })),
       TAPES: [['Mix 01', 'Your mix', 23], ['Tape 01', 'Recorded', 12], ['Tape 02', 'Recorded', 14], ['Rehearsal', 'Tape 03', 3], ['Tape 04', 'Recorded', 3]].map(([title, sub, n]) => ({ title, sub, n })),
     };
-    return by[this.state.tab];
+    return by[this.state.tab].filter((a) => !this.state.gone[a.title]);
   }
   color(name) {
     const inks = ['#E0533D', '#0F7C8C', '#B5821B', '#7A3FA0', '#3E8E4E', '#2D5BA8', '#C2467A', '#55606E'];
@@ -129,7 +149,12 @@ class Component extends DCLogic {
     this.setState({ mix });
   }
   renderVals() {
-    const { tab, side, open, mix } = this.state;
+    const { tab, side, open, mix, bin, ask, gone } = this.state;
+    const askFor = (title, tape, n) => () => this.setState({ ask: { title, tape, n } });
+    const red = "height: 46px; flex-grow: 1; border: 0; border-radius: 4px; color: #F7F1E1; font-family: 'Barlow Condensed', sans-serif; font-size: 17px; font-weight: 700; letter-spacing: 1px; cursor: pointer; background: ";
+    const wipe = () => { const left = { ...mix }; delete left[ask.title]; this.setState({ ask: null, mix: left, gone: { ...gone, [ask.title]: true } }); };
+    const answers = !ask ? [] : [{ label: 'KEEP IT', go: () => this.setState({ ask: null }), style: red + '#2B2A33;' }]
+      .concat((ask.tape ? ['ONLY THE TAPE', 'TAPE AND SONGS'] : ['DELETE']).map((label) => ({ label, go: wipe, style: red + '#B3231D;' })));
     const shelf = this.shelf();
     const sides = Math.max(6, Math.ceil(shelf.length / 7));
     const turn = (d) => () => this.setState({ side: (side + d + sides) % sides });
@@ -150,6 +175,8 @@ class Component extends DCLogic {
           return {
             title: a.title, sub: a.sub, initial: a.title[0], mark: inMix ? '\u2713' : '+',
             pulled: inMix ? 'true' : 'false',
+            mix: !bin && tab !== 'TAPES', del: bin && (tab === 'TAPES' || tab === 'SONGS'),
+            ask: askFor(a.title, tab === 'TAPES', a.n), delLabel: 'Delete ' + a.title,
             openLabel: 'Open ' + a.title,
             pullLabel: (inMix ? 'Put back ' : 'Add to your mix: ') + a.title,
             style: `display: flex; align-items: center; width: 328px; height: 44px; margin: 3px 0 4px ${inMix ? 10 : 4}px; border-radius: 2px; overflow: hidden; background: #F2E8D0;`,
@@ -171,6 +198,12 @@ class Component extends DCLogic {
     const mine = tab === 'TAPES' && o.n === 3;           /* made with the microphones */
     const durs = ['3:41', '4:02', '3:18', '3:55', '2:59', '4:27', '3:36'];
     return {
+      bin, binOn: bin ? 'true' : 'false', toggleBin: () => this.setState({ bin: !bin }),
+      binStyle: 'position: absolute; left: 763px; top: 376px; width: 34px; height: 46px; box-sizing: border-box; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; cursor: pointer; ' + (bin ? 'background: #B3231D; color: #F2E8D0;' : 'background: #1A191D; color: #FFB547;'),
+      binTab: 'width: 40px; height: 32px; flex-shrink: 0; margin: 0 8px 0 4px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: #B3231D; color: #F2E8D0; cursor: pointer;',
+      asking: !!ask, askName: ask ? ask.title : '', answers,
+      askText: !ask ? '' : ask.tape ? 'You can delete only the tape and keep its songs in the library,' : 'The song goes off the card.',
+      askMore: !ask ? '' : ask.tape ? `or delete the ${ask.n} songs on it as well.` : 'There is no way to get it back.',
       tabs, faces, key, prev: turn(-1), next: turn(1),
       /* the side with the first tape at or after the letter, as on the deck */
       letters: '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((name) => ({
@@ -181,7 +214,7 @@ class Component extends DCLogic {
           this.setState({ side: Math.floor((i < 0 ? shelf.length - 1 : i) / 7) });
         },
       })),
-      tray: count ? `YOUR MIX: ${count} songs` : 'Pull tapes out with + to make a mix',
+      tray: bin ? 'Tap a bin to delete' : count ? `YOUR MIX: ${count} songs` : 'Pull tapes out with + to make a mix',
       trayKeys: count
         ? [trayKey('PLAY', 100, none), trayKey('SHUFFLE', 110, none), trayKey('SAVE TAPE', 120, none), trayKey('PUT ALL BACK', 136, () => this.setState({ mix: {} }))]
         : [trayKey('HISTORY', 110, none), trayKey('SHUFFLE', 130, none), trayKey('REPEAT', 130, none)],
@@ -191,7 +224,7 @@ class Component extends DCLogic {
       casePull: () => this.toggle(o),
       closeCase: () => this.setState({ open: null }),
       casePen: tab === 'TAPES' ? 'position: absolute; right: 12px; top: 14px; width: 46px; height: 42px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547;' : 'display: none;',
-      tracks: (mine ? ['Rehearsal', '2026-12-22 19.41.10', '2026-12-22 20.02.44'] : names).map((title, i) => ({ n: i + 1, title, dur: durs[i], pen: mine ? 'display: flex; color: #736650;' : 'display: none;' })),
+      tracks: (mine ? ['Rehearsal', '2026-12-22 19.41.10', '2026-12-22 20.02.44'] : names).filter((title) => !gone[title]).map((title, i) => ({ ask: askFor(title, false, 1), delLabel: 'Delete ' + title, n: i + 1, title, dur: durs[i], pen: mine ? 'display: flex; color: #736650;' : 'display: none;' })),
     };
   }
 }

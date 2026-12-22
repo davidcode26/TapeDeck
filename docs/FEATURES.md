@@ -146,7 +146,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
           ┌──────────────── STOP ────────────────┐
           ▼                                       │
       [STOPPED] ──REC──▶ [REC STANDBY] ──audio──▶ [RECORDING] ⇄ [REC PAUSED]
-          │                (discoverable)                │
+          │                (connectable)                 │
           │                                              └─ track change → new file
           └──PLAY──▶ [SPEAKER PICK] ──connect──▶ [PLAYING] ⇄ [PAUSED]
                        (scanning)
@@ -155,7 +155,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 | State | What the user sees | Bluetooth |
 |-------|--------------------|-----------|
 | STOPPED | Cassette at rest, "Press REC or PLAY" | Idle |
-| REC STANDBY | REC lamp blinking, "Tape Deck is ready. Choose it on your phone." | Sink discoverable as **Tape Deck** |
+| REC STANDBY | REC lamp blinking, "Waiting for your phone", PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
 | RECORDING | REC lamp solid red, reels turning, counter running, label fills in as metadata arrives | Sink streaming |
 | REC PAUSED | Lamp blinking, reels stopped, "PAUSE" | Sink connected; audio discarded |
 | SPEAKER PICK | Radio tuning dial scanning for speakers | Inquiry scan |
@@ -167,11 +167,15 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 
 ### 5.1 Pairing and discovery
 
-- Pressing **REC** makes the device discoverable as **"Tape Deck"**, with Class of Device
-  *Audio/Video → HiFi Audio Device* so phones show a speaker icon.
-- Secure Simple Pairing, "just works" (no PIN). Up to 8 bonded phones are remembered in NVS.
-- A bonded phone that reconnects while the deck is in REC STANDBY is accepted automatically.
-- Once a phone connects, discoverability turns off (one source at a time).
+- Pressing **REC** lets the phones the user has allowed connect. The deck is only discoverable as **"Tape Deck"** (Class of Device
+  *Audio/Video → HiFi Audio Device*, so phones show a speaker icon) while pairing is open: two minutes after **PAIR A NEW PHONE**, or by itself
+  while no phone is known.
+- Secure Simple Pairing, "just works" (no PIN), so being paired proves nothing. A patch (`tools/bt_patch`, `btm_td_pairing.c`) makes Bluedroid refuse
+  every pairing outside that window, also of a device that uses a known address without its key. While playing, only the speaker the user has just tapped can pair.
+- A new phone is asked about on the screen. Until **ALLOW**, its sound, titles and pictures are dropped. **NO** hangs up and deletes the pairing.
+- `bt/bt_known` keeps who was allowed: 8 phones and 8 speakers, in NVS. Others are hung up on, even when paired. Settings › Phones and speakers forgets one.
+  That list, the Wi-Fi networks and the speakers found are shown in two columns, about ten at a time.
+- One source at a time. Keys shorter than 16 bytes are refused. The cover-art server for speakers wants an encrypted link.
 - The screen shows the connected phone's name on a "dymo label" strip under the cassette.
 
 ### 5.2 Recording modes
@@ -473,6 +477,10 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
   Kept: complete before partial, then `.m4a`, then the larger file. Copies from different albums are shown but not ticked, since they may be different versions.
   Unknown artists, unnamed tracks and microphone recordings are left out. A copy is deleted only after a confirmation, and only if the one that
   stays is sound; it takes over the other's place in playlists, and history entries play it. Partial recordings are not joined.
+- **Deleting** (`JOB_DELETE`): a song leaves the library at once and every job waiting for it is dropped; the file and its lines in the playlists go when nobody
+  plays it and nothing is recorded, before any other job and also when the list is paused. Taken off the list before that, it comes back. A tape with its songs is one job: its
+  playlist moves to `.jobs/tapeN.m3u8` first, so what is recorded on a tape of that name afterwards is safe, and each song leaves that list as it is deleted. A power cut
+  resumes it. A file that can't be deleted within five minutes is reported and shown again.
 - **Out of the way:** lowest priority. It stops while recording, and while playback has less queued than it should,
   resuming once playback has been well for a while.
 - **Power cuts:** work happens in `/TapeDeck/.jobs/` and moves into place when done; an interrupted job starts again.
@@ -512,6 +520,9 @@ always optional: a pencil in History, in the open case and, for 12 s, beside SAV
 
 Played like a tape, and recorded from there: the player takes the station's frames from the tuner, decodes them for the speaker and hands the same frames to the recorder.
 
+- **A server can't keep it busy** (`radio/fetch`): 8 s to answer the call, 15 s for TLS and for the header (16 KB), 30 s to the first frame of sound, 12 s of silence; the
+  directory gets 60 s and 1 MB. The address actually connected to is checked: private, local and reserved ones only for stations from the user's own list. The directory
+  may not lead from https to http. At most one new title in 2 s, and one shorter than 20 s doesn't start a file.
 - **Tuner** (`radio/radio`): one task fetches into 512 KB of PSRAM (13 s at 320 kbit/s, 32 s at 128). Sound begins with 2 s in hand, after a dropout with 5 s. Broken connections are
   tried again after 1 s to 15 s, for ten minutes. Holds a network and a stay-awake handle while tuned in; PAUSE lets both go, and PLAY goes on with what is on then.
 - **Streams** (`radio/air`): MP3, AAC and AAC+ over http or https, up to six redirects, `.pls` and `.m3u` on the way, song titles out of the stream (ICY). Each frame's header is
@@ -584,6 +595,8 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 - **Pulling a tape out** with its **+** tab adds all its songs to the mix, in the order pulled; again puts
   them back. The tray below then shows the count with PLAY, SHUFFLE, SAVE TAPE
   (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts.
+- **Deleting:** the bin beside the turntable turns the **+** tabs into bins, on songs (SONGS shelf, open cases) and on tapes; artists, genres and albums are
+  opened to get at their songs. `ui/ui_delete` asks: KEEP IT or DELETE, for a tape also ONLY THE TAPE or TAPE AND SONGS, with the number of its songs that are on other tapes.
 - **Covers** are made in the background as tapes come into view, once per album (§5.9), and wait while
   recording. The decoder reads baseline JPEG only.
 - Only four sides exist as objects and are refilled as they come round, so 20,000 songs scroll like 20.

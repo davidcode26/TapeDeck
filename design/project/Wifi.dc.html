@@ -43,23 +43,26 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       <div class="wf-needle" style="{{needle}}"></div>
     </div>
   </sc-if>
-  <div style="position: absolute; left: 8px; top: 200px; width: 784px; height: 280px; overflow-y: auto; scrollbar-width: none;">
+  <div style="position: absolute; left: 8px; top: 200px; width: 784px; height: 280px; overflow-y: auto; scrollbar-width: none; display: grid; grid-template-columns: 389px 389px; column-gap: 6px; row-gap: 6px; align-content: start;">
     <sc-for list="{{nets}}" as="t" hint-placeholder-count="6">
-      <div style="display: flex; align-items: center; gap: 10px; height: 50px; margin-bottom: 6px; padding-right: 10px; border-radius: 6px; background: #141317;">
-        <button type="button" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 14px; flex-grow: 1; height: 50px; padding: 0 6px 0 16px; border: 0; background: transparent; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
+      <div style="display: flex; align-items: center; min-width: 0; gap: 6px; height: 50px; padding-right: 6px; border-radius: 6px; background: #141317;">
+        <button type="button" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 12px; flex-grow: 1; min-width: 0; height: 50px; padding: 0 0 0 12px; border: 0; background: transparent; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
           <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true" style="{{t.icon}}"><path d="M2 8a16 16 0 0 1 22 0M6 12a10 10 0 0 1 14 0" fill="none" stroke="#FFB547" stroke-width="2.6" stroke-linecap="round"></path><circle cx="13" cy="16.5" r="2.4" fill="#FFB547"></circle></svg>
-          <span style="width: 40px; font-size: 14px; font-weight: 600; color: #A8A4AE;">{{t.fm}}</span>
-          <span style="{{t.ink}}">{{t.name}}</span>
-          <span style="font-size: 15px; font-weight: 600; color: #A8A4AE;">{{t.what}}</span>
+          <span style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0;">
+            <span style="{{t.ink}}">{{t.name}}</span>
+            <span style="font-size: 14px; line-height: 18px; font-weight: 600; color: #A8A4AE;">{{t.what}}</span>
+          </span>
         </button>
-        <sc-if value="{{t.saved}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{t.forget}}" aria-label="{{t.forgetAria}}" style="width: 104px; height: 40px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{t.forgetText}}</button></sc-if>
+        <sc-if value="{{t.saved}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{t.forget}}" aria-label="{{t.forgetAria}}" style="flex: none; width: 92px; height: 40px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{t.forgetText}}</button></sc-if>
       </div>
     </sc-for>
     <sc-if value="{{on}}" hint-placeholder-val="{{ true }}">
-      <div style="display: flex; align-items: center; height: 50px; margin-bottom: 6px; padding: 0 16px; border-radius: 6px; background: #141317;">
-        <span aria-hidden="true" style="width: 94px; font-size: 26px; font-weight: 800; color: #FFB547;">+</span>
-        <span style="flex-grow: 1; font-size: 20px; font-weight: 600;">Another network</span>
-        <span style="font-size: 15px; font-weight: 600; color: #A8A4AE;">One that hides its name</span>
+      <div style="display: flex; align-items: center; gap: 12px; height: 50px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; background: #141317;">
+        <span aria-hidden="true" style="width: 26px; text-align: center; font-size: 26px; font-weight: 800; color: #FFB547;">+</span>
+        <span style="display: flex; flex-direction: column;">
+          <span style="font-size: 20px; line-height: 24px; font-weight: 600;">Another network</span>
+          <span style="font-size: 14px; line-height: 18px; font-weight: 600; color: #A8A4AE;">One that hides its name</span>
+        </span>
       </div>
     </sc-if>
   </div>
@@ -100,19 +103,19 @@ class Component extends DCLogic {
     super(props);
     this.state = {
       on: true, here: 'Juniper', sure: '', typing: '', pw: '', shown: false, up: false, sym: false, say: '', joining: '',
-      nets: [['Juniper', 1, true, ''], ['Phone', .7, true, ''], ['Library guests', 1, false, 'Open: not private'], ['Upstairs', .7, false, 'Password'], ['Company', .4, false, "Can't be used"], ['Attic', .4, false, 'Password'], ['Cabin', .2, true, '']],
+      nets: [['Juniper', 1, true, ''], ['Phone', .7, true, ''], ['Library guests', 1, false, 'Open: not private'], ['Upstairs', .7, false, 'Password'], ['Company', .4, false, "Can't be used"], ['Attic', .4, false, 'Password'], ['Corner Cafe', .4, false, 'Open: not private'], ['Second floor', .4, false, 'Password'], ['Cabin', .2, true, '']],
     };
   }
   renderVals() {
     const st = this.state;
-    const fm = { Juniper: 2412, Phone: 2437, 'Library guests': 2462, Upstairs: 2417, Company: 2452, Attic: 2427 };
+    const fm = { Juniper: 2412, Phone: 2437, 'Library guests': 2462, Upstairs: 2417, Company: 2452, Attic: 2427, 'Corner Cafe': 2447, 'Second floor': 2472 };
     const px = (f) => 10 + (f - 2400) * 764 / 85;
     const list = !st.on ? [] : st.nets.map(([name, near, saved, kind]) => {
       const here = st.here === name;
       return {
-        name, saved, fm: fm[name] ? String(fm[name]) : '', what: here ? 'Connected' : saved ? (near < .3 ? 'Saved, not here' : 'Saved') : kind,
+        name, saved, fm: fm[name] ? String(fm[name]) : '', what: (fm[name] ? fm[name] + ' \u2022 ' : '') + (here ? 'Connected' : saved ? (near < .3 ? 'Saved, not here' : 'Saved') : kind),
         icon: `flex: none; opacity: ${near};`,
-        ink: `flex-grow: 1; font-size: 20px; font-weight: 600; color: ${here ? '#FFB547' : near < .3 || kind[0] === 'C' ? '#A8A4AE' : '#E9E4DA'};`,
+        ink: `overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; line-height: 24px; font-weight: 600; color: ${here ? '#FFB547' : near < .3 || kind[0] === 'C' ? '#A8A4AE' : '#E9E4DA'};`,
         forgetText: st.sure === name ? 'SURE?' : 'FORGET', forgetAria: 'Forget ' + name,
         forget: () => st.sure !== name ? this.setState({ sure: name }) : this.setState({ sure: '', here: here ? '' : st.here, nets: st.nets.map((n) => n[0] === name ? [name, near, false, 'Password'] : n) }),
         pick: () => {

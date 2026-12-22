@@ -12,7 +12,8 @@ ESP_EVENT_DECLARE_BASE(TAPEDECK_EVENT);
 
 typedef enum {
     /* Record side (A2DP sink) */
-    TD_EVT_SINK_DISCOVERABLE,      /* "Tape Deck" is visible to phones          */
+    TD_EVT_SINK_PAIRING,           /* bool: a new phone can pair, for two minutes */
+    TD_EVT_SINK_ASK,               /* td_peer_t: may this phone be recorded?     */
     TD_EVT_SINK_CONNECTED,         /* td_peer_t                                  */
     TD_EVT_SINK_DISCONNECTED,
     TD_EVT_SINK_CODEC_CONFIGURED,  /* td_codec_info_t                            */
@@ -68,6 +69,7 @@ typedef enum {
     TD_EVT_UI_COUNTER_RESET,
     TD_EVT_UI_PLAY_LIST,           /* td_list_req_t                              */
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
+    TD_EVT_UI_DELETE,              /* td_delete_t: a song, or a tape             */
     TD_EVT_UI_LABEL,               /* td_label_t: a name for a recording or a tape */
     TD_EVT_UI_HISTORY,             /* open the history calendar                  */
     TD_EVT_UI_CLEAR_HISTORY,
@@ -93,6 +95,10 @@ typedef enum {
     TD_EVT_UI_RADIO,               /* open the radio page                        */
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
+
+    TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
+    TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
+    TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
 
     TD_EVT_POWER_LET_GO,           /* left alone on battery: stop, so that it can sleep */
     TD_EVT_POWER_RADIO_OFF,        /* the same, and Bluetooth isn't needed       */
@@ -124,6 +130,8 @@ typedef struct {
     char    name[64];
     int8_t  rssi;
 } td_peer_t;
+
+typedef struct { uint8_t bda[6]; bool yes; } td_answer_t;     /* TD_EVT_UI_PHONE */
 
 #define TD_META_STR 128
 typedef struct {
@@ -190,6 +198,7 @@ typedef enum {
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
+    TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
     TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
@@ -207,6 +216,7 @@ typedef struct {
     char path[256], name[TD_LABEL_NAME], place[64];
 } td_label_t;                 /* TD_EVT_UI_LABEL */
 
+typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
 typedef struct { uint32_t *ids, n, first; bool shuffle; } td_list_req_t;

@@ -81,6 +81,8 @@ static void *stack(void *x)
         pthread_mutex_unlock(&s_m);
         if (any) {
             esp_hf_cb_param_t p; memset(&p, 0, sizeof p); p.prof_stat.state = st;
+            if (ev == ESP_HF_CONNECTION_STATE_EVT) { memset(p.conn_stat.remote_bda, 7, 6); p.conn_stat.state = st; }
+            if (ev == ESP_HF_AUDIO_STATE_EVT) { memset(p.audio_stat.remote_addr, 7, 6); p.audio_stat.state = st; }
             if (ev == ESP_HF_AUDIO_STATE_EVT && st >= ESP_HF_AUDIO_STATE_CONNECTED) s_call = s_link;
             s_cb(ev, &p);
         }
@@ -122,6 +124,7 @@ int main(void)
     CHECK(bt_mic_read(b, 960, &clip) == ESP_ERR_NOT_FINISHED);
     CHECK(bt_mic_start() == ESP_OK); until(&s_ev[TD_BT_MIC_READY], 1);
     CHECK(bt_mic_ready()); listen(50, true); CHECK(s_sent > 50 && s_dec == 1);
+    { esp_hf_cb_param_t o = { .conn_stat = { { 8 }, ESP_HF_CONNECTION_STATE_DISCONNECTED } }; s_cb(ESP_HF_CONNECTION_STATE_EVT, &o); CHECK(bt_mic_ready() && !s_ev[TD_BT_MIC_LOST]); }      /* another device isn't it */
     s_plc = 0; s_lose = 20; listen(50, false); s_lose = 0; CHECK(s_plc > 3);       /* gaps are filled, in time */
     bt_mic_stop(); settle(); CHECK(!s_up && !bt_mic_ready() && !s_bufs);
 

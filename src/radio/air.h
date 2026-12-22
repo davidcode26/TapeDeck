@@ -63,6 +63,7 @@ air_result_t air_end(air_t *a);             /* the server has hung up */
 
 /* http or https. The path has the query; it points into url. */
 bool air_split_url(const char *url, bool *tls, char *host, size_t cap, uint16_t *port, const char **path);
+bool air_at_home(const uint8_t *ip, size_t n);              /* 4 or 16 bytes: an address in the house, or no place at all */
 int  air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles);   /* its length */
 
 /* "Artist - Title" and what else is sent. False: no song (an advertisement, the news, nothing). */

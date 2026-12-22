@@ -97,9 +97,10 @@ On the Korvo-1, use the **UART** USB-C port. If upload fails, hold **BOOT**, tap
 1. Insert a microSD card, **exFAT** or **FAT32**. Cards up to 2 TB work as they come from the shop. If you format
    one on a computer, choose the *Master Boot Record* (MBR) scheme: the deck can't read cards partitioned as GPT, which
    macOS calls *GUID Partition Map*. Formatting erases the card. SDUC cards, those over 2 TB, don't work.
-2. Press **SET** (or **REC** on the screen). The deck shows *READY* and appears on your phone as
-   **Tape Deck**.
-3. Pair, then play music. Recording starts by itself when audio arrives.
+2. Press **SET** (or **REC** on the screen). The deck shows *READY*. The first time it also appears on your phone as **Tape Deck**.
+   Pick it there, and tap **ALLOW** on the deck.
+3. Play music. Recording starts by itself when audio arrives. That phone connects by itself from now on.
+   For another one, press REC and tap **PAIR A NEW PHONE**: for two minutes phones can see the deck.
 4. **PLAY** pauses and resumes. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
    Long-press **PLAY** (or **STOP**) to finish.
 
@@ -117,6 +118,10 @@ after about 6½ hours.
 
 **MONITOR** lets you hear the recording: on a USB speaker or headphones, or the deck's own speaker. Tap it to go from one to the next to
 off. It runs about 0.2 seconds behind the phone. A Bluetooth speaker can't do this, because the radio is busy receiving.
+
+**Who may connect:** only phones you allowed and speakers you picked, eight of each. Nobody else can pair, record or listen in, and until you
+have answered ALLOW nothing of a new phone is recorded or shown. **Settings › Phones and speakers** lists them; one you **FORGET** has to pair again.
+A phone or speaker that has lost its own pairing (after a reset, say) must pair again too: PAIR A NEW PHONE, or tap the speaker in the list.
 
 Files land in `/TapeDeck/Library/<Artist>/<Album>/` with `cover.jpg` (the biggest cover the phone offered,
 up to 1000 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
@@ -199,10 +204,14 @@ headsets, and you can't listen to music while recording. For better sound use th
 4. Sort the tapes by **ARTISTS**, **ALBUMS**, **GENRES** or **SONGS**. The **+** on a tape pulls it out
    into your mix (a whole artist or genre, an album, or one song); then **PLAY**, **SHUFFLE** or
    **SAVE TAPE** at the bottom. Saved mixes and recording sessions are under **TAPES**.
-5. The deck's display shows what plays **NEXT**. Tap it for the songs to come, and tap one to jump to it.
+5. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
+   edge one again when you're done. The deck asks first. A tape can go alone, which keeps its songs, or with all of them; the question says how many
+   are on other tapes too. A deleted song leaves the library at once and the card when it isn't playing and nothing is being recorded. Until then,
+   CANCEL in the workbench brings it back; afterwards nothing does.
+6. The deck's display shows what plays **NEXT**. Tap it for the songs to come, and tap one to jump to it.
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
-6. The speaker (or car) should show title, artist, album, time and the cover. That needs the
+7. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
@@ -313,10 +322,12 @@ If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. On
 - **REC** records the station while you listen, and the reels turn; while you only listen they stand still. **STOP** ends the recording, once more
   the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file.
 - **What it records** is the station's own MP3 or AAC, unchanged, as `.mp3` or `.m4a`. With *splitting* on there is a file for each song the station
-  announces, under `Library/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact. The first song is marked as incomplete.
+  announces, under `Library/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact.
+  A title that lasts less than 20 seconds, such as a jingle, doesn't get a file of its own. The first song is marked as incomplete.
 - **In each file's tags** are the station's name and the address it came from; they stay when you rename the recording.
 - After a gap in the connection it tries again by itself, for up to ten minutes. A recording goes on in the same file.
 - Stations that send MP3 or AAC (also AAC+) work. HLS streams (`.m3u8`), Ogg and FLAC don't, and the directory's answers leave them out.
+- **Addresses in your own network** work only for stations you wrote into `stations.m3u` yourself. One from the directory can't send the deck to your router.
 - https stations must prove who they are with a certificate, as in a web browser, but it isn't checked whether that has expired.
 - The directory is told which station you play, because its order is made of that. It isn't told anything else about you.
 - Not tried on a board yet, least of all with a Bluetooth speaker, which shares its antenna with the Wi-Fi.
@@ -405,7 +416,7 @@ test/host/bigfile.sh fat32
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it) |
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet) |
-| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). Duplicates are found by `library` |
+| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
 | `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, Wi-Fi, settings, the cassette widget |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |

@@ -1,5 +1,7 @@
 #include "bt/bt_source.h"
 #include "bt/bt_core.h"
+#include "bt/bt_known.h"
+#include "esp_td_pairing.h"
 #include "bt/bt_avrc_play.h"
 #include "app/app_state.h"
 #include "esp_timer.h"
@@ -256,11 +258,18 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
         if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
             register_endpoints();
             uint8_t bda[6];
-            if (s_enabled && app_settings()->auto_reconnect && app_settings()->output == OUT_BT && recall(bda)) bt_source_connect(bda);   /* the speaker from last time */
+            if (s_enabled && app_settings()->auto_reconnect && app_settings()->output == OUT_BT && recall(bda)) bt_source_connect(bda, false);   /* the speaker from last time */
         }
         break;
     case ESP_A2D_CONNECTION_STATE_EVT:
         if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
+            /* only the one we called, or one the user picked before */
+            if (!(s_trying && !memcmp(p->conn_stat.remote_bda, s_bda, 6)) && !known_is(p->conn_stat.remote_bda, KNOWN_SPEAKER)) {
+                ESP_LOGW(TAG, "turned away: nobody picked it");
+                esp_a2d_source_disconnect(p->conn_stat.remote_bda);
+                break;
+            }
+            esp_td_pairing(false, NULL);
             s_connected = true;
             s_trying = 0;
             s_conn = p->conn_stat.conn_hdl;
@@ -270,8 +279,9 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
             esp_bt_gap_read_remote_name(s_bda);    /* SPEAKER_CONNECTED follows with the name */
             ESP_LOGI(TAG, "speaker connected, MTU %u", s_link.mtu);
         } else if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+            if (!s_trying && memcmp(p->conn_stat.remote_bda, s_bda, 6)) break;            /* one we turned away */
             const bool was = s_connected, other = s_trying && memcmp(p->conn_stat.remote_bda, s_bda, 6);
-            if (!other) s_trying = 0;
+            if (!other) { s_trying = 0; esp_td_pairing(false, NULL); }
             s_connected = false;
             set_streaming(false);
             s_media = MS_IDLE;
@@ -347,6 +357,8 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
             nvs_commit(h);
             nvs_close(h);
         }
+        uint8_t gone[6];
+        if (s_connected && known_add(s_bda, KNOWN_SPEAKER, peer.name, gone)) esp_bt_gap_remove_bond_device(gone);
         if (s_connected) td_post(TD_EVT_SPEAKER_CONNECTED, &peer, sizeof peer);
         break;
     }
@@ -385,6 +397,7 @@ void bt_source_disable(void)
     if (!s_enabled) return;
     s_enabled = false;
     s_want_stream = false;
+    esp_td_pairing(false, NULL);
     esp_bt_gap_cancel_discovery();
     if (s_connected) esp_a2d_source_disconnect(s_bda);
     esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
@@ -413,7 +426,19 @@ bool bt_source_connecting(void)
     return t && (uint32_t)(esp_timer_get_time() / 1000) - t < 20000;
 }
 
-esp_err_t bt_source_connect(const uint8_t bda[6])
+void bt_source_forget(const uint8_t bda[6])
+{
+    uint8_t last[6];
+    nvs_handle_t h;
+    if (s_enabled && s_connected && !memcmp(bda, s_bda, 6)) esp_a2d_source_disconnect(s_bda);
+    if (!recall(last) || memcmp(last, bda, 6) || nvs_open("td", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_erase_key(h, "speaker");
+    nvs_erase_key(h, "speaker_name");
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+esp_err_t bt_source_connect(const uint8_t bda[6], bool picked)
 {
     esp_bt_gap_cancel_discovery();
     if (s_connected && !memcmp(bda, s_bda, 6)) return ESP_OK;
@@ -423,8 +448,9 @@ esp_err_t bt_source_connect(const uint8_t bda[6])
     memcpy(a, bda, 6);
     ESP_LOGI(TAG, "connecting to %02x:%02x:%02x:%02x:%02x:%02x", a[0], a[1], a[2], a[3], a[4], a[5]);
     s_trying = (uint32_t)(esp_timer_get_time() / 1000) | 1;
+    esp_td_pairing(false, picked ? bda : NULL);
     const esp_err_t e = esp_a2d_source_connect(a);
-    if (e != ESP_OK) s_trying = 0;
+    if (e != ESP_OK) { s_trying = 0; esp_td_pairing(false, NULL); }
     return e;
 }
 

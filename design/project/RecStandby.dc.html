@@ -69,6 +69,9 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
       <sc-if value="{{manual}}" hint-placeholder-val="{{ false }}"><input type="range" min="0" max="11" value="{{level}}" onInput="{{setLevel}}" aria-label="Microphone level" style="width: 130px; accent-color: #D3D0D8;"></sc-if>
     </div>
   </sc-if>
+  <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}">
+    <button type="button" onClick="{{togglePair}}" aria-pressed="{{pairPressed}}" style="{{pairStyle}}">{{pairLabel}}</button>
+  </sc-if>
   <div style="position: absolute; left: 534px; top: 258px;">
     <dc-import name="VU" level="{{meter}}" live="{{mic}}" hint-size="236px,40px"></dc-import>
   </div>
@@ -90,13 +93,25 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
     <span style="padding: 2px 8px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-2deg);">LIBRARY</span>
     <span style="font-size: 11px; font-weight: 700; letter-spacing: 1px; color: #2a1a0c;">TAPE CAROUSEL</span>
   </a>
+  <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,.6);">
+      <div role="dialog" aria-label="A new phone" style="position: absolute; left: 190px; top: 140px; width: 420px; height: 200px; box-sizing: border-box; padding: 24px; border-radius: 4px; background: #F7F1E1; color: #2B2A33; text-align: center;">
+        <div style="font-size: 24px; line-height: 28px; font-weight: 700;">Record from My phone?</div>
+        <div style="margin-top: 12px; font-size: 16px; line-height: 20px; color: #5E5747;">If you allow it, it can connect by itself from now on,<br>and its music starts the tape.</div>
+        <div style="position: absolute; left: 24px; right: 24px; top: 134px; display: flex; gap: 16px;">
+          <button type="button" onClick="{{answer}}" style="flex: 1; height: 46px; border: 0; border-radius: 4px; background: #B3231D; color: #F7F1E1; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">NO</button>
+          <button type="button" onClick="{{answer}}" style="flex: 1; height: 46px; border: 0; border-radius: 4px; background: #2B2A33; color: #F7F1E1; font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">ALLOW</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { mode: 'direct', auto: true, level: 5 }; }
+  constructor(props) { super(props); this.state = { mode: 'direct', auto: true, level: 5, pairing: false }; }
   renderVals() {
-    const { mode, auto, level } = this.state;
+    const { mode, auto, level, pairing } = this.state;
     const d = mode === 'direct', mic = mode === 'mic';
     const base = "flex: 1; height: 44px; border: 0; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; padding: 0 2px; font-size: 13px; line-height: 15px; font-weight: 700; letter-spacing: .5px; cursor: pointer;";
     const on = base + ' background: #FFB547; color: #1A191D;';
@@ -107,8 +122,12 @@ class Component extends DCLogic {
       modeChip: d ? 'TYPE I · DIRECT' : mic ? 'MIC · OPUS' : 'TYPE II · OPUS',
       tapeType: d ? 'TYPE I NORMAL' : mic ? 'MIC' : 'TYPE II CHROME', meter: mic ? 0.6 : 0,
       mic, auto, manual: !auto, level, autoLabel: auto ? 'AUTO' : 'MANUAL', autoPressed: auto ? 'true' : 'false',
-      tapeSub: mic ? 'Microphones' : 'Sat Dec 20 · waiting for music…', btChip: mic ? 'OFF' : 'VISIBLE',
-      hint: mic ? 'Press PLAY to start the tape. The last 5 s will be on it.' : 'On your phone, open Bluetooth and pick “Tape Deck”.',
+      tapeSub: mic ? 'Microphones' : 'Sat Dec 20 · waiting for music…', btChip: mic ? 'OFF' : pairing ? 'VISIBLE' : 'WAITING',
+      phone: !mic, pairPressed: pairing ? 'true' : 'false', pairLabel: pairing ? 'PAIRING: TAP TO STOP' : 'PAIR A NEW PHONE', asking: pairing && this.state.asking,
+      togglePair: () => { clearTimeout(this.t); if (!pairing) this.t = setTimeout(() => this.setState({ asking: true }), 3000); this.setState({ pairing: !pairing, asking: false }); },
+      answer: () => this.setState({ pairing: false, asking: false }),
+      pairStyle: "position: absolute; left: 534px; top: 212px; width: 236px; height: 38px; border: 1px solid #B98535; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; " + (pairing ? 'background: #FFB547; color: #1A191D;' : 'background: #1A191D; color: #FFB547;'),
+      hint: mic ? 'Press PLAY to start the tape. The last 5 s will be on it.' : pairing ? 'On your phone, open Bluetooth and pick “Tape Deck”.' : 'Waiting for your phone.',
       toggleAuto: () => this.setState({ auto: !auto }), setLevel: (e) => this.setState({ level: Number(e.target.value) }),
       pickMic: () => this.setState({ mode: 'mic' }),
       pickDirect: () => this.setState({ mode: 'direct' }),

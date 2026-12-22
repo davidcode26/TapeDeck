@@ -49,14 +49,17 @@ void vRingbufferReturnItem(RingbufHandle_t r, void *p)
 size_t xRingbufferGetCurFreeSize(RingbufHandle_t r) { pthread_mutex_lock(&r->m); size_t n = r->cap - r->used; pthread_mutex_unlock(&r->m); return n; }
 
 /* codecs */
-esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; (void)h; CHECK(!"decoder used"); return -1; }
-esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; return -1; }
-esp_audio_err_t esp_aac_dec_close(void *h) { (void)h; return 0; }
+/* a phone's AAC, decoded: as many channels as the frame's first byte says, whatever was agreed */
+static _Atomic bool s_phone;
+esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; CHECK(s_phone); *h = malloc(1); return 0; }
+esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f)
+{ (void)h; const int ch = i->buffer[0]; CHECK(i->len && o->len >= 1024u * 2 * (unsigned)ch); memset(o->buffer, 1, 1024u * 2 * (unsigned)ch); o->decoded_size = 1024u * 2 * (unsigned)ch; f->sample_rate = 48000; f->channel = (uint8_t)ch; f->bits_per_sample = 16; i->consumed = i->len; return 0; }
+esp_audio_err_t esp_aac_dec_close(void *h) { free(h); return 0; }
 static _Atomic int s_enc_open; static _Atomic bool s_voice_enc;
 esp_audio_err_t esp_opus_enc_open(void *c, uint32_t n, void **h)
-{ esp_opus_enc_config_t *e = c; (void)n; bool v = e->channel == 1; CHECK(v ? e->sample_rate == 16000 && e->bitrate == 32000 : e->sample_rate == 48000 && e->channel == 2 && e->bitrate == 160000); s_voice_enc = v; s_enc_open++; *h = malloc(1); return 0; }
+{ esp_opus_enc_config_t *e = c; (void)n; bool v = e->channel == 1; if (s_phone) v = false; CHECK(v ? e->sample_rate == 16000 && e->bitrate == 32000 : s_phone ? e->channel == 1 || e->channel == 2 : e->sample_rate == 48000 && e->channel == 2 && e->bitrate == 160000); s_voice_enc = v; s_enc_open++; *h = malloc(1); return 0; }
 esp_audio_err_t esp_opus_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o)
-{ (void)h; CHECK(i->len == (s_voice_enc ? 640 : 960 * 4)); o->buffer[0] = 0xfc; memcpy(o->buffer + 1, i->buffer, 4); o->encoded_bytes = 5; return 0; }
+{ (void)h; CHECK(s_phone || i->len == (s_voice_enc ? 640 : 960 * 4)); o->buffer[0] = 0xfc; memcpy(o->buffer + 1, i->buffer, 4); o->encoded_bytes = 5; return 0; }
 esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { (void)h; (void)i; return -1; }
 esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { (void)h; *in = 3840; *out = 1500; return 0; }
 void esp_opus_enc_close(void *h) { s_enc_open--; free(h); }
@@ -342,9 +345,25 @@ int main(void)
     CHECK(media_probe(s_saved[3].path, &mi) == 0 && mi.fmt == MF_M4A && mi.frame_count == 100 && mi.sample_rate == 24000 && mi.asc_len == 5 && mi.aac_object == 2 && mi.asc[2] == 0x56 && mi.asc[3] == 0xE5 && mi.asc[4] == 0x98);
     { FILE *f = fopen(s_saved[0].path, "rb"); static char h[4097]; CHECK(fread(h, 1, 4096, f) == 4096); fclose(f); bool u = false; for (int i = 0; i < 4050; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
     { FILE *f = fopen(s_saved[3].path, "rb"); static char h[60000]; const size_t n = fread(h, 1, sizeof h, f); fclose(f); bool u = false; for (size_t i = 0; i + 44 <= n; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
+    /* titles that come too soon don't make files of their own: the song keeps the file, under the newest name */
+    s_nsaved = 0; CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0);
+    recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true);
+    for (int i = 0; i < 14; i++) { char q[8]; snprintf(q, sizeof q, "T%d", i); recorder_radio_song("X", q, false); MP3(5); }
+    MP3(800); recorder_radio_song("Y", "Next", false); MP3(800); recorder_stop();
+    CHECK(s_nsaved == 2 && media_probe(s_saved[0].path, &mi) == 0 && mi.frame_count == 870 && !strcmp(mi.title, "T13") && media_probe(s_saved[1].path, &mi) == 0 && !strcmp(mi.title, "Next"));
+    /* a phone that says mono and sends stereo, and the other way round, and packets with nothing in them */
+    for (int say = 1; say <= 2; say++) {
+        const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = (uint8_t)say, .bits_per_sample = 16 };
+        uint8_t au[8] = { (uint8_t)(3 - say) };
+        s_phone = true; recorder_set_input_codec(&c); CHECK(recorder_start(REC_MODE_OPUS, REC_IN_PHONE, NULL, false) == 0);
+        CHECK(recorder_push_encoded(au, 0, 1, 0) != 0);
+        for (int i = 0; i < 300; i++) { au[0] = (uint8_t)(1 + (i + say) % 2); recorder_push_encoded(au, 8, 1, (uint32_t)i * 1024); usleep(300); }
+        recorder_stop(); s_phone = false;
+    }
+    s_nsaved = s_ndisc = 0; s_nerr = 0;
     /* "a file for each song" switched off: one, named after when it began */
     s_set.auto_split_tracks = false; s_nsaved = 0;
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0 && recorder_radio() == no + 1);
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0 && recorder_radio() == no + 2);
     recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true); MP3(100); recorder_radio_song("C", "D", false); MP3(100); recorder_stop();
     CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.frame_count == 200 && mi.title[4] == '-' && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
     s_set.auto_split_tracks = true;

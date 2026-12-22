@@ -19,7 +19,7 @@ static struct {
     ui_dial_t   dial;
     mark_t      mark[MARKS];
     int         needle;                      /* the station it is at; -1: sweeping */
-    lv_obj_t   *icon[UL_ROWS], *fm[UL_ROWS], *name[UL_ROWS], *what[UL_ROWS], *forget[UL_ROWS], *forget_l[UL_ROWS];
+    lv_obj_t   *icon[UL_ROWS], *name[UL_ROWS], *what[UL_ROWS], *forget[UL_ROWS], *forget_l[UL_ROWS];
     up_list_t   list;
     lv_timer_t *timer;
     net_hold_t *hold;
@@ -104,16 +104,25 @@ static void tune(void)
 }
 
 /* ---- the list ---- */
+/* a network can be called anything, line breaks included */
+static const char *plain(char out[NET_SSID], const char *ssid)
+{
+    int i = 0;
+    for (; ssid[i] && i < NET_SSID - 1; i++) out[i] = (unsigned char)ssid[i] < ' ' ? ' ' : ssid[i];
+    out[i] = 0;
+    return out;
+}
+
 static void fill(int r, uint32_t i)
 {
-    char fm[8] = "";
+    char s[64];
+    lv_obj_set_width(w.name[r], i < (uint32_t)s_i->n && s_i->net[i].saved ? 230 : 326);
     if (i >= (uint32_t)s_i->n) {
         ui_label(w.icon[r], LV_SYMBOL_PLUS);
         lv_obj_set_style_opa(w.icon[r], LV_OPA_COVER, 0);
         ui_label(w.name[r], "Another network");
         ui_label(w.what[r], "One that hides its name");
         lv_obj_set_style_text_color(w.name[r], C_TEXT, 0);
-        ui_label(w.fm[r], fm);
         lv_obj_set_hidden(w.forget[r], true);
         return;
     }
@@ -121,12 +130,13 @@ static void fill(int r, uint32_t i)
     const bool here = s_i->state == NET_ONLINE && !strcmp(t->ssid, s_i->ssid), trying = s_i->state == NET_JOINING && !strcmp(t->ssid, s_i->ssid);
     ui_label(w.icon[r], LV_SYMBOL_WIFI);
     lv_obj_set_style_opa(w.icon[r], !t->near ? LV_OPA_20 : t->rssi > -60 ? LV_OPA_COVER : t->rssi > -72 ? LV_OPA_70 : LV_OPA_40, 0);
-    if (t->near) snprintf(fm, sizeof fm, "%u", mhz(t->chan));
-    ui_label(w.fm[r], fm);
-    ui_label(w.name[r], t->ssid);
+    char name[NET_SSID];
+    ui_label(w.name[r], plain(name, t->ssid));
     lv_obj_set_style_text_color(w.name[r], here ? C_AMBER : t->lock == NET_CANT || !t->near ? C_MUTED : C_TEXT, 0);
-    ui_label(w.what[r], here ? "Connected" : trying ? "Joining..." : t->saved ? t->near ? "Saved" : "Saved, not here"
-                      : t->lock == NET_CANT ? "Can't be used" : t->lock == NET_OPEN ? "Open: not private" : "Password");
+    const char *what = here ? "Connected" : trying ? "Joining..." : t->saved ? t->near ? "Saved" : "Saved, not here"
+                      : t->lock == NET_CANT ? "Can't be used" : t->lock == NET_OPEN ? "Open: not private" : "Password";
+    if (t->near) snprintf(s, sizeof s, "%u  \xE2\x80\xA2  %s", mhz(t->chan), what);
+    ui_label(w.what[r], t->near ? s : what);
     lv_obj_set_hidden(w.forget[r], !t->saved);
     ui_label(w.forget_l[r], strcmp(w.sure, t->ssid) ? "FORGET" : "SURE?");
 }
@@ -134,6 +144,7 @@ static void fill(int r, uint32_t i)
 static void refresh(void)
 {
     static char b[160];
+    char name[NET_SSID];
     net_info(s_i);
     if (s_i->state == NET_JOINING && s_i->asked) { memcpy(w.asked, s_i->ssid, sizeof w.asked); w.done = false; }
     else if (s_i->state == NET_ONLINE && !w.done && (w.until_online || (w.asked[0] && !strcmp(w.asked, s_i->ssid)))) { w.done = true; w.done_at = lv_tick_get(); w.asked[0] = 0; }
@@ -143,13 +154,13 @@ static void refresh(void)
     ui_label(w.sw_l, s_i->on ? "ON" : "OFF");
     switch (s_i->state) {
     case NET_OFF:     ui_label(w.head, "Wi-Fi is off"); break;
-    case NET_JOINING: snprintf(b, sizeof b, "Joining %s...", s_i->ssid); ui_label(w.head, b); break;
-    case NET_ONLINE:  snprintf(b, sizeof b, "Connected to %s", s_i->ssid); ui_label(w.head, b); break;
+    case NET_JOINING: snprintf(b, sizeof b, "Joining %s...", plain(name, s_i->ssid)); ui_label(w.head, b); break;
+    case NET_ONLINE:  snprintf(b, sizeof b, "Connected to %s", plain(name, s_i->ssid)); ui_label(w.head, b); break;
     case NET_LOOKING:
     case NET_IDLE:    ui_label(w.head, s_i->trouble == NET_NO_MEMORY ? "Wi-Fi didn't start" : s_i->n ? "Pick a network" : "Looking for networks..."); break;
     }
     const bool bad = s_i->on && s_i->trouble && s_i->trouble != NET_NO_MEMORY;
-    if (bad) snprintf(b, sizeof b, "%s: %s", s_i->trouble_with, trouble(s_i->trouble));
+    if (bad) snprintf(b, sizeof b, "%s: %s", plain(name, s_i->trouble_with), trouble(s_i->trouble));
     else if (!s_i->on) snprintf(b, sizeof b, "Switched on, it connects only when something needs it. That is the radio, and the clock once a day.");
     else if (s_i->trouble) snprintf(b, sizeof b, "There may not be enough memory just now. Stop the tape, then switch it off and on.");
     else if (!clock_zone_known()) snprintf(b, sizeof b, "Set the clock once, to within a few minutes. From then on the internet keeps it right.");
@@ -237,17 +248,16 @@ void ui_wifi_open(lv_obj_t *screen, bool until_online)
     w.sub = up_text(w.over, 24, 86, 752, &lv_font_montserrat_14, C_MUTED, "");
     ui_dial_build(&w.dial, w.over, 8, 112, 784, "Wi-Fi");
     up_list_init(&w.list, w.over, 8, 200, 784, 280, 56, fill);
+    up_list_two(&w.list);
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *p = w.list.row[r];
         lv_obj_set_clickable(p, true);
         lv_obj_set_style_bg_color(p, lv_color_hex(0x2A2830), LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
-        w.icon[r] = up_text(p, 16, 14, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_WIFI);
-        w.fm[r] = up_text(p, 58, 17, 46, &lv_font_montserrat_14, C_MUTED, "");
-        w.name[r] = up_text(p, 110, 13, 344, &lv_font_montserrat_20, C_TEXT, "");
-        w.what[r] = up_text(p, 452, 17, 200, &lv_font_montserrat_14, C_MUTED, "");
-        lv_obj_set_style_text_align(w.what[r], LV_TEXT_ALIGN_RIGHT, 0);
-        w.forget[r] = up_button(p, 670, 5, 104, 40, "FORGET", &w.forget_l[r], on_forget, (void *)(intptr_t)r);
+        w.icon[r] = up_text(p, 12, 14, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_WIFI);
+        w.name[r] = up_text(p, 50, 4, 326, &lv_font_montserrat_20, C_TEXT, "");
+        w.what[r] = up_text(p, 50, 29, 230, &lv_font_montserrat_14, C_MUTED, "");
+        w.forget[r] = up_button(p, 291, 5, 92, 40, "FORGET", &w.forget_l[r], on_forget, (void *)(intptr_t)r);
     }
     w.timer = lv_timer_create(on_timer, 500, NULL);
     on_timer(NULL);

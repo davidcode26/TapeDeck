@@ -149,11 +149,13 @@ static void tb_num(tagbuf_t *t, const char *key, unsigned v)
 static void tb_picture(tagbuf_t *t, const uint8_t *jpeg, size_t n)
 {
     static const char key[] = "METADATA_BLOCK_PICTURE=", mime[] = "image/jpeg";
-    size_t raw = 4 + 4 + (sizeof mime - 1) + 4 + 4 * 4 + 4 + n;
+    enum { PIC_HEAD = 4 + 4 + (sizeof mime - 1) + 4 + 4 * 4 + 4 };
+    _Static_assert(PIC_HEAD % 3 == 0, "padding in the middle of the base64");
+    size_t raw = PIC_HEAD + n;
     tb_u32(t, (uint32_t)(sizeof key - 1 + b64_len(raw)));
     tb_raw(t, key, sizeof key - 1);
     if (t->out) {
-        uint8_t *blk = malloc(raw);
+        uint8_t blk[PIC_HEAD];                                     /* a multiple of 3: the image's base64 just follows */
         uint32_t w = 0, h = 0;
         oo_jpeg_size(jpeg, n, &w, &h);
         size_t o = 0;
@@ -165,10 +167,9 @@ static void tb_picture(tagbuf_t *t, const uint8_t *jpeg, size_t n)
         be32(blk + o, h); o += 4;
         be32(blk + o, 24); o += 4;                                 /* colour depth */
         be32(blk + o, 0); o += 4;                                  /* palette */
-        be32(blk + o, (uint32_t)n); o += 4;
-        memcpy(blk + o, jpeg, n);
-        if (blk) b64_encode(t->out + t->len, blk, raw);
-        free(blk);
+        be32(blk + o, (uint32_t)n);
+        b64_encode(t->out + t->len, blk, PIC_HEAD);
+        b64_encode(t->out + t->len + b64_len(PIC_HEAD), jpeg, n);
     }
     t->len += b64_len(raw);
     t->count++;

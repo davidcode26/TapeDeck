@@ -4,7 +4,7 @@
 # speaker, effects and karaoke under AddressSanitizer; and the converter killed forty times.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); cd "$ROOT"
-OUT=${TMPDIR:-/tmp}/tapedeck-soak; rm -rf "$OUT"; mkdir -p "$OUT/a/card" "$OUT/t/card"
+OUT=${TMPDIR:-/tmp}; OUT=${OUT%/}/tapedeck-soak; rm -rf "$OUT"; mkdir -p "$OUT/a/card" "$OUT/t/card"
 W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fake -Isrc"
 ASAN="-fsanitize=address,undefined -ftrivial-auto-var-init=pattern"
 TSAN="-fsanitize=thread"
@@ -12,15 +12,15 @@ export ASAN_OPTIONS=max_malloc_fill_size=1073741824:malloc_fill_byte=183 TSAN_OP
 FILES="src/lib/bigfile.c src/rec/rec_files.c src/rec/wav_file.c src/rec/flac_file.c src/rec/ogg_opus_writer.c src/rec/resample.c src/dsp/pcm_conv.c src/dsp/chan_mix.c"
 JOBS="src/app/awake.c src/rec/tag_edit.c src/rec/mp3_writer.c src/work/jobs.c src/work/render.c src/audio/denoise.c src/play/decoder.c src/play/media_read.c src/play/mp3_file.c src/lib/library.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
 SPK="src/audio/spk_out.c src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_spk.c"
-MIC="-DSPACE_LOOK_S=4 src/rec/recorder.c src/rec/mp3_writer.c src/play/media_read.c src/play/mp3_file.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
+MIC="-DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 src/rec/recorder.c src/rec/mp3_writer.c src/play/media_read.c src/play/mp3_file.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
 USO="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_spk.c src/dsp/chan_mix.c test/host/test_usb_spk.c"
 USB="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_pcm.c src/audio/usb_mic.c src/dsp/in_strip.c src/rec/resample.c test/host/test_usb_mic.c"
 MON="src/audio/monitor.c src/dsp/drift.c src/dsp/chan_mix.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_monitor.c"
 BTM="src/bt/bt_mic.c src/audio/hfp_pcm.c src/audio/usb_pcm.c src/rec/resample.c test/host/test_bt_mic.c"
 
 echo "== compiling"
-cc $W $ASAN "-DTD_ROOT=\"$OUT/a/card\"" $JOBS -o "$OUT/a/jobs" -lm
-cc $W $TSAN "-DTD_ROOT=\"$OUT/t/card\"" $JOBS -o "$OUT/t/jobs" -lm
+cc $W $ASAN "-DTD_ROOT=\"$OUT/a/card\"" -DLABEL_AGAIN_MS=100 $JOBS -o "$OUT/a/jobs" -lm
+cc $W $TSAN "-DTD_ROOT=\"$OUT/t/card\"" -DLABEL_AGAIN_MS=100 $JOBS -o "$OUT/t/jobs" -lm
 cc $W $ASAN $SPK -o "$OUT/a/spk" -lm
 cc $W $TSAN $SPK -o "$OUT/t/spk" -lm
 cc $W $TSAN "-DTD_ROOT=\"$OUT/t/card2\"" $MIC -o "$OUT/t/mic" -lm
@@ -66,5 +66,12 @@ while [ $i -lt 40 ]; do
   i=$((i + 1))
 done
 "$OUT/a/jobs" finish > "$OUT/finish.log" 2>&1 || { tail -20 "$OUT/finish.log"; exit 1; }
+tail -1 "$OUT/finish.log"
+
+echo "== deleting a tape of 200 songs, killed twenty times"
+rm -rf "$OUT/a/card"; "$OUT/a/jobs" doom 200 > /dev/null 2>&1
+i=0
+while [ $i -lt 20 ]; do "$OUT/a/jobs" crash $(( (i * 7) % 25 + 1 )) > "$OUT/crash.log" 2>&1 || { cat "$OUT/crash.log"; exit 1; }; i=$((i + 1)); done
+"$OUT/a/jobs" doomed > "$OUT/finish.log" 2>&1 || { tail -20 "$OUT/finish.log"; exit 1; }
 tail -1 "$OUT/finish.log"
 echo "SOAK PASSED"

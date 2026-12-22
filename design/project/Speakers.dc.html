@@ -24,7 +24,7 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       <svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><path d="M8 1 L2 7 L8 13" fill="none" stroke="#E9E4DA" stroke-width="2"></path></svg>DECK
     </a>
     <h1 style="margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">PICK A SPEAKER</h1>
-    <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 22px; color: #FFB547;">2 FOUND</div>
+    <div style="margin-left: auto; font-family: 'VT323', monospace; font-size: 22px; color: #FFB547;">5 FOUND</div>
     <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
 
@@ -49,13 +49,13 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
     <div style="position: absolute; right: 24px; bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: 3px; color: #9a7a4a;">STEREO ●</div>
   </div>
 
-  <div style="position: absolute; left: 16px; top: 208px; width: 768px; display: flex; flex-direction: column; gap: 8px;">
+  <div style="position: absolute; left: 16px; top: 208px; width: 768px; display: grid; grid-template-columns: 380px 380px; gap: 8px;">
     <sc-for list="{{speakers}}" as="sp" hint-placeholder-count="3">
-      <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 16px; border-radius: 8px; background: #242328; border: 1px solid {{sp.border}}; text-decoration: none; color: #E9E4DA;">
+      <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 12px; min-width: 0; height: 42px; padding: 0 12px; border-radius: 8px; background: #242328; border: 1px solid {{sp.border}}; text-decoration: none; color: #E9E4DA;">
         <svg width="26" height="30" viewBox="0 0 26 30" aria-hidden="true"><rect x="1" y="1" width="24" height="28" rx="4" fill="none" stroke="#C9C5CF" stroke-width="2"></rect><circle cx="13" cy="19" r="6" fill="none" stroke="#C9C5CF" stroke-width="2"></circle><circle cx="13" cy="7" r="2" fill="#C9C5CF"></circle></svg>
-        <div style="display: flex; flex-direction: column; flex-grow: 1;">
-          <span style="font-size: 18px; line-height: 19px; font-weight: 700; letter-spacing: .5px;">{{sp.name}}</span>
-          <span style="font-size: 13px; line-height: 16px; color: #A8A4AE;">{{sp.detail}}</span>
+        <div style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0; white-space: nowrap;">
+          <span style="overflow: hidden; text-overflow: ellipsis; font-size: 18px; line-height: 19px; font-weight: 700; letter-spacing: .5px;">{{sp.name}}</span>
+          <span style="overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 16px; color: #A8A4AE;">{{sp.detail}}</span>
         </div>
         <sc-if value="{{sp.last}}" hint-placeholder-val="{{ false }}">
           <span style="padding: 2px 8px; background: #F4F1EA; color: #111; font-size: 12px; font-weight: 700; letter-spacing: 2px; transform: rotate(-2deg);">LAST USED</span>
@@ -83,6 +83,9 @@ class Component extends DCLogic {
     const stations = [
       { name: 'BOOMBOX MINI', left: '24%' },
       { name: 'KITCHEN SPEAKER', left: '53%' },
+      { name: 'PORCH', left: '71%' },
+      { name: 'SOUNDBAR', left: '86%' },
+      { name: 'GARAGE', left: '9%' },
     ];
     const on = '#FFB547', off = '#4a4950';
     const mk = (name, detail, bars, last) => ({
@@ -92,10 +95,13 @@ class Component extends DCLogic {
     return {
       ticks, stations,
       speakers: [
-        mk('This device', 'Its own small speaker, in mono · the one to sing along with', 4, false),
-        mk('USB Sound 7.1', 'Plugged in · 8 channels · surround files keep theirs, others are mixed to fit', 4, false),
-        mk('Boombox Mini', 'Portable speaker · AAC, SBC · AAC recordings play untouched', 4, true),
-        mk('Kitchen Speaker', 'Speaker · SBC only', 3, false),
+        mk('This device', 'Its own small speaker, in mono', 4, false),
+        mk('USB Sound 7.1', 'Plugged in · 8 channels', 4, false),
+        mk('Boombox Mini', 'Bluetooth · AAC, SBC', 4, true),
+        mk('Kitchen Speaker', 'Bluetooth · SBC only', 3, false),
+        mk('Porch', 'Bluetooth · SBC only', 2, false),
+        mk('Living Room Soundbar', 'Bluetooth · AAC, SBC', 2, false),
+        mk('Garage', 'Bluetooth · SBC only', 1, false),
       ],
     };
   }

@@ -20,15 +20,16 @@ void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched
 lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg);
 
 /* A list of any length made of a few recycled rows. fill() puts item i into a row. */
-#define UL_ROWS 9
+#define UL_ROWS 14
 typedef struct {
     lv_obj_t *box, *space;
     lv_obj_t *row[UL_ROWS];
     uint32_t  at[UL_ROWS];                  /* the item each row shows, UINT32_MAX = none */
-    int       rh;
+    int       rh, cols;
     uint32_t  n;
     void    (*fill)(int row, uint32_t i);
 } up_list_t;
 void up_list_init(up_list_t *l, lv_obj_t *p, int x, int y, int w, int h, int row_h, void (*fill)(int, uint32_t));   /* then add to each row */
+void up_list_two(up_list_t *l);                    /* in two columns, from left to right; right after up_list_init */
 void up_list_set(up_list_t *l, uint32_t n);        /* contents changed; stays where it was if it can */
 void up_list_to(up_list_t *l, uint32_t i);

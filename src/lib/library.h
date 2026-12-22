@@ -62,6 +62,7 @@ bool     library_get(uint32_t id, lib_track_t *out);
 uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
 
+uint32_t library_remove_all(char *const *paths, uint32_t n);   /* the same for many, with the index written once; returns how many it knew */
 bool     library_remove(const char *path);   /* before a file is deleted: nothing can start to play it any more */
 /* Another title and place for a song, which keeps its id. written: the file has them now as well, so its new size
  * and time are taken in and it isn't read again. */

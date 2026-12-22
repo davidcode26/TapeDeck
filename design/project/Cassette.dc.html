@@ -72,13 +72,13 @@ body{margin:0}
       <div style="position: absolute; left: 76px; top: 13px; width: 102px; height: 44px; border-radius: 3px; background: #6F675B; overflow: hidden;">
         <div style="{{woundL}}"></div><div style="{{woundR}}"></div>
       </div>
-      <svg class="td-reel {{spinClass}}" width="58" height="58" viewBox="0 0 58 58" aria-hidden="true" style="position: absolute; left: 8px; top: 6px;">
+      <svg class="td-reel {{spinClass}}" width="58" height="58" viewBox="0 0 58 58" aria-hidden="true" style="position: absolute; left: 8px; top: 6px; animation-duration: {{turnL}};">
         <circle cx="29" cy="29" r="29" fill="#15141A"></circle>
         <circle cx="29" cy="29" r="23" fill="none" stroke="#E9E4DA" stroke-width="8"></circle>
         <rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(0 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(60 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(120 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(180 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(240 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(300 29 29)"></rect>
-        <rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(14 29 29)"></rect><rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(134 29 29)"></rect><rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(254 29 29)"></rect><circle cx="29" cy="29" r="9" fill="#6B6972"></circle><circle cx="29" cy="29" r="4" fill="#9C99A3"></circle>
+        <rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(-14 29 29)"></rect><rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(106 29 29)"></rect><rect x="27" y="13" width="4" height="16" rx="2" fill="#9C99A3" transform="rotate(226 29 29)"></rect><circle cx="29" cy="29" r="9" fill="#6B6972"></circle><circle cx="29" cy="29" r="4" fill="#9C99A3"></circle>
       </svg>
-      <svg class="td-reel {{spinClass}}" width="58" height="58" viewBox="0 0 58 58" aria-hidden="true" style="position: absolute; left: 188px; top: 6px;">
+      <svg class="td-reel {{spinClass}}" width="58" height="58" viewBox="0 0 58 58" aria-hidden="true" style="position: absolute; left: 188px; top: 6px; animation-duration: {{turnR}};">
         <circle cx="29" cy="29" r="29" fill="#15141A"></circle>
         <circle cx="29" cy="29" r="23" fill="none" stroke="#E9E4DA" stroke-width="8"></circle>
         <rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(0 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(60 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(120 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(180 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(240 29 29)"></rect><rect x="26.5" y="8" width="5" height="8" rx="1" fill="#E9E4DA" transform="rotate(300 29 29)"></rect>
@@ -103,8 +103,11 @@ class Component extends DCLogic {
     const p = Math.max(0, Math.min(1, Number(this.props.progress ?? 0.35)));
     const art = this.props.art ?? 'sunset';
     const spin = this.props.spin ?? 'off';
+    const radius = (on) => Math.sqrt(46 * 46 + on * (112 * 112 - 46 * 46));
+    /* the tape runs at one speed: a hub turns the faster the less is wound on it, empty in 1.45 s */
+    const turn = (on) => (1.45 * radius(on) / 46 / (spin === 'fast' ? 5 : 1)).toFixed(2) + 's';
     const wound = (on, x) => {
-      const r = Math.sqrt(46 * 46 + on * (112 * 112 - 46 * 46));
+      const r = radius(on);
       return `position: absolute; left: ${x - r}px; top: ${22 - r}px; width: ${2 * r}px; height: ${2 * r}px; border-radius: 50%; background: #3B2A20;`;
     };
     return {
@@ -119,6 +122,7 @@ class Component extends DCLogic {
       artNone: art === 'none',
       spinClass: spin === 'fast' ? 'fast' : spin === 'on' ? 'on' : '',
       /* the tape wound on each hub, seen through the clear pane between them: what leaves one side comes on the other */
+      turnL: turn(1 - p), turnR: turn(p),
       woundL: wound(1 - p, 37 - 76), woundR: wound(p, 217 - 76),
     };
   }

@@ -120,6 +120,24 @@ static int crash_test(int argc, char **argv)
         CHECK(last < first + 16384 && s_open == 0);
         return 0;
     }
+    if (!strcmp(argv[1], "doom")) {                      /* a tape to be deleted, and a song on it and another tape that isn't */
+        rf_mkdirs(DIR_MIC); rf_mkdirs(TD_TAPE_DIR);
+        for (int i = 0; i < atoi(argv[2]) + 2; i++) {
+            char q[200]; snprintf(p, sizeof p, DIR_MIC "/r%03d.wav", i); make(p, (wav_fmt_t){ 8000, 1, 16, false }, 0.1); snprintf(q, sizeof q, "../Library/Microphones/Tape 01/r%03d.wav", i);
+            if (i < atoi(argv[2])) rf_m3u_append(TD_TAPE_DIR "/Tape 01.m3u8", q, 1, "Microphones", "r");
+            if (i % 10 == 0) rf_m3u_append(TD_TAPE_DIR "/Tape 02.m3u8", q, 1, "Microphones", "r");
+        }
+        s_deck = DECK_RECORDING; start(); CHECK(jobs_delete_tape("Tape 01")); usleep(200000);
+        return 0;
+    }
+    if (!strcmp(argv[1], "doomed")) {
+        start(); static job_t l[JOBS_MAX]; for (int i = 0; list(l); i++) { CHECK(i < 20000); usleep(1000); }
+        CHECK(library_count() == 2 && !exists(TD_ROOT "/.jobs/tape1.m3u8") && !exists(TD_TAPE_DIR "/Tape 01.m3u8"));
+        uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 02", &ids) == 1); CHECK(exists(library_text(ids[0], LIB_PATH)));
+        char **q; CHECK(playlist_paths(TD_TAPE_DIR, TD_TAPE_DIR "/Tape 02.m3u8", &q) == 1 && !strcmp(q[0], DIR_MIC "/r200.wav"));
+        puts("the tape and its songs are gone, the others are there");
+        return 0;
+    }
     s_slow = 150;
     if (!strcmp(argv[1], "crash")) { start(); jobs_pause(false); usleep((useconds_t)atoi(argv[2]) * 1000); _exit(0); }
     start(); jobs_pause(false); s_slow = 0; (void)argc;         /* "make" may be gone before its own is saved */
@@ -302,6 +320,44 @@ int main(int argc, char **argv)
     rf_write_file(FM "/broken.opus", "OggS", 4); was = s_failed;
     for (int i = 0; i < 2; i++) { job_t j = { .kind = JOB_DOUBLE, .src = FM "/s3.opus" }; snprintf(j.dst, sizeof j.dst, i ? FM "/none.opus" : FM "/broken.opus"); CHECK(jobs_add(&j)); until(&s_failed, was + 1 + i); }
     CHECK(exists(FM "/s3.opus") && library_find(FM "/s3.opus") != LIB_NONE);
+
+    /* deleting: gone from the library at once; the file, its line and its title on every tape when nobody plays it and nothing is
+     * recorded, paused or not. The rest of the tapes stays as it was, to the letter */
+    #define DEL TD_LIB_DIR "/Del"
+    rf_mkdirs(DEL); char p[300], q[300]; uint32_t v[60]; const int bad = s_failed; jobs_clear_done(); usleep(50000); const uint32_t before = list(l);
+    for (int i = 0; i < 60; i++) { snprintf(p, sizeof p, DEL "/n%02d.opus", i); song(p, "N", "Del", 1, false); v[i] = library_find(p); CHECK(v[i] != LIB_NONE); }
+    #define ON(tape, i) do { snprintf(q, sizeof q, "../Library/Del/n%02d.opus", i); CHECK(rf_m3u_append(TD_TAPE_DIR "/" tape ".m3u8", q, 1, "Del", "N") == 0); } while (0)
+    for (int i = 0; i < 50; i++) ON("Tape 08", i);
+    ON("Tape 09", 55); ON("Tape 09", 3); ON("Tape 09", 56); ON("Tape 09", 3); ON("Tape 10", 57);
+    uint32_t songs; CHECK(playlist_shared(TD_TAPE_DIR, "Tape 08", v, 50, &songs) == 1 && songs == 1 && playlist_shared(TD_TAPE_DIR, "", &v[3], 1, &songs) == 2 && playlist_shared(TD_TAPE_DIR, "", &v[59], 1, &songs) == 0 && !songs);
+    s_deck = DECK_RECORDING; jobs_pause(true); CHECK(jobs_delete(DEL "/n55.opus")); usleep(200000);
+    CHECK(library_find(DEL "/n55.opus") == LIB_NONE && exists(DEL "/n55.opus") && list(l) == before + 1 && !jobs_busy());
+    jobs_cancel(l[before].id); usleep(100000); CHECK(library_find(DEL "/n55.opus") != LIB_NONE && list(l) == before);      /* changed their mind */
+    CHECK(jobs_delete(DEL "/n55.opus")); usleep(100000);
+    s_playing = library_find(DEL "/n56.opus"); s_deck = DECK_PLAYING; CHECK(jobs_delete(DEL "/n56.opus")); usleep(300000);
+    CHECK(!exists(DEL "/n55.opus") && exists(DEL "/n56.opus") && library_find(DEL "/n56.opus") == LIB_NONE);
+    s_playing = LIB_NONE; CHECK(jobs_delete(DEL "/n57.opus")); usleep(300000); CHECK(!exists(DEL "/n56.opus") && !exists(DEL "/n57.opus") && list(l) == before);
+    { FILE *g = fopen(TD_TAPE_DIR "/Tape 09.m3u8", "rb"); char s[1000] = ""; fread(s, 1, sizeof s - 1, g); fclose(g); fprintf(stderr, "%s", s);
+      CHECK(!strcmp(s, "#EXTM3U\n#EXTINF:1,Del - N\n../Library/Del/n03.opus\n#EXTINF:1,Del - N\n../Library/Del/n03.opus\n")); }
+    /* the tape alone; then one with its 50 songs, one of which is playing and one waits to be converted. A new recording that gets the
+     * name of one already deleted stays, and so does what is on a new tape of the same name */
+    CHECK(playlist_delete(TD_TAPE_DIR, "Tape 10") == 0 && playlist_delete(TD_TAPE_DIR, "Tape 10") != 0 && !jobs_delete_tape("Tape 10"));
+    s_playing = v[7]; add(JOB_CONVERT, DEL "/n09.opus", true, RN_TO_FLAC); usleep(50000);
+    CHECK(jobs_delete_tape("Tape 08") && !exists(TD_TAPE_DIR "/Tape 08.m3u8"));
+    for (int i = 0; exists(DEL "/n49.opus") || exists(DEL "/n30.opus"); i++) { CHECK(i < 5000); usleep(1000); }
+    usleep(200000); CHECK(exists(DEL "/n07.opus") && library_find(DEL "/n07.opus") == LIB_NONE && list(l) == before + 1 && l[before].kind == JOB_DELETE && !strcmp(l[before].dst, "Tape 08"));
+    for (int i = 0; i < 50; i++) { snprintf(p, sizeof p, DEL "/n%02d.opus", i); CHECK(exists(p) == (i == 7)); }
+    song(DEL "/n20.opus", "New", "Del", 1, false); ON("Tape 08", 20);
+    s_playing = LIB_NONE; jobs_pause(false); for (int i = 0; exists(DEL "/n07.opus"); i++) { CHECK(i < 8000); usleep(1000); } usleep(200000);
+    CHECK(list(l) == before && exists(DEL "/n20.opus") && library_find(DEL "/n20.opus") != LIB_NONE && !exists(TD_ROOT "/.jobs/tape1.m3u8"));
+    CHECK(playlist_load(TD_TAPE_DIR, "Tape 08", &ids) == 1); free(ids); CHECK(playlist_load(TD_TAPE_DIR, "Tape 09", &ids) == 0); free(ids);
+    /* the card won't: it says so, the songs are back, and once it does RETRY goes on */
+    ON("Tape 11", 58); ON("Tape 11", 59); chmod(DEL, 0555); CHECK(jobs_delete_tape("Tape 11")); until(&s_failed, bad + 1);
+    n = list(l); CHECK(l[n - 1].state == JOB_FAILED && library_find(DEL "/n58.opus") != LIB_NONE && exists(DEL "/n59.opus"));
+    chmod(DEL, 0755); jobs_retry(l[n - 1].id); usleep(300000); CHECK(!exists(DEL "/n58.opus") && !exists(DEL "/n59.opus") && list(l) == before && exists(DEL "/n54.opus") && s_failed == bad + 1);
+    /* taken off the list: the tape and its songs are there again */
+    ON("Tape 12", 53); ON("Tape 12", 54); s_deck = DECK_RECORDING; CHECK(jobs_delete_tape("Tape 12")); usleep(100000); n = list(l); CHECK(library_find(DEL "/n53.opus") == LIB_NONE); jobs_cancel(l[n - 1].id); usleep(100000);
+    CHECK(playlist_load(TD_TAPE_DIR, "Tape 12", &ids) == 2); free(ids); s_deck = DECK_STOPPED;
     s_look = false; pthread_join(t, NULL);
     puts("test_jobs OK");
     return 0;

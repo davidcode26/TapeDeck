@@ -74,7 +74,8 @@ static void mix_task(void *arg)
             if (mic == SING_BOARD) esp_codec_dev_set_in_gain(dev, PREAMP);
             if (mic == SING_USB) {
                 bool ok = usb_mic_ready() && usb_mic_start_raw(SPK_RATE, &f) == ESP_OK;
-                if (ok && !(vm_usb_open(vm, &f) && xTaskCreatePinnedToCore(usb_reader, "sing", 3072, vm, 15, NULL, 0) == pdPASS)) {
+                /* one that has nothing as slow as 48 kHz runs faster: does 10 ms of it still fit? */
+                if (ok && !(f.rate / 100 * wav_frame_bytes(&f) <= STEP * UA_MAX_FRAME && vm_usb_open(vm, &f) && xTaskCreatePinnedToCore(usb_reader, "sing", 3072, vm, 15, NULL, 0) == pdPASS)) {
                     vm_usb_gone(vm); vm_usb_close(vm); usb_mic_stop(); ok = false;
                 }
                 if (!ok) {

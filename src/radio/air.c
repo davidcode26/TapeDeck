@@ -82,6 +82,15 @@ bool air_split_url(const char *url, bool *tls, char *host, size_t cap, uint16_t 
     return true;
 }
 
+bool air_at_home(const uint8_t *ip, size_t n)
+{
+    static const uint8_t v4[12] = { [10] = 0xFF, [11] = 0xFF };
+    if (n == 16 && !memcmp(ip, v4, 12)) { ip += 12; n = 4; }
+    if (n == 4) return ip[0] == 0 || ip[0] == 10 || ip[0] == 127 || ip[0] >= 224 || (ip[0] == 100 && (ip[1] & 0xC0) == 64) ||
+                       (ip[0] == 169 && ip[1] == 254) || (ip[0] == 172 && (ip[1] & 0xF0) == 16) || (ip[0] == 192 && ip[1] == 168);
+    return n != 16 || (ip[0] & 0xE0) != 0x20;                  /* all of the public IPv6 is 2000::/3 */
+}
+
 int air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles)
 {
     char at[8] = "";

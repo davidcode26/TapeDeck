@@ -188,7 +188,7 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         uint8_t ch = info.channel ? info.channel : d->ch;
         if (d->fmt == MF_M4A && info.sample_rate) d->rate = info.sample_rate;
         if (out.decoded_size) give(ctx, d->pcm, out.decoded_size / (2u * ch), ch);
-        if (d->fmt != MF_M4A || !in.consumed) break;              /* Opus, MP3: one packet per call */
+        if (d->fmt != MF_M4A || !in.consumed || in.consumed > in.len) break;              /* Opus, MP3: one packet per call */
         in.buffer += in.consumed;
         in.len -= in.consumed;
     }

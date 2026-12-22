@@ -1,5 +1,6 @@
 #include "ui/ui_dial.h"
 #include "ui/ui_browse.h"
+#include "ui/ui_delete.h"
 #include "ui/ui.h"
 #include "app/app_state.h"
 #include "ui/ui_name.h"
@@ -76,6 +77,9 @@ static struct {
     int32_t   x_last;
     bool      moved, down;
     /* an open case */
+    bool      bin;                           /* the tabs delete instead */
+    lv_obj_t *bin_btn;
+    char      cas_from[100];
     lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen;
     char      cas_tape[64];                  /* the open case is this tape; "" = an album */
     case_row_t cr[CASE_ROWS];
@@ -183,6 +187,15 @@ static void initial(char out[8], const char *s)
 /* ---- the mix --------------------------------------------------------------------------- */
 static bool mix_has(uint32_t id) { return id / 8 < b.in_mix_cap && b.in_mix[id / 8] >> (id % 8) & 1; }
 
+/* what the tab on a song's spine or row does now */
+static void tab_look(lv_obj_t *tab, int in)
+{
+    lv_obj_t *l = lv_obj_get_child(tab, 0);
+    ui_label(l, b.bin ? LV_SYMBOL_TRASH : in == 2 ? LV_SYMBOL_OK : in == 1 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS);
+    lv_obj_set_style_text_color(l, b.bin ? C_PAPER : C_INK, 0);
+    lv_obj_set_style_bg_color(tab, b.bin ? lv_color_hex(0xB3231D) : in ? C_AMBER : C_MANILA, 0);
+}
+
 static bool mix_add(uint32_t id)
 {
     if (mix_has(id)) return true;
@@ -232,6 +245,7 @@ static void tray_refresh(void)
     lv_obj_set_hidden(b.history, on);
     lv_obj_set_width(b.tray_text, on ? 250 : 378);
     if (b.note_until) return;
+    if (b.bin) { ui_label(b.tray_text, "Tap a  " LV_SYMBOL_TRASH "  to delete"); return; }
     char t[64];
     snprintf(t, sizeof t, "YOUR MIX:  %u song%s", (unsigned)b.nmix, b.nmix == 1 ? "" : "s");
     ui_label(b.tray_text, on ? t : "Pull tapes out with  " LV_SYMBOL_PLUS "  to make a mix");
@@ -271,6 +285,9 @@ static int32_t n_faces(void)
 }
 
 static int32_t wrap(int32_t v, int32_t n) { v %= n; return v < 0 ? v + n : v; }
+
+/* Songs and albums can be put on the mix, tapes and songs deleted. An artist or an album is opened to delete from it. */
+static bool has_tab(void) { return b.bin ? b.view == TAB_TAPES || b.view == TAB_SONGS : b.view != TAB_TAPES; }
 
 static void spine_thumb(spine_t *s)
 {
@@ -327,9 +344,8 @@ static void spine_fill(spine_t *s, uint32_t i)
     lv_obj_set_style_text_color(s->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
     lv_obj_set_style_bg_color(s->stripe, c, 0);
     lv_obj_set_style_bg_color(s->letter, c, 0);
-    lv_obj_set_hidden(s->tab, b.view == TAB_TAPES);
-    ui_label(lv_obj_get_child(s->tab, 0), in == 2 ? LV_SYMBOL_OK : in == 1 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS);
-    lv_obj_set_style_bg_color(s->tab, in ? C_AMBER : C_MANILA, 0);
+    lv_obj_set_hidden(s->tab, !has_tab());
+    tab_look(s->tab, in);
     lv_obj_set_x(s->box, in ? 10 : 4);                       /* pulled out of the rack a little */
     spine_thumb(s);
 }
@@ -458,8 +474,7 @@ static void case_rows(void)
         ui_label(r->dur, d);
         lv_obj_set_style_text_color(r->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
         bool in = mix_has(id);
-        ui_label(lv_obj_get_child(r->tab, 0), in ? LV_SYMBOL_OK : LV_SYMBOL_PLUS);
-        lv_obj_set_style_bg_color(r->tab, in ? C_AMBER : C_MANILA, 0);
+        tab_look(r->tab, in ? 2 : 0);
     }
     ui_label(b.cas_add_l, mix_state(b.cas_ids, b.cas_n) == 2 ? LV_SYMBOL_OK "  IN YOUR MIX" : LV_SYMBOL_PLUS "  ADD TO MIX");
 }
@@ -473,24 +488,32 @@ static void case_cover(void)
     if (r == 1) lv_obj_invalidate(b.cas_img);
 }
 
+static void case_count(void)
+{
+    char s[140];
+    snprintf(s, sizeof s, "%s%s%u song%s", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s");
+    ui_label(b.cas_sub, s);
+    lv_obj_set_height(b.cas_space, (int32_t)(b.cas_n * CASE_RH));
+}
+
 static void case_open(const uint32_t *ids, uint32_t n, const char *title, const char *sub)
 {
     uint32_t *t = malloc((n ? n : 1) * sizeof *t);
     if (!t) return;
-    memcpy(t, ids, n * sizeof *t);
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < n; i++) if (library_has(ids[i])) t[k++] = ids[i];      /* the shelf may be from before one was deleted */
     free(b.cas_ids);
     b.cas_ids = t;
-    b.cas_n = n;
+    b.cas_n = k;
     b.cas_tape[0] = 0;                                      /* open_item says so if it is one */
     lv_obj_set_hidden(b.cas_pen, true);
-    char ini[8], s[200];
+    char ini[8];
     initial(ini, title);
     ui_label(b.cas_title, title);
-    snprintf(s, sizeof s, "%s%s%u song%s", sub, *sub ? "  ·  " : "", (unsigned)n, n == 1 ? "" : "s");
-    ui_label(b.cas_sub, s);
+    snprintf(b.cas_from, sizeof b.cas_from, "%s", sub);
+    case_count();
     ui_label(b.cas_letter, ini);
     lv_obj_set_style_bg_color(b.cas_letter, tape_color(title), 0);
-    lv_obj_set_height(b.cas_space, (int32_t)(n * CASE_RH));
     lv_obj_set_hidden(b.cas, false);
     lv_obj_update_layout(b.cas);
     lv_obj_scroll_to_y(b.cas_list, 0, LV_ANIM_OFF);
@@ -509,6 +532,7 @@ static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
     lv_obj_set_hidden(b.cas_pen, false);
 }
 
+static void case_close(void);
 static void case_open_album(const uint32_t *ids, uint32_t n)
 {
     const char *al = library_text(ids[0], LIB_ALBUM), *ar = library_text(ids[0], LIB_ARTIST);
@@ -522,10 +546,27 @@ static void on_case_row(lv_event_t *e)
     if (r->i < b.cas_n) send_list(TD_EVT_UI_PLAY_LIST, b.cas_ids, b.cas_n, b.cas_ids[r->i], false);
 }
 
+/* it leaves the screen before it leaves the card */
+static void song_deleted(uint32_t id)
+{
+    if (mix_has(id)) mix_toggle(&id, 1);
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < b.cas_n; i++) if (b.cas_ids[i] != id) b.cas_ids[k++] = b.cas_ids[i];
+    b.dirty = true;
+    if (k == b.cas_n) return;
+    b.cas_n = k;
+    if (lv_obj_is_hidden(b.cas)) return;
+    if (!k) { case_close(); return; }
+    case_count();
+    case_rows();
+    case_cover();
+}
+
 static void on_case_tab(lv_event_t *e)
 {
     case_row_t *r = lv_event_get_user_data(e);
     if (r->i >= b.cas_n) return;
+    if (b.bin) { ui_delete_song(b.cas_ids[r->i], song_deleted); return; }
     mix_toggle(&b.cas_ids[r->i], 1);
     case_rows();
 }
@@ -600,9 +641,11 @@ static void rack_tap(int32_t x, int32_t y)
     if (row < 0 || row >= ROWS) return;
     uint32_t i = (uint32_t)(wrap(at, n_faces()) * ROWS + row);
     if (i >= n_items()) return;
-    if (b.view != TAB_TAPES && dx > FACE_W / 2 - TAB_W - 8) {
+    if (has_tab() && dx > FACE_W / 2 - TAB_W - 8) {
+        if (b.view == TAB_TAPES) { ui_delete_tape(b.lists[i].name); return; }
         uint32_t n;
         const uint32_t *ids = library_shelf_songs(shelf(), i, &n);
+        if (b.bin) { ui_delete_song(ids[0], song_deleted); return; }
         mix_toggle(ids, n);
         rack_refill();
     } else {
@@ -775,6 +818,17 @@ void ui_browse_set_modes(bool shuffle, uint8_t repeat)
                                                                                              : LV_SYMBOL_LOOP "  REPEAT");
 }
 
+static void on_bin(lv_event_t *e)
+{
+    (void)e;
+    b.bin = !b.bin;
+    lv_obj_set_style_bg_color(b.bin_btn, b.bin ? lv_color_hex(0xB3231D) : C_FACE, 0);
+    b.note_until = 0;
+    tray_refresh();
+    rack_refill();
+    if (!lv_obj_is_hidden(b.cas)) case_rows();
+}
+
 static void side_show(bool on)
 {
     lv_obj_set_hidden(b.side, !on);
@@ -893,13 +947,13 @@ void ui_browse_speaker_found(const td_peer_t *p)
     /* station marker on the dial (tap it, too) */
     b.spk_mark[i] = !st ? NULL : ui_dial_mark(&b.dial, st, on_speaker, (void *)(intptr_t)i);
 
-    /* list row: station + name, signal bars on the right */
-    lv_obj_t *bt = mk_btn(b.spk_list, 0, i * 50, 232, 44, "", NULL, on_speaker, (void *)(intptr_t)i);
+    /* in two columns: station + name, signal bars on the right */
+    lv_obj_t *bt = mk_btn(b.spk_list, i % 2 * 254, i / 2 * 50, 250, 44, "", NULL, on_speaker, (void *)(intptr_t)i);
     lv_obj_set_style_border_color(bt, C_LINE, 0);
     lv_obj_t *l = lv_obj_get_child(bt, 0);
     ui_label(l, name);
     lv_obj_set_style_pad_all(bt, 0, 0);
-    lv_obj_set_width(l, 170);
+    lv_obj_set_width(l, 188);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 10, 0);
     int n = bars(p->rssi);
@@ -1130,6 +1184,8 @@ lv_obj_t *ui_browse_create(void)
     lv_label_set_long_mode(b.spk_open_l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(b.spk_open_l, LV_TEXT_ALIGN_CENTER, 0);
 
+    b.bin_btn = mk_btn(b.scr, 763, 376, 34, 46, LV_SYMBOL_TRASH, NULL, on_bin, NULL);
+
     /* the mix */
     lv_obj_t *tray = mk_box(b.scr, 0, 428, 800, 52, C_BAR);
     b.tray_text = mk_label(tray, 16, 14, 450, &lv_font_montserrat_20, C_TEXT, "");
@@ -1141,17 +1197,17 @@ lv_obj_t *ui_browse_create(void)
     b.repeat = mk_btn(tray, 662, 6, 130, 40, "", &b.repeat_l, on_repeat, NULL);
     b.history = mk_btn(tray, 402, 6, 118, 40, LV_SYMBOL_LIST "  HISTORY", NULL, on_history, NULL);
 
-    /* speakers: a drawer over the right side */
-    lv_obj_t *side = b.side = mk_box(b.scr, 536, 52, 256, BROWSE_H, lv_color_hex(0x0B0A0C));
+    /* speakers: a drawer over the right two thirds */
+    lv_obj_t *side = b.side = mk_box(b.scr, 264, 52, 528, BROWSE_H, lv_color_hex(0x0B0A0C));
     lv_obj_set_clickable(side, true);
     lv_obj_set_style_radius(side, 8, 0);
     lv_obj_set_style_border_width(side, 1, 0);
     lv_obj_set_style_border_color(side, C_AMBER3, 0);
-    b.spk_state = mk_label(side, 12, 8, 232, &lv_font_montserrat_14, C_AMBER, "");
+    b.spk_state = mk_label(side, 12, 8, 504, &lv_font_montserrat_14, C_AMBER, "");
     lv_label_set_long_mode(b.spk_state, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(b.spk_state, 36);
-    ui_dial_build(&b.dial, side, 12, 48, 232, "Bluetooth");
-    b.spk_list = mk_box(side, 12, 136, 232, BROWSE_H - 136 - 8, lv_color_hex(0x0B0A0C));
+    ui_dial_build(&b.dial, side, 12, 48, 504, "Bluetooth");
+    b.spk_list = mk_box(side, 12, 136, 504, BROWSE_H - 136 - 8, lv_color_hex(0x0B0A0C));
     lv_obj_set_scrollable(b.spk_list, true);
     lv_obj_set_clickable(b.spk_list, true);
     side_show(false);

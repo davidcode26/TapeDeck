@@ -85,10 +85,20 @@ uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
     return n;
 }
 
-/* 1: changed, 0: not listed there */
-static int replace_in(const char *dir, const char *name, const char *from, const char *to)
+static int cmp_path(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+/* the line names one of these files */
+static bool names_one(const char *dir, const char *line, char *const *from, uint32_t n)
 {
-    char path[300], tmp[310], line[512], full[300];
+    char full[300];
+    const char *key = full;
+    return *line && *line != '#' && resolve(full, sizeof full, dir, line) && bsearch(&key, from, n, sizeof *from, cmp_path);
+}
+
+/* from: sorted. to: what to list instead, NULL = nothing. 1: changed, 0: not listed there */
+static int replace_in(const char *dir, const char *name, char *const *from, uint32_t nfrom, const char *to)
+{
+    char path[300], tmp[310], line[512], info[512] = "";
     snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(path, "rb"), *o = NULL;
@@ -96,25 +106,28 @@ static int replace_in(const char *dir, const char *name, const char *from, const
     bool found = false, ok = true;
     while (!found && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        found = *line && *line != '#' && resolve(full, sizeof full, dir, line) && !strcmp(full, from);
+        found = names_one(dir, line, from, nfrom);
     }
     if (found) {
         const char *slash = strrchr(dir, '/');
         size_t up = slash ? (size_t)(slash - dir) : 0;
-        bool rel = !strncmp(to, dir, up) && to[up] == '/';
+        bool rel = to && !strncmp(to, dir, up) && to[up] == '/';
         rewind(f);
         ok = (o = fopen(tmp, "wb")) != NULL;
         while (ok && fgets(line, sizeof line, f)) {
             size_t l = strcspn(line, "\r\n");
             char end = line[l];
             line[l] = 0;
-            if (*line && *line != '#' && resolve(full, sizeof full, dir, line) && !strcmp(full, from)) {
-                ok = fprintf(o, "%s%s\n", rel ? ".." : "", rel ? to + up : to) > 0;
-            } else {
-                line[l] = end;
-                ok = fputs(line, o) >= 0;
-            }
+            const bool hit = names_one(dir, line, from, nfrom);
+            line[l] = end;
+            if (hit && !to) { info[0] = 0; continue; }           /* and the title before it */
+            if (info[0]) ok = fputs(info, o) >= 0;
+            info[0] = 0;
+            if (hit) ok = ok && fprintf(o, "%s%s\n", rel ? ".." : "", rel ? to + up : to) > 0;
+            else if (!strncmp(line, "#EXTINF", 7) && end) memcpy(info, line, sizeof info);
+            else ok = ok && fputs(line, o) >= 0;
         }
+        if (ok && info[0]) ok = fputs(info, o) >= 0;
         if (o && (fflush(o) != 0 || fsync(fileno(o)) != 0)) ok = false;
         if (o && fclose(o) != 0) ok = false;
     }
@@ -125,7 +138,7 @@ static int replace_in(const char *dir, const char *name, const char *from, const
     return ok ? 1 : -1;
 }
 
-int playlist_replace(const char *dir, const char *from, const char *to)
+static int replace_all(const char *dir, char *const *from, uint32_t nfrom, const char *to)
 {
     playlist_t *l;
     uint32_t n = playlist_list(dir, &l);
@@ -133,12 +146,87 @@ int playlist_replace(const char *dir, const char *from, const char *to)
     bool ok = true;
     for (uint32_t i = 0; i < n; i++) {
         rf_playlists_lock(true);                               /* the recorder adds to them too */
-        int r = replace_in(dir, l[i].name, from, to);
+        int r = replace_in(dir, l[i].name, from, nfrom, to);
         rf_playlists_lock(false);
         if (r < 0) ok = false; else changed += r;
     }
     free(l);
     return ok ? changed : -1;
+}
+
+int playlist_replace(const char *dir, const char *from, const char *to) { char *f = (char *)from; return replace_all(dir, &f, 1, to); }
+int playlist_drop(const char *dir, char *const *paths, uint32_t n) { return n ? replace_all(dir, paths, n, NULL) : 0; }
+
+void playlist_paths_free(char **paths, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) free(paths[i]);
+    free(paths);
+}
+
+uint32_t playlist_paths(const char *dir, const char *file, char ***out)
+{
+    char full[300], line[512], **p = NULL;
+    uint32_t n = 0, cap = 0, k = 0;
+    FILE *f = fopen(file, "rb");
+    while (f && fgets(line, sizeof line, f)) {
+        char *s = line;
+        if (!strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
+        s[strcspn(s, "\r\n")] = 0;
+        if (!*s || *s == '#' || !resolve(full, sizeof full, dir, s)) continue;
+        if (n == cap) {
+            char **t = realloc(p, (cap = cap ? cap * 2 : 64) * sizeof *t);
+            if (!t) break;
+            p = t;
+        }
+        if (!(p[n] = strdup(full))) break;
+        n++;
+    }
+    if (f) fclose(f);
+    if (n) qsort(p, n, sizeof *p, cmp_path);
+    for (uint32_t i = 0; i < n; i++) {
+        if (k && !strcmp(p[k - 1], p[i])) free(p[i]);
+        else p[k++] = p[i];
+    }
+    *out = p;
+    return k;
+}
+
+int playlist_delete(const char *dir, const char *name)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
+    rf_playlists_lock(true);
+    int rc = remove(path);
+    rf_playlists_lock(false);
+    return rc;
+}
+
+static int cmp_id(const void *a, const void *b) { const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
+
+uint32_t playlist_shared(const char *dir, const char *except, const uint32_t *ids, uint32_t n, uint32_t *songs)
+{
+    playlist_t *l = NULL;
+    uint32_t *want = malloc((n ? n : 1) * sizeof *want), tapes = 0;
+    bool *seen = calloc(n ? n : 1, sizeof *seen);
+    const uint32_t nl = want && seen && n ? playlist_list(dir, &l) : 0;
+    *songs = 0;
+    if (nl) { memcpy(want, ids, n * sizeof *want); qsort(want, n, sizeof *want, cmp_id); }
+    for (uint32_t i = 0; i < nl; i++) {
+        if (!strcmp(l[i].name, except)) continue;
+        uint32_t *has;
+        const uint32_t m = playlist_load(dir, l[i].name, &has);
+        bool any = false;
+        for (uint32_t k = 0; k < m; k++) {
+            const uint32_t *w = bsearch(&has[k], want, n, sizeof *want, cmp_id);
+            if (!w) continue;
+            any = true;
+            if (!seen[w - want]) { seen[w - want] = true; (*songs)++; }
+        }
+        free(has);
+        tapes += any;
+    }
+    free(l); free(want); free(seen);
+    return tapes;
 }
 
 /* length of "Tape 07" at the start of a name, 0 = it isn't a recorded tape */

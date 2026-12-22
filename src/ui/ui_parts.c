@@ -69,10 +69,12 @@ lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb
 }
 
 /* ---- recycled list ---- */
+static int32_t height(const up_list_t *l, uint32_t n) { return (int32_t)((n + (uint32_t)l->cols - 1) / (uint32_t)l->cols) * l->rh; }
+
 static void layout(up_list_t *l, bool all)
 {
     int32_t y = lv_obj_get_scroll_y(l->box);
-    uint32_t first = y > 0 ? (uint32_t)(y / l->rh) : 0;
+    uint32_t first = y > 0 ? (uint32_t)(y / l->rh * l->cols) : 0;
     for (uint32_t k = 0; k < UL_ROWS; k++) {
         uint32_t i = first + k;
         int r = (int)(i % UL_ROWS);
@@ -84,7 +86,7 @@ static void layout(up_list_t *l, bool all)
         if (!all && l->at[r] == i) continue;
         if (l->at[r] == UINT32_MAX) lv_obj_set_hidden(l->row[r], false);
         l->at[r] = i;
-        lv_obj_set_y(l->row[r], (int32_t)i * l->rh);
+        lv_obj_set_pos(l->row[r], l->cols == 2 && i & 1 ? lv_obj_get_style_width(l->row[r], 0) + 6 : 0, (int32_t)(i / (uint32_t)l->cols) * l->rh);
         l->fill(r, i);
     }
 }
@@ -94,6 +96,7 @@ static void on_scroll(lv_event_t *e) { layout(lv_event_get_user_data(e), false);
 void up_list_init(up_list_t *l, lv_obj_t *p, int x, int y, int w, int h, int row_h, void (*fill)(int, uint32_t))
 {
     l->rh = row_h;
+    l->cols = 1;
     l->fill = fill;
     l->box = up_box(p, x, y, w, h, C_FACE, 0);
     lv_obj_set_scrollable(l->box, true);
@@ -108,13 +111,19 @@ void up_list_init(up_list_t *l, lv_obj_t *p, int x, int y, int w, int h, int row
     }
 }
 
+void up_list_two(up_list_t *l)
+{
+    l->cols = 2;
+    for (int i = 0; i < UL_ROWS; i++) lv_obj_set_width(l->row[i], (lv_obj_get_style_width(l->box, 0) - 6) / 2);
+}
+
 void up_list_set(up_list_t *l, uint32_t n)
 {
     if (n != l->n) {
         l->n = n;
-        lv_obj_set_height(l->space, n ? (int32_t)n * l->rh : 1);
+        lv_obj_set_height(l->space, n ? height(l, n) : 1);
         lv_obj_update_layout(l->box);
-        int32_t most = (int32_t)n * l->rh - lv_obj_get_height(l->box);
+        int32_t most = height(l, n) - lv_obj_get_height(l->box);
         if (most < 0) most = 0;
         if (lv_obj_get_scroll_y(l->box) > most) lv_obj_scroll_to_y(l->box, most, LV_ANIM_OFF);
     }
@@ -124,7 +133,7 @@ void up_list_set(up_list_t *l, uint32_t n)
 void up_list_to(up_list_t *l, uint32_t i)
 {
     lv_obj_update_layout(l->box);
-    int32_t most = (int32_t)l->n * l->rh - lv_obj_get_height(l->box), y = (int32_t)i * l->rh;
+    int32_t most = height(l, l->n) - lv_obj_get_height(l->box), y = (int32_t)(i / (uint32_t)l->cols) * l->rh;
     lv_obj_scroll_to_y(l->box, y > most ? (most > 0 ? most : 0) : y, LV_ANIM_OFF);
     layout(l, true);
 }

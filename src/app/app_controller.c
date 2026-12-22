@@ -32,6 +32,7 @@
 #include "net/net_clock.h"
 #include "app/volume.h"
 #include "bt/bt_core.h"
+#include "bt/bt_known.h"
 #include "lib/lyrics.h"
 #include "work/jobs.h"
 #include "bt/bt_mic.h"
@@ -574,7 +575,30 @@ static void handle(int32_t id, void *data)
     case TD_EVT_SINK_CONNECTED:
         ui_set_source(((const td_peer_t *)data)->name);
         break;
+    case TD_EVT_SINK_PAIRING:
+        ui_set_pairing(*(const bool *)data);
+        break;
+    case TD_EVT_SINK_ASK:
+        ui_wake();
+        ui_ask_phone((const td_peer_t *)data);
+        break;
+    case TD_EVT_UI_PAIR:
+        if (st == DECK_REC_STANDBY && !mic_source()) bt_sink_pair(!bt_sink_pairing());
+        break;
+    case TD_EVT_UI_PHONE: {
+        const td_answer_t *a = data;
+        bt_sink_answer(a->bda, a->yes);
+        break;
+    }
+    case TD_EVT_UI_FORGET:
+        known_forget(data);
+        bt_sink_forget(data);
+        bt_source_forget(data);
+        bt_core_forget(data);
+        ui_devices_changed();
+        break;
     case TD_EVT_SINK_DISCONNECTED:
+        ui_ask_phone(NULL);
         ui_set_source(NULL);
         if (st == DECK_RECORDING || st == DECK_REC_PAUSED) go(DECK_REC_STANDBY);
         break;
@@ -838,6 +862,21 @@ static void handle(int32_t id, void *data)
         } else ui_note("Couldn't save the name: try again");
         break;
     }
+    case TD_EVT_UI_DELETE: {
+        const td_delete_t *d = data;
+        const uint32_t now = player_current_id();
+        if (d->tape && !d->songs) {
+            snprintf(msg, sizeof msg, playlist_delete(TD_TAPE_DIR, d->path) == 0 ? "%.60s is deleted. Its songs are still here" : "%.60s couldn't be deleted", d->path);
+            ui_library_changed();
+        } else if (d->tape) {
+            snprintf(msg, sizeof msg, jobs_delete_tape(d->path) ? "%.60s and its songs are deleted" : "%.60s couldn't be deleted", d->path);
+        } else {
+            const bool heard = now != LIB_NONE && !strcmp(library_text(now, LIB_PATH), d->path);
+            snprintf(msg, sizeof msg, "%s", !jobs_delete(d->path) ? "Couldn't delete it: try again" : heard ? "It's deleted when it has finished playing" : "Deleted");
+        }
+        ui_note(msg);
+        break;
+    }
     case TD_EVT_UI_SING:
         next_sing();
         break;
@@ -875,7 +914,7 @@ static void handle(int32_t id, void *data)
         if (e->library) ui_library_changed();
         ui_workbench_changed();
         if (e->state == JOB_DONE) ui_flash("The workbench has finished a job");
-        if (e->state == JOB_FAILED) ui_flash("A workbench job failed: see the workbench");
+        if (e->state == JOB_FAILED) ui_flash(e->id ? "A workbench job failed: see the workbench" : "The workbench's list is full: try again later");
         break;
     }
     case TD_EVT_UI_HISTORY:
@@ -899,7 +938,7 @@ static void handle(int32_t id, void *data)
         if (app_settings()->output != OUT_BT) play_to(OUT_BT);
         ui_set_speaker(p->name[0] ? p->name : "Speaker", false);
         s_picked = true;
-        bt_source_connect(p->bda);
+        bt_source_connect(p->bda, true);
         break;
     }
     case TD_EVT_UI_SCAN:

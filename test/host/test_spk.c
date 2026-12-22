@@ -42,7 +42,8 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
 /* USB microphone */
 static _Atomic bool s_plugged = true; static _Atomic int s_usb;
 bool usb_mic_ready(void) { return s_plugged; }
-esp_err_t usb_mic_start_raw(uint32_t r, wav_fmt_t *f) { CHECK(r == 48000 && !s_usb); s_usb = 1; *f = (wav_fmt_t){ 44100, 2, 24, false }; return 0; }
+static wav_fmt_t s_big = { 44100, 2, 24, false };
+esp_err_t usb_mic_start_raw(uint32_t r, wav_fmt_t *f) { CHECK(r == 48000 && !s_usb); s_usb = 1; *f = s_big; return 0; }
 void usb_mic_stop(void) { CHECK(s_usb); s_usb = 0; }
 esp_err_t usb_mic_read_raw(void *p) { if (!s_plugged) { usleep(3000); return -1; } CHECK(s_usb); usleep(1000); memset(p, 0x11, 441 * 6); return 0; }
 
@@ -83,6 +84,8 @@ int main(void)
     s_plugged = true; spk_out_sing(SING_OFF, 0, false); usleep(200000); spk_out_sing(SING_USB, 50, true); SOON(spk_out_singing() && s_usb);
     s_plugged = false; SOON(!spk_out_singing() && spk_out_running() && !s_usb);      /* the music goes on */
     spk_out_select(false); CHECK(!s_opened && !s_held && !spk_out_write((int16_t[2]){ 0 }, 1));
+    /* a microphone with frames bigger than there is room for isn't sung into */
+    s_big = (wav_fmt_t){ 192000, 32, 32, false }; s_plugged = true; spk_out_select(true); spk_out_sing(SING_USB, 50, false); usleep(300000); CHECK(!spk_out_singing()); spk_out_select(false);
     s_go = false; pthread_join(t, NULL);
     printf("test_spk OK: %ld blocks\n", (long)s_out);
     return 0;

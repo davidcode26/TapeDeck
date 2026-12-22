@@ -4,6 +4,7 @@
 #include "ui/ui_browse.h"
 #include "ui/ui_settings.h"
 #include "ui/ui_wifi.h"
+#include "ui/ui_devices.h"
 #include "ui/ui_radio.h"
 #include "radio/radio.h"
 #include "ui/ui_history.h"
@@ -43,6 +44,8 @@ static struct {
     lv_obj_t *vfd_big, *vfd_codec, *vfd_time, *vfd_msg, *name_btn;
     lv_obj_t *keys[K_COUNT];
     lv_obj_t *mon_row, *mon_btn, *mon_l, *mon_dn, *mon_up;           /* the same place while a phone is recorded */
+    lv_obj_t *pair_row, *pair_btn, *pair_l;                          /* likewise, until one is there */
+    bool      pairing;
     monitor_t mon;
     lv_obj_t *lvl_row, *lvl_btn, *lvl_mode, *lvl_fader, *lvl_text, *lvl_in, *lvl_in_l, *mon_ic, *mon_ic_l;   /* microphone level, above the meter */
     lv_obj_t *play_row, *words_btn, *words_l, *sing_btn, *sing_l;    /* the same place while playing */
@@ -311,7 +314,7 @@ static void refresh_status(void)
         snprintf(b, sizeof b, "%s", sd);
     else
         snprintf(b, sizeof b, "%s    BT %s", sd,
-                 u.source[0] ? u.source : u.state != DECK_REC_STANDBY ? "IDLE" : u.batt_shown ? "VISIBLE" : "VISIBLE AS \"TAPE DECK\"");
+                 u.source[0] ? u.source : u.state != DECK_REC_STANDBY ? "IDLE" : !u.pairing ? "WAITING" : u.batt_shown ? "VISIBLE" : "VISIBLE AS \"TAPE DECK\"");
     ui_label(u.status, b);
 }
 
@@ -414,7 +417,11 @@ static void refresh_level(void)
     lv_obj_set_hidden(u.words_btn, u.radio);
     lv_obj_set_hidden(u.stations_btn, !u.radio);
     const bool phone = rec && !mic_source();
-    lv_obj_set_hidden(u.mon_row, !phone);
+    const bool alone = u.state == DECK_REC_STANDBY && phone && !u.source[0];
+    lv_obj_set_hidden(u.mon_row, !phone || alone);
+    lv_obj_set_hidden(u.pair_row, !alone);
+    up_lit(u.pair_btn, u.pair_l, u.pairing);
+    ui_label(u.pair_l, u.pairing ? "PAIRING: TAP TO STOP" : "PAIR A NEW PHONE");
     up_lit(u.mon_btn, u.mon_l, u.mon != MON_OFF);
     ui_label(u.mon_l, u.mon == MON_USB ? "MONITOR: USB" : u.mon == MON_BOARD ? "MONITOR: DECK" : "MONITOR");
     lv_obj_set_state(u.mon_dn, LV_STATE_DISABLED, u.mon == MON_OFF);
@@ -497,7 +504,7 @@ static void refresh_state(void)
     } else if (u.state == DECK_REC_STANDBY && mic_source()) {
         ui_label(u.vfd_time, "Press PLAY to start the tape");
     } else if (u.state == DECK_REC_STANDBY && !u.source[0]) {
-        ui_label(u.vfd_time, "On your phone, pick \"Tape Deck\"");
+        ui_label(u.vfd_time, u.pairing ? "On your phone, pick \"Tape Deck\"" : "Waiting for your phone");
     }
     refresh_label();
     refresh_status();
@@ -518,7 +525,8 @@ static void tick_cb(lv_timer_t *t)
     rec_lamp_set(lamp_on && app_settings()->led_mirror);
 
     bool play = is_play_role();
-    uint32_t total = play && !u.taping ? u.play_pos : recorder_elapsed_ms(), track = recorder_track_ms();
+    /* listening to the radio moves no tape, so nothing to count */
+    uint32_t total = !play || u.taping ? recorder_elapsed_ms() : radio_on() ? 0 : u.play_pos, track = recorder_track_ms();
     char b[64], t1[16], t2[16];
     if (total < u.counter_zero) u.counter_zero = 0;       /* new song / new tape */
     uint32_t shown = total - u.counter_zero;
@@ -631,6 +639,7 @@ static void lvl_fader_cb(lv_event_t *e)
 }
 
 static void monitor_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_MONITOR, NULL, 0); }
+static void pair_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_PAIR, NULL, 0); }
 static void mon_vol_cb(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
 static void inputs_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_INPUTS, NULL, 0); }
 static void words_cb(lv_event_t *e) { (void)e; u.words_on = !u.words_on; refresh_level(); }
@@ -771,6 +780,9 @@ static void build_deck(void)
     u.mon_dn = up_button(u.mon_row, 156, 3, 44, 38, LV_SYMBOL_MINUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_DOWN);
     u.mon_up = up_button(u.mon_row, 206, 3, 44, 38, LV_SYMBOL_PLUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_UP);
     lv_obj_set_hidden(u.mon_row, true);
+    u.pair_row = up_box(vfd, 0, 156, 262, 46, lv_color_hex(0x0B0A0C), 0);
+    u.pair_btn = up_button(u.pair_row, 12, 3, 238, 38, "", &u.pair_l, pair_cb, NULL);
+    lv_obj_set_hidden(u.pair_row, true);
     u.lvl_text = label(u.lvl_row, 94, 14, 110, &lv_font_montserrat_14, C_AMBER3, "sets itself");
     u.lvl_fader = lv_slider_create(u.lvl_row);              /* a slot with a metal cap */
     lv_obj_set_pos(u.lvl_fader, 102, 19);
@@ -901,10 +913,32 @@ void ui_set_source(const char *name)
     board_display_lock(0);
     snprintf(u.source, sizeof u.source, "%s", name ? (name[0] ? name : "PHONE") : "");
     if (!name) { memset(&u.codec, 0, sizeof u.codec); memset(&u.meta, 0, sizeof u.meta); ui_cassette_set_art(u.cassette, NULL, 0); }
-    if (name && u.state == DECK_REC_STANDBY) ui_label(u.vfd_time, "Press play on your phone");
+    if (u.state == DECK_REC_STANDBY) { refresh_state(); if (name) ui_label(u.vfd_time, "Press play on your phone"); }
     refresh_status();
     refresh_codec();
     refresh_label();
+    board_display_unlock();
+}
+
+void ui_set_pairing(bool on)
+{
+    board_display_lock(0);
+    u.pairing = on;
+    refresh_state();
+    board_display_unlock();
+}
+
+void ui_ask_phone(const td_peer_t *p)
+{
+    board_display_lock(0);
+    ui_devices_ask(p);
+    board_display_unlock();
+}
+
+void ui_devices_changed(void)
+{
+    board_display_lock(0);
+    ui_devices_refresh();
     board_display_unlock();
 }
 
@@ -1231,7 +1265,7 @@ void ui_counter_reset(void)
 {
     board_display_lock(0);
     bool play = is_play_role();
-    u.counter_zero = play ? u.play_pos : recorder_elapsed_ms();
+    u.counter_zero = !play || u.taping ? recorder_elapsed_ms() : radio_on() ? 0 : u.play_pos;
     board_display_unlock();
 }
 

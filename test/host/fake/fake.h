@@ -15,6 +15,13 @@
 #define heap_caps_calloc(a, b, c) calloc(a, b)
 #define heap_caps_realloc(p, n, c) realloc(p, n)
 #define heap_caps_free free
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#define heap_caps_get_allocated_size(p) malloc_size(p)
+#else
+#include <malloc.h>
+#define heap_caps_get_allocated_size(p) malloc_usable_size(p)
+#endif
 static inline uint32_t esp_random(void) { return (uint32_t)arc4random(); }
 #define ESP_LOGI(t, ...) ((void)(t))
 #define ESP_LOGD(t, ...) ((void)(t))
@@ -22,7 +29,9 @@ static inline uint32_t esp_random(void) { return (uint32_t)arc4random(); }
 #define ESP_LOGE(t, ...) (fprintf(stderr, "E %s: ", t), fprintf(stderr, __VA_ARGS__), fputc('\n', stderr))
 
 typedef int esp_err_t;
-enum { ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NO_MEM = 0x101, ESP_ERR_INVALID_STATE = 0x103, ESP_ERR_NOT_FOUND = 0x105, ESP_ERR_NOT_FINISHED = 0x10C };
+enum { ESP_OK = 0, ESP_FAIL = -1, ESP_ERR_NO_MEM = 0x101, ESP_ERR_INVALID_ARG = 0x102, ESP_ERR_TIMEOUT = 0x107, ESP_ERR_INVALID_STATE = 0x103, ESP_ERR_INVALID_SIZE = 0x104, ESP_ERR_NOT_FOUND = 0x105, ESP_ERR_NOT_FINISHED = 0x10C };
+
+#define esp_err_to_name(e) ((void)(e), "an error")
 
 typedef unsigned TickType_t;
 typedef void *TaskHandle_t;
@@ -35,6 +44,11 @@ typedef void *TaskHandle_t;
 void     xTaskNotifyGive(TaskHandle_t t);                 /* these three: by the test that needs them */
 uint32_t ulTaskNotifyTake(int clear, TickType_t w);
 int64_t  esp_timer_get_time(void);
+typedef void *esp_timer_handle_t;
+typedef struct { void (*callback)(void *); void *arg; const char *name; } esp_timer_create_args_t;
+esp_err_t esp_timer_create(const esp_timer_create_args_t *a, esp_timer_handle_t *h);
+esp_err_t esp_timer_start_once(esp_timer_handle_t h, uint64_t us);
+esp_err_t esp_timer_stop(esp_timer_handle_t h);
 #define xTaskCreatePinnedToCoreWithCaps(fn, n, st, a, pr, h, core, caps) xTaskCreatePinnedToCore(fn, n, st, a, pr, h, core)
 #define MALLOC_CAP_8BIT 0
 #define MALLOC_CAP_INTERNAL 0
@@ -60,6 +74,7 @@ static inline SemaphoreHandle_t fake_sem(int n)
     return s;
 }
 #define xSemaphoreCreateMutex() fake_sem(1)
+#define vSemaphoreDelete(s) free(s)
 #define xSemaphoreCreateBinary() fake_sem(0)
 static inline int xSemaphoreTake(SemaphoreHandle_t s, TickType_t w)
 {
@@ -122,7 +137,7 @@ enum { ESP_AUDIO_ERR_OK = 0, ESP_AUDIO_ERR_BUFF_NOT_ENOUGH = -3 };
 enum { ESP_AUDIO_DEC_RECOVERY_NONE, ESP_AUDIO_DEC_RECOVERY_PLC };
 typedef struct { uint8_t *buffer; uint32_t len, consumed; int frame_recover; } esp_audio_dec_in_raw_t;
 typedef struct { uint8_t *buffer; uint32_t len, needed_size, decoded_size; } esp_audio_dec_out_frame_t;
-typedef struct { uint32_t sample_rate; uint8_t channel; } esp_audio_dec_info_t;
+typedef struct { uint32_t sample_rate; uint8_t channel, bits_per_sample; } esp_audio_dec_info_t;
 typedef struct { uint32_t sample_rate; uint8_t channel, bits_per_sample; bool no_adts_header, aac_plus_enable; } esp_aac_dec_cfg_t;
 typedef struct { int sbc_mode, ch_num, enable_plc; } esp_sbc_dec_cfg_t;
 #define ESP_AAC_DEC_CONFIG_DEFAULT() { 0 }

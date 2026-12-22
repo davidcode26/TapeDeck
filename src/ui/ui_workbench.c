@@ -123,7 +123,9 @@ static void fill_job(int r, uint32_t i)
     const job_t *j = &w.jobs[i];
     char t[300], s[400], what[80];
     snprintf(t, sizeof t, "%s", file_name(j->kind != JOB_DOUBLE && j->state == JOB_DONE && j->dst[0] ? j->dst : j->src));
-    if (j->kind == JOB_DOUBLE) snprintf(what, sizeof what, "Duplicate");
+    if (j->kind == JOB_DELETE && j->dst[0]) snprintf(t, sizeof t, "%s", j->dst);
+    if (j->kind == JOB_DELETE) snprintf(what, sizeof what, j->dst[0] ? "Delete the tape and its songs" : "Delete");
+    else if (j->kind == JOB_DOUBLE) snprintf(what, sizeof what, "Duplicate");
     else if (j->kind == JOB_CONVERT) {
         char k[16] = "FLAC";
         if (j->to != RN_TO_FLAC) snprintf(k, sizeof k, "Opus %u", (unsigned)j->kbps);
@@ -137,7 +139,7 @@ static void fill_job(int r, uint32_t i)
     switch (j->state) {
     case JOB_RUNNING: snprintf(s, sizeof s, "%s  \xE2\x80\xA2  %u%%", what, j->permille / 10u); break;
     case JOB_DONE:    snprintf(s, sizeof s, "%s  \xE2\x80\xA2  Done%s", what, j->kind == JOB_DOUBLE ? ", deleted" : j->kind != JOB_CONVERT ? "" : j->source_deleted ? ", original deleted" : j->delete_source ? ", but the original couldn't be deleted" : ", original kept"); break;
-    case JOB_FAILED:  snprintf(s, sizeof s, "Failed: %s", j->error >= RN_ERR_READ && j->error <= RN_ERR_KIND ? err[j->error] : "unknown error"); break;
+    case JOB_FAILED:  snprintf(s, sizeof s, "Failed: %s", j->kind == JOB_DELETE ? "the card can't be written" : j->error >= RN_ERR_READ && j->error <= RN_ERR_KIND ? err[j->error] : "unknown error"); break;
     default:          snprintf(s, sizeof s, "%s  \xE2\x80\xA2  Waiting", what); break;
     }
     ui_label(w.jr[r].title, t);

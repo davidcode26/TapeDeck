@@ -67,9 +67,10 @@ static atomic_int s_events;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)d; (void)n; CHECK(id == TD_EVT_RADIO); s_events++; return ESP_OK; }
 
 /* "good7": plays for ever; "cut7": 300 frames at a time; "no": no answer; "gone": refused; "odd": can't be played */
-fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool (*go_on)(void *), void *arg)
+fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
 {
     s_fetches++;
+    CHECK(home);                                       /* these have no id: written by hand */
     a->frames = 0;
     usleep((useconds_t)(rand() % 300));
     if (!go_on(arg)) return FETCH_STOPPED;
@@ -128,7 +129,7 @@ int main(void)
     pthread_t w, p;
     CHECK(radio_state() == RADIO_OFF && !radio_ahead_ms()); radio_off();
     pthread_create(&w, NULL, wifi, NULL); pthread_create(&p, NULL, player, NULL);
-    tune("good7"); CHECK(until(is_on) && until(frames) && awake_held() && net_wanted().need && s_songs > 1 && s_songs < 60);
+    tune("good7"); CHECK(until(is_on) && until(frames) && awake_held() && net_wanted().need && s_songs >= 1 && s_songs < 60);
     /* nobody takes anything: the ring fills and the station has to wait; what is ahead is counted right */
     s_hold = true; usleep(300000); s_hold = false;
     off(); CHECK(is_off() && !radio_trouble() && until(let_go)); usleep(20000); CHECK(is_off() && !s_ahead);

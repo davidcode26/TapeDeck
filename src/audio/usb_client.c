@@ -1,4 +1,5 @@
 #include "audio/usb_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -72,18 +73,44 @@ esp_err_t uc_run(void)
     return s_running ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
+const usb_config_desc_t *uc_config(uc_t *u)
+{
+    const usb_config_desc_t *cfg;
+    if (usb_host_get_active_config_descriptor(u->dev, &cfg) != ESP_OK) return NULL;
+    /* the library keeps as much as the device sent at last, but believes the length it gave */
+    const uint8_t *p = (const uint8_t *)cfg;
+    const size_t got = heap_caps_get_allocated_size((void *)cfg);
+    if (got < 9 || cfg->wTotalLength < 9 || cfg->wTotalLength > got) { ESP_LOGE(TAG, "the device's description is cut off"); return NULL; }
+    for (size_t i = 0, n = cfg->wTotalLength; n - i >= 2 && p[i] >= 2; i += p[i]) {
+        const bool cut = p[i] > n - i || (p[i + 1] == 4 && p[i] < 9) || (p[i + 1] == 5 && p[i] < 7);
+        if (cut && (p[i + 1] == 4 || p[i + 1] == 5)) { ESP_LOGE(TAG, "an interface or endpoint is cut off"); return NULL; }
+        if (cut) break;
+    }
+    return cfg;
+}
+
 /* ---- control requests ---- */
 static void ctrl_cb(usb_transfer_t *t) { ((uc_t *)t->context)->ctrl_done = true; }
+
+void uc_budget(uc_t *u, uint32_t ms) { u->since = xTaskGetTickCount(); u->allow = pdMS_TO_TICKS(ms); }
 
 int uc_control(uc_t *u, uint8_t type, uint8_t req, uint16_t value, uint16_t index, void *data, uint16_t len)
 {
     if (len > CTRL_MAX || u->gone || !u->ctrl_done) return -1;      /* !done: one the device never answered */
+    if (u->allow && xTaskGetTickCount() - u->since > u->allow) return -1;
+    if (!u->mps0) {
+        usb_device_info_t info;
+        u->mps0 = usb_host_device_info(u->dev, &info) == ESP_OK && info.bMaxPacketSize0 ? info.bMaxPacketSize0 : 64;
+    }
     usb_transfer_t *t = u->ctrl;
     usb_setup_packet_t *p = (usb_setup_packet_t *)t->data_buffer;
     *p = (usb_setup_packet_t){ .bmRequestType = type, .bRequest = req, .wValue = value, .wIndex = index, .wLength = len };
     bool in = type & 0x80;
     if (!in && len) memcpy(t->data_buffer + sizeof *p, data, len);
-    t->num_bytes = (int)sizeof *p + len;
+    /* what comes in needs room for whole packets, whatever was asked for: the controller counts in them */
+    const int room = in ? (int)((len + u->mps0 - 1) / u->mps0 * u->mps0) : len;
+    if (room > CTRL_MAX) return -1;
+    t->num_bytes = (int)sizeof *p + room;
     t->device_handle = u->dev;
     t->bEndpointAddress = 0;
     t->callback = ctrl_cb;
@@ -183,7 +210,9 @@ void uc_name(uc_t *u, char *out, size_t n, const char *fallback)
 void uc_close(uc_t *u)
 {
     while (!u->ctrl_done) usb_host_client_handle_events(u->client, pdMS_TO_TICKS(10));
-    usb_host_device_close(u->client, u->dev);
+    const esp_err_t e = usb_host_device_close(u->client, u->dev);
+    if (e != ESP_OK) ESP_LOGE(TAG, "the library keeps the device: %d", (int)e);
     u->dev = NULL;
+    u->mps0 = 0;
     u->gone = false;
 }

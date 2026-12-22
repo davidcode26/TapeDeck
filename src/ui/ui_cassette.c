@@ -28,6 +28,7 @@ typedef struct {
     uint8_t *art_data;
     lv_draw_buf_t *art_small;
     bool spinning, fast;
+    uint32_t turn[2], rad[2], at;            /* 1/1000 degree; how far out the tape goes; when they were last turned */
     float progress;
 } cassette_t;
 
@@ -56,13 +57,15 @@ static lv_obj_t *text(lv_obj_t *parent, int x, int y, int w, const lv_font_t *fo
 }
 
 /* A hub, as it looks with the cassette in a deck: a white ring with six teeth in the hole of the shell, and in it the
- * deck's spindle, whose three fins push the teeth. Drawn turned by an angle: cheaper than turning a picture. */
+ * deck's spindle with three fins. The right one is driven: its fins push the teeth. The left one is dragged round by the
+ * tape and holds back: there the teeth push the fins. Drawn turned by an angle: cheaper than turning a picture. */
 #define HUB      58                          /* the hole */
 #define TURNS    1200                        /* 1/10 degree: after a third of a turn it looks the same */
 #define FROM_L   37                          /* centres of the hubs inside the window */
 #define FROM_R   217
 #define R_EMPTY  46                          /* tape wound on a hub, from its centre */
 #define R_FULL   112
+#define EMPTY_MS 1450                        /* a turn with nothing wound on, as on a real one; full it is 3.5 s */
 #define PANE_X   76
 #define PANE_W   102
 #define C_PANE   lv_color_hex(0x6F675B)
@@ -108,7 +111,8 @@ static void hub_draw(lv_event_t *e)
     d.color = C_FIN;
     d.width = 4;
     d.round_end = 1;
-    for (int i = 0; i < 3; i++) spoke(l, &d, cx, cy, turn + 14 + i * 120, 0, 16);     /* each leans on a tooth */
+    const int lean = lv_event_get_user_data(e) ? 14 : -14;   /* it turns anticlockwise: behind the tooth, or ahead of it */
+    for (int i = 0; i < 3; i++) spoke(l, &d, cx, cy, turn + lean + i * 120, 0, 16);
     ring(l, cx, cy, 9, 9, C_SPINDLE);
     ring(l, cx, cy, 4, 4, C_FIN);
 }
@@ -116,16 +120,28 @@ static void hub_draw(lv_event_t *e)
 static void make_reel(cassette_t *c, int i, lv_obj_t *window, int x)
 {
     lv_obj_t *h = c->hub[i] = box(window, x - HUB / 2, 35 - HUB / 2, HUB, HUB, C_WINDOW, LV_RADIUS_CIRCLE);
-    lv_obj_add_event_cb(h, hub_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    lv_obj_add_event_cb(h, hub_draw, LV_EVENT_DRAW_MAIN_END, (void *)(intptr_t)i);
 }
 
-static void spin_cb(void *obj, int32_t v) { lv_obj_set_user_data(obj, (void *)(intptr_t)v); lv_obj_invalidate(obj); }
+/* The tape runs at one speed, so a hub turns the faster the less is wound on it. Anticlockwise, as side A plays. */
+static void reels_cb(void *var, int32_t v)
+{
+    (void)v;
+    cassette_t *c = var;
+    const uint32_t ms = LV_MIN(lv_tick_elaps(c->at), 100);
+    c->at = lv_tick_get();
+    for (int i = 0; i < 2; i++) {
+        const uint32_t by = ms * (360000u * R_EMPTY / EMPTY_MS) / c->rad[i] * (c->fast ? 5 : 1);
+        c->turn[i] = (c->turn[i] + TURNS * 100 - by % (TURNS * 100)) % (TURNS * 100);
+        lv_obj_set_user_data(c->hub[i], (void *)(intptr_t)(c->turn[i] / 100));
+        lv_obj_invalidate(c->hub[i]);
+    }
+}
 
 static void delete_cb(lv_event_t *e)
 {
     cassette_t *c = lv_event_get_user_data(e);
-    lv_anim_delete(c->hub[0], spin_cb);
-    lv_anim_delete(c->hub[1], spin_cb);
+    lv_anim_delete(c, reels_cb);
     if (c->art_data) { lv_image_cache_drop(&c->art_dsc); heap_caps_free(c->art_data); }
     if (c->art_small) lv_draw_buf_destroy(c->art_small);
     lv_free(c);
@@ -274,18 +290,17 @@ void ui_cassette_set_spinning(lv_obj_t *cas, bool on, bool fast)
     cassette_t *c = lv_obj_get_user_data(cas);
     if (c->spinning == on && c->fast == fast) return;
     c->spinning = on; c->fast = fast;
-    for (int i = 0; i < 2; i++) {
-        lv_anim_delete(c->hub[i], spin_cb);
-        if (!on) continue;
-        lv_anim_t a;
-        lv_anim_init(&a);
-        lv_anim_set_var(&a, c->hub[i]);
-        lv_anim_set_exec_cb(&a, spin_cb);
-        lv_anim_set_values(&a, TURNS, 0);         /* anticlockwise, as side A plays */
-        lv_anim_set_duration(&a, fast ? 200 : 1000);
-        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_start(&a);
-    }
+    lv_anim_delete(c, reels_cb);
+    if (!on) return;
+    c->at = lv_tick_get();
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, c);
+    lv_anim_set_exec_cb(&a, reels_cb);
+    lv_anim_set_values(&a, 0, 10000);         /* only a clock: each hub has its own speed */
+    lv_anim_set_duration(&a, 10000);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
 }
 
 void ui_cassette_set_progress(lv_obj_t *cas, float p)
@@ -297,6 +312,7 @@ void ui_cassette_set_progress(lv_obj_t *cas, float p)
     const float on[2] = { 1 - p, p };                       /* what leaves one side comes on the other: areas, not widths */
     for (int i = 0; i < 2; i++) {
         const int rad = (int)(sqrtf(R_EMPTY * R_EMPTY + on[i] * (R_FULL * R_FULL - R_EMPTY * R_EMPTY)) + 0.5f);
+        c->rad[i] = (uint32_t)rad;
         lv_obj_set_size(c->wound[i], 2 * rad, 2 * rad);
         lv_obj_set_pos(c->wound[i], (i ? FROM_R : FROM_L) - PANE_X - rad, 22 - rad);
     }

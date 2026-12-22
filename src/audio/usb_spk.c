@@ -16,6 +16,7 @@ static const char *TAG = "usb_spk";
 
 #define URBS     4                          /* of 5 ms (high speed) or 8 ms: on their way to the speaker */
 #define URB_MAX  16384
+#define BUDGET_MS 2000                      /* for the requests of one start, or one change */
 #define QUEUE    (48000 / 10 * CM_MAX * 2)  /* 100 ms of 32 channels at 48 kHz, or 8 at 192 */
 #define CHUNK    96                         /* frames converted at a time */
 
@@ -133,6 +134,7 @@ static void quiet(uint8_t ep, bool halt)
 static void stream_off(void)
 {
     s_on = false;
+    uc_budget(&s_u, BUDGET_MS);
     if (s_inflight) {
         s_stopping = true;
         quiet(s_alt.ep, true);
@@ -209,6 +211,7 @@ static bool stream_on(void)
     s_filled = false;
     s_most = s_alt.mps / s_wire;
     if (s_most > s_rate / s_pps + 2) s_most = s_rate / s_pps + 2;
+    uc_budget(&s_u, BUDGET_MS);
     int n = (s_hs ? 40 : 8) / every;
     if (n > (int)(URB_MAX / (s_most * s_wire))) n = (int)(URB_MAX / (s_most * s_wire));
     if (n < 1) n = 1;
@@ -258,7 +261,8 @@ static void device_open(uint8_t addr)
     if (usb_host_device_open(s_u.client, addr, &s_u.dev) != ESP_OK) { s_u.dev = NULL; return; }
     usb_device_info_t info;
     const usb_config_desc_t *cfg;
-    if (usb_host_device_info(s_u.dev, &info) != ESP_OK || usb_host_get_active_config_descriptor(s_u.dev, &cfg) != ESP_OK) return;
+    if (usb_host_device_info(s_u.dev, &info) != ESP_OK || !(cfg = uc_config(&s_u))) return;
+    uc_budget(&s_u, BUDGET_MS);
     const uint8_t *raw = (const uint8_t *)cfg;
     s_hs = info.speed == USB_SPEED_HIGH;
     int n = ua_parse_out(raw, cfg->wTotalLength, s_alts, UC_ALTS), best;
@@ -321,7 +325,7 @@ static void spk_task(void *arg)
         } else if (s_on && !s_inflight && !s_u.gone) {
             ESP_LOGW(TAG, "the stream stopped");
             stream_off();                   /* the player starts it again */
-        } else if (s_on && s_vol != s_told) set_volume();
+        } else if (s_on && s_vol != s_told) { uc_budget(&s_u, BUDGET_MS); set_volume(); }
     }
 }
 
@@ -350,7 +354,7 @@ void     usb_spk_volume(uint8_t v)
     if (s_on) usb_host_client_unblock(s_u.client);
 }
 
-/* spk_task always answers: control requests give up after a second each */
+/* spk_task always answers, after 3 s at worst: uc_budget */
 static void ask(bool want)
 {
     s_want = want;

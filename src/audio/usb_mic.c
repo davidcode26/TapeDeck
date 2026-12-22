@@ -17,6 +17,8 @@
 static const char *TAG = "usb_mic";
 
 #define URBS     3
+#define BUDGET_MS 2000                      /* for the requests of one start, or one change */
+#define READ_MS   200                       /* a block that takes longer never comes */
 #define QUEUE    (512 * 1024)               /* between the USB task and the reader: 0.1 s at the very most, usually seconds */
 
 /* Everything about the device belongs to usb_task: it can be unplugged, and another plugged in, at any
@@ -89,6 +91,7 @@ static void isoc_cb(usb_transfer_t *t)
 static void stream_off(void)
 {
     s_on = false;
+    uc_budget(&s_u, BUDGET_MS);
     if (s_inflight) {
         s_stopping = true;
         usb_host_endpoint_halt(s_u.dev, s_alt.ep);
@@ -113,6 +116,7 @@ static bool stream_on(void)
     if (n < 1) n = 1;
     s_pps = (s_hs ? 8000u : 1000u) / (unsigned)every;
     s_lost = 0;
+    uc_budget(&s_u, BUDGET_MS);
     if (usb_host_interface_claim(s_u.client, s_u.dev, s_alt.iface, s_alt.alt) != ESP_OK) return false;
     s_claimed = true;
     if (s_alt.ver == 2 && !uc_set_rate(&s_u, &s_alt, s_rate)) goto fail;     /* 2.0: the clock, while nothing runs */
@@ -193,6 +197,7 @@ static void inputs_open(const uint8_t *cfg, size_t len, const ua_alt_t *a, const
 /* as much as the device's own control will do, which is before its converter; the deck does the rest */
 static void gains_apply(void)
 {
+    uc_budget(&s_u, BUDGET_MS);
     xSemaphoreTake(s_lock, portMAX_DELAY);
     uint32_t own = s_in.own;
     const int n = s_in.channels;
@@ -274,7 +279,8 @@ static void device_open(uint8_t addr)
     usb_device_info_t info;
     const usb_config_desc_t *cfg;
     ua_alt_t *alt = s_alts;
-    if (usb_host_device_info(s_u.dev, &info) != ESP_OK || usb_host_get_active_config_descriptor(s_u.dev, &cfg) != ESP_OK) goto no;
+    if (usb_host_device_info(s_u.dev, &info) != ESP_OK || !(cfg = uc_config(&s_u))) goto no;
+    uc_budget(&s_u, BUDGET_MS);
     uc_name(&s_u, ev.name, sizeof ev.name, "USB microphone");
     s_hs = info.speed == USB_SPEED_HIGH;
     const uint8_t *raw = (const uint8_t *)cfg;
@@ -372,7 +378,7 @@ bool usb_mic_raw_only(void)
     return r;
 }
 
-/* usb_task always answers: control requests give up after a second each */
+/* usb_task always answers, after 3 s at worst: uc_budget */
 static void ask(bool want)
 {
     s_want = want;
@@ -410,11 +416,19 @@ esp_err_t usb_mic_start_raw(uint32_t max_rate, wav_fmt_t *fmt)
     return ESP_FAIL;
 }
 
+/* up to n bytes, 0: nothing for 100 ms, or not enough of it since t0: a device mustn't hold up the reader by dripping */
+static size_t more(uint8_t *to, size_t n, TickType_t t0)
+{
+    if (xTaskGetTickCount() - t0 > pdMS_TO_TICKS(READ_MS)) return 0;
+    return xStreamBufferReceive(s_queue, to, n, pdMS_TO_TICKS(100));
+}
+
 esp_err_t usb_mic_read_raw(void *out)
 {
     if (!s_block) return ESP_ERR_INVALID_STATE;
+    const TickType_t t0 = xTaskGetTickCount();
     while (s_raw_n < s_block) {
-        size_t n = xStreamBufferReceive(s_queue, s_raw + s_raw_n, s_block - s_raw_n, pdMS_TO_TICKS(100));
+        size_t n = more(s_raw + s_raw_n, s_block - s_raw_n, t0);
         if (!n) return ESP_FAIL;
         s_raw_n += n;
     }
@@ -431,8 +445,9 @@ esp_err_t usb_mic_start(void)
     if (!s_ready || s_want) return ESP_ERR_INVALID_STATE;
     s_req.raw = false;
     ask(true);
-    if (s_on) is_begin(&s_strip, s_alt.channels, s_alt.bytes, s_mask);
-    s_up = s_on ? up_create(s_strip.n, s_alt.bytes, s_rate) : NULL;
+    const bool on = s_on;                   /* it can stop at any moment */
+    if (on) is_begin(&s_strip, s_alt.channels, s_alt.bytes, s_mask);
+    s_up = on ? up_create(s_strip.n, s_alt.bytes, s_rate) : NULL;
     s_cooked_in = s_up ? up_in_bytes(s_up) / (s_strip.n * s_alt.bytes) * s_frame : 0;
     s_raw = s_up ? heap_caps_malloc(s_cooked_in, MALLOC_CAP_SPIRAM) : NULL;
     s_fifo = heap_caps_malloc(2 * UP_MAX_OUT * 2 * sizeof *s_fifo, MALLOC_CAP_SPIRAM);
@@ -470,8 +485,9 @@ esp_err_t usb_mic_read(int16_t *out, size_t frames, bool *clipped)
 {
     if (!s_up || frames > UP_MAX_OUT) return ESP_ERR_INVALID_STATE;
     const size_t need = s_cooked_in;
+    const TickType_t t0 = xTaskGetTickCount();
     while (s_fifo_n < frames) {
-        size_t n = xStreamBufferReceive(s_queue, s_raw + s_raw_n, need - s_raw_n, pdMS_TO_TICKS(100));
+        size_t n = more(s_raw + s_raw_n, need - s_raw_n, t0);
         if (!n) return ESP_FAIL;
         s_raw_n += n;
         if (s_raw_n < need) continue;

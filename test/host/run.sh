@@ -180,7 +180,7 @@ cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra 
 "$OUT/test_denoise" "$OUT/say.wav" "$OUT/babble.wav" "$OUT"
 
 echo "== microphones to .opus: the real recorder on fake hardware"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 "-DTD_ROOT=\"$OUT/card\"" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card\"" \
    -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" "$ROOT/src/rec/rec_files.c" \
    "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
    "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
@@ -200,7 +200,7 @@ print(f"{len(n)} blocks in order, one gap of {gaps[0]} at the pause")
 PYEOF
 
 echo "== a card that can't hold longer files: on to the next one without a gap"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 "-DTD_ROOT=\"$OUT/card2\"" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card2\"" \
    -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" \
    "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
    "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
@@ -249,6 +249,10 @@ cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undef
    "$HERE/test_radio.c" -o "$OUT/test_radio" -lm
 mkdir -p "$OUT/radio" && "$OUT/test_radio" "$OUT/radio"
 
+echo "== servers that mean no good: endless answers, the way into the house"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -Dselect=fake_select -Dgetpeername=fake_getpeername -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_fetch.c" -o "$OUT/test_fetch"
+"$OUT/test_fetch"
+
 echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"
 for s in thread address,undefined; do
   cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
@@ -264,6 +268,13 @@ cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDE
    "$ROOT/src/audio/monitor.c" "$ROOT/src/dsp/drift.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/resample.c" \
    "$HERE/test_monitor.c" -o "$OUT/test_monitor" -lm
 "$OUT/test_monitor"
+
+echo "== who gets in over Bluetooth: phones and speakers, asked for and not"
+for SAN in address,undefined thread; do
+  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/tools/bt_patch/files" \
+     "$ROOT/src/bt/bt_sink.c" "$ROOT/src/bt/bt_source.c" "$ROOT/src/bt/bt_known.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_bt_link.c" -o "$OUT/test_bt_link_$SAN"
+  "$OUT/test_bt_link_$SAN"
+done
 
 echo "== the microphone of a Bluetooth headset, on a pretend headset"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \

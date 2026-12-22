@@ -7,9 +7,20 @@
  */
 #include "app/app_state.h"
 #include "esp_err.h"
+#include <stdbool.h>
+#include <stdint.h>
 
 esp_err_t bt_sink_enable(const char *device_name, rec_mode_t mode);
 void      bt_sink_disable(void);
+
+/* Phones the user has allowed can connect at any time. A new one can only pair while this window is open, for
+ * BT_PAIR_S, and even then TD_EVT_SINK_ASK asks about it: nothing of it is recorded or shown before the answer.
+ * The window opens by itself while no phone is known. TD_EVT_SINK_PAIRING when it opens or closes. */
+#define BT_PAIR_S 120
+void      bt_sink_pair(bool on);
+bool      bt_sink_pairing(void);
+void      bt_sink_answer(const uint8_t bda[6], bool yes);
+void      bt_sink_forget(const uint8_t bda[6]);     /* hangs up, if it's the one */
 
 /* Ask the phone to (re)send metadata, e.g. after a manual "new track" split. */
 void      bt_sink_refresh_metadata(void);

@@ -18,6 +18,8 @@ typedef struct {
     usb_transfer_t *ctrl;
     _Atomic bool ctrl_done, gone;               /* gone: unplugged, still to be closed */
     _Atomic uint8_t new_addr;                   /* plugged in, still to be opened */
+    uint32_t mps0;                              /* packet size for control requests; 0: still to be asked */
+    uint32_t since, allow;                      /* uc_budget */
 } uc_t;
 
 esp_err_t uc_install(void);                     /* the port; more than once does no harm */
@@ -26,6 +28,11 @@ uint16_t  uc_out_mps(void);                     /* the largest packet that can b
 esp_err_t uc_register(uc_t *u);
 esp_err_t uc_run(void);                         /* after every client has registered: devices are looked for from here on */
 
+/* What the device says about itself; NULL if it is cut off or makes no sense. */
+const usb_config_desc_t *uc_config(uc_t *u);
+/* All control requests from here on take this long together, and a second more at worst: one that answers each just
+ * in time could keep whoever waits for this task for minutes. After that they fail at once. */
+void uc_budget(uc_t *u, uint32_t ms);
 /* Bytes answered, or -1. Gives up after a second. */
 int  uc_control(uc_t *u, uint8_t type, uint8_t req, uint16_t value, uint16_t index, void *data, uint16_t len);
 bool uc_set_rate(uc_t *u, const ua_alt_t *a, uint32_t rate);        /* false: it runs at another */

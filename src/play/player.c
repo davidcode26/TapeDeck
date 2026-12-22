@@ -120,7 +120,8 @@ static bt_src_link_t s_usb = { .codec = TD_CODEC_UNKNOWN };                /* fi
 static const bt_src_link_t *out_link(void) { return usb_spk_selected() ? &s_usb : spk_out_selected() ? &k_spk : bt_source_link(); }
 static bool out_streaming(void) { return usb_spk_selected() ? usb_spk_running() : spk_out_selected() ? spk_out_running() : bt_source_streaming(); }
 static bool out_connected(void) { return usb_spk_selected() ? usb_spk_ready() : spk_out_selected() || bt_source_connected(); }
-static void out_start(void) { if (usb_spk_selected()) usb_spk_start(); else if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
+static bool s_restarted;                    /* the next sound goes to an output that may be another than before */
+static void out_start(void) { s_restarted = true; if (usb_spk_selected()) usb_spk_start(); else if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
 static void out_stop(void) { usb_spk_stop(); spk_out_stop(); bt_source_stream_stop(); }
 bool player_can_start(void) { return out_connected(); }
 
@@ -474,6 +475,7 @@ static void radio_to_tape(const uint8_t *frame, size_t len)
     if (tape) recorder_radio_frame(frame, len);
 }
 
+#define RADIO_AT_ONCE 32
 /* takes one thing out of what is waiting; false: nothing is */
 static bool radio_take(bool play)
 {
@@ -516,7 +518,9 @@ static void radio_begin(const station_t *st)
 static bool pump(void)
 {
     if (s_radio) {
-        while (s_fifo_n < s_enc_frame_samples) if (!radio_take(true)) {
+        for (int i = 0; s_fifo_n < s_enc_frame_samples; i++) {
+            if (i == RADIO_AT_ONCE) return true;              /* whatever it sends: look at the keys in between */
+            if (radio_take(true)) continue;
             flush_pkt();
             s_radio_go = false;                               /* ran dry: gather some more first */
             s_radio_need = RADIO_AGAIN_MS;
@@ -840,6 +844,7 @@ static void player_task(void *arg)
     for (;;) {
         bool playing = (s_cur.r || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) have_enc = false;
+        if (s_restarted) { s_restarted = false; have_enc = false; }
         bool streaming = out_streaming();
         const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
@@ -855,7 +860,7 @@ static void player_task(void *arg)
                 if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
                 if (!streaming) {                             /* nobody hears it, but it may be recorded */
                     have_enc = false;
-                    if (recorder_radio()) while (radio_take(false)) { }
+                    if (recorder_radio()) for (int i = 0; i < 4 * RADIO_AT_ONCE && radio_take(false); i++) { }
                     if (out_connected()) out_start();
                 }
                 cmd_t c;

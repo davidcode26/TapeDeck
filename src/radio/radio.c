@@ -44,7 +44,8 @@ static void say(uint32_t tune, radio_state_t st, radio_trouble_t t)
 }
 
 /* ---- what comes in ---- */
-typedef struct { uint32_t tune; bool heard; char last[160]; } take_t;
+#define TITLE_US 2000000ll                   /* no song is that short: titles that come faster wait, and the newest wins */
+typedef struct { uint32_t tune; bool heard, waits; int64_t told_at; char last[160]; } take_t;
 
 static bool go_on(void *arg) { return ((take_t *)arg)->tune == s_tune; }
 
@@ -58,9 +59,22 @@ static void add(take_t *t, const item_t *h, const void *data, size_t len, uint32
     xRingbufferSendComplete(s_ring, slot);
 }
 
+static void tell_title(take_t *t)
+{
+    t->waits = false;
+    t->told_at = esp_timer_get_time();
+    const item_t h = { .tune = t->tune, .song = 1 };
+    radio_song_t s;
+    station_t st;
+    radio_station(&st);
+    if (!air_song(t->last, s.artist, s.title, sizeof s.title) || !strcasecmp(s.title, st.name)) s = (radio_song_t){ 0 };
+    add(t, &h, &s, sizeof s, 0);
+}
+
 static void on_frame(void *ctx, const air_fmt_t *f, const uint8_t *data, size_t len)
 {
     take_t *t = ctx;
+    if (t->waits && esp_timer_get_time() - t->told_at >= TITLE_US) tell_title(t);
     if (!t->heard) {
         t->heard = true;
         ESP_LOGI(TAG, "%s %u kbit/s, %u Hz, %u ch", f->codec == AIR_MP3 ? "MP3" : "AAC", f->kbps, (unsigned)f->rate, f->ch);
@@ -75,12 +89,8 @@ static void on_title(void *ctx, const char *raw)
     take_t *t = ctx;
     if (!strncmp(raw, t->last, sizeof t->last - 1)) return;             /* many repeat it all the time */
     strlcpy(t->last, raw, sizeof t->last);
-    const item_t h = { .tune = t->tune, .song = 1 };
-    radio_song_t s;
-    station_t st;
-    radio_station(&st);
-    if (!air_song(raw, s.artist, s.title, sizeof s.title) || !strcasecmp(s.title, st.name)) s = (radio_song_t){ 0 };
-    add(t, &h, &s, sizeof s, 0);
+    if (t->told_at && esp_timer_get_time() - t->told_at < TITLE_US) t->waits = true;      /* on_frame sees to it */
+    else tell_title(t);
 }
 
 /* ---- the task ---- */
@@ -92,7 +102,7 @@ static void on_net(bool available, void *arg)
     xTaskNotifyGive(s_task);
 }
 
-static void listen_to(uint32_t tune, const char *url)
+static void listen_to(uint32_t tune, const char *url, bool home)
 {
     static const air_to_t to = { .frame = on_frame, .title = on_title };
     take_t t = { .tune = tune };
@@ -112,7 +122,7 @@ static void listen_to(uint32_t tune, const char *url)
             continue;
         }
         say(tune, t.heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
-        const fetch_t r = fetch(s_air, url, &mine, go_on, &t);
+        const fetch_t r = fetch(s_air, url, &mine, home, go_on, &t);
         if (r == FETCH_STOPPED || !go_on(&t)) break;
         ESP_LOGW(TAG, "the station is gone: %d, after %u frames", r, (unsigned)s_air->frames);
         const radio_trouble_t why = r == FETCH_REFUSED ? RADIO_REFUSED : r == FETCH_CANT_PLAY ? RADIO_CANT_PLAY : r == FETCH_NO_MEMORY ? RADIO_NO_MEMORY : RADIO_NO_ANSWER;
@@ -137,8 +147,9 @@ static void radio_task(void *arg)
         awake_keep(&up, "radio", true);
         xSemaphoreTake(s_lock, portMAX_DELAY);
         strlcpy(url, s_st.url, sizeof url);
+        const bool home = !s_st.id[0];      /* written into the list by hand: it may be one in the house */
         xSemaphoreGive(s_lock);
-        if (tune == s_tune) listen_to(tune, url);
+        if (tune == s_tune) listen_to(tune, url, home);
         done = tune;
     }
 }

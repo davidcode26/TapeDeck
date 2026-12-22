@@ -35,7 +35,9 @@ void      bt_source_disable(void);
 esp_err_t bt_source_scan(uint8_t seconds);          /* emits TD_EVT_SPEAKER_FOUND, then SCAN_DONE */
 void      bt_source_scan_stop(void);                /* SCAN_DONE follows */
 bool      bt_source_connecting(void);
-esp_err_t bt_source_connect(const uint8_t bda[6]);
+/* picked: the user chose it just now, so it may pair. Else only if it still has its key. */
+esp_err_t bt_source_connect(const uint8_t bda[6], bool picked);
+void      bt_source_forget(const uint8_t bda[6]);   /* as the remembered one, and hangs up */
 void      bt_source_disconnect(void);
 bool      bt_source_connected(void);
 const char *bt_source_peer_name(void);

@@ -90,7 +90,7 @@ static void plain(char *out, size_t cap, const char *s) { snprintf(out, cap, "%.
 
 bool stations_save(const char *path, const station_t *s, int n)
 {
-    char tmp[160], place[40], tags[64];
+    char tmp[160], place[40], tags[64], name[80], id[40], codec[8];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return false;
@@ -98,7 +98,11 @@ bool stations_save(const char *path, const station_t *s, int n)
     for (int i = 0; i < n && ok; i++) {
         plain(place, sizeof place, s[i].place);
         plain(tags, sizeof tags, s[i].tags);
-        ok = fprintf(f, "#EXTINF:-1,%s\n#TAPEDECK:id=%s;codec=%s;kbps=%u;place=%s;tags=%s\n%s\n", s[i].name, s[i].id, s[i].codec, s[i].kbps, place, tags, s[i].url) > 0;
+        plain(id, sizeof id, s[i].id);
+        plain(codec, sizeof codec, s[i].codec);
+        snprintf(name, sizeof name, "%s", s[i].name);
+        name[strcspn(name, "\r\n")] = 0;
+        ok = fprintf(f, "#EXTINF:-1,%s\n#TAPEDECK:id=%s;codec=%s;kbps=%u;place=%s;tags=%s\n%s\n", name, id, codec, s[i].kbps, place, tags, s[i].url) > 0;
     }
     ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
     ok = fclose(f) == 0 && ok;
@@ -264,7 +268,7 @@ void st_found_pair(void *ctx, const char *key, const char *v)
         else if (!strcmp(key, "hls")) f->hls = strcmp(v, "0") != 0;
         return;
     }
-    bool tls, take = f->ok && !f->hls && s->name[0] && f->n < f->max;
+    bool tls, take = f->ok && !f->hls && s->id[0] && s->name[0] && f->n < f->max;
     char host[128];
     uint16_t port;
     const char *path;

@@ -5,6 +5,8 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# a write past the end of an array on the stack stops the deck instead of going on
+CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
 CONFIG_FREERTOS_HZ=1000
 
 # 16 MB PSRAM holds the two 800x480 RGB565 framebuffers, audio ring buffers, cover art

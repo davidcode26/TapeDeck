@@ -189,7 +189,8 @@ static usb_transfer_t *s_q[8]; static int s_nq;             /* finished or runni
 static _Atomic bool s_wake, s_in_cb; static _Atomic int s_allocs;
 static double s_phase; static _Atomic int s_fail_every, s_stall; static _Atomic long s_count, s_packets;
 static uint32_t s_frac, s_tick; static _Atomic int s_sets;
-static _Alignas(4) uint8_t s_cfg[400];
+static _Atomic unsigned s_slow, s_drip;                     /* ms: before each answer; between single frames of sound */
+static uint8_t *s_cfg; static size_t s_cut;                 /* s_cut: bytes it promises but never sends */
 
 esp_err_t usb_host_install(const usb_host_config_t *c) { (void)c; return 0; }
 esp_err_t usb_host_lib_handle_events(TickType_t t, uint32_t *f) { (void)t; (void)f; pause(); return 0; }
@@ -216,8 +217,9 @@ static void fill(struct fake_dev *d, usb_transfer_t *t)
         s_packets++;
         bool bad = s_fail_every && ++s_count % s_fail_every == 0;
         p->status = bad ? USB_TRANSFER_STATUS_SKIPPED : USB_TRANSFER_STATUS_COMPLETED;
-        p->actual_num_bytes = bad ? 0 : (int)n * ch * by;
+        p->actual_num_bytes = bad || (s_drip && i) ? 0 : s_drip ? ch * by : (int)n * ch * by;
     }
+    if (s_drip) usleep(s_drip * 1000);
     t->status = USB_TRANSFER_STATUS_COMPLETED;
 }
 
@@ -255,10 +257,10 @@ esp_err_t usb_host_client_handle_events(usb_host_client_handle_t h, TickType_t w
 esp_err_t usb_host_device_open(usb_host_client_handle_t h, uint8_t a, usb_device_handle_t *d) { (void)h; CHECK(a == 5); if (!s_port) return -1; CHECK(!s_port->open); s_port->open = true; *d = s_port; return 0; }
 esp_err_t usb_host_device_close(usb_host_client_handle_t h, usb_device_handle_t d) { (void)h; CHECK(d->open && !d->claimed && !d->pending && !d->ctl_pending); d->open = false; return 0; }
 esp_err_t usb_host_device_info(usb_device_handle_t d, usb_device_info_t *i)
-{ static _Alignas(2) uint8_t nm[] = { 12, 3, 'T',0,'e',0,'s',0,'t',0,0xe9,0 }; i->speed = d->speed; i->str_desc_product = (void *)nm; return 0; }
+{ static _Alignas(2) uint8_t nm[] = { 12, 3, 'T',0,'e',0,'s',0,'t',0,0xe9,0 }; i->speed = d->speed; i->bMaxPacketSize0 = 64; i->str_desc_product = (void *)nm; return 0; }
 esp_err_t usb_host_get_device_descriptor(usb_device_handle_t d, const usb_device_desc_t **dd) { (void)d; static const usb_device_desc_t v = { 0x1234, 0x5678 }; *dd = &v; return 0; }
 esp_err_t usb_host_get_active_config_descriptor(usb_device_handle_t d, const usb_config_desc_t **c)
-{ size_t n = d->cfg[2] | d->cfg[3] << 8; CHECK(n <= sizeof s_cfg); memcpy(s_cfg, d->cfg, n); *c = (void *)s_cfg; return 0; }
+{ size_t n = d->cfg[2] | d->cfg[3] << 8; free(s_cfg); s_cfg = malloc(n - s_cut); memcpy(s_cfg, d->cfg, n - s_cut); *c = (void *)s_cfg; return 0; }
 esp_err_t usb_host_interface_claim(usb_host_client_handle_t h, usb_device_handle_t d, uint8_t i, uint8_t alt) { (void)h; CHECK(!d->claimed && i == 1 && alt); d->claimed = alt; return 0; }
 esp_err_t usb_host_interface_release(usb_host_client_handle_t h, usb_device_handle_t d, uint8_t i) { (void)h; (void)i; CHECK(d->claimed && !d->pending); d->claimed = 0; d->halted = 0; return 0; }
 esp_err_t usb_host_endpoint_halt(usb_device_handle_t d, uint8_t ep) { CHECK(ep == 0x81 && d->claimed); d->halted = 1; return 0; }
@@ -286,7 +288,7 @@ esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t h, usb_trans
 {
     (void)h;
     usb_setup_packet_t *p = (void *)t->data_buffer; uint8_t *b = t->data_buffer + 8; struct fake_dev *d = t->device_handle;
-    CHECK(!s_in_cb && t->num_bytes == 8 + p->wLength);
+    CHECK(!s_in_cb && t->num_bytes == 8 + (p->bmRequestType & 0x80 ? (p->wLength + 63) / 64 * 64 : p->wLength) && (size_t)t->num_bytes <= t->data_buffer_size);
     uint8_t type = p->bmRequestType, req = p->bRequest; uint16_t idx = p->wIndex;
     int n = -1; bool v2 = d->cfg != k_uac1;
     if (type == 0x01 && req == 0x0B) { d->alt = p->wValue; n = 0; }
@@ -302,6 +304,7 @@ esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t h, usb_trans
         else if (type == 0xA1 && req == 1) { int16_t x = (int16_t)d->vol[c]; memcpy(b, &x, 2); n = 2; }
         else if (type == 0x21 && req == 1 && d->refuses != c + 1) { int16_t x; memcpy(&x, b, 2); d->vol[c] = x; s_sets++; n = 2; }
     }
+    if (s_slow) usleep(s_slow * 1000);
     t->status = n < 0 ? USB_TRANSFER_STATUS_STALL : USB_TRANSFER_STATUS_COMPLETED;
     t->actual_num_bytes = 8 + (n < 0 ? 0 : n);
     return enqueue(t);
@@ -431,6 +434,24 @@ static void test_inputs(void)
     usb_mic_stop(); unplug(&e);
 }
 
+static double since(struct timespec *t0) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)(t.tv_sec - t0->tv_sec) + (double)(t.tv_nsec - t0->tv_nsec) / 1e9; }
+/* devices that keep us waiting as long as they can, and one that breaks off its own description */
+static void test_spite(void)
+{
+    struct timespec t0; bool clip; int16_t b[1920]; static uint8_t q[960 * 8 * 4]; wav_fmt_t wf;
+    struct fake_dev d = { .cfg = k_uac2, .speed = USB_SPEED_HIGH, .pin = 2 }; plug(&d);
+    s_drip = 60;
+    clock_gettime(CLOCK_MONOTONIC, &t0); CHECK(usb_mic_start() == ESP_OK); for (int i = 0; i < 3; i++) CHECK(usb_mic_read(b, 960, &clip) != ESP_OK); usb_mic_stop(); CHECK(since(&t0) < 3);
+    clock_gettime(CLOCK_MONOTONIC, &t0); CHECK(usb_mic_start_raw(48000, &wf) == ESP_OK); for (int i = 0; i < 3; i++) CHECK(usb_mic_read_raw(q) != ESP_OK); usb_mic_stop(); CHECK(since(&t0) < 3);
+    s_drip = 0; unplug(&d);
+    struct fake_dev e = { .cfg = k_quad, .speed = USB_SPEED_HIGH, .hi = { 7680, 7680, 7680, 7680 } }; s_slow = 700;
+    clock_gettime(CLOCK_MONOTONIC, &t0); plug(&e); CHECK(since(&t0) < 4);
+    clock_gettime(CLOCK_MONOTONIC, &t0); usb_mic_start_raw(48000, &wf); usb_mic_stop(); CHECK(since(&t0) < 8);
+    s_slow = 0; unplug(&e);
+    for (s_cut = 1; s_cut < 40; s_cut += 7) { struct fake_dev c = { .cfg = k_uac2, .speed = USB_SPEED_HIGH, .pin = 2 }; plug(&c); CHECK(s_ev.state != TD_USB_MIC_READY && !usb_mic_ready()); unplug(&c); }
+    s_cut = 0;
+}
+
 int main(void)
 {
     test_strips();
@@ -506,6 +527,7 @@ int main(void)
     unplug(&st);
 
     test_inputs();
+    test_spite();
 
     /* things that aren't for us */
     struct fake_dev k = { .cfg = k_disk, .speed = USB_SPEED_HIGH }; plug(&k);

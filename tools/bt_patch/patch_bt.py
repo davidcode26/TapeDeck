@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Generates components/bt: ESP-IDF's Bluetooth component with the Tape Deck
-AVRCP Target patch (track info + cover art for speakers).
+patches: track info and cover art for speakers (AVRCP Target), and pairing only
+when the user asks for it.
 
 The framework package is never modified. components/bt is a tree of symlinks
 into it; only the directories that hold patched files are real, and only the
@@ -83,7 +84,18 @@ REPLACE = {
          "    }\n\n"
          "    /* add supported feature */\n"),
     ],
+    BD + "/stack/btm/btm_sec.c": [
+        ("void BTM_SetPairableMode (BOOLEAN allow_pairing, BOOLEAN connect_only_paired)\n{\n",
+         "extern int td_may_pair(const UINT8 *bda);     /* Tape Deck patch: btm_td_pairing.c */\n\n"
+         "void BTM_SetPairableMode (BOOLEAN allow_pairing, BOOLEAN connect_only_paired)\n{\n"),
+        ("    if (btm_cb.pairing_disabled) {\n", "    if (!td_may_pair(evt_data.bd_addr)) {      /* Tape Deck patch */\n"),
+        ("    if (!p_cb->pairing_disabled && (p_cb->cfg.pin_type", "    if (td_may_pair(p_bda) && (p_cb->cfg.pin_type"),
+        ("    else if (p_cb->pairing_disabled\n", "    else if (!td_may_pair(p_bda)\n"),
+    ],
     BD + "/CMakeLists.txt": [
+        ('    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_sec.c"\n',
+         '    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_sec.c"\n'
+         '    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_td_pairing.c"\n'),
         ('    "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/avrc/btc_avrc.c"\n',
          '    "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/avrc/btc_avrc.c"\n'
          '    "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/avrc/btc_avrc_tg_media.c"\n'),
@@ -92,6 +104,8 @@ REPLACE = {
 
 ADD = {
     BD + "/btc/profile/std/avrc/btc_avrc_tg_media.c": "files/btc_avrc_tg_media.c",
+    BD + "/stack/btm/btm_td_pairing.c": "files/btm_td_pairing.c",
+    BD + "/api/include/api/esp_td_pairing.h": "files/esp_td_pairing.h",
     BD + "/api/include/api/esp_avrc_tg_media.h": "files/esp_avrc_tg_media.h",
 }
 
@@ -157,7 +171,7 @@ def generate(idf_path, project_dir, here):
         shutil.copyfile(os.path.join(here, file), os.path.join(dst, rel))
     with open(stamp, "w") as f:
         f.write(fp + "\n")
-    print("Tape Deck: generated patched components/bt (AVRCP Target track info + cover art)")
+    print("Tape Deck: generated patched components/bt (track info and cover art for speakers, pairing on request)")
     return True
 
 

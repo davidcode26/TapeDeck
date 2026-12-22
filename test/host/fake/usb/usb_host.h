@@ -10,7 +10,7 @@ typedef struct { uint8_t bLength, bDescriptorType; uint16_t wData[]; } usb_str_d
 typedef struct { uint8_t bLength, bDescriptorType; uint16_t wTotalLength; } usb_config_desc_t;
 typedef struct { uint16_t idVendor, idProduct; } usb_device_desc_t;
 esp_err_t usb_host_get_device_descriptor(usb_device_handle_t d, const usb_device_desc_t **dd);
-typedef struct { usb_speed_t speed; const usb_str_desc_t *str_desc_product; } usb_device_info_t;
+typedef struct { usb_speed_t speed; uint8_t bMaxPacketSize0; const usb_str_desc_t *str_desc_product; } usb_device_info_t;
 typedef struct __attribute__((packed)) { uint8_t bmRequestType, bRequest; uint16_t wValue, wIndex, wLength; } usb_setup_packet_t;
 typedef struct { int num_bytes, actual_num_bytes; usb_transfer_status_t status; } usb_isoc_packet_desc_t;
 typedef struct usb_transfer_s usb_transfer_t;
