@@ -43,34 +43,63 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 > The code that runs in parallel is checked with ThreadSanitizer on a Mac, but timing on the chip isn't measured.
 > Expect bring-up bugs; reports and fixes are welcome.
 
-## Build
+## Build and flash
 
-Pick the target for your board: `korvo1` (Espressif, the default) or `ws43c` (Waveshare). Requires PlatformIO Core 6.1+. The project pins the pioarduino platform (ESP-IDF v6.1.1) because the official
+You need [VS Code](https://code.visualstudio.com/) with one extension, [Git](https://git-scm.com/downloads), about 10 GB of free disk space and a USB-C cable that carries data.
+
+### Set up once
+
+1. In VS Code, open **Extensions** and install **pioarduino IDE**, a version of PlatformIO for newer ESP32 chips. The regular **PlatformIO IDE** extension
+   (Core 6.1+) should work too, but install only one of them: they can clash.
+2. Wait until it has finished installing, then restart VS Code.
+3. Get the code. On Windows, use a short path such as `C:\TapeDeck`.
+   ```bash
+   mkdir -p ~/Projects && cd ~/Projects
+   git clone https://github.com/davidcode26/TapeDeck.git
+   ```
+4. Choose **File › Open Folder** and pick `TapeDeck`, the folder with `platformio.ini` in it.
+
+> **Keep the project out of iCloud Drive.** When `~/Documents` syncs to iCloud, the file provider makes
+> thousands of `name 2.c` copies inside `managed_components/` and breaks the build. Move the folder
+> somewhere that doesn't sync (e.g. `~/Projects/TapeDeck`), or delete `managed_components/` before building.
+
+### Build
+
+Click the environment name in the bar at the bottom of VS Code and pick your board, then click **✓ (Build)**.
+
+| Board | Environment | With debug output |
+|-------|-------------|-------------------|
+| Espressif ESP32-S31-Korvo-1 | `korvo1` (the default) | `korvo1-debug` |
+| Waveshare ESP32-S31-Touch-LCD-4.3C | `ws43c` | `ws43c-debug` |
+
+The first build downloads several GB of tools; later ones are much faster. The project pins the pioarduino platform (ESP-IDF v6.1.1), because the official
 platform has no ESP32-S31 board yet.
 
-```bash
-pio run -e korvo1
-```
+### Flash
+
+1. Connect the board. **Korvo-1:** use the USB-C port marked **UART** (the other one is power only) and slide the power switch to **ON**. **Waveshare:** use its USB-C port.
+2. Click **→ (Upload)**. It normally finds the port by itself.
+3. Click the **plug (Serial Monitor)** for the board's log. Press **RESET** to see it from the start.
+
+Or in a terminal (**PlatformIO Core CLI** in the extension's sidebar), all in one go; Ctrl+C closes the log:
 
 ```bash
 pio run -e korvo1 -t upload -t monitor
-```
-
-For the Waveshare board:
-
-```bash
-pio run -e ws43c
 ```
 
 ```bash
 pio run -e ws43c -t upload -t monitor
 ```
 
-On the Korvo-1, use the **UART** USB-C port. If upload fails, hold **BOOT**, tap **RESET**, then release BOOT.
+Then insert a microSD card: [Try recording](#try-recording) says how to format it.
 
-> **Keep the project out of iCloud Drive.** When `~/Documents` syncs to iCloud, the file provider makes
-> thousands of `name 2.c` copies inside `managed_components/` and breaks the build. Move the folder
-> somewhere that doesn't sync (e.g. `~/Projects/TapeDeck`), or delete `managed_components/` before building.
+### If flashing doesn't work
+
+- **It can't connect:** hold **BOOT**, tap **RESET**, release **BOOT**, and upload again.
+- **There is no port:** try another cable first, many only charge. On Linux you may need permission for the port: `sudo usermod -aG dialout $USER`, then log out and back in.
+- **The port is busy:** close the Serial Monitor.
+- **It stops partway:** change `upload_speed` in `platformio.ini` from `921600` to `460800`.
+- **The screen stays dark, or the board keeps restarting:** flash the debug environment and open an issue with the log.
 
 ### Buttons and battery on the Waveshare board
 
