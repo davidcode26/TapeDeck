@@ -4,6 +4,8 @@
 microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
 and a live microphone make it a small karaoke machine.
 
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists. It has no hi-fi speakers, runs on a battery on one of its two boards, and isn't ready to use out of the box.](docs/comparison.png)
+
 Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif **ESP32-S31-Korvo-1** and the
 Waveshare **ESP32-S31-Touch-LCD-4.3C**. It appears on your phone as a Bluetooth speaker
 called *Tape Deck*, records whatever you play to microSD as tagged files with album art, and plays them back
