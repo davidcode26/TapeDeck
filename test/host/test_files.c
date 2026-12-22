@@ -40,6 +40,24 @@ int main(int argc, char **argv)
     FILE *f = fopen(p, "r"); char all[256] = { 0 }; fread(all, 1, sizeof all - 1, f); fclose(f);
     CHECK(!strcmp(all, "#EXTM3U\n#EXTINF:221,A - T1\n../Library/a.m4a\n#EXTINF:199,B - T2\n../Library/b.m4a\n"));
 
+    /* the power went while a playlist was being replaced: before the old one was removed, and after */
+    char d[300], q[400];
+    snprintf(d, sizeof d, "%s/lists", argv[1]);
+    CHECK(rf_mkdirs(d) == 0 && rf_playlists_repair(d) == 0);
+    snprintf(q, sizeof q, "%s/A.m3u8", d);          CHECK(rf_write_file(q, "old", 3) == 0);
+    snprintf(q, sizeof q, "%s/A.m3u8.tmp", d);      CHECK(rf_write_file(q, "hal", 3) == 0);
+    snprintf(q, sizeof q, "%s/B. Two.m3u8.tmp", d); CHECK(rf_write_file(q, "new", 3) == 0);
+    snprintf(q, sizeof q, "%s/notes.tmp", d);       CHECK(rf_write_file(q, "x", 1) == 0);
+    CHECK(rf_playlists_repair(d) == 1);
+    snprintf(q, sizeof q, "%s/A.m3u8.tmp", d);      CHECK(!rf_exists(q));
+    snprintf(q, sizeof q, "%s/B. Two.m3u8.tmp", d); CHECK(!rf_exists(q));
+    snprintf(q, sizeof q, "%s/notes.tmp", d);       CHECK(rf_exists(q));
+    char c[4] = { 0 };
+    snprintf(q, sizeof q, "%s/A.m3u8", d);      f = fopen(q, "r"); CHECK(f && fread(c, 1, 3, f) == 3 && !strcmp(c, "old")); fclose(f);
+    snprintf(q, sizeof q, "%s/B. Two.m3u8", d); f = fopen(q, "r"); CHECK(f && fread(c, 1, 3, f) == 3 && !strcmp(c, "new")); fclose(f);
+    CHECK(rf_playlists_repair(d) == 0);
+    snprintf(q, sizeof q, "%s/nothing here", argv[1]); CHECK(rf_playlists_repair(q) == 0);
+
     CHECK(rf_fnv1a64(RF_FNV64_INIT, "a", 1) == 0xaf63dc4c8601ec8cULL);
     puts("OK");
     return 0;

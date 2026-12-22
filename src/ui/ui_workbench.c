@@ -9,15 +9,20 @@
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define F14 &lv_font_montserrat_14
 #define F20 &lv_font_montserrat_20
 #define F28 &lv_font_montserrat_28
 
-enum { V_JOBS, V_CONVERT, V_SONGS, V_FX, V_COUNT };
+enum { V_JOBS, V_CONVERT, V_SONGS, V_FX, V_DOUBLES, V_EQ, V_COUNT };
 enum { S_THRESHOLD, S_RATIO, S_GAIN, S_SIZE, S_TONE, S_MIX, S_COUNT };
+enum { E_HZ, E_GAIN, E_WIDTH, E_COUNT };
+#define EQ_PTS 99                           /* points of the big curve, 8 pixels apart */
+#define EQ_PTS_SMALL 29
 
 static struct {
     lv_obj_t *scr, *title, *view[V_COUNT], *note;
@@ -38,6 +43,14 @@ static struct {
     lv_obj_t *cempty, *kbps_l, *del, *del_l, *go, *go_l;
     uint16_t  kbps;
     bool      del_on;
+    /* doubles */
+    up_list_t dl;
+    struct { lv_obj_t *title, *sub, *mark; } dr[UL_ROWS];
+    lib_double_t *dbl;
+    uint32_t  ndbl, nout;
+    uint8_t  *out;                           /* ticked: may go */
+    bool      sure;                          /* asked once */
+    lv_obj_t *dempty, *dgo, *dgo_l;
     /* songs */
     up_list_t sl;
     struct { lv_obj_t *title, *sub; } sr[UL_ROWS];
@@ -46,9 +59,14 @@ static struct {
     /* effects */
     uint32_t  song;
     fx_params_t fx;
-    bool      hearing, to_wav;
-    lv_obj_t *fx_title, *comp, *comp_l, *rev, *rev_l, *hear, *hear_l, *fmt_l, *save;
+    bool      hearing;
+    uint8_t   to;                            /* rn_to_t of effects */
+    lv_obj_t *fx_title, *comp, *comp_l, *rev, *rev_l, *eq[2], *eq_l[2], *hear2, *hear2_l, *hear, *hear_l, *fmt_l, *save;
     lv_obj_t *fader[S_COUNT], *val[S_COUNT];
+    /* the equalizer: a small picture of it among the effects, and its own view */
+    int       band;                          /* the one the faders move */
+    lv_obj_t *curve[2], *band_b[FX_BANDS], *band_l[FX_BANDS], *dot[FX_BANDS], *eqf[E_COUNT], *eqv[E_COUNT];
+    lv_point_precise_t pts[EQ_PTS], pts_small[EQ_PTS_SMALL];
 } w;
 
 /* ---- between the views ---------------------------------------------------------------------------- */
@@ -58,13 +76,15 @@ static void hear(bool on)
     w.hearing = on;
     player_set_fx(on ? &w.fx : NULL);
     up_lit(w.hear, w.hear_l, on);
+    up_lit(w.hear2, w.hear2_l, on);
+    ui_label(w.hear2_l, on ? LV_SYMBOL_VOLUME_MAX "  EFFECTS ON" : LV_SYMBOL_PLAY "  LISTEN");
     ui_label(w.hear_l, on ? LV_SYMBOL_VOLUME_MAX "  EFFECTS ON" : LV_SYMBOL_PLAY "  LISTEN");
 }
 
 static void show(int v)
 {
-    static const char *const t[] = { "WORKBENCH", "CONVERT WAV TO OPUS", "PICK A SONG", "EFFECTS" };
-    if (v != V_FX) hear(false);
+    static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER" };
+    if (v != V_FX && v != V_EQ) hear(false);
     w.v = v;
     for (int i = 0; i < V_COUNT; i++) lv_obj_set_hidden(w.view[i], i != v);
     ui_label(w.title, t[v]);
@@ -76,6 +96,7 @@ static void on_back(lv_event_t *e)
 {
     (void)e;
     if (w.v == V_JOBS) td_post(TD_EVT_UI_DECK, NULL, 0);
+    else if (w.v == V_EQ) show(V_FX);
     else { show(V_JOBS); ui_workbench_refresh(); }
 }
 
@@ -101,14 +122,22 @@ static void fill_job(int r, uint32_t i)
 {
     const job_t *j = &w.jobs[i];
     char t[300], s[400], what[80];
-    snprintf(t, sizeof t, "%s", file_name(j->state == JOB_DONE && j->dst[0] ? j->dst : j->src));
-    if (j->kind == JOB_CONVERT) snprintf(what, sizeof what, "Convert to Opus %u%s", (unsigned)j->kbps, j->delete_source ? ", then delete the WAV" : "");
-    else snprintf(what, sizeof what, "Effects: %s%s%s", j->fx.comp ? "compressor" : "", j->fx.comp && j->fx.reverb ? " + " : "", j->fx.reverb ? "reverb" : "");
-    static const char *const err[] = { [RN_ERR_READ] = "the file can't be read", [RN_ERR_WRITE] = "the card is full, or can't be written", [RN_ERR_CODEC] = "a codec error", [RN_ERR_MEM] = "not enough memory" };
+    snprintf(t, sizeof t, "%s", file_name(j->kind != JOB_DOUBLE && j->state == JOB_DONE && j->dst[0] ? j->dst : j->src));
+    if (j->kind == JOB_DOUBLE) snprintf(what, sizeof what, "Duplicate");
+    else if (j->kind == JOB_CONVERT) {
+        char k[16] = "FLAC";
+        if (j->to != RN_TO_FLAC) snprintf(k, sizeof k, "Opus %u", (unsigned)j->kbps);
+        snprintf(what, sizeof what, "Convert to %s%s", k, j->delete_source ? ", then delete the original" : "");
+    }
+    else if (j->kind == JOB_LABEL) snprintf(what, sizeof what, "Write the name into the file");
+    else if (j->kind == JOB_SPEECH) snprintf(what, sizeof what, "Speech filter");
+    else snprintf(what, sizeof what, "Effects: %s%s%s%s%s", j->fx.eq ? "equalizer" : "", j->fx.eq && (j->fx.comp || j->fx.reverb) ? " + " : "", j->fx.comp ? "compressor" : "", j->fx.comp && j->fx.reverb ? " + " : "", j->fx.reverb ? "reverb" : "");
+    static const char *const err[] = { [RN_ERR_READ] = "the file can't be read", [RN_ERR_WRITE] = "the card is full, or can't be written", [RN_ERR_CODEC] = "a codec error", [RN_ERR_MEM] = "not enough memory",
+                                       [RN_ERR_KIND] = "FLAC holds up to 8 channels of 24 bit" };
     switch (j->state) {
     case JOB_RUNNING: snprintf(s, sizeof s, "%s  \xE2\x80\xA2  %u%%", what, j->permille / 10u); break;
-    case JOB_DONE:    snprintf(s, sizeof s, "%s  \xE2\x80\xA2  Done%s", what, j->kind != JOB_CONVERT ? "" : j->source_deleted ? ", WAV deleted" : j->delete_source ? ", but the WAV couldn't be deleted" : ", WAV kept"); break;
-    case JOB_FAILED:  snprintf(s, sizeof s, "Failed: %s", j->error >= RN_ERR_READ && j->error <= RN_ERR_MEM ? err[j->error] : "unknown error"); break;
+    case JOB_DONE:    snprintf(s, sizeof s, "%s  \xE2\x80\xA2  Done%s", what, j->kind == JOB_DOUBLE ? ", deleted" : j->kind != JOB_CONVERT ? "" : j->source_deleted ? ", original deleted" : j->delete_source ? ", but the original couldn't be deleted" : ", original kept"); break;
+    case JOB_FAILED:  snprintf(s, sizeof s, "Failed: %s", j->error >= RN_ERR_READ && j->error <= RN_ERR_KIND ? err[j->error] : "unknown error"); break;
     default:          snprintf(s, sizeof s, "%s  \xE2\x80\xA2  Waiting", what); break;
     }
     ui_label(w.jr[r].title, t);
@@ -153,9 +182,9 @@ static void go_text(void)
     snprintf(s, sizeof s, w.npicked ? LV_SYMBOL_RIGHT "  CONVERT %u" : "PICK RECORDINGS", (unsigned)w.npicked);
     ui_label(w.go_l, s);
     lv_obj_set_state(w.go, LV_STATE_DISABLED, !w.npicked);
-    snprintf(s, sizeof s, "OPUS %u", w.kbps);
+    if (w.kbps) snprintf(s, sizeof s, "OPUS %u", w.kbps); else snprintf(s, sizeof s, "FLAC");
     ui_label(w.kbps_l, s);
-    ui_label(w.del_l, w.del_on ? LV_SYMBOL_TRASH "  DELETE WAV WHEN DONE" : LV_SYMBOL_SAVE "  KEEP THE WAV");
+    ui_label(w.del_l, w.del_on ? LV_SYMBOL_TRASH "  DELETE ORIGINALS" : LV_SYMBOL_SAVE "  KEEP ORIGINALS");
     up_lit(w.del, w.del_l, w.del_on);
 }
 
@@ -202,14 +231,36 @@ static void on_all(lv_event_t *e)
     go_text();
 }
 
+/* what there is to convert: a FLAC file is one already */
+static void find_files(void)
+{
+    uint32_t *flac = NULL, nf;
+    free(w.wav);
+    free(w.picked);
+    w.nwav = library_of_format(MF_WAV, &w.wav);
+    if (w.kbps && (nf = library_of_format(MF_FLAC, &flac))) {
+        uint32_t *all = realloc(w.wav, (w.nwav + nf) * sizeof *all);
+        if (all) { memcpy(all + w.nwav, flac, nf * sizeof *all); w.wav = all; w.nwav += nf; }
+    }
+    free(flac);
+    w.picked = calloc(w.nwav ? w.nwav : 1, 1);
+    if (!w.picked) w.nwav = 0;
+    w.npicked = 0;
+    up_list_set(&w.cl, w.nwav);
+    up_list_to(&w.cl, 0);
+    lv_obj_set_hidden(w.cempty, w.nwav != 0);
+    go_text();
+}
+
 static void on_kbps(lv_event_t *e)
 {
     (void)e;
-    static const uint16_t k[] = { 96, 128, 160, 192, 256 };
+    static const uint16_t k[] = { 0, 96, 128, 160, 192, 256 };         /* 0: FLAC */
     int i = 0;
-    while (i < 4 && k[i] != w.kbps) i++;
-    w.kbps = k[(i + 1) % 5];
-    go_text();
+    while (i < 5 && k[i] != w.kbps) i++;
+    const uint16_t was = w.kbps;
+    w.kbps = k[(i + 1) % 6];
+    if (!was != !w.kbps) find_files(); else go_text();
 }
 
 static void on_del(lv_event_t *e) { (void)e; w.del_on = !w.del_on; go_text(); }
@@ -224,7 +275,7 @@ static void on_convert(lv_event_t *e)
     for (uint32_t i = 0; i < w.nwav; i++) {
         if (!w.picked[i]) continue;
         if (n >= room) { no++; continue; }
-        j = (job_t){ .kind = JOB_CONVERT, .kbps = w.kbps, .delete_source = w.del_on };
+        j = (job_t){ .kind = JOB_CONVERT, .to = w.kbps ? RN_TO_OPUS : RN_TO_FLAC, .kbps = w.kbps, .delete_source = w.del_on };
         snprintf(j.src, sizeof j.src, "%s", library_text(w.wav[i], LIB_PATH));
         if (jobs_add(&j)) n++; else no++;
     }
@@ -239,17 +290,106 @@ static void on_convert(lv_event_t *e)
 static void on_open_convert(lv_event_t *e)
 {
     (void)e;
-    free(w.wav);
-    free(w.picked);
-    w.nwav = library_of_format(MF_WAV, &w.wav);
-    w.picked = calloc(w.nwav ? w.nwav : 1, 1);
-    if (!w.picked) w.nwav = 0;
-    w.npicked = 0;
-    up_list_set(&w.cl, w.nwav);
-    up_list_to(&w.cl, 0);
-    lv_obj_set_hidden(w.cempty, w.nwav != 0);
-    go_text();
+    find_files();
     show(V_CONVERT);
+}
+
+/* ---- duplicates ---------------------------------------------------------------------------------------- */
+static void doubles_text(void)
+{
+    char s[40];
+    snprintf(s, sizeof s, !w.nout ? "NOTHING TICKED" : w.sure ? "REALLY DELETE %u?" : LV_SYMBOL_TRASH "  DELETE %u", (unsigned)w.nout);
+    ui_label(w.dgo_l, s);
+    lv_obj_set_state(w.dgo, LV_STATE_DISABLED, !w.nout);
+    lv_obj_set_style_bg_color(w.dgo, w.sure && w.nout ? lv_color_hex(0xB3231D) : C_ROW, 0);
+}
+
+static void copy_text(uint32_t id, char *s, size_t n)
+{
+    lib_track_t *t = malloc(sizeof *t);
+    s[0] = 0;
+    if (t && library_get(id, t)) {
+        unsigned sec = t->duration_ms / 1000;
+        snprintf(s, n, "%s%.24s, %u:%02u %s", t->partial ? "partial, " : "", t->album, sec / 60, sec % 60, t->format == MF_M4A ? "m4a" : "Opus");
+    }
+    free(t);
+}
+
+static void fill_double(int r, uint32_t i)
+{
+    const lib_double_t *d = &w.dbl[i];
+    char a[80], b[80], s[200];
+    copy_text(d->drop, a, sizeof a);
+    copy_text(d->keep, b, sizeof b);
+    snprintf(s, sizeof s, "%s - %s", library_text(d->drop, LIB_ARTIST), library_text(d->drop, LIB_TITLE));
+    ui_label(w.dr[r].title, s);
+    snprintf(s, sizeof s, "Delete: %s     Keep: %s", a, b);
+    ui_label(w.dr[r].sub, s);
+    ui_label(w.dr[r].mark, w.out[i] ? LV_SYMBOL_TRASH : "");
+    lv_obj_set_style_border_color(w.dl.row[r], w.out[i] ? C_AMBER : C_ROW, 0);
+}
+
+static void on_double(lv_event_t *e)
+{
+    int r = (int)(intptr_t)lv_event_get_user_data(e);
+    uint32_t i = w.dl.at[r];
+    if (i >= w.ndbl) return;
+    w.out[i] = !w.out[i];
+    if (w.out[i]) w.nout++; else w.nout--;
+    w.sure = false;
+    fill_double(r, i);
+    doubles_text();
+}
+
+static void on_all_doubles(lv_event_t *e)
+{
+    (void)e;
+    const bool on = w.nout < w.ndbl;
+    if (w.ndbl) memset(w.out, on, w.ndbl);
+    w.nout = on ? w.ndbl : 0;
+    w.sure = false;
+    up_list_set(&w.dl, w.ndbl);
+    doubles_text();
+}
+
+static void on_delete(lv_event_t *e)
+{
+    (void)e;
+    if (!w.sure) { w.sure = true; doubles_text(); return; }
+    static job_t j;
+    uint32_t n = 0, no = 0;
+    for (uint32_t i = 0; i < w.ndbl; i++) {
+        if (!w.out[i]) continue;
+        j = (job_t){ .kind = JOB_DOUBLE };
+        snprintf(j.src, sizeof j.src, "%s", library_text(w.dbl[i].drop, LIB_PATH));
+        snprintf(j.dst, sizeof j.dst, "%s", library_text(w.dbl[i].keep, LIB_PATH));
+        if (n < JOBS_MAX - w.nj && jobs_add(&j)) n++; else no++;
+    }
+    show(V_JOBS);
+    ui_workbench_refresh();
+    char s[100];
+    if (no) snprintf(s, sizeof s, "Deleting %u; %u more have to wait: clear the list and come back", (unsigned)n, (unsigned)no);
+    else snprintf(s, sizeof s, "Deleting %u", (unsigned)n);
+    ui_workbench_note(s);
+}
+
+static void on_open_doubles(lv_event_t *e)
+{
+    (void)e;
+    free(w.dbl);
+    free(w.out);
+    w.ndbl = library_doubles(&w.dbl);
+    w.out = calloc(w.ndbl ? w.ndbl : 1, 1);
+    if (!w.out) w.ndbl = 0;
+    w.nout = 0;
+    w.sure = false;
+    /* from another album it may be there for a reason: those are left to the user */
+    for (uint32_t i = 0; i < w.ndbl; i++) w.nout += w.out[i] = !strcasecmp(library_text(w.dbl[i].drop, LIB_ALBUM), library_text(w.dbl[i].keep, LIB_ALBUM));
+    up_list_set(&w.dl, w.ndbl);
+    up_list_to(&w.dl, 0);
+    lv_obj_set_hidden(w.dempty, w.ndbl != 0);
+    doubles_text();
+    show(V_DOUBLES);
 }
 
 /* ---- songs --------------------------------------------------------------------------------------------- */
@@ -293,6 +433,118 @@ static void on_pick_song(lv_event_t *e)
     if (!w.shelf.n) ui_workbench_note("No songs yet");
 }
 
+/* ---- the equalizer ------------------------------------------------------------------------------------- */
+#define EQ_W    784
+#define EQ_H    190
+#define EQ_SPAN 15                           /* dB from the middle to the edge */
+static float x_to_hz(float x) { return 20 * powf(1000, x); }                  /* 0..1 across */
+static float hz_to_x(float hz) { return log10f(hz / 20) / 3; }
+static int   db_to_y(float db, int h) { return (int)lrintf((float)h / 2 - (db > EQ_SPAN ? EQ_SPAN : db < -EQ_SPAN ? -EQ_SPAN : db) * (float)(h / 2 - 3) / EQ_SPAN); }
+static int   width_to_step(int width) { return (int)lrintf(20 * logf((float)width / 3) / logf(100.0f / 3)); }
+static int   step_to_width(int step) { return (int)lrintf(3 * powf(100.0f / 3, (float)step / 20)); }
+
+static void hz_text(char *s, size_t n, unsigned hz)
+{
+    if (hz < 1000) snprintf(s, n, "%u Hz", hz); else snprintf(s, n, "%.1f kHz", hz / 1000.0);
+}
+
+static void eq_line(lv_obj_t *line, lv_point_precise_t *pt, int n, int width, int h)
+{
+    for (int i = 0; i < n; i++) {
+        const float x = (float)i / (float)(n - 1);
+        pt[i].x = (lv_value_precise_t)lrintf(x * (float)(width - 1));
+        pt[i].y = (lv_value_precise_t)db_to_y(fx_eq_db(&w.fx, 48000, x_to_hz(x)), h);
+    }
+    lv_line_set_points(line, pt, (uint32_t)n);
+    lv_obj_set_style_line_color(line, w.fx.eq ? C_AMBER : C_MUTED, 0);
+}
+
+static void eq_values(void)
+{
+    char s[24];
+    const fx_band_t *b = &w.fx.band[w.band];
+    eq_line(w.curve[0], w.pts_small, EQ_PTS_SMALL, 224, 130);
+    eq_line(w.curve[1], w.pts, EQ_PTS, EQ_W, EQ_H);
+    for (int i = 0; i < 2; i++) { ui_label(w.eq_l[i], i ? (w.fx.eq ? "EQUALIZER ON" : "EQUALIZER OFF") : w.fx.eq ? "ON" : "OFF"); up_lit(w.eq[i], w.eq_l[i], w.fx.eq); }
+    for (int i = 0; i < FX_BANDS; i++) {
+        const fx_band_t *k = &w.fx.band[i];
+        hz_text(s, sizeof s, k->hz);
+        ui_label(w.band_l[i], s);
+        up_lit(w.band_b[i], w.band_l[i], i == w.band);
+        lv_obj_set_pos(w.dot[i], (int)(hz_to_x(k->hz) * (EQ_W - 1)) - 9, db_to_y(k->gain, EQ_H) - 9);
+        lv_obj_set_style_bg_color(w.dot[i], i == w.band ? C_AMBER : C_KEY, 0);
+    }
+    hz_text(s, sizeof s, b->hz); ui_label(w.eqv[E_HZ], s);
+    snprintf(s, sizeof s, b->gain ? "%+d dB" : "%d dB", b->gain); ui_label(w.eqv[E_GAIN], s);
+    snprintf(s, sizeof s, "Q %.1f", b->width / 10.0); ui_label(w.eqv[E_WIDTH], s);
+    /* a fader stays under its finger */
+    const int at[E_COUNT] = { (int)lrintf(hz_to_x(b->hz) * 120), b->gain, width_to_step(b->width) };
+    for (int i = 0; i < E_COUNT; i++) if (!lv_obj_has_state(w.eqf[i], LV_STATE_PRESSED)) lv_slider_set_value(w.eqf[i], at[i], LV_ANIM_OFF);
+}
+
+static void fx_values(void);
+static void eq_moved(void)
+{
+    w.fx.eq = true;                                          /* why else would it be moved */
+    fx_values();
+    if (w.hearing) player_set_fx(&w.fx);
+}
+
+static void on_eq_fader(lv_event_t *e)
+{
+    const int k = (int)(intptr_t)lv_event_get_user_data(e), v = (int)lv_slider_get_value(w.eqf[k]);
+    fx_band_t *b = &w.fx.band[w.band];
+    if (k == E_HZ) b->hz = (uint16_t)lrintf(x_to_hz((float)v / 120));
+    else if (k == E_GAIN) b->gain = (int8_t)v;
+    else {
+        const int q = step_to_width(v), most = w.band == 0 || w.band == FX_BANDS - 1 ? 14 : 100;
+        b->width = (uint8_t)(q > most ? most : q);
+    }
+    eq_moved();
+}
+
+static void on_band(lv_event_t *e) { w.band = (int)(intptr_t)lv_event_get_user_data(e); eq_values(); }
+
+/* a finger on the picture takes the nearest band along */
+static void on_curve(lv_event_t *e)
+{
+    lv_point_t p;
+    lv_area_t a;
+    lv_indev_get_point(lv_indev_active(), &p);
+    lv_obj_get_coords(lv_event_get_current_target(e), &a);
+    float x = (float)(p.x - a.x1) / (EQ_W - 1), y = (float)(EQ_H / 2 - (p.y - a.y1)) * EQ_SPAN / (EQ_H / 2 - 3);
+    x = x < 0 ? 0 : x > 1 ? 1 : x;
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+        float best = 9;
+        for (int i = 0; i < FX_BANDS; i++) { const float d = fabsf(hz_to_x(w.fx.band[i].hz) - x); if (d < best) { best = d; w.band = i; } }
+        eq_values();
+        return;                                              /* a tap only picks it */
+    }
+    fx_band_t *b = &w.fx.band[w.band];
+    const uint16_t hz = (uint16_t)lrintf(x_to_hz(x));
+    const int8_t db = (int8_t)lrintf(y < -12 ? -12 : y > 12 ? 12 : y);
+    if (hz == b->hz && db == b->gain) return;
+    lv_point_t v;
+    static bool dragging;
+    lv_indev_get_vect(lv_indev_active(), &v);
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED) { dragging = false; return; }
+    if (!dragging && abs(v.x) + abs(v.y) < 3) return;
+    dragging = true;
+    b->hz = hz;
+    b->gain = db;
+    eq_moved();
+}
+
+static void on_flat(lv_event_t *e)
+{
+    (void)e;
+    static const fx_band_t flat[FX_BANDS] = FX_FLAT;
+    memcpy(w.fx.band, flat, sizeof flat);
+    eq_moved();
+}
+
+static void on_open_eq(lv_event_t *e) { (void)e; fx_values(); show(V_EQ); }
+
 /* ---- effects --------------------------------------------------------------------------------------------- */
 static void fx_values(void)
 {
@@ -303,12 +555,13 @@ static void fx_values(void)
     snprintf(s, sizeof s, "%u", w.fx.size); ui_label(w.val[S_SIZE], s);
     snprintf(s, sizeof s, "%u", w.fx.tone); ui_label(w.val[S_TONE], s);
     snprintf(s, sizeof s, "%u%%", w.fx.mix); ui_label(w.val[S_MIX], s);
+    eq_values();
     ui_label(w.comp_l, w.fx.comp ? "ON" : "OFF");
     ui_label(w.rev_l, w.fx.reverb ? "ON" : "OFF");
     up_lit(w.comp, w.comp_l, w.fx.comp);
     up_lit(w.rev, w.rev_l, w.fx.reverb);
-    ui_label(w.fmt_l, w.to_wav ? "SAVE AS WAV" : "SAVE AS OPUS");
-    lv_obj_set_state(w.save, LV_STATE_DISABLED, !w.fx.comp && !w.fx.reverb);
+    ui_label(w.fmt_l, w.to == RN_TO_WAV ? "SAVE AS WAV" : w.to == RN_TO_FLAC ? "SAVE AS FLAC" : "SAVE AS OPUS");
+    lv_obj_set_state(w.save, LV_STATE_DISABLED, !w.fx.eq && !w.fx.comp && !w.fx.reverb);
 }
 
 static void fx_show(void)
@@ -346,7 +599,8 @@ static void on_fader(lv_event_t *e)
 
 static void on_switch(lv_event_t *e)
 {
-    if (lv_event_get_user_data(e)) w.fx.reverb = !w.fx.reverb; else w.fx.comp = !w.fx.comp;
+    bool *const on = (bool *[]){ &w.fx.eq, &w.fx.comp, &w.fx.reverb }[(intptr_t)lv_event_get_user_data(e)];
+    *on = !*on;
     fx_values();
     if (w.hearing) player_set_fx(&w.fx);
 }
@@ -359,15 +613,15 @@ static void on_hear(lv_event_t *e)
     if (w.hearing) td_post(TD_EVT_UI_FX, &r, sizeof r);
 }
 
-static void on_fmt(lv_event_t *e) { (void)e; w.to_wav = !w.to_wav; fx_values(); }
+static void on_fmt(lv_event_t *e) { (void)e; w.to = (uint8_t)((w.to + 1) % 3); fx_values(); }
 
 static void on_save(lv_event_t *e)
 {
-    (void)e;
+    const bool speech = lv_event_get_user_data(e);           /* the other button: without the effects */
     static job_t j;
-    j = (job_t){ .kind = JOB_EFFECTS, .kbps = app_settings()->opus_bitrate_kbps, .to_wav = w.to_wav, .fx = w.fx };
+    j = (job_t){ .kind = speech ? JOB_SPEECH : JOB_EFFECTS, .kbps = app_settings()->opus_bitrate_kbps, .to = w.to, .fx = w.fx };
     snprintf(j.src, sizeof j.src, "%s", library_text(w.song, LIB_PATH));
-    ui_workbench_note(jobs_add(&j) ? "Added: it is saved as a new song, the original stays" : "The workbench is full: clear some jobs first");
+    ui_workbench_note(jobs_add(&j) ? speech ? "Added: the voice without the noise, as a new song" : "Added: it is saved as a new song, the original stays" : "The workbench is full: clear some jobs first");
 }
 
 /* ---- build ------------------------------------------------------------------------------------------------- */
@@ -385,17 +639,31 @@ static lv_obj_t *mk_view(int i)
 static void group(lv_obj_t *p, int x, const char *name, const char *hint, lv_obj_t **sw, lv_obj_t **sw_l, void *which, int first, const char *const names[3])
 {
     static const int16_t lo[S_COUNT] = { -50, 1, 0, 0, 0, 0 }, hi[S_COUNT] = { 0, 20, 24, 100, 100, 100 };
-    lv_obj_t *g = up_box(p, x, 52, 384, 300, C_ROW, 8);
+    lv_obj_t *g = up_box(p, x, 52, 256, 300, C_ROW, 8);
     up_text(g, 16, 12, 0, F20, C_TEXT, name);
     up_text(g, 16, 38, 0, F14, C_MUTED, hint);
-    *sw = up_button(g, 296, 12, 74, 36, "", sw_l, on_switch, which);
+    *sw = up_button(g, 178, 8, 66, 28, "", sw_l, on_switch, which);
     for (int i = 0; i < 3; i++) {
         int k = first + i, y = 84 + i * 72;
         up_text(g, 16, y, 0, F14, C_TEXT, names[i]);
-        w.val[k] = up_text(g, 268, y, 100, F14, C_AMBER, "");
+        w.val[k] = up_text(g, 170, y, 74, F14, C_AMBER, "");
         lv_obj_set_style_text_align(w.val[k], LV_TEXT_ALIGN_RIGHT, 0);
-        w.fader[k] = up_fader(g, 28, y + 34, 328, lo[k], hi[k], on_fader, (void *)(intptr_t)k);
+        w.fader[k] = up_fader(g, 28, y + 34, 200, lo[k], hi[k], on_fader, (void *)(intptr_t)k);
     }
+}
+
+/* the grid and the line on it */
+static lv_obj_t *eq_picture(lv_obj_t *p, int width, int h)
+{
+    lv_obj_t *b = up_box(p, 0, 0, width, h, C_FACE, 4);
+    static const uint16_t at[] = { 100, 1000, 10000 };
+    for (int i = 0; i < 3; i++) up_box(b, (int)(hz_to_x(at[i]) * (float)(width - 1)), 0, 1, h, C_LINE, 0);
+    up_box(b, 0, h / 2, width, 1, C_LINE, 0);
+    lv_obj_t *l = lv_line_create(b);
+    lv_obj_set_pos(l, 0, 0);
+    lv_obj_set_style_line_width(l, 3, 0);
+    lv_obj_set_clickable(l, false);
+    return l;
 }
 
 lv_obj_t *ui_workbench_create(void)
@@ -414,8 +682,9 @@ lv_obj_t *ui_workbench_create(void)
 
     /* jobs */
     lv_obj_t *v = mk_view(V_JOBS);
-    up_button(v, 8, 8, 250, 52, LV_SYMBOL_AUDIO "  CONVERT WAV TO OPUS", NULL, on_open_convert, NULL);
-    up_button(v, 266, 8, 250, 52, LV_SYMBOL_EDIT "  ADD EFFECTS TO A SONG", NULL, on_open_fx, NULL);
+    up_button(v, 352, 8, 164, 52, LV_SYMBOL_COPY "  DUPLICATES", NULL, on_open_doubles, NULL);
+    up_button(v, 8, 8, 164, 52, LV_SYMBOL_AUDIO "  CONVERT", NULL, on_open_convert, NULL);
+    up_button(v, 180, 8, 164, 52, LV_SYMBOL_EDIT "  EFFECTS", NULL, on_open_fx, NULL);
     w.pause = up_button(v, 524, 8, 130, 52, "", &w.pause_l, on_pause, NULL);
     w.clear = up_button(v, 662, 8, 130, 52, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
     w.hold = up_text(v, 16, 68, 768, F14, C_AMBER, "");
@@ -440,13 +709,30 @@ lv_obj_t *ui_workbench_create(void)
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_wav, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    w.cempty = up_text(v, 60, 140, 0, F20, C_MUTED, "No WAV files in the library.\n\nMicrophones can record to WAV: see Settings.");
+    w.cempty = up_text(v, 60, 140, 0, F20, C_MUTED, "Nothing to convert.\n\nThis is for microphone recordings in WAV or FLAC: see Settings.");
     lv_obj_set_width(w.cempty, 680);
     lv_obj_set_style_text_align(w.cempty, LV_TEXT_ALIGN_CENTER, 0);
     up_button(v, 8, 380, 110, 44, "ALL / NONE", NULL, on_all, NULL);
     up_button(v, 126, 380, 110, 44, "", &w.kbps_l, on_kbps, NULL);
     w.del = up_button(v, 244, 380, 260, 44, "", &w.del_l, on_del, NULL);
     w.go = up_button(v, 572, 380, 220, 44, "", &w.go_l, on_convert, NULL);
+
+    /* duplicates */
+    v = mk_view(V_DOUBLES);
+    up_list_init(&w.dl, v, 8, 8, 784, 360, 62, fill_double);
+    for (int i = 0; i < UL_ROWS; i++) {
+        lv_obj_t *r = w.dl.row[i];
+        row_texts(r, 710, &w.dr[i].title, &w.dr[i].sub);
+        w.dr[i].mark = up_text(r, 744, 16, 0, F20, C_AMBER, "");
+        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_clickable(r, true);
+        lv_obj_add_event_cb(r, on_double, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+    }
+    w.dempty = up_text(v, 60, 140, 0, F20, C_MUTED, "No duplicates.\n\nThis looks for songs recorded from a phone more than once.");
+    lv_obj_set_width(w.dempty, 680);
+    lv_obj_set_style_text_align(w.dempty, LV_TEXT_ALIGN_CENTER, 0);
+    up_button(v, 8, 380, 110, 44, "ALL / NONE", NULL, on_all_doubles, NULL);
+    w.dgo = up_button(v, 572, 380, 220, 44, "", &w.dgo_l, on_delete, NULL);
 
     /* songs */
     v = mk_view(V_SONGS);
@@ -468,17 +754,56 @@ lv_obj_t *ui_workbench_create(void)
     }
 
     /* effects */
-    static const char *const cn[3] = { "Hold back sound above", "How firmly", "Then turn up by" }, *const rn[3] = { "Room size", "Tone, dark to bright", "How much" };
+    static const char *const cn[3] = { "Hold back sound above", "How firmly", "Then turn up by" }, *const rn[3] = { "Room size", "Tone, dark to bright", "How much" }, *const en[E_COUNT] = { "Frequency", "Gain", "Width, wide to narrow" };
     v = mk_view(V_FX);
     w.fx_title = up_text(v, 16, 14, 580, F20, C_AMBER, "");
     up_button(v, 632, 8, 160, 36, "ANOTHER SONG", NULL, on_pick_song, NULL);
-    group(v, 8, "COMPRESSOR", "Evens out loud and quiet", &w.comp, &w.comp_l, (void *)0, S_THRESHOLD, cn);
-    group(v, 408, "REVERB", "Puts it in a room", &w.rev, &w.rev_l, (void *)1, S_SIZE, rn);
-    w.hear = up_button(v, 8, 366, 220, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
+    lv_obj_t *g = up_box(v, 8, 52, 256, 300, C_ROW, 8);
+    up_text(g, 16, 12, 0, F20, C_TEXT, "EQUALIZER");
+    up_text(g, 16, 38, 0, F14, C_MUTED, "Tone, in five bands");
+    w.eq[0] = up_button(g, 178, 8, 66, 28, "", &w.eq_l[0], on_switch, (void *)0);
+    g = up_box(g, 16, 84, 224, 200, C_ROW, 0);
+    w.curve[0] = eq_picture(g, 224, 130);
+    up_button(g, 0, 150, 224, 48, LV_SYMBOL_EDIT "  ADJUST", NULL, on_open_eq, NULL);
+    group(v, 272, "COMPRESSOR", "Evens out loud and quiet", &w.comp, &w.comp_l, (void *)1, S_THRESHOLD, cn);
+    group(v, 536, "REVERB", "Puts it in a room", &w.rev, &w.rev_l, (void *)2, S_SIZE, rn);
+    up_button(v, 186, 366, 170, 56, "SPEECH FILTER", NULL, on_save, (void *)1);
+    w.hear = up_button(v, 8, 366, 170, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
     up_button(v, 408, 366, 150, 56, "", &w.fmt_l, on_fmt, NULL);
     w.save = up_button(v, 566, 366, 226, 56, LV_SYMBOL_SAVE "  SAVE AS A NEW SONG", NULL, on_save, NULL);
     const int32_t init[S_COUNT] = { w.fx.threshold, w.fx.ratio, w.fx.gain, w.fx.size, w.fx.tone, w.fx.mix };
     for (int i = 0; i < S_COUNT; i++) lv_slider_set_value(w.fader[i], init[i], LV_ANIM_OFF);
+
+    /* equalizer */
+    v = mk_view(V_EQ);
+    g = up_box(v, 8, 8, EQ_W, EQ_H, C_FACE, 0);
+    w.curve[1] = eq_picture(g, EQ_W, EQ_H);
+    up_text(g, 192, EQ_H - 20, 0, F14, C_MUTED, "100");
+    up_text(g, 450, EQ_H - 20, 0, F14, C_MUTED, "1k");
+    up_text(g, 712, EQ_H - 20, 0, F14, C_MUTED, "10k Hz");
+    for (int i = 0; i < FX_BANDS; i++) {
+        w.dot[i] = up_box(g, 0, 0, 18, 18, C_KEY, 9);
+        lv_obj_set_clickable(w.dot[i], false);
+        w.band_b[i] = up_button(v, 8 + i * 158, 206, 152, 44, "", &w.band_l[i], on_band, (void *)(intptr_t)i);
+    }
+    lv_obj_t *touch = up_box(g, 0, 0, EQ_W, EQ_H, C_FACE, 0);
+    lv_obj_set_style_bg_opa(touch, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(touch, true);
+    lv_obj_add_event_cb(touch, on_curve, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(touch, on_curve, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(touch, on_curve, LV_EVENT_RELEASED, NULL);
+    static const int16_t elo[E_COUNT] = { 0, -12, 0 }, ehi[E_COUNT] = { 120, 12, 20 };
+    for (int i = 0; i < E_COUNT; i++) {
+        const int x = 8 + i * 264;
+        up_text(v, x + 8, 266, 0, F14, C_TEXT, en[i]);
+        w.eqv[i] = up_text(v, x + 160, 266, 88, F14, C_AMBER, "");
+        lv_obj_set_style_text_align(w.eqv[i], LV_TEXT_ALIGN_RIGHT, 0);
+        w.eqf[i] = up_fader(v, x + 20, 306, 216, elo[i], ehi[i], on_eq_fader, (void *)(intptr_t)i);
+    }
+    w.hear2 = up_button(v, 8, 366, 220, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear2_l, on_hear, NULL);
+    up_button(v, 458, 366, 160, 56, "ALL FLAT", NULL, on_flat, NULL);
+    w.eq[1] = up_button(v, 632, 366, 160, 56, "", &w.eq_l[1], on_switch, (void *)0);
+    fx_values();
 
     w.note = up_text(w.scr, 120, 424, 560, F20, C_FACE, "");
     lv_obj_set_height(w.note, 40);

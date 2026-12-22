@@ -194,6 +194,8 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
         tb_field(&t, "ENCODER", g->encoder);
         tb_field(&t, "TAPEDECK_ID", g->track_id);
         tb_field(&t, "TAPEDECK_RECORDED", g->recorded);
+        tb_field(&t, "TAPEDECK_SOURCE", g->source);
+        tb_field(&t, "LOCATION", g->place);
         if (g->partial) tb_field(&t, "TAPEDECK_PARTIAL", "1");
         if (g->cover_jpeg && g->cover_len) tb_picture(&t, g->cover_jpeg, g->cover_len);
     }
@@ -259,7 +261,7 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     w->head_len = 27 + hn / 255 + 1 + hn;
 
     size_t need = oo_tags_size(tags);
-    w->tags_len = need > tags_reserve ? need : tags_reserve;
+    w->tags_len = (need > tags_reserve ? need : tags_reserve) + OO_LABEL_ROOM;
     int pages = 0;
     if (write_tags(w->f, w->serial, tags, w->tags_len, &pages) != 0) goto fail;
     w->seq = 1 + pages;
@@ -492,6 +494,63 @@ static int patch_page(bf_t *f, uint64_t off, bool set_granule, uint64_t granule)
     bool ok = bf_seek(f, off) == 0 && bf_write(f, p, pi.len) == pi.len;
     free(p);
     return ok ? 0 : -1;
+}
+
+/* ---- the tags alone, for tag_edit ------------------------------------------------------------- */
+uint8_t *oo_tags_read(bf_t *f, uint64_t *at, size_t *len)
+{
+    crc_init();
+    page_info_t pi;
+    if (read_page(f, 0, &pi, NULL)) return NULL;
+    uint64_t off = *at = pi.len;
+    uint8_t *pkt = NULL, *pg = NULL;
+    *len = 0;
+    do {
+        uint8_t *t = NULL;
+        if (*len > 4u * 1024 * 1024 || read_page(f, off, &pi, &pg)) { free(pkt); return NULL; }
+        t = realloc(pkt, *len + pi.body + 1);
+        if (!t) { free(pg); free(pkt); return NULL; }
+        pkt = t;
+        memcpy(pkt + *len, pg + (pi.len - pi.body), pi.body);
+        *len += pi.body;
+        /* pages as we make them: full but for the last, which holds nothing else */
+        bool ours = pi.last_lace != 255 || pg[26] == MAX_LACING;
+        for (int i = 0; ours && i + 1 < pg[26]; i++) ours = pg[27 + i] == 255;
+        free(pg);
+        if (!ours) { free(pkt); return NULL; }
+        off += pi.len;
+    } while (pi.last_lace == 255);
+    return pkt;
+}
+
+uint8_t *oo_tags_pages(bf_t *f, const uint8_t *pkt, size_t len, size_t *total)
+{
+    page_info_t pi;
+    uint8_t *pg = NULL;
+    if (read_page(f, 0, &pi, &pg)) return NULL;
+    const uint32_t serial = rd32(pg + 14);
+    free(pg);
+    size_t laces = len / 255 + 1, n = 0, done = 0;
+    uint8_t *out = malloc(len + laces + (laces / MAX_LACING + 1) * 27);
+    for (uint32_t seq = 1; out && laces; seq++) {
+        const size_t k = laces > MAX_LACING ? MAX_LACING : laces, body = laces > MAX_LACING ? MAX_LACING * 255u : len - done;
+        uint8_t *h = out + n;
+        memset(h, 0, 27);
+        memcpy(h, "OggS", 4);
+        h[5] = seq > 1;
+        le32(h + 14, serial);
+        le32(h + 18, seq);
+        h[26] = (uint8_t)k;
+        memset(h + 27, 255, k);
+        laces -= k;
+        if (!laces) h[27 + k - 1] = (uint8_t)(len % 255);
+        memcpy(h + 27 + k, pkt + done, body);
+        done += body;
+        le32(h + 22, crc_update(0, h, 27 + k + body));
+        n += 27 + k + body;
+    }
+    *total = n;
+    return out;
 }
 
 /* ---- JPEG size --------------------------------------------------------------------------------- */

@@ -2,7 +2,7 @@
 #include <string.h>
 
 enum { D_IFACE = 0x04, D_EP = 0x05, D_CS_IFACE = 0x24, D_CS_EP = 0x25 };
-enum { AC_IN_TERM = 0x02, AC_OUT_TERM = 0x03, AC2_CLOCK = 0x0A, AC2_SELECTOR = 0x0B, AC2_MULTIPLIER = 0x0C };
+enum { AC_IN_TERM = 0x02, AC_OUT_TERM = 0x03, AC_MIXER = 0x04, AC_SELECT = 0x05, AC_FEATURE = 0x06, AC2_CLOCK = 0x0A, AC2_SELECTOR = 0x0B, AC2_MULTIPLIER = 0x0C };
 
 static uint32_t le(const uint8_t *p, int n) { uint32_t v = 0; while (n--) v = v << 8 | p[n]; return v; }
 
@@ -52,18 +52,26 @@ static void find_clock(const uint8_t *cfg, size_t len, ua_alt_t *a, uint8_t term
     }
 }
 
-int ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max)
+/* the speakers a class 1.0 stream is for: its terminal knows */
+static uint32_t terminal_mask(const uint8_t *cfg, size_t len, const ua_alt_t *a)
+{
+    const uint8_t *d = entity(cfg, len, a->ac_iface, a->terminal);
+    return d && d[2] == AC_IN_TERM && d[0] >= 10 && d[7] == a->channels ? le(d + 8, 2) : 0;
+}
+
+static int parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max, bool speaker)
 {
     int n = 0;
     ua_alt_t a;
-    uint8_t ac = 0, terminal = 0;
+    uint8_t ac = 0;
     bool in_as = false, pcm = false, ep = false;
     size_t off = 0;
     for (;;) {
         const uint8_t *d = next(cfg, len, &off);
         /* an interface descriptor or the end finishes the setting before it */
         if ((!d || d[1] == D_IFACE) && in_as && pcm && ep && a.channels && a.bytes >= 2 && a.bytes <= 4 && a.mps && n < max) {
-            if (a.ver == 2) find_clock(cfg, len, &a, terminal);
+            if (a.ver == 2) find_clock(cfg, len, &a, a.terminal);
+            else if (speaker) a.mask = terminal_mask(cfg, len, &a);
             out[n++] = a;
         }
         if (!d) return n;
@@ -84,11 +92,13 @@ int ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max)
         case D_CS_IFACE:
             if (!in_as || d[0] < 4) break;
             if (d[2] == 1 && a.ver == 1 && d[0] >= 7) {
+                a.terminal = d[3];
                 pcm = le(d + 5, 2) == 1;
             } else if (d[2] == 1 && a.ver == 2 && d[0] >= 11) {
-                terminal = d[3];
+                a.terminal = d[3];
                 pcm = d[5] == 1 && (d[6] & 1);
                 a.channels = d[10];
+                if (d[0] >= 15) a.mask = le(d + 11, 4) & 0x7FFFFFFF;      /* the top bit: "raw data" */
             } else if (d[2] == 2 && d[3] == 1 && a.ver == 1 && d[0] >= 8) {
                 a.channels = d[4];
                 a.bytes = d[5];
@@ -105,9 +115,16 @@ int ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max)
             }
             break;
         case D_EP:
-            /* isochronous, to the host, and not a feedback endpoint */
-            if (in_as && !ep && d[0] >= 7 && (d[2] & 0x80) && (d[3] & 3) == 1 && (d[3] >> 4 & 3) != 1 && d[6]) {
+            if (!in_as || d[0] < 7 || (d[3] & 3) != 1 || !d[6]) break;       /* isochronous only */
+            /* beside a speaker's own endpoint, one to the host is its feedback */
+            if (!speaker && !(d[2] & 0x80)) pcm = false;                      /* a speaker's setting: not for the microphone */
+            else if (speaker && (d[2] & 0x80)) {
+                a.fb_ep = d[2];
+                a.fb_mps = (uint16_t)(le(d + 4, 2) & 0x7FF);
+                a.fb_interval = d[6];
+            } else if (!ep && (speaker || (d[2] & 0x80)) && (d[3] >> 4 & 3) != 1) {
                 ep = true;
+                a.async = (d[3] >> 2 & 3) == 1;
                 a.ep = d[2];
                 a.mps = (uint16_t)(le(d + 4, 2) & 0x7FF);
                 a.multi = le(d + 4, 2) >> 11 & 3;
@@ -119,6 +136,73 @@ int ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max)
             break;
         }
     }
+}
+
+int ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max) { return parse(cfg, len, out, max, false); }
+int ua_parse_out(const uint8_t *cfg, size_t len, ua_alt_t *out, int max) { return parse(cfg, len, out, max, true); }
+
+/* does what comes out of this entity come from the terminal? */
+static bool comes_from(const uint8_t *cfg, size_t len, uint8_t ac, uint8_t id, uint8_t terminal)
+{
+    for (int hop = 0; hop < 8 && id; hop++) {
+        if (id == terminal) return true;
+        const uint8_t *d = entity(cfg, len, ac, id);
+        if (!d) return false;
+        if (d[2] == AC_FEATURE) id = d[4];
+        else if ((d[2] == AC_MIXER || d[2] == AC_SELECT) && d[0] >= 6 && d[4]) id = d[5];       /* the first input */
+        else if (d[2] >= 7 && d[2] <= 9 && d[0] >= 8 && d[6]) id = d[7];                         /* some processing */
+        else return false;
+    }
+    return false;
+}
+
+/* one entry for all together, then one for each channel; 2.0: two bits per control, 3 = can be set */
+static void feature(const uint8_t *d, uint8_t ver, ua_feature_t *f)
+{
+    memset(f, 0, sizeof *f);
+    f->unit = d[3];
+    int size = ver == 2 ? 4 : d[5], at = ver == 2 ? 5 : 6;
+    for (int ch = 0; size && ch < 32 && at + size < d[0]; ch++, at += size) {
+        if (ver == 2 ? (d[at] & 3) == 3 : d[at] & 1) f->mute |= 1u << ch;
+        if (ver == 2 ? (d[at] >> 2 & 3) == 3 : d[at] >> 1 & 1) f->volume |= 1u << ch;
+    }
+}
+
+bool ua_feature_in(const uint8_t *cfg, size_t len, uint8_t ver, uint8_t ac, uint8_t terminal, ua_feature_t *f)
+{
+    const uint8_t *d = entity(cfg, len, ac, terminal);
+    if (!d || d[2] != AC_OUT_TERM || d[0] < 8) return false;
+    uint8_t id = d[7];
+    for (int hop = 0; hop < 4 && id && (d = entity(cfg, len, ac, id)) && d[2] == AC_FEATURE && d[0] >= 7; hop++) {
+        feature(d, ver, f);
+        if (f->volume) return true;
+        id = d[4];
+    }
+    return false;
+}
+
+bool ua_feature(const uint8_t *cfg, size_t len, uint8_t ver, uint8_t ac, uint8_t terminal, ua_feature_t *f)
+{
+    bool in = false;
+    size_t off = 0;
+    for (const uint8_t *d; (d = next(cfg, len, &off));) {
+        if (d[1] == D_IFACE && d[0] >= 9) in = d[2] == ac && d[5] == 1 && d[6] == 1;
+        if (!in || d[1] != D_CS_IFACE || d[0] < 7 || d[2] != AC_FEATURE || !comes_from(cfg, len, ac, d[4], terminal)) continue;
+        feature(d, ver, f);
+        return true;
+    }
+    return false;
+}
+
+uint32_t ua_feedback(const uint8_t *p, size_t n, uint32_t nominal)
+{
+    if (n < 3 || !nominal) return 0;
+    uint64_t v = le(p, n > 4 ? 4 : (int)n), half = nominal / 2;
+    if (!v) return 0;
+    while (v < nominal - nominal / 4) v <<= 1;
+    while (v > nominal + half) v >>= 1;
+    /* a clock is off by a tenth of a percent at the very most; a device filling up asks for a little more */
+    return v > nominal - nominal / 8 && v < nominal + nominal / 8 ? (uint32_t)v : 0;
 }
 
 void ua_add_ranges(ua_alt_t *a, const uint8_t *data, size_t len)
@@ -169,6 +253,24 @@ ua_fit_t ua_choose_raw(const ua_alt_t *a, int n, bool hs, uint32_t max_rate, int
         for (uint32_t r = 0; r < sizeof want / sizeof *want; r++) {
             if (want[r] > max_rate || !has_rate(&a[i], want[r]) || want[r] / pps * a[i].channels * a[i].bytes > a[i].mps) continue;
             uint32_t score = a[i].channels * 100u + (a[i].bits > 16 ? 50 : 0) + 10 - r;
+            if (score > best) { best = score; *idx = i; *rate = want[r]; }
+            break;
+        }
+    }
+    return best ? UA_OK : UA_NONE;
+}
+
+ua_fit_t ua_choose_out(const ua_alt_t *a, int n, bool hs, uint16_t max_mps, int *idx, uint32_t *rate)
+{
+    static const uint32_t want[] = { 48000, 44100, 96000, 88200, 192000, 176400, 32000, 24000, 22050, 16000 };
+    enum { RATES = sizeof want / sizeof *want };
+    int best = 0;
+    for (int i = 0; i < n; i++) {
+        if (a[i].multi || !a[i].interval || a[i].interval > 5 || a[i].bits < 16 || a[i].bits > a[i].bytes * 8 || a[i].channels > UA_RAW_CH || a[i].mps > max_mps) continue;
+        uint32_t pps = (hs ? 8000u : 1000u) >> (a[i].interval - 1);
+        for (int r = 0; r < RATES; r++) {
+            if (!has_rate(&a[i], want[r]) || (want[r] + pps - 1) / pps * a[i].channels * a[i].bytes > a[i].mps) continue;
+            int score = 1000 * a[i].channels + 20 * (RATES - r) + (a[i].bits > 16);
             if (score > best) { best = score; *idx = i; *rate = want[r]; }
             break;
         }

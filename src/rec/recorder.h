@@ -31,13 +31,21 @@ esp_err_t recorder_init(void);          /* after SD mount: dirs, buffers, crash 
 void      recorder_new_tape(void);      /* REC pressed: next "Tape NN" playlist */
 /* MIC: 48 kHz stereo, VOICE: 16 kHz mono; recorder_push_pcm brings the audio. */
 typedef enum { REC_IN_PHONE, REC_IN_MIC, REC_IN_VOICE } rec_input_t;
+/* A microphone is on and the deck waits for PLAY: from now on the last `ms` of its sound are kept, less if
+ * that doesn't fit (2 MB), and recorder_start with the same input and format puts them at the start of the tape. */
+void      recorder_ready(rec_input_t input, const wav_fmt_t *wav, unsigned ms);
+void      recorder_unready(void);       /* and forget them */
+uint32_t  recorder_ready_ms(void);      /* kept so far */
 /* wav: the microphone's sound goes into a WAV file in this format, NULL: Opus. With anything other than
  * the two formats above it comes by recorder_push_raw. */
-esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wav);
+esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wav, bool flac);   /* flac: rather than WAV, if it can hold that */
 void      recorder_pause(bool paused);
 bool      recorder_is_running(void);
 bool      recorder_is_paused(void);
 void      recorder_stop(void);          /* closes the current track (blocking) */
+
+/* The name of the phone or microphone, for the tags. When it is known, any time. */
+void      recorder_set_source(const char *name);
 
 /* Producers (called from the Bluetooth task, or the mic task). */
 void      recorder_set_input_codec(const td_codec_info_t *codec);

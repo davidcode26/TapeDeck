@@ -1,7 +1,7 @@
 #pragma once
 /*
- * What a USB microphone can do, read from its configuration descriptor: USB Audio Class 1.0 and 2.0,
- * full and high speed. Portable C; the device is untrusted, so every length is checked.
+ * What a USB microphone or speaker can do, read from its configuration descriptor: USB Audio Class 1.0
+ * and 2.0, full and high speed. Portable C; the device is untrusted, so every length is checked.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -21,10 +21,17 @@ typedef struct {
     bool     rate_ctl;              /* class 1.0: the endpoint takes a rate */
     uint8_t  nrates;                /* 0: anything from rate_min to rate_max */
     uint32_t rates[UA_RATES], rate_min, rate_max;
+    uint8_t  terminal;              /* where the sound enters the device, or leaves it */
+    /* speakers only */
+    uint32_t mask;                  /* which speaker each channel is, as in a WAV file; 0: it doesn't say */
+    bool     async;                 /* it plays at its own clock's speed … */
+    uint8_t  fb_ep, fb_interval;    /* … and says how fast that is here (0: it doesn't) */
+    uint16_t fb_mps;
 } ua_alt_t;
 
 /* PCM microphone settings found, at most max. Class 2.0 ones have no rates yet: see ua_add_ranges. */
 int  ua_parse(const uint8_t *cfg, size_t len, ua_alt_t *out, int max);
+int  ua_parse_out(const uint8_t *cfg, size_t len, ua_alt_t *out, int max);      /* the same for speakers */
 /* the clock behind input pin (from 1) of a clock selector, or 0 */
 uint8_t ua_selector_pin(const uint8_t *cfg, size_t len, uint8_t ac_iface, uint8_t selector, uint8_t pin);
 /* the answer to a class 2.0 "range" request for the clock's rate */
@@ -37,3 +44,17 @@ ua_fit_t ua_choose(const ua_alt_t *a, int n, bool high_speed, int *idx, uint32_t
  * highest rate up to max_rate. UA_OK or UA_NONE. */
 #define UA_RAW_CH 32
 ua_fit_t ua_choose_raw(const ua_alt_t *a, int n, bool high_speed, uint32_t max_rate, int *idx, uint32_t *rate);
+/* The best one to play to: most channels, then the rate: 48 kHz, 44.1, higher
+ * ones, lower ones; then over 16 bit. max_mps: the
+ * largest packet the host can send. */
+ua_fit_t ua_choose_out(const ua_alt_t *a, int n, bool high_speed, uint16_t max_mps, int *idx, uint32_t *rate);
+
+/* The volume control on the way from terminal to the speakers. False: there is none. */
+typedef struct { uint8_t unit; uint32_t mute, volume; } ua_feature_t;    /* bits: 0 all channels together, 1 the first, … */
+bool ua_feature(const uint8_t *cfg, size_t len, uint8_t ver, uint8_t ac_iface, uint8_t terminal, ua_feature_t *f);
+/* The one next to a microphone stream's terminal. Not past a mixer or a selector: the channels there may be others. */
+bool ua_feature_in(const uint8_t *cfg, size_t len, uint8_t ver, uint8_t ac_iface, uint8_t terminal, ua_feature_t *f);
+
+/* A feedback packet: frames wanted per (micro)frame, 16.16. nominal: what the rate comes to. Devices
+ * disagree about the format, so it is told by the size of the number. 0: nonsense. */
+uint32_t ua_feedback(const uint8_t *p, size_t n, uint32_t nominal);

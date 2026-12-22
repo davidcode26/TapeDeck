@@ -107,7 +107,7 @@ typedef int nvs_handle_t;
 static inline int nvs_open(const char *n, int m, nvs_handle_t *h) { (void)n; (void)m; *h = 1; return 0; }
 static inline int nvs_get_u16(nvs_handle_t h, const char *k, uint16_t *v) { (void)h; (void)k; (void)v; return -1; }
 static inline int nvs_set_u16(nvs_handle_t h, const char *k, uint16_t v) { (void)h; (void)k; (void)v; return 0; }
-#define nvs_commit(h) ((void)(h))
+static inline int nvs_commit(nvs_handle_t h) { (void)h; return 0; }
 #define nvs_close(h) ((void)(h))
 
 #define ESP_EVENT_DECLARE_BASE(x) extern const char *x

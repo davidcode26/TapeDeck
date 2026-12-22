@@ -12,12 +12,16 @@
 #include "app/app_state.h"
 #include "app/app_controller.h"
 #include "rec/recorder.h"
+#include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "lib/history.h"
 #include "app/clock.h"
+#include "app/power.h"
 #include "play/player.h"
+#include "audio/usb_client.h"
 #include "audio/usb_mic.h"
+#include "audio/usb_spk.h"
 #include "ui/ui.h"
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
@@ -59,6 +63,7 @@ void app_main(void)
         if (recorder_init() != ESP_OK) ESP_LOGE(TAG, "recorder init failed");
         library_init();                  /* from its index; the controller then checks the card */
         thumbs_init(TD_ROOT);
+        labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
         history_on_played(library_heard);
         history_enable(app_settings()->history);
@@ -70,11 +75,14 @@ void app_main(void)
     vTaskDelay(pdMS_TO_TICKS(1500));     /* let the reels turn once on the boot screen */
     ui_show_deck();
     app_controller_init();
-    usb_mic_init();                      /* after the controller: it reports what is plugged in */
+    usb_mic_init();                      /* after the controller: they report what is plugged in */
+    usb_spk_init();
+    uc_run();
     if (!sd_ok) ui_flash("No SD card: insert one (exFAT or FAT32)");
     esp_timer_handle_t t;
     const esp_timer_create_args_t ta = { .callback = log_memory, .name = "memory" };
     if (esp_timer_create(&ta, &t) == ESP_OK) esp_timer_start_periodic(t, 10 * 60 * 1000000ull);
     log_memory(NULL);
+    power_init();
     ESP_LOGI(TAG, "ready on %s: press REC to record", board_name());
 }

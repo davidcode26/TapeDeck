@@ -31,7 +31,18 @@ esp_err_t board_display_start(void)
 bool      board_display_lock(uint32_t t)        { return bsp_display_lock(t); }
 void      board_display_unlock(void)            { bsp_display_unlock(); }
 void      board_backlight(bool on)              { (void)on; }       /* not switchable on this board */
-esp_err_t board_sd_mount(void)                  { return bsp_sdcard_mount(); }
+/* no battery either, so it never sleeps */
+void      board_panel(bool on)                  { (void)on; }
+void      board_display_tick(bool on)           { (void)on; }
+int       board_touch_int(void)                 { return -1; }
+void      board_touch_sleep(bool on)            { (void)on; }
+bool      board_sd_sleep(bool on)               { return !on; }
+esp_err_t board_sd_mount(void)
+{
+    const esp_vfs_fat_sdmmc_mount_config_t mount = { .format_if_mount_failed = false, .max_files = BOARD_SD_FILES, .allocation_unit_size = 16 * 1024 };
+    bsp_sdcard_cfg_t cfg = { .mount = &mount };
+    return bsp_sdcard_sdmmc_mount(&cfg);
+}
 void      board_amp_off(void)                   { gpio_set_level(BSP_POWER_AMP_IO, 0); }
 esp_codec_dev_handle_t board_codec(void)
 {

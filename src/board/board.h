@@ -19,6 +19,8 @@ typedef struct {
     uint8_t percent;            /* state of charge, 0..100 */
     bool    charging;
     bool    on_battery;         /* nothing plugged in: the battery is running the board */
+    int     mv, ma;             /* now; ma positive = being used */
+    int     left_mah, count;    /* left by the gauge's reckoning, and its charge counter as it is */
 } board_battery_t;
 
 const char *board_name(void);
@@ -28,6 +30,14 @@ esp_err_t board_display_start(void);
 bool      board_display_lock(uint32_t timeout_ms);     /* 0 = wait forever */
 void      board_display_unlock(void);
 void      board_backlight(bool on);                    /* no-op if the board cannot switch it */
+/* Holding the display lock: */
+void      board_panel(bool on);                        /* the display controller itself; off, nothing is drawn. Likewise */
+void      board_display_tick(bool on);                 /* the clock LVGL runs by */
+/* For light sleep: */
+int       board_touch_int(void);                       /* the pin that shows a touch, -1: none */
+void      board_touch_sleep(bool on);
+#define BOARD_SD_FILES 12        /* open at once through fopen (lib/bigfile doesn't count); a tape needs 2, the rest is for whoever works beside it */
+bool      board_sd_sleep(bool on);                     /* unmounts and switches off. on: false = it stays; off: false = no card any more */
 
 esp_err_t board_sd_mount(void);                        /* at BOARD_SD_ROOT; never formats */
 bool      board_sd_space(uint64_t *total, uint64_t *free_bytes);   /* false: no card */

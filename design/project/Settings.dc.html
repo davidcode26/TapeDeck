@@ -28,17 +28,17 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
 
   <div style="position: absolute; left: 16px; top: 58px; width: 768px; height: 410px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;">
     <sc-for list="{{columns}}" as="col" hint-placeholder-count="2">
-      <div style="display: flex; flex-direction: column; gap: 2px; padding: 4px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
+      <div style="display: flex; flex-direction: column; gap: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 3px 14px; background: #242328; border: 1px solid #34333a; border-radius: 8px;">
         <div style="align-self: flex-start; padding: 2px 8px; margin-bottom: 1px; background: #111; color: #F4F1EA; font-size: 13px; font-weight: 700; letter-spacing: 2px; transform: rotate(-1deg);">{{col.title}}</div>
         <sc-for list="{{col.rows}}" as="r" hint-placeholder-count="6">
-          <div style="display: flex; align-items: center; gap: 8px; min-height: 36px; border-bottom: 1px solid #302f35;">
+          <div style="display: flex; align-items: center; gap: 8px; flex: none; height: 32px; box-sizing: border-box; border-bottom: 1px solid #302f35;">
             <div style="display: flex; flex-direction: column; flex-grow: 1; min-width: 0;">
-              <span style="font-size: 16px; line-height: 18px; font-weight: 600;">{{r.label}}</span>
-              <span style="font-size: 12px; line-height: 14px; color: #A8A4AE;">{{r.hint}}</span>
+              <span style="font-size: 16px; line-height: 17px; font-weight: 600;">{{r.label}}</span>
+              <span style="font-size: 12px; line-height: 13px; color: #A8A4AE;">{{r.hint}}</span>
             </div>
             <sc-if value="{{r.isToggle}}" hint-placeholder-val="{{ true }}">
-              <button type="button" role="switch" aria-checked="{{r.checked}}" aria-label="{{r.label}}" onClick="{{r.toggle}}" style="position: relative; width: 54px; height: 30px; flex-shrink: 0; border-radius: 15px; border: 1px solid #55535a; background: {{r.track}}; cursor: pointer; padding: 0;">
-                <span style="position: absolute; top: 2px; left: {{r.knobLeft}}; width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(#F4F2F7, #A9A5AF); box-shadow: 0 1px 2px rgba(0,0,0,.5);"></span>
+              <button type="button" role="switch" aria-checked="{{r.checked}}" aria-label="{{r.label}}" onClick="{{r.toggle}}" style="position: relative; width: 54px; height: 26px; flex-shrink: 0; border-radius: 15px; border: 1px solid #55535a; background: {{r.track}}; cursor: pointer; padding: 0;">
+                <span style="position: absolute; top: 2px; left: {{r.knobLeft}}; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(#F4F2F7, #A9A5AF); box-shadow: 0 1px 2px rgba(0,0,0,.5);"></span>
               </button>
             </sc-if>
             <sc-if value="{{r.isChoice}}" hint-placeholder-val="{{ false }}">
@@ -53,6 +53,18 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       </div>
     </sc-for>
   </div>
+  <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 0; top: 0; width: 800px; height: 480px; background: rgba(0,0,0,.6);">
+      <div role="dialog" aria-label="Erase all history?" style="position: absolute; left: 190px; top: 140px; width: 420px; height: 200px; box-sizing: border-box; padding: 26px 24px; border: 1px solid #55535a; border-radius: 8px; background: #242328; text-align: center;">
+        <div style="font-size: 24px; font-weight: 700;">Erase all history?</div>
+        <div style="margin: 8px 0 20px; font-size: 16px; color: #C9C5CF;">Every page, for every year. This can't be undone.<br>Your songs and tapes stay.</div>
+        <div style="display: flex; gap: 14px;">
+          <button type="button" onClick="{{keep}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; flex: 1; height: 46px;">KEEP IT</button>
+          <button type="button" onClick="{{erase}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; flex: 1; height: 46px; border-color: #D2352C; background: #D2352C; color: #fff;">ERASE</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
@@ -60,13 +72,13 @@ class Component extends DCLogic {
   constructor(props) {
     super(props);
     this.state = {
-      source: 'PHONE', miclevel: 'AUTO', nr: false, blank: '5 min', mode: 'DIRECT', micfmt: 'OPUS', usbkhz: '48', voice: 'NORMAL', echo: true, bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
-      reconnect: true, resume: true, counter: '000', sounds: true, tape: 'OFF',
+      source: 'PHONE', miclevel: 'AUTO', nr: false, blank: '5 min', touchwake: '10 min', mode: 'DIRECT', micfmt: 'OPUS', prerec: '5 S BEFORE', usbkhz: '48', voice: 'NORMAL', echo: true, bitrate: '160', noaac: 'USE OPUS', split: true, partial: true, minlen: '20 s',
+      reconnect: true, resume: true, counter: '000', sounds: true, tape: 'OFF', asking: false, erased: false,
     };
   }
   renderVals() {
     const st = this.state;
-    const chipBase = "height: 30px; padding: 0 9px; border: 0; border-radius: 3px; font-family: 'Barlow Condensed', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: .5px; cursor: pointer;";
+    const chipBase = "height: 26px; padding: 0 9px; border: 0; border-radius: 3px; font-family: 'Barlow Condensed', sans-serif; font-size: 13px; font-weight: 700; letter-spacing: .5px; cursor: pointer;";
     const choice = (key, label, hint, opts) => ({
       label, hint, isChoice: true, isToggle: false,
       options: opts.map((o) => ({
@@ -79,17 +91,20 @@ class Component extends DCLogic {
       label, hint, isToggle: true, isChoice: false,
       checked: st[key] ? 'true' : 'false',
       track: st[key] ? '#FFB547' : '#0B0A0C',
-      knobLeft: st[key] ? '26px' : '2px',
+      knobLeft: st[key] ? '30px' : '2px',
       toggle: () => this.setState({ [key]: !st[key] }),
     });
+    const button = (label, hint, text, go) => ({ label, hint, isChoice: true, isToggle: false, options: [{ label: text, sel: 'false', style: chipBase + ' background: transparent; color: #FFB547;', pick: go }] });
     return {
+      asking: st.asking, keep: () => this.setState({ asking: false }), erase: () => this.setState({ asking: false, erased: true }),
       columns: [
         { title: 'RECORDING', rows: [
           choice('source', 'Record from', 'Phone or microphone', ['PHONE', 'MICS', 'USB', 'HEADSET']),
           choice('miclevel', 'Microphone level', 'By hand: use the fader on the deck', ['AUTO', 'BY HAND']),
           toggle('nr', 'Noise reduction', 'For speech: 16 kHz mono'),
-          choice('micfmt', 'Microphones record to', 'WAV: every sample, larger files', ['OPUS', 'WAV']),
-          choice('usbkhz', 'USB microphone to WAV', 'Highest rate, kHz', ['48', '96', '192']),
+          choice('micfmt', 'Microphones record to', 'FLAC: no loss, about 60 % of WAV', ['OPUS', 'FLAC', 'WAV']),
+          choice('prerec', 'Microphones start the tape', 'Nothing is missed at the start', ['AT PLAY', '5 S BEFORE']),
+          choice('usbkhz', 'USB mic to FLAC or WAV', 'Highest rate, kHz', ['48', '96', '192']),
           choice('mode', 'Type (phone)', 'DIRECT: AAC to .m4a · OPUS: transcode', ['DIRECT', 'OPUS']),
           choice('bitrate', 'Opus bitrate', 'kbps, VBR', ['128', '160', '192', '256']),
           choice('noaac', 'No AAC from phone?', 'In DIRECT mode', ['USE OPUS', 'SKIP']),
@@ -104,7 +119,9 @@ class Component extends DCLogic {
           toggle('echo', 'Echo on the voice', 'For singing along'),
           choice('counter', 'Tape counter', 'Mechanical digits or time', ['000', 'M:SS']),
           choice('blank', 'Blank screen after', 'On battery, also during tapes', ['NEVER', '1 min', '5 min']),
+          choice('touchwake', 'Asleep: touch wakes for', 'On battery. Then only BOOT', ['BOOT', '10 min', '1 h', 'ALWAYS']),
           toggle('sounds', 'Deck sounds', 'Key clunks and motor whirr'),
+          button('Erase all history', st.erased ? 'Nothing written down' : 'Every page, for every year', 'ERASE', () => this.setState({ asking: true })),
           choice('tape', 'Tape length', 'Auto-stop, just for fun', ['OFF', 'C60', 'C90']),
           choice('web', 'Storage', 'SD 58.2 GB free · ≈61 h of tape', ['DETAILS']),
         ] },

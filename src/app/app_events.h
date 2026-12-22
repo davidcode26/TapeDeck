@@ -36,12 +36,15 @@ typedef enum {
     TD_EVT_SPEAKER_DISCONNECTED,
     TD_EVT_SPEAKER_CODEC,          /* td_codec_info_t: what the speaker accepted */
     TD_EVT_SPEAKER_STREAMING,      /* bool: A2DP media started / suspended       */
+    TD_EVT_SPEAKER_VOLUME,         /* uint8_t 0..127: turned on the speaker      */
+    TD_EVT_VOLUME_SAVE,            /* nobody has turned it for a while           */
     TD_EVT_SPEAKER_REMOTE,         /* td_key_t: a button pressed on the speaker  */
     TD_EVT_PLAYBACK_TRACK,         /* td_now_playing_t                           */
     TD_EVT_PLAYBACK_STATE,         /* td_play_state_t                            */
     TD_EVT_PLAYBACK_POS,           /* uint32_t ms, about once a second           */
     TD_EVT_PLAYBACK_ART,           /* td_cover_art_t of the now-playing track    */
     TD_EVT_PLAYBACK_ENDED,         /* reached the end of the queue               */
+    TD_EVT_PLAYBACK_CANT,          /* td_cant_play_t: skipped, no decoder for it */
 
     /* Levels for the VU meters, ~30 Hz */
     TD_EVT_VU_LEVELS,              /* td_vu_t                                    */
@@ -65,16 +68,24 @@ typedef enum {
     TD_EVT_UI_COUNTER_RESET,
     TD_EVT_UI_PLAY_LIST,           /* td_list_req_t                              */
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
+    TD_EVT_UI_LABEL,               /* td_label_t: a name for a recording or a tape */
     TD_EVT_UI_HISTORY,             /* open the history calendar                  */
     TD_EVT_UI_CLEAR_HISTORY,
     TD_EVT_UI_SET_CLOCK,           /* int64_t, local time                        */
 
     TD_EVT_USB_MIC,                /* td_usb_mic_t: plugged in or out            */
+    TD_EVT_USB_SPK,                /* td_usb_spk_t: likewise, a speaker          */
     TD_EVT_BT_MIC,                 /* td_bt_mic_t: the headset being recorded    */
     TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
+    TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
+    TD_EVT_UI_INPUTS,              /* open the screen for a USB interface's inputs */
+    TD_EVT_UI_INPUT,               /* td_input_change_t                          */
     TD_EVT_UI_WORKBENCH,           /* open the workbench screen                  */
     TD_EVT_UI_FX,                  /* td_fx_req_t: play a song to hear effects on */
     TD_EVT_UI_SING,                /* karaoke: the next microphone, or none      */
+
+    TD_EVT_POWER_LET_GO,           /* left alone on battery: stop, so that it can sleep */
+    TD_EVT_POWER_RADIO_OFF,        /* the same, and Bluetooth isn't needed       */
 
     /* Storage */
     TD_EVT_SD_MOUNTED,
@@ -121,6 +132,8 @@ typedef struct {
     bool     is_thumbnail;  /* 200x200 BIP thumbnail vs. larger native image */
 } td_cover_art_t;
 
+typedef struct { char title[TD_META_STR]; uint8_t channels; } td_cant_play_t;     /* TD_EVT_PLAYBACK_CANT */
+
 typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */
 
 typedef struct {
@@ -146,19 +159,36 @@ typedef struct {
     uint8_t channels;                  /* over 2: records to WAV whatever the settings say */
 } td_usb_mic_t;               /* TD_EVT_USB_MIC */
 
+typedef struct {
+    enum { TD_USB_SPK_READY, TD_USB_SPK_GONE, TD_USB_SPK_UNSUPPORTED } state;
+    char    name[48];
+    uint8_t channels;
+    uint16_t vid, pid;
+} td_usb_spk_t;               /* TD_EVT_USB_SPK */
+
 typedef enum { TD_BT_MIC_READY, TD_BT_MIC_FAILED, TD_BT_MIC_LOST } td_bt_mic_t;   /* TD_EVT_BT_MIC */
 
 /* settings the touch UI can change (applied by app_controller) */
 typedef enum {
     TD_SET_REC_MODE, TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_MIN_TRACK_S, TD_SET_KEEP_PARTIAL,
     TD_SET_SHUFFLE, TD_SET_REPEAT, TD_SET_RESUME, TD_SET_AUTO_RECONNECT,
-    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
-    TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ,
+    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_TOUCH_WAKE_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
+    TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
+/* value: dB; on or off; the inputs to record, a bit each. done: false while a fader is still moving */
+typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint8_t ch; bool done; int32_t value; } td_input_change_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+#define TD_LABEL_NAME  128
+#define TD_LABEL_PLACE 40
+typedef struct {
+    bool tape;                          /* path is the tape's file name without .m3u8; there is no place */
+    bool new_name;                      /* false: only the place changed */
+    char path[256], name[TD_LABEL_NAME], place[64];
+} td_label_t;                 /* TD_EVT_UI_LABEL */
+
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
 typedef struct { uint32_t *ids, n, first; bool shuffle; } td_list_req_t;

@@ -1,4 +1,6 @@
 #include "ui/ui_browse.h"
+#include "app/app_state.h"
+#include "ui/ui_name.h"
 #include "ui/ui_text.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
@@ -52,7 +54,7 @@ typedef struct {
     bool      waiting;
 } spine_t;
 typedef struct { lv_obj_t *box, *shade; spine_t s[ROWS]; int32_t face; } face_t;
-typedef struct { lv_obj_t *row, *no, *title, *dur, *tab; uint32_t i; } case_row_t;
+typedef struct { lv_obj_t *row, *no, *title, *dur, *tab, *pen; uint32_t i; } case_row_t;
 
 static struct {
     lv_obj_t *scr, *empty, *tab[NTABS], *tower, *letters, *back, *back_l;
@@ -72,7 +74,8 @@ static struct {
     int32_t   x_last;
     bool      moved, down;
     /* an open case */
-    lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l;
+    lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen;
+    char      cas_tape[64];                  /* the open case is this tape; "" = an album */
     case_row_t cr[CASE_ROWS];
     lv_image_dsc_t cas_dsc;
     uint16_t *cas_px;
@@ -287,8 +290,11 @@ static void spine_fill(spine_t *s, uint32_t i)
     s->rep = LIB_NONE;
     if (b.view == TAB_TAPES) {
         name = b.lists[i].name;
-        snprintf(title, sizeof title, "%s", name);
-        snprintf(sub, sizeof sub, "%s", strncmp(name, "Mix ", 4) ? "Recorded" : "Your mix");
+        const char *label = playlist_title(name);
+        snprintf(title, sizeof title, "%s", label);
+        if (label != name) snprintf(sub, sizeof sub, "%.*s", (int)(label - name - 1), name);       /* "Tape 07" */
+        else snprintf(sub, sizeof sub, "%s", strncmp(name, "Tape ", 5) ? "Your mix" : "Recorded");
+        name = label;
     } else {
         const lib_shelf_t *sh = shelf();
         ids = library_shelf_songs(sh, i, &n);
@@ -433,7 +439,9 @@ static void case_rows(void)
         lv_obj_set_y(r->row, (int32_t)(r->i * CASE_RH));
         uint32_t id = b.cas_ids[r->i];
         lib_track_t t;
-        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); continue; }
+        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); lv_obj_set_hidden(r->pen, true); continue; }
+        lv_obj_set_hidden(r->pen, !t.ours);
+        lv_obj_set_width(r->title, t.ours ? 306 : 350);
         char no[8], d[16], title[170];
         snprintf(no, sizeof no, "%u", (unsigned)(r->i + 1));
         snprintf(title, sizeof title, "%s%s", t.title, t.partial ? "  (partial)" : "");
@@ -467,6 +475,8 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     free(b.cas_ids);
     b.cas_ids = t;
     b.cas_n = n;
+    b.cas_tape[0] = 0;                                      /* open_item says so if it is one */
+    lv_obj_set_hidden(b.cas_pen, true);
     char ini[8], s[200];
     initial(ini, title);
     ui_label(b.cas_title, title);
@@ -480,6 +490,17 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     lv_obj_scroll_to_y(b.cas_list, 0, LV_ANIM_OFF);
     case_rows();
     case_cover();
+}
+
+static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
+{
+    const char *label = playlist_title(name);
+    char no[24] = "", tape[sizeof b.cas_tape];
+    if (label != name) snprintf(no, sizeof no, "%.*s", (int)(label - name - 1), name);
+    snprintf(tape, sizeof tape, "%s", name);
+    case_open(ids, n, label, no);
+    memcpy(b.cas_tape, tape, sizeof tape);
+    lv_obj_set_hidden(b.cas_pen, false);
 }
 
 static void case_open_album(const uint32_t *ids, uint32_t n)
@@ -503,6 +524,12 @@ static void on_case_tab(lv_event_t *e)
     case_rows();
 }
 
+static void on_case_pen(lv_event_t *e) { (void)e; if (b.cas_tape[0]) ui_name_tape(b.cas_tape); }
+static void on_row_pen(lv_event_t *e)
+{
+    const case_row_t *r = lv_event_get_user_data(e);
+    if (r->i < b.cas_n) ui_name_song(b.cas_ids[r->i]);
+}
 static void on_case_scroll(lv_event_t *e) { (void)e; case_rows(); }
 static void on_case_play(lv_event_t *e)
 {
@@ -526,7 +553,7 @@ static void open_item(uint32_t i)
     if (b.view == TAB_TAPES) {
         uint32_t *ids;
         n = playlist_load(TD_TAPE_DIR, b.lists[i].name, &ids);
-        if (n) case_open(ids, n, b.lists[i].name, "");
+        if (n) tape_open(ids, n, b.lists[i].name);
         else ui_browse_note("Nothing on this tape is in the library any more");
         free(ids);
         return;
@@ -661,7 +688,11 @@ void ui_browse_reload(void)
 {
     if (!b.scr) return;
     bool idle = !b.down && !b.drilled && lv_obj_is_hidden(b.cas) && !lv_anim_get(&b.pos, turn_cb);
-    if (!idle) { b.dirty = true; return; }                  /* not under someone's finger */
+    if (!idle) {                                            /* not under someone's finger */
+        b.dirty = true;
+        if (!lv_obj_is_hidden(b.cas)) case_rows();
+        return;
+    }
     lib_status_t st;
     library_status(&st);
     uint32_t n = library_count();
@@ -678,6 +709,21 @@ void ui_browse_mark_playing(uint32_t id)
     if (!b.scr) return;
     if (b.view == TAB_SONGS && !b.down) rack_refill();
     if (!lv_obj_is_hidden(b.cas)) case_rows();
+}
+
+void ui_browse_tape_named(const char *old, const char *name)
+{
+    if (!b.scr) return;
+    if (!lv_obj_is_hidden(b.cas) && !strcmp(b.cas_tape, old)) {
+        uint32_t *ids = b.cas_ids;                          /* the same songs under another name */
+        const uint32_t n = b.cas_n;
+        const int32_t y = lv_obj_get_scroll_y(b.cas_list);
+        b.cas_ids = NULL;
+        tape_open(ids, n, name);
+        free(ids);
+        lv_obj_scroll_to_y(b.cas_list, y, LV_ANIM_OFF);
+    }
+    if (b.view == TAB_TAPES) ui_browse_reload();
 }
 
 void ui_browse_note(const char *msg)
@@ -819,8 +865,9 @@ static void on_speaker(lv_event_t *e)
 static void spk_state_text(const char *extra)
 {
     char s[120];
-    if (b.spk_name[0]) snprintf(s, sizeof s, "%s %s%s", b.spk_connected ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_REFRESH,
-                                b.spk_name, b.spk_connected ? "" : "  tuning in…");
+    const uint8_t out = app_settings()->output;
+    const char *icon = out == OUT_USB ? LV_SYMBOL_USB : out == OUT_BOARD ? LV_SYMBOL_VOLUME_MAX : b.spk_connected ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_REFRESH;
+    if (b.spk_name[0]) snprintf(s, sizeof s, "%s %s%s", icon, b.spk_name, b.spk_connected ? "" : out == OUT_USB ? "  unplugged" : "  tuning in…");
     else snprintf(s, sizeof s, "%s", extra ? extra : "No speaker yet");
     ui_label(b.spk_state, s);
     ui_label(b.spk_open_l, b.spk_name[0] ? s : LV_SYMBOL_BLUETOOTH "  PICK A SPEAKER");
@@ -1027,8 +1074,9 @@ static void build_case(void)
     lv_obj_set_style_radius(card, 3, 0);
     mk_box(card, 0, 0, 524, 6, lv_color_hex(0xE0533D));
     mk_box(card, 0, 6, 524, 4, lv_color_hex(0xF29A3A));
-    b.cas_title = mk_label(card, 14, 15, 496, &lv_font_montserrat_20, C_INK, "");
-    b.cas_sub = mk_label(card, 14, 40, 496, &lv_font_montserrat_14, C_PENCIL, "");
+    b.cas_title = mk_label(card, 14, 15, 440, &lv_font_montserrat_20, C_INK, "");
+    b.cas_pen = mk_btn(card, 466, 14, 46, 42, LV_SYMBOL_EDIT, NULL, on_case_pen, NULL);
+    b.cas_sub = mk_label(card, 14, 40, 440, &lv_font_montserrat_14, C_PENCIL, "");
     b.cas_list = mk_box(card, 0, 62, 524, 284, C_PAPER);
     lv_obj_set_scrollable(b.cas_list, true);
     lv_obj_set_clickable(b.cas_list, true);
@@ -1049,6 +1097,11 @@ static void build_case(void)
         r->title = mk_label(r->row, 50, 7, 350, &lv_font_montserrat_20, C_INK, "");
         r->dur = mk_label(r->row, 402, 11, 52, &lv_font_montserrat_14, C_PENCIL, "");
         lv_obj_set_style_text_align(r->dur, LV_TEXT_ALIGN_RIGHT, 0);
+        r->pen = mk_box(r->row, 360, 0, 44, CASE_RH - 1, C_PAPER);
+        lv_obj_set_style_bg_color(r->pen, C_MANILA, LV_STATE_PRESSED);
+        lv_obj_set_clickable(r->pen, true);
+        lv_obj_add_event_cb(r->pen, on_row_pen, LV_EVENT_CLICKED, r);
+        lv_obj_center(mk_label(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_SYMBOL_EDIT));
         r->tab = mk_tab(r->row, 468, 3, 42, CASE_RH - 8);
         lv_obj_set_clickable(r->tab, true);
         lv_obj_set_ext_click_area(r->tab, 6);

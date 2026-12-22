@@ -87,20 +87,33 @@ echo "decoded full.opus: $FRAMES frames (source $VALID, afinfo duration above is
 
 echo "== build and run media reader test (reads back what the writers made, and Apple's file)"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_media.c" -o "$OUT/test_media"
+   "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_media.c" -o "$OUT/test_media" -lm
 "$OUT/test_media" "$OUT"
 
 echo "== WAV: every depth, 32 channels, power cuts, over 4 GB, and high rates brought down"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_wav.c" -o "$OUT/test_wav" -lm
+   "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_wav.c" -o "$OUT/test_wav" -lm
 mkdir -p "$OUT/wav" && "$OUT/test_wav" "$OUT/wav"
 for f in w0 w3 w4 cut3 big; do afinfo "$OUT/wav/$f.wav" | grep -E "Data format|estimated duration" | sed "s/^/$f: /"; done
-rm "$OUT/wav/big.wav"
+
+echo "== FLAC: bit for bit from any place, power cuts, damage"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_flac.c" -o "$OUT/test_flac" -lm
+mkdir -p "$OUT/flac" && "$OUT/test_flac" "$OUT/flac"
+if command -v flac >/dev/null; then sh "$HERE/flac_both.sh" "$OUT/test_flac" "$OUT/flac"; else echo "== SKIPPED: against the real flac (install it to run this)"; fi
+rm -rf "$OUT/flac"
+
+echo "== names and places in finished files, and the power failing at any point of that"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/lib/labels.c" "$HERE/test_tags.c" -o "$OUT/test_tags" -lm
+mkdir -p "$OUT/tags" && "$OUT/test_tags" "$OUT/tags" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT/wav/big.wav"
+rm -rf "$OUT/tags" "$OUT/wav/big.wav"
 
 echo "== build and run library test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" \
-   "$HERE/test_library.c" -o "$OUT/test_library"
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_library.c" -o "$OUT/test_library" -lm
 "$OUT/test_library" "$OUT"
 
 echo "== what plays next, read while it changes"
@@ -117,7 +130,7 @@ TZ=UTC "$OUT/test_history" "$OUT"
 echo "== lyrics in the tags of MP3, M4A and Opus files, then 6,000 damaged ones"
 mkdir -p "$OUT/lyrics" && python3 -I "$HERE/make_lyrics.py" "$OUT/ref.m4a" "$OUT/lyrics"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/lyrics.c" "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_lyrics.c" -o "$OUT/test_lyrics" -lm
+   "$ROOT/src/lib/lyrics.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_lyrics.c" -o "$OUT/test_lyrics" -lm
 "$OUT/test_lyrics" "$OUT/lyrics"
 
 if command -v lame >/dev/null; then
@@ -131,7 +144,7 @@ if command -v lame >/dev/null; then
   lame --quiet -m m -b 48 "$OUT/tone10.wav" "$M/low.mp3"
   python3 -I "$HERE/make_mp3s.py" "$OUT/cbr.mp3" "$OUT/vbr.mp3" "$OUT/cover.jpg" "$M"
   cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3"
+     "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3" -lm
   "$OUT/test_mp3" "$M"
   python3 -I -c 'import sys
 a, b = (open(p, "rb").read() for p in sys.argv[1:])
@@ -141,7 +154,7 @@ print("MP3 frames identical to the file:", len(b), "bytes")' "$OUT/cbr.mp3" "$M/
   echo "== a library of 20,000 MP3s"
   python3 -I "$HERE/make_big.py" "$OUT/cbr.mp3" "$OUT/big"
   cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/library.c" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$HERE/test_big.c" -o "$OUT/test_big"
+     "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_big.c" -o "$OUT/test_big" -lm
   "$OUT/test_big" "$OUT/big"
   rm -rf "$OUT/big"
 else
@@ -169,13 +182,14 @@ cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra 
 echo "== microphones to .opus: the real recorder on fake hardware"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card\"" \
    -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" "$ROOT/src/rec/rec_files.c" \
-   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
+   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
    "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
 mkdir -p "$OUT/card"
 "$OUT/test_mic" > "$OUT/mic.txt"
 while read -r f; do python3 -I "$HERE/oggdump.py" check "$f"; done < "$OUT/mic.txt"
 # every microphone block is in the file once, in order; only the pause (40 blocks) is missing
 python3 -I "$HERE/oggdump.py" pkts "$(head -1 "$OUT/mic.txt")" "$OUT/mic.pkts"
+grep -aq "TAPEDECK_SOURCE=Zoom H4n" "$(head -1 "$OUT/mic.txt")" && grep -aq "Recorded by Tape Deck from Zoom H4n · Opus" "$(head -1 "$OUT/mic.txt")" && echo "it says which microphone"
 python3 -I - "$OUT/mic.pkts" <<'PYEOF'
 import re, sys
 d = open(sys.argv[1], "rb").read()
@@ -188,7 +202,7 @@ PYEOF
 echo "== a card that can't hold longer files: on to the next one without a gap"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card2\"" \
    -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" \
-   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
+   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
    "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
 mkdir -p "$OUT/card2"
 "$OUT/test_mic2" > "$OUT/mic2.txt"
@@ -207,9 +221,33 @@ PYEOF
 
 echo "== USB microphones: Audio Class 1.0 and 2.0 on a pretend USB host"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
-   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/audio/usb_mic.c" "$ROOT/src/rec/resample.c" \
+   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/audio/usb_mic.c" "$ROOT/src/dsp/in_strip.c" "$ROOT/src/rec/resample.c" \
    "$HERE/test_usb_mic.c" -o "$OUT/test_usb_mic" -lm
 "$OUT/test_usb_mic"
+
+echo "== USB speakers: stereo to 7.1, with and without a clock of their own"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_spk.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_usb_spk.c" -o "$OUT/test_usb_spk" -lm
+"$OUT/test_usb_spk"
+
+echo "== a volume for each speaker"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/volume.c" "$HERE/test_volume.c" -o "$OUT/test_volume"
+"$OUT/test_volume"
+
+echo "== when it may sleep, and the power log"
+cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
+"$OUT/test_power"
+
+echo "== any number of channels to any other"
+cc -std=c11 -D_DEFAULT_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_chan_mix.c" -o "$OUT/test_chan_mix" -lm
+"$OUT/test_chan_mix"
+
+echo "== hearing the recording, on speakers with a clock of their own"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/audio/monitor.c" "$ROOT/src/dsp/drift.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/resample.c" \
+   "$HERE/test_monitor.c" -o "$OUT/test_monitor" -lm
+"$OUT/test_monitor"
 
 echo "== the microphone of a Bluetooth headset, on a pretend headset"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \

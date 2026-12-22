@@ -51,6 +51,8 @@ static const char *TAG = "board";
 #define BQ27220_ADDR       0x55
 #define BQ27220_VOLTAGE    0x08         /* mV */
 #define BQ27220_CURRENT    0x0C         /* signed mA, positive while charging */
+#define BQ27220_LEFT       0x10         /* mAh */
+#define BQ27220_COUNT      0x22         /* raw coulomb count, mAh */
 #define BQ27220_SOC        0x2C         /* % */
 
 #define PCF85063_ADDR      0x51
@@ -103,6 +105,21 @@ void board_backlight(bool on)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
 }
 
+/* The framebuffers and the LVGL display are ours, so the panel driver can go and come back. While it exists
+ * it keeps the chip from sleeping and memory busy at 26 million pixels a second. */
+static esp_lcd_panel_handle_t s_panel;
+static void                  *s_fb[2];
+static lv_display_t          *s_disp;
+static SemaphoreHandle_t      s_vsync;
+
+static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t p, const esp_lcd_rgb_panel_event_data_t *e, void *arg)
+{
+    (void)p; (void)e; (void)arg;
+    BaseType_t hp = pdFALSE;
+    xSemaphoreGiveFromISR(s_vsync, &hp);
+    return hp == pdTRUE;
+}
+
 static esp_err_t lcd_new(esp_lcd_panel_handle_t *panel)
 {
     const esp_lcd_rgb_panel_config_t cfg = {
@@ -110,6 +127,7 @@ static esp_err_t lcd_new(esp_lcd_panel_handle_t *panel)
         .data_width = 16,
         .in_color_format = LCD_COLOR_FMT_RGB565,
         .num_fbs = 2,
+        .user_fbs = { s_fb[0], s_fb[1] },
         .dma_burst_size = 128,
         .hsync_gpio_num = PIN_LCD_HSYNC,
         .vsync_gpio_num = PIN_LCD_VSYNC,
@@ -127,10 +145,42 @@ static esp_err_t lcd_new(esp_lcd_panel_handle_t *panel)
         },
         .flags.fb_in_psram = 1,
     };
+    const esp_lcd_rgb_panel_event_callbacks_t cb = { .on_vsync = on_vsync };
     ESP_RETURN_ON_ERROR(esp_lcd_new_rgb_panel(&cfg, panel), TAG, "RGB panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_rgb_panel_register_event_callbacks(*panel, &cb, NULL), TAG, "vsync");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(*panel), TAG, "panel reset");
     return esp_lcd_panel_init(*panel);
 }
+
+/* LVGL has drawn a whole screen into one of the two buffers: show it, and wait until the other is free */
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    (void)a;
+    if (s_panel && lv_display_flush_is_last(d)) {
+        esp_lcd_panel_draw_bitmap(s_panel, 0, 0, LCD_W, LCD_H, px);
+        xSemaphoreTake(s_vsync, 0);
+        xSemaphoreTake(s_vsync, pdMS_TO_TICKS(100));
+    }
+    lv_display_flush_ready(d);
+}
+
+static void redraw(lv_event_t *e) { (void)e; lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL); }
+
+void board_panel(bool on)
+{
+    if (on == (s_panel != NULL)) return;
+    if (on) {
+        if (lcd_new(&s_panel) != ESP_OK) { ESP_LOGE(TAG, "the display didn't come back"); return; }
+        lv_display_enable_invalidation(s_disp, true);
+        lv_obj_invalidate(lv_display_get_screen_active(s_disp));
+    } else {
+        lv_display_enable_invalidation(s_disp, false);
+        esp_lcd_panel_del(s_panel);
+        s_panel = NULL;
+    }
+}
+
+void board_display_tick(bool on) { if (on) lvgl_port_resume(); else lvgl_port_stop(); }
 
 /* The GT911 samples INT when reset is released: low selects I2C address 0x5D. */
 static void touch_reset(void)
@@ -148,6 +198,8 @@ static void touch_reset(void)
     gpio_set_direction(PIN_TOUCH_INT, GPIO_MODE_INPUT);
     vTaskDelay(pdMS_TO_TICKS(60));
 }
+
+static esp_lcd_touch_handle_t s_touch;
 
 static esp_err_t touch_new(esp_lcd_touch_handle_t *tp)
 {
@@ -174,37 +226,64 @@ esp_err_t board_display_start(void)
     port.task_stack = 12288;                /* the library and history screens read files */
     ESP_RETURN_ON_ERROR(lvgl_port_init(&port), TAG, "LVGL port");
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
-    esp_lcd_panel_handle_t panel = NULL;
-    ESP_RETURN_ON_ERROR(lcd_new(&panel), TAG, "LCD");
+    s_vsync = xSemaphoreCreateBinary();
+    for (int i = 0; i < 2; i++) s_fb[i] = heap_caps_aligned_calloc(128, 1, LCD_W * LCD_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
+    ESP_RETURN_ON_FALSE(s_vsync && s_fb[0] && s_fb[1], ESP_ERR_NO_MEM, TAG, "framebuffers");
+    ESP_RETURN_ON_ERROR(lcd_new(&s_panel), TAG, "LCD");
 
-    /* LVGL draws straight into the panel's two framebuffers, swapped on vsync */
-    const lvgl_port_display_cfg_t disp_cfg = {
-        .panel_handle = panel,
-        .buffer_size = LCD_W * LCD_H,
-        .double_buffer = true,
-        .hres = LCD_W,
-        .vres = LCD_H,
-        .flags.full_refresh = true,
-    };
-    const lvgl_port_display_rgb_cfg_t rgb_cfg = { .flags.avoid_tearing = true };
-    lv_display_t *disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
+    lvgl_port_lock(0);
+    lv_display_t *disp = s_disp = lv_display_create(LCD_W, LCD_H);
+    if (disp) {
+        lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+        lv_display_set_buffers(disp, s_fb[1], s_fb[0], LCD_W * LCD_H * 2, LV_DISPLAY_RENDER_MODE_FULL);    /* the panel starts with 0 */
+        lv_display_set_flush_cb(disp, flush);
+        lv_display_add_event_cb(disp, redraw, LV_EVENT_INVALIDATE_AREA, NULL);
+        lv_display_add_event_cb(disp, redraw, LV_EVENT_REFR_REQUEST, NULL);
+    }
+    lvgl_port_unlock();
     ESP_RETURN_ON_FALSE(disp, ESP_FAIL, TAG, "LVGL display");
 
+    /* what light sleep would otherwise let go of: light, card and amplifier switches, touch, buttons */
+    static const uint8_t keep[] = { PIN_BACKLIGHT, PIN_SD_POWER, PIN_AMP, PIN_USER_LED, PIN_TOUCH_RST, PIN_TOUCH_INT, PIN_BOOT_KEY,
+                                    PIN_I2C_SDA, PIN_I2C_SCL, 20, 21, 22, 23, 24, 25 };
+    for (size_t i = 0; i < sizeof keep; i++) gpio_sleep_sel_dis(keep[i]);
+
     /* without touch the display still works, so report it and carry on */
-    esp_lcd_touch_handle_t tp = NULL;
-    if (touch_new(&tp) == ESP_OK) {
-        const lvgl_port_touch_cfg_t touch_cfg = { .disp = disp, .handle = tp };
+    if (touch_new(&s_touch) == ESP_OK) {
+        const lvgl_port_touch_cfg_t touch_cfg = { .disp = disp, .handle = s_touch };
         if (!lvgl_port_add_touch(&touch_cfg)) ESP_LOGE(TAG, "LVGL touch input failed");
     } else {
+        s_touch = NULL;
         ESP_LOGE(TAG, "GT911 touch not found");
     }
     return ESP_OK;
+}
+
+int board_touch_int(void) { return s_touch ? PIN_TOUCH_INT : -1; }
+
+/* 0.1 mA instead of 3.3 (datasheet, typical). INT low, then the command; INT high for 2 to 5 ms ends it. */
+void board_touch_sleep(bool on)
+{
+    if (!s_touch) return;
+    if (on) {
+        gpio_set_level(PIN_TOUCH_INT, 0);
+        gpio_set_direction(PIN_TOUCH_INT, GPIO_MODE_OUTPUT);
+        esp_lcd_touch_enter_sleep(s_touch);
+        vTaskDelay(pdMS_TO_TICKS(60));                       /* not to be woken sooner than 58 ms */
+        return;
+    }
+    gpio_set_level(PIN_TOUCH_INT, 1);
+    vTaskDelay(pdMS_TO_TICKS(4));
+    gpio_set_level(PIN_TOUCH_INT, 0);
+    gpio_set_direction(PIN_TOUCH_INT, GPIO_MODE_INPUT);
 }
 
 bool board_display_lock(uint32_t timeout_ms) { return lvgl_port_lock(timeout_ms); }
 void board_display_unlock(void)              { lvgl_port_unlock(); }
 
 /* ---- SD card ------------------------------------------------------------------------- */
+static sdmmc_card_t *s_card;
+
 esp_err_t board_sd_mount(void)
 {
     const gpio_config_t pwr = { .pin_bit_mask = BIT64(PIN_SD_POWER), .mode = GPIO_MODE_OUTPUT };
@@ -226,11 +305,22 @@ esp_err_t board_sd_mount(void)
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     const esp_vfs_fat_sdmmc_mount_config_t mount = {
         .format_if_mount_failed = false,
-        .max_files = 5,
+        .max_files = BOARD_SD_FILES,
         .allocation_unit_size = 16 * 1024,
     };
-    static sdmmc_card_t *card;
-    return esp_vfs_fat_sdmmc_mount(BOARD_SD_ROOT, &host, &slot, &mount, &card);
+    const esp_err_t e = esp_vfs_fat_sdmmc_mount(BOARD_SD_ROOT, &host, &slot, &mount, &s_card);
+    if (e != ESP_OK) s_card = NULL;
+    return e;
+}
+
+bool board_sd_sleep(bool on)
+{
+    if (!on) return board_sd_mount() == ESP_OK;
+    if (!s_card || esp_vfs_fat_sdcard_unmount(BOARD_SD_ROOT, s_card) != ESP_OK) return false;
+    s_card = NULL;
+    for (int p = 20; p <= 25; p++) { gpio_reset_pin(p); gpio_set_pull_mode(p, GPIO_FLOATING); }     /* or it is fed through its lines */
+    gpio_set_level(PIN_SD_POWER, 1);
+    return true;
 }
 
 /* ---- speaker and microphones (ES8389 + NS4150B; the amplifier takes the left channel only) -------------- */
@@ -254,7 +344,7 @@ static void btn_long(void *h, void *arg)  { (void)h; (void)arg; td_key(TD_KEY_ST
 void board_buttons_init(void)
 {
     const button_config_t cfg = { 0 };
-    const button_gpio_config_t gpio = { .gpio_num = PIN_BOOT_KEY, .active_level = 0 };
+    const button_gpio_config_t gpio = { .gpio_num = PIN_BOOT_KEY, .active_level = 0, .enable_power_save = true };   /* no polling, and it wakes the chip */
     button_handle_t b = NULL;
     if (iot_button_new_gpio_device(&cfg, &gpio, &b) != ESP_OK) {
         ESP_LOGW(TAG, "BOOT button unavailable");
@@ -339,10 +429,16 @@ bool board_battery_read(board_battery_t *out)
         };
         if (i2c_master_bus_add_device(s_i2c, &cfg, &dev) != ESP_OK) return false;
     }
-    uint16_t mv, ma, soc;
+    uint16_t mv, ma, soc, left = 0, count = 0;
     if (!gauge_word(dev, BQ27220_VOLTAGE, &mv) || !gauge_word(dev, BQ27220_CURRENT, &ma) ||
         !gauge_word(dev, BQ27220_SOC, &soc) || mv < 2500 || soc > 100)
         return false;
+    gauge_word(dev, BQ27220_LEFT, &left);
+    gauge_word(dev, BQ27220_COUNT, &count);
+    out->mv = mv;
+    out->ma = -(int16_t)ma;
+    out->left_mah = left;
+    out->count = count;
     out->percent = (uint8_t)soc;
     out->charging = (int16_t)ma > 10;
     /* No pin tells the processor about USB or DC power (schematic: VBUS goes to the charger, the

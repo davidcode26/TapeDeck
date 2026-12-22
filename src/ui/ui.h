@@ -6,6 +6,7 @@
  */
 #include "app/app_state.h"
 #include "audio/spk_out.h"
+#include "audio/monitor.h"
 #include "lib/lyrics.h"
 #include "esp_err.h"
 
@@ -16,6 +17,8 @@ void      ui_set_track(const td_track_meta_t *m);
 void      ui_set_art(uint8_t *jpeg, size_t len);    /* takes ownership */
 void      ui_set_source(const char *phone_name);    /* NULL = disconnected */
 void      ui_set_codec(const td_codec_info_t *c);
+void      ui_flash_saved(const char *msg, uint32_t id);   /* with a button to name that recording */
+void      ui_tape_named(const char *old, const char *name);
 void      ui_flash(const char *msg);                /* message line, ~5 s */
 
 /* play side */
@@ -36,6 +39,12 @@ void      ui_set_modes(bool shuffle, uint8_t repeat);
 void      ui_set_lyrics(lyrics_t *l);                    /* takes what's in it; NULL: none */
 void      ui_set_sing(sing_t mic);                       /* the microphone being sung into */
 
+void      ui_set_monitor(monitor_t m);                   /* where the recording is heard */
+
+/* the inputs of a USB interface */
+void      ui_show_inputs(void);
+void      ui_inputs_changed(void);
+
 /* workbench */
 void      ui_show_workbench(void);
 void      ui_workbench_changed(void);
@@ -48,3 +57,5 @@ void      ui_settings_changed(void);                     /* after a setting chan
 void      ui_settings_info(const char *storage, const char *about);
 void      ui_counter_reset(void);
 void      ui_wake(void);                                 /* a hardware key un-blanks the screen */
+void ui_wake_by_touch(void);       /* likewise; the finger that is still there presses nothing */
+bool ui_is_dark(void);

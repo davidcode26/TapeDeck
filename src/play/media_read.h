@@ -4,9 +4,13 @@
  *   .m4a  MPEG-4 audio with AAC: tags from udta/meta/ilst, frames via stsz/stsc/stco
  *   .mp3  MPEG Layer III: ID3v2/v1 tags, frames by header (mp3_file.c)
  *   .opus Ogg Opus: tags from OpusTags (incl. METADATA_BLOCK_PICTURE), packets from pages
+ *   .flac up to 8 channels and 24 bit (rec/flac_file.c): comes out as .wav does; tags as in Opus, covers
  *   .wav  PCM of any depth and rate (rec/wav_file.c): comes out as 16 bit at 48 kHz or less
- * Of a file with more than two channels the deck plays the first two (WAV) or the first stream (Opus).
+ * All channels of a file come out, with the speaker each is for (dsp/chan_mix.h mixes them to whatever
+ * there is). Except ambisonics in Opus: only the first stream; and AAC with more than two, which the
+ * decoder can't do: media_playable says so.
  */
+#include "dsp/chan_mix.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -15,15 +19,18 @@
 extern "C" {
 #endif
 
-typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV } media_fmt_t;
+typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC } media_fmt_t;
 
 #define MR_STR 128
 
 typedef struct {
     media_fmt_t fmt;
     uint32_t    sample_rate;     /* rate of the decoded audio (Opus: always 48000) */
-    uint8_t     channels;        /* that mr_read gives: 1 or 2 */
+    uint8_t     channels;        /* that come out of the decoder, up to CM_MAX */
     uint8_t     file_channels;   /* in the file, if more */
+    cm_map_t    map;             /* what they are */
+    uint8_t     streams, coupled;    /* opus with more than one stream to a packet; the first `coupled` are stereo */
+    uint8_t     stream_map[CM_MAX];  /* … and which decoded channel each channel is, 255 = silence */
     uint32_t    duration_ms;
     uint64_t    total_samples;   /* at sample_rate, excludes pre-skip; 0 = unknown (some MP3s) */
     uint32_t    frame_count;     /* m4a: access units; mp3: frames; opus: 0 (not counted) */
@@ -33,6 +40,9 @@ typedef struct {
     uint8_t     aac_object;      /* 2 = AAC-LC */
     uint16_t    pre_skip;        /* opus, mp3: decoded samples to drop at the start */
     char        title[MR_STR], artist[MR_STR], album[MR_STR], genre[64];
+    char        source[64];      /* our own recordings: the phone or microphone it came from */
+    char        place[64];       /* where, as it was labelled */
+    bool        ours;            /* recorded or made by this deck: rec/tag_edit can label it */
     uint16_t    track_no, track_total;
     bool        partial;
     bool        has_cover;
@@ -43,10 +53,16 @@ media_fmt_t media_fmt_from_path(const char *path);
 /* Tags and stream parameters, without reading the audio. 0 on success. */
 int  media_probe(const char *path, media_info_t *mi);
 /* Embedded front cover as JPEG/PNG bytes (malloc'd, caller frees). 0 on success. */
-/* Lyrics in the file's tags, as UTF-8 text, LRC when they are timed: ID3 SYLT and USLT, M4A ©lyr, Opus SYNCEDLYRICS
+/* Lyrics in the file's tags, as UTF-8 text, LRC when they are timed: ID3 SYLT and USLT, M4A ©lyr, Opus and FLAC SYNCEDLYRICS
  * and LYRICS. malloc'd; NULL if there are none. */
 char *media_lyrics(const char *path);
 int  media_cover(const char *path, uint8_t **img, size_t *len);
+
+bool media_playable(const media_info_t *mi);
+
+/* Cuts stream s out of a multi-stream Opus packet, as an ordinary packet. *at: where to go on, 0 at
+ * first. Returns its length, at most cap; 0: damaged. */
+size_t opus_stream(const uint8_t *pkt, size_t len, size_t *at, bool last, uint8_t *out, size_t cap);
 
 typedef struct media_reader media_reader_t;
 

@@ -5,10 +5,12 @@
  */
 #include "app/app_controller.h"
 #include "app/app_state.h"
+#include "app/inputs.h"
 #include "bt/bt_sink.h"
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
 #include "play/player.h"
+#include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "lib/thumbs.h"
@@ -20,6 +22,11 @@
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/spk_out.h"
+#include "audio/usb_spk.h"
+#include "audio/monitor.h"
+#include "app/power.h"
+#include "app/volume.h"
+#include "bt/bt_core.h"
 #include "lib/lyrics.h"
 #include "work/jobs.h"
 #include "bt/bt_mic.h"
@@ -28,6 +35,7 @@
 #include "esp_log.h"
 #include "esp_app_desc.h"
 #include "esp_idf_version.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
@@ -37,24 +45,63 @@
 static const char *TAG = "ctrl";
 
 /* ---- keys -> state ------------------------------------------------------------------ */
+static bool is_rec_state(deck_state_t s) { return s == DECK_REC_STANDBY || s == DECK_RECORDING || s == DECK_REC_PAUSED; }
+static bool mic_source(void);
+static const vol_of_t k_vol_here = { .kind = VOL_BOARD };
+static vol_of_t s_vol_usb = { .kind = VOL_USB }, s_vol_bt;       /* s_vol_bt.kind is VOL_NONE while no speaker is connected */
+static esp_timer_handle_t s_vol_timer;
+static monitor_t s_mon;                    /* as asked for; kept from one tape to the next when it's a phone */
+
+/* what is asked for, where it can be. A microphone isn't heard on the deck's own speaker: it would howl. */
+static void monitor_apply(void)
+{
+    if ((s_mon == MON_BOARD && mic_source()) || (s_mon == MON_USB && !usb_spk_ready())) s_mon = MON_OFF;
+    const monitor_t to = is_rec_state(app_state_get()) ? s_mon : MON_OFF;
+    if (to) {
+        spk_out_volume(volume_get(&k_vol_here));
+        usb_spk_volume(volume_get(&s_vol_usb));
+        spk_out_sing(SING_OFF, app_settings()->sing_level, app_settings()->sing_echo);
+    }
+    monitor_set(to, mic_source());
+    ui_set_monitor(monitor_on());
+}
+
 static void go(deck_state_t s)
 {
+    if (is_rec_state(app_state_get()) && !is_rec_state(s)) {
+        monitor_set(MON_OFF, false);       /* playing may want the same speaker */
+        if (mic_source()) s_mon = MON_OFF;
+    }
     app_state_request(s);
+    monitor_apply();
     ui_set_state(app_state_get());
+}
+
+static void next_monitor(void)
+{
+    if (!is_rec_state(app_state_get())) return;
+    const bool mic = mic_source(), usb = usb_spk_ready(), here = !mic && spk_out_present();
+    const monitor_t to = s_mon == MON_OFF ? (usb ? MON_USB : here ? MON_BOARD : MON_OFF) : s_mon == MON_USB && here ? MON_BOARD : MON_OFF;
+    if (s_mon == MON_OFF && to == MON_OFF) { ui_flash(mic ? "Plug in USB headphones to hear the microphone" : "Plug in a USB speaker to listen"); return; }
+    s_mon = to;
+    monitor_apply();
+    ui_flash(monitor_on() == MON_OFF ? "Monitor off" : to == MON_BOARD ? "You hear it on this device" : mic ? "You hear it over USB. If it howls, use headphones" : "You hear it over USB");
 }
 
 static bool is_play_state(deck_state_t s) { return s == DECK_SPEAKER_PICK || s == DECK_PLAYING || s == DECK_PAUSED; }
 static uint32_t s_last_id = LIB_NONE;      /* last song played: PLAY resumes the list there */
 
-/* ---- the board's own speaker, first in the list; its address is all zeros ---- */
+/* ---- the board's own speaker and a USB one, first in the list; addresses no Bluetooth device has ---- */
 static const td_peer_t k_here = { .name = "This device", .rssi = -40 };
-static bool is_here(const td_peer_t *p) { return !memcmp(p->bda, k_here.bda, sizeof p->bda); }
+static td_peer_t s_usb = { .bda = { 0, 0, 0, 0, 0, 1 }, .rssi = -40 };          /* its name comes with it */
+static bool is_peer(const td_peer_t *p, const td_peer_t *q) { return !memcmp(p->bda, q->bda, sizeof p->bda); }
 static sing_t s_sing;
 
 static void speakers_clear(bool scanning)
 {
     ui_speakers_clear(scanning);
     if (spk_out_present()) ui_speaker_found(&k_here);
+    if (usb_spk_ready()) ui_speaker_found(&s_usb);
 }
 
 static void set_sing(sing_t mic)
@@ -65,22 +112,25 @@ static void set_sing(sing_t mic)
     ui_set_sing(mic);
 }
 
-static void play_here(bool on)
+/* one of the three; the others are let go */
+static void play_to(output_t out)
 {
     deck_settings_t *c = app_settings();
-    if (c->this_speaker != on) { c->this_speaker = on; app_settings_save(); }
-    if (!on) set_sing(SING_OFF);
-    spk_out_volume(c->volume);
-    spk_out_select(on);
-    if (!on) return;
+    if (c->output != out) { c->output = (uint8_t)out; app_settings_save(); }
+    if (out != OUT_BOARD) set_sing(SING_OFF);
+    spk_out_volume(volume_get(&k_vol_here));
+    usb_spk_volume(volume_get(&s_vol_usb));
+    spk_out_select(out == OUT_BOARD);
+    usb_spk_select(out == OUT_USB);
+    if (out == OUT_BT) return;
     bt_source_disconnect();
-    ui_set_speaker(k_here.name, true);
+    ui_set_speaker(out == OUT_USB ? s_usb.name : k_here.name, out == OUT_BOARD || usb_spk_ready());
 }
 
 /* karaoke: off, the USB microphone if there is one, the deck's own, off */
 static void next_sing(void)
 {
-    if (!app_settings()->this_speaker) { ui_flash("To sing, pick This device as the speaker: Bluetooth is too late"); return; }
+    if (app_settings()->output != OUT_BOARD) { ui_flash("To sing, pick This device as the speaker"); return; }
     sing_t to = s_sing == SING_OFF ? (usb_mic_ready() ? SING_USB : SING_BOARD) : s_sing == SING_USB ? SING_BOARD : SING_OFF;
     set_sing(to);
     ui_flash(to == SING_OFF ? "Microphone off" : to == SING_USB ? "Sing into the USB microphone" : "Sing close to the deck. If it howls, turn it down");
@@ -90,12 +140,12 @@ static void enter_play(void)
 {
     if (is_play_state(app_state_get())) return;
     if (app_state_get() != DECK_STOPPED) go(DECK_STOPPED);
-    bool here = app_settings()->this_speaker && spk_out_present();
-    if (app_settings()->this_speaker != here) app_settings()->this_speaker = here;
-    speakers_clear(!here);
+    uint8_t *out = &app_settings()->output;
+    if ((*out == OUT_BOARD && !spk_out_present()) || (*out == OUT_USB && !usb_spk_ready())) *out = OUT_BT;    /* it isn't there today */
+    speakers_clear(*out == OUT_BT);
     set_sing(SING_OFF);
     go(DECK_SPEAKER_PICK);
-    if (here) play_here(true);
+    if (*out != OUT_BT) play_to(*out);
 }
 
 static bool s_scanning;                    /* a library scan is running */
@@ -123,17 +173,41 @@ static void play_from_at(uint32_t id, uint32_t start_ms)
     player_play_at(id, app_settings()->shuffle, start_ms);
 }
 
+/* what is being listened to; NULL: nothing */
+static const vol_of_t *listening(void)
+{
+    const deck_state_t st = app_state_get();
+    if (is_rec_state(st)) return monitor_on() == MON_USB ? &s_vol_usb : monitor_on() == MON_BOARD ? &k_vol_here : NULL;
+    switch (app_settings()->output) {
+    case OUT_BOARD: return &k_vol_here;
+    case OUT_USB:   return usb_spk_ready() ? &s_vol_usb : NULL;
+    default:        return s_vol_bt.kind ? &s_vol_bt : NULL;
+    }
+}
+
+static void save_soon(void *arg) { (void)arg; td_post(TD_EVT_VOLUME_SAVE, NULL, 0); }
+
+static void keep_volume(const vol_of_t *of, uint8_t v)
+{
+    char m[32];
+    volume_set(of, v);
+    esp_timer_stop(s_vol_timer);                /* the flash is written once it has been left alone */
+    esp_timer_start_once(s_vol_timer, 3000000);
+    snprintf(m, sizeof m, "VOLUME %u%%", (unsigned)(v * 100 / 127));
+    ui_flash(m);
+}
+
 static void change_volume(int delta)
 {
-    deck_settings_t *cfg = app_settings();
-    int v = (int)cfg->volume + delta;
-    cfg->volume = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
-    app_settings_save();
-    bt_avrc_play_volume(cfg->volume);
-    spk_out_volume(cfg->volume);
-    char m[32];
-    snprintf(m, sizeof m, "VOLUME %u%%", (unsigned)(cfg->volume * 100 / 127));
-    ui_flash(m);
+    const vol_of_t *of = listening();
+    if (!of) { ui_flash("No speaker is connected"); return; }
+    if (of->kind == VOL_BT && !bt_avrc_play_has_volume()) { ui_flash("This speaker has its own volume: use its buttons"); return; }
+    int v = (int)volume_get(of) + delta;
+    v = v < 0 ? 0 : v > 127 ? 127 : v;
+    if (of->kind == VOL_BT) bt_avrc_play_volume((uint8_t)v);
+    else if (of->kind == VOL_USB) usb_spk_volume((uint8_t)v);
+    else spk_out_volume((uint8_t)v);
+    keep_volume(of, (uint8_t)v);
 }
 
 /* ---- microphones ---- */
@@ -149,14 +223,16 @@ static void set_mic_level(bool automatic, int level)
     deck_settings_t *cfg = app_settings();
     cfg->mic_auto = automatic;
     cfg->mic_level = (uint8_t)(level < 0 ? 0 : level >= MIC_LEVELS ? MIC_LEVELS - 1 : level);
-    mic_set_level(cfg->mic_auto, cfg->mic_level);
+    mic_set_level(cfg->mic_auto, app_mic_level());
 }
 
 /* the source or type changed while the deck was ready to record */
 static void rearm(void)
 {
     if (app_state_get() != DECK_REC_STANDBY) return;
+    monitor_set(MON_OFF, false);
     app_state_rearm();
+    monitor_apply();
     if (app_state_get() == DECK_STOPPED) ui_flash(mic_failed());
 }
 
@@ -204,10 +280,11 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_MIC_WAV:
     case TD_SET_USB_KHZ:
         if (writing) { ui_flash("Stop recording to change this"); return; }
-        if (c->which == TD_SET_MIC_WAV) cfg->mic_wav = v; else cfg->usb_khz = (uint8_t)v;
+        if (c->which == TD_SET_MIC_WAV) cfg->mic_to = (uint8_t)v; else cfg->usb_khz = (uint8_t)v;
         rearm();
         ui_set_state(app_state_get());
         break;
+    case TD_SET_PREREC:         cfg->prerec_s = (uint8_t)v; rearm(); break;
     case TD_SET_SING_LEVEL:     cfg->sing_level = (uint8_t)v; set_sing(s_sing); break;
     case TD_SET_SING_ECHO:      cfg->sing_echo = v; set_sing(s_sing); break;
     case TD_SET_MIC_AUTO:       set_mic_level(v, cfg->mic_level); break;
@@ -221,6 +298,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_AUTO_RECONNECT: cfg->auto_reconnect = v; break;
     case TD_SET_COUNTER_TIME:   cfg->counter_time = v; break;
     case TD_SET_SCREEN_OFF_MIN: cfg->screen_off_min = (uint8_t)v; break;
+    case TD_SET_TOUCH_WAKE_MIN: cfg->touch_wake_min = (uint8_t)v; break;
     case TD_SET_SOUNDS:         cfg->sounds = (uint8_t)v; break;
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
@@ -341,7 +419,7 @@ static void on_key(const td_key_event_t *k)
         if (mic_source()) {
             char m[80];
             snprintf(m, sizeof m, "%s to %s", cfg->rec_source == REC_SRC_BT ? "BT MIC: records the headset" : cfg->rec_source == REC_SRC_USB
-                     ? "USB MIC: records it" : "MIC: records the room", app_mic_wav() ? "WAV" : "Opus");
+                     ? "USB MIC: records it" : "MIC: records the room", app_mic_file());
             ui_flash(m);
         } else {
             ui_flash(cfg->rec_mode == REC_MODE_LOSSLESS ? "TYPE I · DIRECT: AAC kept bit-for-bit as .m4a (SBC phones record Opus)"
@@ -362,7 +440,7 @@ static void on_key(const td_key_event_t *k)
     case TD_KEY_VOL_UP:
     case TD_KEY_VOL_DOWN: {
         int d = k->key == TD_KEY_VOL_UP ? 1 : -1;
-        if (play) change_volume(8 * d);
+        if (play || monitor_on()) change_volume(8 * d);        /* of what is heard; else the microphone's level */
         else if (mic_source() && !app_settings()->mic_auto && st != DECK_STOPPED) {
             set_mic_level(false, (int)app_settings()->mic_level + d);
             app_settings_save();
@@ -376,9 +454,8 @@ static void on_key(const td_key_event_t *k)
 }
 
 /* ---- subsystem events ------------------------------------------------------------------ */
-static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+static void handle(int32_t id, void *data)
 {
-    (void)arg; (void)base;
     deck_state_t st = app_state_get();
     char msg[160];
 
@@ -428,7 +505,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (lib != LIB_NONE) ui_library_changed();
         history_recorded(t->title, t->artist, lib != LIB_NONE ? library_text(lib, LIB_ALBUM) : "", t->path, t->duration_ms);
         snprintf(msg, sizeof msg, "SAVED %s%s", t->title, t->partial ? " (partial)" : "");
-        ui_flash(msg);
+        if (lib != LIB_NONE && !library_named(lib)) ui_flash_saved(msg, lib); else ui_flash(msg);
         break;
     }
     case TD_EVT_REC_DISCARDED:
@@ -450,7 +527,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         bool in_use = app_settings()->rec_source == REC_SRC_USB && (st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED);
         switch (m->state) {
         case TD_USB_MIC_READY:
-            if (m->channels > 2) snprintf(msg, sizeof msg, "Plugged in: %s (%u channels, records to WAV)", m->name, m->channels);
+            inputs_plugged();
+            if (usb_mic_raw_only()) snprintf(msg, sizeof msg, "Plugged in: %s (%d channels, records to WAV)", m->name, __builtin_popcount(usb_mic_picked()));
             else snprintf(msg, sizeof msg, "Plugged in: %s", m->name);
             break;
         case TD_USB_MIC_GONE:
@@ -477,6 +555,46 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 
     /* ---- play side ---- */
+    case TD_EVT_USB_SPK: {
+        const td_usb_spk_t *k = data;
+        const bool ours = app_settings()->output == OUT_USB;
+        if (k->state == TD_USB_SPK_READY) {
+            snprintf(s_usb.name, sizeof s_usb.name, "%s", k->name);
+            s_vol_usb = (vol_of_t){ VOL_USB, { (uint8_t)(k->vid >> 8), (uint8_t)k->vid, (uint8_t)(k->pid >> 8), (uint8_t)k->pid } };
+            usb_spk_volume(volume_get(&s_vol_usb));
+            if (is_play_state(st)) speakers_clear(false);
+            /* Plugging one in says enough: that's where the music goes, unless it is playing somewhere
+             * already. One that was there when the power came on is only used if it was last time. */
+            const bool now = esp_timer_get_time() > 15 * 1000000ll && st != DECK_PLAYING && (is_play_state(st) || st == DECK_STOPPED);
+            if (is_play_state(st) && (ours || now || !player_can_start())) play_to(OUT_USB);
+            else if (now && !ours) { app_settings()->output = OUT_USB; app_settings_save(); }
+            else if (!ours) break;
+            ui_wake();
+            snprintf(msg, sizeof msg, "%s plugged in", s_usb.name);
+            ui_flash(msg);
+        } else if (k->state == TD_USB_SPK_GONE) {
+            if (s_mon == MON_USB) {
+                monitor_apply();
+                if (is_rec_state(st)) ui_flash("Monitor off: the USB speaker was unplugged");
+            }
+            if (!is_play_state(st)) break;
+            speakers_clear(false);
+            if (!ours) break;
+            ui_set_speaker(s_usb.name, false);
+            ui_wake();
+            ui_flash("The USB speaker was unplugged");
+        } else {
+            ui_wake();
+            ui_flash("This deck can't play to that USB device");
+        }
+        break;
+    }
+    case TD_EVT_PLAYBACK_CANT: {
+        const td_cant_play_t *c = data;
+        snprintf(msg, sizeof msg, "Skipped %.60s: it has %u channels in AAC", c->title, c->channels);
+        ui_flash(msg);
+        break;
+    }
     case TD_EVT_SPEAKER_FOUND:
         ui_speaker_found((const td_peer_t *)data);
         break;
@@ -485,15 +603,26 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     case TD_EVT_SPEAKER_CONNECTED: {
         const td_peer_t *p = data;
-        if (app_settings()->this_speaker) { bt_source_disconnect(); break; }      /* it called us */
+        if (app_settings()->output != OUT_BT) { bt_source_disconnect(); break; }      /* it called us */
         ui_set_speaker(p->name[0] ? p->name : "Speaker", true);
         snprintf(msg, sizeof msg, "Connected to %s", p->name[0] ? p->name : "the speaker");
         ui_flash(msg);
-        bt_avrc_play_volume(app_settings()->volume);
+        s_vol_bt.kind = VOL_BT;
+        memcpy(s_vol_bt.id, p->bda, sizeof s_vol_bt.id);
+        bt_avrc_play_volume(volume_get(&s_vol_bt));
         break;
     }
+    case TD_EVT_SPEAKER_VOLUME: {              /* turned on the speaker itself */
+        const uint8_t v = *(const uint8_t *)data;
+        if (s_vol_bt.kind && is_play_state(st) && v != volume_get(&s_vol_bt)) keep_volume(&s_vol_bt, v);
+        break;
+    }
+    case TD_EVT_VOLUME_SAVE:
+        volume_save();
+        break;
     case TD_EVT_SPEAKER_DISCONNECTED:
-        if (app_settings()->this_speaker) break;
+        s_vol_bt.kind = VOL_NONE;
+        if (app_settings()->output != OUT_BT) break;
         ui_set_speaker(NULL, false);
         if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
         break;
@@ -569,9 +698,35 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ui_note(msg);
         break;
     }
+    case TD_EVT_UI_LABEL: {
+        const td_label_t *l = data;
+        if (l->tape) {
+            playlist_t made;
+            if (playlist_rename(TD_TAPE_DIR, l->path, l->name, &made) == 0) { labels_used(LABEL_NAME, l->name); ui_tape_named(l->path, made.name); }
+            else ui_note("That name can't be used for this tape");
+        } else if (jobs_label(l->path, l->name, l->place)) {
+            if (l->new_name) labels_used(LABEL_NAME, l->name);
+            labels_used(LABEL_PLACE, l->place);
+        } else ui_note("Couldn't save the name: try again");
+        break;
+    }
     case TD_EVT_UI_SING:
         next_sing();
         break;
+    case TD_EVT_UI_MONITOR:
+        next_monitor();
+        break;
+    case TD_EVT_UI_INPUTS:
+        ui_show_inputs();
+        break;
+    case TD_EVT_UI_INPUT: {
+        const td_input_change_t *c = data;
+        /* a tape that runs keeps its channels */
+        if (c->what == TD_INPUT_PICK && (st == DECK_RECORDING || st == DECK_REC_PAUSED)) break;
+        if (inputs_change(c)) { rearm(); ui_set_state(app_state_get()); }
+        ui_inputs_changed();
+        break;
+    }
     case TD_EVT_UI_WORKBENCH:
         ui_show_workbench();
         break;
@@ -610,8 +765,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;
         enter_play();
-        if (is_here(p)) { play_here(true); ui_flash("Playing on this device"); break; }
-        if (app_settings()->this_speaker) play_here(false);
+        if (is_peer(p, &k_here)) { play_to(OUT_BOARD); ui_flash("Playing on this device"); break; }
+        if (is_peer(p, &s_usb)) { play_to(OUT_USB); snprintf(msg, sizeof msg, "Playing on %s", s_usb.name); ui_flash(msg); break; }
+        if (app_settings()->output != OUT_BT) play_to(OUT_BT);
         ui_set_speaker(p->name[0] ? p->name : "Speaker", false);
         bt_source_connect(p->bda);
         break;
@@ -666,6 +822,12 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ui_show_deck_anim();
         break;
 
+    case TD_EVT_POWER_LET_GO:                 /* PLAY picks the song up again where it was */
+        if (st != DECK_PLAYING && st != DECK_RECORDING && ui_is_dark()) go(DECK_STOPPED);
+        break;
+    case TD_EVT_POWER_RADIO_OFF:
+        if (st == DECK_STOPPED && ui_is_dark()) bt_core_down();
+        break;
     case TD_EVT_SD_REMOVED:
         if (st != DECK_STOPPED) go(DECK_STOPPED);
         ui_flash("Insert an SD card to record");
@@ -675,8 +837,19 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg; (void)base;
+    const bool slept = power_enter();
+    if (slept && id == TD_EVT_KEY) ui_wake();           /* the press that wakes it does nothing else */
+    else handle(id, data);
+    power_leave();
+}
+
 void app_controller_init(void)
 {
+    const esp_timer_create_args_t save = { .callback = save_soon, .name = "volume" };
+    ESP_ERROR_CHECK(esp_timer_create(&save, &s_vol_timer));
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);
     board_buttons_init();
     rec_lamp_init();

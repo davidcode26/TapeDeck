@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: name a recording</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-key:active{background:#FFB547 !important}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 16px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="History.dc.html" style="display: flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">CANCEL</a>
+    <div style="flex-grow: 1;">
+      <div style="font-size: 19px; line-height: 21px; font-weight: 700; letter-spacing: 1.5px;">NAME THIS RECORDING</div>
+      <div style="font-size: 14px; line-height: 17px; font-weight: 600; color: #A8A4AE;">Microphones &middot; Tape 07 &middot; 3:20</div>
+    </div>
+    <a href="History.dc.html" style="display: flex; align-items: center; justify-content: center; width: 100px; height: 32px; border-radius: 4px; background: #FFB547; color: #1A191D; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">SAVE</a>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+
+  <sc-for list="{{fields}}" as="f" hint-placeholder-count="2">
+    <div style="{{f.wrap}}">
+      <div style="font-size: 13px; line-height: 18px; font-weight: 700; letter-spacing: 1px; color: #A8A4AE;">{{f.what}}</div>
+      <button type="button" onClick="{{f.pick}}" aria-label="{{f.aria}}" style="{{f.box}}"><span style="{{f.ink}}">{{f.text}}</span><span style="{{f.cursor}}"></span></button>
+    </div>
+  </sc-for>
+
+  <div style="position: absolute; left: 16px; top: 130px; display: flex; gap: 8px;">
+    <sc-for list="{{picks}}" as="p" hint-placeholder-count="6">
+      <button type="button" onClick="{{p.use}}" style="height: 38px; padding: 0 16px; border: 1px solid #B98535; border-radius: 19px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 16px; font-weight: 600; cursor: pointer;">{{p.text}}</button>
+    </sc-for>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 178px; width: 800px; height: 302px; box-sizing: border-box; padding: 8px; background: #242328; display: flex; flex-direction: column; gap: 6px;">
+    <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+      <div style="display: flex; gap: 6px; height: 67px;">
+        <sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10">
+          <button type="button" class="td-key" onClick="{{k.press}}" aria-label="{{k.aria}}" style="{{k.style}}">{{k.label}}</button>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { at: 0, v: ['', ''], up: true, sym: false }; }
+  put(fn) {
+    const v = [...this.state.v];
+    v[this.state.at] = fn(v[this.state.at]).slice(0, 39);
+    this.setState({ v, up: !v[this.state.at] });
+  }
+  renderVals() {
+    const { at, v, up, sym } = this.state;
+    const field = (i, what, x, w, hint) => ({
+      what, text: v[i] || hint, aria: what + ': ' + (v[i] || 'empty'), pick: () => this.setState({ at: i, up: !v[i] }),
+      wrap: `position: absolute; left: ${x}px; top: 54px; width: ${w}px;`,
+      box: `display: flex; flex-direction: ${v[i] ? 'row' : 'row-reverse'}; justify-content: ${v[i] ? 'flex-start' : 'flex-end'}; align-items: center; gap: 1px; width: 100%; height: 46px; margin-top: 2px; padding: 0 10px; border: 3px solid ${at === i ? '#FFB547' : '#34333a'}; border-radius: 4px; background: #F2E8D0; text-align: left; cursor: text;`,
+      ink: `font-family: 'Permanent Marker', cursive; font-size: 19px; white-space: pre; color: ${v[i] ? '#1F2A5C' : '#736650'};`,
+      cursor: at === i ? 'width: 2px; height: 26px; background: #1F2A5C;' : 'display: none;',
+    });
+    const key = (label, wide, press, dark, aria) => ({
+      label, press, aria: aria || label,
+      style: `flex: ${wide} 1 0; min-width: 0; padding: 0; border: 0; border-radius: 5px; background: ${dark ? '#A8A4AE' : '#D8D4DF'}; color: #1A191D; font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 600; cursor: pointer;`,
+    });
+    const chars = (s) => s.split('').map((c) => { const t = up ? c.toUpperCase() : c; return key(t, 1, () => this.put((x) => x + t)); });
+    const back = key('\u232B', 1.6, () => this.put((x) => x.slice(0, -1)), true, 'Delete');
+    const shift = key(up ? 'abc' : 'ABC', 1.8, () => this.setState({ up: !up }), true, 'Capital or small letters');
+    const set = sym ? ['1234567890', '+&/*=%!?#', '\\@$(){}"\''] : ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+    const rows = [
+      [key(sym ? 'abc' : '1#', 1.2, () => this.setState({ sym: !sym }), true, 'Digits and signs'), ...chars(set[0]), back],
+      [shift, ...chars(set[1])],
+      [...chars('_-'), ...chars(set[2]), ...chars('.,:')],
+      [key('space', 6, () => this.put((x) => x + ' '), false, 'Space')],
+    ].map((keys) => ({ keys }));
+    const first = [['Rehearsal', 'Interview', 'Lecture', 'Voice note', 'Concert', 'Song idea'], ['Home', 'Work', 'Outdoors']][at];
+    return {
+      fields: [field(0, 'NAME', 16, 500, '2026-12-22 19.30.05'), field(1, 'PLACE', 528, 256, 'Where, if you like')],
+      picks: first.map((text) => ({ text, use: () => this.put(() => text) })), rows,
+    };
+  }
+}
+</script>
+</body>
+</html>

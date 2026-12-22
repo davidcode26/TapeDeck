@@ -1,0 +1,206 @@
+#include "audio/monitor.h"
+#include "audio/spk_out.h"
+#include "audio/usb_spk.h"
+#include "dsp/chan_mix.h"
+#include "dsp/drift.h"
+#include "dsp/pcm_conv.h"
+#include "rec/resample.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *TAG = "monitor";
+
+#define STEP(rate)  ((rate) / 100)          /* 10 ms */
+#define PHONE_MS    200
+#define MIC_MS      40                      /* they come in blocks of up to 20 */
+#define USB_LEAD_US 30000                   /* kept in the USB speaker's queue */
+
+static SemaphoreHandle_t s_lock, s_done;    /* s_lock: what the feeding side uses */
+static _Atomic monitor_t s_on;
+static _Atomic bool s_run;
+static bool s_mic;
+static drift_t *s_q;
+
+/* under s_lock */
+static uint32_t s_out_rate;                 /* 0: nothing is wanted yet */
+static uint32_t s_in_rate;
+static cm_t *s_cm;
+static uint8_t s_ch;
+static rs_t *s_rs;
+static pconv_t *s_pc;
+static wav_fmt_t s_pc_fmt;
+static int16_t *s_a, *s_b, *s_c;            /* 16 bit as it came, stereo, at the speaker's rate */
+static size_t s_a_n, s_b_n, s_c_n;
+
+static bool room(int16_t **p, size_t *have, size_t n)
+{
+    if (*have >= n) return true;
+    int16_t *q = heap_caps_realloc(*p, n * sizeof **p, MALLOC_CAP_SPIRAM);
+    if (!q) return false;
+    *p = q;
+    *have = n;
+    return true;
+}
+
+static void feed(const int16_t *pcm, size_t n, uint8_t ch, uint32_t rate)      /* lock held */
+{
+    if (!s_out_rate || !n || !ch || ch > CM_MAX) return;
+    if (ch != s_ch) {
+        cm_map_t in, out;
+        cm_unplaced(&in, ch);
+        cm_default(&out, 2);
+        cm_setup(s_cm, &in, &out, rate);
+        s_ch = ch;
+    }
+    if (ch != 2) {
+        if (!room(&s_b, &s_b_n, n * 2)) return;
+        cm_run(s_cm, pcm, n, s_b);
+        pcm = s_b;
+    }
+    if (rate != s_in_rate) {
+        rs_destroy(s_rs);
+        s_rs = rate == s_out_rate ? NULL : rs_create_rate(2, rate, s_out_rate);
+        if (!s_rs && rate != s_out_rate) ESP_LOGW(TAG, "can't play %lu Hz", (unsigned long)rate);
+        s_in_rate = rate;
+    }
+    if (s_rs) {
+        const size_t most = rs_max_out_of(s_rs, n);
+        if (!room(&s_c, &s_c_n, most * 2)) return;
+        n = rs_process(s_rs, pcm, n, s_c, most);
+        pcm = s_c;
+    } else if (rate != s_out_rate) return;
+    drift_push(s_q, pcm, n);
+}
+
+void monitor_feed(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate)
+{
+    if (!s_on) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    feed(pcm, frames, ch, rate);
+    xSemaphoreGive(s_lock);
+}
+
+void monitor_feed_raw(const void *samples, size_t frames, const wav_fmt_t *f)
+{
+    if (!s_on) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_out_rate) {
+        if (!s_pc || s_pc_fmt.rate != f->rate || s_pc_fmt.channels != f->channels || s_pc_fmt.bits != f->bits) {
+            pconv_free(s_pc);
+            s_pc = pconv_new(f, 0, f->channels);
+            s_pc_fmt = *f;
+        }
+        if (s_pc && room(&s_a, &s_a_n, (frames / pconv_div(f) + 1) * f->channels))
+            feed(s_a, pconv_run(s_pc, samples, frames, s_a), (uint8_t)f->channels, pconv_rate(s_pc));
+    }
+    xSemaphoreGive(s_lock);
+}
+
+static void begin(uint32_t rate)            /* the speaker runs: from now on it is fed */
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    drift_reset(s_q, rate / 1000 * (s_mic ? MIC_MS : PHONE_MS));
+    s_out_rate = rate;
+    s_in_rate = 0;
+    rs_destroy(s_rs);
+    s_rs = NULL;
+    s_ch = 0;
+    if (s_pc) pconv_reset(s_pc);
+    xSemaphoreGive(s_lock);
+}
+
+static void end(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_out_rate = 0;
+    xSemaphoreGive(s_lock);
+}
+
+static void mon_task(void *arg)
+{
+    const monitor_t to = (monitor_t)(intptr_t)arg;
+    cm_t *cm = NULL;
+    int16_t *st = malloc(STEP(48000) * 2 * sizeof *st), *hi = NULL, *out = NULL;
+    rs_t *up = NULL;                        /* a speaker over 48 kHz */
+    uint32_t base = SPK_RATE;               /* the queue's rate */
+    bool on = false;
+    while (s_run && st) {
+        if (!on) {
+            bool ok = to == MON_USB ? usb_spk_start() : spk_out_start();
+            base = SPK_RATE;
+            if (ok && to == MON_USB) {
+                cm_map_t in, m;
+                const uint32_t rate = usb_spk_rate();
+                for (base = rate; base > 48000;) base /= 2;
+                rs_destroy(up);
+                up = base < rate ? rs_create_rate(2, base, rate) : NULL;
+                free(hi);
+                hi = up ? malloc((STEP(rate) + 8) * 2 * sizeof *hi) : NULL;
+                usb_spk_map(&m);
+                cm_default(&in, 2);
+                if (!cm) cm = malloc(sizeof *cm);
+                free(out);
+                out = malloc((STEP(rate) + 8) * m.n * sizeof *out);
+                ok = cm && out && (base == rate || (up && hi));
+                if (ok) cm_setup(cm, &in, &m, rate);
+            }
+            if (!ok) { for (int i = 0; i < 20 && s_run; i++) vTaskDelay(pdMS_TO_TICKS(10)); continue; }      /* unplugged, perhaps */
+            begin(base);
+            on = true;
+        }
+        if (to == MON_USB) {
+            if (!usb_spk_running()) { end(); on = false; continue; }
+            if (usb_spk_queued_us() > USB_LEAD_US) { vTaskDelay(pdMS_TO_TICKS(2)); continue; }
+            size_t n = STEP(base);
+            drift_take(s_q, st, n);
+            if (up) n = rs_process(up, st, n, hi, STEP(usb_spk_rate()) + 8);
+            cm_run(cm, up ? hi : st, n, out);
+            on = usb_spk_write(out, n);
+        } else {
+            drift_take(s_q, st, STEP(SPK_RATE));
+            on = spk_out_write(st, STEP(SPK_RATE));      /* waits: the speaker sets the pace */
+        }
+        if (!on) end();
+    }
+    end();
+    rs_destroy(up);
+    free(hi);
+    free(st);
+    free(out);
+    free(cm);
+    xSemaphoreGive(s_done);
+    vTaskDelete(NULL);
+}
+
+monitor_t monitor_on(void) { return s_on; }
+
+void monitor_set(monitor_t out, bool mic)
+{
+    if (out == s_on && (mic == s_mic || out == MON_OFF)) return;
+    if (s_on) {
+        s_run = false;
+        xSemaphoreTake(s_done, portMAX_DELAY);
+        if (s_on == MON_USB) usb_spk_select(false); else spk_out_select(false);
+        s_on = MON_OFF;
+    }
+    if (out == MON_OFF) return;
+    if (!s_lock) s_lock = xSemaphoreCreateMutex();
+    if (!s_done) s_done = xSemaphoreCreateBinary();
+    if (!s_q) s_q = drift_new();
+    if (!s_cm) s_cm = malloc(sizeof *s_cm);
+    if (!s_lock || !s_done || !s_q || !s_cm) { ESP_LOGE(TAG, "no memory"); return; }
+    s_mic = mic;
+    if (out == MON_USB) usb_spk_select(true); else spk_out_select(true);
+    s_run = true;
+    s_on = out;
+    if (xTaskCreatePinnedToCore(mon_task, "monitor", 4096, (void *)(intptr_t)out, 14, NULL, 0) == pdPASS) return;
+    s_on = MON_OFF;
+    if (out == MON_USB) usb_spk_select(false); else spk_out_select(false);
+}

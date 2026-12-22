@@ -1,6 +1,7 @@
 #pragma once
 /*
- * Level meters. Audio paths feed decoded PCM (or, where the audio is never decoded, raw
+ * The level meter: one, for the loudest of however many channels there are, so a clip on any of them shows.
+ * Audio paths feed decoded PCM (or, where the audio is never decoded, raw
  * AAC access units that vu decodes on the side) together with how long until that audio
  * is actually heard; the UI reads levels on its own clock, so the needles move with what
  * comes out of the speaker rather than with what was just read off the card.
@@ -10,7 +11,9 @@
 #include <stdint.h>
 
 void vu_feed(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate, uint32_t heard_in_ms);
-void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms);
+/* pcm (may be NULL): what it came to, until the next call. frames 0: nothing. */
+typedef struct { const int16_t *pcm; size_t frames; uint8_t ch; uint32_t rate; } vu_pcm_t;
+void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms, vu_pcm_t *pcm);
 void vu_reset(void);                                 /* pause / stop / seek: drop what's queued */
-/* peak level per channel since the last call, in dBFS×10 (−600 = silence); false if nothing new */
-bool vu_take(int16_t *l_db10, int16_t *r_db10);
+/* peak level since the last call, in dBFS×10 (−600 = silence); false if nothing new */
+bool vu_take(int16_t *db10);

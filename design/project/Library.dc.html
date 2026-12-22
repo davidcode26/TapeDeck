@@ -72,10 +72,12 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
         <div style="height: 4px; background: #F29A3A;"></div>
         <div style="padding: 4px 14px 0; font-family: 'Permanent Marker', cursive; font-size: 21px; line-height: 28px; color: #1F2A5C;">{{caseTitle}}</div>
         <div style="padding: 0 14px 4px; font-size: 14px; font-weight: 600; color: #5a5040;">{{caseSub}}</div>
+        <a href="Name.dc.html" aria-label="Name this tape" style="{{casePen}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4.5L14 2.5l3.5 3.5-10 10z" fill="currentColor"></path></svg></a>
         <sc-for list="{{tracks}}" as="tr" hint-placeholder-count="7">
           <a href="Playing.dc.html" style="display: flex; align-items: center; gap: 12px; height: 37px; padding: 0 14px; border-bottom: 1px solid #C9BBA0; text-decoration: none; color: #1F2A5C;">
             <span style="width: 20px; text-align: right; font-size: 14px; font-weight: 700; color: #5a5040;">{{tr.n}}</span>
             <span style="flex-grow: 1; font-family: 'Permanent Marker', cursive; font-size: 17px;">{{tr.title}}</span>
+            <span style="{{tr.pen}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4.5L14 2.5l3.5 3.5-10 10z" fill="currentColor"></path></svg></span>
             <span style="font-size: 14px; font-weight: 600; color: #5a5040;">{{tr.dur}}</span>
           </a>
         </sc-for>
@@ -111,7 +113,7 @@ class Component extends DCLogic {
       GENRES: [['Dream Pop', 212], ['Electronic', 340], ['Folk', 96], ['Indie Rock', 418], ['Synthpop', 218]].map(([title, n]) => ({ title, n, sub: songs(n) })),
       SONGS: ['Car Window Down', 'Late Night DJ', 'Midnight Static', 'Ninety-Nine Point Five', 'Pause Button Heart', 'Request Line', 'Side B Forever', 'Turn the Dial']
         .map((title) => ({ title, n: 1, sub: 'The Dial Tones' })),
-      TAPES: [['Mix 01', 'Your mix', 23], ['Tape 01', 'Recorded', 12], ['Tape 02', 'Recorded', 14], ['Tape 03', 'Recorded', 9]].map(([title, sub, n]) => ({ title, sub, n })),
+      TAPES: [['Mix 01', 'Your mix', 23], ['Tape 01', 'Recorded', 12], ['Tape 02', 'Recorded', 14], ['Rehearsal', 'Tape 03', 3], ['Tape 04', 'Recorded', 3]].map(([title, sub, n]) => ({ title, sub, n })),
     };
     return by[this.state.tab];
   }
@@ -166,6 +168,7 @@ class Component extends DCLogic {
     const o = open || { title: '', sub: '', n: 0 };
     const c = this.color(o.title);
     const names = ['Midnight Static', 'Turn the Dial', 'Ninety-Nine Point Five', 'Request Line', 'Car Window Down', 'Pause Button Heart', 'Late Night DJ'];
+    const mine = tab === 'TAPES' && o.n === 3;           /* made with the microphones */
     const durs = ['3:41', '4:02', '3:18', '3:55', '2:59', '4:27', '3:36'];
     return {
       tabs, faces, key, prev: turn(-1), next: turn(1),
@@ -187,7 +190,8 @@ class Component extends DCLogic {
       caseMark: mix[o.title] ? '\u2713 IN YOUR MIX' : '+ ADD TO MIX',
       casePull: () => this.toggle(o),
       closeCase: () => this.setState({ open: null }),
-      tracks: names.map((title, i) => ({ n: i + 1, title, dur: durs[i] })),
+      casePen: tab === 'TAPES' ? 'position: absolute; right: 12px; top: 14px; width: 46px; height: 42px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547;' : 'display: none;',
+      tracks: (mine ? ['Rehearsal', '2026-12-22 19.41.10', '2026-12-22 20.02.44'] : names).map((title, i) => ({ n: i + 1, title, dur: durs[i], pen: mine ? 'display: flex; color: #736650;' : 'display: none;' })),
     };
   }
 }

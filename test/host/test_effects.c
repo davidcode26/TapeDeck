@@ -1,4 +1,4 @@
-/* Compressor and reverb: the curve, no clicks when a slider moves, no clipping, a tail that ends. */
+/* Equalizer, compressor and reverb: the curve, no clicks when a slider moves, no clipping, a tail that ends. */
 #include "dsp/effects.h"
 #include <math.h>
 #include <stdio.h>
@@ -35,13 +35,46 @@ int main(void)
         CHECK(fabs(got - want) < 0.6);
         CHECK(fabs(fx_reduction_db(f) - (in[i] - want)) < 0.6);
     }
+    /* the equalizer: what the faders say at the band's own frequency (the ends: half way there, and all of it further out), nothing far
+     * from it, and in between exactly the curve on the screen, in mono and stereo; flat or switched off is bit for bit */
+    static const struct { int band, hz, gain, width; double at, db; } eq[] = {
+        { 0, 120, 12, 7, 20, 12 }, { 0, 120, -12, 7, 20, -12 }, { 0, 120, 12, 7, 120, 6 }, { 0, 120, 12, 7, 3000, 0 }, { 4, 5000, 9, 7, 20000, 9 }, { 4, 5000, -9, 7, 5000, -4.5 },
+        { 4, 5000, 12, 7, 200, 0 }, { 1, 300, 6, 10, 300, 6 }, { 2, 1000, -12, 100, 1000, -12 }, { 2, 1000, 12, 100, 1500, 0 }, { 3, 4000, 12, 3, 4000, 12 }, { 3, 4000, 0, 3, 4000, 0 } };
+    for (size_t i = 0; i < sizeof eq / sizeof *eq; i++) for (int ch = 1; ch <= 2; ch++) {
+        fx_params_t p = { .eq = true, .band = FX_FLAT };
+        p.band[eq[i].band] = (fx_band_t){ (uint16_t)eq[i].hz, (int8_t)eq[i].gain, (uint8_t)eq[i].width };
+        CHECK(fabs(fx_eq_db(&p, R, (float)eq[i].at) - eq[i].db) < 0.6);
+        const double at[] = { eq[i].at, eq[i].hz, eq[i].hz * 0.8, eq[i].hz * 1.3 };
+        for (int k = 0; k < 4; k++) {
+            fx_t *g = fx_create(R, (uint8_t)ch); fx_set(g, &p);
+            sine(x, R * 2, ch, -20, at[k]);
+            fx_process(g, x, R * 2);
+            const double got = rms_db(x + R * ch, (size_t)(R * ch)) + 23.01, drawn = fx_eq_db(&p, R, (float)at[k]);
+            if (fabs(got - drawn) > 0.1) fprintf(stderr, "band %d, %.0f Hz: %.2f dB, drawn %.2f\n", eq[i].band, at[k], got, drawn);
+            CHECK(fabs(got - drawn) <= 0.1);
+            p.eq = false; fx_set(g, &p); fx_process(g, x, R / 2);            /* switched off, it is soon gone without a trace */
+            for (size_t q = 0; q < R; q++) x[q] = y[q] = (int16_t)rand();
+            fx_process(g, x, R / 2); CHECK(!memcmp(x, y, (size_t)(R / 2 * ch) * 2));
+            p.eq = true; fx_destroy(g);
+        }
+    }
+    { fx_params_t p = { .eq = true, .band = FX_FLAT }; fx_t *g = fx_create(R, 2); fx_set(g, &p); for (size_t k = 0; k < R * 2; k++) x[k] = y[k] = (int16_t)rand(); fx_process(g, x, R); CHECK(!memcmp(x, y, R * 4)); fx_destroy(g); }
+    for (uint32_t r = 8000; r <= 48000; r += 4000) {       /* nothing runs away at other rates, with everything moving all the time */
+        fx_t *g = fx_create(r, 2); for (size_t k = 0; k < R * 2; k++) x[k] = (int16_t)(rand() % 2000 - 1000);
+        for (int k = 0; k < 100; k++) {
+            fx_params_t p = { .eq = true }; for (int b = 0; b < FX_BANDS; b++) p.band[b] = (fx_band_t){ (uint16_t)(20 + rand() % 20000), (int8_t)(rand() % 25 - 12), (uint8_t)(3 + rand() % 98) };
+            fx_set(g, &p); fx_process(g, x + k * (R / 100) * 2, R / 100);
+        }
+        CHECK(peak_db(x, R * 2) < -0.1); memset(x, 0, R * 4); fx_process(g, x, R); CHECK(peak_db(x + R, R) < -80); fx_destroy(g);
+    }
     /* any setting: never clips, never leaves the scale, whatever comes in */
     for (int t = 0; t < 60; t++) {
-        fx_params_t p = { .comp = rand() & 1, .reverb = rand() & 1, .threshold = (int8_t)rand(), .ratio = (uint8_t)rand(), .gain = (uint8_t)rand(), .size = (uint8_t)rand(), .tone = (uint8_t)rand(), .mix = (uint8_t)rand() };
+        fx_params_t p = { .comp = rand() & 1, .reverb = rand() & 1, .threshold = (int8_t)rand(), .ratio = (uint8_t)rand(), .gain = (uint8_t)rand(), .size = (uint8_t)rand(), .tone = (uint8_t)rand(), .mix = (uint8_t)rand(), .eq = rand() & 1 };
+        for (int k = 0; k < FX_BANDS; k++) p.band[k] = (fx_band_t){ (uint16_t)rand(), (int8_t)rand(), (uint8_t)rand() };
         fx_set(f, &p);
         for (size_t i = 0; i < R; i++) x[i] = t % 3 ? (int16_t)rand() : (int16_t)(i / 100 % 2 ? 32767 : -32768);
         fx_process(f, x, R / 2 - 5);                      /* odd block lengths */
-        CHECK(peak_db(x, R - 10) < -0.1 || (!p.comp && !p.reverb));
+        CHECK(peak_db(x, R - 10) < -0.1 || (!p.eq && !p.comp && !p.reverb));
     }
     fx_destroy(f);
 
@@ -70,7 +103,7 @@ int main(void)
         f = fx_create(R, (uint8_t)ch);
         sine(x, R * 2, ch, -12, 200);
         for (int i = 0; i < 200; i++) {
-            fx_params_t p = { .comp = i / 50 % 2, .reverb = i / 30 % 2, .threshold = (int8_t)-(i % 40), .ratio = (uint8_t)(1 + i % 20), .gain = (uint8_t)(i % 12), .size = 50, .tone = (uint8_t)(i % 100), .mix = (uint8_t)(i * 7 % 60) };
+            fx_params_t p = { .comp = i / 50 % 2, .reverb = i / 30 % 2, .threshold = (int8_t)-(i % 40), .ratio = (uint8_t)(1 + i % 20), .gain = (uint8_t)(i % 12), .size = 50, .tone = (uint8_t)(i % 100), .mix = (uint8_t)(i * 7 % 60), .eq = i / 40 % 2, .band = { { (uint16_t)(60 + i), (int8_t)(i % 13), 7 }, { (uint16_t)(150 + i * 3), (int8_t)(6 - i % 13), 30 }, { 1000, -6, 10 }, { 3000, 6, 100 }, { 8000, (int8_t)-(i % 13), 7 } } };
             fx_set(f, &p);
             fx_process(f, x + (size_t)(i * 480 * ch), 480);
         }
@@ -80,7 +113,7 @@ int main(void)
         fx_destroy(f);
     }
     /* cost */
-    fx_params_t p = FX_DEFAULTS; p.reverb = true;
+    fx_params_t p = FX_DEFAULTS; p.reverb = p.eq = true; for (int i = 0; i < FX_BANDS; i++) p.band[i].gain = 6;
     f = fx_create(R, 2); fx_set(f, &p);
     clock_t t0 = clock(); fx_process(f, x, R * 10); printf("10 s of stereo in %.0f ms here\n", (double)(clock() - t0) * 1000 / CLOCKS_PER_SEC);
     fx_destroy(f);

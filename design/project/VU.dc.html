@@ -2,13 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Level meters</title>
+<title>Level meter</title>
 <script src="./support.js"></script>
 </head>
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&display=swap" rel="stylesheet">
 <style>
 body{margin:0}
 @keyframes tdseg{0%,100%{opacity:1}30%{opacity:0}55%{opacity:1}75%{opacity:0}}
@@ -16,34 +15,26 @@ body{margin:0}
 @media (prefers-reduced-motion: reduce){.td-seg-live{animation:none}}
 </style>
 </helmet>
-<div role="img" aria-label="Level meters, left and right" style="width: 236px; height: 40px; display: flex; flex-direction: column; justify-content: space-between; background: #0B0A0C; font-family: 'Barlow Condensed', sans-serif;">
-  <sc-for list="{{rows}}" as="r" hint-placeholder-count="2">
-    <div style="display: flex; align-items: center; gap: 2px; height: 16px;">
-      <span style="width: 16px; font-size: 14px; line-height: 16px; font-weight: 700; color: #B98535;">{{r.name}}</span>
-      <sc-for list="{{r.segs}}" as="g" hint-placeholder-count="20">
-        <span style="width: 9px; height: 11px; border-radius: 1px; background: {{g.off}};"><span class="{{g.cls}}" style="display: block; width: 9px; height: 11px; border-radius: 1px; background: {{g.on}}; animation-delay: {{g.delay}};"></span></span>
-      </sc-for>
-    </div>
+<div role="img" aria-label="Level meter" style="width: 236px; height: 40px; display: flex; align-items: center; gap: 4px; background: #0B0A0C">
+  <sc-for list="{{segs}}" as="g" hint-placeholder-count="20">
+    <span style="width: 8px; height: 24px; border-radius: 1px; background: {{g.off}};"><span class="{{g.cls}}" style="display: block; width: 8px; height: 24px; border-radius: 1px; background: {{g.on}}; animation-delay: {{g.delay}};"></span></span>
   </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"left":{"editor":"range","min":0,"max":1,"step":0.05,"default":0.7},"right":{"editor":"range","min":0,"max":1,"step":0.05,"default":0.65},"live":{"editor":"boolean","default":true},"$preview":{"width":236,"height":40}}'>
+<script type="text/x-dc" data-dc-script data-props='{"level":{"editor":"range","min":0,"max":1,"step":0.05,"default":0.7},"live":{"editor":"boolean","default":true},"$preview":{"width":236,"height":40}}'>
 class Component extends DCLogic {
   renderVals() {
     const live = this.props.live ?? true;
-    const row = (name, level, shift) => {
-      const lit = Math.round(20 * Math.max(0, Math.min(1, Number(level))));
-      return { name, segs: Array.from({ length: 20 }, (_, i) => {
-        const red = i >= 17, on = i < lit;
-        return {
-          off: red ? '#4A2422' : '#3A2A12',
-          on: on ? (red ? '#FF3B30' : '#FFB547') : 'transparent',
-          cls: live && on && i >= lit - 4 ? 'td-seg-live' : '',
-          delay: ((lit - i) * -0.07 - shift).toFixed(2) + 's',
-        };
-      }) };
-    };
-    return { rows: [row('L', this.props.left ?? 0.7, 0), row('R', this.props.right ?? 0.65, 0.4)] };
+    const lit = Math.round(20 * Math.max(0, Math.min(1, Number(this.props.level ?? 0.7))));
+    return { segs: Array.from({ length: 20 }, (_, i) => {
+      const red = i >= 17, on = i < lit;
+      return {
+        off: red ? '#4A2422' : '#3A2A12',
+        on: on ? (red ? '#FF3B30' : '#FFB547') : 'transparent',
+        cls: live && on && i >= lit - 4 ? 'td-seg-live' : '',
+        delay: ((lit - i) * -0.07).toFixed(2) + 's',
+      };
+    }) };
   }
 }
 </script>

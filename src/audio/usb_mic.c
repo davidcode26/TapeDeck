@@ -1,7 +1,8 @@
 #include "audio/usb_mic.h"
-#include "audio/usb_audio.h"
+#include "audio/usb_client.h"
 #include "audio/usb_pcm.h"
 #include "app/app_events.h"
+#include "dsp/in_strip.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -9,33 +10,43 @@
 #include "freertos/semphr.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
-#include "usb/usb_host.h"
+#include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 
 static const char *TAG = "usb_mic";
 
 #define URBS     3
-#define CTRL_MAX 256
 #define QUEUE    (512 * 1024)               /* between the USB task and the reader: 0.1 s at the very most, usually seconds */
-#define ALTS     24
 
 /* Everything about the device belongs to usb_task: it can be unplugged, and another plugged in, at any
  * moment. Others ask through s_want and wait on s_done. */
-static usb_host_client_handle_t s_client;
-static usb_device_handle_t s_dev;
-static usb_transfer_t *s_ctrl, *s_urb[URBS];
-static _Atomic bool s_ctrl_done = true;
-static _Atomic uint8_t s_new_addr;
-static _Atomic bool s_gone, s_ready, s_want, s_on;
+static uc_t s_u;
+static usb_transfer_t *s_urb[URBS];
+static _Atomic bool s_ready, s_want, s_on;
 static int  s_inflight;
 static bool s_claimed, s_stopping;
 static ua_alt_t *s_alts;                    /* what the device can do; memory taken once and kept */
 static int s_nalts;
 static ua_alt_t s_alt;                      /* what it is doing, chosen at each start; stays while s_want is set */
 static uint32_t s_rate;
-static _Atomic bool s_raw_only;
+static bool s_cooked;                           /* it has a mono or stereo setting; under s_lock */
 static struct { bool raw; uint32_t max_rate; } s_req;     /* goes with s_want */
 static bool s_hs;
+
+/* The inputs. s_in is shared, under s_lock; what the device's controls can do belongs to usb_task. */
+#define UNTOUCHED INT8_MIN
+static usb_inputs_t s_in;
+static SemaphoreHandle_t s_lock;
+static _Atomic int8_t s_ask_gain[USB_INPUTS];   /* dB, or UNTOUCHED */
+static _Atomic bool s_gains;                    /* one of them has changed */
+static int8_t s_set_gain[USB_INPUTS];
+static uc_vol_t s_vol[USB_INPUTS];
+static ua_feature_t s_feat;
+static uint8_t s_vol_first;                     /* the control of the first input: 1, or 0 if a lone one has only the master */
+static ua_alt_t s_ctl;                          /* a setting with the control interface in it */
+static in_strip_t s_strip;                      /* gains and meters any time, the rest the reader's */
+static uint32_t s_mask;                         /* the picked ones, as usb_task chose the setting by */
 static size_t s_frame;                      /* bytes */
 static uint32_t s_pps, s_lost;
 static SemaphoreHandle_t s_done;
@@ -46,68 +57,17 @@ static up_t *s_up;
 static uint8_t *s_raw;
 static size_t s_block;                      /* raw: bytes on the wire in 10 ms, 0 = not that way */
 static bool s_pack;                         /* 24 bits come in 4 bytes: the file does without the empty one */
-static size_t s_raw_n;
+static size_t s_raw_n, s_cooked_in;         /* the other way: bytes on the wire for one block of s_up's */
 static int16_t *s_fifo;
 static size_t s_fifo_n;
 static bool s_auto = true;
 static int  s_level = 5;
 
-/* ---- control requests: only from usb_task's own loop, never from a callback ---- */
-static void ctrl_cb(usb_transfer_t *t) { (void)t; s_ctrl_done = true; }
-
-/* bytes answered, or -1 */
-static int control(uint8_t type, uint8_t req, uint16_t value, uint16_t index, void *data, uint16_t len)
-{
-    if (len > CTRL_MAX || s_gone || !s_ctrl_done) return -1;      /* !done: one the device never answered */
-    usb_setup_packet_t *p = (usb_setup_packet_t *)s_ctrl->data_buffer;
-    *p = (usb_setup_packet_t){ .bmRequestType = type, .bRequest = req, .wValue = value, .wIndex = index, .wLength = len };
-    bool in = type & 0x80;
-    if (!in && len) memcpy(s_ctrl->data_buffer + sizeof *p, data, len);
-    s_ctrl->num_bytes = (int)sizeof *p + len;
-    s_ctrl->device_handle = s_dev;
-    s_ctrl->bEndpointAddress = 0;
-    s_ctrl->callback = ctrl_cb;
-    s_ctrl_done = false;
-    if (usb_host_transfer_submit_control(s_client, s_ctrl) != ESP_OK) { s_ctrl_done = true; return -1; }
-    const TickType_t t0 = xTaskGetTickCount();
-    while (!s_ctrl_done) {
-        usb_host_client_handle_events(s_client, pdMS_TO_TICKS(10));
-        /* the library can't cancel a control request: leave it, unplugging ends it */
-        if (!s_ctrl_done && xTaskGetTickCount() - t0 > pdMS_TO_TICKS(1000)) { ESP_LOGE(TAG, "no answer to request %02x %02x", type, req); return -1; }
-    }
-    if (s_ctrl->status != USB_TRANSFER_STATUS_COMPLETED) return -1;
-    int n = s_ctrl->actual_num_bytes - (int)sizeof *p;
-    if (n < 0) n = 0;
-    if (n > len) n = len;
-    if (in) memcpy(data, s_ctrl->data_buffer + sizeof *p, (size_t)n);
-    return n;
-}
-
-#define CLOCK_IDX(a, id) ((uint16_t)((id) << 8 | (a)->ac_iface))
-#define CUR   1
-#define RANGE 2
-
-static bool set_rate(const ua_alt_t *a, uint32_t rate)
-{
-    uint8_t v[4] = { (uint8_t)rate, (uint8_t)(rate >> 8), (uint8_t)(rate >> 16), (uint8_t)(rate >> 24) }, r[4] = { 0 };
-    if (a->ver == 1) {
-        if (!a->rate_ctl) return true;      /* it has only the one */
-        control(0x22, CUR, 0x0100, a->ep, v, 3);
-        if (control(0xA2, 0x81, 0x0100, a->ep, r, 3) != 3) return true;      /* many can't say */
-    } else {
-        control(0x21, CUR, 0x0100, CLOCK_IDX(a, a->clock), v, 4);
-        if (control(0xA1, CUR, 0x0100, CLOCK_IDX(a, a->clock), r, 4) != 4) return true;
-    }
-    uint32_t got = r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24;
-    if (got != rate) ESP_LOGE(TAG, "asked for %lu Hz, it runs at %lu", (unsigned long)rate, (unsigned long)got);
-    return got == rate;
-}
-
 /* ---- streaming ---- */
 static void isoc_cb(usb_transfer_t *t)
 {
     s_inflight--;
-    if (s_stopping || s_gone || t->status == USB_TRANSFER_STATUS_NO_DEVICE || t->status == USB_TRANSFER_STATUS_CANCELED) return;
+    if (s_stopping || s_u.gone || t->status == USB_TRANSFER_STATUS_NO_DEVICE || t->status == USB_TRANSFER_STATUS_CANCELED) return;
     static const uint8_t zero[64];
     for (int i = 0; i < t->num_isoc_packets; i++) {
         const usb_isoc_packet_desc_t *p = &t->isoc_packet_desc[i];
@@ -131,17 +91,17 @@ static void stream_off(void)
     s_on = false;
     if (s_inflight) {
         s_stopping = true;
-        usb_host_endpoint_halt(s_dev, s_alt.ep);
-        usb_host_endpoint_flush(s_dev, s_alt.ep);
-        while (s_inflight) usb_host_client_handle_events(s_client, pdMS_TO_TICKS(10));
-        if (!s_gone) usb_host_endpoint_clear(s_dev, s_alt.ep);
+        usb_host_endpoint_halt(s_u.dev, s_alt.ep);
+        usb_host_endpoint_flush(s_u.dev, s_alt.ep);
+        while (s_inflight) usb_host_client_handle_events(s_u.client, pdMS_TO_TICKS(10));
+        if (!s_u.gone) usb_host_endpoint_clear(s_u.dev, s_alt.ep);
         s_stopping = false;
     }
     for (int i = 0; i < URBS; i++) { usb_host_transfer_free(s_urb[i]); s_urb[i] = NULL; }
     if (s_claimed) {
-        usb_host_interface_release(s_client, s_dev, s_alt.iface);
+        usb_host_interface_release(s_u.client, s_u.dev, s_alt.iface);
         s_claimed = false;
-        control(0x01, 0x0B, 0, s_alt.iface, NULL, 0);           /* setting 0: no bandwidth used */
+        uc_control(&s_u, 0x01, 0x0B, 0, s_alt.iface, NULL, 0);           /* setting 0: no bandwidth used */
     }
 }
 
@@ -153,15 +113,15 @@ static bool stream_on(void)
     if (n < 1) n = 1;
     s_pps = (s_hs ? 8000u : 1000u) / (unsigned)every;
     s_lost = 0;
-    if (usb_host_interface_claim(s_client, s_dev, s_alt.iface, s_alt.alt) != ESP_OK) return false;
+    if (usb_host_interface_claim(s_u.client, s_u.dev, s_alt.iface, s_alt.alt) != ESP_OK) return false;
     s_claimed = true;
-    if (s_alt.ver == 2 && !set_rate(&s_alt, s_rate)) goto fail;     /* 2.0: the clock, while nothing runs */
-    if (control(0x01, 0x0B, s_alt.alt, s_alt.iface, NULL, 0) < 0) goto fail;
-    if (s_alt.ver == 1 && !set_rate(&s_alt, s_rate)) goto fail;     /* 1.0: the endpoint, once it exists */
+    if (s_alt.ver == 2 && !uc_set_rate(&s_u, &s_alt, s_rate)) goto fail;     /* 2.0: the clock, while nothing runs */
+    if (uc_control(&s_u, 0x01, 0x0B, s_alt.alt, s_alt.iface, NULL, 0) < 0) goto fail;
+    if (s_alt.ver == 1 && !uc_set_rate(&s_u, &s_alt, s_rate)) goto fail;     /* 1.0: the endpoint, once it exists */
     for (int i = 0; i < URBS; i++) {
         if (usb_host_transfer_alloc((size_t)n * s_alt.mps, n, &s_urb[i]) != ESP_OK) goto fail;
         usb_transfer_t *t = s_urb[i];
-        t->device_handle = s_dev;
+        t->device_handle = s_u.dev;
         t->bEndpointAddress = s_alt.ep;
         t->callback = isoc_cb;
         t->num_bytes = n * s_alt.mps;
@@ -178,63 +138,164 @@ fail:
     return false;
 }
 
+static uint32_t all_of(uint8_t n) { return n >= 32 ? UINT32_MAX : (1u << n) - 1; }
+
 /* what was asked for, as this device can do it */
 static bool choose(void)
 {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const uint32_t picked = s_in.picked;
+    const bool every = picked == all_of(s_in.channels);
+    xSemaphoreGive(s_lock);
     int i;
     uint32_t rate, max = s_req.max_rate;
-    if (!s_req.raw) { if (ua_choose(s_alts, s_nalts, s_hs, &i, &rate) != UA_OK) return false; }
+    if (!s_req.raw) {
+        if (every) { if (ua_choose(s_alts, s_nalts, s_hs, &i, &rate) != UA_OK) return false; }
+        else if (__builtin_popcount(picked) > 2 || ua_choose_raw(s_alts, s_nalts, s_hs, 48000, &i, &rate) != UA_OK) return false;
+    }
     /* nothing at or under the limit: then as slow as it goes */
     else while (ua_choose_raw(s_alts, s_nalts, s_hs, max, &i, &rate) != UA_OK) if ((max *= 2) > 384000) return false;
     s_alt = s_alts[i];
     s_rate = rate;
+    s_mask = picked;
     s_frame = (size_t)s_alt.channels * s_alt.bytes;
     ESP_LOGI(TAG, "%u channel(s), %u bit, %lu Hz", s_alt.channels, s_alt.bits, (unsigned long)rate);
     return true;
 }
 
-/* ---- plugging in and out ---- */
-static void name_of(const usb_str_desc_t *d, char *out, size_t n)
+/* ---- the inputs ---- */
+static void inputs_open(const uint8_t *cfg, size_t len, const ua_alt_t *a, const char *name)
 {
-    size_t k = 0;
-    for (int i = 0; d && i < (d->bLength - 2) / 2 && k + 1 < n; i++) out[k++] = d->wData[i] >= 32 && d->wData[i] < 127 ? (char)d->wData[i] : '?';
-    out[k] = 0;
-    if (!k) snprintf(out, n, "USB microphone");
+    const usb_device_desc_t *dd;
+    usb_inputs_t in = { .channels = a->channels, .picked = all_of(a->channels), .linked = a->channels == 4 };
+    snprintf(in.name, sizeof in.name, "%s", name);
+    if (usb_host_get_device_descriptor(s_u.dev, &dd) == ESP_OK) { in.vid = dd->idVendor; in.pid = dd->idProduct; }
+    s_ctl = *a;
+    bool feat = ua_feature_in(cfg, len, a->ver, a->ac_iface, a->terminal, &s_feat);
+    s_vol_first = feat && a->channels == 1 && !(s_feat.volume & 2) ? 0 : 1;
+    for (int c = 0; c < USB_INPUTS; c++) {
+        s_ask_gain[c] = s_set_gain[c] = UNTOUCHED;
+        s_strip.gain[c] = IS_UNITY;
+        int16_t v;
+        /* the one for all together would move the others too */
+        if (!feat || c >= in.channels || c + s_vol_first > 31 || !(s_feat.volume >> (c + s_vol_first) & 1)) continue;
+        if (!uc_volume_range(&s_u, a, s_feat.unit, c + s_vol_first, &s_vol[c]) || !uc_volume_get(&s_u, a, s_feat.unit, c + s_vol_first, &v)) continue;
+        in.own |= 1u << c;
+        int db = (v + (v < 0 ? -128 : 128)) / 256;
+        in.gain[c] = (int8_t)(db < USB_GAIN_MIN ? USB_GAIN_MIN : db > USB_GAIN_MAX ? USB_GAIN_MAX : db);
+    }
+    s_gains = false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_in = in;
+    xSemaphoreGive(s_lock);
 }
 
+/* as much as the device's own control will do, which is before its converter; the deck does the rest */
+static void gains_apply(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t own = s_in.own;
+    const int n = s_in.channels;
+    const bool linked = s_in.linked;
+    xSemaphoreGive(s_lock);
+    /* linked, all controls must move by the same steps, or none does */
+    bool alike = own == all_of((uint8_t)n);
+    for (int c = 1; c < n && alike; c++) alike = !memcmp(&s_vol[c], &s_vol[0], sizeof s_vol[0]);
+    for (int c = 0; c < n; c++) {
+        const int8_t db = s_ask_gain[c];
+        const int8_t key = linked ? (int8_t)(db + 71) : db;             /* the split between device and deck may differ */
+        if (db == UNTOUCHED || key == s_set_gain[c]) continue;
+        int want = db * 256, hw = 0;
+        if (own >> c & 1) {
+            const uc_vol_t *v = &s_vol[c];
+            const int at = linked && !alike ? 0 : want;
+            hw = at < v->lo ? v->lo : at > v->hi ? v->hi : v->lo + (at - v->lo) / v->step * v->step;
+            if (!uc_volume_set(&s_u, &s_ctl, s_feat.unit, c + s_vol_first, (int16_t)hw)) {
+                if (s_u.gone) return;
+                ESP_LOGW(TAG, "input %d: its control doesn't answer", c + 1);
+                own &= ~(1u << c);
+                hw = 0;
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                s_in.own = own;
+                xSemaphoreGive(s_lock);
+                if (linked) { memset(s_set_gain, UNTOUCHED, sizeof s_set_gain); s_gains = true; return; }      /* then once more, without */
+            }
+        }
+        s_strip.gain[c] = is_gain((want - hw) * 100 / 256);
+        s_set_gain[c] = key;
+    }
+}
+
+void usb_mic_inputs(usb_inputs_t *in)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    *in = s_in;
+    xSemaphoreGive(s_lock);
+}
+
+uint32_t usb_mic_picked(void) { usb_inputs_t in; usb_mic_inputs(&in); return in.picked; }
+
+void usb_mic_pick(uint32_t mask)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    mask &= all_of(s_in.channels);
+    if (mask) s_in.picked = mask;
+    xSemaphoreGive(s_lock);
+}
+
+void usb_mic_input_gain(int ch, int db)
+{
+    if (db < USB_GAIN_MIN) db = USB_GAIN_MIN;
+    if (db > USB_GAIN_MAX) db = USB_GAIN_MAX;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int c = 0; c < s_in.channels; c++) if (s_in.linked || c == ch) { s_in.gain[c] = (int8_t)db; s_ask_gain[c] = (int8_t)db; }
+    xSemaphoreGive(s_lock);
+    s_gains = true;
+    usb_host_client_unblock(s_u.client);
+}
+
+void usb_mic_link(bool on)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_in.linked = on;
+    for (int c = 0; on && c < s_in.channels; c++) s_ask_gain[c] = s_in.gain[c] = s_in.gain[0];
+    xSemaphoreGive(s_lock);
+    s_gains = true;
+    usb_host_client_unblock(s_u.client);
+}
+
+uint16_t usb_mic_peak(int ch, bool *clipped) { return is_take(&s_strip, ch, clipped); }
+
+/* ---- plugging in and out ---- */
 static void device_open(uint8_t addr)
 {
-    if (usb_host_device_open(s_client, addr, &s_dev) != ESP_OK) { s_dev = NULL; return; }
+    if (usb_host_device_open(s_u.client, addr, &s_u.dev) != ESP_OK) { s_u.dev = NULL; return; }
     td_usb_mic_t ev = { .state = TD_USB_MIC_UNSUPPORTED };
     usb_device_info_t info;
     const usb_config_desc_t *cfg;
     ua_alt_t *alt = s_alts;
-    if (usb_host_device_info(s_dev, &info) != ESP_OK || usb_host_get_active_config_descriptor(s_dev, &cfg) != ESP_OK) goto no;
-    name_of(info.str_desc_product, ev.name, sizeof ev.name);
+    if (usb_host_device_info(s_u.dev, &info) != ESP_OK || usb_host_get_active_config_descriptor(s_u.dev, &cfg) != ESP_OK) goto no;
+    uc_name(&s_u, ev.name, sizeof ev.name, "USB microphone");
     s_hs = info.speed == USB_SPEED_HIGH;
     const uint8_t *raw = (const uint8_t *)cfg;
-    int n = ua_parse(raw, cfg->wTotalLength, alt, ALTS);
-    if (!n) { ev.state = TD_USB_NOT_A_MIC; goto no; }
-    uint8_t asked = 0, buf[2 + 12 * 20];
-    int got = 0;
-    for (int i = 0; i < n; i++) {
-        ua_alt_t *a = &alt[i];
-        if (a->ver != 2) continue;
-        uint8_t pin;
-        if (a->selector && control(0xA1, CUR, 0x0100, CLOCK_IDX(a, a->selector), &pin, 1) == 1) {
-            uint8_t c = ua_selector_pin(raw, cfg->wTotalLength, a->ac_iface, a->selector, pin);
-            if (c) a->clock = c;
-        }
-        if (!a->clock) continue;
-        if (a->clock != asked) { got = control(0xA1, RANGE, 0x0100, CLOCK_IDX(a, a->clock), buf, sizeof buf); asked = a->clock; }
-        if (got > 0) ua_add_ranges(a, buf, (size_t)got);
+    int n = ua_parse(raw, cfg->wTotalLength, alt, UC_ALTS);
+    if (!n) {
+        if (ua_parse_out(raw, cfg->wTotalLength, alt, 1)) return;       /* usb_spk.c has something to say about it */
+        ev.state = TD_USB_NOT_A_MIC;
+        goto no;
     }
+    uc_ask_ranges(&s_u, cfg, alt, n);
     int best = 0;
     uint32_t rate;
     bool cooked = ua_choose(alt, n, s_hs, &best, &rate) == UA_OK;
     if (!cooked && ua_choose_raw(alt, n, s_hs, UINT32_MAX, &best, &rate) != UA_OK) goto no;
     s_nalts = n;
-    s_raw_only = !cooked;
+    int most = best;
+    ua_choose_raw(alt, n, s_hs, UINT32_MAX, &most, &rate);          /* the setting with every input */
+    inputs_open(raw, cfg->wTotalLength, &alt[most], ev.name);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_cooked = cooked;
+    xSemaphoreGive(s_lock);
     ev.state = TD_USB_MIC_READY;
     ev.channels = alt[best].channels;
     ESP_LOGI(TAG, "%s: USB Audio %d.0, %s speed", ev.name, alt[best].ver, s_hs ? "high" : "full");
@@ -252,28 +313,15 @@ no:
 static void device_close(void)
 {
     stream_off();
-    while (!s_ctrl_done) usb_host_client_handle_events(s_client, pdMS_TO_TICKS(10));
-    usb_host_device_close(s_client, s_dev);
-    s_dev = NULL;
-    s_gone = false;
+    uc_close(&s_u);
     if (s_ready) {
         s_ready = false;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        s_in = (usb_inputs_t){ 0 };
+        xSemaphoreGive(s_lock);
         td_usb_mic_t ev = { .state = TD_USB_MIC_GONE };
         td_post(TD_EVT_USB_MIC, &ev, sizeof ev);
     }
-}
-
-static void client_cb(const usb_host_client_event_msg_t *m, void *arg)
-{
-    (void)arg;
-    if (m->event == USB_HOST_CLIENT_EVENT_NEW_DEV) s_new_addr = m->new_dev.address;
-    if (m->event == USB_HOST_CLIENT_EVENT_DEV_GONE && m->dev_gone.dev_hdl == s_dev) s_gone = true;
-}
-
-static void lib_task(void *arg)
-{
-    (void)arg;
-    for (;;) { uint32_t f; usb_host_lib_handle_events(portMAX_DELAY, &f); }
 }
 
 static void usb_task(void *arg)
@@ -282,16 +330,18 @@ static void usb_task(void *arg)
     bool was = false;                       /* what s_want was when last acted on */
     for (;;) {
         /* while streaming, look in now and then for a stream that died */
-        usb_host_client_handle_events(s_client, s_on ? pdMS_TO_TICKS(200) : portMAX_DELAY);
-        if (s_gone) device_close();
-        if (s_new_addr && !s_dev) { uint8_t a = s_new_addr; s_new_addr = 0; device_open(a); }
+        const bool now = s_gains || s_want != was;                  /* asked while a control request was waited for */
+        usb_host_client_handle_events(s_u.client, now ? 0 : s_on ? pdMS_TO_TICKS(200) : portMAX_DELAY);
+        if (s_u.gone) device_close();
+        if (s_u.new_addr && !s_u.dev) { uint8_t a = s_u.new_addr; s_u.new_addr = 0; device_open(a); }
+        if (atomic_exchange(&s_gains, false) && s_ready) gains_apply();
         bool want = s_want;
         if (want != was) {
             was = want;
             if (want) { if (s_ready && choose()) { xStreamBufferReset(s_queue); stream_on(); } }      /* nobody reads yet */
             else if (s_claimed) stream_off();
             xSemaphoreGive(s_done);
-        } else if (s_on && !s_inflight && !s_gone) {
+        } else if (s_on && !s_inflight && !s_u.gone) {
             ESP_LOGW(TAG, "the stream stopped: starting it again");
             stream_off();
             stream_on();
@@ -301,29 +351,32 @@ static void usb_task(void *arg)
 
 esp_err_t usb_mic_init(void)
 {
-    const usb_host_config_t hc = { .intr_flags = 0 };
-    esp_err_t e = usb_host_install(&hc);
-    if (e != ESP_OK) { ESP_LOGE(TAG, "USB host: %d", (int)e); return e; }
-    const usb_host_client_config_t cc = { .is_synchronous = false, .max_num_event_msg = 8, .async = { .client_event_callback = client_cb } };
-    if ((e = usb_host_client_register(&cc, &s_client)) != ESP_OK) return e;
-    if ((e = usb_host_transfer_alloc(sizeof(usb_setup_packet_t) + CTRL_MAX, 0, &s_ctrl)) != ESP_OK) return e;
+    esp_err_t e = uc_install();
+    if (e != ESP_OK || (e = uc_register(&s_u)) != ESP_OK) return e;
     s_queue = xStreamBufferCreateWithCaps(QUEUE, 1, MALLOC_CAP_SPIRAM);
     s_done = xSemaphoreCreateBinary();
-    s_alts = heap_caps_malloc(ALTS * sizeof *s_alts, MALLOC_CAP_SPIRAM);
-    if (!s_queue || !s_done || !s_alts) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, NULL, 10, NULL, 0) != pdPASS
-        || xTaskCreatePinnedToCore(usb_task, "usb_mic", 5120, NULL, 17, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
+    s_alts = heap_caps_malloc(UC_ALTS * sizeof *s_alts, MALLOC_CAP_SPIRAM);
+    s_lock = xSemaphoreCreateMutex();
+    if (!s_queue || !s_done || !s_alts || !s_lock) return ESP_ERR_NO_MEM;
+    if (xTaskCreatePinnedToCore(usb_task, "usb_mic", 5120, NULL, 17, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
     return ESP_OK;
 }
 
 bool usb_mic_ready(void) { return s_ready; }
-bool usb_mic_raw_only(void) { return s_ready && s_raw_only; }
+bool usb_mic_raw_only(void)
+{
+    if (!s_ready) return false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool r = s_in.picked == all_of(s_in.channels) ? !s_cooked : __builtin_popcount(s_in.picked) > 2;
+    xSemaphoreGive(s_lock);
+    return r;
+}
 
 /* usb_task always answers: control requests give up after a second each */
 static void ask(bool want)
 {
     s_want = want;
-    usb_host_client_unblock(s_client);
+    usb_host_client_unblock(s_u.client);
     xSemaphoreTake(s_done, portMAX_DELAY);
 }
 
@@ -346,7 +399,8 @@ esp_err_t usb_mic_start_raw(uint32_t max_rate, wav_fmt_t *fmt)
         s_raw = heap_caps_malloc(block, MALLOC_CAP_SPIRAM);
         if (s_raw) {
             s_pack = s_alt.bytes == 4 && s_alt.bits <= 24;
-            *fmt = (wav_fmt_t){ .rate = s_rate, .channels = s_alt.channels, .bits = (uint8_t)(s_pack ? 24 : s_alt.bytes * 8) };
+            is_begin(&s_strip, s_alt.channels, s_alt.bytes, s_mask);
+            *fmt = (wav_fmt_t){ .rate = s_rate, .channels = s_strip.n, .bits = (uint8_t)(s_pack ? 24 : s_alt.bytes * 8) };
             s_raw_n = 0;
             s_block = block;
             return ESP_OK;
@@ -365,9 +419,10 @@ esp_err_t usb_mic_read_raw(void *out)
         s_raw_n += n;
     }
     s_raw_n = 0;
-    if (!s_pack) { memcpy(out, s_raw, s_block); return ESP_OK; }
+    const size_t got = is_run(&s_strip, s_raw, s_block / s_frame);
+    if (!s_pack) { memcpy(out, s_raw, got); return ESP_OK; }
     uint8_t *d = out;
-    for (size_t i = 0; i < s_block; i += 4, d += 3) memcpy(d, s_raw + i + 1, 3);      /* the empty byte is the lowest */
+    for (size_t i = 0; i < got; i += 4, d += 3) memcpy(d, s_raw + i + 1, 3);      /* the empty byte is the lowest */
     return ESP_OK;
 }
 
@@ -376,8 +431,10 @@ esp_err_t usb_mic_start(void)
     if (!s_ready || s_want) return ESP_ERR_INVALID_STATE;
     s_req.raw = false;
     ask(true);
-    s_up = s_on ? up_create(s_alt.channels, s_alt.bytes, s_rate) : NULL;
-    s_raw = s_up ? heap_caps_malloc(up_in_bytes(s_up), MALLOC_CAP_SPIRAM) : NULL;
+    if (s_on) is_begin(&s_strip, s_alt.channels, s_alt.bytes, s_mask);
+    s_up = s_on ? up_create(s_strip.n, s_alt.bytes, s_rate) : NULL;
+    s_cooked_in = s_up ? up_in_bytes(s_up) / (s_strip.n * s_alt.bytes) * s_frame : 0;
+    s_raw = s_up ? heap_caps_malloc(s_cooked_in, MALLOC_CAP_SPIRAM) : NULL;
     s_fifo = heap_caps_malloc(2 * UP_MAX_OUT * 2 * sizeof *s_fifo, MALLOC_CAP_SPIRAM);
     s_raw_n = s_fifo_n = 0;
     if (s_raw && s_fifo) {
@@ -412,13 +469,14 @@ void usb_mic_stop(void)
 esp_err_t usb_mic_read(int16_t *out, size_t frames, bool *clipped)
 {
     if (!s_up || frames > UP_MAX_OUT) return ESP_ERR_INVALID_STATE;
-    const size_t need = up_in_bytes(s_up);
+    const size_t need = s_cooked_in;
     while (s_fifo_n < frames) {
         size_t n = xStreamBufferReceive(s_queue, s_raw + s_raw_n, need - s_raw_n, pdMS_TO_TICKS(100));
         if (!n) return ESP_FAIL;
         s_raw_n += n;
         if (s_raw_n < need) continue;
         s_raw_n = 0;
+        is_run(&s_strip, s_raw, need / s_frame);
         s_fifo_n += up_process(s_up, s_raw, s_fifo + 2 * s_fifo_n, clipped);
     }
     memcpy(out, s_fifo, frames * 4);

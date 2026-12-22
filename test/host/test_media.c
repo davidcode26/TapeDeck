@@ -73,7 +73,7 @@ int main(int argc, char **argv)
            mi.title, mi.artist, mi.album, mi.track_no, mi.track_total, mi.has_cover ? " +cover" : "");
     CHECK(mi.fmt == MF_M4A && mi.sample_rate == 44100 && mi.channels == 2 && mi.aac_object == 2);
     CHECK(mi.frame_count == 433 && !strcmp(mi.title, "Midnight Static") && mi.track_no == 3 && mi.track_total == 11);
-    CHECK(mi.has_cover && !mi.partial);
+    CHECK(mi.has_cover && !mi.partial && !strcmp(mi.source, "Pixel 9"));
     CHECK(media_cover(p, &img, &il) == 0 && il == cl && !memcmp(img, cover, cl));
     free(img);
     snprintf(q, sizeof q, "%s/in.aus", out);
@@ -96,7 +96,7 @@ int main(int argc, char **argv)
     printf("full.opus: %u ch, pre-skip %u, %u ms, \"%s\" / \"%s\" / \"%s\" #%u/%u%s\n", mi.channels, mi.pre_skip,
            mi.duration_ms, mi.title, mi.artist, mi.album, mi.track_no, mi.track_total, mi.has_cover ? " +cover" : "");
     CHECK(mi.fmt == MF_OPUS && mi.channels == 2 && mi.pre_skip == 312 && mi.duration_ms == 10000);
-    CHECK(!strcmp(mi.album, "Late Night FM") && mi.track_no == 3 && mi.track_total == 11 && mi.has_cover);
+    CHECK(!strcmp(mi.album, "Late Night FM") && mi.track_no == 3 && mi.track_total == 11 && mi.has_cover && !strcmp(mi.source, "Pixel 9"));
     CHECK(media_cover(p, &img, &il) == 0 && il == cl && !memcmp(img, cover, cl));
     free(img);
     snprintf(q, sizeof q, "%s/in.pkts", out);

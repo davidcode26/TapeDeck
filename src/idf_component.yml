@@ -8,7 +8,7 @@ dependencies:
   espressif/esp_lcd_touch_gt911: "^1.2.0"
   # USB host, for USB microphones (audio/usb_mic.c)
   espressif/usb: "^1.7.0"
-  # Decoders: SBC, AAC, LC3 (+ aptX/LDAC added as custom decoders); encoders: Opus, SBC, AAC
+  # Decoders: SBC, AAC, LC3; encoders: Opus, SBC, AAC
   espressif/esp_audio_codec: "^2.7.0"
   # Containers: MP4/M4A (lossless AAC remux) and Ogg (Opus)
   espressif/esp_muxer: "^1.2.5"

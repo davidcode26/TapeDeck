@@ -52,6 +52,9 @@ CONFIG_FATFS_USE_FASTSEEK=y
 # FatFs does not compile with exFAT on (tools/fatfs_patch) unless this is set
 CONFIG_FATFS_USE_LABEL=y
 CONFIG_FATFS_VFS_FSTAT_BLKSIZE=4096
+# FatFs refuses to delete, rename or overwrite what somebody has open. The number is how many
+# files and folders can be open at once, in all.
+CONFIG_FATFS_FS_LOCK=32
 CONFIG_BSP_SD_MOUNT_POINT="/sdcard"
 
 # ---- LVGL ---------------------------------------------------------------------
@@ -75,3 +78,9 @@ CONFIG_BSP_DISPLAY_LVGL_AVOID_TEAR=y
 
 # A USB microphone's description of itself can be longer than the default 256 bytes
 CONFIG_USB_HOST_CONTROL_TRANSFER_MAX_SIZE=2048
+
+# ---- Battery (src/app/power.h): a slower clock when idle, light sleep when nothing is going on ----
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+# Bluetooth is switched off before the deck sleeps. CONFIG_BT_CTRL_SLEEP_ENABLE=y would also let the radio
+# rest between packets while connected: worth trying once Bluetooth is known to work on the board.

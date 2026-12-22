@@ -2,6 +2,7 @@
 #include "mp3_file.h"
 #include "lib/bigfile.h"
 #include "dsp/pcm_conv.h"
+#include "rec/flac_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,8 @@ static void copy_str(char *dst, size_t cap, const uint8_t *src, size_t n)
     dst[n] = 0;
 }
 
+static bool is_ours(const uint8_t *encoder, size_t n) { return n >= 9 && !memcmp(encoder, "Tape Deck", 9); }
+
 media_fmt_t media_fmt_from_path(const char *path)
 {
     const char *dot = strrchr(path, '.');
@@ -32,6 +35,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!strcasecmp(dot, ".opus") || !strcasecmp(dot, ".ogg")) return MF_OPUS;
     if (!strcasecmp(dot, ".mp3")) return MF_MP3;
     if (!strcasecmp(dot, ".wav")) return MF_WAV;
+    if (!strcasecmp(dot, ".flac")) return MF_FLAC;
     return MF_UNKNOWN;
 }
 
@@ -125,7 +129,7 @@ static void parse_asc(media_info_t *mi)
     uint32_t ch = take_bits(bits, &pos, 4);
     mi->aac_object = (uint8_t)obj;
     if (fi < 13) mi->sample_rate = rates[fi];
-    if (ch >= 1 && ch <= 2) mi->channels = (uint8_t)ch;
+    if (ch >= 1 && ch <= 7) mi->channels = ch == 7 ? 8 : (uint8_t)ch;
 }
 
 static void parse_esds(const uint8_t *p, const uint8_t *end, media_info_t *mi)
@@ -176,6 +180,7 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
             else if (!memcmp(type, "aART", 4) && !mi->artist[0]) copy_str(mi->artist, sizeof mi->artist, v, vl);
             else if (!memcmp(type, "\xA9" "alb", 4)) copy_str(mi->album, sizeof mi->album, v, vl);
             else if (!memcmp(type, "\xA9gen", 4)) copy_str(mi->genre, sizeof mi->genre, v, vl);
+            else if (!memcmp(type, "\xA9too", 4)) mi->ours = is_ours(v, vl);
             else if (!memcmp(type, "\xA9lyr", 4)) { m->lyr_at = (size_t)d + 8; m->lyr_len = vl; }
             else if (!memcmp(type, "trkn", 4) && vl >= 6) { mi->track_no = be16(v + 2); mi->track_total = be16(v + 4); }
             else if (!memcmp(type, "covr", 4) && vl > 4) {
@@ -186,6 +191,8 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
                 size_t ne;
                 long n = box_find(b, p + 8, p + size, "name", &ne);
                 if (n >= 0 && ne - (size_t)n == 4 + 7 && !memcmp(b + n + 4, "partial", 7)) mi->partial = vl && v[0] == '1';
+                if (n >= 0 && ne - (size_t)n == 4 + 6 && !memcmp(b + n + 4, "source", 6)) copy_str(mi->source, sizeof mi->source, v, vl);
+                if (n >= 0 && ne - (size_t)n == 4 + 5 && !memcmp(b + n + 4, "place", 5)) copy_str(mi->place, sizeof mi->place, v, vl);
             }
         }
         p += size;
@@ -449,13 +456,27 @@ static size_t b64_decode(uint8_t *out, const uint8_t *in, size_t n)
     return o;
 }
 
-/* walks OpusTags; picture != NULL extracts the first picture block's image */
-static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t **picture, size_t *pic_len)
+/* Where the image is in a FLAC picture block; its length, 0 if damaged.
+ * type, mime len, mime, desc len, desc, w, h, depth, colours, data len, data */
+static uint32_t picture_in(const uint8_t *b, size_t n, size_t *at)
 {
-    if (n < 16 || memcmp(t, "OpusTags", 8)) return;
-    size_t p = 8;
+    size_t q = 4;
+    for (int k = 0; k < 2 && q + 4 <= n; k++) { uint32_t l = be32(b + q); q = l > n ? n : q + 4 + l; }
+    q += 16;
+    if (q + 4 > n) return 0;
+    uint32_t len = be32(b + q);
+    *at = q + 4;
+    return len <= n - *at ? len : 0;
+}
+
+/* walks the tags of Opus (after "OpusTags") and FLAC; picture != NULL extracts the first picture block's image */
+static void parse_comments(const uint8_t *t, size_t n, media_info_t *mi, uint8_t **picture, size_t *pic_len)
+{
+    if (n < 8) return;
+    size_t p = 0;
     uint32_t vl = le32(t + p);
-    if (vl > n - 16) return;                              /* sizes from a file: never add them before checking */
+    if (vl > n - 8) return;                              /* sizes from a file: never add them before checking */
+    mi->ours = is_ours(t + 4, vl);
     p += 4 + vl;
     uint32_t count = le32(t + p);
     p += 4;
@@ -474,6 +495,8 @@ static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
         else if (KEY("ALBUMARTIST") && !mi->artist[0]) copy_str(mi->artist, sizeof mi->artist, v, val_len);
         else if (KEY("ALBUM")) copy_str(mi->album, sizeof mi->album, v, val_len);
         else if (KEY("GENRE")) copy_str(mi->genre, sizeof mi->genre, v, val_len);
+        else if (KEY("LOCATION")) copy_str(mi->place, sizeof mi->place, v, val_len);
+        else if (KEY("TAPEDECK_SOURCE")) copy_str(mi->source, sizeof mi->source, v, val_len);
         else if (KEY("TRACKNUMBER") || KEY("TRACKTOTAL") || KEY("TOTALTRACKS")) {
             char b[16];
             copy_str(b, sizeof b, v, val_len);
@@ -488,25 +511,24 @@ static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
                 uint8_t *raw = malloc(val_len * 3 / 4 + 4);
                 if (!raw) continue;
                 size_t rl = b64_decode(raw, v, val_len);
-                /* type, mime len, mime, desc len, desc, w, h, depth, colours, data len, data */
-                size_t q = 4;
-                for (int k = 0; k < 2 && q + 4 <= rl; k++) { uint32_t l2 = be32(raw + q); q = l2 > rl ? rl : q + 4 + l2; }
-                q += 16;
-                if (q + 4 <= rl) {
-                    uint32_t dl = be32(raw + q);
-                    q += 4;
-                    if (dl <= rl - q) {
-                        memmove(raw, raw + q, dl);
-                        *picture = raw;
-                        *pic_len = dl;
-                        continue;
-                    }
+                size_t q;
+                uint32_t dl = picture_in(raw, rl, &q);
+                if (dl) {
+                    memmove(raw, raw + q, dl);
+                    *picture = raw;
+                    *pic_len = dl;
+                    continue;
                 }
                 free(raw);
             }
         }
 #undef KEY
     }
+}
+
+static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t **picture, size_t *pic_len)
+{
+    if (n >= 16 && !memcmp(t, "OpusTags", 8)) parse_comments(t + 8, n - 8, mi, picture, pic_len);
 }
 
 static char *text_of(const uint8_t *v, size_t n)
@@ -516,12 +538,12 @@ static char *text_of(const uint8_t *v, size_t n)
     return t;
 }
 
-static char *opus_lyrics(const uint8_t *t, size_t n)
+static char *comment_lyrics(const uint8_t *t, size_t n)
 {
     static const char *const keys[] = { "SYNCEDLYRICS=", "LYRICS=", "UNSYNCEDLYRICS=" };      /* best first */
-    if (n < 16 || memcmp(t, "OpusTags", 8) || le32(t + 8) > n - 16) return NULL;
+    if (n < 8 || le32(t) > n - 8) return NULL;
     const uint8_t *best = NULL;
-    size_t best_len = 0, p = 12 + le32(t + 8);
+    size_t best_len = 0, p = 4 + le32(t);
     int rank = 3;
     uint32_t count = le32(t + p);
     p += 4;
@@ -543,19 +565,30 @@ static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
     memset(o, 0, sizeof *o);
     ogg_cursor_t c = { .f = f };
     if (ogg_cursor_page(&c, 0)) return -1;
-    uint8_t head[64];
+    uint8_t head[21 + 255];
     size_t hl;
     if (ogg_next_packet(&c, head, sizeof head, &hl, NULL) != 1 || hl < 19 || hl > sizeof head ||
         memcmp(head, "OpusHead", 8))
         return -1;
-    mi->channels = head[9];
-    if (head[18]) {                                      /* streams, then how many of them are stereo */
-        if (hl < 21 || !head[19]) return -1;
-        o->multi = head[19] > 1;
-        mi->channels = head[20] ? 2 : 1;
-        if (head[9] > mi->channels) mi->file_channels = head[9];
+    const uint8_t ch = mi->channels = head[9], family = head[18];
+    cm_default(&mi->map, ch);
+    if (family) {                                        /* streams, then how many of them are stereo */
+        const uint8_t ns = head[19], nc = head[20];
+        if (hl < 21 || !ns || nc > ns) return -1;
+        if ((family == 1 || family == 255) && ch >= 1 && ch <= CM_MAX && ns <= CM_MAX && hl >= 21u + ch) {
+            mi->streams = ns;
+            mi->coupled = nc;
+            memcpy(mi->stream_map, head + 21, ch);
+            for (int i = 0; i < ch; i++) if (mi->stream_map[i] >= ns + nc) mi->stream_map[i] = 255;
+            if (family == 1) cm_opus(&mi->map, ch); else cm_unplaced(&mi->map, ch);
+        } else {                                         /* ambisonics, or more than we have room for */
+            o->multi = ns > 1;
+            mi->channels = nc ? 2 : 1;
+            if (ch > mi->channels) mi->file_channels = ch;
+            cm_default(&mi->map, mi->channels);
+        }
     }
-    if (mi->channels < 1 || mi->channels > 2) return -1;
+    if (mi->channels < 1 || (!mi->streams && mi->channels > 2)) return -1;
     mi->pre_skip = (uint16_t)(head[10] | head[11] << 8);
     mi->sample_rate = 48000;
 
@@ -604,26 +637,146 @@ static size_t first_stream(uint8_t *p, size_t n)
     return 1 + l;
 }
 
+/* RFC 6716, section 3 and appendix B: in a self-delimited packet the length of the last frame (or of
+ * every frame, when they are all alike) is written down as well. Without it, it's an ordinary one. */
+static size_t frame_len(const uint8_t *p, size_t n, size_t *at)
+{
+    if (*at >= n) return SIZE_MAX;
+    size_t v = p[(*at)++];
+    if (v < 252) return v;
+    return *at < n ? v + 4u * p[(*at)++] : SIZE_MAX;
+}
+
+size_t opus_stream(const uint8_t *pkt, size_t len, size_t *pos, bool last, uint8_t *out, size_t cap)
+{
+    if (*pos >= len) return 0;
+    const uint8_t *p = pkt + *pos;
+    size_t n = len - *pos, at = 1, hn = 1, body = 0, pad = 0, l;
+    if (last) {                                          /* it isn't delimited */
+        if (n > cap) return 0;
+        memcpy(out, p, n);
+        *pos = len;
+        return n;
+    }
+    uint8_t h[1 + 1 + 2 * 48];
+    h[0] = p[0];
+    int code = p[0] & 3, frames = code == 0 ? 1 : 2;
+    bool vbr = code == 2;
+    if (code == 3) {
+        if (at >= n) return 0;
+        const uint8_t c = p[at++];
+        frames = c & 0x3F;
+        vbr = c & 0x80;
+        if (!frames || frames > 48) return 0;
+        if (c & 0x40) {
+            uint8_t b;
+            do { if (at >= n) return 0; b = p[at++]; pad += b == 255 ? 254 : b; } while (b == 255);
+        }
+        h[hn++] = c & 0xBF;                              /* the padding is left out */
+    }
+    for (int i = 0; i < (vbr ? frames : 1); i++) {
+        size_t was = at;
+        if ((l = frame_len(p, n, &at)) == SIZE_MAX) return 0;
+        body += vbr ? l : l * (size_t)frames;
+        if (vbr && i < frames - 1) { memcpy(h + hn, p + was, at - was); hn += at - was; }
+    }
+    if (at + body + pad > n || hn + body > cap) return 0;
+    memcpy(out, h, hn);
+    memcpy(out + hn, p + at, body);
+    *pos += at + body + pad;
+    return hn + body;
+}
+
 /* ================================ WAV ============================================ */
 #define WAV_BLOCK 1024                     /* frames that come out at a time */
 
-static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
+/* rate, channels and length as they come out of pconv */
+static int pcm_info(const wav_info_t *w, media_info_t *mi)
 {
-    if (wav_parse(f, w)) return -1;
     uint32_t div = pconv_div(&w->fmt);
     if (w->fmt.rate > 192000 || w->fmt.rate / div < 8000) return -1;
     mi->sample_rate = w->fmt.rate / div;
-    mi->channels = w->fmt.channels > 2 ? 2 : w->fmt.channels;
-    if (w->fmt.channels > 2) mi->file_channels = w->fmt.channels;
+    mi->channels = w->fmt.channels;
     mi->total_samples = w->frames / div;
     mi->duration_ms = (uint32_t)(w->frames * 1000 / w->fmt.rate);
+    return 0;
+}
+
+static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
+{
+    if (wav_parse(f, w) || pcm_info(w, mi)) return -1;
+    if (w->placed) cm_from_mask(&mi->map, mi->channels, w->mask);
+    else cm_default(&mi->map, mi->channels);
     memcpy(mi->title, w->title, sizeof mi->title);
     memcpy(mi->artist, w->artist, sizeof mi->artist);
     memcpy(mi->album, w->album, sizeof mi->album);
     memcpy(mi->genre, w->genre, sizeof mi->genre);
+    memcpy(mi->source, w->source, sizeof mi->source);
+    memcpy(mi->place, w->place, sizeof mi->place);
+    mi->ours = w->ours;
     mi->track_no = w->track_no;
     return 0;
 }
+
+/* ================================ FLAC =========================================== */
+#define TAGS_MAX (1024u * 1024)            /* a cover may be in there, in base 64 */
+
+static uint8_t *part_of(bf_t *f, uint64_t at, uint32_t len)
+{
+    uint8_t *b = len ? malloc(len) : NULL;
+    if (b && (bf_seek(f, at) || bf_read(f, b, len) != len)) { free(b); b = NULL; }
+    return b;
+}
+
+/* the speakers the channels are for, if the file says so */
+static bool mask_of(const uint8_t *t, size_t n, uint32_t *mask)
+{
+    static const char key[] = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=";
+    if (n < 8 || le32(t) > n - 8) return false;
+    size_t p = 4 + le32(t);
+    uint32_t count = le32(t + p);
+    p += 4;
+    for (uint32_t i = 0; i < count && p + 4 <= n; i++) {
+        uint32_t l = le32(t + p);
+        p += 4;
+        if (l > n - p) return false;
+        if (l >= sizeof key && !strncasecmp((const char *)t + p, key, sizeof key - 1)) {
+            char b[16];
+            copy_str(b, sizeof b, t + p + sizeof key - 1, l - (sizeof key - 1));
+            *mask = (uint32_t)strtoul(b, NULL, 0);
+            return true;
+        }
+        p += l;
+    }
+    return false;
+}
+
+static int flac_info(bf_t *f, flac_info_t *fi, wav_info_t *w, media_info_t *mi)
+{
+    if (flac_parse(f, fi)) return -1;
+    if (!fi->frames) fi->frames = flac_count(f, fi);          /* a recording that was cut off */
+    memset(w, 0, sizeof *w);
+    w->fmt = fi->fmt;
+    w->frames = fi->frames;
+    if (!fi->frames || pcm_info(w, mi)) return -1;
+    mi->has_cover = fi->art_len != 0;
+    uint8_t *t = fi->tags_len <= TAGS_MAX ? part_of(f, fi->tags_at, fi->tags_len) : NULL;
+    cm_default(&mi->map, mi->channels);
+    uint32_t mask;
+    if (t) {
+        parse_comments(t, fi->tags_len, mi, NULL, NULL);
+        if (mask_of(t, fi->tags_len, &mask)) cm_from_mask(&mi->map, mi->channels, mask);
+    }
+    free(t);
+    return 0;
+}
+
+static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt == MF_FLAC; }
+
+bool media_playable(const media_info_t *mi) { return mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
+
+/* AAC and MP3 have one order for each number of channels; the others have said what theirs is */
+static void default_map(media_info_t *mi) { if (mi->map.n != mi->channels) cm_default(&mi->map, mi->channels); }
 
 /* ================================ public ========================================== */
 int media_probe(const char *path, media_info_t *mi)
@@ -645,11 +798,16 @@ int media_probe(const char *path, media_info_t *mi)
     } else if (mi->fmt == MF_WAV) {
         wav_info_t w;
         rc = wav_info(f, &w, mi);
+    } else if (mi->fmt == MF_FLAC) {
+        wav_info_t w;
+        flac_info_t fi;
+        rc = flac_info(f, &fi, &w, mi);
     } else if (mi->fmt == MF_MP3) {
         mp3_t m;
         rc = mp3_open(&m, s, mi);
         mp3_close(&m);
     }
+    if (!rc) default_map(mi);
     if (f) bf_close(f);
     if (s) fclose(s);
     return rc;
@@ -664,15 +822,20 @@ char *media_lyrics(const char *path)
         if (s) { t = mp3_lyrics(s); fclose(s); }
         return t;
     }
-    bf_t *f = mi.fmt == MF_M4A || mi.fmt == MF_OPUS ? bf_open(path, BF_READ) : NULL;
+    bf_t *f = mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC ? bf_open(path, BF_READ) : NULL;
     if (!f) return NULL;
     if (mi.fmt == MF_M4A) {
         mp4_t m;
         if (mp4_parse(f, &m, &mi, false) == 0 && m.lyr_len) t = text_of(m.moov + m.lyr_at, m.lyr_len);
         mp4_free(&m);
+    } else if (mi.fmt == MF_FLAC) {
+        flac_info_t fi;
+        uint8_t *b = !flac_parse(f, &fi) && fi.tags_len <= TAGS_MAX ? part_of(f, fi.tags_at, fi.tags_len) : NULL;
+        if (b) t = comment_lyrics(b, fi.tags_len);
+        free(b);
     } else {
         oggi_t o;
-        if (ogg_parse(f, &o, &mi) == 0) t = opus_lyrics(o.tags, o.tags_len);
+        if (ogg_parse(f, &o, &mi) == 0 && o.tags_len >= 16) t = comment_lyrics(o.tags + 8, o.tags_len - 8);
         free(o.tags);
     }
     bf_close(f);
@@ -711,6 +874,24 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         free(o.tags);
     } else if (mi.fmt == MF_MP3) {
         rc = mp3_cover(s, img, len);
+    } else if (mi.fmt == MF_FLAC) {
+        flac_info_t fi;
+        uint8_t *b = NULL;
+        size_t at;
+        if (!flac_parse(f, &fi)) {
+            if (fi.art_len) {
+                if ((b = part_of(f, fi.art_at, fi.art_len)) && (*len = picture_in(b, fi.art_len, &at))) {
+                    memmove(b, b + at, *len);
+                    *img = b;
+                    b = NULL;
+                }
+            } else if (fi.tags_len <= TAGS_MAX && (b = part_of(f, fi.tags_at, fi.tags_len))) {      /* some have it there */
+                media_info_t tmp = { 0 };
+                parse_comments(b, fi.tags_len, &tmp, img, len);
+            }
+        }
+        free(b);
+        rc = *img ? 0 : -1;
     }
     if (f) bf_close(f);
     if (s) fclose(s);
@@ -747,7 +928,9 @@ struct media_reader {
     ogg_cursor_t c;
     /* mp3 */
     mp3_t        p;
-    /* wav */
+    /* wav, flac */
+    flac_info_t  fi;
+    flac_reader_t *fl;
     wav_info_t   w;
     pconv_t     *pc;
     uint8_t     *raw;           /* one block as it is in the file */
@@ -782,16 +965,18 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
         if (ogg_parse(r->f, &r->o, &r->mi)) goto fail;
         r->c.f = r->f;
         if (ogg_cursor_page(&r->c, r->o.audio_off)) goto fail;
-    } else if (r->mi.fmt == MF_WAV) {
-        if (wav_info(r->f, &r->w, &r->mi)) goto fail;
+    } else if (is_pcm(&r->mi)) {
+        if (r->mi.fmt == MF_WAV ? wav_info(r->f, &r->w, &r->mi) : flac_info(r->f, &r->fi, &r->w, &r->mi)) goto fail;
         r->pc = pconv_new(&r->w.fmt, 0, r->mi.channels);
         r->raw = malloc(WAV_BLOCK * pconv_div(&r->w.fmt) * wav_frame_bytes(&r->w.fmt));
-        if (!r->pc || !r->raw || bf_seek(r->f, r->w.data_off)) goto fail;
+        if (!r->pc || !r->raw) goto fail;
+        if (r->mi.fmt == MF_FLAC ? !(r->fl = flac_reader(r->f, &r->fi)) : bf_seek(r->f, r->w.data_off)) goto fail;
     } else if (r->mi.fmt == MF_MP3) {
         if (mp3_open(&r->p, r->mp3, &r->mi)) goto fail;
     } else {
         goto fail;
     }
+    default_map(&r->mi);
     if (mi_out) *mi_out = r->mi;
     return r;
 fail:
@@ -826,13 +1011,15 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         if (g != UINT64_MAX) r->pos_samples = g;          /* resync on page ends */
         return 1;
     }
-    if (r->mi.fmt == MF_WAV) {
+    if (is_pcm(&r->mi)) {
         uint64_t left = r->w.frames - r->pos_samples;
-        size_t n = WAV_BLOCK * pconv_div(&r->w.fmt), fb = wav_frame_bytes(&r->w.fmt);
+        size_t n = cap / (r->mi.channels * sizeof(int16_t)), fb = wav_frame_bytes(&r->w.fmt);
+        if (n > WAV_BLOCK) n = WAV_BLOCK;
+        n *= pconv_div(&r->w.fmt);
+        if (!n) return -1;
         if (n > left) n = (size_t)left;
-        if (cap < WAV_BLOCK * 2u * sizeof(int16_t)) return -1;
-        n = n ? bf_read(r->f, r->raw, n * fb) / fb : 0;
-        if (!n) return left ? -1 : 0;
+        n = !n ? 0 : r->fl ? flac_read(r->fl, r->raw, n) : bf_read(r->f, r->raw, n * fb) / fb;
+        if (!n) return left && !r->fl ? -1 : 0;
         r->pos_samples += n;
         *samples = (uint32_t)pconv_run(r->pc, r->raw, n, (int16_t *)(void *)buf);
         *len = *samples * r->mi.channels * sizeof(int16_t);
@@ -902,12 +1089,13 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
         r->pos_samples = start_g;
         return 0;
     }
-    if (r->mi.fmt == MF_WAV) {
+    if (is_pcm(&r->mi)) {
         uint64_t at = (uint64_t)ms * r->w.fmt.rate / 1000;
         if (at > r->w.frames) at = r->w.frames;
         at -= at % pconv_div(&r->w.fmt);
         r->pos_samples = at;
         pconv_reset(r->pc);
+        if (r->fl) return flac_seek(r->fl, at);
         return bf_seek(r->f, r->w.data_off + at * wav_frame_bytes(&r->w.fmt));
     }
     return -1;
@@ -915,7 +1103,7 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
 
 uint64_t mr_raw_samples(const media_reader_t *r)
 {
-    return r->mi.fmt == MF_MP3 ? r->p.pos : r->mi.fmt == MF_WAV ? r->pos_samples / pconv_div(&r->w.fmt) : r->pos_samples;
+    return r->mi.fmt == MF_MP3 ? r->p.pos : is_pcm(&r->mi) ? r->pos_samples / pconv_div(&r->w.fmt) : r->pos_samples;
 }
 bool mr_pos_exact(const media_reader_t *r) { return r->mi.fmt != MF_MP3 || r->p.exact; }
 
@@ -929,13 +1117,14 @@ uint32_t mr_pos_ms(const media_reader_t *r)
         uint64_t s = r->pos_samples > r->mi.pre_skip ? r->pos_samples - r->mi.pre_skip : 0;
         return (uint32_t)(s / 48);
     }
-    if (r->mi.fmt == MF_WAV) return (uint32_t)(r->pos_samples * 1000 / r->w.fmt.rate);
+    if (is_pcm(&r->mi)) return (uint32_t)(r->pos_samples * 1000 / r->w.fmt.rate);
     return r->mi.sample_rate ? (uint32_t)(r->pos_samples * 1000 / r->mi.sample_rate) : 0;
 }
 
 void mr_close(media_reader_t *r)
 {
     if (!r) return;
+    flac_reader_free(r->fl);
     if (r->f) bf_close(r->f);
     if (r->mp3) fclose(r->mp3);
     mp3_close(&r->p);

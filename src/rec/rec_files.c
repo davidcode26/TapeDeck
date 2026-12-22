@@ -1,8 +1,10 @@
 #include "rec/rec_files.h"
+#include <dirent.h>
 #include <pthread.h>
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 void rf_sanitize(char *dst, size_t cap, const char *src, const char *fallback)
@@ -80,6 +82,30 @@ int rf_write_file(const char *path, const void *data, size_t len)
 static pthread_mutex_t s_playlists = PTHREAD_MUTEX_INITIALIZER;
 void rf_playlists_lock(bool take) { if (take) pthread_mutex_lock(&s_playlists); else pthread_mutex_unlock(&s_playlists); }
 
+int rf_playlists_repair(const char *dir)
+{
+    int saved = 0;
+    char name[128], tmp[384], path[384];
+    for (int i = 0; i < 1000; i++) {                   /* one at a time: a folder isn't changed while it is being read */
+        DIR *d = opendir(dir);
+        struct dirent *e;
+        name[0] = 0;
+        while (d && !name[0] && (e = readdir(d))) {
+            const size_t l = strlen(e->d_name);
+            if (l > 9 && l < sizeof name && !strcasecmp(e->d_name + l - 9, ".m3u8.tmp")) strcpy(name, e->d_name);
+        }
+        if (d) closedir(d);
+        if (!name[0]) break;
+        snprintf(tmp, sizeof tmp, "%s/%s", dir, name);
+        snprintf(path, sizeof path, "%.*s", (int)(strlen(tmp) - 4), tmp);
+        /* the old one is only removed once the new one is complete and on the card */
+        if (rf_exists(path)) { if (remove(tmp) != 0) break; }
+        else if (rename(tmp, path) == 0) saved++;
+        else break;
+    }
+    return saved;
+}
+
 static int m3u_append(const char *playlist, const char *entry, uint32_t secs, const char *artist, const char *title)
 {
     bool fresh = !rf_exists(playlist);
@@ -94,6 +120,28 @@ int rf_m3u_append(const char *playlist, const char *entry, uint32_t secs, const 
 {
     rf_playlists_lock(true);
     int rc = m3u_append(playlist, entry, secs, artist, title);
+    rf_playlists_lock(false);
+    return rc;
+}
+
+int rf_tape_append(const char *dir, unsigned no, const char *entry, uint32_t secs, const char *artist, const char *title)
+{
+    char path[384], want[24];
+    const size_t n = (size_t)snprintf(want, sizeof want, "Tape %02u", no);
+    rf_playlists_lock(true);                           /* nobody renames it between the look and the writing */
+    snprintf(path, sizeof path, "%s/%s.m3u8", dir, want);
+    if (!rf_exists(path)) {
+        DIR *d = opendir(dir);
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            const size_t l = strlen(e->d_name);
+            if (l <= n + 5 || strncmp(e->d_name, want, n) || e->d_name[n] != ' ' || strcasecmp(e->d_name + l - 5, ".m3u8")) continue;
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            break;
+        }
+        if (d) closedir(d);
+    }
+    int rc = m3u_append(path, entry, secs, artist, title);
     rf_playlists_lock(false);
     return rc;
 }

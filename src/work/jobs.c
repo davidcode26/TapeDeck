@@ -6,6 +6,7 @@
 #include "play/player.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
+#include "rec/tag_edit.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -23,7 +24,9 @@ static const char *TAG = "jobs";
 #define DIR_TMP   TD_ROOT "/.jobs"
 #define LIST_FILE TD_ROOT "/jobs.bin"
 #define MAGIC     0x424A4454u               /* "TDJB" */
-#define VERSION   1
+#define VERSION   2
+#define JOURNAL   DIR_TMP "/label.bin"
+#define LABEL_AGAIN_MS 5000                 /* the file was busy */
 #define LEAD_LOW  60                        /* ms: playback is being held up, perhaps by us */
 #define LEAD_OK   95
 #define CALM_MS   3000                      /* this long in good order before going on */
@@ -101,8 +104,15 @@ static void load(void)
 /* ---- messages ---- */
 static void add(job_t *j)
 {
+    if (j->kind == JOB_LABEL) {
+        for (uint32_t i = 0; i < s_n; i++) {                 /* changed their mind: only the last one counts */
+            if (s_jobs[i].kind != JOB_LABEL || strcmp(s_jobs[i].src, j->src)) continue;
+            lock(); drop(i); unlock();
+            break;
+        }
+    }
     for (uint32_t i = 0; i < s_n; i++)                       /* asked for twice */
-        if (j->kind == JOB_CONVERT && s_jobs[i].kind == JOB_CONVERT && s_jobs[i].state <= JOB_RUNNING && !strcmp(s_jobs[i].src, j->src)) return;
+        if (j->kind != JOB_EFFECTS && s_jobs[i].kind == j->kind && s_jobs[i].state <= JOB_RUNNING && !strcmp(s_jobs[i].src, j->src)) return;
     lock();
     if (s_n == JOBS_MAX) for (uint32_t i = 0; i < s_n; i++) if (s_jobs[i].state == JOB_DONE) { drop(i); break; }
     bool ok = s_n < JOBS_MAX;
@@ -111,13 +121,14 @@ static void add(job_t *j)
         j->state = JOB_WAITING;
         j->error = 0;
         j->permille = 0;
-        j->dst[0] = 0;
+        if (j->kind != JOB_DOUBLE && j->kind != JOB_LABEL) j->dst[0] = 0;
         j->source_deleted = false;
         s_jobs[s_n++] = *j;
         s_dirty = true;
     }
     unlock();
-    if (ok) tell(j->id, JOB_WAITING, false);
+    if (ok && j->kind == JOB_LABEL) library_label(j->src, j->dst, j->dst + strlen(j->dst) + 1, false);   /* shown at once */
+    if (ok) tell(j->id, JOB_WAITING, j->kind == JOB_LABEL);
     else ESP_LOGW(TAG, "the list is full");
 }
 
@@ -235,7 +246,14 @@ static bool replace_source(const job_t *j)
         if (s_cancel) { library_add(j->src); s_hold = HOLD_NO; return false; }
     }
     s_hold = HOLD_NO;
-    return remove(j->src) == 0;
+    /* somebody may be reading its cover or lyrics just now: FatFs doesn't delete what is open */
+    for (int i = 0; i < 50; i++) {
+        if (remove(j->src) == 0) return true;
+        read_messages(pdMS_TO_TICKS(100));
+    }
+    ESP_LOGE(TAG, "%s can't be deleted", j->src);
+    library_add(j->src);
+    return false;
 }
 
 static void set_done(uint32_t id, job_state_t st, rn_result_t err, bool deleted)
@@ -264,22 +282,36 @@ static void run(const job_t *job)
     s_dirty = true;
     tell(j.id, JOB_RUNNING, false);
 
-    bool wav = j.kind == JOB_EFFECTS && j.to_wav;
-    const char *ext = wav ? "wav" : "opus", *tmp = wav ? DIR_TMP "/work.wav" : DIR_TMP "/work.opus";
+    if (j.kind == JOB_DOUBLE) {
+        uint32_t ms;
+        if (!gate()) { s_running = 0; save(); return; }
+        rn_result_t e = strcmp(j.src, j.dst) && duration(j.dst, &ms) && library_find(j.dst) != LIB_NONE ? RN_OK : RN_ERR_READ;      /* nothing goes unless the other is sound */
+        if (e == RN_OK && rf_exists(j.src) && !replace_source(&j)) e = RN_ERR_WRITE;
+        set_done(j.id, e == RN_OK ? JOB_DONE : JOB_FAILED, e, e == RN_OK);
+        s_running = 0;
+        return;
+    }
+
+    static const char *const exts[] = { [RN_TO_OPUS] = "opus", [RN_TO_WAV] = "wav", [RN_TO_FLAC] = "flac" };
+    const rn_to_t to = j.to <= RN_TO_FLAC ? (rn_to_t)j.to : RN_TO_OPUS;
+    const char *ext = exts[to];
+    char tmp[sizeof DIR_TMP + 16];
+    snprintf(tmp, sizeof tmp, DIR_TMP "/work.%s", ext);
     rn_result_t rc = RN_OK;
     /* dst is written down before the file gets that name: if it is there, only the end is missing */
     if (!j.dst[0] || !rf_exists(j.dst)) {
         TickType_t told = xTaskGetTickCount();
         if (!gate()) rc = RN_STOPPED;
-        else if (j.kind == JOB_CONVERT) rc = render_convert(j.src, tmp, j.kbps, tick, &told);
-        else rc = render_effects(j.src, tmp, wav, j.kbps, &j.fx, tick, &told);
+        else if (j.kind == JOB_CONVERT) rc = render_convert(j.src, tmp, to, j.kbps, tick, &told);
+        else if (j.kind == JOB_SPEECH) rc = render_speech(j.src, tmp, to, j.kbps, tick, &told);
+        else rc = render_effects(j.src, tmp, to, j.kbps, &j.fx, tick, &told);
         /* read it back: a copy that isn't as long as its source is no copy */
         uint32_t was = 0, is = 0;
         if (rc == RN_OK && (!duration(tmp, &is) || !duration(j.src, &was) || (j.kind == JOB_CONVERT && (is + 30 < was || is > was + 30)))) {
             ESP_LOGE(TAG, "%s: %u ms became %u", j.src, (unsigned)was, (unsigned)is);
             rc = RN_ERR_WRITE;
         }
-        if (rc == RN_OK && !name_next_to(j.src, j.kind == JOB_EFFECTS ? " (edited)" : "", ext, j.dst, sizeof j.dst)) rc = RN_ERR_WRITE;
+        if (rc == RN_OK && !name_next_to(j.src, j.kind == JOB_EFFECTS ? " (edited)" : j.kind == JOB_SPEECH ? " (speech)" : "", ext, j.dst, sizeof j.dst)) rc = RN_ERR_WRITE;
         if (rc == RN_OK) {
             job_t *l = find(j.id);
             lock(); if (l) memcpy(l->dst, j.dst, sizeof l->dst); unlock();
@@ -294,9 +326,49 @@ static void run(const job_t *job)
     if (ok && library_add(j.dst) == LIB_NONE) { ok = false; rc = RN_ERR_READ; }
     if (ok && j.kind == JOB_CONVERT && j.delete_source && rf_exists(j.src)) deleted = replace_source(&j);
     else if (ok && j.kind == JOB_CONVERT && j.delete_source) { library_remove(j.src); deleted = true; }
+    /* named while it was being converted: that goes for the copy that stays */
+    if (deleted) for (uint32_t i = 0; i < s_n; i++) {
+        if (s_jobs[i].kind != JOB_LABEL || s_jobs[i].state != JOB_WAITING || strcmp(s_jobs[i].src, j.src)) continue;
+        lock(); memcpy(s_jobs[i].src, j.dst, sizeof j.dst); unlock();
+        library_label(s_jobs[i].src, s_jobs[i].dst, s_jobs[i].dst + strlen(s_jobs[i].dst) + 1, false);
+        s_dirty = true;
+    }
     if (!ok) ESP_LOGE(TAG, "%s: failed (%d)", j.src, rc);
     set_done(j.id, ok ? JOB_DONE : JOB_FAILED, rc, deleted);
     s_running = 0;
+}
+
+/* Goes once over the labels that wait; those whose file is busy stay. Returns whether any are left. */
+static bool labels(void)
+{
+    const deck_state_t st = app_state_get();
+    const bool taping = st == DECK_RECORDING || st == DECK_REC_PAUSED;
+    bool left = false;
+    for (uint32_t i = 0; i < s_n;) {
+        static job_t j;                                      /* a copy, as in run */
+        j = s_jobs[i];
+        if (j.kind != JOB_LABEL || j.state != JOB_WAITING) { i++; continue; }
+        const char *place = j.dst + strlen(j.dst) + 1;
+        const uint32_t id = library_find(j.src);
+        te_result_t rc = TE_BUSY;
+        if (!rf_exists(j.src)) rc = TE_OK;                   /* gone: nothing to label */
+        else if (!taping && !(id != LIB_NONE && player_current_id() == id)) rc = tag_edit(j.src, JOURNAL, j.dst, place);
+        if (rc == TE_BUSY) { left = true; i++; continue; }
+        if (rc == TE_OK) {
+            library_label(j.src, j.dst, place, true);
+            lock(); drop(i); unlock();
+            tell(j.id, JOB_GONE, true);
+        } else {
+            ESP_LOGE(TAG, "%s couldn't be labelled (%d)", j.src, rc);
+            media_info_t *mi = malloc(sizeof *mi);           /* what the file says is what counts */
+            if (mi && media_probe(j.src, mi) == 0 && mi->title[0]) library_label(j.src, mi->title, mi->place, true);
+            free(mi);
+            set_done(j.id, JOB_FAILED, rc == TE_ERROR ? RN_ERR_WRITE : RN_ERR_READ, false);
+            i++;
+        }
+    }
+    save();
+    return left;
 }
 
 static void jobs_task(void *arg)
@@ -304,10 +376,12 @@ static void jobs_task(void *arg)
     (void)arg;
     for (;;) {
         const job_t *next = NULL;
-        for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING) next = &s_jobs[i];
+        TickType_t wait = portMAX_DELAY;
+        if (labels()) wait = pdMS_TO_TICKS(LABEL_AGAIN_MS);
+        for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING && s_jobs[i].kind != JOB_LABEL) next = &s_jobs[i];
         s_hold = s_paused ? HOLD_PAUSED : HOLD_NO;
         if (next && !s_paused) run(next);
-        else read_messages(portMAX_DELAY);
+        else read_messages(wait);
         read_messages(0);
     }
 }
@@ -317,8 +391,10 @@ bool jobs_init(void)
 {
     if (s_msgs) return true;
     if (rf_mkdirs(DIR_TMP)) return false;
+    tag_edit_resume(JOURNAL);                                /* before anybody reads or plays that file */
     remove(DIR_TMP "/work.wav");
     remove(DIR_TMP "/work.opus");
+    remove(DIR_TMP "/work.flac");
     s_lock = xSemaphoreCreateMutex();
     s_jobs = heap_caps_calloc(JOBS_MAX, sizeof *s_jobs, MALLOC_CAP_SPIRAM);
     s_msgs = xQueueCreate(16, sizeof(msg_t));
@@ -339,12 +415,30 @@ bool jobs_add(const job_t *j)
     free(c);
     return false;
 }
+bool jobs_label(const char *path, const char *title, const char *place)
+{
+    job_t j = { .kind = JOB_LABEL };
+    snprintf(j.src, sizeof j.src, "%s", path);
+    snprintf(j.dst, TE_NAME, "%s", title);
+    snprintf(j.dst + strlen(j.dst) + 1, TE_PLACE, "%s", place);
+    return j.dst[0] && jobs_add(&j);
+}
 void jobs_cancel(uint32_t id)  { send((msg_t){ .kind = M_CANCEL, .id = id }); }
 void jobs_retry(uint32_t id)   { send((msg_t){ .kind = M_RETRY, .id = id }); }
 void jobs_clear_done(void)     { send((msg_t){ .kind = M_CLEAR }); }
 void jobs_pause(bool on)       { send((msg_t){ .kind = M_PAUSE, .id = on }); }
 bool jobs_paused(void)         { return s_paused; }
 job_hold_t jobs_hold(void)     { return s_hold; }
+
+bool jobs_busy(void)
+{
+    if (!s_lock || !s_jobs || s_paused) return false;
+    bool any = false;
+    lock();
+    for (uint32_t i = 0; i < s_n && !any; i++) any = s_jobs[i].kind != JOB_LABEL && (s_jobs[i].state == JOB_WAITING || s_jobs[i].state == JOB_RUNNING);
+    unlock();
+    return any;
+}
 
 uint32_t jobs_list(job_t *out, uint32_t cap)
 {

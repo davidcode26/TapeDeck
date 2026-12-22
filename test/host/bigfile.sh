@@ -27,7 +27,7 @@ echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
 cc -std=gnu11 -O2 -g -DBIGFILE_FATFS -include sys/param.h \
    -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" \
    "$FF/src/ff.c" "$FF/src/ffunicode.c" "$FF/port/linux/ffsystem.c" "$ROOT/src/lib/bigfile.c" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" \
+   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
    "$HERE/test_bigfile.c" -o "$OUT/test_bigfile"
 time "$OUT/test_bigfile" "$OUT/card.img"
 DEV=$(attach)

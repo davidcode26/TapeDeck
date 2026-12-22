@@ -9,7 +9,7 @@
 #endif
 
 static const char *TAG = "bt_core";
-static bool s_up;
+static _Atomic bool s_up;
 
 esp_err_t bt_core_init(void)
 {
@@ -30,4 +30,17 @@ esp_err_t bt_core_init(void)
     s_up = true;
     ESP_LOGI(TAG, "Bluetooth dual-mode up");
     return ESP_OK;
+}
+
+bool bt_core_up(void) { return s_up; }
+
+void bt_core_down(void)
+{
+    if (!s_up) return;
+    s_up = false;
+    esp_err_t e = esp_bluedroid_disable();
+    if (e == ESP_OK) e = esp_bluedroid_deinit();
+    if (e == ESP_OK) e = esp_bt_controller_disable();
+    if (e == ESP_OK) e = esp_bt_controller_deinit();
+    ESP_LOGI(TAG, "Bluetooth off: %s", esp_err_to_name(e));
 }

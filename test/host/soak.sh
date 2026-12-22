@@ -9,11 +9,13 @@ W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fa
 ASAN="-fsanitize=address,undefined -ftrivial-auto-var-init=pattern"
 TSAN="-fsanitize=thread"
 export ASAN_OPTIONS=max_malloc_fill_size=1073741824:malloc_fill_byte=183 TSAN_OPTIONS=halt_on_error=0:exitcode=66
-FILES="src/lib/bigfile.c src/rec/rec_files.c src/rec/wav_file.c src/rec/ogg_opus_writer.c src/rec/resample.c src/dsp/pcm_conv.c"
-JOBS="src/work/jobs.c src/work/render.c src/play/decoder.c src/play/media_read.c src/play/mp3_file.c src/lib/library.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
+FILES="src/lib/bigfile.c src/rec/rec_files.c src/rec/wav_file.c src/rec/flac_file.c src/rec/ogg_opus_writer.c src/rec/resample.c src/dsp/pcm_conv.c src/dsp/chan_mix.c"
+JOBS="src/rec/tag_edit.c src/work/jobs.c src/work/render.c src/audio/denoise.c src/play/decoder.c src/play/media_read.c src/play/mp3_file.c src/lib/library.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
 SPK="src/audio/spk_out.c src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_spk.c"
 MIC="src/rec/recorder.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
-USB="src/audio/usb_audio.c src/audio/usb_pcm.c src/audio/usb_mic.c src/rec/resample.c test/host/test_usb_mic.c"
+USO="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_spk.c src/dsp/chan_mix.c test/host/test_usb_spk.c"
+USB="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_pcm.c src/audio/usb_mic.c src/dsp/in_strip.c src/rec/resample.c test/host/test_usb_mic.c"
+MON="src/audio/monitor.c src/dsp/drift.c src/dsp/chan_mix.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_monitor.c"
 BTM="src/bt/bt_mic.c src/audio/hfp_pcm.c src/audio/usb_pcm.c src/rec/resample.c test/host/test_bt_mic.c"
 
 echo "== compiling"
@@ -23,19 +25,21 @@ cc $W $ASAN $SPK -o "$OUT/a/spk" -lm
 cc $W $TSAN $SPK -o "$OUT/t/spk" -lm
 cc $W $TSAN "-DTD_ROOT=\"$OUT/t/card2\"" $MIC -o "$OUT/t/mic" -lm
 cc $W $TSAN $USB -o "$OUT/t/usb" -lm
+cc $W $TSAN $USO -o "$OUT/t/uso" -lm
 cc $W $TSAN $BTM -o "$OUT/t/btm" -lm
+cc $W $TSAN $MON -o "$OUT/t/mon" -lm
 cc $W $ASAN src/dsp/effects.c test/host/test_effects.c -o "$OUT/a/effects" -lm
-cc $W $ASAN src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c src/lib/lyrics.c src/play/media_read.c src/play/mp3_file.c src/lib/bigfile.c src/rec/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
+cc $W $ASAN src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/dsp/chan_mix.c src/rec/resample.c src/lib/lyrics.c src/play/media_read.c src/rec/flac_file.c src/play/mp3_file.c src/lib/bigfile.c src/rec/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
 mkdir -p "$OUT/t/card2"
 
 # together, so they also get in each other's way
 echo "== running"
-for x in a/jobs t/jobs a/spk t/spk t/mic t/usb t/btm a/effects a/karaoke; do
+for x in a/jobs t/jobs a/spk t/spk t/mic t/usb t/uso t/btm t/mon a/effects a/karaoke; do
   (rc=0; case $x in a/karaoke) "$OUT/$x" "$OUT" ;; *) "$OUT/$x" ;; esac > "$OUT/$x.log" 2>&1 || rc=$?; echo $rc > "$OUT/$x.rc") &
 done
 wait
 bad=0
-for x in a/jobs t/jobs a/spk t/spk t/mic t/usb t/btm a/effects a/karaoke; do
+for x in a/jobs t/jobs a/spk t/spk t/mic t/usb t/uso t/btm t/mon a/effects a/karaoke; do
   n=$(grep -c "WARNING: ThreadSanitizer\|ERROR: \|runtime error" "$OUT/$x.log" || true)
   echo "$x: exit $(cat "$OUT/$x.rc"), $n reports"
   [ "$(cat "$OUT/$x.rc")" = 0 ] && [ "$n" = 0 ] || { bad=1; grep -E "FAIL|WARNING|ERROR|runtime error|SUMMARY" "$OUT/$x.log" | sort | uniq -c | head; }
@@ -45,11 +49,11 @@ done
 echo "== memory: the same jobs over and over, then lost blocks after a whole test run"
 mkdir -p "$OUT/p/card"
 cc $W "-DTD_ROOT=\"$OUT/p/card\"" $JOBS -o "$OUT/p/jobs" -lm & cc $W $SPK -o "$OUT/p/spk" -lm &
-cc $W "-DTD_ROOT=\"$OUT/p/card2\"" $MIC -o "$OUT/p/mic" -lm & cc $W $USB -o "$OUT/p/usb" -lm & cc $W $BTM -o "$OUT/p/btm" -lm & wait
+cc $W "-DTD_ROOT=\"$OUT/p/card2\"" $MIC -o "$OUT/p/mic" -lm & cc $W $USB -o "$OUT/p/usb" -lm & cc $W $BTM -o "$OUT/p/btm" -lm & cc $W $USO -o "$OUT/p/uso" -lm & cc $W $MON -o "$OUT/p/mon" -lm & wait
 mkdir -p "$OUT/p/card2"
 "$OUT/p/jobs" grow 2>/dev/null | tail -1 | tee "$OUT/p/grow.log"; grep -q "^180 jobs" "$OUT/p/grow.log"
-for x in spk mic usb btm; do leaks -q -atExit -- "$OUT/p/$x" > "$OUT/p/$x.leaks" 2>&1 & done; wait
-for x in spk mic usb btm; do grep -E "leaks for" "$OUT/p/$x.leaks" | sed "s/^Process [0-9]*/$x/"; grep -q " 0 leaks for" "$OUT/p/$x.leaks" || bad=1; done
+for x in spk mic usb uso btm mon; do leaks -q -atExit -- "$OUT/p/$x" > "$OUT/p/$x.leaks" 2>&1 & done; wait
+for x in spk mic usb uso btm mon; do grep -E "leaks for" "$OUT/p/$x.leaks" | sed "s/^Process [0-9]*/$x/"; grep -q " 0 leaks for" "$OUT/p/$x.leaks" || bad=1; done
 [ $bad = 0 ] || exit 1
 
 echo "== the converter, killed forty times"

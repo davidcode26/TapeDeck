@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     printf("wrote %u AUs, %u ms, %llu bytes\n", n, m4a_duration_ms(w), (unsigned long long)m4a_bytes(w));
     m4a_tags_t tags = {
         .title = "Midnight Static", .artist = "The Dial Tones", .album = "FM Summer", .genre = "Synthpop",
-        .comment = "Recorded by Tape Deck from Pixel 9 · AAC 256k", .encoder = "Tape Deck 0.1",
+        .comment = "Recorded by Tape Deck from Pixel 9 · AAC 256k", .source = "Pixel 9", .encoder = "Tape Deck 0.1",
         .track_id = "c0ffee1234", .recorded = "2026-12-20T21:00:00", .track_no = 3, .track_total = 11,
         .partial = false, .cover_jpeg = cover, .cover_len = cover_len,
     };

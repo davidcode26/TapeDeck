@@ -1,9 +1,11 @@
 #include "work/render.h"
+#include "audio/denoise.h"
 #include "dsp/pcm_conv.h"
 #include "lib/bigfile.h"
 #include "play/decoder.h"
 #include "rec/ogg_opus_writer.h"
 #include "rec/resample.h"
+#include "rec/flac_file.h"
 #include "rec/wav_file.h"
 #include "encoder/impl/esp_opus_enc.h"
 #include "esp_heap_caps.h"
@@ -159,115 +161,231 @@ static rn_result_t opus_end(opus_t *o)
     return rc ? RN_ERR_WRITE : RN_OK;
 }
 
-/* ---- WAV to Opus ------------------------------------------------------------------------------------- */
-rn_result_t render_convert(const char *in, const char *out, unsigned kbps, rn_tick_t tick, void *ctx)
-{
-    bf_t *f = bf_open(in, BF_READ);
-    if (!f) return RN_ERR_READ;
-    wav_info_t *wi = malloc(sizeof *wi);
-    opus_t o = { 0 };
-    pconv_t **pc = NULL;
-    uint8_t *raw = NULL;
-    int16_t *pcm = NULL;
-    rn_result_t rc = wi ? RN_ERR_READ : RN_ERR_MEM;
-    if (!wi || wav_parse(f, wi) || !wi->frames || wi->fmt.rate > 192000) goto done;
+/* ---- recordings to Opus or FLAC ------------------------------------------------------------------------ */
+/* the samples of a WAV or FLAC file as they are */
+typedef struct {
+    bf_t *f;
+    flac_reader_t *fl;
+    wav_info_t w;
+    media_info_t mi;                    /* tags */
+} pcm_in_t;
 
-    const wav_fmt_t *m = &wi->fmt;
+static bool in_open(pcm_in_t *p, const char *path)
+{
+    if (media_probe(path, &p->mi) || !(p->f = bf_open(path, BF_READ))) return false;
+    if (p->mi.fmt == MF_WAV) return wav_parse(p->f, &p->w) == 0 && p->w.frames && bf_seek(p->f, p->w.data_off) == 0;
+    flac_info_t fi;
+    if (p->mi.fmt != MF_FLAC || flac_parse(p->f, &fi)) return false;
+    p->w.fmt = fi.fmt;
+    p->w.frames = fi.frames ? fi.frames : flac_count(p->f, &fi);
+    return p->w.frames && (p->fl = flac_reader(p->f, &fi));
+}
+
+static bool in_read(pcm_in_t *p, uint8_t *raw, size_t n)
+{
+    const size_t fb = wav_frame_bytes(&p->w.fmt);
+    return p->fl ? flac_read(p->fl, raw, n) == n : bf_read(p->f, raw, n * fb) == n * fb;
+}
+
+rn_result_t render_convert(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx)
+{
+    pcm_in_t *p = calloc(1, sizeof *p);
+    if (!p) return RN_ERR_MEM;
+    opus_t o = { 0 };
+    flac_writer_t *w = NULL;
+    pconv_t **pc = NULL;
+    uint8_t *raw = NULL, *art = NULL;
+    int16_t *pcm = NULL;
+    size_t art_len = 0;
+    rn_result_t rc = RN_ERR_READ;
+    if (!in_open(p, in) || p->w.fmt.rate > 192000) goto done;
+
+    const wav_fmt_t *m = &p->w.fmt;
     const size_t fb = wav_frame_bytes(m), block = m->rate / 50;
     char comment[96];
-    snprintf(comment, sizeof comment, "Converted by Tape Deck from WAV: %u channel%s, %u bit, %.1f kHz", m->channels,
+    snprintf(comment, sizeof comment, "Converted by Tape Deck from %s: %u channel%s, %u bit, %.1f kHz", p->fl ? "FLAC" : "WAV", m->channels,
              m->channels == 1 ? "" : "s", m->bits, m->rate / 1000.0);
-    const rec_tags_t tags = { .title = wi->title, .artist = wi->artist, .album = wi->album, .genre = wi->genre,
-                              .recorded = wi->recorded, .comment = comment, .encoder = FW_NAME, .track_no = wi->track_no };
-    if ((rc = opus_begin(&o, out, m->channels, m->rate / pconv_div(m), kbps, &tags)) != RN_OK) goto done;
+    if (p->mi.has_cover) media_cover(in, &art, &art_len);
+    const rec_tags_t tags = { .title = p->mi.title, .artist = p->mi.artist, .album = p->mi.album, .genre = p->mi.genre,
+                              .recorded = p->w.recorded, .source = p->mi.source, .place = p->mi.place, .comment = comment, .encoder = FW_NAME, .track_no = p->mi.track_no,
+                              .track_total = p->mi.track_total, .cover_jpeg = art, .cover_len = art_len };
+    if (to == RN_TO_FLAC) {
+        rc = flac_can(m) ? RN_ERR_WRITE : RN_ERR_KIND;
+        if (rc == RN_ERR_KIND || !(w = flac_open(out, m, &tags))) goto done;
+    } else if ((rc = opus_begin(&o, out, m->channels, m->rate / pconv_div(m), kbps, &tags)) != RN_OK) goto done;
     rc = RN_ERR_MEM;
     raw = ps_malloc(block * fb);
     pcm = ps_malloc((block + 1) * 2 * sizeof *pcm);
-    pc = calloc((size_t)o.ns, sizeof *pc);
+    pc = calloc(o.ns ? (size_t)o.ns : 1, sizeof *pc);
     if (!raw || !pcm || !pc) goto done;
     for (int i = 0; i < o.ns; i++) if (!(pc[i] = pconv_new(m, (uint8_t)i, o.ch))) goto done;
 
-    rc = RN_ERR_READ;
-    if (bf_seek(f, wi->data_off)) goto done;
-    for (uint64_t at = 0; at < wi->frames;) {
-        if (!tick(ctx, (uint32_t)(at * 1000 / wi->frames))) { rc = RN_STOPPED; goto done; }
-        size_t n = wi->frames - at < block ? (size_t)(wi->frames - at) : block;
-        if (bf_read(f, raw, n * fb) != n * fb) goto done;             /* never a shorter copy of a good recording */
+    for (uint64_t at = 0; at < p->w.frames;) {
+        if (!tick(ctx, (uint32_t)(at * 1000 / p->w.frames))) { rc = RN_STOPPED; goto done; }
+        size_t n = p->w.frames - at < block ? (size_t)(p->w.frames - at) : block;
+        rc = RN_ERR_READ;
+        if (!in_read(p, raw, n)) goto done;                           /* never a shorter copy of a good recording */
+        if (w) { rc = RN_ERR_WRITE; if (flac_write(w, raw, n * fb)) goto done; }
         for (int i = 0; i < o.ns; i++) opus_feed(&o, i, pcm, pconv_run(pc[i], raw, n, pcm));
-        opus_encode(&o);
+        if (!w) opus_encode(&o);
         if (o.err) { rc = o.err; goto done; }
         at += n;
     }
-    rc = opus_end(&o);
+    if (w) { rc = flac_close(w, &tags) ? RN_ERR_WRITE : RN_OK; w = NULL; }
+    else rc = opus_end(&o);
 done:
     for (int i = 0; pc && i < o.ns; i++) pconv_free(pc[i]);
     free(pc);
+    if (w) flac_abort(w);
     opus_free(&o);
     heap_caps_free(raw);
     heap_caps_free(pcm);
-    free(wi);
-    bf_close(f);
+    free(art);
+    flac_reader_free(p->fl);
+    if (p->f) bf_close(p->f);
+    free(p);
     return rc;
 }
 
-/* ---- effects ------------------------------------------------------------------------------------------- */
+/* ---- effects, and the speech filter ------------------------------------------------------------------------------------------- */
 typedef struct {
-    fx_t    *fx;
+    fx_t    *fx;                         /* or: */
+    dn_t    *dn;
+    rs_t    *rs;                         /* to 48 kHz */
+    int16_t *q; size_t qn, qcap;         /* 48 kHz stereo on its way to dn */
+    size_t   late;                       /* frames dn still puts out before the first real one */
+    uint64_t fed, made;                  /* frames in at the song's rate, out at 16 kHz */
     opus_t   o;
     wav_writer_t *w;
+    flac_writer_t *fw;
     uint64_t skip, left;                 /* decoded frames to drop, then to keep */
-    uint8_t  ch;
+    uint32_t rate;                       /* the song's */
+    uint8_t  ch, in_ch;                  /* more than two come out as stereo */
+    cm_t     cm;
+    int16_t *mixed; size_t mixed_cap;
     rn_result_t err;
 } fxjob_t;
 
-static void put(fxjob_t *j, int16_t *pcm, size_t n)
+static void out_pcm(fxjob_t *j, const int16_t *pcm, size_t n)
 {
-    fx_process(j->fx, pcm, n);
-    if (j->w) { if (wav_write(j->w, pcm, n * j->ch * sizeof(int16_t))) j->err = RN_ERR_WRITE; return; }
+    const size_t bytes = n * (j->dn ? 1 : j->ch) * sizeof(int16_t);
+    if (j->w) { if (wav_write(j->w, pcm, bytes)) j->err = RN_ERR_WRITE; return; }
+    if (j->fw) { if (flac_write(j->fw, pcm, bytes)) j->err = RN_ERR_WRITE; return; }
     opus_feed(&j->o, 0, pcm, n);
     opus_encode(&j->o);
     if (j->o.err) j->err = j->o.err;
 }
 
+#define DN_IN 480                        /* 10 ms */
+static void speech(fxjob_t *j, const int16_t *pcm, size_t n)
+{
+    const size_t most = j->rs ? rs_max_out_of(j->rs, n) : n;
+    if (j->qn + most > j->qcap) {
+        const size_t cap = j->qn + most + DN_IN;
+        int16_t *b = heap_caps_realloc(j->q, cap * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+        if (!b) { j->err = RN_ERR_MEM; return; }
+        j->q = b;
+        j->qcap = cap;
+    }
+    int16_t *d = j->q + 2 * j->qn;
+    if (j->rs) n = rs_process(j->rs, pcm, n, d, most);
+    else memcpy(d, pcm, n * j->ch * sizeof(int16_t));
+    if (j->ch == 1) for (size_t i = n; i--;) d[2 * i] = d[2 * i + 1] = d[i];
+    j->qn += n;
+    size_t at = 0;
+    for (; j->qn - at >= DN_IN && !j->err; at += DN_IN) {
+        int16_t mono[DN_IN / 3];
+        size_t got = dn_process(j->dn, j->q + 2 * at, DN_IN, mono), skip = j->late < got ? j->late : got;
+        j->late -= skip;
+        got -= skip;
+        if (j->left == 0 && !j->err) {                       /* the end: not a sample more than there was */
+            const uint64_t want = j->fed * DN_RATE / j->rate;
+            if (j->made + got > want) got = (size_t)(want - j->made);
+        }
+        j->made += got;
+        if (got) out_pcm(j, mono + skip, got);
+    }
+    j->qn -= at;
+    memmove(j->q, j->q + 2 * at, j->qn * 2 * sizeof(int16_t));
+}
+
+static void put(fxjob_t *j, int16_t *pcm, size_t n)
+{
+    if (j->dn) { j->fed += n; speech(j, pcm, n); return; }
+    fx_process(j->fx, pcm, n);
+    out_pcm(j, pcm, n);
+}
+
 static void take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
 {
     fxjob_t *j = ctx;
-    if (j->err || ch != j->ch) return;
+    if (j->err || ch != j->in_ch) return;
     size_t k = j->skip < n ? (size_t)j->skip : n;
     j->skip -= k;
     n -= k;
     if (n > j->left) n = (size_t)j->left;
     j->left -= n;
-    if (n) put(j, pcm + k * ch, n);
+    if (!n) return;
+    pcm += k * ch;
+    if (ch != j->ch) {
+        if (n > j->mixed_cap) {
+            int16_t *b = heap_caps_realloc(j->mixed, n * j->ch * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+            if (!b) { j->err = RN_ERR_MEM; return; }
+            j->mixed = b;
+            j->mixed_cap = n;
+        }
+        cm_run(&j->cm, pcm, n, j->mixed);
+        pcm = j->mixed;
+    }
+    put(j, pcm, n);
 }
 
-rn_result_t render_effects(const char *in, const char *out, bool to_wav, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
+/* fx NULL: the speech filter */
+static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
 {
     enum { FRAME = 8192 };
     fxjob_t *j = calloc(1, sizeof *j);
     media_info_t *mi = malloc(sizeof *mi);
     decoder_t dec = { 0 };
-    uint8_t *frame = ps_malloc(FRAME);
+    uint8_t *frame = ps_malloc(FRAME), *art = NULL;
+    size_t art_len = 0;
     media_reader_t *r = j && mi && frame ? mr_open(in, mi) : NULL;
     rn_result_t rc = j && mi && frame ? RN_ERR_READ : RN_ERR_MEM;
     if (!r) goto done;
+    if (mi->has_cover) media_cover(in, &art, &art_len);
     char title[sizeof mi->title + 16];
-    snprintf(title, sizeof title, "%s (edited)", mi->title);
-    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = mi->album, .genre = mi->genre, .encoder = FW_NAME,
-                              .comment = "Edited with Tape Deck", .track_no = mi->track_no, .track_total = mi->track_total };
-    j->ch = mi->channels;
+    snprintf(title, sizeof title, "%s (%s)", mi->title, fx ? "edited" : "speech");
+    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = mi->album, .genre = mi->genre, .source = mi->source, .place = mi->place, .encoder = FW_NAME,
+                              .comment = fx ? "Edited with Tape Deck" : "Noise reduced by Tape Deck", .track_no = mi->track_no, .track_total = mi->track_total,
+                              .cover_jpeg = art, .cover_len = art_len };
+    j->in_ch = mi->channels;
+    j->ch = mi->channels > 2 ? 2 : mi->channels;
+    if (j->ch != j->in_ch) {
+        cm_map_t two;
+        cm_default(&two, 2);
+        cm_setup(&j->cm, &mi->map, &two, mi->sample_rate);
+    }
     j->skip = mi->pre_skip;
     j->left = mi->total_samples ? mi->total_samples : UINT64_MAX;
     rc = RN_ERR_CODEC;
     if (!decoder_open(&dec, mi)) goto done;
     rc = RN_ERR_MEM;
-    if (!(j->fx = fx_create(mi->sample_rate, mi->channels))) goto done;
-    fx_set(j->fx, fx);
-    if (to_wav) {
-        const wav_fmt_t f = { mi->sample_rate, mi->channels, 16, false };
+    j->rate = mi->sample_rate;
+    if (fx) {
+        if (!(j->fx = fx_create(j->rate, j->ch))) goto done;
+        fx_set(j->fx, fx);
+    } else {
+        if (!(j->dn = dn_create())) goto done;
+        if (j->rate != 3 * DN_RATE && !(j->rs = rs_create_rate(j->ch, j->rate, 3 * DN_RATE))) goto done;
+        j->late = DN_DELAY;
+    }
+    const wav_fmt_t f = fx ? (wav_fmt_t){ j->rate, j->ch, 16, false } : (wav_fmt_t){ DN_RATE, 1, 16, false };
+    if (to == RN_TO_FLAC) {
+        rc = (j->fw = flac_open(out, &f, &tags)) ? RN_OK : RN_ERR_WRITE;
+    } else if (to == RN_TO_WAV) {
         rc = (j->w = wav_open(out, &f)) ? RN_OK : RN_ERR_WRITE;
     } else {
-        rc = opus_begin(&j->o, out, mi->channels, mi->sample_rate, kbps, &tags);
+        rc = opus_begin(&j->o, out, f.channels, f.rate, fx ? kbps : 64, &tags);       /* mono gets half: 32 */
     }
     if (rc != RN_OK) goto done;
     size_t len;
@@ -283,7 +401,7 @@ rn_result_t render_effects(const char *in, const char *out, bool to_wav, unsigne
     }
     if (got < 0) { rc = RN_ERR_READ; goto done; }
     /* the room goes on after the song */
-    uint64_t tail = (uint64_t)fx_tail_ms(fx) * mi->sample_rate / 1000;
+    uint64_t tail = fx ? (uint64_t)fx_tail_ms(fx) * mi->sample_rate / 1000 : 0;
     if (tail > 10u * mi->sample_rate) tail = 10u * mi->sample_rate;
     while (tail && !j->err) {
         size_t n = tail < 1024 ? (size_t)tail : 1024;
@@ -292,20 +410,43 @@ rn_result_t render_effects(const char *in, const char *out, bool to_wav, unsigne
         put(j, (int16_t *)(void *)frame, n);
         tail -= n;
     }
+    if (j->dn) {                                             /* what is still inside comes out with silence behind it */
+        const uint64_t want = j->fed * DN_RATE / j->rate;
+        j->left = 0;
+        memset(frame, 0, 512 * j->ch * sizeof(int16_t));
+        while (!j->err && j->made < want) speech(j, (int16_t *)(void *)frame, 512);
+    }
     if (j->err) rc = j->err;
     else if (j->w) { rc = wav_close(j->w, &tags) ? RN_ERR_WRITE : RN_OK; j->w = NULL; }
+    else if (j->fw) { rc = flac_close(j->fw, &tags) ? RN_ERR_WRITE : RN_OK; j->fw = NULL; }
     else rc = opus_end(&j->o);
 done:
     if (j) {
         if (j->w) wav_abort(j->w);
+        if (j->fw) flac_abort(j->fw);
         opus_free(&j->o);
         fx_destroy(j->fx);
+        dn_destroy(j->dn);
+        rs_destroy(j->rs);
+        heap_caps_free(j->q);
+        heap_caps_free(j->mixed);
     }
-    decoder_close(&dec);
-    heap_caps_free(dec.pcm);
+    decoder_free(&dec);
     mr_close(r);
     heap_caps_free(frame);
+    free(art);
     free(mi);
     free(j);
     return rc;
+}
+
+rn_result_t render_effects(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
+{
+    return render_song(in, out, to, kbps, fx, tick, ctx);
+}
+
+rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx)
+{
+    (void)kbps;                                              /* speech needs what it needs */
+    return render_song(in, out, to, 0, NULL, tick, ctx);
 }

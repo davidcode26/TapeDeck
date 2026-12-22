@@ -149,6 +149,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
             if (esp_bt_gap_read_remote_name(p->conn_stat.remote_bda) != ESP_OK) {
                 td_peer_t peer = { 0 };
                 memcpy(peer.bda, p->conn_stat.remote_bda, 6);
+                recorder_set_source("a phone");
                 td_post(TD_EVT_SINK_CONNECTED, &peer, sizeof peer);
             }
         } else if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
@@ -187,6 +188,7 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
         memcpy(peer.bda, p->read_rmt_name.bda, 6);
         if (p->read_rmt_name.stat == ESP_BT_STATUS_SUCCESS)
             snprintf(peer.name, sizeof peer.name, "%s", (const char *)p->read_rmt_name.rmt_name);
+        recorder_set_source(peer.name[0] ? peer.name : "a phone");
         ESP_LOGI(TAG, "connected: %s", peer.name[0] ? peer.name : "(unnamed phone)");
         td_post(TD_EVT_SINK_CONNECTED, &peer, sizeof peer);
     }

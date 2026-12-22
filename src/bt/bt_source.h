@@ -38,6 +38,7 @@ void      bt_source_disconnect(void);
 bool      bt_source_connected(void);
 const char *bt_source_peer_name(void);
 bool      bt_source_last(uint8_t bda[6]);           /* the remembered one; false: there is none */
+void      bt_source_last_name(char *out, size_t cap);  /* its name, "" if not known */
 
 /* Valid after TD_EVT_SPEAKER_CODEC. */
 const bt_src_link_t *bt_source_link(void);

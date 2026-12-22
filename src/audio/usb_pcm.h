@@ -10,6 +10,8 @@
 
 #define UP_LEVELS 12                /* by hand: 0..11 = -6 to +27 dB, 3 dB apart; 2 leaves the sound alone */
 
+#define UP_UNITY  2
+
 typedef struct up up_t;
 
 up_t  *up_create(uint8_t channels, uint8_t bytes, uint32_t rate);   /* NULL: can't do that */

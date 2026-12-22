@@ -11,7 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DN_RATE 16000
+#define DN_RATE  16000
+#define DN_DELAY 176                        /* samples at 16 kHz: the first ones out are from before the start */
 
 typedef struct dn dn_t;
 

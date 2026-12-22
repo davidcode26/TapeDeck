@@ -26,8 +26,41 @@ static double snr_db(const int16_t *x, size_t n, int stride, double f)
     return 10 * log10(sig / err);
 }
 
+/* What is left of a tone of amplitude 16000 at the output: how close to it in dB, and how strong, against a fit at its frequency */
+static void any(uint32_t ir, uint32_t or_, double f, double *snr, double *level)
+{
+    const size_t n_in = ir / 4; int16_t *in = malloc(n_in * 6), *out;
+    for (size_t i = 0; i < n_in; i++) { in[3 * i] = (int16_t)lrint(16000 * sin(2 * M_PI * f * (double)i / ir)); in[3 * i + 1] = 0; in[3 * i + 2] = (int16_t)-in[3 * i]; }
+    rs_t *r = rs_create_rate(3, ir, or_); CHECK(r);
+    const size_t cap = rs_max_out_of(r, n_in); out = malloc((cap + 100) * 6);
+    size_t n = 0; for (size_t at = 0, b = 7; at < n_in; at += b, b = b * 3 % 997 + 1) { if (b > n_in - at) b = n_in - at; n += rs_process(r, in + 3 * at, b, out + 3 * n, rs_max_out_of(r, b)); }
+    CHECK(n + 1 >= (size_t)((uint64_t)n_in * or_ / ir) && n <= cap);              /* exact: nothing drifts */
+    double ss = 0, sc = 0, cc = 0, xs = 0, xc = 0, sig = 0, err = 0, all = 0; const size_t a = or_ / 40, z = n - or_ / 40;
+    for (size_t i = a; i < z; i++) { double t = 2 * M_PI * f * (double)i / or_, p = sin(t), q = cos(t), v = out[3 * i]; ss += p * p; cc += q * q; sc += p * q; xs += v * p; xc += v * q; CHECK(!out[3 * i + 1] && abs(out[3 * i] + out[3 * i + 2]) <= 1); }
+    double det = ss * cc - sc * sc, A = (xs * cc - xc * sc) / det, B = (xc * ss - xs * sc) / det;
+    for (size_t i = a; i < z; i++) { double t = 2 * M_PI * f * (double)i / or_, w = A * sin(t) + B * cos(t), v = out[3 * i]; sig += w * w; err += (v - w) * (v - w); all += v * v; }
+    *snr = 10 * log10(sig / err); *level = 10 * log10(all / (double)(z - a) / (16000.0 * 16000 / 2) + 1e-12);
+    rs_destroy(r); free(in); free(out);
+}
+
+static void test_any(void)
+{
+    static const uint32_t R[] = { 8000, 11025, 16000, 22050, 32000, 37800, 44100, 47999, 48000, 88200, 96000, 176400, 192000 };
+    const int N = sizeof R / sizeof *R; double worst = 999, leak = -999, ripple = 0, s, l;
+    for (int i = 0; i < N; i++) for (int o = 0; o < N; o++) {
+        if (i == o) continue;
+        const double low = R[i] < R[o] ? R[i] : R[o];
+        for (int k = 0; k < 2; k++) { any(R[i], R[o], low * (k ? .43 : .11), &s, &l); if (s < worst) worst = s; if (fabs(l) > ripple) ripple = fabs(l); if (s < 68) printf("%u -> %u at %.2f: %.1f dB\n", R[i], R[o], k ? .43 : .11, s); }
+        /* what the output has no room for must be gone, not folded back */
+        if (R[i] > R[o] * 1.25) { any(R[i], R[o], R[o] * .56, &s, &l); if (l > leak) leak = l; if (l > -65) printf("%u -> %u lets through %.1f dB\n", R[i], R[o], l); }
+    }
+    printf("any rate to any other, %d pairs: %.1f dB at worst, level within %.2f dB, %.1f dB of what doesn't fit\n", N * (N - 1), worst, ripple, leak);
+    CHECK(worst > 68 && ripple < .2 && leak < -65);
+}
+
 int main(void)
 {
+    test_any();
     static int16_t in[IN_N * 2], out1[50000 * 2], out2[50000 * 2];
     const double freqs[] = { 1000, 10000, 19000 };
     for (size_t fi = 0; fi < 3; fi++) {
@@ -71,7 +104,7 @@ int main(void)
         double snr = snr_db(out44, n, 2, 1000.0 * 48000.0 / 44100.0);
         printf("resample 48k->44.1k 1000 Hz: %zu frames, SNR %.1f dB\n", n, snr);
         CHECK(snr > 75);
-        CHECK(rs_create_rate(2, 96000, 48000) == NULL);
+        CHECK(!rs_create_rate(2, 48000, 48000) && !rs_create_rate(2, 7999, 48000) && !rs_create_rate(2, 48000, 192001) && !rs_create_rate(33, 48000, 44100));
     }
 
     /* the lower MP3 rates, to both link rates */

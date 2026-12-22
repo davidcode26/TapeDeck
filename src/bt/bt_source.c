@@ -54,6 +54,15 @@ static bool recall(uint8_t bda[6])
 
 bool bt_source_last(uint8_t bda[6]) { return recall(bda); }
 
+void bt_source_last_name(char *out, size_t cap)
+{
+    nvs_handle_t h;
+    out[0] = 0;
+    if (nvs_open("td", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_str(h, "speaker_name", out, &cap) != ESP_OK) out[0] = 0;
+    nvs_close(h);
+}
+
 /* ---- codec negotiation ------------------------------------------------------------ */
 static void register_endpoints(void)
 {
@@ -245,7 +254,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
         if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
             register_endpoints();
             uint8_t bda[6];
-            if (s_enabled && app_settings()->auto_reconnect && !app_settings()->this_speaker && recall(bda)) bt_source_connect(bda);   /* the speaker from last time */
+            if (s_enabled && app_settings()->auto_reconnect && app_settings()->output == OUT_BT && recall(bda)) bt_source_connect(bda);   /* the speaker from last time */
         }
         break;
     case ESP_A2D_CONNECTION_STATE_EVT:
@@ -327,6 +336,12 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
         if (p->read_rmt_name.stat == ESP_BT_STATUS_SUCCESS)
             strlcpy(peer.name, (const char *)p->read_rmt_name.rmt_name, sizeof peer.name);
         strlcpy(s_name, peer.name[0] ? peer.name : "Speaker", sizeof s_name);
+        nvs_handle_t h;
+        if (s_connected && nvs_open("td", NVS_READWRITE, &h) == ESP_OK) {     /* for recordings with its microphone */
+            nvs_set_str(h, "speaker_name", peer.name);
+            nvs_commit(h);
+            nvs_close(h);
+        }
         if (s_connected) td_post(TD_EVT_SPEAKER_CONNECTED, &peer, sizeof peer);
         break;
     }

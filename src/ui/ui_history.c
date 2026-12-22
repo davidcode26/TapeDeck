@@ -1,4 +1,5 @@
 #include "ui/ui_history.h"
+#include "ui/ui_name.h"
 #include "ui/ui_text.h"
 #include "app/app_state.h"
 #include "app/clock.h"
@@ -37,7 +38,7 @@ static const char *const MONTHS[] = { "January", "February", "March", "April", "
 static const char *const DAYS[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
 typedef struct { lv_obj_t *box, *num, *mark, *hours, *dot; } cell_t;
-typedef struct { lv_obj_t *row, *time, *title, *sub, *rec; uint32_t i; } line_t;
+typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *pen; uint32_t i, id; } line_t;     /* pen: names the recording */
 
 static struct {
     lv_obj_t *scr, *onoff, *onoff_l;
@@ -45,7 +46,6 @@ static struct {
     cell_t    c[42];
     lv_obj_t *day_l, *sum_l, *list, *space, *blank, *play;
     line_t    r[ROWS];
-    lv_obj_t *ask;
     hist_month_t m, loose;                   /* the month on the wall; the entries without a date */
     int       year, month, day;              /* day 0: showing the loose entries */
     uint32_t  gen;
@@ -133,7 +133,8 @@ static uint32_t library_id(const hist_month_t *m, uint32_t i)
 {
     char p[400];
     history_full_path(m, i, p, sizeof p);
-    return library_find(p);
+    const uint32_t id = library_find_any(p);                 /* gone: another copy of the song will do */
+    return id != LIB_NONE ? id : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
 }
 
 static void diary_lines(void)
@@ -150,16 +151,25 @@ static void diary_lines(void)
         lv_obj_set_hidden(r->time, !there);
         lv_obj_set_hidden(r->title, !there);
         lv_obj_set_hidden(r->sub, !there);
+        const uint32_t id = r->id = there ? library_id(m, first + r->i) : LIB_NONE;
+        const bool pen = there && ui_name_can(id);
+        lv_obj_set_hidden(r->pen, !pen);
+        lv_obj_set_width(r->title, pen ? 186 : 228);
+        lv_obj_set_width(r->sub, pen ? 186 : 228);
         lv_obj_set_hidden(r->rec, !there || m->e[first + r->i].kind != HIST_RECORDED);
         if (!there) continue;                               /* an empty ruled line */
         const hist_entry_t *e = &m->e[first + r->i];
         char t[16] = "";
         if (h.day) clock_time(t, sizeof t, e->at);
         ui_label(r->time, t);
-        ui_label(r->title, history_text(m, first + r->i, HIST_TITLE));
-        ui_label(r->sub, history_text(m, first + r->i, HIST_ARTIST));
+        /* our own recordings may have been named since it was written down */
+        ui_label(r->title, pen ? library_text(id, LIB_TITLE) : history_text(m, first + r->i, HIST_TITLE));
+        const char *place = pen ? library_text(id, LIB_PLACE) : "";
+        char sub[220];
+        snprintf(sub, sizeof sub, "%s%s%s", history_text(m, first + r->i, HIST_ARTIST), *place ? "  \xE2\x80\xA2  " : "", place);
+        ui_label(r->sub, sub);
         /* songs no longer in the library have faded */
-        lv_obj_set_style_text_color(r->title, library_id(m, first + r->i) == LIB_NONE ? C_FADED : C_INK, 0);
+        lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : C_INK, 0);
     }
 }
 
@@ -219,6 +229,7 @@ static void on_line(lv_event_t *e)
     page(&first, &n);
     if (r->i < n) play_from(r->i);
 }
+static void on_pen(lv_event_t *e) { ui_name_song(((const line_t *)lv_event_get_user_data(e))->id); }
 static void on_play(lv_event_t *e) { (void)e; play_from(UINT32_MAX); }
 
 /* ---- the calendar ------------------------------------------------------------------------------------ */
@@ -332,14 +343,6 @@ static void on_onoff(lv_event_t *e)
     td_post(TD_EVT_UI_SETTING, &c, sizeof c);
 }
 
-static void on_ask(lv_event_t *e) { lv_obj_set_hidden(h.ask, !lv_event_get_user_data(e)); }
-static void on_erase(lv_event_t *e)
-{
-    (void)e;
-    lv_obj_set_hidden(h.ask, true);
-    td_post(TD_EVT_UI_CLEAR_HISTORY, NULL, 0);              /* the timer sees it happen */
-}
-
 void ui_history_refresh(void)
 {
     if (!h.scr) return;
@@ -362,13 +365,14 @@ static void on_timer(lv_timer_t *t)
     lv_obj_scroll_to_y(h.list, y, LV_ANIM_OFF);             /* stay on the line being read */
 }
 
+void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines(); }
+
 void ui_history_open(void)
 {
     struct tm t;
     int y0, m0, y = 2026, m = 1;
     if (today(&t)) { y = t.tm_year + 1900; m = t.tm_mon + 1; }
     else if (!history_range(&y0, &m0, &y, &m)) { y = 2026; m = 1; }
-    lv_obj_set_hidden(h.ask, true);
     go(y, m, 1);
     h.day = good_day(h.year, h.month);
     if (!clock_is_set() && history_has_undated()) {
@@ -458,6 +462,11 @@ static void build_diary(void)
         lv_obj_center(text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC"));
         r->title = text(r->row, 86, 3, 228, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
         r->sub = text(r->row, 86, 27, 228, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+        r->pen = box(r->row, 276, 0, 46, ROW_H - 1, C_PAPER, 0);
+        lv_obj_set_style_bg_color(r->pen, C_MARKER, LV_STATE_PRESSED);
+        lv_obj_set_clickable(r->pen, true);
+        lv_obj_add_event_cb(r->pen, on_pen, LV_EVENT_CLICKED, r);
+        lv_obj_center(text(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_TEXT_ALIGN_CENTER, LV_SYMBOL_EDIT));
     }
     h.blank = text(p, 86, 74, 228, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
     h.play = button(p, 78, 354, 166, 34, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  PLAY THIS DAY", NULL, on_play, NULL);
@@ -474,24 +483,9 @@ lv_obj_t *ui_history_create(void)
     lv_obj_t *bar = box(h.scr, 0, 0, 800, 48, C_BAR, 0);
     deck_button(bar, 8, 8, 84, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_deck, NULL);
     text(bar, 112, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
-    h.onoff = deck_button(bar, 372, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
-    deck_button(bar, 540, 8, 160, 32, LV_SYMBOL_TRASH "  ERASE ALL", NULL, on_ask, (void *)1);
+    h.onoff = deck_button(bar, 540, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();
     build_diary();
-
-    h.ask = box(h.scr, 0, 0, 800, 480, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(h.ask, LV_OPA_60, 0);
-    lv_obj_set_clickable(h.ask, true);
-    lv_obj_t *note = box(h.ask, 190, 140, 420, 200, C_PAPER, 4);
-    box(note, 0, 0, 420, 8, C_RED, 0);
-    text(note, 20, 28, 380, &lv_font_montserrat_28, C_INK, LV_TEXT_ALIGN_CENTER, "Erase all history?");
-    lv_obj_t *l = text(note, 20, 72, 380, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_CENTER,
-                       "Every page, for every year. This can't be undone.\nYour songs and tapes stay.");
-    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_set_height(l, 40);
-    button(note, 24, 134, 178, 46, C_INK, C_PAPER, &lv_font_montserrat_20, "KEEP IT", NULL, on_ask, NULL);
-    button(note, 218, 134, 178, 46, C_RED, C_PAPER, &lv_font_montserrat_20, "ERASE", NULL, on_erase, NULL);
-    lv_obj_set_hidden(h.ask, true);
 
     ui_history_refresh();
     lv_timer_create(on_timer, 1000, NULL);

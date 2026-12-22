@@ -124,6 +124,8 @@ static void build_udta(buf_t *b, const m4a_tags_t *t)
     }
     ilst_freeform(b, "id", t->track_id);
     ilst_freeform(b, "recorded", t->recorded);
+    ilst_freeform(b, "source", t->source);
+    ilst_freeform(b, "place", t->place);
     if (t->partial) ilst_freeform(b, "partial", "1");
     box_end(b, ilst);
     box_end(b, meta);

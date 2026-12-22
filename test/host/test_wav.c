@@ -41,7 +41,7 @@ int main(int argc, char **argv)
     char p[600];
     static const wav_fmt_t k[] = { { 48000, 2, 16, false }, { 16000, 1, 16, false }, { 44100, 1, 24, false }, { 96000, 8, 24, false },
                                    { 192000, 2, 32, false }, { 88200, 4, 24, false }, { 48000, 32, 16, false } };
-    const rec_tags_t tags = { .title = "Dawn chorus", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording",
+    const rec_tags_t tags = { .title = "Dawn chorus", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording", .source = "Zoom H4n",
                               .recorded = "2026-12-22T06:10:00", .comment = "odd", .encoder = "Tape Deck", .track_no = 3 };
     for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
         const wav_fmt_t *m = &k[i];
@@ -63,16 +63,16 @@ int main(int argc, char **argv)
 
         /* what the deck hears */
         media_info_t mi;
-        CHECK(media_probe(p, &mi) == 0 && mi.fmt == MF_WAV && mi.channels == (m->channels > 2 ? 2 : m->channels) && mi.sample_rate <= 48000);
-        CHECK(mi.duration_ms == (uint32_t)(n * 1000ull / m->rate) && !strcmp(mi.artist, "Microphones"));
+        CHECK(media_probe(p, &mi) == 0 && mi.fmt == MF_WAV && mi.channels == m->channels && mi.map.n == m->channels && mi.sample_rate <= 48000);
+        CHECK(mi.duration_ms == (uint32_t)(n * 1000ull / m->rate) && !strcmp(mi.artist, "Microphones") && !strcmp(mi.source, "Zoom H4n"));
         media_reader_t *mr = mr_open(p, &mi);
         CHECK(mr);
-        int16_t *pcm = malloc((n + 4096) * 4);
+        int16_t *pcm = malloc((n + 4096) * 2 * (m->channels > 2 ? m->channels : 2));
         size_t got = 0, len;
         uint32_t s;
         while (mr_read(mr, (uint8_t *)(pcm + got * mi.channels), 8192, &len, &s) == 1) got += s;
         CHECK(got >= mi.total_samples && got <= mi.total_samples + 1);
-        for (int c = 0; c < mi.channels; c++) {
+        for (int c = 0; c < mi.channels && c < 18; c++) {                /* channel c is a tone of c + 1 kHz */
             double l = level(pcm + 200 * mi.channels + c, got - 400, mi.channels, 1000 * (c + 1), mi.sample_rate);
             CHECK(fabs(l + 6.02) < 0.05);
         }
@@ -110,7 +110,7 @@ int main(int argc, char **argv)
     uint32_t ms;
     CHECK(wav_recover(p, &tags, &ms) == 0 && ms == data / 24 * 1000 / 96000);
     media_info_t mi;
-    CHECK(media_probe(p, &mi) == 0 && mi.duration_ms == ms && mi.file_channels == 8 && !strcmp(mi.title, tags.title));
+    CHECK(media_probe(p, &mi) == 0 && mi.duration_ms == ms && mi.channels == 8 && !mi.file_channels && !strcmp(mi.title, tags.title));
     f = bf_open(p, BF_READ);
     char id[5] = "";
     CHECK(bf_read(f, id, 4) == 4 && !strcmp(id, "RF64"));

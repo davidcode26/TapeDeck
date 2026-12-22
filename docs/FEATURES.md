@@ -102,7 +102,7 @@ so the percentage may be off until it matches the battery.
 | Boards | `boards/esp32-s31-korvo-1.json`, `boards/esp32-s31-touch-lcd-4.3c.json` (local definitions); code in `src/board/` |
 | BSP | `espressif/esp32_s31_korvo_1` ^1.1 (LCD, touch, SD, codec, buttons, LVGL port) |
 | BT stack | Bluedroid: A2DP sink + source with **external codec** data path, AVRCP CT with **cover art (BIP)** |
-| Codecs | `espressif/esp_audio_codec` ^2.7 (SBC, AAC, LC3 decode; Opus, SBC, AAC encode) + custom aptX/LDAC decoders |
+| Codecs | `espressif/esp_audio_codec` ^2.7 (SBC, AAC, LC3 decode; Opus, SBC, AAC encode) |
 | Containers | `espressif/esp_muxer` ^1.2 (MP4/M4A, Ogg) + Tape Deck tag writers |
 | UI | LVGL 9 via `esp_lvgl_port`, double-buffered in PSRAM, tear-free |
 
@@ -113,10 +113,11 @@ so the percentage may be off until it matches the battery.
 | BTC / BTU (Bluedroid) | 0 | high | Bluetooth stack |
 | `rec` | 1 | 10 | Drain encoded ring buffer → remux or decode/encode → SD |
 | `play` | 1 | 9 | SD → demux → (passthrough or decode/encode) → A2DP or the board's speaker |
-| `usb_mic`, `speaker`, `mic`, `sing` | 0 | 15–17 | Short, regular hardware transfers: USB microphone, speaker mixer, microphones, karaoke voice |
+| `usb_mic`, `usb_spk`, `speaker`, `mic`, `sing` | 0 | 15–17 | Short, regular hardware transfers: USB microphone, USB speaker, speaker mixer, microphones, karaoke voice |
+| `monitor` | 0 | 14 | Plays what is being recorded; the recording never waits for it |
 | `usb_lib` | 0 | 10 | USB host library |
 | `lvgl` | 1 | 4 | UI rendering at 30 fps |
-| `libscan`, `sounds` | 0 | 2 | Library scan, deck sounds |
+| `libscan`, `sounds`, `power` | 0 | 2 | Library scan, deck sounds, when to sleep |
 | `jobs` | 1 | 0 | Workbench: converting and effects, only with time nobody else wants |
 
 The operating system is FreeRTOS as it comes with ESP-IDF, on both cores, with strict priorities.
@@ -155,7 +156,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 | RECORDING | REC lamp solid red, reels turning, counter running, label fills in as metadata arrives | Sink streaming |
 | REC PAUSED | Lamp blinking, reels stopped, "PAUSE" | Sink connected; audio discarded |
 | SPEAKER PICK | Radio tuning dial scanning for speakers | Inquiry scan |
-| PLAYING | Reels turning, VU meters, label shows the recording's own art/info | Source streaming |
+| PLAYING | Reels turning, VU meter, label shows the recording's own art/info | Source streaming |
 
 ---
 
@@ -211,9 +212,9 @@ order, which also decides the order the endpoints are registered:
 
 | Rank | Codec | Transport | Typical quality | Status in ESP-IDF 6.1.1 |
 |------|-------|-----------|-----------------|-------------------------|
-| 1 | **LDAC** 990/660 kbps, 48/96 kHz | A2DP vendor codec (Sony) | Best | ⚠️ Needs a Bluedroid vendor-codec patch and an LDAC decoder (see §5.3) |
-| 2 | **aptX HD** 576 kbps, 24-bit | A2DP vendor codec (Qualcomm) | Very good | ⚠️ Vendor-codec patch + `libopenaptx`-style decoder |
-| 3 | **aptX** 352 kbps | A2DP vendor codec | Good | ⚠️ as above |
+| 1 | **LDAC** 990/660 kbps, 48/96 kHz | A2DP vendor codec (Sony) | Best | Left out (§5.3) |
+| 2 | **aptX HD** 576 kbps, 24-bit | A2DP vendor codec (Qualcomm) | Very good | Left out: patents |
+| 3 | **aptX** 352 kbps | A2DP vendor codec | Good | Left out: patents |
 | 4 | **AAC** ≈256 kbps | A2DP M24 | Good | ✅ Supported |
 | 5 | **SBC** up to bitpool 53 (≈328 kbps), "SBC-XQ" bitpool 76 if offered | A2DP mandatory | OK | ✅ Supported |
 | — | **LC3** (LE Audio) | **BLE ISO**, not A2DP | Very good at 124+ kbps | 🔶 Separate LE Audio path (see §5.4) |
@@ -223,8 +224,9 @@ Pipeline: `decode → int16 PCM → resample 44.1 → 48 kHz (Opus native) → O
 As built (M2, `src/rec/recorder.c`):
 
 - **Decoders:** `esp_aac_dec` (raw access units) and `esp_sbc_dec` from `esp_audio_codec`.
-- **Resampler:** `src/rec/resample.c`, a 160/147 polyphase windowed-sinc filter (56 taps per
-  phase, Kaiser β=8). Host-measured: about 77 dB SNR from 1 to 19 kHz. 48 kHz sources go straight
+- **Resampler:** `src/rec/resample.c`, any rate to any other from 8 to 192 kHz: a polyphase windowed-sinc filter (56 taps per
+  phase, longer when going down) whose coefficients are computed for the pair of rates when first needed. Host-measured over 156 pairs: at least
+  72 dB SNR, ripple within 0.2 dB, what doesn't fit the lower rate down 72 dB. The ratio is exact, so nothing drifts. Equal rates go straight
   through. The decoder and resampler run continuously across track splits, so splits are
   sample-accurate and gapless.
 - **Encoder:** `esp_opus_enc`, one fresh encoder per file. At the end it pads the last frame,
@@ -245,29 +247,14 @@ As built (M2, `src/rec/recorder.c`):
 At 160 kbps and above, Opus is transparent for most listeners. Since this is a second lossy
 generation, the default is set higher than the usual 128 kbps.
 
-### 5.3 aptX and LDAC: what it takes
+### 5.3 No LDAC, no aptX
 
-ESP-IDF's Bluedroid in v6.1.1 exposes codec-information elements only for SBC, MPEG-1/2,
-MPEG-2/4 AAC and ATRAC (`esp_a2d_mcc_t`). Vendor codecs (`ESP_A2D_MCT_NON_A2DP`, 0xFF) are
-defined but refused twice: when the endpoint is registered (`btc_av_sep_mcc_caps_valid`) and when the two sides' abilities
-are compared (`bta_av_co.c`). Tape Deck already patches this stack (`tools/bt_patch`). Supporting them means:
+**LDAC** was built for playing in December 2026, with Sony's encoder and a patch for the Bluetooth stack, and taken out again before
+it met a speaker. It fills the 2.4 GHz band with up to 909 kbps where AAC needs 256, for recordings that were mostly made from AAC,
+Opus or MP3 in the first place; every `.m4a` would have been encoded again instead of passing through; and products with it need
+[Sony's certification](https://www.sony.net/Products/LDAC/aosp/). Recording from it would need a licence as well: Sony publishes no decoder.
 
-1. **Stack:** a small patch (kept as `patches/bluedroid-vendor-codec.patch`, applied by a
-   PlatformIO pre-build script) that adds a vendor CIE (`vendor_id`, `codec_id`, raw bytes) to
-   `esp_a2d_mcc_t` and lets `esp_a2d_sink_register_stream_endpoint()` accept it. The changes
-   are also worth sending upstream, since Espressif has signalled interest in more codecs.
-2. **Decoders:**
-   - *aptX / aptX HD*: open-source decoders exist (e.g. the libopenaptx lineage, LGPL). This is
-     cheap on the S31.
-   - *LDAC*: Sony publishes only the **encoder** (AOSP `libldac`, Apache-2.0). A **decoder**
-     depends on community reverse-engineered implementations of uncertain licence and maturity.
-     **Risk: high.**
-3. **Licensing:** aptX and LDAC are licensed technologies. That is fine for a personal hobby build;
-   a commercial product would need licences.
-4. **Phones:** only Android offers aptX/LDAC. iPhones always use AAC, which goes through TYPE I.
-
-**Plan:** ship v1 with SBC + AAC (both modes fully working), add aptX/aptX HD in v1.1, and
-treat LDAC as an experiment behind a build flag.
+**aptX** is out for its patents, both ways.
 
 ### 5.4 LC3 / LE Audio
 
@@ -281,6 +268,15 @@ S31's LE controller supports ISO, so Tape Deck can add a second capture path:
 
 LC3 is decoded with `esp_audio_codec` and recorded as Opus (TYPE II). It is never stored raw,
 because no common player plays raw LC3.
+
+**What there is (December 2026):** ESP-IDF 6.1.1 has LE Audio for the S31, both one-to-one and Auracast, sending and receiving, with examples
+and on the Bluetooth stack we already use. Espressif calls it a preview whose functions may change; the core is a closed library. Newer
+Pixel and Galaxy phones have it, iPhones don't.
+
+**More than two channels:** the standard sends synchronized streams with a speaker position each, so 5.1 fits the format, and
+ESP-IDF's settings allow many streams. How many the radio and processor manage isn't documented: Espressif's own table, chip not named,
+gives 17.5 % of a processor for decoding a stereo pair and 46.6 % for encoding one, so eight channels at once look doubtful. We found demonstrations and announcements
+of surround sound over it, but no speaker set on sale that we could confirm. USB is the way to more channels for now.
 
 Planned for **v1.2**, after the Classic path is stable. Watch for a known IDF issue where the
 radio stalls after long A2DP + LE Audio sessions; it needs a soak test.
@@ -298,8 +294,9 @@ Tape Deck runs an **AVRCP 1.6 controller** against the phone's target:
 | Genre | `GENRE` | `©gen` / `GENRE` |
 | Duration | `PLAYING_TIME` | used for split validation |
 | Recorded on | device clock (set by hand in Settings; the Waveshare board has a battery-backed clock chip, the Korvo-1 has none) | `----:com.tapedeck:recorded` / `RECORDED_ON` (`©day`/`DATE` are left for the album year) |
-| Source | phone name + codec | `©cmt` / `COMMENT`: "Recorded by Tape Deck from Pixel 9 · AAC 256k" |
-| Encoder | firmware version | `©too` / `ENCODER` |
+| Source | the phone's name, the USB device's or headset's, or "the deck's microphones" | `TAPEDECK_SOURCE` (Opus, FLAC), `com.tapedeck:source` (M4A), `ISRC` (WAV), and to read in any player `©cmt` / `COMMENT` / `ICMT`: "Recorded by Tape Deck from Pixel 9 · AAC 256 kbps". The workbench keeps the first |
+| Place | typed or picked by the user (§5.15), never asked for | `com.tapedeck:place` (M4A), `LOCATION` (Opus, FLAC), `ILOC` (WAV) |
+| Encoder | firmware version; it also tells the deck's own files from others | `©too` / `ENCODER` / `ISFT` |
 
 Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS_CHANGE`.
 
@@ -336,8 +333,7 @@ Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS
 ### 5.8 Recording sessions = "Tapes"
 
 Every press of REC starts a **Tape**: a recording session saved as an `.m3u8` playlist in
-`/TapeDeck/Tapes/`. Tapes are named automatically ("Tape 07 · Sat Dec 20") and can be renamed with
-an on-screen keyboard styled as a label maker. Optional **C60 / C90 / C120 length**: when the tape
+`/TapeDeck/Tapes/`. Tapes are numbered ("Tape 07") and can be given a name on top (§5.15). Optional **C60 / C90 / C120 length**: when the tape
 "runs out" the deck plays the *clunk* of the auto-stop and stops, purely for nostalgia (off by
 default).
 
@@ -350,11 +346,12 @@ default).
 │       ├── 01 <Title>.m4a | .opus | .mp3   (your own files: any folders, up to 8 deep)
 │       ├── 01 <Title>.tdmeta.json     (optional sidecar, see §10.3)
 │       └── cover.jpg
-├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions | mixes saved on the carousel)
+├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions, "Tape NN Name" once named | mixes saved on the carousel)
 ├── History/2026-12.tsv                 (what was played and recorded, one file a month, §6.7)
 ├── Stems/                              (reserved for the separation companion, §10.3)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
+├── labels.txt                          (names and places used lately, §5.15)
 └── index.bin                           (library cache, rebuilt if missing)
 ```
 
@@ -362,6 +359,12 @@ default).
   or none (GPT isn't supported). The deck never formats a card itself. ESP-IDF hard-codes exFAT off
   (`FF_FS_EXFAT 0`, no Kconfig option), so `tools/fatfs_patch/patch_fatfs.py` generates `components/fatfs`
   with it on before every build. `test/host/exfat.sh` checks that driver against an image made by macOS.
+- **Several tasks on one card:** the recorder, the player, the converter and the library scan each use the card at once. FatFs lets one
+  in at a time, and with `CONFIG_FATFS_FS_LOCK` it refuses to delete, rename or overwrite a file that is open elsewhere. Up to 12 files
+  can be open. A playlist or library index caught by a power cut while being replaced is put back at the next start.
+  On exFAT a folder that outgrows its first cluster (about 340 files at 32 KB) while it is being listed ends the listing with an error;
+  the library scan then reads that folder again, and never takes songs off its list after a scan that wasn't complete.
+  `test/host/fatfs_tasks.sh` runs six tasks against that driver, on exFAT and FAT32, under ThreadSanitizer and AddressSanitizer.
 - **Files over 2 GB:** the toolchain's C library and ESP-IDF's file layer use 32-bit positions, so the .opus writer,
   its crash repair and the player go to FatFs directly through `lib/bigfile`. Repair reads only the last
   megabyte or two, and seeking halves the file instead of walking it. On FAT32 a recording goes on in a new file
@@ -379,7 +382,7 @@ default).
   ever added to, so a power cut costs at most the last entry. At boot it is loaded, then a
   background scan compares it with the card and reads the tags of new or changed files only.
   Playing and browsing work meanwhile; the scan waits while recording. In memory a song takes about
-  260 bytes (names shared by many songs are stored once), and 3 MB of PSRAM is always left free;
+  270 bytes (names shared by many songs are stored once), and 3 MB of PSRAM is always left free;
   if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
   MP3s; speed on the board is not measured yet.
 - **Free-space gauge:** shown as remaining "minutes of tape" at the current bitrate.
@@ -390,6 +393,10 @@ default).
 Opus encoder and crash recovery as Bluetooth audio. REC arms the microphones so the level can be set; PLAY
 starts the tape.
 
+- **Before PLAY:** while armed, the last 5 s stay in the recorder's ring buffer (4 MB of PSRAM), at most 2 MB of them, the oldest dropped as
+  new ones come. PLAY only stops the dropping, so there is no join to get wrong: the test starts tapes while the microphone runs and
+  finds every block once, in order. After a gap of 0.5 s, or a change of format or source, it begins again. In memory rather
+  than on the card, so waiting in standby doesn't wear the card or use power writing. Settings: 5 s (default) or off.
 - **AUTO:** the ES8389's own level control: 18.5 dB of preamp plus up to 24 dB, aiming at -12 dB and staying
   under -4 dB, moving about 12 dB a second. The bits are from Everest's datasheet (rev 5.0, registers 0x29 to
   0x2D). Linux's driver mislabels the fields and leaves the gain limit at -31 dB, so don't copy it.
@@ -406,8 +413,9 @@ starts the tape.
 - **To check on hardware:** the AUTO settings by ear, whether its two channels move together (if not, the
   stereo image will wander), and how much screen or radio noise the microphones pick up.
 
-- **WAV instead of Opus** (Settings › *Microphones record to*): uncompressed 16-bit, crash-safe like the other formats, and
-  over 4 GB as RF64 on exFAT.
+- **WAV or FLAC instead of Opus** (Settings › *Microphones record to*): 16-bit, crash-safe like the other formats. WAV goes
+  over 4 GB as RF64 on exFAT. FLAC (`rec/flac_file`) is our own writer: fixed predictors, 16 or 24 bits, up to 8 channels and 192 kHz, with
+  tags and cover. It leaves the optional MD5 checksum empty; every frame still has its CRC. The reader takes any FLAC of up to 24 bits.
 
 ### 5.11 USB microphones (as built)
 
@@ -415,12 +423,16 @@ starts the tape.
 - **Driver:** our own (`audio/usb_mic`, `audio/usb_audio`) on Espressif's USB host library, because their
   `usb_host_uac` handles Audio Class 1.0 only. Ours does Class 1.0 and 2.0 at full and high speed, 16, 24 or 32 bits,
   8 to 48 kHz, mono or stereo. It prefers 48 kHz and 24 bits, and sets and checks the clock.
-- **To WAV, untouched:** with WAV chosen and noise reduction off, or whenever the microphone has more than two channels,
-  its samples are written as they arrive: up to 8 channels, 16 to 32 bits, and up to 48, 96 or 192 kHz as set. No level
-  control. The deck plays the first two channels.
+- **To WAV or FLAC:** with either chosen and noise reduction off, or whenever more than two inputs are picked,
+  the samples keep their rate and width: up to 32 inputs, 16 to 32 bits, and up to 48, 96 or 192 kHz as set. At 0 dB they are untouched. No automatic
+  level. FLAC falls back to WAV above 8 channels or 24 bits. The deck plays all channels, mixed to fit the output (§6.9).
   8 channels of 24-bit are 1.2 MB/s at 48 kHz, 2.3 at 96, 4.6 at 192. The SD card's limit is still to be measured.
 - **Level:** AUTO aims at −12 dB, looks one 20 ms block ahead so nothing goes over −3 dB, and rises 12 dB a second.
   MANUAL is −6 to +27 dB in 3 dB steps. A gain after the converter can't undo clipping inside the microphone.
+- **Inputs screen** (`ui_inputs`, `dsp/in_strip`, `app/inputs`): for each input a meter, a clip lamp, REC and a gain of −20 to +50 dB in steps of 1 dB. The device's own
+  volume control is used as far as it goes and the deck adds the rest, gliding so it doesn't click. **LINK** gives all inputs one gain,
+  and the split between device and deck is then the same for all, so an ambisonic microphone's channels stay matched; on by default for four channels. The kHz button sets the
+  highest rate and shows the one in use. Gains can change while recording. Remembered for the last few devices by vendor and product number.
 - **Faults:** lost packets become silence, a stalled stream is restarted, unplugging stops and keeps the tape.
 - **Limits:** the USB library books one packet of at most 1024 bytes per 125 µs, so 8 MB/s; the SD card will be
   the tighter limit.
@@ -443,14 +455,49 @@ starts the tape.
 
 Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; one task works through them.
 
-- **Convert:** WAV recordings to Opus at 96 to 256 kbps, one or many, keeping or deleting the WAV. More than two channels are kept
-  as separate Opus streams in one file. The WAV is deleted only after the Opus file is complete, in the library
-  and in every playlist that had the WAV, and not while it is playing.
-- **Effects** (`dsp/effects`): a compressor (threshold, ratio, gain) and a reverb (size, tone, amount) on any song, heard live
-  while the sliders move, saved as a **new** song in Opus or WAV. The original is never touched.
+- **Convert:** WAV or FLAC recordings to Opus at 96 to 256 kbps, or WAV to FLAC, one or many, keeping or deleting the originals. More than two channels are kept
+  as separate Opus streams in one file. The original is deleted only after the new file is complete, in the library
+  and in every playlist that had the original, and not while it is playing.
+- **Effects** (`dsp/effects`): a parametric equalizer (five bands: low shelf, three bells, high shelf; each with its own frequency from 20 Hz to 20 kHz, ±12 dB and width; set on its own screen by dragging points on the curve or with faders; the curve drawn is computed from the filters that make the sound), a compressor (threshold, ratio, gain) and a reverb (size, tone, amount) on any song, heard live
+  while the sliders move, saved as a **new** song in Opus, WAV or FLAC. The original is never touched.
+- **Speech filter:** `audio/denoise` (§5.10) on any song, saved as a new 16 kHz mono file in Opus (32 kbps), WAV or FLAC, as long as the
+  original and in time with it. It needs 0.1 s to learn the noise, so the very start is quieter. Not heard with LISTEN.
+- **Duplicates:** `.m4a` and `.opus` recordings with the same artist and title, at most 3 s apart in length; a partial one counts only if a complete one exists.
+  Kept: complete before partial, then `.m4a`, then the larger file. Copies from different albums are shown but not ticked, since they may be different versions.
+  Unknown artists, unnamed tracks and microphone recordings are left out. A copy is deleted only after a confirmation, and only if the one that
+  stays is sound; it takes over the other's place in playlists, and history entries play it. Partial recordings are not joined.
 - **Out of the way:** lowest priority. It stops while recording, and while playback has less queued than it should,
   resuming once playback has been well for a while.
 - **Power cuts:** work happens in `/TapeDeck/.jobs/` and moves into place when done; an interrupted job starts again.
+
+---
+
+### 5.14 Monitoring (as built)
+
+- **MONITOR** on the deck plays what is being recorded (`audio/monitor`): off, the USB speaker, or the board's own. VOL sets how loud it is. While a microphone is monitored
+  REW and F.FWD on the screen are VOL− and VOL+, and the Korvo-1's VOL keys do that instead of moving the microphone level.
+- It is fed what the meters are fed and drops sound rather than hold up the recorder. `dsp/drift` reads its queue up to 0.5 % faster or slower,
+  because recording and playing run on different clocks.
+- About 200 ms behind a phone, 80 ms behind a microphone (designed, not measured). Microphones are heard before noise reduction, and only over USB: on the deck's own speaker
+  they would howl. While a phone recording is paused, so is the monitor.
+- Not over Bluetooth: the radio would have to receive and send music at once.
+
+### 5.15 Names for recordings (as built)
+
+What has no name of its own (microphone clips, tapes, tracks a phone sent no title for) can be given one, and recordings a place too. It is
+always optional: a pencil in History, in the open case and, for 12 s, beside SAVED; no question is ever asked.
+
+- **Screen** (`ui/ui_name`): name, place, up to 8 suggestions (`lib/labels`: last used first, then ready-made ones) and LVGL's keyboard. ASCII only. A
+  title the deck made up is shown greyed, not to be deleted first.
+- **In the file** (`rec/tag_edit`): only the part with the tags is written again. Opus files have 512 bytes of room for it and keep their page
+  layout; FLAC has padding; in `.m4a` and `.wav` the tags are at the end. The bytes to be written go into a journal
+  (`.jobs/label.bin`) with a checksum first; after a power cut the next start finishes from there, so a file is never left half changed.
+- **When:** as a job at the head of the workbench's list, also while that is paused. It waits while the deck records or the song plays. The
+  library shows the name at once and keeps the song's id, so queues and History stay right.
+- **What stays:** file name, history file and playlists' entries. History shows a recording's present name by looking it up.
+- **Tapes** are renamed as files: "Tape 07" → "Tape 07 Choir". The recorder looks for the number, so a session goes on in a tape renamed meanwhile.
+- **Only the deck's own files** (encoder tag "Tape Deck"); music copied to the card is never written to.
+- `test/host/test_tags.c`: every format, sound and other tags unchanged, power cuts at some 4,200 places, damaged files, and a WAV over 4 GB.
 
 ---
 
@@ -473,6 +520,11 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
   like any other. The Waveshare's amplifier carries only the left channel, so the music is mixed to mono, on both boards.
 
+- **USB speakers** are listed by name while plugged in (§6.9).
+- **Volume** (`app/volume`) is remembered for the last 16 speakers. A new USB device starts at half, in case it's headphones. Bluetooth uses
+  AVRCP absolute volume in both directions: it is sent once the speaker says it takes it, and its own buttons are followed. What it reports within a second of a command is taken as
+  an echo. If a speaker doesn't offer it, VOL says to use the speaker's buttons.
+
 ### 6.2 Codec to the speaker
 
 | Recording | Speaker supports AAC | Output |
@@ -481,15 +533,13 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 | `.m4a` | No | Decode AAC → SBC (bitpool 53, or the highest the speaker accepts) |
 | `.opus` | Yes | Decode Opus → AAC 256k |
 | `.opus` | No | Decode Opus → SBC |
+| `.flac`, `.wav` | Either | Decode → AAC 256k or SBC, mixed to stereo and resampled as needed |
 | `.mp3` | Either | Decode MP3 → AAC 256k or SBC. Rates from 8 to 48 kHz; encoder delay and padding are trimmed when the file has a LAME header, so albums stay gapless. Free-format MP3 isn't supported. |
 
 Tape Deck asks the speaker for 44.1 kHz stereo (what recordings and almost all music are), so
 `.m4a` passes through and Opus is resampled 48 → 44.1 kHz once. Tracks join gaplessly: the PCM
 FIFO carries over between files, Opus pre-skip and end padding are trimmed, and AAC priming is
 cut using the file's duration. Sending is paced to real time with ~120 ms queued in the stack.
-
-aptX/LDAC *source* output (the LDAC encoder is open-source) is a stretch goal tied to the §5.3
-vendor-codec patch.
 
 ### 6.3 Library browsing: the tape carousel (as built)
 
@@ -593,6 +643,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   the ones from this session; older ones stay listed as *Before the clock was set*.
 - **Clock:** local time, no time zones; summer time is changed by hand. Waveshare: PCF85063A with a coin cell.
   Korvo-1: lost at power-off.
+- **Erasing** all of it is in Settings, behind a question, away from the buttons used every day.
 - **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, faded titles
   are no longer on the card. Tapping a song plays the day on from there, each song once.
 
@@ -601,12 +652,28 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 ### 6.8 Lyrics and karaoke (as built)
 
 - **Lyrics:** a `.lrc` file with the song's name beside it (`Song.mp3`, `Song.lrc`), or else the song's own tags: ID3
-  `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
+  `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus and FLAC `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
   the words: the current line large, the next three below, and a count-in after long pauses. Without time stamps it's a
   page to scroll. The line follows what is being heard, not what has been decoded.
 - **SING** mixes a USB microphone or the on-board ones into the music, with level and echo in Settings. Only through *This
   device*: Bluetooth would return the voice at least 0.15 s late. The on-board microphones can howl; a USB one is better.
 - **To check on hardware:** the delay from microphone to speaker, and howling.
+
+### 6.9 USB speakers and channel mixing (as built)
+
+- **Driver** (`audio/usb_spk`): Audio Class 1.0 and 2.0, full and high speed. It takes the setting with the most channels that fits in the
+  packets the port can send, then 48 kHz if it has it (otherwise 44.1, 96, 88.2, 192, 176.4 kHz or a lower one, in that order, and the music is resampled), then more than 16 bits. 100 ms are queued; the player keeps that queue at a steady length, because
+  the speaker runs on its own clock. Devices that say how fast they want data (asynchronous feedback) are followed.
+  VOL moves the device's own volume control (all channels at once, or each channel's together) to the step above, never over 0 dB, and the samples make up the
+  difference, over 50 dB; without such a control the samples do all of it. The buttons on a USB headset are not read. `audio/usb_client` shares the port with the microphone driver.
+- **Mixing** (`dsp/chan_mix`) needs no settings: each channel goes to its own speaker if the output has it, and otherwise to the nearest ones.
+  Centre and surrounds fold in at −3 dB, LFE is left out of a fold, and a limiter catches peaks. The same layout on both sides is passed on bit for bit. Stereo is not spread over a surround set.
+  Channels that belong to no speaker go one to one where they fit, otherwise odd ones left and even ones right.
+- **Layouts** come from the WAV channel mask, or from Opus mapping family 1. Family 255 and a mask of 0 mean "no particular speaker".
+  Ambisonics in Opus is not rendered: the first stream plays. AAC with more than two channels is refused, the library decodes stereo at most.
+- **Order:** channels are folded before resampling when that leaves fewer, and spread after it otherwise. Effects work in stereo.
+- **Known limits:** a 7.1 dongle can't tell which sockets have something plugged in. No hubs. SING works on *This device* only.
+- **To check on hardware:** everything, and first whether the host controller accepts our split of its buffers (without it full-speed 5.1 doesn't fit).
 
 ---
 
@@ -619,7 +686,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 | REC lamp | Red LED next to the REC key | Blinks in standby, solid while recording, mirrored on the board's LED |
 | Transport keys | Chunky silver piano keys | Touch buttons with a 3D "pressed down" state; REC is red |
 | Tape counter | 3-digit mechanical counter with reset button | Rolling digits. Tap to reset, like the real thing |
-| VU meters | Segmented LED level meters on a 90s deck | Two meters driven by decoded PCM (≈30 Hz, VU ballistics): 20-segment LED-bar meters in the display window (−36…0 dBFS, top three red). DIRECT recordings and AAC passthrough are decoded on the side just for the meters; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
+| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 20-segment LED bar in the display window (−36…0 dBFS, top three red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. DIRECT recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery and Auracast stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
 | Tape carousel | Spinning cassette rack on the shelf | Library |
@@ -637,15 +704,17 @@ readouts, and a marker/handwriting face for label text.
 The interactive mockups on the design canvas are the visual reference. Summary:
 
 1. **Boot:** cassette slides in, reels turn once, tagline "Record off the radio with Tape Deck".
-2. **Deck (stopped):** cassette, counter, VU meters at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
+2. **Deck (stopped):** cassette, counter, VU meter at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
 3. **Rec standby:** blinking REC lamp, "Tape Deck is ready. Pick it on your phone", tape-type switch (DIRECT / OPUS).
-4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), counter, VU meters, SPLIT and PAUSE.
+4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), counter, VU meter, SPLIT and PAUSE.
 5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), open case with J-card list, letters on the base, mix tray.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
 8. **Settings:** recording mode, Opus bitrate, AAC fallback, splitting rules, art size, sounds, counter style, storage, about.
 9. **History:** spiral-bound wall calendar beside a leather diary open at the chosen day.
-10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN.
+10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates.
+11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
+12. **Name:** name, place, suggestions and keyboard, for a recording or a tape.
 
 ---
 
@@ -654,12 +723,12 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has Type, Opus bitrate,
 > split on track change, shortest song kept, keep partial songs, shuffle, repeat, resume,
 > reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the board LED,
-> history on/off, clock, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus or WAV, highest USB rate to WAV, karaoke voice and echo,
+> history on/off, **Erase all history** (asks first), clock, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
 > storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
 > choices. "Screen dim" is a black screen (the backlight also goes off on the Waveshare board) that any
 > tap or key brings back. It stays on while recording or playing (the cassette shows the
 > track), except on battery, detected by the fuel gauge reading a discharge (no pin senses USB or DC power); paused or stopped counts as idle, timed from the later of the last touch and when the
-> tape stopped. Rows below without a control on the device are not built yet.
+> tape stopped. Asleep on battery, a touch wakes it for 10 minutes by default, then only BOOT (§9.1). Rows below without a control on the device are not built yet.
 
 | Group | Setting | Default |
 |-------|---------|---------|
@@ -684,6 +753,22 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 | Bluetooth | Device name ("Tape Deck"), forget paired phones/speakers | — |
 | About | Firmware, IDF version, licences | — |
 
+### 9.1 Power (as built, not yet measured)
+
+| When | What is saved |
+|------|---------------|
+| Always | The processor drops from 320 to 80 MHz whenever it has nothing to do |
+| Screen dark | Backlight and display controller off, no more frames read from memory; no meters; touch read 20 times a second |
+| On battery, dark, stopped, no jobs, nothing on USB | Bluetooth off, light sleep. All memory is kept. A touch or BOOT wakes it |
+| 10 minutes later (setting) | Touch controller asleep (0.07 to 0.12 mA instead of 3.3, by its datasheet) and card switched off. BOOT wakes it |
+
+- The rules are in `app/power_rule`, tested on a computer; `app/power` carries them out. Drivers that are busy hold sleep off themselves.
+- **No deep sleep:** the board can't switch off its voltage converters, power LED or USB 5 V, so it would save little more, and waking is a restart.
+- **`power.csv`** (`app/power_log`) shows what each state really costs.
+- **To check on hardware:** both ways of waking, the display coming back, whether the panel minds being without a signal, Bluetooth
+  starting again after it was switched off, and the figures. Then `CONFIG_BT_CTRL_SLEEP_ENABLE`, which rests the radio between packets.
+- The Korvo-1 has no battery, so only the first row applies to it.
+
 ---
 
 ## 10. Future features
@@ -702,7 +787,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 - **Two decks:** A and B as two cassettes side by side, with a crossfader. One Bluetooth output,
   mixed in PCM before encoding.
-- **BPM detection** at record time (onset detection on the PCM already decoded for VU meters),
+- **BPM detection** at record time (onset detection on the PCM already decoded for the VU meter),
   saved to the sidecar and the `tmpo` atom / `BPM` tag.
 - **Beat matching:** tempo adjust ±8 % ("pitch fader") with time-stretching (WSOLA) so the key
   stays put; phase alignment from the beat grid.
@@ -749,8 +834,6 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 
 - **Auracast "radio" mode** (§5.4) with a station memory, like presets on a car radio.
 - **Dubbing:** "high-speed dub" one Tape (session) into a new mixtape.
-- **Playback leveling:** measure each song's loudness once as a workbench job, keep it as a gain (and read ReplayGain
-  tags), and apply it with a limiter in the player. AAC passthrough has to be given up while it's on.
 - **Tap-along lyrics:** tap once per line while the song plays to time plain lyrics into a `.lrc`.
 - **On-board microphones as a noise reference** for a USB microphone close to the mouth, once both work on hardware.
 - **Line-in recording** from a future line-in board.
@@ -767,8 +850,7 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | **M1: Record DIRECT** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
 | **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in DIRECT, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
 | **M3: Play** ✅ code complete, not yet run on hardware | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
-| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meters, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, microphone recording (on-board, USB, headset; Opus or WAV), workbench (convert, effects), board speaker, lyrics and karaoke. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
-| **M5: More codecs** | aptX / aptX HD (vendor-codec patch), LDAC experiment |
+| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M6: LE Audio** | LC3 unicast sink, Auracast "radio" |
 | **M7+** | Web manager, DJ mode, stem companion |
 
@@ -779,7 +861,6 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | ESP32-S31 support in IDF is new (6.1.1) | Stack bugs | Pin the IDF version; soak-test 8 h recordings; track the IDF issues |
-| aptX/LDAC need stack changes; LDAC decoder availability | M5 slips | v1 ships with SBC+AAC; LDAC behind a flag |
 | AVRCP track-change timing vs. audio latency | Cuts a few hundred ms off | Compensate using the A2DP delay report; optional 250 ms pre-roll buffer |
 | Phones that send no metadata/art | Untagged files | "Unknown Artist/Tape NN Track MM" naming; editable later via the web UI |
 | PSRAM bandwidth (RGB LCD refresh + audio) | UI tearing / audio underrun | Bounce buffers, 30 fps UI cap, audio tasks at higher priority |

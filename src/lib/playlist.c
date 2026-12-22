@@ -63,10 +63,10 @@ uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
     *ids = NULL;
     char path[300], line[512];
     snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
+    rf_playlists_lock(true);                                   /* nobody can add to a file that is open here */
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
     uint32_t n = 0, cap = 0;
-    while (fgets(line, sizeof line, f)) {
+    while (f && fgets(line, sizeof line, f)) {
         char *s = line;
         if (!strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
         s[strcspn(s, "\r\n")] = 0;
@@ -80,7 +80,8 @@ uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
         }
         (*ids)[n++] = id;
     }
-    fclose(f);
+    if (f) fclose(f);
+    rf_playlists_lock(false);
     return n;
 }
 
@@ -138,6 +139,45 @@ int playlist_replace(const char *dir, const char *from, const char *to)
     }
     free(l);
     return ok ? changed : -1;
+}
+
+/* length of "Tape 07" at the start of a name, 0 = it isn't a recorded tape */
+static size_t number_of(const char *name)
+{
+    size_t n = strncmp(name, "Tape ", 5) ? 0 : strspn(name + 5, "0123456789");
+    return n && (!name[5 + n] || name[5 + n] == ' ') ? 5 + n : 0;
+}
+
+const char *playlist_title(const char *name)
+{
+    const size_t n = number_of(name);
+    return n && name[n] && name[n + 1] ? name + n + 1 : name;
+}
+
+int playlist_rename(const char *dir, const char *old, const char *name, playlist_t *made)
+{
+    char label[sizeof made->name], from[300], to[300];
+    const size_t n = number_of(old);
+    const size_t skip = strspn(name, " .");
+    rf_sanitize(label, sizeof label - n - 6, name, "");                /* room for the number and " (12)" */
+    if (!name[skip] || !label[0]) { if (!n) return -1; label[0] = 0; }
+    if (!n && number_of(label)) return -1;                             /* the recorder would take it for its own */
+    snprintf(from, sizeof from, "%s/%s" EXT, dir, old);
+    rf_playlists_lock(true);
+    int rc = -1;
+    for (int i = 1; rc && i < 100; i++) {
+        int l = n && !label[0] ? snprintf(made->name, sizeof made->name, "%.*s", (int)n, old)
+                               : snprintf(made->name, sizeof made->name, "%.*s%s%s", (int)n, old, n ? " " : "", label);
+        if (i > 1) snprintf(made->name + l, sizeof made->name - (size_t)l, " (%d)", i);
+        if (!strcmp(made->name, old)) { rc = 0; break; }
+        snprintf(to, sizeof to, "%s/%s" EXT, dir, made->name);
+        /* the card doesn't tell "rehearsal" from "Rehearsal": that is the same file */
+        if (strcasecmp(made->name, old) && access(to, F_OK) == 0) continue;
+        rc = rename(from, to);
+        break;
+    }
+    rf_playlists_lock(false);
+    return rc;
 }
 
 int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made)

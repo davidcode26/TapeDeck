@@ -12,10 +12,10 @@ to any Bluetooth speaker. The UI looks like a cassette deck.
 - `TYPE I · DIRECT`: AAC from the phone is remuxed into `.m4a` bit-for-bit (no extra loss)
 - `TYPE II · OPUS`: the best codec the phone offers is decoded and re-encoded to Opus
 - `MIC`: the two on-board microphones, in stereo, encoded to Opus as you record
-- `USB MIC`: a USB microphone: mono or stereo to Opus, or up to 8 channels and 192 kHz to WAV
+- `USB MIC`: a USB microphone or audio interface: mono or stereo to Opus, or up to 32 inputs and 192 kHz to WAV or FLAC
 - `BT MIC`: the microphone of the Bluetooth headset you listen with, in call quality
 
-A **workbench** converts WAV recordings to Opus in the background and adds reverb or compression to songs.
+A **workbench** converts WAV and FLAC recordings in the background, adds an equalizer, compression or reverb to songs, filters noise out of speech and finds duplicates.
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 
@@ -28,7 +28,7 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 | · **Waveshare ESP32-S31-Touch-LCD-4.3C** | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. No volume keys: **VOL−/VOL+** appear on screen while playing. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT), as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
-| USB microphone (optional) | Up to 8 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
+| USB microphone or speaker (optional) | Up to 8 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
 | Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
 
 > ### ⚠️ Not yet tested on hardware
@@ -80,6 +80,14 @@ On the Korvo-1, use the **UART** USB-C port. If upload fails, hold **BOOT**, tap
 - **On battery the screen also times out while recording or playing** (after **Settings › Blank screen after**; tap
   to wake it). Plugged in, it stays on. The board has no signal for external power, so Tape Deck checks
   whether the battery is discharging, which can take about 10 seconds to notice.
+- **It sleeps to save the battery.** On battery, with the screen dark and nothing playing, recording or converting, the deck goes into
+  light sleep after a few seconds and a tap wakes it. After 10 more minutes (**Settings › On battery, asleep: touch wakes for**) the touch
+  screen and the SD card go off as well, and only **BOOT** wakes it. That press does nothing else. If it was left paused, or
+  waiting for a phone or speaker, it stops after 15 minutes first; PLAY picks the song up where it was. It stays awake while anything is plugged into
+  USB or the battery is charging. With **Blank screen after › Never** it doesn't sleep at all.
+- **Power log:** on battery the deck writes what it was doing and what that cost to `TapeDeck/power.csv`: seconds, mA, mW,
+  volts and mAh for every stretch of playing, recording, idling or sleeping. The draw while asleep is worked out from the charge used, in whole mAh, so
+  let it sleep for a few hours to get a good figure.
 - The speaker amplifier carries only the left channel. Music played on *This device* is therefore
   mixed to mono; Bluetooth speakers get stereo.
 
@@ -105,24 +113,33 @@ On an exFAT card one Opus recording can run until the card is full (about 14 hou
 allows 4 GB a file, about 58 hours; Tape Deck then goes on in a new file without a gap. Type I does the same
 after about 6½ hours.
 
+**MONITOR** lets you hear the recording: on a USB speaker or headphones, or the deck's own speaker. Tap it to go from one to the next to
+off. It runs about 0.2 seconds behind the phone. A Bluetooth speaker can't do this, because the radio is busy receiving.
+
 Files land in `/TapeDeck/Library/<Artist>/<Album>/` with `cover.jpg` (the biggest cover the phone offered,
 up to 1000 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
 options → Bluetooth audio codec picks AAC or SBC.
 
 ## Record with the microphones
 
-1. Tap the **TYPE** box until it says **MIC** (or **Settings › Record from**), then press **REC**. The meters
-   move but nothing is recorded yet.
+1. Tap the **TYPE** box until it says **MIC** (or **Settings › Record from**), then press **REC**. The meter
+   moves but nothing is recorded yet.
 2. Leave the level on **AUTO**, where the codec chip adjusts the gain, or tap it for **MANUAL** and set the
    fader so that loud moments stay just below the red. *TOO LOUD* means the sound is being clipped. On the
    Korvo-1, VOL± moves the fader too.
 3. Press **PLAY** (or **REC** again) to start the tape, **PAUSE** to leave something out, **SPLIT** to begin a new
    file, **STOP** to finish.
 
+**The last seconds before PLAY** are on the tape too, so you don't miss a start: in standby the deck keeps the last 5 seconds in
+memory and shows how many it has. It works for every microphone, and the clip is named after its real start. Eight inputs of 24 bits at
+48 kHz leave room for about 1.8 seconds, stereo at 96 kHz for 3.6. Nothing is written to the card until you press PLAY. To turn it off:
+**Settings › Microphones start the tape**.
+
 **Noise reduction** (Settings, off by default) is for speech. It learns the steady background, such as a fan, hiss or
 ventilation, and turns it down by up to 20 dB, recording 16 kHz mono at up to 32 kbps. It can't separate voices: with
 people talking all around, as in a café, the pauses get quieter but the speaker stands out no better. Get the
-microphones close, and leave it off for music or anything you may want to clean up later on a computer: it can't be undone.
+microphones close, and leave it off for music. A recording made with it can't be undone; to decide later, record without it and use the
+**speech filter** in the workbench.
 
 Without it, files are 48 kHz stereo Opus at the bitrate in Settings. Either way they are named after the time they started and filed under
 `Library/Microphones/Tape NN/`. Without the clock set they are called *Track NN*. Clips under a second are dropped.
@@ -132,15 +149,33 @@ Deck sounds are silent and the speaker amplifier is off meanwhile, so neither en
 
 Plug it in, and the deck shows its name and offers **USB MIC**. Levels, tape keys, noise reduction and files work as
 above; the **MANUAL** fader runs from −6 to +27 dB. The deck uses 48 kHz where the microphone offers it and
-otherwise converts. Pulling the microphone out stops the tape and keeps what was recorded.
+otherwise converts. The speaker button beside the level is the monitor. For microphones it works only over USB: use headphones, or it may howl. While it's on,
+**REW** and **F.FWD** become **VOL−** and **VOL+**. Pulling the microphone out stops the tape and keeps what was recorded.
 
-### WAV instead of Opus
+### Audio interfaces: gains and inputs
 
-**Settings › Microphones record to › WAV** keeps every sample. A USB microphone is then recorded exactly as it sends it, up to
-8 channels and, as set below that, 48, 96 or 192 kHz; the deck's level control stays out of it, so set the level on
-the microphone. Turn noise reduction off, or it's 16 kHz speech in a WAV. Microphones with more than two channels, such as
-ambisonic ones, always record to WAV, and the deck plays back their first two channels. Eight channels of 24-bit
-at 96 kHz fill 8 GB an hour, and not every card may keep up.
+With a USB microphone or interface in standby, **INPUTS** opens a strip for each input, eight at a time:
+
+- **REC** on a strip picks what goes on the tape. The meters run for all of them, so you can see which input is which.
+- The **fader** sets the gain, −20 to +50 dB. The device's own gain is used where it has one (*on device*); the deck does the rest. Tap the figure
+  for 0 dB. The red lamp means the sound is being clipped.
+- **LINK** gives every input the same gain, as an ambisonic microphone needs. It's on by itself for microphones with four channels.
+- **The kHz button** (for WAV and FLAC) shows the rate in use. Tap it to allow up to 48, 96 or 192 kHz; the deck takes the best the device offers.
+
+Gains can be changed while recording, the inputs and the rate only before. The deck remembers all this for the last few devices.
+
+### FLAC or WAV instead of Opus
+
+**Settings › Microphones record to** has two choices that keep every sample:
+
+- **FLAC (no loss)**: typically 50 to 70 % of the size of WAV, and it holds the title, artist and cover. Up to 8 channels; above that the deck records WAV.
+- **WAV**: for programs that don't read FLAC, and for more than 8 channels.
+
+A USB microphone is then recorded at its own rate and resolution, up to the 48, 96 or 192 kHz you allow. AUTO level is off; set the gains on
+the **INPUTS** screen. Turn noise reduction off, or it's 16 kHz speech. More than two inputs never go to Opus: the deck
+records WAV then, or FLAC if you chose it. It plays all the channels, mixed to fit the speaker. Eight channels of 24-bit
+at 96 kHz fill 8 GB an hour as WAV, and not every card may keep up. How many channels the chip can pack into FLAC at high rates
+is an estimate until it's measured on a board: stereo at any rate and 8 channels at 48 kHz should be fine, 8 channels at 192 kHz probably not.
 
 ### Bluetooth headsets
 
@@ -169,13 +204,28 @@ headsets, and you can't listen to music while recording. For better sound use th
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
+**Volume:** VOL−/VOL+ set how loud you hear it, and the deck remembers that for each speaker. Turn a Bluetooth speaker up with its own
+buttons and the deck follows. Some take no volume commands; then the deck tells you to use the speaker's buttons.
+
 **No speaker with you?** Pick **This device**, first in the speaker list, to play on the board's own speaker.
+
+**USB speakers**, headsets, sound cards and audio interfaces (USB Audio Class 1.0 or 2.0) work too. Plug one in and it's in
+the list by name. Music goes there from then on, unless a song is already playing somewhere else. There's nothing to set for the channels:
+
+- **VOL** turns the device's own volume control if it has one, and does the rest itself.
+- Surround files (WAV, FLAC, or Opus with a surround layout) play with every channel in its place on a speaker set that has it, and are mixed down
+  for smaller sets, stereo, mono and Bluetooth. A mix is only turned down where it would clip.
+- Stereo stays on the front pair of a surround set.
+- Recordings whose channels aren't tied to speakers, such as those from an 8-input interface, go one to one to an output with
+  as many channels and no speaker layout of its own, and otherwise alternate left and right.
+- **AAC (`.m4a`) with more than two channels can't be played**: the decoder doesn't do it. The deck skips the song and says so.
+- USB hubs aren't supported. On the Waveshare the device needs the same cable as a USB microphone.
 
 ## Lyrics and karaoke
 
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it
 plays. Lyrics inside the song's own
-tags (MP3, M4A, Opus) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung; plain text
+tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung; plain text
 scrolls by hand. [LRCLIB](https://lrclib.net) has many.
 
 **SING** mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
@@ -187,14 +237,39 @@ with **This device** as the speaker, because Bluetooth is too late to sing to. I
 **Settings › WORKBENCH** does slow jobs in the background. They continue after a power cut, make way for playback and stop
 while you record.
 
-- **Convert WAV to Opus:** pick recordings and a bitrate, and whether the WAV is deleted once its Opus file is safely
+- **Convert:** pick WAV or FLAC recordings, choose FLAC or an Opus bitrate, and whether the originals are deleted once the new files are safely
   stored. Playlists follow. Nothing is converted unless you ask.
-- **Effects:** a compressor and a reverb. Press **LISTEN** and move the sliders while the song plays, then **SAVE AS A NEW
-  SONG**. The original stays as it is.
+- **Effects:** a five-band parametric equalizer, a compressor and a reverb. **ADJUST** opens the equalizer: drag the points on the curve,
+  or pick a band and set its frequency, gain and width. Press **LISTEN** and change things while the song plays, then **SAVE AS A NEW
+  SONG**, in Opus, WAV or FLAC. The original stays as it is.
+- **Speech filter** (a button on the Effects screen): the microphones' noise reduction, for a recording you already have. It saves a new 16 kHz mono
+  file, *Title (speech)*, and leaves the original alone. **LISTEN** doesn't play it, and the sliders don't affect it.
+- **Duplicates:** the same song recorded twice over Bluetooth. It lists recordings with the same artist and title and nearly the same
+  length, and partial ones where a complete one exists, and suggests which to keep. Songs on different albums are listed but
+  not ticked. Nothing is deleted until you confirm; playlists and the history then play the copy that stays.
+
+## Name a recording
+
+What the deck records itself has no title: a microphone clip is called after its date and time, a tape is just *Tape 07*. You never have to
+name anything, but a **pencil** is there where you might want to:
+
+- on each of the deck's own recordings in **History**. Tapping the rest of the line plays it, as always;
+- in the **library**, beside such a recording in an open tape, and at the top right of the case for the tape or mix itself;
+- on the deck, for 12 seconds beside **SAVED**, if the recording has no real name.
+
+It opens a page with a **name**, a **place** (for recordings) and a keyboard. Tap one of the suggestions, which begin with what you used
+last, or type. Leaving the name empty keeps the old one.
+
+- The name and place go into the file's own tags, so other players show the name too. The sound isn't touched and the file name stays, so playlists and
+  History keep working. Recordings from a phone can be renamed the same way.
+- The screens show the new name at once. The file follows when it isn't playing and the deck isn't recording; until then it waits in the workbench's list.
+- A tape keeps its number: *Tape 07* becomes *Tape 07 Choir* on the card.
+- Only files this deck made have a pencil, not music you copied to the card. The keyboard has English letters, digits and signs, no accents.
+- The suggestions are in `TapeDeck/labels.txt`, one to a line (`name Rehearsal`, `place Kitchen`).
 
 ## Your own music
 
-Copy MP3, `.m4a` (AAC), `.opus` or `.wav` files into `TapeDeck/Library/` on the card, in any folders you like (up to
+Copy MP3, `.m4a` (AAC), `.opus`, `.flac` or `.wav` files into `TapeDeck/Library/` on the card, in any folders you like (up to
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
@@ -203,7 +278,7 @@ first start after copying thousands of songs takes a while but you can already p
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
   a coloured label instead.
 - **MP3** is decoded and re-encoded for the speaker, since Bluetooth speakers rarely take MP3 itself.
-- **Size:** tested on a Mac with 20,000 songs, about 260 bytes of memory each.
+- **Size:** tested on a Mac with 20,000 songs, about 270 bytes of memory each.
 - **Names** in other alphabets: the screen's font has only basic Latin letters, so *Björk* shows as *Bjork* and
   Japanese as `???`. Speakers still get the real names.
 
@@ -217,7 +292,7 @@ to play on from there, or play the whole day again.
 - **It needs the clock.** Set it once under **Settings › Clock** or on the calendar. On the Waveshare board a
   CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one. Songs heard
   before you set the clock are kept, and those since the last power-on get their dates after all.
-- **Turn it off** with **WRITING: ON/OFF**; **ERASE ALL** deletes every entry.
+- **Turn it off** with **WRITING: ON/OFF**. To delete every entry, use **Settings › Erase all history**; it asks first.
 - It's kept for life in plain text, one file a month (`TapeDeck/History/2026-12.tsv`), which any
   spreadsheet opens. Seven hours a day comes to about 6 MB a year. In a test with 80 years of that (3.5 million
   songs) a month still opened in 2 ms on a Mac.
@@ -230,10 +305,10 @@ deck sounds, the REC lamp on the board LED, and **Rebuild library** to check the
 
 ## Host tests
 
-The `.m4a` and `.opus` writers (with crash recovery), the readers the player uses (tags, cover,
+The `.m4a`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
 frames, seek), MP3 tags and seeking, the library index (up to 20,000 songs), playlists, the listening history, the resampler, the cover-art XML and JPEG
-parsers and file naming are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset. They're tested on the Mac against Apple's own encoders and decoders
-(`afconvert`, `afinfo`). The MP3 and 20,000-song tests need `lame` (`brew install lame`) and are skipped without it:
+parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset. They're tested on the Mac against Apple's own encoders and decoders
+(`afconvert`, `afinfo`). The MP3 and 20,000-song tests need `lame` and the FLAC exchange with the reference program needs `flac` (`brew install lame flac`); they are skipped without them:
 
 ```bash
 test/host/run.sh
@@ -250,6 +325,12 @@ The exFAT driver has its own test, against a 64 GB disk image formatted and chec
 
 ```bash
 test/host/exfat.sh
+```
+
+Six tasks on one card at once, on that driver:
+
+```bash
+test/host/fatfs_tasks.sh
 ```
 
 Recordings over 4 GB, written, cut off, repaired and played on that driver (each needs 5 GB of free disk space):
@@ -270,16 +351,16 @@ test/host/bigfile.sh fat32
 | `src/board` | Everything that differs between the boards: display, touch, SD, speaker and microphones, buttons, LED, battery |
 | `sdkconfig.defaults` | Bluetooth Classic (A2DP/AVRCP + cover art, HFP for headset microphones), PSRAM, FatFs LFN, LVGL |
 | `partitions.csv` | 2 × 5 MB OTA slots + 6 MB LittleFS for UI assets / web app |
-| `src/app` | Event bus and deck state machine |
+| `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
-| `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `resample` (8–48 kHz → 44.1 / 48), `rec_files` (naming, playlists) |
+| `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
-| `src/play` | `media_read` (.m4a/.opus/.mp3 demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
-| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB) |
-| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects) |
-| `src/dsp` | `effects` (compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meters, counter, lyrics, up next), workbench, browse (tape carousel, mixes, FM tuning dial), history (calendar and diary), settings, the cassette widget |
-| `src/audio` | `vu` (level meters, side-decoding AAC), `mic`, `usb_mic` (USB microphone driver, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
+| `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
+| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). Duplicates are found by `library` |
+| `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
+| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, FM tuning dial), history (calendar and diary), name (names, places and the keyboard), settings, the cassette widget |
+| `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |

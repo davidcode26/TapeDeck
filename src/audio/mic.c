@@ -4,6 +4,7 @@
 #include "audio/usb_mic.h"
 #include "bt/bt_mic.h"
 #include "audio/vu.h"
+#include "audio/monitor.h"
 #include "dsp/pcm_conv.h"
 #include "board/board.h"
 #include "app/app_events.h"
@@ -70,24 +71,20 @@ void mic_set_level(bool automatic, int level)
 void mic_set_voice(bool on) { s_voice = on; }
 wav_fmt_t mic_raw_format(void) { return s_raw; }
 
-/* Meters for any number of channels: the loudest of the first half on the left, of the rest on the right. */
+/* The meter for any number of channels: the loudest of them */
 static void raw_levels(const uint8_t *b, int16_t *out)
 {
-    const size_t bytes = s_raw.bits / 8, ch = s_raw.channels, half = (ch + 1) / 2, div = pconv_div(&s_raw), n = s_raw.rate / 100 / div;
+    const size_t bytes = s_raw.bits / 8, each = s_raw.channels * pconv_div(&s_raw), n = s_raw.rate / 100 / pconv_div(&s_raw);
     for (size_t i = 0; i < n; i++) {
-        int16_t pk[2] = { 0, 0 };
-        for (size_t k = 0; k < div; k++) {
-            for (size_t c = 0; c < ch; c++, b += bytes) {
-                int16_t v = (int16_t)(b[bytes - 2] | b[bytes - 1] << 8);          /* the top 16 bits will do */
-                int side = c >= half;
-                if (abs(v) > abs(pk[side])) pk[side] = v;
-                if (v == 32767 || v == -32768) s_clip = true;
-            }
+        int16_t pk = 0;
+        for (size_t k = 0; k < each; k++, b += bytes) {
+            int16_t v = (int16_t)(b[bytes - 2] | b[bytes - 1] << 8);          /* the top 16 bits will do */
+            if (abs(v) > abs(pk)) pk = v;
+            if (v == 32767 || v == -32768) s_clip = true;
         }
-        out[2 * i] = pk[0];
-        out[2 * i + 1] = ch == 1 ? pk[0] : pk[1];
+        out[i] = pk;
     }
-    vu_feed(out, n, 2, s_raw.rate / div, 0);
+    vu_feed(out, n, 1, s_raw.rate / pconv_div(&s_raw), 0);
 }
 
 bool mic_clipped(void)
@@ -119,6 +116,7 @@ static void mic_task(void *arg)
         if (raw) {
             raw_levels((const uint8_t *)buf, (int16_t *)(void *)((uint8_t *)buf + ((raw + 3) & ~(size_t)3)));
             recorder_push_raw(buf, raw);
+            monitor_feed_raw(buf, s_raw.rate / 100, &s_raw);
             continue;
         }
         if (clip) s_clip = true;
@@ -129,6 +127,7 @@ static void mic_task(void *arg)
         /* ignored unless a tape is running, and then the format is the one it was started with */
         if (dn) recorder_push_pcm(voice, dn_process(dn, buf, FRAMES, voice), 1);
         else recorder_push_pcm(buf, FRAMES, 2);
+        monitor_feed(buf, FRAMES, 2, RATE);     /* before the noise reduction: that takes its time */
     }
     dn_destroy(dn);
     heap_caps_free(buf);

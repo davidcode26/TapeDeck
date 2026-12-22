@@ -32,6 +32,8 @@ typedef struct {
     uint8_t  channels;
     uint8_t  format;         /* media_fmt_t */
     bool     has_art, partial;
+    bool     ours;           /* recorded or made here: it can be labelled */
+    char     place[64];      /* where, as it was labelled */
     uint64_t size;
     int64_t  mtime;          /* only compared, never shown: see dir_t in library.c */
 } lib_track_t;
@@ -61,7 +63,18 @@ uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gon
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
 
 bool     library_remove(const char *path);   /* before a file is deleted: nothing can start to play it any more */
+/* Another title and place for a song, which keeps its id. written: the file has them now as well, so its new size
+ * and time are taken in and it isn't read again. */
+bool     library_label(const char *path, const char *title, const char *place, bool written);
+/* false: the title is one the recorder made up (a date, "Track 07"), or nobody knows the artist */
+bool     library_named(uint32_t id);
 uint32_t library_of_format(uint8_t format, uint32_t **ids);   /* media_fmt_t; in browse order, malloc'd. Returns how many */
+
+/* Recordings from a phone (.m4a, .opus) that are there more than once: same artist and title, and as long to
+ * 3 s, or cut short while the other is complete. keep: the best of them: complete, then .m4a (nothing was lost
+ * in it), then the larger file. malloc'd; returns how many could go. */
+typedef struct { uint32_t drop, keep; } lib_double_t;
+uint32_t library_doubles(lib_double_t **out);
 
 /* ---- shelves: songs sorted into tapes, the way the carousel shows them ---- */
 typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG } lib_by_t;
@@ -86,10 +99,13 @@ const char *library_shelf_name(const lib_shelf_t *s, uint32_t i);
 uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
 
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
-typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH } lib_text_t;
+typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH, LIB_PLACE } lib_text_t;
 const char *library_text(uint32_t id, lib_text_t what);
 bool     library_has(uint32_t id);           /* still there */
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
+/* The same recording after the workbench changed its format: the name with another ending. */
+uint32_t library_find_any(const char *path);
+uint32_t library_find_song(const char *artist, const char *title);   /* the first of that name */
 
 /* When a song was last heard, for shuffling (history_played_all, history_on_played): a larger number
  * is later, 0 is just now. Not kept in the index: History has it. */

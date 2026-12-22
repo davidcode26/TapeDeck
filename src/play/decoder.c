@@ -4,8 +4,11 @@
 #include "decoder/impl/esp_mp3_dec.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include <string.h>
 
 static const char *TAG = "decoder";
+
+#define PKT_MAX 4096                        /* one stream's packet: no more than 1275 a frame, seldom 200 */
 
 void decoder_close(decoder_t *d)
 {
@@ -14,8 +17,33 @@ void decoder_close(decoder_t *d)
         else if (d->fmt == MF_OPUS) esp_opus_dec_close(d->h);
         else if (d->fmt == MF_MP3) esp_mp3_dec_close(d->h);
     }
+    for (int i = 1; i < d->streams; i++) if (d->more[i]) esp_opus_dec_close(d->more[i]);
+    memset(d->more, 0, sizeof d->more);
+    d->streams = 0;
     d->h = NULL;
     d->fmt = MF_UNKNOWN;
+}
+
+void decoder_free(decoder_t *d)
+{
+    decoder_close(d);
+    heap_caps_free(d->pcm);
+    heap_caps_free(d->mix);
+    heap_caps_free(d->pkt);
+    memset(d, 0, sizeof *d);
+}
+
+static bool opus_open(uint8_t ch, void **h)
+{
+    esp_opus_dec_cfg_t c = ESP_OPUS_DEC_CONFIG_DEFAULT();
+    c.sample_rate = 48000;
+    c.channel = ch;
+    c.frame_duration = ESP_OPUS_DEC_FRAME_DURATION_INVALID;       /* any packet length */
+    c.self_delimited = false;
+    c.enable_plc = false;
+    if (esp_opus_dec_open(&c, sizeof c, h) == ESP_AUDIO_ERR_OK) return true;
+    *h = NULL;
+    return false;
 }
 
 static bool aac_open(decoder_t *d)
@@ -31,7 +59,9 @@ static bool aac_open(decoder_t *d)
 bool decoder_open(decoder_t *d, const media_info_t *mi)
 {
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
-    if (d->fmt == mi->fmt && d->rate == rate && d->ch == mi->channels) {
+    if (!media_playable(mi)) { ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
+    if (d->fmt == mi->fmt && d->rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
+        (!d->streams || !memcmp(d->map, mi->stream_map, d->ch))) {
         if (d->fmt != MF_M4A) decoder_reset(d);
         return true;
     }
@@ -48,14 +78,18 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
     } else if (mi->fmt == MF_MP3) {
         ok = esp_mp3_dec_open(NULL, 0, &d->h) == ESP_AUDIO_ERR_OK;
     } else if (mi->fmt == MF_OPUS) {
-        esp_opus_dec_cfg_t c = ESP_OPUS_DEC_CONFIG_DEFAULT();
-        c.sample_rate = 48000;
-        c.channel = mi->channels;
-        c.frame_duration = ESP_OPUS_DEC_FRAME_DURATION_INVALID;   /* any packet length */
-        c.self_delimited = false;
-        c.enable_plc = false;
-        ok = esp_opus_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
-    }                                                             /* WAV: nothing to do */
+        d->coupled = mi->coupled;
+        ok = opus_open(!mi->streams ? mi->channels : mi->coupled ? 2 : 1, &d->h);
+        if (ok && mi->streams) {
+            d->fmt = MF_OPUS;                                     /* so that closing knows what they are */
+            d->streams = mi->streams;
+            memcpy(d->map, mi->stream_map, sizeof d->map);
+            if (!d->pkt) d->pkt = heap_caps_malloc(PKT_MAX, MALLOC_CAP_SPIRAM);
+            ok = d->pkt != NULL;
+            for (int i = 1; ok && i < d->streams; i++) ok = opus_open(i < d->coupled ? 2 : 1, &d->more[i]);
+            if (!ok) { decoder_close(d); ESP_LOGE(TAG, "no memory for %u streams", mi->streams); return false; }
+        }
+    }                                                             /* WAV, FLAC: the reader has done it */
     if (!ok) { d->h = NULL; ESP_LOGE(TAG, "can't decode format %d", mi->fmt); return false; }
     d->fmt = mi->fmt;
     return true;
@@ -63,7 +97,10 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
 
 void decoder_reset(decoder_t *d)
 {
-    if (d->fmt == MF_OPUS) esp_opus_dec_reset(d->h);
+    if (d->fmt == MF_OPUS) {
+        esp_opus_dec_reset(d->h);
+        for (int i = 1; i < d->streams; i++) esp_opus_dec_reset(d->more[i]);
+    }
     else if (d->fmt == MF_MP3) esp_mp3_dec_reset(d->h);
     else if (d->fmt == MF_M4A) {
         esp_aac_dec_close(d->h);
@@ -71,13 +108,67 @@ void decoder_reset(decoder_t *d)
     }
 }
 
+/* one packet of one stream into d->pcm; frames, or -1 */
+static int opus_one(decoder_t *d, void *h, uint8_t ch, uint8_t *data, size_t len)
+{
+    for (int guard = 0; guard < 2; guard++) {
+        esp_audio_dec_in_raw_t in = { .buffer = data, .len = (uint32_t)len };
+        esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)d->pcm, .len = (uint32_t)d->cap };
+        esp_audio_dec_info_t info = { 0 };
+        esp_audio_err_t rc = esp_opus_dec_decode(h, &in, &out, &info);
+        if (rc == ESP_AUDIO_ERR_OK) return (int)(out.decoded_size / (2u * ch));
+        if (rc != ESP_AUDIO_ERR_BUFF_NOT_ENOUGH || out.needed_size <= d->cap) return -1;
+        int16_t *nb = heap_caps_realloc(d->pcm, out.needed_size, MALLOC_CAP_SPIRAM);
+        if (!nb) return -1;
+        d->pcm = nb;
+        d->cap = out.needed_size;
+    }
+    return -1;
+}
+
+/* A packet that holds one for every decoder. A stream that fails is silent this once: the others go on. */
+static int run_streams(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
+{
+    const size_t frames = opus_packet_samples(data, len), need = frames * d->ch * sizeof(int16_t);
+    if (!frames || frames > 5760) return -1;
+    if (need > d->mix_cap) {
+        int16_t *nb = heap_caps_realloc(d->mix, need, MALLOC_CAP_SPIRAM);
+        if (!nb) return -1;
+        d->mix = nb;
+        d->mix_cap = need;
+    }
+    memset(d->mix, 0, need);
+    size_t at = 0;
+    int good = 0;
+    for (int s = 0; s < d->streams; s++) {
+        size_t n = opus_stream(data, len, &at, s == d->streams - 1, d->pkt, PKT_MAX);
+        if (!n) break;
+        const int sc = s < d->coupled ? 2 : 1, first = s < d->coupled ? 2 * s : s + d->coupled;
+        int got = opus_one(d, s ? d->more[s] : d->h, (uint8_t)sc, d->pkt, n);
+        if (got <= 0) continue;
+        if (got > (int)frames) got = (int)frames;
+        good++;
+        for (int c = 0; c < d->ch; c++) {
+            const int side = d->map[c] - first;
+            if (d->map[c] == 255 || side < 0 || side >= sc) continue;
+            const int16_t *in = d->pcm + side;
+            int16_t *o = d->mix + c;
+            for (int i = 0; i < got; i++, in += sc, o += d->ch) *o = *in;
+        }
+    }
+    if (!good) return -1;
+    give(ctx, d->mix, frames, d->ch);
+    return 0;
+}
+
 int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
 {
-    if (d->fmt == MF_WAV) {                                       /* PCM already; the buffer may be written to */
+    if (d->fmt == MF_WAV || d->fmt == MF_FLAC) {                                       /* PCM already; the buffer may be written to */
         give(ctx, (int16_t *)(uintptr_t)data, len / (2u * d->ch), d->ch);
         return 0;
     }
     if (d->fmt == MF_UNKNOWN) return -1;
+    if (d->streams) return run_streams(d, data, len, give, ctx);
     esp_audio_dec_in_raw_t in = { .buffer = (uint8_t *)(uintptr_t)data, .len = (uint32_t)len };
     for (int guard = 0; in.len && guard < 4; guard++) {
         esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)d->pcm, .len = (uint32_t)d->cap };

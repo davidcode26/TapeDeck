@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "lib/bigfile.h"
 #include "rec_tags.h"
 
 #ifdef __cplusplus
@@ -29,8 +30,11 @@ typedef struct oo_writer oo_writer_t;
 /* Size in bytes of the OpusTags packet these tags produce (before padding). */
 size_t   oo_tags_size(const rec_tags_t *tags);
 
+#define OO_LABEL_ROOM 512
+
 /* input_rate is informational (OpusHead), pre_skip = encoder lookahead in 48 kHz
- * samples. The OpusTags packet is padded to max(oo_tags_size(tags), tags_reserve).
+ * samples. The OpusTags packet is padded to max(oo_tags_size(tags), tags_reserve), plus
+ * OO_LABEL_ROOM for a name given later (rec/tag_edit.h).
  * channels > 2: one mono stream per channel, with no particular place in the room (mapping family 255);
  * oo_write_packet then takes packets joined with oo_join. */
 oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, uint16_t pre_skip,
@@ -58,6 +62,11 @@ int      oo_recover(const char *path, const rec_tags_t *tags, uint32_t *duration
 
 /* Width/height of a baseline or progressive JPEG (0 if unknown). */
 bool     oo_jpeg_size(const uint8_t *jpeg, size_t len, uint32_t *w, uint32_t *h);
+
+/* For rec/tag_edit: the OpusTags packet with its padding (malloc'd) and where its pages start; and those pages again
+ * for a packet of the same length, to be written to the same place (malloc'd). NULL: not our kind of file. */
+uint8_t *oo_tags_read(bf_t *f, uint64_t *at, size_t *len);
+uint8_t *oo_tags_pages(bf_t *f, const uint8_t *pkt, size_t len, size_t *total);
 
 #ifdef __cplusplus
 }

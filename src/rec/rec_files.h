@@ -22,7 +22,13 @@ int      rf_write_file(const char *path, const void *data, size_t len);
 /* Appends an #EXTINF entry, creating the playlist with #EXTM3U if needed. */
 int      rf_m3u_append(const char *playlist, const char *entry_path, uint32_t seconds,
                        const char *artist, const char *title);
+/* The same for tape number `no` in dir: "Tape 07.m3u8", or whatever it has been named since ("Tape 07 Rehearsal.m3u8"). */
+int      rf_tape_append(const char *dir, unsigned no, const char *entry_path, uint32_t seconds,
+                        const char *artist, const char *title);
 void     rf_playlists_lock(bool take);                    /* for whoever rewrites one; rf_m3u_append takes it itself */
+/* A power cut while one was rewritten may have left only its new copy, complete, as "<name>.tmp": puts it in place.
+ * Call before anything is added to them. Returns how many were saved. */
+int      rf_playlists_repair(const char *dir);
 uint64_t rf_fnv1a64(uint64_t h, const void *data, size_t len);
 #define  RF_FNV64_INIT 0xcbf29ce484222325ULL
 

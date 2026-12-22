@@ -1,6 +1,7 @@
 /* Host test for src/lib/library.c:  test_library OUT_DIR */
 #include "lib/library.h"
 #include "lib/playlist.h"
+#include "rec/rec_files.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,6 +53,13 @@ int main(int argc, char **argv)
     CHECK(library_count() == 4 && library_probe_count() == 0);
     CHECK(library_at(0, &t) && !strcmp(t.album, "FM Summer") && t.has_art && t.track_total == 11);
     CHECK(library_at(1, &t) && t.partial && strstr(t.path, "Recovered"));   /* same tags: ordered by path */
+
+    /* the power went between removing the old index and renaming the new one */
+    snprintf(a, sizeof a, "%s.tmp", idx);
+    CHECK(rename(idx, a) == 0);
+    CHECK(library_init_at(lib, idx) == 0);
+    CHECK(library_count() == 4 && library_probe_count() == 0);
+    CHECK(access(idx, F_OK) == 0 && access(a, F_OK) != 0);
 
     /* a new recording arrives */
     snprintf(a, sizeof a, "%s/full.m4a", out); snprintf(b, sizeof b, "%s/Blondie/Parallel/01 Hanging.m4a", lib); cp(a, b);
@@ -127,6 +135,29 @@ int main(int argc, char **argv)
     CHECK(playlist_load(tapes, "Mix 01", &got) == n && !memcmp(got, q, n * 4));
     free(got);
     free(lists);
+
+    /* a recording gets a name and a place: the same song under the same id, in its new place in every order, and in the index */
+    id = library_find(b);
+    CHECK(library_get(id, &t) && t.ours && !t.place[0]);
+    CHECK(!library_label(b, "", "x", false) && !library_label("/nowhere.m4a", "a", "b", false));
+    CHECK(library_label(b, "AAA Rehearsal", "Kitchen", false) && library_find(b) == id && library_count() == 5 && library_named(id));
+    CHECK(library_get(id, &t) && !strcmp(t.title, "AAA Rehearsal") && !strcmp(library_text(id, LIB_PLACE), "Kitchen"));
+    CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && library_count() == 5);
+    CHECK(library_get(library_find(b), &t) && !strcmp(t.title, "AAA Rehearsal") && !strcmp(t.place, "Kitchen") && t.ours);
+    snprintf(a, sizeof a, "%s", b); strcpy(strrchr(a, '.'), ".wav");       /* as it was called before it was converted */
+    CHECK(library_find(a) == LIB_NONE && library_find_any(a) == library_find(b) && library_find_any("/x/y") == LIB_NONE);
+
+    /* tapes with names: the recorder still finds its own, and the songs stay in */
+    CHECK(rf_tape_append(tapes, 7, "../a.opus", 3, "x", "a") == 0 && playlist_rename(tapes, "Tape 07", "Choir", &made) == 0 && !strcmp(made.name, "Tape 07 Choir") && !strcmp(playlist_title(made.name), "Choir"));
+    CHECK(rf_tape_append(tapes, 7, "../b.opus", 3, "x", "b") == 0 && playlist_list(tapes, &lists) == 3 && !strcmp(lists[2].name, "Tape 07 Choir")); free(lists);
+    { char p[500], text[400] = ""; snprintf(p, sizeof p, "%s/Tape 07 Choir.m3u8", tapes); FILE *f = fopen(p, "rb"); CHECK(f && fread(text, 1, sizeof text - 1, f) && strstr(text, "a.opus") && strstr(text, "b.opus")); fclose(f); }
+    CHECK(playlist_rename(tapes, "Tape 07 Choir", "Band: 1/2?", &made) == 0 && !strncmp(made.name, "Tape 07 Band", 12) && !strpbrk(made.name, ":/?"));
+    char now[64]; snprintf(now, sizeof now, "%s", made.name);
+    CHECK(playlist_rename(tapes, now, "", &made) == 0 && !strcmp(made.name, "Tape 07") && !strcmp(playlist_title("Tape 07"), "Tape 07"));
+    CHECK(playlist_rename(tapes, "Mix 01", "Tape 07", &made) != 0 && playlist_rename(tapes, "Mix 01", "", &made) != 0 && playlist_rename(tapes, "Gone", "a", &made) != 0);
+    CHECK(playlist_rename(tapes, "Mix 01", "Mix 02", &made) == 0 && !strcmp(made.name, "Mix 02 (2)"));       /* taken: both stay */
+    CHECK(playlist_rename(tapes, "Mix 02 (2)", "Road trip", &made) == 0 && !strcmp(made.name, "Road trip") && playlist_load(tapes, "Road trip", &got) == n); free(got);
+    CHECK(playlist_rename(tapes, "Road trip", "road trip", &made) == 0 && playlist_list(tapes, &lists) == 3); free(lists);
     puts("test_library OK");
     return 0;
 }

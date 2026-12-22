@@ -1,12 +1,14 @@
 #pragma once
 /*
- * Playback to a Bluetooth speaker, or to the board's own (audio/spk_out).
+ * Playback to a Bluetooth speaker, a USB one (audio/usb_spk) or the board's own (audio/spk_out).
  *
  *   .m4a whose AAC fits the speaker's AAC link (same rate/channels, AUs < MTU)
  *        ─▶ demux ─▶ A2DP                           bit-exact passthrough
  *   anything else
  *        ─▶ demux ─▶ decode ─▶ [44.1⇄48 kHz] ─▶ [effects] ─▶ SBC or AAC encode ─▶ A2DP
- *                                                          └▶ codec chip
+ *                                                          └▶ codec chip, or USB
+ *   Whatever channels a file has become those of the output on the way (dsp/chan_mix): before the
+ *   resampler if that leaves fewer to work on, otherwise after it. Effects work on stereo.
  *
  * Plays a queue of library ids (browse order or shuffled), gapless between
  * tracks, with repeat off/all/one. Position, track and state go out as events,

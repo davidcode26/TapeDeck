@@ -17,15 +17,20 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
 </helmet>
 <div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
   <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #242328; border-bottom: 1px solid #34333a;">
+    <sc-if value="{{notEq}}" hint-placeholder-val="{{ true }}">
     <a href="Settings.dc.html" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; height: 32px; padding: 0 14px; text-decoration: none;">BACK</a>
+    </sc-if>
+    <sc-if value="{{isEq}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{toFx}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; height: 32px; padding: 0 14px;">BACK</button></sc-if>
     <div style="font-size: 20px; font-weight: 700; letter-spacing: 2px; flex-grow: 1;">{{title}}</div>
     <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
   </div>
+  <sc-if value="{{notEq}}" hint-placeholder-val="{{ true }}">
   <div role="tablist" style="position: absolute; left: 8px; top: 56px; width: 784px; display: flex; gap: 8px;">
     <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
       <button type="button" role="tab" aria-selected="{{t.sel}}" onClick="{{t.pick}}" style="{{t.style}}">{{t.label}}</button>
     </sc-for>
   </div>
+  </sc-if>
   <sc-if value="{{isJobs}}" hint-placeholder-val="{{ true }}">
     <div style="position: absolute; left: 8px; top: 116px; width: 784px; display: flex; flex-direction: column; gap: 6px;">
       <sc-for list="{{jobs}}" as="j" hint-placeholder-count="5">
@@ -51,18 +56,22 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
       </sc-for>
     </div>
     <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
-      <button type="button" onClick="{{nextRate}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 120px; height: 46px;">OPUS {{rate}}</button>
+      <button type="button" onClick="{{nextRate}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 120px; height: 46px;">{{rateLabel}}</button>
       <button type="button" aria-pressed="{{delSel}}" onClick="{{toggleDel}}" style="{{delStyle}}">{{delLabel}}</button>
       <button type="button" onClick="{{toJobs}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; margin-left: auto; width: 220px; height: 46px;">{{goLabel}}</button>
     </div>
   </sc-if>
   <sc-if value="{{isFx}}" hint-placeholder-val="{{ false }}">
     <div style="position: absolute; left: 16px; top: 114px; font-size: 20px; font-weight: 600; color: #FFB547;">Low Tide Radio · Seafoam Sister</div>
-    <div style="position: absolute; left: 8px; top: 146px; width: 784px; display: flex; gap: 16px;">
-      <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
+    <div style="position: absolute; left: 8px; top: 146px; width: 784px; display: flex; gap: 8px;">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
         <div style="flex: 1; height: 262px; box-sizing: border-box; padding: 12px 16px; background: #141317; border-radius: 8px;">
           <div style="display: flex; align-items: center;"><div style="flex-grow: 1;"><div style="font-size: 20px; line-height: 22px; font-weight: 700; letter-spacing: 1px;">{{g.name}}</div><div style="font-size: 14px; color: #A8A4AE;">{{g.hint}}</div></div>
             <button type="button" aria-label="{{g.name}}" aria-pressed="{{g.sel}}" onClick="{{g.toggle}}" style="{{g.style}}">{{g.state}}</button></div>
+          <sc-if value="{{g.eq}}" hint-placeholder-val="{{ false }}">
+            <svg width="224" height="110" viewBox="0 0 224 110" role="img" aria-label="The equalizer's curve" style="display: block; margin-top: 16px; background: #1A191D; border-radius: 4px;"><path d="M0 55H224M52 0V110M126 0V110M201 0V110" stroke="#34333A"></path><polyline points="{{smallCurve}}" fill="none" stroke="{{curveColor}}" stroke-width="3"></polyline></svg>
+            <button type="button" onClick="{{toEq}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 224px; height: 44px; margin-top: 14px;">ADJUST</button>
+          </sc-if>
           <sc-for list="{{g.faders}}" as="f" hint-placeholder-count="3">
             <div style="margin-top: 14px;"><div style="display: flex; justify-content: space-between; font-size: 15px;"><span>{{f.label}}</span><span style="color: #FFB547;">{{f.value}}</span></div>
               <div style="position: relative; height: 26px;"><div style="position: absolute; left: 0; right: 0; top: 11px; height: 5px; border-radius: 2px; background: #3A3940;"></div><div style="position: absolute; left: {{f.at}}; top: 0; width: 18px; height: 26px; border-radius: 3px; background: linear-gradient(#F4F2F7, #A9A5AF); border: 1px solid #6E6A75; box-sizing: border-box;"></div></div></div>
@@ -72,43 +81,121 @@ a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2p
     </div>
     <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
       <button type="button" aria-pressed="{{hearSel}}" onClick="{{hear}}" style="{{hearStyle}}">{{hearLabel}}</button>
+      <button type="button" onClick="{{toJobs}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 170px; height: 46px;">SPEECH FILTER</button>
       <button type="button" onClick="{{fmt}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; margin-left: auto; width: 150px; height: 46px;">{{fmtLabel}}</button>
       <button type="button" onClick="{{toJobs}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 226px; height: 46px;">SAVE AS A NEW SONG</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{isEq}}" hint-placeholder-val="{{ false }}">
+    <svg width="784" height="190" viewBox="0 0 784 190" role="img" aria-label="The equalizer's curve" style="position: absolute; left: 8px; top: 56px;"><path d="M0 95H784M182 0V190M443 0V190M704 0V190" stroke="#34333A"></path>
+      <text x="192" y="184" fill="#A8A4AE" font-size="14">100</text><text x="450" y="184" fill="#A8A4AE" font-size="14">1k</text><text x="712" y="184" fill="#A8A4AE" font-size="14">10k Hz</text>
+      <polyline points="{{curve}}" fill="none" stroke="{{curveColor}}" stroke-width="3"></polyline>
+      <sc-for list="{{bands}}" as="b" hint-placeholder-count="5"><circle cx="{{b.x}}" cy="{{b.y}}" r="9" fill="{{b.dot}}" onClick="{{b.pick}}" style="cursor: pointer;"></circle></sc-for></svg>
+    <div style="position: absolute; left: 8px; top: 254px; width: 784px; display: flex; gap: 6px;">
+      <sc-for list="{{bands}}" as="b" hint-placeholder-count="5"><button type="button" aria-pressed="{{b.sel}}" onClick="{{b.pick}}" style="{{b.style}}">{{b.hz}}</button></sc-for>
+    </div>
+    <div style="position: absolute; left: 16px; top: 314px; width: 768px; display: flex; gap: 28px;">
+      <sc-for list="{{knobs}}" as="k" hint-placeholder-count="3"><label style="flex: 1; font-size: 15px;"><span style="display: flex; justify-content: space-between;"><span>{{k.label}}</span><span style="color: #FFB547;">{{k.value}}</span></span>
+        <input type="range" min="{{k.min}}" max="{{k.max}}" value="{{k.at}}" onInput="{{k.move}}" onChange="{{k.move}}" style="width: 100%; height: 36px; margin: 0; accent-color: #FFB547;"></label></sc-for>
+    </div>
+    <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
+      <button type="button" aria-pressed="{{hearSel}}" onClick="{{hear}}" style="{{hearStyle}}">{{hearLabel}}</button>
+      <button type="button" onClick="{{flat}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; margin-left: auto; width: 160px; height: 46px;">ALL FLAT</button>
+      <button type="button" aria-pressed="{{eqSel}}" onClick="{{eqToggle}}" style="{{eqStyle}}">{{eqLabel}}</button>
+    </div>
+  </sc-if>
+  <sc-if value="{{isDup}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; left: 8px; top: 116px; width: 784px; display: flex; flex-direction: column; gap: 6px;">
+      <sc-for list="{{dups}}" as="d" hint-placeholder-count="3">
+        <button type="button" aria-pressed="{{d.sel}}" onClick="{{d.pick}}" style="display: flex; align-items: center; height: 62px; box-sizing: border-box; padding: 0 16px 0 14px; background: #141317; border: 1px solid {{d.edge}}; border-radius: 6px; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
+          <span style="display: flex; flex-direction: column; flex-grow: 1;"><span style="font-size: 20px; line-height: 24px; font-weight: 600;">{{d.name}}</span><span style="display: flex; gap: 20px; font-size: 15px; line-height: 18px; color: #A8A4AE;"><span>{{d.del}}</span><span>{{d.keep}}</span></span></span>
+          <span style="font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #FFB547;">{{d.mark}}</span>
+        </button>
+      </sc-for>
+      <div style="padding: 6px 8px; font-size: 15px; color: #A8A4AE;">The same song from different albums isn't picked for you. Playlists get the copy that stays.</div>
+    </div>
+    <div style="position: absolute; left: 8px; bottom: 8px; width: 784px; display: flex; gap: 8px;">
+      <button type="button" onClick="{{allNone}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 120px; height: 46px;">ALL / NONE</button>
+      <button type="button" onClick="{{delDups}}" style="{{delDupsStyle}}">{{delDupsLabel}}</button>
     </div>
   </sc-if>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+const FLAT = [[100, 0, 7], [300, 0, 10], [1000, 0, 10], [3500, 0, 10], [8000, 0, 7]];
+/* the firmware's filters (src/dsp/effects.c), to draw the same curve */
+function eqDb(bands, f) {
+  const R = 48000, w = 2 * Math.PI * f / R;
+  return bands.reduce((sum, [hz, db, q], i) => {
+    if (!db) return sum;
+    const v = 2 * Math.PI * Math.min(hz / R, 0.45), A = 10 ** (db / 40), c = Math.cos(v), al = Math.sin(v) / (q / 5);
+    let b, a;
+    if (i > 0 && i < 4) { b = [1 + al * A, -2 * c, 1 - al * A]; a = [1 + al / A, -2 * c, 1 - al / A]; }
+    else {
+      const s = i ? -1 : 1, r = 2 * Math.sqrt(A) * al;
+      b = [A * (A + 1 - s * (A - 1) * c + r), s * 2 * A * (A - 1 - s * (A + 1) * c), A * (A + 1 - s * (A - 1) * c - r)];
+      a = [A + 1 + s * (A - 1) * c + r, -s * 2 * (A - 1 + s * (A + 1) * c), A + 1 + s * (A - 1) * c - r];
+    }
+    const p = (k) => (k[0] + k[1] * Math.cos(w) + k[2] * Math.cos(2 * w)) ** 2 + (k[1] * Math.sin(w) + k[2] * Math.sin(2 * w)) ** 2;
+    return sum + 10 * Math.log10(p(b) / p(a));
+  }, 0);
+}
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'jobs', picked: [0, 2], rate: 160, del: true, comp: true, rev: true, hear: true, wav: false }; }
+  constructor(props) { super(props); this.state = { tab: 'jobs', band: 1, bands: [[100, 3, 7], [300, -5, 14], [1000, 0, 10], [3500, 4, 10], [8000, 2, 7]], picked: [0, 2], rate: 'FLAC', del: true, eq: true, comp: true, rev: false, hear: true, fmt: 0, dups: [0, 1], sure: false }; }
   renderVals() {
     const st = this.state, set = (o) => () => this.setState(o);
     const lit = (on, extra) => "display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; " + extra + (on ? ' background: #FFB547; color: #1A191D;' : '');
     const job = (name, what, act, color, done) => ({ name, what, act, color, done });
     const names = [['Rain on the roof', 'Tape 12 · 48:10 · 555 MB'], ['Interview at the café', 'Tape 12 · 31:42 · 365 MB'], ['Choir, 8 channels', 'Tape 13 · 22:05 · 3053 MB'], ['Train home', 'Tape 13 · 9:18 · 107 MB']];
     const fader = (label, value, at) => ({ label, value, at });
+    const toX = (hz) => Math.log10(hz / 20) / 3, toY = (db, h) => h / 2 - Math.max(-15, Math.min(15, db)) * (h / 2 - 3) / 15;
+    const hzText = (hz) => hz < 1000 ? hz + ' Hz' : (hz / 1000).toFixed(1) + ' kHz';
+    const line = (n, w, h) => Array.from({ length: n }, (_, i) => (i / (n - 1) * (w - 1)).toFixed(1) + ',' + toY(eqDb(st.bands, 20 * 1000 ** (i / (n - 1))), h).toFixed(1)).join(' ');
+    const cur = st.bands[st.band], end = st.band === 0 || st.band === 4;
+    const move = (k, f) => (e) => this.setState({ eq: true, bands: st.bands.map((b, i) => i === st.band ? b.map((v, n) => n === k ? f(Number(e.target.value)) : v) : b) });
     return {
-      title: { jobs: 'WORKBENCH', convert: 'CONVERT WAV TO OPUS', fx: 'EFFECTS' }[st.tab],
-      isJobs: st.tab === 'jobs', isConvert: st.tab === 'convert', isFx: st.tab === 'fx',
-      tabs: [['jobs', 'JOBS'], ['convert', 'CONVERT WAV TO OPUS'], ['fx', 'ADD EFFECTS TO A SONG']].map(([k, label]) => ({ label, sel: st.tab === k ? 'true' : 'false', pick: set({ tab: k }), style: lit(st.tab === k, 'flex: 1; height: 50px;') })),
+      isEq: st.tab === 'eq', notEq: st.tab !== 'eq', toFx: set({ tab: 'fx' }), toEq: set({ tab: 'eq' }),
+      curve: line(99, 784, 190), smallCurve: line(29, 224, 110), curveColor: st.eq ? '#FFB547' : '#A8A4AE',
+      bands: st.bands.map(([hz, db], i) => ({ hz: hzText(hz), x: toX(hz) * 783, y: toY(db, 190), dot: i === st.band ? '#FFB547' : '#D3D0D8', sel: i === st.band ? 'true' : 'false', pick: set({ band: i }), style: lit(i === st.band, 'flex: 1; height: 44px;') })),
+      knobs: [
+        { label: 'Frequency', value: hzText(cur[0]), min: 0, max: 120, at: Math.round(toX(cur[0]) * 120), move: move(0, (v) => Math.round(20 * 1000 ** (v / 120))) },
+        { label: 'Gain', value: (cur[1] > 0 ? '+' : '') + cur[1] + ' dB', min: -12, max: 12, at: cur[1], move: move(1, (v) => v) },
+        { label: 'Width, wide to narrow', value: 'Q ' + (cur[2] / 10).toFixed(1), min: 0, max: 20, at: Math.round(20 * Math.log(cur[2] / 3) / Math.log(100 / 3)), move: move(2, (v) => Math.min(end ? 14 : 100, Math.round(3 * (100 / 3) ** (v / 20)))) },
+      ],
+      flat: set({ bands: FLAT, eq: true }), eqSel: st.eq ? 'true' : 'false', eqToggle: set({ eq: !st.eq }), eqLabel: st.eq ? 'EQUALIZER ON' : 'EQUALIZER OFF', eqStyle: lit(st.eq, 'width: 160px; height: 46px;'),
+      title: { jobs: 'WORKBENCH', convert: 'CONVERT RECORDINGS', fx: 'EFFECTS', dup: 'DUPLICATES', eq: 'EQUALIZER' }[st.tab],
+      isJobs: st.tab === 'jobs', isConvert: st.tab === 'convert', isFx: st.tab === 'fx', isDup: st.tab === 'dup',
+      tabs: [['jobs', 'JOBS'], ['convert', 'CONVERT'], ['fx', 'EFFECTS'], ['dup', 'DUPLICATES']].map(([k, label]) => ({ label, sel: st.tab === k ? 'true' : 'false', pick: set({ tab: k }), style: lit(st.tab === k, 'flex: 1; height: 50px;') })),
       jobs: [
-        job('Rain on the roof.opus', 'Convert to Opus 160, then delete the WAV · Done, WAV deleted', 'CLEAR', '#A8A4AE', '0'),
-        job('Choir, 8 channels.wav', 'Convert to Opus 160, then delete the WAV · 42%', 'CANCEL', '#FFB547', '42%'),
-        job('Low Tide Radio.m4a', 'Effects: compressor + reverb · Waiting', 'CANCEL', '#A8A4AE', '0'),
+        job('Rain on the roof.opus', 'Convert to Opus 160, then delete the original · Done, original deleted', 'CLEAR', '#A8A4AE', '0'),
+        job('Choir, 8 channels.wav', 'Convert to FLAC, then delete the original · 42%', 'CANCEL', '#FFB547', '42%'),
+        job('Low Tide Radio.m4a', 'Effects: equalizer + compressor · Waiting', 'CANCEL', '#A8A4AE', '0'),
+        job('Interview at the café.wav', 'Speech filter · Waiting', 'CANCEL', '#A8A4AE', '0'),
         job('Train home.wav', 'Convert to Opus 160 · Waiting', 'CANCEL', '#A8A4AE', '0'),
       ],
       wavs: names.map(([name, info], i) => { const on = st.picked.includes(i); return { name, info, sel: on ? 'true' : 'false', mark: on ? '✓' : '', edge: on ? '#FFB547' : '#141317', pick: set({ picked: on ? st.picked.filter((k) => k !== i) : [...st.picked, i] }) }; }),
-      rate: st.rate, nextRate: set({ rate: { 96: 128, 128: 160, 160: 192, 192: 256, 256: 96 }[st.rate] }),
-      delSel: st.del ? 'true' : 'false', toggleDel: set({ del: !st.del }), delLabel: st.del ? 'DELETE WAV WHEN DONE' : 'KEEP THE WAV', delStyle: lit(st.del, 'width: 230px; height: 46px;'),
+      rateLabel: st.rate === 'FLAC' ? 'FLAC' : 'OPUS ' + st.rate, nextRate: set({ rate: { FLAC: 96, 96: 128, 128: 160, 160: 192, 192: 256, 256: 'FLAC' }[st.rate] }),
+      delSel: st.del ? 'true' : 'false', toggleDel: set({ del: !st.del }), delLabel: st.del ? 'DELETE ORIGINALS' : 'KEEP ORIGINALS', delStyle: lit(st.del, 'width: 230px; height: 46px;'),
       goLabel: st.picked.length ? 'CONVERT ' + st.picked.length : 'PICK RECORDINGS', toJobs: set({ tab: 'jobs' }),
       groups: [
-        { name: 'COMPRESSOR', hint: 'Evens out loud and quiet', sel: st.comp ? 'true' : 'false', state: st.comp ? 'ON' : 'OFF', toggle: set({ comp: !st.comp }), style: lit(st.comp, 'width: 74px; height: 36px;'),
+        { name: 'EQUALIZER', hint: 'Tone, in five bands', eq: true, sel: st.eq ? 'true' : 'false', state: st.eq ? 'ON' : 'OFF', toggle: set({ eq: !st.eq }), style: lit(st.eq, 'width: 62px; height: 32px;'),
+          faders: [] },
+        { name: 'COMPRESSOR', hint: 'Evens out loud and quiet', sel: st.comp ? 'true' : 'false', state: st.comp ? 'ON' : 'OFF', toggle: set({ comp: !st.comp }), style: lit(st.comp, 'width: 62px; height: 32px;'),
           faders: [fader('Hold back sound above', '-24 dB', '50%'), fader('How firmly', '4 : 1', '15%'), fader('Then turn up by', '+8 dB', '32%')] },
-        { name: 'REVERB', hint: 'Puts it in a room', sel: st.rev ? 'true' : 'false', state: st.rev ? 'ON' : 'OFF', toggle: set({ rev: !st.rev }), style: lit(st.rev, 'width: 74px; height: 36px;'),
+        { name: 'REVERB', hint: 'Puts it in a room', sel: st.rev ? 'true' : 'false', state: st.rev ? 'ON' : 'OFF', toggle: set({ rev: !st.rev }), style: lit(st.rev, 'width: 62px; height: 32px;'),
           faders: [fader('Room size', '50', '48%'), fader('Tone, dark to bright', '50', '48%'), fader('How much', '25%', '24%')] },
       ],
-      hearSel: st.hear ? 'true' : 'false', hear: set({ hear: !st.hear }), hearLabel: st.hear ? 'EFFECTS ON' : 'LISTEN', hearStyle: lit(st.hear, 'width: 220px; height: 46px;'),
-      fmt: set({ wav: !st.wav }), fmtLabel: st.wav ? 'SAVE AS WAV' : 'SAVE AS OPUS',
+      hearSel: st.hear ? 'true' : 'false', hear: set({ hear: !st.hear }), hearLabel: st.hear ? 'EFFECTS ON' : 'LISTEN', hearStyle: lit(st.hear, 'width: 170px; height: 46px;'),
+      fmt: set({ fmt: (st.fmt + 1) % 3 }), fmtLabel: 'SAVE AS ' + ['OPUS', 'WAV', 'FLAC'][st.fmt],
+      dups: [
+        ['Juniper Heights - Paper Lanterns', 'Delete: partial, Kitchen Radio, 1:37 Opus', 'Keep: Kitchen Radio, 3:34 Opus'],
+        ['Juniper Heights - Slow Rewind', 'Delete: Kitchen Radio, 3:07 Opus', 'Keep: Kitchen Radio, 3:08 M4A'],
+        ['Juniper Heights - Porch Light', 'Delete: The Very Best of Juniper, 4:00 Opus', 'Keep: Midnight Summer, 4:01 Opus'],
+      ].map(([name, del, keep], i) => { const on = st.dups.includes(i); return { name, del, keep, sel: on ? 'true' : 'false', mark: on ? 'DELETE' : '', edge: on ? '#FFB547' : '#141317', pick: set({ sure: false, dups: on ? st.dups.filter((k) => k !== i) : [...st.dups, i] }) }; }),
+      allNone: set({ sure: false, dups: st.dups.length === 3 ? [] : [0, 1, 2] }),
+      delDups: st.dups.length ? (st.sure ? set({ sure: false, tab: 'jobs' }) : set({ sure: true })) : set({ sure: false }),
+      delDupsLabel: !st.dups.length ? 'PICK WHAT TO DELETE' : st.sure ? 'REALLY DELETE ' + st.dups.length + '?' : 'DELETE ' + st.dups.length,
+      delDupsStyle: lit(false, 'margin-left: auto; width: 220px; height: 46px;') + (st.sure && st.dups.length ? ' background: #D2352C; border-color: #D2352C; color: #fff;' : ''),
     };
   }
 }

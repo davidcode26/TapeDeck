@@ -6,20 +6,40 @@
 #endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "avrc_play";
 
-static bool     s_on, s_ct_connected, s_peer_abs_vol;
-static uint8_t  s_tl;
+static bool     s_on;
+/* the volume: asked for by the event loop, answered in Bluedroid's task */
+static _Atomic bool s_ct_connected;
+static _Atomic enum { TAKES_ASKING, TAKES_YES, TAKES_NO } s_takes_vol;
+static _Atomic int  s_vol = -1;                        /* what the speaker is to have; -1: nothing yet */
+static _Atomic uint32_t s_vol_ms;                      /* when it was told */
+#define ECHO_MS 1000                                   /* that soon after, it is only repeating what it was told */
+static _Atomic uint8_t s_tl;
 static td_play_state_t s_state = TD_PLAY_STOPPED;
 static uint32_t s_pos_ms;
 static bool     s_reg[ESP_AVRC_RN_MAX_EVT];            /* speaker asked to be told about this */
 static char     s_art_dir[260];
 
-static uint8_t next_tl(void) { s_tl = (s_tl + 1) & 0x0F; return s_tl; }
+static uint8_t next_tl(void) { return atomic_fetch_add(&s_tl, 1) & 0x0F; }
+static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static void send_volume(void)
+{
+    const int v = s_vol;
+    if (v < 0) return;
+    s_vol_ms = now_ms();
+    esp_avrc_ct_send_set_absolute_volume_cmd(next_tl(), (uint8_t)v);
+}
+
+/* one answer per request, when it is turned */
+static void ask_volume(void) { esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_VOLUME_CHANGE, 0); }
 
 static esp_avrc_playback_stat_t to_avrc(td_play_state_t s)
 {
@@ -103,14 +123,26 @@ static void ct_cb(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
     switch (ev) {
     case ESP_AVRC_CT_CONNECTION_STATE_EVT:
         s_ct_connected = p->conn_stat.connected;
-        s_peer_abs_vol = false;
-        if (s_ct_connected) esp_avrc_ct_send_get_rn_capabilities_cmd(next_tl());
+        s_takes_vol = TAKES_ASKING;
+        if (!s_ct_connected) s_vol = -1;
+        else esp_avrc_ct_send_get_rn_capabilities_cmd(next_tl());
         break;
     case ESP_AVRC_CT_GET_RN_CAPABILITIES_RSP_EVT: {
         esp_avrc_rn_evt_cap_mask_t caps = { .bits = p->get_rn_caps_rsp.evt_set.bits };
-        s_peer_abs_vol = esp_avrc_rn_evt_bit_mask_operation(ESP_AVRC_BIT_MASK_OP_TEST, &caps, ESP_AVRC_RN_VOLUME_CHANGE);
+        const bool takes = esp_avrc_rn_evt_bit_mask_operation(ESP_AVRC_BIT_MASK_OP_TEST, &caps, ESP_AVRC_RN_VOLUME_CHANGE);
+        s_takes_vol = takes ? TAKES_YES : TAKES_NO;
+        if (takes) { send_volume(); ask_volume(); }
         break;
     }
+    case ESP_AVRC_CT_CHANGE_NOTIFY_EVT:
+        if (p->change_ntf.event_id != ESP_AVRC_RN_VOLUME_CHANGE) break;
+        ask_volume();
+        if (now_ms() - s_vol_ms > ECHO_MS) {
+            const uint8_t v = p->change_ntf.event_parameter.volume & 0x7F;
+            s_vol = v;
+            td_post(TD_EVT_SPEAKER_VOLUME, &v, sizeof v);
+        }
+        break;
     default:
         break;
     }
@@ -154,6 +186,7 @@ void bt_avrc_play_disable(void)
     esp_avrc_ct_deinit();
     s_on = false;
     s_ct_connected = false;
+    s_vol = -1;
 }
 
 void bt_avrc_play_set_track(const td_now_playing_t *np)
@@ -225,5 +258,8 @@ void bt_avrc_play_set_art(const uint8_t *jpeg, size_t len, uint32_t track_id)
 
 void bt_avrc_play_volume(uint8_t vol127)
 {
-    if (s_ct_connected && s_peer_abs_vol) esp_avrc_ct_send_set_absolute_volume_cmd(next_tl(), vol127 > 127 ? 127 : vol127);
+    s_vol = vol127 > 127 ? 127 : vol127;
+    if (s_ct_connected && s_takes_vol == TAKES_YES) send_volume();        /* else when it has said so */
 }
+
+bool bt_avrc_play_has_volume(void) { return s_ct_connected && s_takes_vol != TAKES_NO; }

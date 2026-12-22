@@ -9,17 +9,15 @@
 #define TAPS  (4 * HALF - 1)
 #define CHUNK 256
 
-typedef struct {
-    float  hist[2][TAPS - 1 + CHUNK];    /* per channel: what came before, then the new block */
-    size_t phase;                        /* 0: the next sample in is one to put out */
-} stage_t;
+typedef float hist_t[TAPS - 1 + CHUNK]; /* what came before, then the new block */
 
 struct pconv {
     wav_fmt_t in;
     uint8_t   first, nch, nstage;
     size_t    frame, bytes;
-    stage_t   st[2];
-    float     x[2][CHUNK];
+    size_t    phase[2];                  /* of each stage. 0: the next sample in is one to put out */
+    hist_t   *hist;                      /* [stage * nch + channel] */
+    float     x[CHUNK];
 };
 
 static float s_h[HALF];
@@ -45,22 +43,17 @@ static void design(void)
     for (int i = HALF - 1; i >= 0; i--) s_h[i] = h[i] * 0.5f / sum;      /* s_h[0] last: it says "ready" */
 }
 
-static size_t halve(stage_t *s, uint8_t nch, float x[2][CHUNK], size_t n)
+static size_t halve(float *b, size_t phase, float *x, size_t n)
 {
     size_t out = 0;
-    for (uint8_t c = 0; c < nch; c++) {
-        float *b = s->hist[c];
-        memcpy(b + TAPS - 1, x[c], n * sizeof(float));
-        out = 0;
-        for (size_t i = s->phase; i < n; i += 2) {
-            const float *m = b + i + TAPS / 2;
-            float y = 0.5f * m[0];
-            for (int k = 0; k < HALF; k++) y += s_h[k] * (m[2 * k + 1] + m[-2 * k - 1]);
-            x[c][out++] = y;
-        }
-        memmove(b, b + n, (TAPS - 1) * sizeof(float));
+    memcpy(b + TAPS - 1, x, n * sizeof(float));
+    for (size_t i = phase; i < n; i += 2) {
+        const float *m = b + i + TAPS / 2;
+        float y = 0.5f * m[0];
+        for (int k = 0; k < HALF; k++) y += s_h[k] * (m[2 * k + 1] + m[-2 * k - 1]);
+        x[out++] = y;
     }
-    s->phase = (s->phase + n) & 1;
+    memmove(b, b + n, (TAPS - 1) * sizeof(float));
     return out;
 }
 
@@ -68,7 +61,7 @@ uint32_t pconv_div(const wav_fmt_t *in) { return in->rate > 96000 ? 4 : in->rate
 
 pconv_t *pconv_new(const wav_fmt_t *in, uint8_t first_ch, uint8_t nch)
 {
-    if (!nch || nch > 2 || first_ch + nch > in->channels || in->rate > 192000) return NULL;
+    if (!nch || first_ch + nch > in->channels || in->rate > 192000) return NULL;
     pconv_t *p = calloc(1, sizeof *p);
     if (!p) return NULL;
     design();
@@ -78,6 +71,7 @@ pconv_t *pconv_new(const wav_fmt_t *in, uint8_t first_ch, uint8_t nch)
     p->frame = wav_frame_bytes(in);
     p->bytes = in->bits / 8;
     p->nstage = pconv_div(in) == 4 ? 2 : pconv_div(in) == 2 ? 1 : 0;
+    if (p->nstage && !(p->hist = calloc((size_t)p->nstage * nch, sizeof *p->hist))) { free(p); return NULL; }
     return p;
 }
 
@@ -108,16 +102,28 @@ size_t pconv_run(pconv_t *p, const void *in, size_t frames, int16_t *out)
     }
     while (frames) {
         size_t n = frames < CHUNK ? frames : CHUNK;
-        for (size_t i = 0; i < n; i++, s += p->frame)
-            for (uint8_t c = 0; c < p->nch; c++) p->x[c][i] = pcm_f(s + c * p->bytes, p->in.bits, p->in.is_float);
+        size_t m = n;
+        for (uint8_t c = 0; c < p->nch; c++) {
+            const uint8_t *q = s + c * p->bytes;
+            for (size_t i = 0; i < n; i++, q += p->frame) p->x[i] = pcm_f(q, p->in.bits, p->in.is_float);
+            m = n;
+            for (uint8_t k = 0; k < p->nstage; k++) m = halve(p->hist[k * p->nch + c], p->phase[k], p->x, m);
+            for (size_t i = 0; i < m; i++) out[(total + i) * p->nch + c] = to16(p->x[i]);
+        }
+        /* the second stage gets what the first puts out */
+        m = n;
+        for (uint8_t k = 0; k < p->nstage; k++) { size_t o = (m + 1 - p->phase[k]) / 2; p->phase[k] = (p->phase[k] + m) & 1; m = o; }
+        s += n * p->frame;
         frames -= n;
-        for (uint8_t k = 0; k < p->nstage; k++) n = halve(&p->st[k], p->nch, p->x, n);
-        for (size_t i = 0; i < n; i++)
-            for (uint8_t c = 0; c < p->nch; c++) out[(total + i) * p->nch + c] = to16(p->x[c][i]);
-        total += n;
+        total += m;
     }
     return total;
 }
 
-void pconv_reset(pconv_t *p) { memset(p->st, 0, sizeof p->st); }
-void pconv_free(pconv_t *p) { free(p); }
+void pconv_reset(pconv_t *p)
+{
+    p->phase[0] = p->phase[1] = 0;
+    if (p->hist) memset(p->hist, 0, (size_t)p->nstage * p->nch * sizeof *p->hist);
+}
+
+void pconv_free(pconv_t *p) { if (p) free(p->hist); free(p); }

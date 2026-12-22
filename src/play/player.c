@@ -3,6 +3,7 @@
 #include "audio/vu.h"
 #include "play/decoder.h"
 #include "audio/spk_out.h"
+#include "audio/usb_spk.h"
 #include "lib/cover.h"
 #include "lib/library.h"
 #include "bt/bt_source.h"
@@ -28,8 +29,9 @@ static const char *TAG = "player";
 
 #define LEAD_US        120000   /* keep this much audio queued ahead of real time in the stack */
 #define SPK_LEAD_US    70000    /* the board's own speaker: 100 ms fit, and sliders answer sooner */
+#define USB_LEAD_US    100000   /* a USB one: 100 ms fit too, and another 20 or 30 are on the way */
 #define FRAME_MAX      8192     /* largest compressed input frame we read */
-#define FIFO_FRAMES    16384    /* PCM FIFO at the output rate, stereo */
+#define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
 typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP } cmd_kind_t;
@@ -65,7 +67,13 @@ static uint32_t  s_last_pos_post;
 /* decode */
 static decoder_t  s_dec;
 static rs_t      *s_rs;   static uint32_t s_rs_in;      /* resampler and its input rate */
-static int16_t   *s_rs_out; static size_t s_rs_out_frames;
+static int16_t   *s_rs_out; static size_t s_rs_out_cap;    /* samples */
+
+/* channels: file -> mid -> output. One of the two does nothing unless there are effects in between. */
+static cm_map_t   s_in_map, s_mid_map, s_out_map;
+static cm_t      *s_cm_in, *s_cm_out;
+static bool       s_planned;                                /* they are for the maps above */
+static int16_t   *s_mix; static size_t s_mix_cap;           /* samples */
 
 /* output */
 static void      *s_enc;
@@ -75,11 +83,13 @@ static uint32_t   s_enc_frame_samples;
 static uint8_t   *s_enc_out;
 static uint8_t   *s_pkt; static size_t s_pkt_len; static uint16_t s_pkt_frames;
 static int16_t   *s_fifo; static size_t s_fifo_n;        /* frames in FIFO */
+static size_t     s_fifo_cap = FIFO_FRAMES;             /* more for USB speakers with higher rates */
+static uint8_t    s_fifo_ch;                             /* it has room for */
 static uint8_t   *s_frame;                               /* compressed input frame */
 static uint32_t   s_rtp_ts;
 static int64_t    s_t0_us; static uint64_t s_sent_us;    /* pacing */
 static uint32_t   s_out_rate; static uint8_t s_out_ch;
-static bool       s_local;                               /* to the board's own speaker: PCM, no encoder */
+static bool       s_local;                               /* to the board's own speaker or a USB one: PCM, no encoder */
 static _Atomic int32_t s_lead_ms = INT32_MAX;           /* see player_lead_ms */
 static _Atomic uint32_t s_heard_ms;
 
@@ -93,13 +103,14 @@ static fx_params_t  s_fx_now;
 static fx_t        *s_fx; static uint32_t s_fx_rate; static uint8_t s_fx_ch;
 static bool         s_fx_on;
 
-/* ---- where it goes: a Bluetooth speaker, or the one on the board --------------------- */
+/* ---- where it goes: a Bluetooth speaker, a USB one, or the one on the board ------------ */
 static const bt_src_link_t k_spk = { .codec = TD_CODEC_UNKNOWN, .sample_rate = SPK_RATE, .channels = 2 };
-static const bt_src_link_t *out_link(void) { return spk_out_selected() ? &k_spk : bt_source_link(); }
-static bool out_streaming(void) { return spk_out_selected() ? spk_out_running() : bt_source_streaming(); }
-static bool out_connected(void) { return spk_out_selected() || bt_source_connected(); }
-static void out_start(void) { if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
-static void out_stop(void) { spk_out_stop(); bt_source_stream_stop(); }
+static bt_src_link_t s_usb = { .codec = TD_CODEC_UNKNOWN };                /* filled in once it runs */
+static const bt_src_link_t *out_link(void) { return usb_spk_selected() ? &s_usb : spk_out_selected() ? &k_spk : bt_source_link(); }
+static bool out_streaming(void) { return usb_spk_selected() ? usb_spk_running() : spk_out_selected() ? spk_out_running() : bt_source_streaming(); }
+static bool out_connected(void) { return usb_spk_selected() ? usb_spk_ready() : spk_out_selected() || bt_source_connected(); }
+static void out_start(void) { if (usb_spk_selected()) usb_spk_start(); else if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
+static void out_stop(void) { usb_spk_stop(); spk_out_stop(); bt_source_stream_stop(); }
 bool player_can_start(void) { return out_connected(); }
 
 static void *ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
@@ -107,9 +118,16 @@ static void *ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
 /* how long until audio produced now comes out of the speaker: what is queued ahead of
  * real time plus a typical A2DP sink delay */
 #define SPEAKER_DELAY_MS (s_local ? 30 : 150)
+/* A USB speaker has a clock of its own, so what waits for it is counted; the others keep time with us. */
+static int64_t ahead_us(void)
+{
+    if (usb_spk_selected()) return usb_spk_queued_us();
+    return s_t0_us ? (int64_t)s_sent_us - (esp_timer_get_time() - s_t0_us) : 0;
+}
+
 static uint32_t heard_in_ms(void)
 {
-    int64_t ahead = s_t0_us ? (int64_t)s_sent_us - (esp_timer_get_time() - s_t0_us) : 0;
+    const int64_t ahead = ahead_us();
     return (uint32_t)((ahead > 0 ? ahead / 1000 : 0) + SPEAKER_DELAY_MS +
                       (s_out_rate ? s_fifo_n * 1000 / s_out_rate : 0));
 }
@@ -187,9 +205,12 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
-    const char *in = t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : "AAC";
+    char in[20];
+    int k = snprintf(in, sizeof in, "%s", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_FLAC ? "FLAC" : "AAC");
+    if (t->mi.channels > 2) { in[k++] = ' '; cm_name(&t->mi.map, in + k, sizeof in - (size_t)k); }
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
     if (l == &k_spk) snprintf(out, cap, "%s \xE2\x86\x92 this device", in);
+    else if (l == &s_usb) snprintf(out, cap, "%s \xE2\x86\x92 USB", in);
     else if (t->pass) snprintf(out, cap, "AAC passthrough \xE2\x9C\x93");
     else snprintf(out, cap, "%s \xE2\x86\x92 %s %u kHz", in, o, (unsigned)(l->sample_rate / 1000));
 }
@@ -229,6 +250,13 @@ static bool open_track(uint32_t qpos, bool announce)
     if (!library_get(id, &s_cur.t)) { close_track(); return false; }
     s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
     if (!s_cur.r) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
+    if (!media_playable(&s_cur.mi)) {
+        td_cant_play_t no = { .channels = s_cur.mi.channels };
+        strlcpy(no.title, s_cur.t.title, sizeof no.title);
+        td_post(TD_EVT_PLAYBACK_CANT, &no, sizeof no);
+        close_track();
+        return false;
+    }
     const bt_src_link_t *l = out_link();
     s_cur.pass = can_pass(&s_cur.mi, l);
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
@@ -269,21 +297,40 @@ static bool advance(bool user)
 }
 
 /* ---- PCM path -------------------------------------------------------------------------- */
-static void fifo_push(const int16_t *pcm, size_t frames, uint8_t ch)
+/* room for that many samples; what was in it is lost */
+static bool grow(int16_t **b, size_t *cap, size_t need)
 {
-    if (s_fifo_n + frames > FIFO_FRAMES) frames = FIFO_FRAMES - s_fifo_n;
-    int16_t *d = s_fifo + s_fifo_n * s_out_ch;
-    for (size_t i = 0; i < frames; i++) {
-        if (ch == s_out_ch) {
-            d[i * s_out_ch] = pcm[i * ch];
-            if (s_out_ch == 2) d[i * 2 + 1] = pcm[i * 2 + 1];
-        } else if (ch == 1) {                                 /* mono file, stereo link */
-            d[i * 2] = d[i * 2 + 1] = pcm[i];
-        } else {                                              /* stereo file, mono link */
-            d[i] = (int16_t)(((int32_t)pcm[i * 2] + pcm[i * 2 + 1]) / 2);
-        }
-    }
-    if (s_fx) fx_process(s_fx, d, frames);
+    if (need <= *cap) return true;
+    free(*b);
+    *b = ps_malloc(need * sizeof(int16_t));
+    *cap = *b ? need : 0;
+    return *b != NULL;
+}
+
+/* How the channels of what is coming in get to those of the output. Asked for every block, worked out
+ * only when one of the two has changed. */
+static void plan(uint8_t ch)
+{
+    cm_map_t odd;
+    const cm_map_t *in = &s_cur.mi.map;
+    if (in->n != ch) { cm_default(&odd, ch); in = &odd; }        /* the decoder knows better: mono AAC with a hidden stereo part */
+    cm_map_t mid;
+    if (s_fx) cm_default(&mid, s_fx_ch);
+    else mid = in->n <= s_out_map.n ? *in : s_out_map;           /* resample as few as possible */
+    if (s_planned && cm_same(in, &s_in_map) && cm_same(&mid, &s_mid_map)) return;
+    s_in_map = *in;
+    s_mid_map = mid;
+    cm_setup(s_cm_in, &s_in_map, &s_mid_map, s_dec.rate);
+    cm_setup(s_cm_out, &s_mid_map, &s_out_map, s_out_rate);
+    s_planned = true;
+}
+
+/* in the middle layout, at the output rate; may be changed */
+static void fifo_push(int16_t *pcm, size_t frames)
+{
+    if (s_fifo_n + frames > s_fifo_cap) frames = s_fifo_cap - s_fifo_n;
+    if (s_fx) fx_process(s_fx, pcm, frames);
+    cm_run(s_cm_out, pcm, frames, s_fifo + s_fifo_n * s_out_ch);
     s_fifo_n += frames;
 }
 
@@ -302,27 +349,28 @@ static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
     s_cur.in_samples += frames;
     uint32_t rate = s_dec.rate;
     s_pos_ms = (uint32_t)(s_cur.in_samples * 1000 / rate);
-    if (rate == s_out_rate) { fifo_push(pcm, frames, ch); return; }
+    if (!s_cm_in->copy) {
+        if (!grow(&s_mix, &s_mix_cap, frames * s_mid_map.n)) return;
+        cm_run(s_cm_in, pcm, frames, s_mix);
+        pcm = s_mix;
+        ch = s_mid_map.n;
+    }
+    if (rate == s_out_rate) { fifo_push(pcm, frames); return; }
     if (!s_rs || s_rs_in != rate || rs_channels(s_rs) != ch) {
         rs_destroy(s_rs);
         s_rs = rs_create_rate(ch, rate, s_out_rate);
         s_rs_in = rate;
         if (!s_rs) { ESP_LOGE(TAG, "no resampler %lu -> %lu", (unsigned long)rate, (unsigned long)s_out_rate); return; }
     }
-    size_t need = rs_max_out_of(s_rs, frames);
-    if (need > s_rs_out_frames) {
-        free(s_rs_out);
-        s_rs_out = ps_malloc(need * 2 * sizeof(int16_t));
-        s_rs_out_frames = s_rs_out ? need : 0;
-        if (!s_rs_out) return;
-    }
-    size_t n = rs_process(s_rs, pcm, frames, s_rs_out, s_rs_out_frames);
-    fifo_push(s_rs_out, n, ch);
+    const size_t most = rs_max_out_of(s_rs, frames);
+    if (!grow(&s_rs_out, &s_rs_out_cap, most * ch)) return;
+    fifo_push(s_rs_out, rs_process(s_rs, pcm, frames, s_rs_out, most));
 }
 
 static void decoded(void *ctx, int16_t *pcm, size_t frames, uint8_t ch)
 {
     (void)ctx;
+    plan(ch);
     vu_feed(pcm, frames, ch, s_dec.rate, heard_in_ms());
     pcm_in(pcm, frames, ch);
 }
@@ -350,10 +398,11 @@ static bool flush_pkt(void)
 static bool encode_one(void)
 {
     if (s_local) {
-        spk_out_write(s_fifo, s_enc_frame_samples);
+        if (usb_spk_selected()) usb_spk_write(s_fifo, s_enc_frame_samples);
+        else spk_out_write(s_fifo, s_enc_frame_samples);
         s_sent_us += (uint64_t)s_enc_frame_samples * 1000000u / s_out_rate;
         s_fifo_n -= s_enc_frame_samples;
-        memmove(s_fifo, s_fifo + s_enc_frame_samples * 2, s_fifo_n * 2 * sizeof(int16_t));
+        memmove(s_fifo, s_fifo + s_enc_frame_samples * s_out_ch, s_fifo_n * s_out_ch * sizeof(int16_t));
         return true;
     }
     esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)s_fifo, .len = (uint32_t)s_enc_in_bytes };
@@ -388,7 +437,7 @@ static bool pump(void)
         int rc = mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples);
         if (rc == 1 && len <= FRAME_MAX) {
             s_pos_ms = mr_pos_ms(s_cur.r);
-            vu_feed_aac(s_frame, len, s_cur.mi.sample_rate, s_cur.mi.channels, heard_in_ms());
+            vu_feed_aac(s_frame, len, s_cur.mi.sample_rate, s_cur.mi.channels, heard_in_ms(), NULL);
             if (!send_packet(s_frame, len, 1, samples)) return true;
             return true;
         }
@@ -503,11 +552,17 @@ static void seek_to(uint32_t ms)
 static void fx_ready(void)                                   /* one for the output as it is now */
 {
     if (!s_out_rate) return;                                 /* link_ready comes back here */
-    if (!s_fx || s_fx_rate != s_out_rate || s_fx_ch != s_out_ch) {
+    if (!s_fx_on && s_out_ch > 2) {                          /* switched off: don't keep surround sound folded for nothing */
         fx_destroy(s_fx);
-        s_fx = fx_create(s_out_rate, s_out_ch);
+        s_fx = NULL;
+        return;
+    }
+    const uint8_t ch = s_out_ch > 2 ? 2 : s_out_ch;
+    if (!s_fx || s_fx_rate != s_out_rate || s_fx_ch != ch) {
+        fx_destroy(s_fx);
+        s_fx = fx_create(s_out_rate, ch);
         s_fx_rate = s_out_rate;
-        s_fx_ch = s_out_ch;
+        s_fx_ch = ch;
         if (!s_fx) ESP_LOGE(TAG, "no memory for effects");
     }
     if (s_fx) fx_set(s_fx, &s_fx_now);
@@ -541,18 +596,36 @@ void player_set_fx(const fx_params_t *p)
 static bool link_ready(void)
 {
     const bt_src_link_t *l = out_link();
-    s_local = l == &k_spk;
+    if (l == &s_usb) {
+        usb_spk_map(&s_out_map);
+        s_usb.sample_rate = usb_spk_rate();
+        s_usb.channels = s_out_map.n;
+        if (!s_out_map.n) return false;
+    } else {
+        cm_default(&s_out_map, l->channels);
+    }
+    s_planned = false;
+    s_local = l == &k_spk || l == &s_usb;
     if (!s_local && l->codec != TD_CODEC_AAC && l->codec != TD_CODEC_SBC) return false;
     if (s_out_rate != l->sample_rate && s_rs) { rs_destroy(s_rs); s_rs = NULL; }
     if (s_out_rate != l->sample_rate || s_out_ch != l->channels) s_fifo_n = 0;
     s_out_rate = l->sample_rate;
     s_out_ch = l->channels;
+    const size_t want = FIFO_FRAMES * (size_t)((s_out_rate + 47999) / 48000);
+    if (s_out_ch > s_fifo_ch || want > s_fifo_cap) {
+        free(s_fifo);
+        s_fifo_n = 0;
+        s_fifo_cap = want;
+        s_fifo = ps_malloc((want + 4096) * s_out_ch * sizeof(int16_t));
+        s_fifo_ch = s_fifo ? s_out_ch : 0;
+        if (!s_fifo) { ESP_LOGE(TAG, "no memory for %u channels", s_out_ch); return false; }
+    }
     s_pkt_len = 0;
     s_pkt_frames = 0;
     if (s_fx_on || s_fx) fx_ready();                         /* even when off: it is still asked, and has to fit */
     if (!s_local) return enc_open(l);
     enc_close();
-    s_enc_frame_samples = SPK_RATE / 100;
+    s_enc_frame_samples = s_out_rate / 100;
     return true;
 }
 
@@ -630,23 +703,26 @@ static void player_task(void *arg)
 {
     (void)arg;
     s_fifo = ps_malloc((FIFO_FRAMES + 4096) * 2 * sizeof(int16_t));
+    s_fifo_ch = 2;
+    s_cm_in = ps_malloc(sizeof *s_cm_in);
+    s_cm_out = ps_malloc(sizeof *s_cm_out);
     s_frame = ps_malloc(FRAME_MAX);
     s_pkt = malloc(1024 * 3);
-    configASSERT(s_fifo && s_frame && s_pkt);
+    configASSERT(s_fifo && s_frame && s_pkt && s_cm_in && s_cm_out);
     bool have_enc = false;
 
     for (;;) {
         bool playing = s_cur.r && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) have_enc = false;
         bool streaming = out_streaming();
-        const int64_t lead = spk_out_selected() ? SPK_LEAD_US : LEAD_US;
+        const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
         if (!playing || !streaming) s_lead_ms = INT32_MAX;
         if (playing && streaming) {
             if (!s_t0_us) s_t0_us = esp_timer_get_time();
-            int64_t ahead = (int64_t)s_sent_us - (esp_timer_get_time() - s_t0_us);
+            const int64_t ahead = ahead_us();
             wait = ahead > lead ? pdMS_TO_TICKS((ahead - lead) / 1000 + 1) : 0;
-            s_lead_ms = (int32_t)(ahead / 1000) + (lead < LEAD_US ? 50 : 0);
+            s_lead_ms = (int32_t)(ahead / 1000) + (int32_t)((LEAD_US - lead) / 1000);
         } else if (playing) {
             wait = pdMS_TO_TICKS(50);                         /* waiting for the speaker */
         }

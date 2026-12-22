@@ -1,7 +1,10 @@
+#include "rec/flac_file.h"
 #include "app/app_state.h"
 #include "audio/mic.h"
 #include "audio/spk_out.h"
+#include "audio/usb_spk.h"
 #include "audio/usb_mic.h"
+#include "audio/usb_pcm.h"
 #include "bt/bt_sink.h"
 #include "bt/bt_source.h"
 #include "rec/recorder.h"
@@ -19,15 +22,16 @@ static deck_settings_t s_settings = {
     .keep_partial_tracks = true,
     .min_track_seconds = 20,
     .split_delay_ms = 150,
-    .volume = 90,
     .resume = true,
     .auto_reconnect = true,
     .screen_off_min = 5,
+    .touch_wake_min = 10,
     .sounds = 1,
     .led_mirror = true,
     .history = true,
     .mic_auto = true,
     .mic_level = 5,
+    .prerec_s = 5,
     .usb_khz = 48,
     .sing_level = 50,
     .sing_echo = true,
@@ -116,28 +120,80 @@ static int source_arm(void)
 bool app_mic_raw(void)
 {
     if (s_settings.rec_source != REC_SRC_USB) return false;
-    return usb_mic_raw_only() || (s_settings.mic_wav && !s_settings.mic_voice);
+    return usb_mic_raw_only() || (s_settings.mic_to && !s_settings.mic_voice);
 }
-bool app_mic_wav(void) { return s_settings.rec_source != REC_SRC_PHONE && (s_settings.mic_wav || app_mic_raw()); }
+bool app_mic_wav(void) { return s_settings.rec_source != REC_SRC_PHONE && (s_settings.mic_to || app_mic_raw()); }
 
+/* FLAC ends at 8 channels of 24 bit */
+static bool to_flac(void)
+{
+    if (s_settings.mic_to != MIC_TO_FLAC || !app_mic_wav()) return false;
+    if (!app_mic_raw()) return true;
+    const wav_fmt_t f = mic_raw_format();
+    return f.rate ? flac_can(&f) : __builtin_popcount(usb_mic_picked()) <= FLAC_MAX_CH;
+}
+const char *app_mic_file(void) { return to_flac() ? "FLAC" : app_mic_wav() ? "WAV" : "Opus"; }
+
+/* A plain mono one has the fader on the deck; WAV, and anything with more inputs, a screen of its own. */
+bool app_inputs(void)
+{
+    if (s_settings.rec_source != REC_SRC_USB) return false;
+    usb_inputs_t in;
+    usb_mic_inputs(&in);
+    return in.channels > 1 || (in.channels && app_mic_raw());
+}
+int app_mic_level(void) { return app_inputs() ? UP_UNITY : s_settings.mic_level; }
+
+static uint32_t s_picked;                                     /* and which of its inputs */
 static uint32_t s_raw_rate;                                   /* what the USB microphone was armed with; 0: not raw */
 static uint32_t raw_rate(void) { return app_mic_raw() ? (s_settings.usb_khz ? s_settings.usb_khz : 48) * 1000u : 0; }
 
+/* what the armed microphone sends, and the format of its file (.rate 0: Opus) */
+static rec_input_t mic_input(wav_fmt_t *wav)
+{
+    const bool voice = s_settings.mic_voice && !s_raw_rate;
+    *wav = !app_mic_wav() ? (wav_fmt_t){ 0 } : voice ? (wav_fmt_t){ 16000, 1, 16, false } : s_raw_rate ? mic_raw_format() : (wav_fmt_t){ 48000, 2, 16, false };
+    return voice ? REC_IN_VOICE : REC_IN_MIC;
+}
+
+static void keep_last_seconds(void)
+{
+    if (s_armed < ARM_MIC) return;
+    wav_fmt_t wav;
+    const rec_input_t in = mic_input(&wav);
+    recorder_ready(in, wav.rate ? &wav : NULL, s_settings.prerec_s * 1000u);
+}
+
 static void disarm(void)
 {
+    recorder_unready();
     if (s_armed >= ARM_MIC) mic_stop();
     if (s_armed == ARM_PHONE) bt_sink_disable();
     s_armed = ARM_NONE;
 }
 
+/* for the tags of what will be recorded; a phone's name comes with its connection */
+static void name_source(int arm)
+{
+    char name[64] = "";
+    usb_inputs_t in;
+    if (arm == ARM_USB) { usb_mic_inputs(&in); snprintf(name, sizeof name, "%s", in.channels && in.name[0] ? in.name : "a USB microphone"); }
+    else if (arm == ARM_BT) { bt_source_last_name(name, sizeof name); if (!name[0]) strcpy(name, "a Bluetooth headset"); }
+    else strcpy(name, "the deck's microphones");
+    recorder_set_source(name);
+}
+
 static bool arm(void)
 {
     if (source_arm() != ARM_PHONE) {
-        mic_set_level(s_settings.mic_auto, s_settings.mic_level);
+        mic_set_level(s_settings.mic_auto, app_mic_level());
         s_raw_rate = raw_rate();
+        s_picked = usb_mic_picked();
         mic_set_voice(s_settings.mic_voice);
         if (mic_start(source_arm() == ARM_BT ? MIC_HEADSET : source_arm() == ARM_USB ? MIC_USB : MIC_BOARD, s_raw_rate) != ESP_OK) return false;
         s_armed = source_arm();
+        name_source(s_armed);
+        keep_last_seconds();
     } else {
         bt_sink_enable("Tape Deck", s_settings.rec_mode);
         s_armed = ARM_PHONE;
@@ -148,7 +204,7 @@ static bool arm(void)
 void app_state_rearm(void)
 {
     if (s_state != DECK_REC_STANDBY) return;
-    if (source_arm() != (int)s_armed || raw_rate() != s_raw_rate) disarm();
+    if (source_arm() != (int)s_armed || raw_rate() != s_raw_rate || (s_armed == ARM_USB && usb_mic_picked() != s_picked)) disarm();
     if (!arm()) { disarm(); s_state = DECK_STOPPED; }
 }
 
@@ -161,11 +217,11 @@ void app_state_request(deck_state_t next)
 
     /* Leaving a role entirely */
     if (is_rec(prev) && !is_rec(next)) { recorder_stop(); disarm(); }
-    if (is_play(prev) && !is_play(next)) { player_stop(); spk_out_select(false); bt_source_disable(); }
+    if (is_play(prev) && !is_play(next)) { player_stop(); spk_out_select(false); usb_spk_select(false); bt_source_disable(); }
 
     switch (next) {
     case DECK_REC_STANDBY:
-        if (prev == DECK_RECORDING || prev == DECK_REC_PAUSED) recorder_stop();  /* phone left */
+        if (prev == DECK_RECORDING || prev == DECK_REC_PAUSED) { recorder_stop(); keep_last_seconds(); }   /* phone left */
         if (!is_rec(prev)) {
             if (!arm()) { s_state = DECK_STOPPED; return; }
             recorder_new_tape();                              /* every REC press = a new Tape */
@@ -174,9 +230,9 @@ void app_state_request(deck_state_t next)
     case DECK_RECORDING:
         if (prev == DECK_REC_PAUSED) recorder_pause(false);
         else {
-            rec_input_t in = s_armed == ARM_PHONE ? REC_IN_PHONE : s_settings.mic_voice && !s_raw_rate ? REC_IN_VOICE : REC_IN_MIC;
-            const wav_fmt_t wav = in == REC_IN_VOICE ? (wav_fmt_t){ 16000, 1, 16, false } : s_raw_rate ? mic_raw_format() : (wav_fmt_t){ 48000, 2, 16, false };
-            if (recorder_start(s_settings.rec_mode, in, in != REC_IN_PHONE && app_mic_wav() ? &wav : NULL) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
+            wav_fmt_t wav = { 0 };
+            const rec_input_t in = s_armed == ARM_PHONE ? REC_IN_PHONE : mic_input(&wav);
+            if (recorder_start(s_settings.rec_mode, in, wav.rate ? &wav : NULL, to_flac()) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
         }
         break;
     case DECK_REC_PAUSED:
@@ -184,9 +240,10 @@ void app_state_request(deck_state_t next)
         break;
     case DECK_SPEAKER_PICK:
         if (!is_play(prev)) {                 /* entering PLAY: reconnects the last speaker too */
-            spk_out_select(s_settings.this_speaker);
+            spk_out_select(s_settings.output == OUT_BOARD);
+            usb_spk_select(s_settings.output == OUT_USB);
             bt_source_enable();
-            if (!s_settings.this_speaker) bt_source_scan(10);
+            if (s_settings.output == OUT_BT) bt_source_scan(10);
         }
         break;
     default:

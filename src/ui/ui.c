@@ -5,12 +5,15 @@
 #include "ui/ui_settings.h"
 #include "ui/ui_history.h"
 #include "ui/ui_lyrics.h"
+#include "ui/ui_name.h"
 #include "ui/ui_next.h"
 #include "ui/ui_workbench.h"
+#include "ui/ui_inputs.h"
 #include "ui/ui_parts.h"
 #include "play/player.h"
 #include "lib/library.h"
 #include "audio/mic.h"
+#include "audio/usb_mic.h"
 #include "audio/vu.h"
 #include "app/rec_lamp.h"
 #include "rec/recorder.h"
@@ -27,22 +30,25 @@ static const char *TAG = "ui";
 #define C_RED_OFF lv_color_hex(0x4A2422)
 #define C_KEY_DN  lv_color_hex(0xA29EAA)
 
-enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
+enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_MON_DN, K_MON_UP, K_COUNT };
 
 static struct {
-    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
+    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_boot, *blank, *cassette, *status, *mode_btn, *mode_lbl, *lamp, *lamp_text, *counter;
     lv_obj_t *batt, *batt_pct, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
-    lv_obj_t *vfd_big, *vfd_codec, *vfd_time, *vfd_msg;
+    lv_timer_t *vu_timer;
+    lv_obj_t *vfd_big, *vfd_codec, *vfd_time, *vfd_msg, *name_btn;
     lv_obj_t *keys[K_COUNT];
-    lv_obj_t *lvl_row, *lvl_btn, *lvl_mode, *lvl_fader, *lvl_text;   /* microphone level, above the meters */
+    lv_obj_t *mon_row, *mon_btn, *mon_l, *mon_dn, *mon_up;           /* the same place while a phone is recorded */
+    monitor_t mon;
+    lv_obj_t *lvl_row, *lvl_btn, *lvl_mode, *lvl_fader, *lvl_text, *lvl_in, *lvl_in_l, *mon_ic, *mon_ic_l;   /* microphone level, above the meter */
     lv_obj_t *play_row, *words_btn, *words_l, *sing_btn, *sing_l;    /* the same place while playing */
     lv_obj_t *words;
     bool      words_on;                 /* wanted; shown when the song has some */
     sing_t    sing;
-    lv_obj_t *vu_seg[2][20];
-    float     vu_db[2];                 /* meter ballistics state, dBFS */
-    int8_t    vu_lit[2];
+    lv_obj_t *vu_seg[20];
+    float     vu_db;                    /* meter ballistics state, dBFS */
+    int8_t    vu_lit;
     deck_state_t state;
     td_track_meta_t meta;
     td_codec_info_t codec;
@@ -55,6 +61,7 @@ static struct {
     td_play_state_t play_state;
     uint32_t counter_zero;          /* tap the counter to zero it, like the real button */
     uint32_t flash_until;
+    uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
     bool blink;
 } u;
 
@@ -126,6 +133,7 @@ static void sd_hours(char *b, size_t n)
         wav_fmt_t f = wav_format();
         if (!f.rate) f = (wav_fmt_t){ 48000, 2, 24, false };          /* not plugged in or not started: a guess */
         kbps = f.rate / 1000 * f.channels * f.bits;
+        if (app_mic_file()[0] == 'F') kbps = kbps * 6 / 10;            /* what FLAC usually comes to */
     }
     snprintf(b, n, "SD %lu h of tape", (unsigned long)(free_bytes * 8 / 1000 / kbps / 3600));
 }
@@ -183,12 +191,26 @@ static void set_down(int k, bool down)
 
 static bool is_play_role(void) { return u.state == DECK_SPEAKER_PICK || u.state == DECK_PLAYING || u.state == DECK_PAUSED; }
 
+static _Atomic bool s_dark;                /* the power task asks */
+
 static void set_blank(bool on)
 {
+    if (on) board_backlight(false);
     lv_obj_set_hidden(u.blank, !on);
     if (on) lv_obj_move_foreground(u.blank);
-    board_backlight(!on);
+    /* nobody is looking: no meters, and fingers are looked for less often, but not so seldom that a quick tap falls in between */
+    if (on) lv_timer_pause(u.vu_timer); else lv_timer_resume(u.vu_timer);
+    ui_inputs_pause(on);
+    for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i))
+        if (lv_indev_get_read_timer(i)) lv_timer_set_period(lv_indev_get_read_timer(i), on ? 50 : LV_DEF_REFR_PERIOD);
+    board_panel(!on);
+    s_dark = on;
+    if (on) return;
+    lv_refr_now(NULL);                  /* the old picture is still in memory */
+    board_backlight(true);
 }
+
+bool ui_is_dark(void) { return s_dark; }
 
 /* ---- battery ---------------------------------------------------------------------------
  * Sits on the top layer, at the right end of the bar that every screen has, so one widget
@@ -253,7 +275,7 @@ static void refresh_status(void)
     const deck_settings_t *cfg = app_settings();
     bool direct = cfg->rec_mode == REC_MODE_LOSSLESS;
     char mode[40];
-    if (app_mic_wav()) snprintf(mode, sizeof mode, "%s · WAV  " LV_SYMBOL_DOWN, src_text()->type);
+    if (app_mic_wav()) snprintf(mode, sizeof mode, "%s · %s  " LV_SYMBOL_DOWN, src_text()->type, app_mic_file());
     else if (mic_source()) snprintf(mode, sizeof mode, "%s · OPUS %u  " LV_SYMBOL_DOWN, src_text()->type, mic_kbps());
     else if (direct) snprintf(mode, sizeof mode, "TYPE I · DIRECT  " LV_SYMBOL_DOWN);
     else snprintf(mode, sizeof mode, "TYPE II · OPUS %u  " LV_SYMBOL_DOWN, (unsigned)cfg->opus_bitrate_kbps);
@@ -262,7 +284,9 @@ static void refresh_status(void)
     /* the mode can change only while no file is being written */
     bool can_change = u.state == DECK_STOPPED || u.state == DECK_REC_STANDBY;
     lv_obj_set_style_opa(u.mode_btn, can_change ? LV_OPA_COVER : LV_OPA_60, 0);
-    if (is_play_role() && cfg->this_speaker)
+    if (is_play_role() && cfg->output == OUT_USB)
+        snprintf(b, sizeof b, "%s    USB " LV_SYMBOL_RIGHT " %s", sd, u.speaker_connected ? u.speaker : "UNPLUGGED");
+    else if (is_play_role() && cfg->output == OUT_BOARD)
         snprintf(b, sizeof b, "%s    " LV_SYMBOL_VOLUME_MAX " THIS DEVICE", sd);
     else if (is_play_role())
         snprintf(b, sizeof b, "%s    BT " LV_SYMBOL_RIGHT " %s", sd,
@@ -309,7 +333,7 @@ static void refresh_codec(void)
     if (app_mic_wav()) {
         wav_fmt_t f = wav_format();
         if (app_mic_raw() && f.rate) snprintf(b, sizeof b, "%u ch  %u bit  %u kHz", f.channels, f.bits, (unsigned)(f.rate / 1000));
-        else snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT " WAV", app_settings()->mic_voice ? "Voice filter" : src_text()->vfd);
+        else snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT " %s", app_settings()->mic_voice ? "Voice filter" : src_text()->vfd, app_mic_file());
         ui_label(u.vfd_codec, u.state == DECK_STOPPED ? "" : b);
         return;
     }
@@ -329,6 +353,16 @@ static void refresh_codec(void)
     ui_label(u.vfd_codec, b);
 }
 
+/* the pencil beside "SAVED …"; LIB_NONE takes it away */
+static void name_offer(uint32_t id)
+{
+    u.name_id = id;
+    lv_obj_set_hidden(u.name_btn, id == LIB_NONE);
+    lv_obj_set_width(u.vfd_msg, id == LIB_NONE ? 236 : 184);
+    lv_obj_set_y(u.name_btn, lv_obj_get_y_aligned(u.vfd_msg) + 1);
+}
+static void name_cb(lv_event_t *e) { (void)e; const uint32_t id = u.name_id; name_offer(LIB_NONE); ui_name_song(id); }
+
 /* while playing, what comes next shares its place with passing messages */
 static void refresh_next(void)
 {
@@ -339,7 +373,7 @@ static void refresh_next(void)
     lv_obj_set_hidden(u.vfd_msg, line);
 }
 
-/* AUTO: the chip sets the level. MANUAL: a fader, set against the meters below it. */
+/* AUTO: the chip sets the level. MANUAL: a fader, set against the meter below it. */
 static void refresh_level(void)
 {
     const deck_settings_t *cfg = app_settings();
@@ -348,7 +382,19 @@ static void refresh_level(void)
     lv_obj_set_hidden(u.lvl_row, !show);
     bool play = u.state == DECK_PLAYING || u.state == DECK_PAUSED;
     lv_obj_set_hidden(u.play_row, !play);
-    lv_obj_set_y(u.vfd_msg, show || play ? 106 : 150);
+    const bool phone = rec && !mic_source();
+    lv_obj_set_hidden(u.mon_row, !phone);
+    up_lit(u.mon_btn, u.mon_l, u.mon != MON_OFF);
+    ui_label(u.mon_l, u.mon == MON_USB ? "MONITOR: USB" : u.mon == MON_BOARD ? "MONITOR: DECK" : "MONITOR");
+    lv_obj_set_state(u.mon_dn, LV_STATE_DISABLED, u.mon == MON_OFF);
+    lv_obj_set_state(u.mon_up, LV_STATE_DISABLED, u.mon == MON_OFF);
+    up_lit(u.mon_ic, u.mon_ic_l, u.mon != MON_OFF);
+    const bool hear = show && u.mon != MON_OFF;         /* there is nothing to wind on a microphone's tape: its keys are the volume */
+    lv_obj_set_hidden(u.keys[K_REW], hear);
+    lv_obj_set_hidden(u.keys[K_FF], hear);
+    lv_obj_set_hidden(u.keys[K_MON_DN], !hear);
+    lv_obj_set_hidden(u.keys[K_MON_UP], !hear);
+    lv_obj_set_y(u.vfd_msg, show || play || phone ? 106 : 150);
     refresh_next();
     bool have = play && ui_lyrics_have();
     lv_obj_set_state(u.words_btn, LV_STATE_DISABLED, !have);
@@ -357,12 +403,23 @@ static void refresh_level(void)
     ui_label(u.sing_l, u.sing == SING_USB ? "USB MIC" : u.sing == SING_BOARD ? "DECK MICS" : "SING");
     up_lit(u.sing_btn, u.sing_l, u.sing != SING_OFF);
     if (!show) return;
-    bool raw = app_mic_raw();                               /* nothing of ours touches the sound */
+    /* to WAV nothing rides the level: there are only the gains on the inputs screen */
+    bool raw = app_mic_raw(), inputs = app_inputs();
     lv_obj_set_hidden(u.lvl_btn, raw);
-    ui_label(u.lvl_text, raw ? "as the mic sends it" : "sets its own level");
-    lv_obj_set_x(u.lvl_text, raw ? 14 : 108);
-    if (raw) { lv_obj_set_hidden(u.lvl_fader, true); lv_obj_set_hidden(u.lvl_text, false); return; }
     ui_label(u.lvl_mode, cfg->mic_auto ? "AUTO" : "MANUAL");
+    lv_obj_set_hidden(u.lvl_in, !inputs);
+    if (inputs) {
+        char b[40];
+        usb_inputs_t in;
+        usb_mic_inputs(&in);
+        snprintf(b, sizeof b, "INPUTS %d/%d", __builtin_popcount(in.picked), in.channels);
+        ui_label(u.lvl_in_l, b);
+        lv_obj_set_x(u.lvl_in, raw ? 12 : 92);
+        lv_obj_set_width(u.lvl_in, raw ? 188 : 108);
+        lv_obj_set_hidden(u.lvl_fader, true);
+        lv_obj_set_hidden(u.lvl_text, true);
+        return;
+    }
     lv_obj_set_hidden(u.lvl_fader, cfg->mic_auto);
     lv_obj_set_hidden(u.lvl_text, !cfg->mic_auto);
     if (!lv_obj_has_state(u.lvl_fader, LV_STATE_PRESSED)) lv_slider_set_value(u.lvl_fader, cfg->mic_level, LV_ANIM_OFF);
@@ -458,6 +515,10 @@ static void tick_cb(lv_timer_t *t)
         ui_label(u.vfd_time, b);
         float p = u.meta.duration_ms ? (float)track / (float)u.meta.duration_ms : (float)(total % 2700000) / 2700000.0f;
         ui_cassette_set_progress(u.cassette, p);
+    } else if (u.state == DECK_REC_STANDBY && mic_source()) {
+        const unsigned kept = (unsigned)((recorder_ready_ms() + 500) / 1000);
+        snprintf(b, sizeof b, kept ? "Press PLAY to start the tape\nThe last %u s will be on it" : "Press PLAY to start the tape", kept);
+        ui_label(u.vfd_time, b);
     } else if (play && u.meta.title[0]) {
         snprintf(b, sizeof b, "%s / %s", fmt_ms(t1, sizeof t1, u.play_pos), fmt_ms(t2, sizeof t2, u.meta.duration_ms));
         if (u.state == DECK_PLAYING || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING)) ui_label(u.vfd_time, b);
@@ -469,6 +530,7 @@ static void tick_cb(lv_timer_t *t)
     }
     if (u.flash_until && (int32_t)(now - u.flash_until) > 0) {
         u.flash_until = 0;
+        name_offer(LIB_NONE);
         char saved[48];
         snprintf(saved, sizeof saved, "%u SONGS SAVED ON THIS TAPE", (unsigned)recorder_saved_count());
         ui_label(u.vfd_msg, recorder_saved_count() ? saved : "");
@@ -484,25 +546,22 @@ static void vu_cb(lv_timer_t *t)
     (void)t;
     if (!lv_obj_is_hidden(u.blank)) return;             /* nobody is looking */
     if (!lv_obj_is_hidden(u.words)) ui_lyrics_at(player_heard_ms());
-    int16_t l = -600, r = -600;
-    bool fresh = vu_take(&l, &r);
+    int16_t db = -600;
+    bool fresh = vu_take(&db);
     bool live = u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.state == DECK_REC_STANDBY ||
                 u.state == DECK_PLAYING;
-    float target[2] = { fresh && live ? l / 10.0f : -60.0f, fresh && live ? r / 10.0f : -60.0f };
-    for (int c = 0; c < 2; c++) {
-        float k = target[c] > u.vu_db[c] ? 0.65f : 0.10f;
-        u.vu_db[c] += (target[c] - u.vu_db[c]) * k;
-        /* -36 … 0 dBFS over 20 segments */
-        int lit = (int)((u.vu_db[c] + 36.0f) / 1.8f + 0.5f);
-        lit = lit < 0 ? 0 : lit > 20 ? 20 : lit;
-        if (lit == u.vu_lit[c]) continue;
-        for (int i = 0; i < 20; i++) {
-            bool on = i < lit;
-            lv_color_t col = i >= 17 ? (on ? C_RED : C_RED_OFF) : (on ? C_AMBER : lv_color_hex(0x3A2A12));
-            lv_obj_set_style_bg_color(u.vu_seg[c][i], col, 0);
-        }
-        u.vu_lit[c] = (int8_t)lit;
+    float target = fresh && live ? db / 10.0f : -60.0f;
+    u.vu_db += (target - u.vu_db) * (target > u.vu_db ? 0.65f : 0.10f);
+    /* -36 … 0 dBFS over 20 segments */
+    int lit = (int)((u.vu_db + 36.0f) / 1.8f + 0.5f);
+    lit = lit < 0 ? 0 : lit > 20 ? 20 : lit;
+    if (lit == u.vu_lit) return;
+    for (int i = 0; i < 20; i++) {
+        bool on = i < lit;
+        lv_color_t col = i >= 17 ? (on ? C_RED : C_RED_OFF) : (on ? C_AMBER : lv_color_hex(0x3A2A12));
+        lv_obj_set_style_bg_color(u.vu_seg[i], col, 0);
     }
+    u.vu_lit = (int8_t)lit;
 }
 
 /* ---- screens ------------------------------------------------------------------------- */
@@ -532,6 +591,9 @@ static void lvl_fader_cb(lv_event_t *e)
     if (c.value != app_settings()->mic_level) td_post(TD_EVT_UI_SETTING, &c, sizeof c);
 }
 
+static void monitor_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_MONITOR, NULL, 0); }
+static void mon_vol_cb(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
+static void inputs_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_INPUTS, NULL, 0); }
 static void words_cb(lv_event_t *e) { (void)e; u.words_on = !u.words_on; refresh_level(); }
 static void sing_cb(lv_event_t *e)  { (void)e; td_post(TD_EVT_UI_SING, NULL, 0); }
 
@@ -589,7 +651,18 @@ static void build_deck(void)
         lv_obj_set_style_radius(gear, 4, 0);
         lv_obj_set_style_shadow_width(gear, 0, 0);
         lv_obj_add_event_cb(gear, i ? gear_cb : history_cb, LV_EVENT_CLICKED, NULL);
-        lv_obj_center(label(gear, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, i ? LV_SYMBOL_SETTINGS : LV_SYMBOL_LIST));
+        if (i) { lv_obj_center(label(gear, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_SETTINGS)); continue; }
+        lv_obj_t *cal = panel(gear, 0, 0, 20, 18, C_AMBER, 0);        /* the font has no calendar */
+        lv_obj_set_style_bg_opa(cal, LV_OPA_TRANSP, 0);
+        lv_obj_set_clickable(cal, false);
+        lv_obj_center(cal);
+        lv_obj_t *page = panel(cal, 0, 3, 20, 15, C_AMBER, 2);
+        lv_obj_set_style_bg_opa(page, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(page, 2, 0);
+        lv_obj_set_style_border_color(page, C_AMBER, 0);
+        lv_obj_set_clickable(page, false);
+        lv_obj_set_clickable(panel(cal, 2, 7, 16, 2, C_AMBER, 0), false);
+        for (int k = 0; k < 2; k++) lv_obj_set_clickable(panel(cal, 5 + k * 8, 0, 2, 5, C_AMBER, 0), false);
     }
     u.status = label(bar, 500, 16, 284, &lv_font_montserrat_14, C_AMBER, "");
     lv_obj_set_style_text_align(u.status, LV_TEXT_ALIGN_RIGHT, 0);
@@ -628,6 +701,8 @@ static void build_deck(void)
     u.vfd_msg = label(vfd, 14, 150, 236, &lv_font_montserrat_20, C_AMBER3, "");
     lv_label_set_long_mode(u.vfd_msg, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(u.vfd_msg, 52);
+    u.name_btn = up_button(vfd, 206, 0, 44, 44, LV_SYMBOL_EDIT, NULL, name_cb, NULL);
+    lv_obj_set_hidden(u.name_btn, true);
     u.lvl_row = panel(vfd, 0, 156, 262, 46, lv_color_hex(0x0B0A0C), 0);
     u.play_row = up_box(vfd, 0, 156, 262, 46, lv_color_hex(0x0B0A0C), 0);
     u.words_btn = up_button(u.play_row, 12, 3, 114, 38, LV_SYMBOL_LIST "  LYRICS", &u.words_l, words_cb, NULL);
@@ -636,7 +711,7 @@ static void build_deck(void)
     ui_next_create(vfd, 104, bay);                          /* the card goes over the words */
     lv_obj_t *lm = u.lvl_btn = lv_button_create(u.lvl_row);
     lv_obj_set_pos(lm, 12, 3);
-    lv_obj_set_size(lm, 84, 38);
+    lv_obj_set_size(lm, 74, 38);
     lv_obj_set_style_bg_color(lm, C_FACE, 0);
     lv_obj_set_style_border_width(lm, 1, 0);
     lv_obj_set_style_border_color(lm, C_AMBER3, 0);
@@ -645,11 +720,18 @@ static void build_deck(void)
     lv_obj_add_event_cb(lm, lvl_mode_cb, LV_EVENT_CLICKED, NULL);
     u.lvl_mode = label(lm, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "AUTO");
     lv_obj_center(u.lvl_mode);
-    u.lvl_text = label(u.lvl_row, 108, 14, 146, &lv_font_montserrat_14, C_AMBER3, "sets its own level");
+    u.lvl_in = up_button(u.lvl_row, 92, 3, 108, 38, "INPUTS", &u.lvl_in_l, inputs_cb, NULL);
+    u.mon_ic = up_button(u.lvl_row, 206, 3, 44, 38, LV_SYMBOL_VOLUME_MAX, &u.mon_ic_l, monitor_cb, NULL);
+    u.mon_row = up_box(vfd, 0, 156, 262, 46, lv_color_hex(0x0B0A0C), 0);
+    u.mon_btn = up_button(u.mon_row, 12, 3, 138, 38, "MONITOR", &u.mon_l, monitor_cb, NULL);
+    u.mon_dn = up_button(u.mon_row, 156, 3, 44, 38, LV_SYMBOL_MINUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_DOWN);
+    u.mon_up = up_button(u.mon_row, 206, 3, 44, 38, LV_SYMBOL_PLUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_UP);
+    lv_obj_set_hidden(u.mon_row, true);
+    u.lvl_text = label(u.lvl_row, 94, 14, 110, &lv_font_montserrat_14, C_AMBER3, "sets itself");
     u.lvl_fader = lv_slider_create(u.lvl_row);              /* a slot with a metal cap */
-    lv_obj_set_pos(u.lvl_fader, 120, 19);
-    lv_obj_set_size(u.lvl_fader, 118, 6);
-    lv_obj_set_ext_click_area(u.lvl_fader, 18);
+    lv_obj_set_pos(u.lvl_fader, 102, 19);
+    lv_obj_set_size(u.lvl_fader, 88, 6);
+    lv_obj_set_ext_click_area(u.lvl_fader, 12);
     lv_slider_set_range(u.lvl_fader, 0, MIC_LEVELS - 1);
     lv_obj_set_style_bg_color(u.lvl_fader, lv_color_hex(0x3A3940), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(u.lvl_fader, LV_OPA_COVER, LV_PART_MAIN);
@@ -663,21 +745,16 @@ static void build_deck(void)
     lv_obj_set_style_border_color(u.lvl_fader, lv_color_hex(0x6E6A75), LV_PART_KNOB);
     lv_obj_add_event_cb(u.lvl_fader, lvl_fader_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_set_hidden(u.lvl_row, true);
-    /* VU meters: two rows of amber LED segments, the top three red, like a 90s deck */
-    for (int c = 0; c < 2; c++) {
-        label(vfd, 14, 204 + c * 24, 0, &lv_font_montserrat_14, C_AMBER3, c ? "R" : "L");
-        for (int i = 0; i < 20; i++) {
-            lv_obj_t *g = panel(vfd, 32 + i * 11, 207 + c * 24, 9, 11, i >= 17 ? C_RED_OFF : lv_color_hex(0x3A2A12), 1);
-            u.vu_seg[c][i] = g;
-        }
-        u.vu_db[c] = -60.0f;
-        u.vu_lit[c] = 0;
-    }
+    /* VU meter: a row of amber LED segments, the top three red, like a 90s deck. One for all channels. */
+    for (int i = 0; i < 20; i++) u.vu_seg[i] = panel(vfd, 14 + i * 12, 212, 8, 24, i >= 17 ? C_RED_OFF : lv_color_hex(0x3A2A12), 1);
+    u.vu_db = -60.0f;
 
     u.keys[K_REC]   = key(u.scr_deck, 16, 100, NULL, "REC", TD_KEY_REC);
     u.keys[K_PLAY]  = key(u.scr_deck, 124, 100, LV_SYMBOL_PLAY, "PLAY", TD_KEY_PLAY);
     u.keys[K_REW]   = key(u.scr_deck, 232, 100, LV_SYMBOL_PREV, "REW", TD_KEY_REW);
     u.keys[K_FF]    = key(u.scr_deck, 340, 100, LV_SYMBOL_NEXT, "F.FWD", TD_KEY_FF);
+    u.keys[K_MON_DN] = key(u.scr_deck, 232, 100, LV_SYMBOL_VOLUME_MID, "VOL-", TD_KEY_VOL_DOWN);
+    u.keys[K_MON_UP] = key(u.scr_deck, 340, 100, LV_SYMBOL_VOLUME_MAX, "VOL+", TD_KEY_VOL_UP);
     u.keys[K_STOP]  = key(u.scr_deck, 448, 100, LV_SYMBOL_STOP, "STOP/EJECT", TD_KEY_STOP);
     u.keys[K_PAUSE] = key(u.scr_deck, 556, 100, LV_SYMBOL_PAUSE, "PAUSE", TD_KEY_PAUSE);
     u.keys[K_SPLIT] = key(u.scr_deck, 672, 112, LV_SYMBOL_CUT, "SPLIT", TD_KEY_SPLIT);
@@ -687,7 +764,7 @@ static void build_deck(void)
     }
 
     lv_timer_create(tick_cb, 250, NULL);
-    lv_timer_create(vu_cb, 33, NULL);
+    u.vu_timer = lv_timer_create(vu_cb, 33, NULL);
 }
 
 /* a black layer on top of whatever screen is showing; any tap removes it */
@@ -730,6 +807,7 @@ esp_err_t ui_init(void)
     u.scr_settings = ui_settings_create();
     u.scr_history = ui_history_create();
     u.scr_bench = ui_workbench_create();
+    u.scr_inputs = ui_inputs_create();
     build_battery();
     build_blank();
     lv_refr_now(NULL);                  /* first frame drawn before the light comes on */
@@ -752,6 +830,9 @@ void ui_set_state(deck_state_t s)
     board_display_lock(0);
     u.state = s;
     refresh_state();
+    /* its meters only move while the microphone is listened to */
+    if (s != DECK_REC_STANDBY && s != DECK_RECORDING && s != DECK_REC_PAUSED && lv_screen_active() == u.scr_inputs) lv_screen_load(u.scr_deck);
+    ui_inputs_refresh();
     board_display_unlock();
 }
 
@@ -796,7 +877,25 @@ void ui_flash(const char *msg)
     ui_label(u.vfd_msg, msg);
     u.flash_until = lv_tick_get() + 5000;
     if (!u.flash_until) u.flash_until = 1;
+    name_offer(LIB_NONE);
     refresh_next();
+    board_display_unlock();
+}
+
+void ui_flash_saved(const char *msg, uint32_t id)
+{
+    board_display_lock(0);
+    ui_flash(msg);
+    u.flash_until += 7000;                                  /* time to reach for it */
+    if (!u.flash_until) u.flash_until = 1;
+    name_offer(id);
+    board_display_unlock();
+}
+
+void ui_tape_named(const char *old, const char *name)
+{
+    board_display_lock(0);
+    ui_browse_tape_named(old, name);
     board_display_unlock();
 }
 
@@ -831,6 +930,7 @@ void ui_library_changed(void)
 {
     board_display_lock(0);
     ui_browse_reload();
+    ui_history_names_changed();
     ui_next_changed();
     board_display_unlock();
 }
@@ -877,6 +977,32 @@ void ui_set_sing(sing_t mic)
 {
     board_display_lock(0);
     u.sing = mic;
+    refresh_level();
+    board_display_unlock();
+}
+
+void ui_set_monitor(monitor_t m)
+{
+    board_display_lock(0);
+    u.mon = m;
+    refresh_level();
+    board_display_unlock();
+}
+
+void ui_show_inputs(void)
+{
+    board_display_lock(0);
+    ui_inputs_open();
+    lv_screen_load_anim(u.scr_inputs, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    ui_inputs_refresh();
+    board_display_unlock();
+}
+
+void ui_inputs_changed(void)
+{
+    board_display_lock(0);
+    ui_inputs_refresh();
+    refresh_codec();
     refresh_level();
     board_display_unlock();
 }
@@ -992,6 +1118,14 @@ void ui_counter_reset(void)
     bool play = is_play_role();
     u.counter_zero = play ? u.play_pos : recorder_elapsed_ms();
     board_display_unlock();
+}
+
+void ui_wake_by_touch(void)
+{
+    board_display_lock(0);
+    for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) lv_indev_wait_release(i);     /* that touch did its job */
+    board_display_unlock();
+    ui_wake();
 }
 
 void ui_wake(void)

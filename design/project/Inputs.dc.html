@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: inputs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="RecordingMic.dc.html" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; height: 32px; padding: 0 14px; text-decoration: none;">DECK</a>
+    <div style="font-size: 20px; font-weight: 700; letter-spacing: 2px;">INPUTS</div>
+    <div style="flex-grow: 1; font-size: 15px; color: #A8A4AE;">12-input USB interface</div>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+  <div style="position: absolute; left: 16px; top: 54px; width: 768px; height: 38px; display: flex; align-items: center; gap: 8px;">
+    <div style="flex-grow: 1; font-size: 16px; font-weight: 600; color: #FFB547;">{{what}}</div>
+    <button type="button" onClick="{{nextRate}}" aria-label="Sample rate" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 96px; height: 38px;">{{rate}} kHz</button>
+    <button type="button" onClick="{{turn}}" aria-label="Show the other inputs" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 96px; height: 38px;">{{range}}</button>
+    <button type="button" onClick="{{all}}" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 96px; height: 38px;">REC ALL</button>
+    <button type="button" onClick="{{link}}" aria-pressed="{{linkSel}}" style="{{linkStyle}}">LINK</button>
+  </div>
+  <div style="position: absolute; left: 9px; top: 100px; display: flex; gap: 4px;">
+    <sc-for list="{{strips}}" as="s" hint-placeholder-count="8">
+      <div style="position: relative; width: 94px; height: 372px; border-radius: 6px; background: #141317;">
+        <button type="button" onClick="{{s.pick}}" aria-pressed="{{s.sel}}" aria-label="Record input {{s.n}}" style="{{s.recStyle}}">{{s.rec}}</button>
+        <div style="position: absolute; left: 14px; top: 54px; width: 16px; height: 8px; border-radius: 2px; background: {{s.lamp}};"></div>
+        <div style="position: absolute; left: 14px; top: 66px; width: 16px; height: 236px; border-radius: 2px; background: #0B0A0C; overflow: hidden;"><div style="position: absolute; left: 0; bottom: 0; width: 16px; height: {{s.level}}; background: {{s.fill}};"></div></div>
+        <div aria-hidden="true" style="position: absolute; left: 44px; top: 229px; width: 12px; height: 2px; background: #B98535;"></div>
+        <input type="range" min="-20" max="50" value="{{s.gain}}" onInput="{{s.set}}" aria-label="Gain of input {{s.n}}" style="position: absolute; left: 51px; top: 70px; width: 28px; height: 228px; margin: 0; writing-mode: vertical-lr; direction: rtl; accent-color: #D3D0D8;">
+        <button type="button" onClick="{{s.zero}}" aria-label="Set input {{s.n}} back to 0 dB" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; position: absolute; left: 6px; top: 312px; width: 82px; height: 32px;">{{s.db}}</button>
+        <div style="position: absolute; left: 0; top: 349px; width: 94px; text-align: center; font-size: 14px; color: #A8A4AE;">{{s.own}}</div>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { first: 0, linked: false, khz: 48, picked: [0, 1, 2, 3], gain: [12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0] }; }
+  renderVals() {
+    const st = this.state, N = 12, sound = [-22, -26, -24, -29, -38, -44, -60, -52, -60, -60, -47, -60];
+    const btn = "display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer;";
+    /* linked: every input has the same gain, as an ambisonic microphone needs */
+    const move = (c, to) => this.setState({ gain: st.gain.map((g, i) => (st.linked || i === c ? to : g)) });
+    const last = Math.min(st.first + 8, N);
+    return {
+      what: `${st.picked.length} of ${N} to FLAC, up to ${st.khz} kHz`, rate: st.khz, range: `${st.first + 1}-${last}  \u203A`,
+      nextRate: () => this.setState({ khz: { 48: 96, 96: 192, 192: 48 }[st.khz] }),
+      turn: () => this.setState({ first: st.first ? 0 : 8 }), all: () => this.setState({ picked: st.gain.map((_, i) => i) }),
+      link: () => this.setState({ linked: !st.linked, gain: st.linked ? st.gain : st.gain.map(() => st.gain[0]) }), linkSel: st.linked ? 'true' : 'false', linkStyle: btn + ' width: 96px; height: 38px;' + (st.linked ? ' background: #FFB547; color: #1A191D;' : ''),
+      strips: Array.from({ length: last - st.first }, (_, i) => {
+        const c = st.first + i, on = st.picked.includes(c), g = st.gain[c], db = sound[c] <= -60 ? -60 : Math.min(0, sound[c] + g);
+        return {
+          n: c + 1, sel: on ? 'true' : 'false', rec: on ? `${c + 1}  REC` : `${c + 1}`, gain: g, db: g ? `${g > 0 ? '+' : ''}${g} dB` : '0 dB', own: c < 4 ? 'on device' : 'in deck',
+          recStyle: btn + ' position: absolute; left: 6px; top: 6px; width: 82px; height: 40px;' + (on ? ' background: #FFB547; color: #1A191D;' : ''),
+          lamp: db >= 0 ? '#FF3B30' : '#3A1512', fill: on ? '#FFB547' : '#5F5B66', level: `${Math.max(0, (db + 60) / 60 * 100)}%`,
+          pick: () => { const p = on ? st.picked.filter((k) => k !== c) : [...st.picked, c]; if (p.length) this.setState({ picked: p }); },
+          set: (e) => move(c, Number(e.target.value)), zero: () => move(c, 0),
+        };
+      }),
+    };
+  }
+}
+</script>
+</body>
+</html>

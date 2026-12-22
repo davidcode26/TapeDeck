@@ -141,7 +141,7 @@ static size_t write_tags(bf_t *f, const rec_tags_t *g)
     if (g->track_no) snprintf(no, sizeof no, "%u", (unsigned)g->track_no);
     const struct { const char *id, *v; } t[] = {
         { "INAM", g->title }, { "IART", g->artist }, { "IPRD", g->album }, { "IGNR", g->genre },
-        { "ITRK", no }, { "ICRD", g->recorded }, { "ICMT", g->comment }, { "ISFT", g->encoder },
+        { "ITRK", no }, { "ICRD", g->recorded }, { "ICMT", g->comment }, { "ISRC", g->source }, { "ILOC", g->place }, { "ISFT", g->encoder },
     };
     size_t n = 12;
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -227,6 +227,9 @@ static void parse_info(bf_t *f, size_t size, wav_info_t *wi)
             else if (!memcmp(b + p, "IPRD", 4)) info_text(wi->album, sizeof wi->album, v, l);
             else if (!memcmp(b + p, "IGNR", 4)) info_text(wi->genre, sizeof wi->genre, v, l);
             else if (!memcmp(b + p, "ICRD", 4)) info_text(wi->recorded, sizeof wi->recorded, v, l);
+            else if (!memcmp(b + p, "ISRC", 4)) info_text(wi->source, sizeof wi->source, v, l);
+            else if (!memcmp(b + p, "ILOC", 4)) info_text(wi->place, sizeof wi->place, v, l);
+            else if (!memcmp(b + p, "ISFT", 4)) wi->ours = l >= 9 && !memcmp(v, "Tape Deck", 9);
             else if (!memcmp(b + p, "ITRK", 4)) { char no[8]; info_text(no, sizeof no, v, l); wi->track_no = (uint16_t)atoi(no); }
             p += 8 + l + (l & 1);
         }
@@ -251,7 +254,7 @@ int wav_parse(bf_t *f, wav_info_t *wi)
             size_t n = len < 40 ? 16 : 40;
             if (bf_read(f, h, n) != n) return -1;
             uint32_t tag = r16(h), ch = r16(h + 2), bits = r16(h + 14);
-            if (tag == 0xFFFE && n == 40) tag = r16(h + 24);
+            if (tag == 0xFFFE && n == 40) { tag = r16(h + 24); wi->placed = true; wi->mask = r32(h + 20); }
             wi->fmt = (wav_fmt_t){ .rate = r32(h + 4), .channels = (uint8_t)ch, .bits = (uint8_t)bits, .is_float = tag == 3 };
             bool ok = (tag == 1 && (bits == 16 || bits == 24 || bits == 32)) || (tag == 3 && bits == 32);
             if (!ok || !ch || ch > WAV_MAX_CH || !wi->fmt.rate || r16(h + 12) != wav_frame_bytes(&wi->fmt)) return -1;

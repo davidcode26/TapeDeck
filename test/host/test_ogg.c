@@ -60,7 +60,7 @@ int main(int argc, char **argv)
     rec_tags_t early = { .title = "Radio Song", .artist = "The Dial Tones" };
     rec_tags_t full = {
         .title = "Radio Song", .artist = "The Dial Tones", .album = "Late Night FM", .genre = "Synthpop",
-        .comment = "Recorded by Tape Deck from Pixel 9 · AAC 256k → Opus 160k", .encoder = "Tape Deck 0.2",
+        .comment = "Recorded by Tape Deck from Pixel 9 · AAC 256k → Opus 160k", .source = "Pixel 9", .encoder = "Tape Deck 0.2",
         .track_id = "c0ffee1234", .recorded = "2026-12-20T21:00:00", .track_no = 3, .track_total = 11,
         .cover_jpeg = cover, .cover_len = cover_len,
     };

@@ -22,11 +22,12 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
       <span style="font-size: 20px; line-height: 20px; font-weight: 800; letter-spacing: 5px;">TAPE DECK</span>
       <span style="font-size: 10px; font-weight: 600; letter-spacing: 3px; color: #A8A4AE;">STEREO CASSETTE DECK</span>
     </div>
-    <span style="padding: 4px 10px; border: 1px solid #FFB547; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #FFB547;">MIC · OPUS</span>
+    <span style="padding: 4px 10px; border: 1px solid #FFB547; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: 1px; color: #FFB547;">USB MIC · FLAC</span>
     <span style="padding: 4px 10px; border: 1px solid #4a4950; border-radius: 4px; font-size: 13px; font-weight: 600; letter-spacing: 1px; color: #C9C5CF;">SD · 61 h of tape</span>
     <span style="display: flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #4a4950; border-radius: 4px; font-size: 13px; font-weight: 600; color: #C9C5CF;">
       <svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M2 4 L10 11 L6 15 V1 L10 5 L2 12" fill="none" stroke="#7FB2FF" stroke-width="1.6" stroke-linejoin="round"></path></svg>OFF
     </span>
+    <a href="History.dc.html" aria-label="History" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 40px; border-radius: 6px; background: #2f2e34;"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="14" rx="1.5" fill="none" stroke="#E9E4DA" stroke-width="1.8"></rect><path d="M2 8.5h16M6.5 1.5v4M13.5 1.5v4" stroke="#E9E4DA" stroke-width="1.8"></path></svg></a>
     <a href="Settings.dc.html" aria-label="Settings" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 40px; border-radius: 6px; background: #2f2e34;">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5" fill="none" stroke="#E9E4DA" stroke-width="2"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="#E9E4DA" stroke-width="2" stroke-linecap="round"></path></svg>
     </a>
@@ -35,7 +36,7 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 
   <div style="position: absolute; left: 16px; top: 56px; width: 488px; height: 316px; box-sizing: border-box; background: #0E0D10; border: 2px solid #2f2e34; border-radius: 14px; box-shadow: inset 0 4px 14px rgba(0,0,0,.7);">
     <div style="position: absolute; left: 12px; top: 11px;">
-      <dc-import name="Cassette" title="2026-12-22 19.30.05" subtitle="Microphones · Tape 08" side="A" art="doodle" spin="on" progress="0.35" footer="TAPE 08" type="MIC" hint-size="460px,290px"></dc-import>
+      <dc-import name="Cassette" title="2026-12-22 19.30.05" subtitle="Microphones · Tape 08" side="A" art="doodle" spin="on" progress="0.35" footer="TAPE 08" type="USB MIC" hint-size="460px,290px"></dc-import>
     </div>
   </div>
 
@@ -56,16 +57,16 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 
   <div style="position: absolute; left: 520px; top: 114px; width: 264px; height: 224px; box-sizing: border-box; padding: 12px 14px; background: #0B0A0C; border: 1px solid #34333a; border-radius: 8px; font-family: 'VT323', monospace; color: #FFB547; display: flex; flex-direction: column; gap: 4px;">
     <div style="display: flex; justify-content: space-between; font-size: 26px; line-height: 26px; letter-spacing: 1px;"><span>RECORDING</span><span>1:24</span></div>
-    <div style="font-size: 20px; line-height: 21px; color: #E8A23C;">Stereo mics → Opus 160</div>
-    <div style="font-size: 18px; line-height: 20px; color: #B98535;">TAPE 08 · 1 CLIP SAVED</div>
+    <div style="font-size: 20px; line-height: 21px; color: #E8A23C;">4 of 12 inputs → FLAC</div>
+    <div style="font-size: 18px; line-height: 20px; color: #B98535; width: 184px;">SAVED 2026-12-22 19.28.11</div>
+    <a href="Name.dc.html" aria-label="Name the recording just saved" style="position: absolute; right: 13px; top: 64px; width: 44px; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547;"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4.5L14 2.5l3.5 3.5-10 10z" fill="currentColor"></path></svg></a>
   </div>
-  <div style="position: absolute; left: 534px; top: 232px; width: 236px; height: 44px; display: flex; align-items: center; gap: 14px;">
-    <button type="button" onClick="{{toggleAuto}}" aria-pressed="{{autoPressed}}" aria-label="Automatic microphone level" style="width: 84px; height: 40px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{autoLabel}}</button>
-    <sc-if value="{{auto}}" hint-placeholder-val="{{ false }}"><span style="font-family: 'VT323', monospace; font-size: 18px; color: #B98535;">sets its own level</span></sc-if>
-    <sc-if value="{{manual}}" hint-placeholder-val="{{ true }}"><input type="range" min="0" max="11" value="{{level}}" onInput="{{setLevel}}" aria-label="Microphone level" style="width: 130px; accent-color: #D3D0D8;"></sc-if>
+  <div style="position: absolute; left: 534px; top: 232px; width: 236px; height: 44px; display: flex; align-items: center; gap: 8px;">
+    <a href="Inputs.dc.html" style="display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; flex: 1; height: 38px; box-sizing: border-box; text-decoration: none;">INPUTS 4/12</a>
+    <button type="button" onClick="{{toggleMon}}" aria-pressed="{{monOn}}" aria-label="Monitor: hear what is being recorded" style="{{monStyle}}"><svg width="20" height="18" viewBox="0 0 20 18" aria-hidden="true"><path d="M1 6h4l5-4v14l-5-4H1z" fill="currentColor"></path><path d="M13 6q2 3 0 6M16 3q4 6 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg></button>
   </div>
   <div style="position: absolute; left: 534px; top: 286px;">
-    <dc-import name="VU" left="0.75" right="0.65" hint-size="236px,40px"></dc-import>
+    <dc-import name="VU" level="0.75" hint-size="236px,40px"></dc-import>
   </div>
 
   <div style="position: absolute; left: 520px; top: 344px; width: 264px; display: flex; gap: 8px;">
@@ -74,7 +75,7 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
   </div>
 
   <div style="position: absolute; left: 16px; top: 394px;">
-    <dc-import name="Keys" down="rec,play" hint-size="640px,64px"></dc-import>
+    <dc-import name="Keys" down="rec,play" middle="{{middle}}" hint-size="640px,64px"></dc-import>
   </div>
 
   <a href="Library.dc.html" aria-label="Open the library" style="position: absolute; left: 672px; top: 394px; width: 112px; height: 60px; box-sizing: border-box; border-radius: 6px; background: #A8784A; box-shadow: 0 4px 0 #6d4a2a, 0 6px 8px rgba(0,0,0,.45); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none;">
@@ -85,12 +86,12 @@ a:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { splits: 0, auto: false, level: 5 }; }
+  constructor(props) { super(props); this.state = { splits: 0, mon: true }; }
   renderVals() {
-    const { auto, level } = this.state;
+    const { mon } = this.state;
     return {
-      auto, manual: !auto, level, autoLabel: auto ? 'AUTO' : 'MANUAL', autoPressed: auto ? 'true' : 'false',
-      toggleAuto: () => this.setState({ auto: !auto }), setLevel: (e) => this.setState({ level: Number(e.target.value) }),
+      middle: mon ? 'volume' : 'wind', monOn: mon ? 'true' : 'false', toggleMon: () => this.setState({ mon: !mon }),
+      monStyle: "display: flex; align-items: center; justify-content: center; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 52px; height: 38px;" + (mon ? ' background: #FFB547; color: #1A191D;' : ''),
       splits: this.state.splits, split: () => this.setState({ splits: this.state.splits + 1 }) };
   }
 }

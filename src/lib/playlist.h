@@ -12,5 +12,10 @@ uint32_t playlist_list(const char *dir, playlist_t **out);
 uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids);
 /* Everywhere a song is listed under `from`, list it as `to`. Returns the number of playlists changed, -1 on an error. */
 int      playlist_replace(const char *dir, const char *from, const char *to);
+/* Names a tape. A recorded one keeps its number ("Tape 07 Rehearsal"), so the recorder still finds it; name "" takes the
+ * label off again. A mix gets just the name. Gives the new file name in *made. 0 on success. */
+int      playlist_rename(const char *dir, const char *old, const char *name, playlist_t *made);
+/* The label of a tape: what comes after "Tape 07 ", or all of it. */
+const char *playlist_title(const char *name);
 /* Saves as the next free "Mix NN" and gives its name. 0 on success. */
 int      playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made);
