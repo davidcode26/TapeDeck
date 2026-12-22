@@ -10,6 +10,8 @@
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
 #include "play/player.h"
+#include "radio/directory.h"
+#include "radio/radio.h"
 #include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
@@ -25,6 +27,9 @@
 #include "audio/usb_spk.h"
 #include "audio/monitor.h"
 #include "app/power.h"
+#include "app/awake.h"
+#include "net/net_wifi.h"
+#include "net/net_clock.h"
 #include "app/volume.h"
 #include "bt/bt_core.h"
 #include "lib/lyrics.h"
@@ -104,6 +109,17 @@ static void speakers_clear(bool scanning)
     if (usb_spk_ready()) ui_speaker_found(&s_usb);
 }
 
+static bool s_picked;                       /* the user picked the speaker being connected */
+static bool s_from_deck;                    /* PLAY brought the speakers up: back to it once one is there */
+
+static void speaker_ready(const char *name)
+{
+    const bool back = s_from_deck && ui_speakers_open();
+    s_from_deck = false;
+    ui_set_speaker(name, true);
+    if (back) ui_show_deck_anim();
+}
+
 static void set_sing(sing_t mic)
 {
     const deck_settings_t *c = app_settings();
@@ -124,7 +140,8 @@ static void play_to(output_t out)
     usb_spk_select(out == OUT_USB);
     if (out == OUT_BT) return;
     bt_source_disconnect();
-    ui_set_speaker(out == OUT_USB ? s_usb.name : k_here.name, out == OUT_BOARD || usb_spk_ready());
+    if (out == OUT_BOARD || usb_spk_ready()) speaker_ready(out == OUT_USB ? s_usb.name : k_here.name);
+    else ui_set_speaker(s_usb.name, false);
 }
 
 /* karaoke: off, the USB microphone if there is one, the deck's own, off */
@@ -148,6 +165,72 @@ static void enter_play(void)
     if (*out != OUT_BT) play_to(*out);
 }
 
+/* ---- radio: played like a tape, and REC records what plays ---- */
+static bool s_told;                        /* the directory: somebody listens to this one */
+
+static void end_radio_tape(void)           /* the radio itself plays on */
+{
+    if (!recorder_radio()) return;
+    recorder_stop();
+    app_state_request(app_state_get());    /* what is kept awake for it */
+    ui_set_taping(false, false);
+}
+
+static void card_full(void)
+{
+    deck_sound(SND_AUTOSTOP);              /* REC comes back up, as at the end of a tape */
+    ui_notice("The SD card is full: no room to record");
+}
+
+static void start_radio_tape(void)
+{
+    if (recorder_radio()) { if (recorder_is_paused()) { recorder_pause(false); ui_set_taping(true, false); } return; }
+    if (recorder_full()) { card_full(); return; }
+    station_t s;
+    radio_station(&s);
+    recorder_radio_station(s.name, s.url);
+    recorder_new_tape();
+    if (recorder_start(app_settings()->rec_mode, REC_IN_RADIO, NULL, false) != ESP_OK) { ui_flash("Can't record: is there an SD card?"); return; }
+    app_state_request(app_state_get());
+    ui_set_taping(true, false);
+    if (app_state_get() == DECK_PAUSED) player_pause(false);        /* nothing comes from a paused radio */
+}
+
+static void tune(const station_t *s)
+{
+    enter_play();
+    end_radio_tape();
+    s_told = false;
+    if (!player_can_start()) ui_flash("Pick a speaker: the radio starts when it connects");
+    player_radio(s);
+}
+
+static void next_station(int by)
+{
+    const int n = saved_count();
+    station_t s;
+    radio_station(&s);
+    const int at = saved_find(&s), to = n ? (at < 0 ? (by > 0 ? 0 : n - 1) : (at + by + n) % n) : -1;
+    if (to < 0 || to == at || !saved_get(to, &s)) { ui_flash("Save more stations to switch here"); return; }
+    tune(&s);
+}
+
+static void radio_event(void)
+{
+    const radio_state_t rs = radio_state();
+    const radio_trouble_t why = radio_trouble();
+    station_t s;
+    radio_station(&s);
+    if (rs == RADIO_ON && !s_told) { s_told = true; dir_listening(&s); }
+    if (rs == RADIO_OFF && why) {
+        end_radio_tape();                  /* what was recorded is kept */
+        static const char *const say[] = { [RADIO_NO_WIFI] = "No Wi-Fi: the radio needs it", [RADIO_NO_ANSWER] = "The station doesn't answer", [RADIO_REFUSED] = "The station isn't there any more",
+                                           [RADIO_CANT_PLAY] = "The deck can't play this station's sound", [RADIO_NO_MEMORY] = "Not enough memory for the radio" };
+        ui_flash(say[why]);
+    }
+    ui_radio_changed();
+}
+
 static bool s_scanning;                    /* a library scan is running */
 static void play_from_at(uint32_t id, uint32_t start_ms);
 static void play_from(uint32_t id) { play_from_at(id, 0); }
@@ -164,6 +247,7 @@ static void play_resume(void)
 static void play_from_at(uint32_t id, uint32_t start_ms)
 {
     enter_play();
+    end_radio_tape();
     if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); ui_show_browse(); return; }
     if (id == LIB_NONE || library_pos_of(id) == LIB_NONE) {
         lib_track_t t;
@@ -313,7 +397,7 @@ static void scan_tick(void)
 {
     static TickType_t last;
     static uint32_t shown;
-    while (app_state_get() == DECK_RECORDING) vTaskDelay(pdMS_TO_TICKS(1000));
+    while (app_state_get() == DECK_RECORDING || recorder_radio()) vTaskDelay(pdMS_TO_TICKS(1000));
     TickType_t now = xTaskGetTickCount();
     if (now - last < pdMS_TO_TICKS(2000)) return;
     last = now;
@@ -325,13 +409,13 @@ static void scan_tick(void)
 
 static void scan_task(void *arg)
 {
-    (void)arg;
     history_played_all(library_heard, scan_tick);           /* for shuffle: the songs known from the index */
     library_scan(scan_tick);
     lib_status_t s;
     library_status(&s);
     if (s.added) history_played_all(library_heard, scan_tick);          /* and the ones just found */
     td_post(TD_EVT_LIBRARY_REBUILT, NULL, 0);
+    awake_release(arg);
     vTaskDelete(NULL);
 }
 
@@ -340,7 +424,8 @@ static void start_scan(void)
 {
     if (s_scanning) return;
     s_scanning = true;
-    if (xTaskCreatePinnedToCore(scan_task, "libscan", 8192, NULL, 2, NULL, 0) != pdPASS) s_scanning = false;
+    awake_t *h = awake_acquire("reading the card");
+    if (xTaskCreatePinnedToCore(scan_task, "libscan", 8192, h, 2, NULL, 0) != pdPASS) { s_scanning = false; awake_release(h); }
 }
 
 static void scan_info(void)
@@ -364,6 +449,7 @@ static void start_tape(void)
 {
     if (app_settings()->rec_source == REC_SRC_BT && !bt_mic_ready()) ui_flash("Waiting for the headset");
     else go(DECK_RECORDING);
+    if (app_state_get() == DECK_RECORDING) ui_notice(NULL);
 }
 
 static void on_key(const td_key_event_t *k)
@@ -371,8 +457,12 @@ static void on_key(const td_key_event_t *k)
     ui_wake();
     deck_state_t st = app_state_get();
     bool play = is_play_state(st);
+    const bool radio = play && player_radio_on(), taping = recorder_radio();
+    if (k->key != TD_KEY_VOL_UP && k->key != TD_KEY_VOL_DOWN) ui_notice(NULL);
     switch (k->key) {
     case TD_KEY_REC:
+        if (radio) { start_radio_tape(); break; }
+        if (recorder_full() && (play || st == DECK_STOPPED || st == DECK_REC_STANDBY)) { card_full(); break; }
         if (play) go(DECK_STOPPED);
         if (app_state_get() == DECK_STOPPED) {
             go(DECK_REC_STANDBY);
@@ -386,15 +476,21 @@ static void on_key(const td_key_event_t *k)
         else if (st == DECK_REC_PAUSED) go(DECK_RECORDING);
         else if (st == DECK_REC_STANDBY && mic_source()) start_tape();
         else if (st == DECK_REC_STANDBY && k->key == TD_KEY_PLAY) bt_sink_remote_play_pause();  /* start the phone */
+        else if (taping) {                                  /* the tape waits, the radio doesn't */
+            const bool p = !recorder_is_paused();
+            recorder_pause(p);
+            ui_set_taping(true, p);
+        }
         else if (st == DECK_PLAYING) player_pause(true);
         else if (st == DECK_PAUSED) player_pause(false);
         else if (k->key == TD_KEY_PLAY && (st == DECK_STOPPED || st == DECK_SPEAKER_PICK)) {
             if (st == DECK_STOPPED && !library_count()) { enter_play(); ui_show_browse(); }
-            else if (st == DECK_STOPPED && !player_can_start()) { enter_play(); ui_show_browse(); }
+            else if (st == DECK_STOPPED && !player_can_start()) { enter_play(); s_from_deck = true; ui_show_browse(); }
             else play_resume();
         }
         break;
     case TD_KEY_STOP:
+        if (taping) { end_radio_tape(); break; }             /* once more for the radio */
         if (st == DECK_PLAYING || st == DECK_PAUSED) {
             if (player_current_id() != LIB_NONE) app_resume_set(player_current_id(), player_position_ms());
             app_resume_flush();
@@ -404,7 +500,8 @@ static void on_key(const td_key_event_t *k)
         else if (st != DECK_STOPPED) { go(DECK_STOPPED); ui_show_deck_anim(); }
         break;
     case TD_KEY_SPLIT:
-        if (st == DECK_RECORDING) { recorder_split_now(); if (!mic_source()) bt_sink_refresh_metadata(); ui_flash("CUT"); }
+        if (taping) { recorder_split_now(); ui_flash("CUT"); }
+        else if (st == DECK_RECORDING) { recorder_split_now(); if (!mic_source()) bt_sink_refresh_metadata(); ui_flash("CUT"); }
         break;
     case TD_KEY_MODE: {
         if (st != DECK_STOPPED && st != DECK_REC_STANDBY) { ui_flash("Stop recording to change TYPE"); break; }
@@ -430,11 +527,13 @@ static void on_key(const td_key_event_t *k)
         break;
     }
     case TD_KEY_FF:
-        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_next(); }
+        if (radio) next_station(1);
+        else if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_next(); }
         else if (st == DECK_PLAYING || st == DECK_PAUSED) { if (k->long_press) player_seek_ms(10000); else player_next(); }
         break;
     case TD_KEY_REW:
-        if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_prev(); }
+        if (radio) next_station(-1);
+        else if (st == DECK_RECORDING || st == DECK_REC_STANDBY) { if (!mic_source()) bt_sink_remote_prev(); }
         else if (st == DECK_PLAYING || st == DECK_PAUSED) { if (k->long_press) player_seek_ms(-10000); else player_prev(); }
         break;
     case TD_KEY_VOL_UP:
@@ -487,7 +586,9 @@ static void handle(int32_t id, void *data)
         break;
     }
     case TD_EVT_SINK_STREAM_STARTED:
-        if (st == DECK_REC_STANDBY) go(DECK_RECORDING);
+        if (st != DECK_REC_STANDBY) break;
+        if (recorder_full()) card_full();
+        else { go(DECK_RECORDING); if (app_state_get() == DECK_RECORDING) ui_notice(NULL); }
         break;
 
     case TD_EVT_TRACK_CHANGED:
@@ -516,7 +617,20 @@ static void handle(int32_t id, void *data)
         case TD_REC_NOTE_SBC_AS_OPUS: ui_flash("Phone sends SBC: recording as Opus"); break;
         case TD_REC_ERR_RATE:     ui_flash("Unsupported sample rate"); break;
         case TD_REC_ERR_CODEC:    ui_flash("Codec error: not recording"); break;
-        case TD_REC_ERR_SD_WRITE: ui_flash("SD card error: is it full?"); break;
+        case TD_REC_ERR_SD_WRITE:              /* the keys come up: nothing is being recorded any more */
+        case TD_REC_ERR_SD_FULL: {
+            const bool full = *(const td_rec_error_t *)data == TD_REC_ERR_SD_FULL;
+            if (recorder_radio()) end_radio_tape(); else if (is_rec_state(st)) go(DECK_STOPPED);
+            ui_wake();
+            if (full) { deck_sound(SND_AUTOSTOP); ui_notice("The SD card is full: the tape has ended"); }
+            else ui_notice("SD card trouble: recording has ended");
+            break;
+        }
+        case TD_REC_NOTE_SD_LOW:
+            snprintf(msg, sizeof msg, "SD card full in under %d minutes", REC_LOW_MIN);
+            ui_wake();
+            ui_notice(msg);
+            break;
         case TD_REC_ERR_MIC:      ui_flash("The microphones stopped"); break;
         case TD_REC_ERR_OVERRUN:  ui_flash("SD card too slow: audio dropped"); break;
         }
@@ -604,7 +718,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_SPEAKER_CONNECTED: {
         const td_peer_t *p = data;
         if (app_settings()->output != OUT_BT) { bt_source_disconnect(); break; }      /* it called us */
-        ui_set_speaker(p->name[0] ? p->name : "Speaker", true);
+        speaker_ready(p->name[0] ? p->name : "Speaker");
         snprintf(msg, sizeof msg, "Connected to %s", p->name[0] ? p->name : "the speaker");
         ui_flash(msg);
         s_vol_bt.kind = VOL_BT;
@@ -622,9 +736,10 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_SPEAKER_DISCONNECTED:
         s_vol_bt.kind = VOL_NONE;
-        if (app_settings()->output != OUT_BT) break;
+        if (app_settings()->output != OUT_BT || *(const td_spk_gone_t *)data == TD_SPK_CHANGED) break;
         ui_set_speaker(NULL, false);
-        if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
+        if (*(const td_spk_gone_t *)data == TD_SPK_NO_ANSWER) { if (s_picked) ui_flash("The speaker didn't answer. Is it on?"); s_picked = false; }
+        else if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
         break;
     case TD_EVT_SPEAKER_REMOTE: {
         /* the speaker's own buttons: STOP there means pause here (don't eject the tape) */
@@ -638,6 +753,17 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_PLAYBACK_TRACK: {
         const td_now_playing_t *np = data;
+        if (np->radio) {
+            static char last[2 * TD_META_STR];                  /* it is said again when the way it plays is known */
+            char now[2 * TD_META_STR];
+            snprintf(now, sizeof now, "%s\n%s", np->album, np->title);
+            ui_set_now_playing(np);
+            ui_set_lyrics(NULL);
+            if (!strcmp(now, last) && player_position_ms() > 3000) break;
+            memcpy(last, now, sizeof last);
+            history_play_start(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->album, "", 0);
+            break;
+        }
         s_last_id = np->id;
         app_resume_set(np->id, 0);
         history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
@@ -650,6 +776,7 @@ static void handle(int32_t id, void *data)
         td_play_state_t ps = *(const td_play_state_t *)data;
         if (ps == TD_PLAY_PAUSED) app_resume_flush();
         if (ps == TD_PLAY_STOPPED) history_play_end();
+        if (ps == TD_PLAY_STOPPED) end_radio_tape();
         if (!is_play_state(st)) break;
         if (ps == TD_PLAY_PLAYING) app_state_request(DECK_PLAYING);
         else if (ps == TD_PLAY_PAUSED || ps == TD_PLAY_WAITING) app_state_request(DECK_PAUSED);
@@ -682,6 +809,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_PLAY_LIST: {
         const td_list_req_t *r = data;
         enter_play();
+        end_radio_tape();
         if (!player_can_start()) ui_flash("Pick a speaker: the music starts when it connects");
         player_play_list(r->ids, r->n, r->first, r->shuffle);        /* takes the list */
         ui_set_modes(r->shuffle, app_settings()->repeat);
@@ -732,7 +860,7 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_FX: {                       /* the effects are set already; is their song playing? */
         const td_fx_req_t *r = data;
-        if (st == DECK_RECORDING || st == DECK_REC_PAUSED) { ui_workbench_say("Stop recording to listen"); break; }
+        if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) { ui_workbench_say("Stop recording to listen"); break; }
         enter_play();
         if (!player_can_start()) ui_workbench_say("No speaker yet: press PLAY on the deck and pick one");
         if (player_current_id() == r->id) { player_pause(false); break; }
@@ -759,6 +887,7 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_SET_CLOCK:
         clock_set((time_t)*(const int64_t *)data);
+        net_clock_now();
         history_clock_was_set();
         ui_settings_changed();
         break;
@@ -769,13 +898,15 @@ static void handle(int32_t id, void *data)
         if (is_peer(p, &s_usb)) { play_to(OUT_USB); snprintf(msg, sizeof msg, "Playing on %s", s_usb.name); ui_flash(msg); break; }
         if (app_settings()->output != OUT_BT) play_to(OUT_BT);
         ui_set_speaker(p->name[0] ? p->name : "Speaker", false);
+        s_picked = true;
         bt_source_connect(p->bda);
         break;
     }
     case TD_EVT_UI_SCAN:
-        enter_play();
-        speakers_clear(true);
-        bt_source_scan(10);
+        if (!*(const bool *)data) { bt_source_scan_stop(); break; }
+        /* not while one connects, nor through the music on its way to one: it asks again in a second */
+        if (!is_play_state(st) || bt_source_connecting() || (st == DECK_PLAYING && app_settings()->output == OUT_BT)) break;
+        if (bt_source_scan(10) == ESP_OK) ui_speakers_scanning();
         break;
     case TD_EVT_UI_SHUFFLE: {
         bool on = *(const bool *)data;
@@ -793,6 +924,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_BROWSE:
         if (st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED) break;
         enter_play();
+        s_from_deck = false;
         ui_show_browse();
         break;
     case TD_EVT_UI_SETTINGS:
@@ -821,6 +953,54 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_DECK:
         ui_show_deck_anim();
         break;
+
+    case TD_EVT_UI_WIFI: {
+        const td_wifi_req_t *r = data;
+        switch (r->what) {
+        case TD_WIFI_ON:     net_switch(true); net_clock_now(); break;
+        case TD_WIFI_OFF:    net_switch(false); break;
+        case TD_WIFI_JOIN:   net_join(r->ssid, r->pass, r->hidden); break;
+        case TD_WIFI_FORGET: net_forget(r->ssid); break;
+        }
+        ui_settings_changed();
+        break;
+    }
+    case TD_EVT_WIFI:
+        ui_net_changed();
+        break;
+    case TD_EVT_UTC: {
+        const bool was = clock_is_set();
+        if (clock_utc(*(const int64_t *)data)) {
+            if (!was) history_clock_was_set();
+            ui_settings_changed();
+        }
+        ui_net_changed();
+        break;
+    }
+
+    case TD_EVT_RADIO:
+        radio_event();
+        break;
+    case TD_EVT_STATIONS:
+        ui_stations_changed();
+        break;
+    case TD_EVT_UI_RADIO:
+        ui_show_radio();
+        break;
+    case TD_EVT_UI_TUNE:
+        tune((const station_t *)data);
+        ui_show_deck_anim();
+        break;
+    case TD_EVT_UI_SAVE_STATION: {
+        const station_t *s = data;
+        switch (saved_toggle(s)) {
+        case SAVED_IN: case SAVED_OUT: break;
+        case SAVED_FULL:  snprintf(msg, sizeof msg, "There is room for %d stations: remove one first", ST_SAVED); ui_note(msg); break;
+        case SAVED_ERROR: ui_note("Couldn't save the station: is the SD card full or missing?"); break;
+        }
+        ui_stations_changed();
+        break;
+    }
 
     case TD_EVT_POWER_LET_GO:                 /* PLAY picks the song up again where it was */
         if (st != DECK_PLAYING && st != DECK_RECORDING && ui_is_dark()) go(DECK_STOPPED);

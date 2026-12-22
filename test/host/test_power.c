@@ -1,6 +1,8 @@
 /* When the deck may sleep, and what the power log makes of the fuel gauge's readings. */
+#include "app/awake.h"
 #include "app/power_log.h"
 #include "app/power_rule.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,25 +10,63 @@
 
 static pr_do_t run(pr_t *r, pr_in_t in, uint32_t *now, uint32_t sec) { pr_do_t d = PR_AWAKE; while (sec--) d = pr_next(r, &in, *now += 1000); return d; }
 
+static void *taker(void *arg)
+{
+    awake_t *mine = NULL;
+    for (int i = 0; i < 50000; i++) {
+        awake_t *h = awake_acquire(arg), *g = awake_acquire(arg), *k = awake_acquire(arg);
+        awake_keep(&mine, arg, i & 1);
+        if (!awake_held()) abort();
+        awake_release(h); awake_release(g); awake_release(k);
+    }
+    awake_keep(&mine, arg, false);
+    return NULL;
+}
+
+static void handles(void)
+{
+    char n[40];
+    CHECK(!awake_held());
+    awake_t *a = awake_acquire("recording"), *b = NULL;
+    awake_keep(&b, "Wi-Fi", true); awake_keep(&b, "Wi-Fi", true);
+    awake_names(n, sizeof n); CHECK(awake_held() && !strcmp(n, "recording, Wi-Fi"));
+    awake_release(a); awake_release(NULL); CHECK(awake_held());
+    awake_keep(&b, "Wi-Fi", false); awake_keep(&b, "Wi-Fi", false); CHECK(!awake_held());
+    awake_t *all[20];                                       /* more than there is room for: none is lost */
+    for (int i = 0; i < 20; i++) all[i] = awake_acquire("x");
+    awake_names(n, 10); CHECK(strlen(n) < 10);
+    for (int i = 0; i < 20; i++) { CHECK(awake_held()); awake_release(all[i]); }
+    CHECK(!awake_held());
+    pthread_t t[6];
+    for (int i = 0; i < 6; i++) pthread_create(&t[i], NULL, taker, "task");
+    for (int i = 0; i < 6; i++) pthread_join(t[i], NULL);
+    CHECK(!awake_held());
+}
+
 int main(void)
 {
     /* every combination: asleep only when nothing at all speaks against it */
-    for (int m = 0; m < 128; m++) {
-        pr_in_t in = { m & 1, m & 2, m & 4, m & 8, m & 16, m & 32, m & 64 };
+    for (int m = 0; m < 32; m++) {
+        pr_in_t in = { m & 1, m & 2, m & 4, m & 8, m & 16 };
         pr_t r = { 0 };
         uint32_t now = 0xFFFFFFFFu - 5000;                       /* the clock wraps around on the way */
         pr_do_t d = run(&r, in, &now, 10);
-        bool may = in.dark && in.on_battery && !in.moving && in.stopped && !in.working && !in.usb;
+        bool may = in.dark && in.on_battery && !in.held && !in.waiting;
         CHECK((d == PR_SLEEP) == (may && !in.radio) && (d == PR_RADIO_OFF) == (may && in.radio));
-        if (d == PR_AWAKE) { d = run(&r, in, &now, 1000); CHECK((d == PR_LET_GO) == (in.dark && in.on_battery && !in.moving && !in.stopped && !in.working)); }
+        if (d == PR_AWAKE) { d = run(&r, in, &now, 1000); CHECK((d == PR_LET_GO) == (in.dark && in.on_battery && in.waiting)); }
     }
     /* left paused for 14 minutes, looked at, left again: another whole quarter of an hour */
     pr_t r = { 0 };
     uint32_t now = 0;
-    pr_in_t paused = { .dark = true, .on_battery = true, .radio = true }, lit = paused;
+    pr_in_t paused = { .dark = true, .on_battery = true, .waiting = true, .radio = true }, lit = paused;
     lit.dark = false;
     CHECK(run(&r, paused, &now, 14 * 60) == PR_AWAKE && run(&r, lit, &now, 1) == PR_AWAKE);
     CHECK(run(&r, paused, &now, 14 * 60) == PR_AWAKE && run(&r, paused, &now, 61) == PR_LET_GO);
+
+    /* the last one lets go: three quiet seconds first */
+    pr_in_t held = { .dark = true, .on_battery = true, .held = true }, free_ = { .dark = true, .on_battery = true };
+    r = (pr_t){ 0 }; CHECK(run(&r, held, &now, 3600) == PR_AWAKE && run(&r, free_, &now, 3) == PR_AWAKE && run(&r, free_, &now, 1) == PR_SLEEP);
+    handles();
 
     /* the current gets too small to see once the screen is dark; a charger is still noticed */
     CHECK(pr_on_battery(false, true, true, false, false) && pr_on_battery(true, true, false, false, true));

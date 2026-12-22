@@ -1,6 +1,6 @@
 #!/bin/sh
-# exFAT test (macOS): the patched ESP-IDF FatFs against a 64 GB exFAT "SDXC card" (a sparse image, a few MB
-# on disk). Works only on the disk image it creates; never on a real disk.
+# exFAT test (macOS): the patched ESP-IDF FatFs against exFAT "SDXC cards" of 64 GB and 2 TB (sparse
+# images, a few MB on disk). Works only on the disk image it creates; never on a real disk.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -13,16 +13,7 @@ attach() { hdiutil attach -imagekey diskimage-class=CRawDiskImage "$@" "$OUT/car
 python3 "$ROOT/tools/fatfs_patch/patch_fatfs.py"
 FF="$ROOT/components/fatfs"
 
-echo "== macOS formats a 64 GB card: MBR + exFAT"
-truncate -s 64g "$OUT/card.img"
-DEV=$(attach -nomount)
-diskutil partitionDisk "$DEV" MBR ExFAT TDTEST 100% >/dev/null
-VOL=$(diskutil info "${DEV}s1" | sed -n 's/^ *Mount Point: *//p')
-mkdir -p "$VOL/TapeDeck/Library/Björk"
-printf 'hello from mac' > "$VOL/TapeDeck/Library/Björk/Jóga – 音楽.txt"
-hdiutil detach "$DEV" >/dev/null; DEV=
-
-echo "== build FatFs with the firmware's settings and run"
+echo "== build FatFs with the firmware's settings"
 mkdir -p "$OUT/inc/freertos"
 { grep -hE '^CONFIG_(FATFS|WL)_' "$ROOT/sdkconfig.korvo1" | sed -E 's/^([A-Z0-9_]+)=y$/#define \1 1/; s/^([A-Z0-9_]+)=(.*)$/#define \1 \2/'; } > "$OUT/inc/sdkconfig.h"
 echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
@@ -30,6 +21,17 @@ echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
 cc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize=alignment -include sys/param.h \
    -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" \
    "$FF/src/ff.c" "$FF/src/ffunicode.c" "$FF/port/linux/ffsystem.c" "$HERE/test_exfat.c" -o "$OUT/test_exfat"
+card() {                       # GB as sold, bytes
+echo "== macOS formats a $1 GB card: MBR + exFAT"
+rm -f "$OUT/card.img"
+truncate -s "$2" "$OUT/card.img"
+DEV=$(attach -nomount)
+diskutil partitionDisk "$DEV" MBR ExFAT TDTEST 100% >/dev/null
+VOL=$(diskutil info "${DEV}s1" | sed -n 's/^ *Mount Point: *//p')
+mkdir -p "$VOL/TapeDeck/Library/Björk"
+printf 'hello from mac' > "$VOL/TapeDeck/Library/Björk/Jóga – 音楽.txt"
+hdiutil detach "$DEV" >/dev/null; DEV=
+
 "$OUT/test_exfat" "$OUT/card.img"
 
 echo "== macOS checks the file system and reads the file back"
@@ -46,4 +48,9 @@ want[100:107] = b"PATCHED"
 assert got == want, "content differs"
 print("identical:", len(got), "bytes")
 PY
+hdiutil detach "$DEV" >/dev/null; DEV=
+}
+
+card 64 64000000000
+card 2000 2000398934016         # its last sectors need all 32 bits
 echo "EXFAT TEST PASSED"

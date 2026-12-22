@@ -49,7 +49,7 @@ The table describes the Korvo-1; §2.2 lists what differs on the Waveshare board
 | Item | Detail | Used for |
 |------|--------|----------|
 | SoC/module | ESP32-S31-WROOM-3: dual-core RISC-V @ 320 MHz, 16 MB flash, 16 MB PSRAM | Everything |
-| Radio | Wi-Fi 6, **Bluetooth 5.x dual-mode (BR/EDR + LE)**, 802.15.4 | A2DP/AVRCP, LE Audio, future Wi-Fi |
+| Radio | Wi-Fi 6, **Bluetooth 5.x dual-mode (BR/EDR + LE)**, 802.15.4 | A2DP/AVRCP, LE Audio, Wi-Fi (§9.2) |
 | Display | 4.3" **800 × 480** RGB565 parallel RGB LCD subboard (ESP32-S3-LCD-EV-Board-SUB3), GT1151 capacitive touch | Cassette UI |
 | Storage | microSD, 4-bit SDMMC (SDIO 3.0 capable) | Library |
 | Audio | ES8389 codec + NS4150B 3 W amp, 2 mics | Local monitor speaker (see note), boot chime |
@@ -117,6 +117,9 @@ so the percentage may be off until it matches the battery.
 | `monitor` | 0 | 14 | Plays what is being recorded; the recording never waits for it |
 | `usb_lib` | 0 | 10 | USB host library |
 | `lvgl` | 1 | 4 | UI rendering at 30 fps |
+| `radio` | 0 | 6 | Internet radio: fetches the station into a 512 KB buffer |
+| `net` | 0 | 4 | Wi-Fi: joins, leaves, looks around |
+| `stations` | 0 | 3 | Asks the station directory |
 | `libscan`, `sounds`, `power` | 0 | 2 | Library scan, deck sounds, when to sleep |
 | `jobs` | 1 | 0 | Workbench: converting and effects, only with time nobody else wants |
 
@@ -351,14 +354,15 @@ default).
 ├── Stems/                              (reserved for the separation companion, §10.3)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
+├── stations.m3u                        (saved radio stations, §5.16)
 ├── labels.txt                          (names and places used lately, §5.15)
 └── index.bin                           (library cache, rebuilt if missing)
 ```
 
-- **Card:** SDHC (FAT32) or SDXC (exFAT) as sold, Class 10 / U1 or better, with an MBR partition table
+- **Card:** SDHC (FAT32) or SDXC (exFAT) up to 2 TB as sold, Class 10 / U1 or better, with an MBR partition table
   or none (GPT isn't supported). The deck never formats a card itself. ESP-IDF hard-codes exFAT off
   (`FF_FS_EXFAT 0`, no Kconfig option), so `tools/fatfs_patch/patch_fatfs.py` generates `components/fatfs`
-  with it on before every build. `test/host/exfat.sh` checks that driver against an image made by macOS.
+  with it on before every build. `test/host/exfat.sh` checks that driver against images of 64 GB and 2 TB made by macOS.
 - **Several tasks on one card:** the recorder, the player, the converter and the library scan each use the card at once. FatFs lets one
   in at a time, and with `CONFIG_FATFS_FS_LOCK` it refuses to delete, rename or overwrite a file that is open elsewhere. Up to 12 files
   can be open. A playlist or library index caught by a power cut while being replaced is put back at the next start.
@@ -386,6 +390,9 @@ default).
   if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
   MP3s; speed on the board is not measured yet.
 - **Free-space gauge:** shown as remaining "minutes of tape" at the current bitrate.
+- **A full card** (as built): the recorder looks at the free space every 2 s. Under 32 MB it closes the file, ends the tape and says so; that leaves room for the index
+  of a long .m4a and for repairs. From how fast the card fills it warns once when less than 10 minutes are left. A write that fails ends the tape too, without
+  another attempt; the unfinished file keeps its journal and `.tag` and is repaired at the next start. `test_mic.c` does both to each kind of recording.
 
 ### 5.10 Microphones (as built)
 
@@ -501,6 +508,24 @@ always optional: a pencil in History, in the open case and, for 12 s, beside SAV
 
 ---
 
+### 5.16 Internet radio (as built, not yet run on hardware)
+
+Played like a tape, and recorded from there: the player takes the station's frames from the tuner, decodes them for the speaker and hands the same frames to the recorder.
+
+- **Tuner** (`radio/radio`): one task fetches into 512 KB of PSRAM (13 s at 320 kbit/s, 32 s at 128). Sound begins with 2 s in hand, after a dropout with 5 s. Broken connections are
+  tried again after 1 s to 15 s, for ten minutes. Holds a network and a stay-awake handle while tuned in; PAUSE lets both go, and PLAY goes on with what is on then.
+- **Streams** (`radio/air`): MP3, AAC and AAC+ over http or https, up to six redirects, `.pls` and `.m3u` on the way, song titles out of the stream (ICY). Each frame's header is
+  checked, so a cut in the data costs a frame. No HLS, Ogg, Opus or FLAC.
+- **Recording** as sent, nothing encoded: `.mp3` with an ID3v2.4 tag in a fixed 4 KB at the front, or `.m4a`. Tags: `STREAM_URL` (MP3) or `stream_url` (M4A) beside the station's name. A file for each announced
+  song if *splitting* is on, no attempt at finding the exact cut.
+- **Stations:** the public-domain directory at radio-browser.info, by country, state, and words (name, else kind of music), up to 120, the most popular first. It has no cities and no search by
+  distance. Saved ones, up to 100, in `stations.m3u`. A station's place on FM is only known when its name says it.
+- **Without Wi-Fi:** if it is off or no network is saved, RADIO (or a tap on a station) opens the Wi-Fi page over the stations; it closes by itself once any network is joined,
+  and what couldn't be asked is asked then. With a saved network out of reach the page stays, says so and has a WI-FI button, on MY STATIONS too.
+- **Certificates** are checked against ESP-IDF's bundle, their dates aren't: the clock may never have been set.
+- **Memory:** ring, lists, task stacks, TCP/IP and encryption buffers are in PSRAM where the IDF lets them.
+- **To check on hardware:** Wi-Fi with a Bluetooth speaker (one antenna), free internal memory with Bluetooth, Wi-Fi and https together, and AAC+ stations.
+
 ## 6. PLAY: Bluetooth speaker playback
 
 > **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The library
@@ -511,10 +536,11 @@ always optional: a pencil in History, in the open case and, for 12 s, beside SAV
 ### 6.1 Finding a speaker
 
 - **PLAY** with no speaker connected opens the **tuning dial**: a horizontal FM-style dial whose
-  needle sweeps while an inquiry scan runs (10 s). Each audio sink found appears as a station
-  marker on the dial and as a row in the list below (name, signal bars).
+  needle sweeps, over the band Bluetooth is in (2400 to 2480 MHz). It scans for as long as the dial is open, 10 s at a time, except while a speaker connects and
+  while the tape plays over Bluetooth. Each audio sink found appears as a station marker on the dial and as a row in the list below (name, signal bars), and goes
+  again when two scans have missed it. Their places on the dial are made up: Bluetooth hops over the whole band.
 - Tap a station to connect. The last speaker is remembered and reconnects automatically the next
-  time PLAY is pressed. A long press on PLAY forces a rescan.
+  time PLAY is pressed. Once one is connected the dial goes away, back to the deck if PLAY brought it up, else to the tapes.
 - Only devices whose Class of Device includes *Rendering/Audio* are listed.
 
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
@@ -641,7 +667,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   history doesn't matter. `test/host/test_history.c` checks 80 years, 3.5 million entries.
 - **Without a clock** entries go to `undated.tsv` with the time since power-on. Setting the clock dates
   the ones from this session; older ones stay listed as *Before the clock was set*.
-- **Clock:** local time, no time zones; summer time is changed by hand. Waveshare: PCF85063A with a coin cell.
+- **Clock:** local time, no time zones to pick; summer time is changed by hand. Set once, it is kept right over Wi-Fi (§9.2). Waveshare: PCF85063A with a coin cell.
   Korvo-1: lost at power-off.
 - **Erasing** all of it is in Settings, behind a question, away from the buttons used every day.
 - **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, faded titles
@@ -682,12 +708,12 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 | Element | Real-world reference | In Tape Deck |
 |---------|----------------------|--------------|
 | Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label |
-| Reels | Hubs visible through the window | Spin while recording/playing. Wound-tape amount tracks progress |
+| Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress |
 | REC lamp | Red LED next to the REC key | Blinks in standby, solid while recording, mirrored on the board's LED |
 | Transport keys | Chunky silver piano keys | Touch buttons with a 3D "pressed down" state; REC is red |
 | Tape counter | 3-digit mechanical counter with reset button | Rolling digits. Tap to reset, like the real thing |
 | VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 20-segment LED bar in the display window (−36…0 dBFS, top three red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. DIRECT recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
-| Tuning dial | FM radio dial with a red needle | Speaker discovery and Auracast stations |
+| Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
 | Tape carousel | Spinning cassette rack on the shelf | Library |
 | Sounds (optional) | *Clunk* of keys, motor whirr, auto-stop | Short samples on the onboard speaker; can be muted. *As built:* synthesized at boot (no sample files) at 16 kHz: clunk for REC/PLAY/STOP/PAUSE, click for SPLIT/TYPE, motor whirr for FF/REW, auto-stop thunk at the end of the tape. The speaker's own buttons don't clunk |
@@ -715,6 +741,9 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates.
 11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
 12. **Name:** name, place, suggestions and keyboard, for a recording or a tape.
+13. **Wi-Fi:** on/off, the tuning dial with up to 12 networks as stations, networks around and saved, with signal strength and FORGET; the same keyboard for the password.
+14. **Radio stations:** the FM dial, MY STATIONS and FIND (country, state, search), SAVE and REMOVE; a tap plays and goes back to the deck.
+15. **Radio on air:** the deck with the song and station on the label; REC records it.
 
 ---
 
@@ -723,7 +752,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has Type, Opus bitrate,
 > split on track change, shortest song kept, keep partial songs, shuffle, repeat, resume,
 > reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the board LED,
-> history on/off, **Erase all history** (asks first), clock, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
+> history on/off, **Erase all history** (asks first), clock, Wi-Fi, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
 > storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
 > choices. "Screen dim" is a black screen (the backlight also goes off on the Waveshare board) that any
 > tap or key brings back. It stays on while recording or playing (the cassette shows the
@@ -759,15 +788,35 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 |------|---------------|
 | Always | The processor drops from 320 to 80 MHz whenever it has nothing to do |
 | Screen dark | Backlight and display controller off, no more frames read from memory; no meters; touch read 20 times a second |
-| On battery, dark, stopped, no jobs, nothing on USB | Bluetooth off, light sleep. All memory is kept. A touch or BOOT wakes it |
+| On battery, dark, stopped, nobody holding it awake | Bluetooth off, light sleep. All memory is kept. A touch or BOOT wakes it |
 | 10 minutes later (setting) | Touch controller asleep (0.07 to 0.12 mA instead of 3.3, by its datasheet) and card switched off. BOOT wakes it |
 
-- The rules are in `app/power_rule`, tested on a computer; `app/power` carries them out. Drivers that are busy hold sleep off themselves.
+- **Stay-awake handles** (`app/awake`), like power assertions on iOS: whoever needs the deck awake holds one. Now: recording, playing,
+  reading the card, workbench jobs, anything on USB, Wi-Fi while its radio is on. It sleeps once none are held. Each has a name, and in the dark on battery the log
+  says who keeps it awake. Two things hold none, because sleep switches them off instead of waiting: a deck left paused (after 15 minutes), and idle Bluetooth.
+- The rules are in `app/power_rule`, tested on a computer; `app/power` carries them out.
 - **No deep sleep:** the board can't switch off its voltage converters, power LED or USB 5 V, so it would save little more, and waking is a restart.
 - **`power.csv`** (`app/power_log`) shows what each state really costs.
 - **To check on hardware:** both ways of waking, the display coming back, whether the panel minds being without a signal, Bluetooth
   starting again after it was switched off, and the figures. Then `CONFIG_BT_CTRL_SLEEP_ENABLE`, which rests the radio between packets.
 - The Korvo-1 has no battery, so only the first row applies to it.
+
+### 9.2 Wi-Fi (as built, not yet run on hardware)
+
+- **On demand** (`net/net_hold`): whoever needs the network holds a handle, from a fixed set of six. While anyone holds one the
+  Wi-Fi tries to connect and keeps trying; when the last is let go it goes off and gives its memory back. A callback tells the holder when the network
+  becomes available and when it no longer is, or can't be had for now. Nothing else switches it off but the user, neither Bluetooth nor sleep: the
+  Wi-Fi holds a stay-awake handle while its radio is on.
+- **The page** scans again and again, a second apart, and shows networks at their channel's frequency (2.4 GHz only: the chip has no 5 GHz). One the user picks closes it once connected.
+- **Holders now:** the internet radio while tuned in (§5.16), the pages for it and for Wi-Fi (while the screen is lit), and the clock once a day (`net/net_clock`): it gives up after a minute, tries again half an hour later, and doesn't try while
+  the screen is dark.
+- **Networks** (`net/net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
+  vain it waits 5 s to 5 min. A new network is saved once it has given an address. An open network with the name of a saved one with a password is never joined.
+- **Security:** WPA2, WPA3 and open (with OWE where offered). No WEP, WPA, enterprise logins or web sign-in pages.
+- **Time:** SNTP from `pool.ntp.org` gives UTC. The zone is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
+- **Memory:** buffers in PSRAM where possible, none of the speed options that put code in internal RAM. What it takes is in the log each time it starts.
+- **To check on hardware:** joining at all, internal memory with Bluetooth and Wi-Fi up together (fixed use is 123 KB of data on the Waveshare board), and Bluetooth recording while the clock connects, and while the Wi-Fi page scans. Espressif lists
+  classic Bluetooth connections beside a Wi-Fi station as stable on this chip, but says nothing about A2DP in particular.
 
 ---
 
@@ -775,7 +824,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ### 10.1 Web playlist manager (Wi-Fi)
 
-- Settings → *Web access* starts Wi-Fi (station mode, or a "TapeDeck-XXXX" AP) and an HTTP
+- Settings → *Web access* holds the Wi-Fi (§9.2) and starts an HTTP
   server with mDNS name `tapedeck.local`.
 - A single-page web app (served from the `assets` LittleFS partition) for: browsing the library
   with art, editing tags, renaming/deleting tracks, building and reordering **mixtapes**
@@ -850,7 +899,7 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | **M1: Record DIRECT** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
 | **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in DIRECT, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
 | **M3: Play** ✅ code complete, not yet run on hardware | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
-| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
+| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M6: LE Audio** | LC3 unicast sink, Auracast "radio" |
 | **M7+** | Web manager, DJ mode, stem companion |
 
@@ -865,7 +914,8 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | Phones that send no metadata/art | Untagged files | "Unknown Artist/Tape NN Track MM" naming; editable later via the web UI |
 | PSRAM bandwidth (RGB LCD refresh + audio) | UI tearing / audio underrun | Bounce buffers, 30 fps UI cap, audio tasks at higher priority |
 | Bluedroid Target patch (track info, cover art) | Breaks on IDF updates; speakers reject the 1.6 record | Exact-match patching fails the build loudly on IDF changes; delete `components/bt` to fall back to stock |
-| SD card removal mid-recording | Corrupt file | Fragmented MP4 + recovery on boot; "Don't eject the tape!" warning |
+| SD card removal mid-recording | Corrupt file | Journals + recovery on boot; the deck says the card has failed |
+| Wi-Fi and a Bluetooth speaker on one antenna | Radio stutters | 512 KB buffer; the deck's own or a USB speaker doesn't need Bluetooth |
 
 ---
 

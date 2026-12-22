@@ -49,7 +49,8 @@ static bool opus_open(uint8_t ch, void **h)
 static bool aac_open(decoder_t *d)
 {
     esp_aac_dec_cfg_t c = ESP_AAC_DEC_CONFIG_DEFAULT();
-    c.sample_rate = d->rate;
+    c.sample_rate = d->in_rate;
+    c.aac_plus_enable = d->in_rate <= 24000;                      /* the upper half may be hidden in it; nothing says so */
     c.channel = d->ch;
     c.bits_per_sample = 16;
     c.no_adts_header = true;
@@ -60,7 +61,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
 {
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
     if (!media_playable(mi)) { ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
-    if (d->fmt == mi->fmt && d->rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
+    if (d->fmt == mi->fmt && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
         (!d->streams || !memcmp(d->map, mi->stream_map, d->ch))) {
         if (d->fmt != MF_M4A) decoder_reset(d);
         return true;
@@ -70,7 +71,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
         d->cap = 6 * 1024 * 4;
         if (!(d->pcm = heap_caps_malloc(d->cap, MALLOC_CAP_SPIRAM))) return false;
     }
-    d->rate = rate;
+    d->rate = d->in_rate = rate;
     d->ch = mi->channels;
     bool ok = true;
     if (mi->fmt == MF_M4A) {
@@ -185,6 +186,7 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         }
         if (rc != ESP_AUDIO_ERR_OK) return -1;
         uint8_t ch = info.channel ? info.channel : d->ch;
+        if (d->fmt == MF_M4A && info.sample_rate) d->rate = info.sample_rate;
         if (out.decoded_size) give(ctx, d->pcm, out.decoded_size / (2u * ch), ch);
         if (d->fmt != MF_M4A || !in.consumed) break;              /* Opus, MP3: one packet per call */
         in.buffer += in.consumed;

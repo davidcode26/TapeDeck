@@ -106,7 +106,7 @@ rm -rf "$OUT/flac"
 echo "== names and places in finished files, and the power failing at any point of that"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/lib/labels.c" "$HERE/test_tags.c" -o "$OUT/test_tags" -lm
+   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/lib/labels.c" "$HERE/test_tags.c" -o "$OUT/test_tags" -lm
 mkdir -p "$OUT/tags" && "$OUT/test_tags" "$OUT/tags" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT/wav/big.wav"
 rm -rf "$OUT/tags" "$OUT/wav/big.wav"
 
@@ -180,9 +180,9 @@ cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra 
 "$OUT/test_denoise" "$OUT/say.wav" "$OUT/babble.wav" "$OUT"
 
 echo "== microphones to .opus: the real recorder on fake hardware"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card\"" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 "-DTD_ROOT=\"$OUT/card\"" \
    -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" "$ROOT/src/rec/rec_files.c" \
-   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
+   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
    "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
 mkdir -p "$OUT/card"
 "$OUT/test_mic" > "$OUT/mic.txt"
@@ -200,9 +200,9 @@ print(f"{len(n)} blocks in order, one gap of {gaps[0]} at the pause")
 PYEOF
 
 echo "== a card that can't hold longer files: on to the next one without a gap"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/card2\"" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 "-DTD_ROOT=\"$OUT/card2\"" \
    -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" \
-   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
+   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
    "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
 mkdir -p "$OUT/card2"
 "$OUT/test_mic2" > "$OUT/mic2.txt"
@@ -236,8 +236,24 @@ cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fak
 "$OUT/test_volume"
 
 echo "== when it may sleep, and the power log"
-cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
+cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/app/awake.c" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
 "$OUT/test_power"
+
+echo "== Wi-Fi: which network and when, who needs it, and the time zone"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/net/net_brain.c" "$ROOT/src/net/net_hold.c" "$HERE/test_net.c" -o "$OUT/test_net"
+"$OUT/test_net"
+
+echo "== radio: what stations and their directory send, whole and damaged, and MP3 files made of it"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_radio.c" -o "$OUT/test_radio" -lm
+mkdir -p "$OUT/radio" && "$OUT/test_radio" "$OUT/radio"
+
+echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"
+for s in thread address,undefined; do
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
+  "$OUT/test_tuner"
+done
 
 echo "== any number of channels to any other"
 cc -std=c11 -D_DEFAULT_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_chan_mix.c" -o "$OUT/test_chan_mix" -lm

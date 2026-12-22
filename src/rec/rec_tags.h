@@ -8,6 +8,7 @@ typedef struct {
     const char *title, *artist, *album, *genre;
     const char *comment;
     const char *source;           /* what it was recorded from: the phone, the microphone */
+    const char *url;              /* the radio station's stream */
     const char *place;            /* where, if somebody said so */
     const char *encoder;
     const char *track_id;         /* stable id: FNV-1a of the first audio */

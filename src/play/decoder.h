@@ -8,7 +8,8 @@
 typedef struct {
     media_fmt_t fmt;                        /* MF_UNKNOWN: closed */
     void    *h;
-    uint32_t rate;
+    uint32_t rate;                          /* of what comes out; AAC+ says so with the first frame: twice in_rate */
+    uint32_t in_rate;
     uint8_t  ch;
     /* Opus with a decoder for each stream: h is the first */
     uint8_t  streams, coupled, map[CM_MAX];

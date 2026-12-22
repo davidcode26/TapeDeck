@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: Wi-Fi</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-key:active{background:#FFB547 !important}
+  @keyframes wf-sweep { from { left: 9px; } to { left: 773px; } }
+  @media (prefers-reduced-motion: reduce) { .wf-needle { animation: none !important; } }
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 12px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Settings.dc.html" style="display: flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">&lsaquo; BACK</a>
+    <h1 style="flex-grow: 1; margin: 0; font-size: 20px; font-weight: 800; letter-spacing: 4px;">WI-FI</h1>
+    <button type="button" role="switch" aria-checked="{{checked}}" aria-label="Wi-Fi" onClick="{{flip}}" style="{{swStyle}}">{{swText}}</button>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+
+
+  <div style="position: absolute; left: 24px; top: 56px; width: 752px;">
+    <div style="font-size: 20px; line-height: 26px; font-weight: 700;">{{head}}</div>
+    <div style="font-size: 15px; line-height: 20px; font-weight: 500; color: #A8A4AE;">{{sub}}</div>
+  </div>
+  <sc-if value="{{on}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 8px; top: 112px; width: 784px; height: 78px; box-sizing: border-box; border: 1px solid #4A3518; border-radius: 6px; background: #2B1F0E; box-shadow: 0 0 14px rgba(255,181,71,.2); overflow: hidden; font-size: 14px; font-weight: 600; color: #B98535;">
+      <span style="position: absolute; left: 6px; top: 3px;">Wi-Fi</span><span style="position: absolute; right: 6px; top: 3px;">MHz</span>
+      <sc-for list="{{ticks}}" as="t" hint-placeholder-count="43">
+        <span style="{{t.line}}"></span><span style="{{t.num}}">{{t.f}}</span>
+      </sc-for>
+      <sc-for list="{{marks}}" as="m" hint-placeholder-count="6">
+        <button type="button" onClick="{{m.pick}}" aria-label="{{m.name}}" style="{{m.style}}"></button>
+      </sc-for>
+      <div class="wf-needle" style="{{needle}}"></div>
+    </div>
+  </sc-if>
+  <div style="position: absolute; left: 8px; top: 200px; width: 784px; height: 280px; overflow-y: auto; scrollbar-width: none;">
+    <sc-for list="{{nets}}" as="t" hint-placeholder-count="6">
+      <div style="display: flex; align-items: center; gap: 10px; height: 50px; margin-bottom: 6px; padding-right: 10px; border-radius: 6px; background: #141317;">
+        <button type="button" onClick="{{t.pick}}" style="display: flex; align-items: center; gap: 14px; flex-grow: 1; height: 50px; padding: 0 6px 0 16px; border: 0; background: transparent; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
+          <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true" style="{{t.icon}}"><path d="M2 8a16 16 0 0 1 22 0M6 12a10 10 0 0 1 14 0" fill="none" stroke="#FFB547" stroke-width="2.6" stroke-linecap="round"></path><circle cx="13" cy="16.5" r="2.4" fill="#FFB547"></circle></svg>
+          <span style="width: 40px; font-size: 14px; font-weight: 600; color: #A8A4AE;">{{t.fm}}</span>
+          <span style="{{t.ink}}">{{t.name}}</span>
+          <span style="font-size: 15px; font-weight: 600; color: #A8A4AE;">{{t.what}}</span>
+        </button>
+        <sc-if value="{{t.saved}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{t.forget}}" aria-label="{{t.forgetAria}}" style="width: 104px; height: 40px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{t.forgetText}}</button></sc-if>
+      </div>
+    </sc-for>
+    <sc-if value="{{on}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; align-items: center; height: 50px; margin-bottom: 6px; padding: 0 16px; border-radius: 6px; background: #141317;">
+        <span aria-hidden="true" style="width: 94px; font-size: 26px; font-weight: 800; color: #FFB547;">+</span>
+        <span style="flex-grow: 1; font-size: 20px; font-weight: 600;">Another network</span>
+        <span style="font-size: 15px; font-weight: 600; color: #A8A4AE;">One that hides its name</span>
+      </div>
+    </sc-if>
+  </div>
+
+  <sc-if value="{{typing}}" hint-placeholder-val="{{ false }}">
+    <div role="dialog" aria-label="Wi-Fi password" style="position: absolute; left: 0; top: 0; width: 800px; height: 480px; background: #1A191D;">
+      <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 16px; background: #242328; border-bottom: 1px solid #34333a;">
+        <button type="button" onClick="{{cancel}}" style="height: 32px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer; padding: 0 14px;">CANCEL</button>
+        <div style="flex-grow: 1;">
+          <div style="font-size: 19px; line-height: 21px; font-weight: 700; letter-spacing: 1.5px;">WI-FI PASSWORD</div>
+          <div style="font-size: 14px; line-height: 17px; font-weight: 600; color: #A8A4AE;">{{typingFor}}</div>
+        </div>
+        <button type="button" onClick="{{join}}" style="height: 32px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer; width: 100px; background: #FFB547; color: #1A191D;">JOIN</button>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+      </div>
+      <div style="position: absolute; left: 16px; top: 54px; width: 768px;">
+        <div style="font-size: 13px; line-height: 18px; font-weight: 700; letter-spacing: 1px; color: #A8A4AE;">PASSWORD</div>
+        <div style="display: flex; align-items: center; height: 46px; box-sizing: border-box; margin-top: 2px; padding: 0 10px; border: 3px solid #FFB547; border-radius: 4px; background: #F2E8D0; color: #1F2A5C; font-size: 21px; font-weight: 600; letter-spacing: 1px; white-space: pre;">{{secret}}<span style="width: 2px; height: 26px; background: #1F2A5C;"></span></div>
+      </div>
+      <button type="button" onClick="{{show}}" style="position: absolute; left: 16px; top: 130px; width: 110px; height: 38px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;">{{showText}}</button>
+      <div style="position: absolute; left: 144px; top: 139px; font-size: 15px; font-weight: 500; color: #A8A4AE;">{{say}}</div>
+  <div style="position: absolute; left: 0; top: 178px; width: 800px; height: 302px; box-sizing: border-box; padding: 8px; background: #242328; display: flex; flex-direction: column; gap: 6px;">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+        <div style="display: flex; gap: 6px; height: 67px;">
+          <sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10">
+            <button type="button" class="td-key" onClick="{{k.press}}" aria-label="{{k.aria}}" style="{{k.style}}">{{k.label}}</button>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      on: true, here: 'Juniper', sure: '', typing: '', pw: '', shown: false, up: false, sym: false, say: '', joining: '',
+      nets: [['Juniper', 1, true, ''], ['Phone', .7, true, ''], ['Library guests', 1, false, 'Open: not private'], ['Upstairs', .7, false, 'Password'], ['Company', .4, false, "Can't be used"], ['Attic', .4, false, 'Password'], ['Cabin', .2, true, '']],
+    };
+  }
+  renderVals() {
+    const st = this.state;
+    const fm = { Juniper: 2412, Phone: 2437, 'Library guests': 2462, Upstairs: 2417, Company: 2452, Attic: 2427 };
+    const px = (f) => 10 + (f - 2400) * 764 / 85;
+    const list = !st.on ? [] : st.nets.map(([name, near, saved, kind]) => {
+      const here = st.here === name;
+      return {
+        name, saved, fm: fm[name] ? String(fm[name]) : '', what: here ? 'Connected' : saved ? (near < .3 ? 'Saved, not here' : 'Saved') : kind,
+        icon: `flex: none; opacity: ${near};`,
+        ink: `flex-grow: 1; font-size: 20px; font-weight: 600; color: ${here ? '#FFB547' : near < .3 || kind[0] === 'C' ? '#A8A4AE' : '#E9E4DA'};`,
+        forgetText: st.sure === name ? 'SURE?' : 'FORGET', forgetAria: 'Forget ' + name,
+        forget: () => st.sure !== name ? this.setState({ sure: name }) : this.setState({ sure: '', here: here ? '' : st.here, nets: st.nets.map((n) => n[0] === name ? [name, near, false, 'Password'] : n) }),
+        pick: () => {
+          if (kind === 'Password' && !saved) this.setState({ typing: name, pw: '', shown: false, up: false, sym: false, say: 'Capitals count. It is kept on the deck, for next time.' });
+          else if (kind[0] !== 'C' && near > .3) this.added(name);
+        },
+      };
+    });
+    const put = (fn) => this.setState({ pw: fn(st.pw).slice(0, 63) });
+    const key = (label, wide, press, dark, aria) => ({
+      label, press, aria: aria || label,
+      style: `flex: ${wide} 1 0; min-width: 0; padding: 0; border: 0; border-radius: 5px; background: ${dark ? '#A8A4AE' : '#D8D4DF'}; color: #1A191D; font-family: 'Barlow Condensed', sans-serif; font-size: 22px; font-weight: 600; cursor: pointer;`,
+    });
+    const chars = (s) => s.split('').map((c) => { const t = st.up ? c.toUpperCase() : c; return key(t, 1, () => put((x) => x + t)); });
+    const back = key('\u232B', 1.6, () => put((x) => x.slice(0, -1)), true, 'Delete');
+    const abc = key('abc', 1.6, () => this.setState({ sym: false }), true, 'Letters');
+    const space = key('space', 6, () => put((x) => x + ' '), false, 'Space');
+    const rows = (st.sym ? [[...chars('1234567890'), back], [abc, ...chars('+&/*=%!?#<>^')], chars('\\@$(){}[];"\'~'), [...chars('`|'), space]] : [
+      [key('1#', 1.2, () => this.setState({ sym: true, up: false }), true, 'Digits and signs'), ...chars('qwertyuiop'), back],
+      [key(st.up ? 'abc' : 'ABC', 1.8, () => this.setState({ up: !st.up }), true, 'Capital or small letters'), ...chars('asdfghjkl')],
+      [...chars('_-zxcvbnm.,:')], [space],
+    ]).map((keys) => ({ keys }));
+    return {
+      checked: st.on ? 'true' : 'false', swText: st.on ? 'ON' : 'OFF', flip: () => this.setState({ on: !st.on }),
+      swStyle: `width: 100px; height: 32px; border: 1px solid #B98535; border-radius: 4px; background: ${st.on ? '#FFB547' : '#1A191D'}; color: ${st.on ? '#1A191D' : '#FFB547'}; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;`,
+      head: !st.on ? 'Wi-Fi is off' : st.joining ? (st.here === st.joining ? 'Connected to ' : 'Joining ') + st.joining + (st.here === st.joining ? '' : '\u2026') : st.here ? 'Connected to ' + st.here : 'Pick a network',
+      sub: !st.on ? 'Switched on, it connects only when something needs it. That is the radio, and the clock once a day.' : st.joining && st.here === st.joining ? 'On the deck this page now closes by itself. Here, tap BACK.' : st.here ? 'It disconnects when you leave this page and nothing else needs it.' : 'It connects only when something needs it, to the strongest saved network.',
+      on: st.on,
+      ticks: Array.from({ length: 43 }, (_, i) => {
+        const f = 2400 + 2 * i, big = f % 10 === 0;
+        return { f: big ? f : '', line: `position: absolute; left: ${px(f)}px; top: ${big ? 40 : 46}px; width: 1px; height: ${big ? 14 : 8}px; background: #B98535;`,
+          num: `position: absolute; left: ${Math.min(739, Math.max(3, px(f) - 20))}px; top: 56px; width: 40px; text-align: center; color: #FFB547;` };
+      }),
+      marks: list.filter((n) => n.fm).map((n) => ({ name: n.name, pick: n.pick, style: `position: absolute; left: ${px(+n.fm) - 5}px; top: 22px; width: 11px; height: 14px; padding: 0; border: 0; border-radius: 2px; background: #FFB547; cursor: pointer;` })),
+      needle: `position: absolute; left: ${st.joining ? px(fm[st.joining]) - 1 : 9}px; top: 6px; width: 3px; height: 66px; background: #FF3B30; box-shadow: 0 0 6px #FF3B30; transition: left .45s ease-out; pointer-events: none;` + (!st.joining ? ' animation: wf-sweep 2.4s ease-in-out infinite alternate;' : ''),
+      nets: list, typing: !!st.typing, typingFor: st.typing, rows, say: st.say,
+      secret: st.shown ? st.pw : '\u2022'.repeat(st.pw.length), showText: st.shown ? 'HIDE' : 'SHOW', show: () => this.setState({ shown: !st.shown }),
+      cancel: () => this.setState({ typing: '' }),
+      join: () => st.pw.length < 8 ? this.setState({ say: 'A Wi-Fi password has 8 characters or more' }) : this.added(st.typing),
+    };
+  }
+  /* the needle stops at the one picked; once connected, the deck goes back to where the page was opened from. A mockup can't by itself: it says so */
+  added(name) {
+    this.setState({ typing: '', pw: '', joining: name, here: '', sure: '' });
+    setTimeout(() => this.setState((s) => ({ here: name, nets: s.nets.map((n) => n[0] === name ? [n[0], n[1], true, ''] : n) })), 1500);
+  }
+}
+</script>
+</body>
+</html>

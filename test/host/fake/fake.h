@@ -32,6 +32,9 @@ typedef void *TaskHandle_t;
 #define pdPASS 1
 #define vTaskDelay(ms) usleep((ms) * 1000)
 #define vTaskDelete(t) ((void)0)
+void     xTaskNotifyGive(TaskHandle_t t);                 /* these three: by the test that needs them */
+uint32_t ulTaskNotifyTake(int clear, TickType_t w);
+int64_t  esp_timer_get_time(void);
 #define xTaskCreatePinnedToCoreWithCaps(fn, n, st, a, pr, h, core, caps) xTaskCreatePinnedToCore(fn, n, st, a, pr, h, core)
 #define MALLOC_CAP_8BIT 0
 #define MALLOC_CAP_INTERNAL 0
@@ -120,7 +123,7 @@ enum { ESP_AUDIO_DEC_RECOVERY_NONE, ESP_AUDIO_DEC_RECOVERY_PLC };
 typedef struct { uint8_t *buffer; uint32_t len, consumed; int frame_recover; } esp_audio_dec_in_raw_t;
 typedef struct { uint8_t *buffer; uint32_t len, needed_size, decoded_size; } esp_audio_dec_out_frame_t;
 typedef struct { uint32_t sample_rate; uint8_t channel; } esp_audio_dec_info_t;
-typedef struct { uint32_t sample_rate; uint8_t channel, bits_per_sample; bool no_adts_header; } esp_aac_dec_cfg_t;
+typedef struct { uint32_t sample_rate; uint8_t channel, bits_per_sample; bool no_adts_header, aac_plus_enable; } esp_aac_dec_cfg_t;
 typedef struct { int sbc_mode, ch_num, enable_plc; } esp_sbc_dec_cfg_t;
 #define ESP_AAC_DEC_CONFIG_DEFAULT() { 0 }
 #define ESP_SBC_DEC_CONFIG_DEFAULT() { 0 }

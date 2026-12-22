@@ -1,0 +1,70 @@
+#pragma once
+/*
+ * What comes from a radio station, taken apart as it arrives: the answer's header (HTTP, or the "ICY" of old
+ * Shoutcast servers), chunks, the song titles between the sound, and the sound as whole frames, ready for a
+ * decoder or a file. MP3 (Layer III) and AAC (ADTS, LC and HE). Anything can come from out there, damaged or meant
+ * to harm: nothing is believed. Portable C, no allocation, host-tested.
+ *
+ * The same reader takes the station directory's answers: with `body` set, they are passed on as they are.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define AIR_URL   400
+#define AIR_FRAME 8192                      /* more than any frame has */
+#define AIR_TEXT  128
+
+typedef enum { AIR_NONE, AIR_MP3, AIR_AAC } air_codec_t;
+/* rate: of the core. HE-AAC comes out of the decoder at twice that. samples: a frame, at that rate */
+typedef struct { uint8_t codec, ch; uint16_t samples, kbps; uint32_t rate; } air_fmt_t;
+
+typedef struct {
+    void *ctx;
+    void (*frame)(void *ctx, const air_fmt_t *f, const uint8_t *data, size_t len);     /* MP3: with its header, AAC: without */
+    void (*title)(void *ctx, const char *title);                                       /* as sent; see air_song */
+    void (*body)(void *ctx, const uint8_t *data, size_t len);                          /* set: this and neither of those */
+} air_to_t;
+
+typedef enum {
+    AIR_OK,                                 /* go on */
+    AIR_GO_TO,                              /* it is somewhere else: air_t.url */
+    AIR_REFUSED,                            /* air_t.status says why */
+    AIR_CANT_PLAY,                          /* neither MP3 nor AAC, or cut in pieces (HLS) */
+} air_result_t;
+
+typedef struct {
+    air_to_t  to;
+    char      url[AIR_URL];                 /* where we are, then where to go */
+    int       status;
+    air_fmt_t fmt;                          /* of the last frame */
+    uint32_t  frames;
+    /* header */
+    char      line[AIR_URL + 32];
+    size_t    line_n;
+    bool      in_body, first_line, moved, list, chunked;
+    uint8_t   chunk_at;
+    uint64_t  chunk_left;
+    /* titles between the sound */
+    uint32_t  meta_every, meta_left;
+    int       meta_n;                       /* -1: sound; 0: its length comes next; else what is still to come */
+    size_t    meta_len;
+    char      meta[16 * 255 + 1];
+    /* frames, and a playlist's text */
+    uint8_t   buf[AIR_FRAME * 2];
+    size_t    n;
+    uint32_t  lost, sig;                    /* bytes since the last frame; what all frames have in common, 0: not in step */
+    bool      failed;
+} air_t;
+
+void         air_begin(air_t *a, const char *url, const air_to_t *to);
+air_result_t air_feed(air_t *a, const uint8_t *data, size_t len);
+air_result_t air_end(air_t *a);             /* the server has hung up */
+
+/* http or https. The path has the query; it points into url. */
+bool air_split_url(const char *url, bool *tls, char *host, size_t cap, uint16_t *port, const char **path);
+int  air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles);   /* its length */
+
+/* "Artist - Title" and what else is sent. False: no song (an advertisement, the news, nothing). */
+bool air_song(const char *raw, char *artist, char *title, size_t cap);
+void air_utf8(char *out, size_t cap, const char *in);       /* it may have been Latin-1; no control characters, trimmed */

@@ -14,6 +14,7 @@ to any Bluetooth speaker. The UI looks like a cassette deck.
 - `MIC`: the two on-board microphones, in stereo, encoded to Opus as you record
 - `USB MIC`: a USB microphone or audio interface: mono or stereo to Opus, or up to 32 inputs and 192 kHz to WAV or FLAC
 - `BT MIC`: the microphone of the Bluetooth headset you listen with, in call quality
+- **RADIO**: internet stations from all over the world, to listen to or to record exactly as they are sent
 
 A **workbench** converts WAV and FLAC recordings in the background, adds an equalizer, compression or reverb to songs, filters noise out of speech and finds duplicates.
 
@@ -26,7 +27,7 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
 | · **Espressif ESP32-S31-Korvo-1** | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
 | · **Waveshare ESP32-S31-Touch-LCD-4.3C** | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. No volume keys: **VOL−/VOL+** appear on screen while playing. |
-| microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT), as sold. |
+| microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 8 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
 | Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
@@ -93,8 +94,9 @@ On the Korvo-1, use the **UART** USB-C port. If upload fails, hold **BOOT**, tap
 
 ## Try recording
 
-1. Insert a microSD card, **exFAT** or **FAT32**. If you format it on a Mac, choose the *Master Boot Record*
-   scheme; the deck can't read GUID-partitioned cards.
+1. Insert a microSD card, **exFAT** or **FAT32**. Cards up to 2 TB work as they come from the shop. If you format
+   one on a computer, choose the *Master Boot Record* (MBR) scheme: the deck can't read cards partitioned as GPT, which
+   macOS calls *GUID Partition Map*. Formatting erases the card. SDUC cards, those over 2 TB, don't work.
 2. Press **SET** (or **REC** on the screen). The deck shows *READY* and appears on your phone as
    **Tape Deck**.
 3. Pair, then play music. Recording starts by itself when audio arrives.
@@ -290,38 +292,82 @@ to play on from there, or play the whole day again.
 
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
 - **It needs the clock.** Set it once under **Settings › Clock** or on the calendar. On the Waveshare board a
-  CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one. Songs heard
+  CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one, unless it
+  can get the time over [Wi-Fi](#wi-fi). Songs heard
   before you set the clock are kept, and those since the last power-on get their dates after all.
 - **Turn it off** with **WRITING: ON/OFF**. To delete every entry, use **Settings › Erase all history**; it asks first.
 - It's kept for life in plain text, one file a month (`TapeDeck/History/2026-12.tsv`), which any
   spreadsheet opens. Seven hours a day comes to about 6 MB a year. In a test with 80 years of that (3.5 million
   songs) a month still opened in 2 ms on a Mac.
 
+## Internet radio
+
+Press **RADIO** on the deck while nothing is playing. It needs [Wi-Fi](#wi-fi), a speaker as for any other music, and no account.
+If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. Once the deck is online that page closes and the stations are there.
+
+- **FIND** asks the free directory at [radio-browser.info](https://www.radio-browser.info/). Pick a country (it remembers) and a state, or
+  **SEARCH** for a name, a city or a kind of music. It lists up to 120 stations, those listened to most first. Tap one to play it.
+- **The dial** shows stations whose name says where they are on FM ("WNYC-FM 93.9"). The others are in the list only.
+- **MY STATIONS** are those you **SAVE**, up to 100. While the radio plays, **F.FWD** and **REW** go from one to the next. They are in
+  `TapeDeck/stations.m3u`, which you can edit on a computer to add an address of your own.
+- **REC** records the station while you listen, and the reels turn; while you only listen they stand still. **STOP** ends the recording, once more
+  the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file.
+- **What it records** is the station's own MP3 or AAC, unchanged, as `.mp3` or `.m4a`. With *splitting* on there is a file for each song the station
+  announces, under `Library/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact. The first song is marked as incomplete.
+- **In each file's tags** are the station's name and the address it came from; they stay when you rename the recording.
+- After a gap in the connection it tries again by itself, for up to ten minutes. A recording goes on in the same file.
+- Stations that send MP3 or AAC (also AAC+) work. HLS streams (`.m3u8`), Ogg and FLAC don't, and the directory's answers leave them out.
+- https stations must prove who they are with a certificate, as in a web browser, but it isn't checked whether that has expired.
+- The directory is told which station you play, because its order is made of that. It isn't told anything else about you.
+- Not tried on a board yet, least of all with a Bluetooth speaker, which shares its antenna with the Wi-Fi.
+
+## When the card is full
+
+A recording ends by itself while there is still room to finish its files properly, with 32 MB left. REC comes back up with a clunk, and the deck says that the
+card is full until you press a key. It says so beforehand too, when less than 10 minutes are left. Pressing REC on a full card does the same: it comes right back up.
+PLAY still works. If the card fails in the middle of a recording, the deck says that, and what was written is repaired at the next start.
+
+## Wi-Fi
+
+**Settings › Wi-Fi**, off until you switch it on. Pick a network and type its password (**SHOW** lets you read it).
+A network is saved once joining it has worked. The deck remembers 16 and joins the strongest one in range; **FORGET** removes one.
+The tuning dial shows each network at its real frequency, up to 12 of them, and the list below has them all. It keeps scanning for as long as the page is open: the
+needle sweeps, and stops at the one being joined. Once that is connected, you're back where you came from.
+
+- **It connects only when something needs it.** That's the radio while it plays, the clock for a few seconds once a day, and the radio's and the Wi-Fi's
+  own pages while they're open. The rest of the time the radio is off, so it hardly matters to the battery.
+- **The clock:** set it once by hand, to within 7 minutes. The deck works out your time zone from that, and from then on
+  the internet (`pool.ntp.org`) keeps it right, also after a power-off. **Summer time is still changed by hand:** set the clock an hour on or back.
+- WPA2, WPA3 and open networks work, on 2.4 GHz. Old ones (WEP, the first WPA) and company networks with a user name don't, nor do
+  hotel networks that want you to sign in on a web page. Passwords have 8 to 63 characters, any on a US keyboard.
+- Passwords are kept in the deck's flash, not on the card, and aren't encrypted: whoever has the board and a cable can read them.
+- Not tried on a board yet, nor how well it gets along with Bluetooth: the two share one antenna.
+
 ## Settings
 
 Tap the gear on the deck's top bar: recording type and bitrate, splitting rules, shuffle /
 repeat, resume where you left off, reconnect the last speaker, counter style, screen blanking,
-deck sounds, the REC lamp on the board LED, and **Rebuild library** to check the card again without restarting.
+deck sounds, the REC lamp on the board LED, Wi-Fi, and **Rebuild library** to check the card again without restarting.
 
 ## Host tests
 
-The `.m4a`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
+The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
 frames, seek), MP3 tags and seeking, the library index (up to 20,000 songs), playlists, the listening history, the resampler, the cover-art XML and JPEG
-parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset. They're tested on the Mac against Apple's own encoders and decoders
+parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset, the Wi-Fi's decisions against a pretend network, and the internet radio against pretend stations that break off, refuse and come back. The recorder is also tested with a card that fills up and one that fails while it is written. They're tested on the Mac against Apple's own encoders and decoders
 (`afconvert`, `afinfo`). The MP3 and 20,000-song tests need `lame` and the FLAC exchange with the reference program needs `flac` (`brew install lame flac`); they are skipped without them:
 
 ```bash
 test/host/run.sh
 ```
 
-It ends with the checks for threads and memory: the recorder, microphones, speaker and workbench under ThreadSanitizer,
+It ends with the checks for threads and memory: the recorder, microphones, speaker, workbench and the Wi-Fi and stay-awake handles under ThreadSanitizer,
 memory growth and leaks, and the converter killed forty times. On their own, in about a minute:
 
 ```bash
 test/host/soak.sh
 ```
 
-The exFAT driver has its own test, against a 64 GB disk image formatted and checked by macOS:
+The exFAT driver has its own test, against disk images of 64 GB and 2 TB, formatted and checked by macOS:
 
 ```bash
 test/host/exfat.sh
@@ -349,17 +395,19 @@ test/host/bigfile.sh fat32
 |------|---------|
 | `boards/` | PlatformIO board definitions, one per board |
 | `src/board` | Everything that differs between the boards: display, touch, SD, speaker and microphones, buttons, LED, battery |
-| `sdkconfig.defaults` | Bluetooth Classic (A2DP/AVRCP + cover art, HFP for headset microphones), PSRAM, FatFs LFN, LVGL |
+| `sdkconfig.defaults` | Bluetooth Classic (A2DP/AVRCP + cover art, HFP for headset microphones), Wi-Fi, PSRAM, FatFs LFN, LVGL |
 | `partitions.csv` | 2 × 5 MB OTA slots + 6 MB LittleFS for UI assets / web app |
-| `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
+| `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
-| `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
+| `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it) |
+| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet) |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). Duplicates are found by `library` |
 | `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, FM tuning dial), history (calendar and diary), name (names, places and the keyboard), settings, the cassette widget |
+| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, Wi-Fi, settings, the cassette widget |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |

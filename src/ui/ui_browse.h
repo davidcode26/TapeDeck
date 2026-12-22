@@ -17,5 +17,7 @@ void      ui_browse_mark_playing(uint32_t id);    /* LIB_NONE = nothing */
 void      ui_browse_set_modes(bool shuffle, uint8_t repeat);
 void      ui_browse_speakers_clear(bool scanning);
 void      ui_browse_speaker_found(const td_peer_t *p);
+void      ui_browse_scanning(void);
 void      ui_browse_scan_done(void);
+bool      ui_browse_speakers_open(void);
 void      ui_browse_set_speaker(const char *name, bool connected);   /* name NULL: none */

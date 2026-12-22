@@ -2,6 +2,7 @@
 #include "lib/bigfile.h"
 #include "play/media_read.h"
 #include "rec/flac_file.h"
+#include "rec/mp3_writer.h"
 #include "rec/ogg_opus_writer.h"
 #include "rec/rec_files.h"
 #include "rec/wav_file.h"
@@ -113,6 +114,15 @@ static te_result_t plan_opus(bf_t *f, plan_t *pl, const char *title, const char 
     free(o.p);
     free(tags);
     return rc;
+}
+
+static te_result_t plan_mp3(bf_t *f, plan_t *pl, const char *title, const char *place)
+{
+    uint8_t *t = part(f, 0, MP3W_TAG);
+    if (!t) return TE_ERROR;
+    if (!mp3w_retag(t, title, place)) { free(t); return TE_NOT_OURS; }
+    plan_add(pl, 0, t, MP3W_TAG);
+    return TE_OK;
 }
 
 static te_result_t plan_flac(bf_t *f, plan_t *pl, const char *title, const char *place)
@@ -373,7 +383,8 @@ te_result_t tag_edit(const char *path, const char *journal, const char *title, c
     if (!f) return TE_BUSY;
     plan_t p = { .size = bf_size(f) };
     te_result_t rc = fmt == MF_OPUS ? plan_opus(f, &p, t, pl) : fmt == MF_FLAC ? plan_flac(f, &p, t, pl)
-                   : fmt == MF_M4A ? plan_m4a(f, &p, t, pl) : fmt == MF_WAV ? plan_wav(f, &p, t, pl) : TE_NOT_OURS;
+                   : fmt == MF_M4A ? plan_m4a(f, &p, t, pl) : fmt == MF_WAV ? plan_wav(f, &p, t, pl)
+                   : fmt == MF_MP3 ? plan_mp3(f, &p, t, pl) : TE_NOT_OURS;
     if (rc == TE_OK && !journal_write(journal, path, &p)) rc = TE_ERROR;
     bool wrote = false;
     if (rc == TE_OK) wrote = carry_out(f, &p);

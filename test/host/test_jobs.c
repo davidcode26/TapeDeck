@@ -25,6 +25,7 @@ static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(vo
 static _Atomic int32_t s_lead = INT32_MAX; int32_t player_lead_ms(void) { return s_lead; }
 static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; }
 static _Atomic int s_done, s_failed, s_events;
+uint32_t recorder_radio(void) { return 0; }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 { const td_job_ev_t *e = d; CHECK(id == TD_EVT_JOBS && n == sizeof *e); s_events++; if (e->state == JOB_DONE) s_done++; if (e->state == JOB_FAILED) s_failed++; return 0; }
 

@@ -12,6 +12,10 @@
  *  MIC:                   48 kHz PCM ─▶ Opus ─▶ Ogg ─▶ SD, each clip named after its start time,
  *                         or PCM in any format ─▶ WAV ─▶ SD
  *
+ *  RADIO:                 frames as the station sends them ─▶ .mp3 or .m4a, whatever the TYPE
+ *
+ * A card that fills up ends the tape while there is still room to finish its files properly.
+ *
  * Files are written to /sdcard/TapeDeck/.rec/ and moved into
  * Library/<Artist>/<Album>/<NN Title>.m4a when the track closes. Interrupted
  * files are repaired on the next boot by recorder_init().
@@ -30,7 +34,7 @@
 esp_err_t recorder_init(void);          /* after SD mount: dirs, buffers, crash recovery */
 void      recorder_new_tape(void);      /* REC pressed: next "Tape NN" playlist */
 /* MIC: 48 kHz stereo, VOICE: 16 kHz mono; recorder_push_pcm brings the audio. */
-typedef enum { REC_IN_PHONE, REC_IN_MIC, REC_IN_VOICE } rec_input_t;
+typedef enum { REC_IN_PHONE, REC_IN_MIC, REC_IN_VOICE, REC_IN_RADIO } rec_input_t;
 /* A microphone is on and the deck waits for PLAY: from now on the last `ms` of its sound are kept, less if
  * that doesn't fit (2 MB), and recorder_start with the same input and format puts them at the start of the tape. */
 void      recorder_ready(rec_input_t input, const wav_fmt_t *wav, unsigned ms);
@@ -56,6 +60,17 @@ void      recorder_push_meta(const td_track_meta_t *meta);
 void      recorder_push_art(uint8_t *jpeg, size_t len);   /* takes ownership (heap_caps_malloc) */
 void      recorder_mark_track_boundary(void);             /* AVRCP TRACK_CHANGE */
 void      recorder_note_position(uint32_t ms);            /* AVRCP PLAY_POS_CHANGED */
+
+/* Radio: from the player's task, which gives on what it plays. recorder_radio: 0, or a number that is new with every
+ * tape: then it says what kind of sound comes, and which song is on. */
+void      recorder_radio_station(const char *name, const char *url);          /* before recorder_start */
+uint32_t  recorder_radio(void);
+void      recorder_radio_codec(const td_codec_info_t *c);
+void      recorder_radio_song(const char *artist, const char *title, bool first);        /* "": the station doesn't say */
+esp_err_t recorder_radio_frame(const uint8_t *data, size_t len);
+
+#define   REC_LOW_MIN 10
+bool      recorder_full(void);          /* no room for a tape */
 
 /* User actions. */
 void      recorder_split_now(void);     /* SPLIT key: cut here, keep the same tags */

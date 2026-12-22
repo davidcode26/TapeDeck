@@ -2,7 +2,7 @@
 /*
  * When the deck may sleep, apart from how (power.c), so that it can be tested on a computer.
  *
- * Only on battery, with the screen dark and nothing going on. If it was left paused, or waiting for a
+ * Only on battery, with the screen dark and nobody needing it awake (awake.h). If it was left paused, or waiting for a
  * phone or a speaker, it lets go of that after a quarter of an hour: what holds a connection can't sleep.
  */
 #include <stdbool.h>
@@ -14,10 +14,8 @@
 typedef struct {
     bool dark;                          /* the screen is off */
     bool on_battery;
-    bool moving;                        /* playing or recording */
-    bool stopped;                       /* neither, nor paused or waiting to */
-    bool working;                       /* workbench jobs, or reading the card */
-    bool usb;                           /* something is plugged in: it wouldn't survive */
+    bool held;                          /* somebody needs it awake: awake.h */
+    bool waiting;                       /* paused, or for a phone or a speaker */
     bool radio;                         /* Bluetooth is up */
 } pr_in_t;
 

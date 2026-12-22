@@ -1,0 +1,10 @@
+#pragma once
+/* Gets an address of the web and takes the answer apart (air.h), going where it is sent. For a task of its own: it
+ * waits. http and https; for https the server has to prove who it is. */
+#include "radio/air.h"
+
+typedef enum { FETCH_OK, FETCH_STOPPED, FETCH_NO_ANSWER, FETCH_REFUSED, FETCH_CANT_PLAY, FETCH_NO_MEMORY } fetch_t;
+
+/* a: lent for the time being, in PSRAM. OK: the server had no more to say (a station: the connection broke).
+ * go_on is asked several times a second while it waits for data; connecting can take up to 8 s. */
+fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool (*go_on)(void *arg), void *arg);

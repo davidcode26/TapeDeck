@@ -1,6 +1,7 @@
 #include "ui/ui_cassette.h"
 #include "ui/ui_text.h"
 #include "esp_heap_caps.h"
+#include <math.h>
 #include <string.h>
 
 /* Palette (docs/FEATURES.md §7) */
@@ -16,6 +17,8 @@
 #define C_WINDOW  lv_color_hex(0x15141A)
 #define C_TAPE    lv_color_hex(0x3B2A20)
 #define C_HUB     lv_color_hex(0xE9E4DA)
+#define C_SPINDLE lv_color_hex(0x6B6972)
+#define C_FIN     lv_color_hex(0x9C99A3)
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
@@ -52,27 +55,71 @@ static lv_obj_t *text(lv_obj_t *parent, int x, int y, int w, const lv_font_t *fo
     return l;
 }
 
-/* A reel: wound tape (brown disc, size = amount of tape) around a hub with teeth. */
-static void make_reel(cassette_t *c, int i, lv_obj_t *window, int x)
+/* A hub, as it looks with the cassette in a deck: a white ring with six teeth in the hole of the shell, and in it the
+ * deck's spindle, whose three fins push the teeth. Drawn turned by an angle: cheaper than turning a picture. */
+#define HUB      58                          /* the hole */
+#define TURNS    1200                        /* 1/10 degree: after a third of a turn it looks the same */
+#define FROM_L   37                          /* centres of the hubs inside the window */
+#define FROM_R   217
+#define R_EMPTY  46                          /* tape wound on a hub, from its centre */
+#define R_FULL   112
+#define PANE_X   76
+#define PANE_W   102
+#define C_PANE   lv_color_hex(0x6F675B)
+
+static void spoke(lv_layer_t *l, lv_draw_line_dsc_t *d, int cx, int cy, int angle, int from, int to)
 {
-    lv_obj_t *slot = box(window, x, 5, 60, 60, C_WINDOW, 0);
-    lv_obj_set_style_bg_opa(slot, LV_OPA_TRANSP, 0);
-    c->wound[i] = box(slot, 0, 0, 46, 46, C_TAPE, LV_RADIUS_CIRCLE);
-    lv_obj_center(c->wound[i]);
-    c->hub[i] = box(slot, 0, 0, 30, 30, C_HUB, LV_RADIUS_CIRCLE);
-    lv_obj_center(c->hub[i]);
-    lv_obj_set_style_transform_pivot_x(c->hub[i], 15, 0);
-    lv_obj_set_style_transform_pivot_y(c->hub[i], 15, 0);
-    lv_obj_t *hole = box(c->hub[i], 8, 8, 14, 14, C_WINDOW, LV_RADIUS_CIRCLE);
-    (void)hole;
-    /* teeth: visible rotation */
-    box(c->hub[i], 13, 6, 4, 5, C_HUB, 0);
-    box(c->hub[i], 13, 19, 4, 5, C_HUB, 0);
-    box(c->hub[i], 6, 13, 5, 4, C_HUB, 0);
-    box(c->hub[i], 19, 13, 5, 4, C_HUB, 0);
+    const int32_t s = lv_trigo_sin((int16_t)angle), c = lv_trigo_cos((int16_t)angle);
+    d->p1.x = cx + (c * from >> LV_TRIGO_SHIFT);
+    d->p1.y = cy + (s * from >> LV_TRIGO_SHIFT);
+    d->p2.x = cx + (c * to >> LV_TRIGO_SHIFT);
+    d->p2.y = cy + (s * to >> LV_TRIGO_SHIFT);
+    lv_draw_line(l, d);
 }
 
-static void spin_cb(void *obj, int32_t v) { lv_obj_set_style_transform_rotation(obj, v, 0); }
+static void ring(lv_layer_t *l, int cx, int cy, int radius, int width, lv_color_t col)
+{
+    lv_draw_arc_dsc_t a;
+    lv_draw_arc_dsc_init(&a);
+    a.center.x = cx;
+    a.center.y = cy;
+    a.radius = (uint16_t)radius;
+    a.width = width;
+    a.start_angle = 0;
+    a.end_angle = 360;
+    a.color = col;
+    lv_draw_arc(l, &a);
+}
+
+static void hub_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    const int turn = (int)(intptr_t)lv_obj_get_user_data(o) / 10;
+    lv_area_t in;
+    lv_obj_get_coords(o, &in);
+    const int cx = in.x1 + HUB / 2, cy = in.y1 + HUB / 2;
+    ring(l, cx, cy, 27, 8, C_HUB);
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = C_HUB;
+    d.width = 5;
+    for (int i = 0; i < 6; i++) spoke(l, &d, cx, cy, turn + i * 60, 21, 14);
+    d.color = C_FIN;
+    d.width = 4;
+    d.round_end = 1;
+    for (int i = 0; i < 3; i++) spoke(l, &d, cx, cy, turn + 14 + i * 120, 0, 16);     /* each leans on a tooth */
+    ring(l, cx, cy, 9, 9, C_SPINDLE);
+    ring(l, cx, cy, 4, 4, C_FIN);
+}
+
+static void make_reel(cassette_t *c, int i, lv_obj_t *window, int x)
+{
+    lv_obj_t *h = c->hub[i] = box(window, x - HUB / 2, 35 - HUB / 2, HUB, HUB, C_WINDOW, LV_RADIUS_CIRCLE);
+    lv_obj_add_event_cb(h, hub_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+}
+
+static void spin_cb(void *obj, int32_t v) { lv_obj_set_user_data(obj, (void *)(intptr_t)v); lv_obj_invalidate(obj); }
 
 static void delete_cb(lv_event_t *e)
 {
@@ -126,11 +173,15 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     box(label, 0, 98, 420, 10, C_RED, 0);
     box(label, 0, 108, 420, 10, C_ORANGE, 0);
 
-    lv_obj_t *window = box(label, 80, 94, 260, 76, C_WINDOW, 38);
+    lv_obj_t *window = box(label, 80, 94, 260, 76, C_SHELL, 38);
     lv_obj_set_style_border_width(window, 3, 0);
     lv_obj_set_style_border_color(window, lv_color_hex(0xCFC3A8), 0);
-    make_reel(c, 0, window, 7);
-    make_reel(c, 1, window, 187);
+    /* between the hubs, a clear pane: how much tape is on each side */
+    lv_obj_t *pane = box(window, PANE_X, 13, PANE_W, 44, C_PANE, 3);
+    for (int i = 0; i < 2; i++) c->wound[i] = box(pane, 0, 0, 10, 10, C_TAPE, LV_RADIUS_CIRCLE);
+    lv_obj_set_clickable(pane, false);
+    make_reel(c, 0, window, FROM_L);
+    make_reel(c, 1, window, FROM_R);
 
     c->type = text(label, 12, 154, 64, &lv_font_montserrat_14, C_SMALL, "TYPE I");
     c->footer = text(label, 344, 154, 70, &lv_font_montserrat_14, C_SMALL, "TAPE DECK");
@@ -230,8 +281,8 @@ void ui_cassette_set_spinning(lv_obj_t *cas, bool on, bool fast)
         lv_anim_init(&a);
         lv_anim_set_var(&a, c->hub[i]);
         lv_anim_set_exec_cb(&a, spin_cb);
-        lv_anim_set_values(&a, 0, 3600);
-        lv_anim_set_duration(&a, fast ? 450 : 2400);
+        lv_anim_set_values(&a, TURNS, 0);         /* anticlockwise, as side A plays */
+        lv_anim_set_duration(&a, fast ? 200 : 1000);
         lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
         lv_anim_start(&a);
     }
@@ -243,9 +294,10 @@ void ui_cassette_set_progress(lv_obj_t *cas, float p)
     if (p < 0) p = 0;
     if (p > 1) p = 1;
     c->progress = p;
-    int d[2] = { (int)(34 + 24 * (1 - p)), (int)(34 + 24 * p) };
+    const float on[2] = { 1 - p, p };                       /* what leaves one side comes on the other: areas, not widths */
     for (int i = 0; i < 2; i++) {
-        lv_obj_set_size(c->wound[i], d[i], d[i]);
-        lv_obj_center(c->wound[i]);
+        const int rad = (int)(sqrtf(R_EMPTY * R_EMPTY + on[i] * (R_FULL * R_FULL - R_EMPTY * R_EMPTY)) + 0.5f);
+        lv_obj_set_size(c->wound[i], 2 * rad, 2 * rad);
+        lv_obj_set_pos(c->wound[i], (i ? FROM_R : FROM_L) - PANE_X - rad, 22 - rad);
     }
 }

@@ -284,7 +284,15 @@ static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, si
         char v[MR_STR];
         text_utf8(v, sizeof v, t[0], t + 1, tn - 1);
         if (!v[0]) continue;
-        if (IS("TIT2", "TT2")) strcpy(mi->title, v);
+        if (!memcmp(fh, "TXXX", 4)) {                          /* what it is about, a 0, and the text */
+            const size_t k = strlen(v) + 2;
+            if ((t[0] != 0 && t[0] != 3) || k >= tn) continue;
+            if (!strcmp(v, "SOURCE")) text_utf8(mi->source, sizeof mi->source, t[0], t + k, tn - k);
+            else if (!strcmp(v, "PLACE")) text_utf8(mi->place, sizeof mi->place, t[0], t + k, tn - k);
+            else if (!strcmp(v, "PARTIAL")) mi->partial = t[k] == '1';
+        }
+        else if (IS("TSSE", "TSS")) mi->ours = !strncmp(v, "Tape Deck", 9);
+        else if (IS("TIT2", "TT2")) strcpy(mi->title, v);
         else if (IS("TPE1", "TP1")) strcpy(mi->artist, v);
         else if (IS("TPE2", "TP2")) strcpy(album_artist, v);
         else if (IS("TALB", "TAL")) strcpy(mi->album, v);
@@ -311,9 +319,9 @@ static void id3v1(const uint8_t *t, media_info_t *mi)          /* fills only wha
 }
 
 /* ---- frames -------------------------------------------------------------------------- */
-typedef struct { uint32_t rate, spf, bitrate, size; uint8_t ch; bool mpeg1; } hdr_t;
+typedef mp3_hdr_t hdr_t;
 
-static bool parse_hdr(const uint8_t *p, hdr_t *h)
+bool mp3_header(const uint8_t *p, mp3_hdr_t *h)
 {
     static const uint16_t br1[] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320 };
     static const uint16_t br2[] = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160 };
@@ -353,13 +361,13 @@ static bool resync(mp3_t *m, hdr_t *h, uint32_t limit)
     for (uint32_t tried = 0; tried < limit; tried++, m->at++) {
         const uint8_t *p = peek(m, 4);
         if (!p) return false;
-        if (p[0] != 0xFF || !parse_hdr(p, h) || (m->hdr_sig && sig(p) != m->hdr_sig)) continue;
+        if (p[0] != 0xFF || !mp3_header(p, h) || (m->hdr_sig && sig(p) != m->hdr_sig)) continue;
         uint32_t s = sig(p), at = m->at;
         if (h->size > m->end - at) continue;
         m->at = at + h->size;
         hdr_t h2;
         const uint8_t *q = peek(m, 4);
-        bool ok = !q || (parse_hdr(q, &h2) && sig(q) == s);
+        bool ok = !q || (mp3_header(q, &h2) && sig(q) == s);
         m->at = at;
         if (ok) return true;
     }
@@ -448,7 +456,7 @@ int mp3_read(mp3_t *m, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples)
     hdr_t h;
     const uint8_t *p = peek(m, 4);
     if (!p) return 0;
-    if (!parse_hdr(p, &h) || sig(p) != m->hdr_sig) {
+    if (!mp3_header(p, &h) || sig(p) != m->hdr_sig) {
         if (!resync(m, &h, UINT32_MAX)) return 0;              /* damaged stretch, or trailing tags */
     }
     if (h.size > m->end - m->at) return 0;                     /* cut-off last frame */

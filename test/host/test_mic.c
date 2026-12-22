@@ -8,7 +8,10 @@
 #include "audio/vu.h"
 #include "bt/bt_mic.h"
 #include "rec/recorder.h"
+#include "play/media_read.h"
 #include <dirent.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -119,6 +122,9 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
     if (id == TD_EVT_REC_ERROR) { s_nerr++; s_lasterr = *(const td_rec_error_t *)d; }
     return 0;
 }
+
+static _Atomic uint64_t s_free = 50000000000ull; static _Atomic uint64_t s_eat;           /* the card, and what each look at it costs */
+bool board_sd_space(uint64_t *a, uint64_t *f) { *a = 64000000000ull; *f = s_free; s_free -= s_free < s_eat ? s_free : s_eat; return true; }
 
 static void blocks(int n) { int to = s_block + n; s_go = true; while (s_block < to) usleep(50); s_go = false; usleep(3000); }
 
@@ -313,6 +319,79 @@ int main(void)
     s_go = true; mic_stop();
 
     for (int i = 0; i < opus; i++) printf("%s\n", s_saved[i].path);
+
+#ifndef BIGFILE_MAX                                                    /* once is enough */
+    /* ---- a radio station: its frames as they come, a file for each song, named by the station ---- */
+    static uint8_t fr[2000]; media_info_t mi;
+    s_nsaved = 0; s_ndisc = 0;
+    #define MP3(n) for (int i = 0; i < (n); i++) { memcpy(fr, "\xFF\xFB\x90\x64", 4); for (int q = 4; q < 417; q++) fr[q] = (uint8_t)(rand() % 200); CHECK(recorder_radio_frame(fr, 417) == 0); }
+    const td_codec_info_t mp3 = { .codec = TD_CODEC_MP3, .sample_rate = 44100, .channels = 2 }, plus = { .codec = TD_CODEC_AAC, .sample_rate = 24000, .channels = 2, .plus = true };
+    CHECK(!recorder_radio());
+    recorder_radio_station("KEXP 90.3 Seattle", "https://kexp.streamguys1.com/kexp160.aac?a=b");
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0);
+    const uint32_t no = recorder_radio(); CHECK(no);
+    recorder_radio_codec(&mp3); recorder_radio_song("Bj\xc3\xb6rk", "J\xc3\xb3ga", true); MP3(400);
+    recorder_radio_song("", "News at ten", false); MP3(200); recorder_pause(true); CHECK(recorder_radio_frame(fr, 417) != 0); recorder_pause(false); MP3(100);
+    recorder_radio_song("", "", false); MP3(100);
+    recorder_radio_codec(&plus); for (int i = 0; i < 100; i++) { memset(fr, 0x21, 300); fr[1] = (uint8_t)i; CHECK(recorder_radio_frame(fr, 300) == 0); }
+    recorder_stop(); CHECK(!recorder_radio());
+    CHECK(s_nsaved == 4 && !s_ndisc && !s_nerr);
+    CHECK(media_probe(s_saved[0].path, &mi) == 0 && strstr(s_saved[0].path, "/KEXP 90.3 Seattle/") && strstr(s_saved[0].path, ".mp3") && mi.frame_count == 400 && mi.ours && mi.partial && !strcmp(mi.title, "J\xc3\xb3ga") && !strcmp(mi.artist, "Bj\xc3\xb6rk") && !strcmp(mi.album, "KEXP 90.3 Seattle") && !strcmp(mi.source, "KEXP 90.3 Seattle"));
+    CHECK(media_probe(s_saved[1].path, &mi) == 0 && mi.frame_count == 300 && !mi.partial && !strcmp(mi.title, "News at ten") && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
+    CHECK(media_probe(s_saved[2].path, &mi) == 0 && strlen(mi.title) == 19 && mi.title[4] == '-');
+    CHECK(media_probe(s_saved[3].path, &mi) == 0 && mi.fmt == MF_M4A && mi.frame_count == 100 && mi.sample_rate == 24000 && mi.asc_len == 5 && mi.aac_object == 2 && mi.asc[2] == 0x56 && mi.asc[3] == 0xE5 && mi.asc[4] == 0x98);
+    { FILE *f = fopen(s_saved[0].path, "rb"); static char h[4097]; CHECK(fread(h, 1, 4096, f) == 4096); fclose(f); bool u = false; for (int i = 0; i < 4050; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
+    { FILE *f = fopen(s_saved[3].path, "rb"); static char h[60000]; const size_t n = fread(h, 1, sizeof h, f); fclose(f); bool u = false; for (size_t i = 0; i + 44 <= n; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
+    /* "a file for each song" switched off: one, named after when it began */
+    s_set.auto_split_tracks = false; s_nsaved = 0;
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0 && recorder_radio() == no + 1);
+    recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true); MP3(100); recorder_radio_song("C", "D", false); MP3(100); recorder_stop();
+    CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.frame_count == 200 && mi.title[4] == '-' && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
+    s_set.auto_split_tracks = true;
+
+    /* ---- the card fills up: whatever is recorded, the tape ends by itself while there is room, and is whole ---- */
+    for (int kind = 0; kind < 5; kind++) {
+        s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_go = false; s_free = 100ull << 20; s_eat = 40ull << 20;
+        const bool radio = kind < 2;
+        CHECK(!recorder_full());
+        if (radio) { CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("A", "B", true); }
+        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
+        for (int t = 0; t < 800 && !s_nerr; t++) { if (kind == 0) { MP3(1); } else if (kind == 1) recorder_radio_frame(fr, 300); else blocks(1); usleep(10000); }
+        if (s_nerr != 1 || s_nsaved != 1 || s_lasterr != TD_REC_ERR_SD_FULL) fprintf(stderr, "kind %d: %d errors, last %d, %d saved, %llu free\n", kind, s_nerr, s_lasterr, s_nsaved, (unsigned long long)s_free);
+        CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_SD_FULL && s_nsaved == 1 && recorder_full() && s_saved[0].duration_ms > 1000);
+        s_eat = 0; recorder_stop(); CHECK(s_nsaved == 1 && s_nerr == 1);
+        CHECK(media_probe(s_saved[0].path, &mi) == 0 && mi.duration_ms + 30 > s_saved[0].duration_ms && mi.duration_ms < s_saved[0].duration_ms + 30);
+        if (!radio) { s_go = true; mic_stop(); }
+    }
+    /* ---- writing fails in the middle: said once, nothing hangs, and at the next start all of it that was written is saved, with its name ---- */
+    signal(SIGXFSZ, SIG_IGN); s_free = 50000000000ull;
+    struct rlimit was, small; getrlimit(RLIMIT_FSIZE, &was); small = was;
+    for (int kind = 0; kind < 5; kind++) {
+        s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_go = false;
+        const bool radio = kind < 2;
+        if (radio) { CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("Artist", "Title", true); }
+        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
+        small.rlim_cur = kind == 2 ? 12000 : kind == 3 ? 600000 : 150000; CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0);
+        for (int t = 0; t < 20000 && !s_nerr; t++) { if (kind == 0) { MP3(1); } else if (kind == 1) recorder_radio_frame(fr, 300); else blocks(1); if (radio && !(t % 20)) usleep(1000); }
+        CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_SD_WRITE);
+        if (kind == 0) { MP3(5); } else if (kind > 1) blocks(5);
+        recorder_stop(); CHECK(s_nerr == 1);
+        CHECK(setrlimit(RLIMIT_FSIZE, &was) == 0);
+        const int before = s_nsaved;
+        CHECK(recorder_init() == 0);                                   /* the next start */
+        if (s_nsaved != 1 || before) fprintf(stderr, "kind %d: %d saved at once, %d in all\n", kind, before, s_nsaved);
+        CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.duration_ms > 1000 && !strcmp(mi.artist, radio ? "Artist" : "Microphones"));
+        if (!radio) { s_go = true; mic_stop(); }
+    }
+    { DIR *d = opendir(TD_REC_DIR); struct dirent *e; while ((e = readdir(d))) CHECK(e->d_name[0] == '.'); closedir(d); }           /* nothing is left lying about */
+    /* ---- and it says so some minutes before ---- */
+    s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_free = 400ull << 20; s_eat = 3ull << 20;
+    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true);
+    for (int t = 0; t < 1200 && !s_nerr; t++) { MP3(1); usleep(10000); }
+    CHECK(s_nerr == 1 && s_lasterr == TD_REC_NOTE_SD_LOW && !s_nsaved);
+    for (int t = 0; t < 300; t++) { MP3(1); usleep(10000); }
+    CHECK(s_nerr == 1); recorder_stop(); CHECK(s_nsaved == 1);
+#endif
     fprintf(stderr, "test_mic OK\n");
     return 0;
 }

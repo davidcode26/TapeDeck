@@ -23,8 +23,9 @@ static const char *TAG = "speaker";
 
 static SemaphoreHandle_t s_lock;            /* start, stop, select: player and controller */
 static SemaphoreHandle_t s_done;
-static vm_t *s_vm;                          /* these three once and for all: nothing to run out of later */
+static vm_t *s_vm;                          /* these four once and for all: nothing to run out of later */
 static int16_t *s_in, *s_out;
+static uint8_t *s_raw;                      /* 10 ms of the USB microphone, up to 32 channels: in PSRAM */
 static StreamBufferHandle_t s_music;
 static _Atomic bool s_selected, s_running, s_singing;
 static _Atomic uint8_t s_vol = 90, s_level = 50;
@@ -40,9 +41,8 @@ bool spk_out_singing(void) { return s_singing; }
 static void usb_reader(void *arg)
 {
     vm_t *vm = arg;
-    static uint8_t raw[STEP * UA_MAX_FRAME];
     while (vm_usb_wanted(vm)) {
-        if (usb_mic_read_raw(raw) == ESP_OK) vm_usb_push(vm, raw);
+        if (usb_mic_read_raw(s_raw) == ESP_OK) vm_usb_push(vm, s_raw);
         else if (!usb_mic_ready()) break;                    /* unplugged: the music goes on */
     }
     vm_usb_gone(vm);
@@ -115,7 +115,8 @@ static bool ready(void)
     if (!s_vm) s_vm = vm_create();
     if (!s_in) s_in = heap_caps_malloc(BYTES, MALLOC_CAP_INTERNAL);
     if (!s_out) s_out = heap_caps_malloc(BYTES, MALLOC_CAP_INTERNAL);
-    return s_lock && s_done && s_music && s_vm && s_in && s_out;
+    if (!s_raw) s_raw = heap_caps_malloc(STEP * UA_MAX_FRAME, MALLOC_CAP_SPIRAM);
+    return s_lock && s_done && s_music && s_vm && s_in && s_out && s_raw;
 }
 
 void spk_out_select(bool on)

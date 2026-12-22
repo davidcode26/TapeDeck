@@ -1,6 +1,8 @@
 #include "ui/ui_settings.h"
 #include "ui/ui_text.h"
 #include "ui/ui_history.h"
+#include "ui/ui_wifi.h"
+#include "net/net_wifi.h"
 #include "app/clock.h"
 #include "app/app_state.h"
 #include <stdio.h>
@@ -55,6 +57,7 @@ static const item_t k_items[] = {
     { NULL, "On battery, asleep: touch wakes for", TD_SET_TOUCH_WAKE_MIN, 4, { "BOOT button only", "10 min, then BOOT", "1 hour, then BOOT", "Always" }, { 0, 10, 60, 255 } },
     { "SOUND", "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
+    { "WI-FI", "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
@@ -112,6 +115,7 @@ static void on_item(lv_event_t *e)
 {
     const item_t *it = lv_event_get_user_data(e);
     if (it->which == TD_SET_CLOCK) { ui_clock_open(s.scr); return; }
+    if (it->which == TD_SET_WIFI) { ui_wifi_open(s.scr, false); return; }
     if (it->which == ERASE) { lv_obj_set_hidden(s.ask, false); return; }
     int i = index_of(it);
     td_setting_change_t c = { it->which, it->values[(i + 1) % it->n] };
@@ -131,6 +135,7 @@ void ui_settings_refresh(void)
         int i = index_of(&k_items[k]);
         char b[40];
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
+        else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? "On, when needed" : "Off");
         else if (k_items[k].which == ERASE) snprintf(b, sizeof b, "Every page " LV_SYMBOL_RIGHT);
         else if (i >= 0) snprintf(b, sizeof b, "%s", k_items[k].names[i]);
         else snprintf(b, sizeof b, "%ld", (long)current(k_items[k].which));

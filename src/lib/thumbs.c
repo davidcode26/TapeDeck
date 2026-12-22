@@ -1,4 +1,5 @@
 #include "lib/thumbs.h"
+#include "rec/recorder.h"
 #include "lib/cover.h"
 #include "lib/library.h"
 #include "lvgl.h"
@@ -259,7 +260,7 @@ static void worker(void *arg)
 {
     (void)arg;
     for (;;) {
-        while (app_state_get() == DECK_RECORDING) vTaskDelay(pdMS_TO_TICKS(500));   /* the recorder has the card */
+        while (app_state_get() == DECK_RECORDING || recorder_radio()) vTaskDelay(pdMS_TO_TICKS(500));   /* the recorder has the card */
         if (work_one()) vTaskDelay(1);
         else ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }

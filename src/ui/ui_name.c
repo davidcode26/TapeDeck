@@ -5,6 +5,7 @@
 #include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
+#include "net/net_brain.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,6 +20,10 @@ static struct {
     char      was[2][TD_LABEL_NAME];         /* as they were shown when it opened */
     char      real[TD_LABEL_NAME];           /* the title with the letters the font hasn't got */
     td_label_t l;
+    bool      wifi;                          /* a password: the last field; before it perhaps the network's name */
+    char      ssid[33];
+    lv_obj_t *say, *show_l, *save_l, *what[2];
+    void    (*found)(const char *text);      /* words to search for */
 } n;
 
 bool ui_name_can(uint32_t id)
@@ -37,8 +42,15 @@ static bool made_up(const char *s)
     return !like[i] && (!s[i] || s[i] == ' ');         /* perhaps with " (2)" */
 }
 
+static const char *const k_kinds[] = { "Rock", "Jazz", "Classical", "News", "Country", "Pop", "80s", "Blues", "Oldies", "Talk", "Electronic", "Folk" };
+#define KINDS (sizeof k_kinds / sizeof *k_kinds < LABEL_PICKS ? sizeof k_kinds / sizeof *k_kinds : LABEL_PICKS)
+
 static void show_picks(void)
 {
+    if (n.found) {
+        for (uint32_t i = 0; i < LABEL_PICKS; i++) { lv_obj_set_hidden(n.pick[i], i >= KINDS); if (i < KINDS) ui_label(n.pick_l[i], k_kinds[i]); }
+        return;
+    }
     label_t p[LABEL_PICKS];
     const uint32_t m = labels_list(n.at ? LABEL_PLACE : LABEL_NAME, p);
     for (uint32_t i = 0; i < LABEL_PICKS; i++) {
@@ -52,6 +64,7 @@ static void capital(void)                    /* a capital to begin with, small l
 {
     const lv_keyboard_mode_t m = lv_keyboard_get_mode(n.keys);
     const size_t l = strlen(lv_textarea_get_text(n.field[n.at]));
+    if (n.wifi || n.found) return;
     if (!l && m == LV_KEYBOARD_MODE_TEXT_LOWER) lv_keyboard_set_mode(n.keys, LV_KEYBOARD_MODE_TEXT_UPPER);
     if (l == 1 && m == LV_KEYBOARD_MODE_TEXT_UPPER) lv_keyboard_set_mode(n.keys, LV_KEYBOARD_MODE_TEXT_LOWER);
 }
@@ -67,9 +80,10 @@ static void go_to(int f)
     lv_keyboard_set_textarea(n.keys, n.field[f]);
     lv_keyboard_set_mode(n.keys, LV_KEYBOARD_MODE_TEXT_LOWER);
     capital();
-    show_picks();
+    if (!n.wifi) show_picks();
 }
 
+bool ui_name_open(void) { return n.over != NULL; }
 static void shut(void) { if (n.over) lv_obj_delete_async(n.over); n.over = NULL; }
 
 static void trimmed(char *out, size_t cap, const char *s)
@@ -80,9 +94,41 @@ static void trimmed(char *out, size_t cap, const char *s)
     snprintf(out, cap, "%.*s", (int)l, s);
 }
 
+/* ---- a Wi-Fi password ---- */
+static lv_obj_t *secret(void) { return n.field[n.ssid[0] ? 0 : 1]; }
+
+static void join(void)
+{
+    td_wifi_req_t r = { .what = TD_WIFI_JOIN, .hidden = !n.ssid[0] };
+    snprintf(r.ssid, sizeof r.ssid, "%s", n.ssid[0] ? n.ssid : lv_textarea_get_text(n.field[0]));
+    snprintf(r.pass, sizeof r.pass, "%s", lv_textarea_get_text(secret()));
+    const bool open = !n.ssid[0] && !r.pass[0];
+    if (!r.ssid[0]) ui_label(n.say, "What is it called?");
+    else if (!open && !net_pass_ok(r.pass)) ui_label(n.say, "A Wi-Fi password has 8 characters or more");
+    else { td_post(TD_EVT_UI_WIFI, &r, sizeof r); shut(); }
+    memset(&r, 0, sizeof r);
+}
+
+static void on_show(lv_event_t *e)
+{
+    (void)e;
+    const bool hide = !lv_textarea_get_password_mode(secret());
+    lv_textarea_set_password_mode(secret(), hide);
+    ui_label(n.show_l, hide ? LV_SYMBOL_EYE_OPEN "  SHOW" : LV_SYMBOL_EYE_CLOSE "  HIDE");
+}
+
 static void save(void)
 {
     if (!n.over) return;
+    if (n.wifi) { join(); return; }
+    if (n.found) {
+        char t[TD_LABEL_NAME];
+        trimmed(t, sizeof t, lv_textarea_get_text(n.field[0]));
+        void (*done)(const char *) = n.found;
+        shut();
+        done(t);
+        return;
+    }
     char v[2][TD_LABEL_NAME] = { "", "" };
     for (int i = 0; i < 2; i++) if (n.field[i]) trimmed(v[i], sizeof v[i], lv_textarea_get_text(n.field[i]));
     if (strcmp(v[0], n.was[0]) || strcmp(v[1], n.was[1])) {
@@ -104,12 +150,13 @@ static void on_pick(lv_event_t *e)
 {
     label_t p[LABEL_PICKS];
     const uint32_t i = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    if (n.found) { if (i < KINDS) { lv_textarea_set_text(n.field[0], k_kinds[i]); save(); } return; }
     if (i < labels_list(n.at ? LABEL_PLACE : LABEL_NAME, p)) lv_textarea_set_text(n.field[n.at], p[i].text);
 }
 
 static void field(int i, int x, int w, const char *what, const char *text, const char *hint, uint32_t max)
 {
-    up_text(n.over, x + 2, 54, w, &lv_font_montserrat_14, C_MUTED, what);
+    n.what[i] = up_text(n.over, x + 2, 54, w, &lv_font_montserrat_14, C_MUTED, what);
     lv_obj_t *t = n.field[i] = lv_textarea_create(n.over);
     lv_textarea_set_one_line(t, true);
     lv_textarea_set_max_length(t, max);
@@ -135,8 +182,22 @@ static void field(int i, int x, int w, const char *what, const char *text, const
     lv_obj_add_event_cb(t, on_typed, LV_EVENT_VALUE_CHANGED, (void *)(intptr_t)i);
 }
 
+/* with the four characters the usual one lacks: a password may have them */
+static const char *const k_signs[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", LV_SYMBOL_BACKSPACE, "\n",
+                                       "abc", "+", "&", "/", "*", "=", "%", "!", "?", "#", "<", ">", "^", "\n",
+                                       "\\", "@", "$", "(", ")", "{", "}", "[", "]", ";", "\"", "'", "~", "\n",
+                                       "`", "|", LV_SYMBOL_LEFT, " ", LV_SYMBOL_RIGHT, LV_SYMBOL_OK, "" };
+#define GREY LV_BUTTONMATRIX_CTRL_CHECKED
+static const lv_buttonmatrix_ctrl_t k_signs_ctrl[] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, GREY | 2,
+                                                       GREY | 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                                       1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+                                                       1, 1, GREY | 1, 6, GREY | 1, GREY | 2 };
+
+static void (*s_search)(const char *);       /* for build */
 static void build(const char *head, const char *about, const char *name, const char *hint, uint32_t max, const char *place)
 {
+    n.wifi = false;
+    if (s_search) { n.found = s_search; s_search = NULL; } else n.found = NULL;
     n.over = up_box(lv_screen_active(), 0, 0, 800, 480, C_FACE, 0);
     lv_obj_set_clickable(n.over, true);                                 /* nothing gets through to what's behind */
     up_box(n.over, 0, 0, 800, 48, C_BAR, 0);
@@ -146,7 +207,8 @@ static void build(const char *head, const char *about, const char *name, const c
     up_text(n.over, 124, 29, 460, &lv_font_montserrat_14, C_MUTED, about);
     lv_obj_t *l, *b = up_button(n.over, 598, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
     up_lit(b, l, true);
-    n.field[1] = NULL;
+    n.field[1] = n.what[1] = NULL;
+    n.save_l = l;
     n.was[1][0] = 0;
     field(0, 16, place ? 500 : 768, "NAME", name, hint, max);
     if (place) field(1, 528, 256, "PLACE", place, "Where, if you like", TD_LABEL_PLACE - 1);
@@ -208,4 +270,33 @@ void ui_name_tape(const char *list)
     const char *label = playlist_title(list);
     const bool blank = label == list && !strncmp(list, "Tape ", 5);
     build("NAME THIS TAPE", list, blank ? "" : label, blank ? list : "Name", LABEL_MAX - 1, NULL);
+}
+
+void ui_name_search(const char *text, void (*done)(const char *))
+{
+    if (n.over) return;
+    s_search = done;
+    build("SEARCH FOR STATIONS", "By name, city or kind of music", text, "Part of a name, a city, or a kind of music", 39, NULL);
+    ui_label(n.what[0], "WORDS");
+    ui_label(n.save_l, LV_SYMBOL_OK "  FIND");
+}
+
+void ui_name_wifi(const char *ssid)
+{
+    if (n.over) return;
+    snprintf(n.ssid, sizeof n.ssid, "%s", ssid ? ssid : "");
+    /* the same page: the picks make room for a button to see the password, and what is wrong with it */
+    build(ssid ? "WI-FI PASSWORD" : "ANOTHER NETWORK", ssid ? ssid : "One that hides its name", "", ssid ? "Password" : "Name of the network", ssid ? 64 : 32, ssid ? NULL : "");
+    n.wifi = true;
+    lv_obj_set_hidden(n.picks, true);
+    ui_label(n.save_l, LV_SYMBOL_OK "  JOIN");
+    for (int i = 0; i < 2; i++) if (n.what[i]) ui_label(n.what[i], ssid || i ? "PASSWORD" : "NAME");
+    lv_obj_t *p = secret();
+    lv_textarea_set_max_length(p, 64);
+    lv_textarea_set_placeholder_text(p, "Password");
+    lv_textarea_set_password_mode(p, true);
+    up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
+    n.say = up_text(n.over, 144, 140, 640, &lv_font_montserrat_14, C_MUTED, ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
+    lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
+    go_to(0);
 }

@@ -1,4 +1,5 @@
 #include "app/power.h"
+#include "app/awake.h"
 #include "app/power_log.h"
 #include "app/power_rule.h"
 #include "app/app_events.h"
@@ -6,9 +7,7 @@
 #include "audio/usb_client.h"
 #include "board/board.h"
 #include "bt/bt_core.h"
-#include "lib/library.h"
 #include "ui/ui.h"
-#include "work/jobs.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_pm.h"
@@ -19,6 +18,7 @@
 #include "freertos/task.h"
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 
 static const char *TAG = "power";
 
@@ -90,7 +90,7 @@ static void sleep_now(void)
     ulTaskNotifyTake(pdTRUE, 0);            /* an old one; from the next line on they count */
     xEventGroupClearBits(s_flags, AWAKE);
     /* someone may have come in just before that */
-    if (atomic_load(&s_guests) || app_state_get() != DECK_STOPPED || !ui_is_dark()) { xEventGroupSetBits(s_flags, AWAKE); return; }
+    if (atomic_load(&s_guests) || awake_held() || app_state_get() != DECK_STOPPED || !ui_is_dark()) { xEventGroupSetBits(s_flags, AWAKE); return; }
     board_display_lock(0);                  /* the LVGL task waits for it from now on */
     board_display_tick(false);
     s_touched = false;
@@ -146,19 +146,14 @@ bool power_enter(void)
 
 void power_leave(void) { atomic_fetch_sub(&s_guests, 1); }
 
-static bool working(void)
-{
-    lib_status_t l;
-    library_status(&l);
-    return l.scanning || jobs_busy();
-}
-
 static void power_task(void *arg)
 {
     (void)arg;
     pr_t rule = { 0 };
     bool batt = false;
     uint32_t n = 0;
+    awake_t *usb = NULL;
+    char who[80] = "", was[80] = "";
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         const bool dark = ui_is_dark();
@@ -168,10 +163,13 @@ static void power_task(void *arg)
         const bool known = board_battery_read(&b);
         batt = pr_on_battery(batt, known, b.on_battery, b.charging, dark);
         if (!dark || ++n % 5 == 0) log_awake(st, dark, &b, batt);
+        awake_keep(&usb, "USB", uc_plugged());              /* whatever is plugged in wouldn't survive; nobody else knows */
+        awake_names(who, sizeof who);
+        if (dark && batt && strcmp(who, was)) ESP_LOGI(TAG, "kept awake by: %s", who[0] ? who : "nobody");
+        strcpy(was, who);
         const pr_in_t in = {
             .dark = dark, .on_battery = batt,
-            .moving = st == DECK_PLAYING || st == DECK_RECORDING, .stopped = st == DECK_STOPPED,
-            .working = working(), .usb = uc_plugged(), .radio = bt_core_up(),
+            .held = who[0] != 0, .waiting = st != DECK_STOPPED && st != DECK_PLAYING && st != DECK_RECORDING, .radio = bt_core_up(),
         };
         switch (pr_next(&rule, &in, now_ms())) {
         case PR_AWAKE:     break;

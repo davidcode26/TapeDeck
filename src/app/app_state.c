@@ -1,5 +1,6 @@
 #include "rec/flac_file.h"
 #include "app/app_state.h"
+#include "app/awake.h"
 #include "audio/mic.h"
 #include "audio/spk_out.h"
 #include "audio/usb_spk.h"
@@ -208,8 +209,7 @@ void app_state_rearm(void)
     if (!arm()) { disarm(); s_state = DECK_STOPPED; }
 }
 
-/* Called only from the Tape Deck event loop (app_controller), so no locking. */
-void app_state_request(deck_state_t next)
+static void change(deck_state_t next)
 {
     deck_state_t prev = s_state;
     if (next == prev) return;
@@ -217,7 +217,7 @@ void app_state_request(deck_state_t next)
 
     /* Leaving a role entirely */
     if (is_rec(prev) && !is_rec(next)) { recorder_stop(); disarm(); }
-    if (is_play(prev) && !is_play(next)) { player_stop(); spk_out_select(false); usb_spk_select(false); bt_source_disable(); }
+    if (is_play(prev) && !is_play(next)) { recorder_stop(); player_stop(); spk_out_select(false); usb_spk_select(false); bt_source_disable(); }
 
     switch (next) {
     case DECK_REC_STANDBY:
@@ -250,4 +250,15 @@ void app_state_request(deck_state_t next)
         break;
     }
     s_state = next;
+}
+
+/* Called only from the Tape Deck event loop (app_controller), so no locking. */
+void app_state_request(deck_state_t next)
+{
+    static awake_t *rec, *play;
+    awake_t *busy = awake_acquire("the deck");              /* no gap on the way from one to the other */
+    change(next);
+    awake_keep(&rec, "recording", s_state == DECK_RECORDING || recorder_radio());
+    awake_keep(&play, "playing", s_state == DECK_PLAYING);
+    awake_release(busy);
 }

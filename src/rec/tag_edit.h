@@ -2,7 +2,7 @@
 /*
  * Gives a finished recording of ours another title and place, in the file's own tags. The sound isn't touched
  * and nothing is copied: only the part with the tags is written again (.opus and .flac have room kept in it,
- * .m4a and .wav have it at the end).
+ * .mp3 too, .m4a and .wav have it at the end).
  *
  * A power cut can't break the recording. What is about to be written goes into a journal on the card first;
  * tag_edit_resume() at the next start finishes the job from there. Portable C, host-tested.

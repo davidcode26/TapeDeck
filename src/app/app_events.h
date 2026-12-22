@@ -33,7 +33,7 @@ typedef enum {
     TD_EVT_SPEAKER_FOUND,          /* td_peer_t                                  */
     TD_EVT_SPEAKER_SCAN_DONE,
     TD_EVT_SPEAKER_CONNECTED,
-    TD_EVT_SPEAKER_DISCONNECTED,
+    TD_EVT_SPEAKER_DISCONNECTED,   /* td_spk_gone_t                              */
     TD_EVT_SPEAKER_CODEC,          /* td_codec_info_t: what the speaker accepted */
     TD_EVT_SPEAKER_STREAMING,      /* bool: A2DP media started / suspended       */
     TD_EVT_SPEAKER_VOLUME,         /* uint8_t 0..127: turned on the speaker      */
@@ -55,7 +55,7 @@ typedef enum {
     /* Touch UI requests (handled by app_controller) */
     TD_EVT_UI_PLAY_TRACK,          /* uint32_t library id                        */
     TD_EVT_UI_CONNECT_SPEAKER,     /* td_peer_t                                  */
-    TD_EVT_UI_SCAN,
+    TD_EVT_UI_SCAN,                /* bool: look for speakers, or stop           */
     TD_EVT_UI_SHUFFLE,             /* bool                                       */
     TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
     TD_EVT_UI_BROWSE,              /* open the library / speakers screen         */
@@ -84,6 +84,16 @@ typedef enum {
     TD_EVT_UI_FX,                  /* td_fx_req_t: play a song to hear effects on */
     TD_EVT_UI_SING,                /* karaoke: the next microphone, or none      */
 
+    TD_EVT_UI_WIFI,                /* td_wifi_req_t                              */
+    TD_EVT_WIFI,                   /* the network's state or list has changed    */
+    TD_EVT_UTC,                    /* int64_t: the time from the internet        */
+
+    TD_EVT_RADIO,                  /* radio.h: the station has come, gone or can't be had */
+    TD_EVT_STATIONS,               /* directory.h: an answer is there           */
+    TD_EVT_UI_RADIO,               /* open the radio page                        */
+    TD_EVT_UI_TUNE,                /* station_t                                  */
+    TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
+
     TD_EVT_POWER_LET_GO,           /* left alone on battery: stop, so that it can sleep */
     TD_EVT_POWER_RADIO_OFF,        /* the same, and Bluetooth isn't needed       */
 
@@ -96,6 +106,7 @@ typedef enum {
 typedef enum {
     TD_CODEC_SBC, TD_CODEC_AAC, TD_CODEC_APTX, TD_CODEC_APTX_HD,
     TD_CODEC_LDAC, TD_CODEC_LC3, TD_CODEC_UNKNOWN,
+    TD_CODEC_MP3,              /* from a radio station */
     TD_CODEC_MIC               /* not a codec: PCM from the on-board, a USB or a headset microphone */
 } td_codec_t;
 
@@ -105,6 +116,7 @@ typedef struct {
     uint8_t  channels;
     uint8_t  bits_per_sample;
     uint32_t bitrate_kbps;     /* nominal / negotiated */
+    bool     plus;             /* AAC+: sample_rate is half of what is heard */
 } td_codec_info_t;
 
 typedef struct {
@@ -148,7 +160,9 @@ typedef enum {
     TD_REC_NOTE_SBC_AS_OPUS,  /* not an error: DIRECT mode, phone sent SBC, recording Opus instead */
     TD_REC_ERR_RATE,          /* sample rate we cannot record */
     TD_REC_ERR_CODEC,         /* decoder/encoder failed to open */
-    TD_REC_ERR_SD_WRITE,      /* write/close failed: card full or removed */
+    TD_REC_ERR_SD_WRITE,      /* write/close failed: card broken or removed */
+    TD_REC_ERR_SD_FULL,       /* the card is full: the tape has ended, and all of it is saved */
+    TD_REC_NOTE_SD_LOW,       /* it will be in REC_LOW_MIN minutes or less */
     TD_REC_ERR_MIC,           /* the microphones stopped delivering */
     TD_REC_ERR_OVERRUN,       /* SD too slow, audio dropped */
 } td_rec_error_t;             /* TD_EVT_REC_ERROR */
@@ -176,10 +190,14 @@ typedef enum {
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
+    TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */
 } td_setting_t;
 typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
 /* value: dB; on or off; the inputs to record, a bit each. done: false while a fader is still moving */
 typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint8_t ch; bool done; int32_t value; } td_input_change_t;
+/* pass "": open, or as saved */
+typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
+typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
 #define TD_LABEL_NAME  128
 #define TD_LABEL_PLACE 40
@@ -204,6 +222,7 @@ typedef struct {
     char     genre[64];
     uint16_t track_no, track_total;
     uint32_t duration_ms;
+    bool     radio;           /* a station: album is its name; title "" if it doesn't say what is on */
     char     route[48];       /* e.g. "AAC passthrough", "Opus → SBC" */
 } td_now_playing_t;           /* TD_EVT_PLAYBACK_TRACK */
 

@@ -10,6 +10,7 @@
 #include "bt/bt_avrc_play.h"
 #include "rec/resample.h"
 #include "rec/recorder.h"      /* TD_LIB_DIR */
+#include "radio/radio.h"
 #include "app/app_state.h"
 #include "app/app_events.h"
 #include "encoder/impl/esp_sbc_enc.h"
@@ -34,9 +35,9 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP } cmd_kind_t;
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP, C_RADIO } cmd_kind_t;
 /* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
-typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; } cmd_t;
+typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
 /* everything about the track being read (which, in transcode mode, is what is heard
  * give or take one encoder frame) */
@@ -45,7 +46,8 @@ typedef struct {
     media_info_t    mi;
     lib_track_t     t;
     bool            pass;          /* AAC passthrough */
-    uint64_t        in_samples;    /* source-rate samples consumed from this track (after trim) */
+    uint32_t        rate;          /* what the three below are counted in: AAC+ turns out to have twice as much */
+    uint64_t        in_samples;    /* samples consumed from this track (after trim) */
     uint64_t        skip;          /* decoded samples still to drop (Opus and MP3: encoder delay, seek run-up) */
     uint64_t        end;           /* total samples to output (0 = unknown) */
 } track_t;
@@ -74,6 +76,15 @@ static cm_map_t   s_in_map, s_mid_map, s_out_map;
 static cm_t      *s_cm_in, *s_cm_out;
 static bool       s_planned;                                /* they are for the maps above */
 static int16_t   *s_mix; static size_t s_mix_cap;           /* samples */
+
+/* radio */
+#define RADIO_FIRST_MS 2000                  /* so much is there before it begins, … */
+#define RADIO_AGAIN_MS 5000                  /* … and after it had to stop for lack of it */
+static _Atomic bool s_radio;
+static bool         s_radio_go;              /* enough is there */
+static uint32_t     s_radio_need, s_radio_tape;          /* the tape it was last told about: recorder_radio() */
+static radio_song_t s_song;
+static air_fmt_t    s_air;                   /* .rate 0: nothing came yet */
 
 /* output */
 static void      *s_enc;
@@ -191,6 +202,7 @@ static bool enc_open(const bt_src_link_t *l)
 /* ---- track handling ------------------------------------------------------------------ */
 static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 {
+    if (s_radio) return false;
     if (l->codec != TD_CODEC_AAC || mi->fmt != MF_M4A || s_fx_on) return false;
     if (mi->aac_object != 2) return false;                         /* LC only */
     if (mi->sample_rate != l->sample_rate || mi->channels != l->channels) return false;
@@ -219,9 +231,9 @@ static void load_art(const lib_track_t *t)
 {
     uint8_t *img = NULL;
     size_t len = 0;
-    bt_avrc_play_set_art_path(t->path);                    /* for the album's thumb.jpg */
-    cover_load(t, &img, &len);
-    bt_avrc_play_set_art(img, len, t->id);                 /* copies what it needs */
+    bt_avrc_play_set_art_path(t ? t->path : "");           /* for the album's thumb.jpg */
+    if (t) cover_load(t, &img, &len);
+    bt_avrc_play_set_art(img, len, t ? t->id : LIB_NONE);                 /* copies what it needs */
     if (img) {
         td_cover_art_t a = { .jpeg = img, .len = len, .is_thumbnail = false };
         if (td_post(TD_EVT_PLAYBACK_ART, &a, sizeof a) != ESP_OK) free(img);   /* receiver owns it */
@@ -260,6 +272,7 @@ static bool open_track(uint32_t qpos, bool announce)
     const bt_src_link_t *l = out_link();
     s_cur.pass = can_pass(&s_cur.mi, l);
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
+    s_cur.rate = s_cur.mi.sample_rate;
     s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
     if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
     queue_go(qpos);
@@ -337,6 +350,10 @@ static void fifo_push(int16_t *pcm, size_t frames)
 /* decoded PCM at the decoder rate → trim → resample → FIFO */
 static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
 {
+    if (s_dec.rate != s_cur.rate) {
+        if (s_cur.rate) { s_cur.in_samples = s_cur.in_samples * s_dec.rate / s_cur.rate; s_cur.end = s_cur.end * s_dec.rate / s_cur.rate; }
+        s_cur.rate = s_dec.rate;
+    }
     if (s_cur.skip) {
         size_t k = s_cur.skip < frames ? (size_t)s_cur.skip : frames;
         s_cur.skip -= k;
@@ -427,9 +444,87 @@ static bool encode_one(void)
     return true;
 }
 
+/* ---- radio ---- */
+static void radio_announce(void)
+{
+    station_t st;
+    radio_station(&st);
+    td_now_playing_t np = { .id = LIB_NONE, .queue_len = 1, .radio = true };
+    strlcpy(np.title, s_song.title, sizeof np.title);
+    strlcpy(np.artist, s_song.artist, sizeof np.artist);
+    strlcpy(np.album, st.name, sizeof np.album);
+    if (s_air.rate) route_name(np.route, sizeof np.route, &s_cur, out_link());
+    td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);
+    if (!np.title[0]) strlcpy(np.title, st.name, sizeof np.title);
+    bt_avrc_play_set_track(&np);
+}
+
+static void radio_to_tape(const uint8_t *frame, size_t len)
+{
+    const uint32_t tape = recorder_radio();
+    if (tape && tape != s_radio_tape) {
+        /* whether AAC has a hidden half is known once some has been played; without a speaker, it's a good guess */
+        const bool known = s_dec.fmt == MF_M4A && s_dec.in_rate == s_air.rate && s_cur.in_samples;
+        const td_codec_info_t c = { .codec = s_air.codec == AIR_MP3 ? TD_CODEC_MP3 : TD_CODEC_AAC, .sample_rate = s_air.rate, .channels = s_air.ch, .bitrate_kbps = s_air.kbps,
+                                    .plus = s_air.codec == AIR_AAC && (known ? s_dec.rate > s_air.rate : s_air.rate <= 24000) };
+        recorder_radio_codec(&c);
+        recorder_radio_song(s_song.artist, s_song.title, true);
+    }
+    s_radio_tape = tape;
+    if (tape) recorder_radio_frame(frame, len);
+}
+
+/* takes one thing out of what is waiting; false: nothing is */
+static bool radio_take(bool play)
+{
+    air_fmt_t f;
+    radio_song_t song;
+    size_t len;
+    const radio_got_t got = radio_read(s_frame, FRAME_MAX, &len, &f, &song);
+    if (got == RADIO_NOTHING) return false;
+    if (got == RADIO_SONG) {
+        s_song = song;
+        if (s_radio_tape && s_radio_tape == recorder_radio()) recorder_radio_song(song.artist, song.title, false);
+        radio_announce();
+        return true;
+    }
+    if (f.codec != s_air.codec || f.rate != s_air.rate || f.ch != s_air.ch) {
+        const bool first = !s_air.rate;
+        s_air = f;
+        s_radio_tape = 0;                                     /* the tape has to know */
+        s_cur.mi = (media_info_t){ .fmt = f.codec == AIR_MP3 ? MF_MP3 : MF_M4A, .sample_rate = f.rate, .channels = f.ch, .file_channels = f.ch };
+        cm_default(&s_cur.mi.map, f.ch);
+        if (!decoder_open(&s_dec, &s_cur.mi)) ESP_LOGE(TAG, "no decoder for this station");
+        if (first) radio_announce();
+    }
+    if (play && decoder_run(&s_dec, s_frame, len, decoded, NULL) < 0) ESP_LOGD(TAG, "bad frame");
+    radio_to_tape(s_frame, len);
+    return true;
+}
+
+static void radio_begin(const station_t *st)
+{
+    memset(&s_song, 0, sizeof s_song);
+    memset(&s_air, 0, sizeof s_air);
+    s_radio_go = false;
+    s_radio_need = RADIO_FIRST_MS;
+    s_radio_tape = 0;
+    radio_tune(st);
+}
+
 /* Produce and send roughly one packet's worth. Returns false at the end of the queue. */
 static bool pump(void)
 {
+    if (s_radio) {
+        while (s_fifo_n < s_enc_frame_samples) if (!radio_take(true)) {
+            flush_pkt();
+            s_radio_go = false;                               /* ran dry: gather some more first */
+            s_radio_need = RADIO_AGAIN_MS;
+            return true;
+        }
+        encode_one();
+        return true;
+    }
     if (!s_cur.r) return false;
     if (s_cur.pass) {
         size_t len;
@@ -510,15 +605,22 @@ static void reset_output(void)
     s_sent_us = 0;
 }
 
-static void stop_all(void)
+static void halt(void)
 {
+    if (s_radio) radio_off();
+    s_radio = false;
     close_track();
     decoder_close(&s_dec);
     if (s_fx) fx_reset(s_fx);
     reset_output();
     out_stop();
-    post_state(TD_PLAY_STOPPED);
     s_pos_ms = 0;
+}
+
+static void stop_all(void)
+{
+    halt();
+    post_state(TD_PLAY_STOPPED);
 }
 
 static void seek_to(uint32_t ms)
@@ -539,7 +641,7 @@ static void seek_to(uint32_t ms)
         if (!s_cur.pass) decoder_reset(&s_dec);
     } else {
         s_cur.skip = 0;
-        s_cur.in_samples = (uint64_t)at * s_cur.mi.sample_rate / 1000;
+        s_cur.in_samples = (uint64_t)at * s_cur.rate / 1000;
         if (!s_cur.pass) decoder_reset(&s_dec);
     }
     s_pos_ms = s_cur.mi.fmt == MF_M4A ? at : ms;
@@ -646,19 +748,43 @@ static void handle(const cmd_t *c)
     case C_PAUSE:
     case C_RESUME:
     case C_TOGGLE: {
-        if (!s_cur.r) break;
+        if (!s_cur.r && !s_radio) break;
+        if (s_radio && c->kind == C_RESUME && s_state != TD_PLAY_PAUSED) break;
         bool pause = c->kind == C_PAUSE || (c->kind == C_TOGGLE && s_state != TD_PLAY_PAUSED);
         if (pause) {
             flush_pkt();
             out_stop();
+            if (s_radio) radio_off();
             post_state(TD_PLAY_PAUSED);
         } else {
             reset_output();
+            if (s_radio) {
+                station_t st;
+                radio_station(&st);
+                radio_begin(&st);
+                post_state(TD_PLAY_WAITING);
+                out_start();
+                break;
+            }
             post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
             out_start();
         }
         break;
     }
+    case C_RADIO:
+        if (!s_radio) halt();
+        else reset_output();
+        s_cur.in_samples = 0;
+        s_pos_ms = 0;
+        s_last_pos_post = 0;
+        s_radio = true;
+        radio_begin(c->st);
+        free(c->st);
+        radio_announce();
+        load_art(NULL);
+        post_state(TD_PLAY_WAITING);
+        out_start();
+        break;
     case C_STOP:
         stop_all();
         break;
@@ -712,11 +838,31 @@ static void player_task(void *arg)
     bool have_enc = false;
 
     for (;;) {
-        bool playing = s_cur.r && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
+        bool playing = (s_cur.r || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) have_enc = false;
         bool streaming = out_streaming();
         const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
+        if (playing && s_radio) {
+            const uint32_t there = radio_ahead_ms();
+            if (!there && radio_state() == RADIO_OFF) {       /* it has given up; the controller says why */
+                stop_all();
+                continue;
+            }
+            if (!s_radio_go && (there >= s_radio_need || (there && radio_state() == RADIO_OFF))) { s_radio_go = true; s_t0_us = 0; s_sent_us = 0; }
+            if (!s_radio_go || !streaming) {
+                s_lead_ms = INT32_MAX;
+                if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
+                if (!streaming) {                             /* nobody hears it, but it may be recorded */
+                    have_enc = false;
+                    if (recorder_radio()) while (radio_take(false)) { }
+                    if (out_connected()) out_start();
+                }
+                cmd_t c;
+                if (xQueueReceive(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE) handle(&c);
+                continue;
+            }
+        }
         if (!playing || !streaming) s_lead_ms = INT32_MAX;
         if (playing && streaming) {
             if (!s_t0_us) s_t0_us = esp_timer_get_time();
@@ -744,7 +890,7 @@ static void player_task(void *arg)
             have_enc = true;
             /* the speaker's codec decides passthrough: re-evaluate for the open track */
             bool pass = can_pass(&s_cur.mi, out_link());
-            if (pass != s_cur.pass) {
+            if (!s_radio && pass != s_cur.pass) {
                 uint32_t at = s_pos_ms;
                 open_track(queue_pos(), true);
                 if (at) seek_to(at);
@@ -797,6 +943,16 @@ esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms)
     return send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .start_ms = start_ms }) ? ESP_OK : ESP_FAIL;
 }
 esp_err_t player_play(uint32_t first_id, bool shuffle) { return player_play_at(first_id, shuffle, 0); }
+esp_err_t player_radio(const station_t *s)
+{
+    station_t *mine = ps_malloc(sizeof *mine);
+    if (!mine) return ESP_ERR_NO_MEM;
+    *mine = *s;
+    if (send((cmd_t){ .kind = C_RADIO, .st = mine })) return ESP_OK;
+    free(mine);
+    return ESP_FAIL;
+}
+bool     player_radio_on(void)   { return s_radio; }
 uint32_t player_current_id(void) { return s_cur_id; }
 void     player_pause(bool p)        { send_cmd(p ? C_PAUSE : C_RESUME, 0); }
 void     player_toggle(void)         { send_cmd(C_TOGGLE, 0); }

@@ -1,4 +1,5 @@
 #include "work/jobs.h"
+#include "app/awake.h"
 #include "app/app_state.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
@@ -168,8 +169,10 @@ static void handle(msg_t *m)
 
 static void read_messages(TickType_t wait)
 {
+    static awake_t *awake;
     msg_t m;
-    for (; xQueueReceive(s_msgs, &m, wait) == pdTRUE; wait = 0) handle(&m);
+    do awake_keep(&awake, "workbench", jobs_busy());        /* everything that changes it happens on this task */
+    while (xQueueReceive(s_msgs, &m, wait) == pdTRUE && (handle(&m), wait = 0, true));
     save();
 }
 
@@ -177,7 +180,7 @@ static void read_messages(TickType_t wait)
 static job_hold_t in_the_way(void)
 {
     deck_state_t st = app_state_get();
-    if (st == DECK_RECORDING || st == DECK_REC_PAUSED) return HOLD_RECORDING;
+    if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) return HOLD_RECORDING;
     if (s_paused) return HOLD_PAUSED;
     return player_lead_ms() < (s_hold == HOLD_PLAYBACK ? LEAD_OK : LEAD_LOW) ? HOLD_PLAYBACK : HOLD_NO;
 }
@@ -342,7 +345,7 @@ static void run(const job_t *job)
 static bool labels(void)
 {
     const deck_state_t st = app_state_get();
-    const bool taping = st == DECK_RECORDING || st == DECK_REC_PAUSED;
+    const bool taping = st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio();
     bool left = false;
     for (uint32_t i = 0; i < s_n;) {
         static job_t j;                                      /* a copy, as in run */

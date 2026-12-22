@@ -42,6 +42,7 @@ int      m4a_recover(const char *path, const m4a_tags_t *tags, uint32_t *duratio
 
 /* Build a 2-byte AAC-LC AudioSpecificConfig. Returns 0 on unsupported rate. */
 uint8_t  m4a_aac_lc_asc(uint32_t sample_rate, uint8_t channels, uint8_t out[2]);
+uint8_t m4a_aac_plus_asc(uint32_t core_rate, uint8_t ch, uint8_t out[5]);      /* AAC+: core_rate is half of what is heard */
 
 #ifdef __cplusplus
 }

@@ -16,6 +16,7 @@
  * album, time and cover art the way it would for a phone.
  */
 #include "dsp/effects.h"
+#include "radio/stations.h"
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,6 +31,10 @@ uint32_t  player_current_id(void);          /* library id of the open track, LIB
 /* Plays a list of songs in its order, starting at first_id (LIB_NONE = the top), or shuffled.
  * Takes ownership of ids (malloc). */
 esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle);
+/* A radio station: plays until it is stopped, and what plays also goes to the recorder while that wants it
+ * (recorder_radio). Pausing lets go of the station; going on means going on with what is on by then. */
+esp_err_t player_radio(const station_t *s);
+bool      player_radio_on(void);
 void      player_pause(bool paused);
 void      player_toggle(void);
 void      player_stop(void);

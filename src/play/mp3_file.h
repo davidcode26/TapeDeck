@@ -6,6 +6,9 @@
 #include "play/media_read.h"
 #include <stdio.h>
 
+typedef struct { uint32_t rate, spf, bitrate, size; uint8_t ch; bool mpeg1; } mp3_hdr_t;
+bool mp3_header(const uint8_t *p, mp3_hdr_t *h);       /* 4 bytes; false: no Layer III frame begins here */
+
 typedef struct {
     FILE    *f;
     uint32_t audio_off, end;      /* first real audio frame .. end of audio (before ID3v1) */

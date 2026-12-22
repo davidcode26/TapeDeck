@@ -3,6 +3,8 @@
 #include "ff.h"
 #include "diskio.h"
 #include <fcntl.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +12,7 @@
 
 PARTITION VolToPart[FF_VOLUMES] = { {0, 0}, {1, 0} };     /* as in ESP-IDF: find the partition */
 static int s_fd;
-static LBA_t s_sectors;
+static LBA_t s_sectors, s_top;                             /* s_top: how far up the card was written */
 
 DSTATUS ff_disk_initialize(BYTE d) { (void)d; return 0; }
 DSTATUS ff_disk_status(BYTE d) { (void)d; return 0; }
@@ -22,6 +24,7 @@ DRESULT ff_disk_read(BYTE d, BYTE *b, LBA_t s, UINT n)
 DRESULT ff_disk_write(BYTE d, const BYTE *b, LBA_t s, UINT n)
 {
     (void)d;
+    if (s + n > s_top) s_top = s + n;
     return pwrite(s_fd, b, n * 512u, (off_t)s * 512) == (ssize_t)(n * 512u) ? RES_OK : RES_ERROR;
 }
 DRESULT ff_disk_ioctl(BYTE d, BYTE cmd, void *buf)
@@ -59,6 +62,13 @@ int main(int argc, char **argv)
     CHECK(fs.fs_type == FS_EXFAT);
     OK(f_getfree("0:", &nfree, &pfs));
     printf("exFAT, %u KB clusters, %.1f GB free\n", fs.csize / 2u, (double)nfree * fs.csize * 512 / 1e9);
+
+    /* a 2 TB card: write at its far end, where a sector number no longer fits a signed int */
+    bool big = s_sectors > INT32_MAX;
+    if (big) {
+        CHECK((double)nfree * fs.csize * 512 > 1.99e12);
+        fs.last_clst = fs.n_fatent - 60;                    /* then on from the start, once the end is full */
+    }
 
     /* a song copied onto the card by the Mac */
     static BYTE t[64];
@@ -120,6 +130,7 @@ int main(int argc, char **argv)
     OK(f_stat("0:/tapedeck/library/BJÖRK/01 été.M4A", &fi));
     OK(f_unlink("0:/TapeDeck/.rec/b.part"));
     OK(f_mount(NULL, "0:", 0));
+    CHECK(!big || s_top > s_sectors - 65536);
     printf("test_exfat OK\n");
     return 0;
 }

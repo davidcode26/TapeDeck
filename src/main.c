@@ -13,11 +13,14 @@
 #include "app/app_controller.h"
 #include "rec/recorder.h"
 #include "lib/labels.h"
+#include "radio/directory.h"
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "lib/history.h"
 #include "app/clock.h"
 #include "app/power.h"
+#include "net/net_clock.h"
+#include "net/net_wifi.h"
 #include "play/player.h"
 #include "audio/usb_client.h"
 #include "audio/usb_mic.h"
@@ -63,6 +66,7 @@ void app_main(void)
         if (recorder_init() != ESP_OK) ESP_LOGE(TAG, "recorder init failed");
         library_init();                  /* from its index; the controller then checks the card */
         thumbs_init(TD_ROOT);
+        saved_init(TD_ROOT "/stations.m3u");
         labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
         history_on_played(library_heard);
@@ -78,6 +82,8 @@ void app_main(void)
     usb_mic_init();                      /* after the controller: they report what is plugged in */
     usb_spk_init();
     uc_run();
+    net_init();
+    net_clock_init();
     if (!sd_ok) ui_flash("No SD card: insert one (exFAT or FAT32)");
     esp_timer_handle_t t;
     const esp_timer_create_args_t ta = { .callback = log_memory, .name = "memory" };

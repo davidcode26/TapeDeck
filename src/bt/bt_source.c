@@ -2,6 +2,7 @@
 #include "bt/bt_core.h"
 #include "bt/bt_avrc_play.h"
 #include "app/app_state.h"
+#include "esp_timer.h"
 #include "esp_a2dp_api.h"
 #include "esp_gap_bt_api.h"
 #include "esp_log.h"
@@ -20,6 +21,7 @@ static const char *TAG = "bt_src";
 typedef enum { MS_IDLE, MS_CHECKING, MS_STARTING, MS_STARTED, MS_STOPPING } media_state_t;
 
 static bool            s_enabled, s_initialised, s_connected;
+static volatile uint32_t s_trying;          /* ms, when it began to connect; 0: it doesn't */
 static _Atomic media_state_t s_media;
 static bool            s_want_stream;
 static esp_a2d_conn_hdl_t s_conn;
@@ -260,6 +262,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
     case ESP_A2D_CONNECTION_STATE_EVT:
         if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
             s_connected = true;
+            s_trying = 0;
             s_conn = p->conn_stat.conn_hdl;
             s_link.mtu = p->conn_stat.audio_mtu;
             memcpy(s_bda, p->conn_stat.remote_bda, 6);
@@ -267,11 +270,13 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
             esp_bt_gap_read_remote_name(s_bda);    /* SPEAKER_CONNECTED follows with the name */
             ESP_LOGI(TAG, "speaker connected, MTU %u", s_link.mtu);
         } else if (p->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
-            bool was = s_connected;
+            const bool was = s_connected, other = s_trying && memcmp(p->conn_stat.remote_bda, s_bda, 6);
+            if (!other) s_trying = 0;
             s_connected = false;
             set_streaming(false);
             s_media = MS_IDLE;
-            if (was) td_post(TD_EVT_SPEAKER_DISCONNECTED, NULL, 0);
+            const td_spk_gone_t why = other ? TD_SPK_CHANGED : was ? TD_SPK_LOST : TD_SPK_NO_ANSWER;
+            td_post(TD_EVT_SPEAKER_DISCONNECTED, &why, sizeof why);
         }
         break;
     case ESP_A2D_REPORT_SNK_ALL_CODEC_CAPS_EVT:
@@ -387,6 +392,7 @@ void bt_source_disable(void)
     bt_avrc_play_disable();
     s_initialised = false;
     s_connected = false;
+    s_trying = 0;
     s_media = MS_IDLE;
 }
 
@@ -398,6 +404,15 @@ esp_err_t bt_source_scan(uint8_t seconds)
     return esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, len, 0);
 }
 
+void bt_source_scan_stop(void) { esp_bt_gap_cancel_discovery(); }
+
+/* a speaker that never answers doesn't block it for ever */
+bool bt_source_connecting(void)
+{
+    const uint32_t t = s_trying;
+    return t && (uint32_t)(esp_timer_get_time() / 1000) - t < 20000;
+}
+
 esp_err_t bt_source_connect(const uint8_t bda[6])
 {
     esp_bt_gap_cancel_discovery();
@@ -407,7 +422,10 @@ esp_err_t bt_source_connect(const uint8_t bda[6])
     esp_bd_addr_t a;
     memcpy(a, bda, 6);
     ESP_LOGI(TAG, "connecting to %02x:%02x:%02x:%02x:%02x:%02x", a[0], a[1], a[2], a[3], a[4], a[5]);
-    return esp_a2d_source_connect(a);
+    s_trying = (uint32_t)(esp_timer_get_time() / 1000) | 1;
+    const esp_err_t e = esp_a2d_source_connect(a);
+    if (e != ESP_OK) s_trying = 0;
+    return e;
 }
 
 void bt_source_disconnect(void)

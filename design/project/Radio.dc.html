@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tape Deck: radio stations</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Permanent+Marker&family=VT323&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#FFB547}a:hover{color:#FFD08A}
+a:focus-visible,button:focus-visible{outline:3px solid #FFB547;outline-offset:2px}
+.td-key:active{background:#FFB547 !important}
+  @keyframes wf-sweep { from { left: 9px; } to { left: 773px; } }
+  @media (prefers-reduced-motion: reduce) { .wf-needle { animation: none !important; } }
+</style>
+</helmet>
+<div style="position: relative; width: 800px; height: 480px; overflow: hidden; background: #1A191D; font-family: 'Barlow Condensed', sans-serif; color: #E9E4DA;">
+  <div style="position: absolute; left: 0; top: 0; width: 800px; height: 48px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 8px; background: #242328; border-bottom: 1px solid #34333a;">
+    <a href="Deck.dc.html" style="display: flex; align-items: center; height: 32px; box-sizing: border-box; padding: 0 14px; border: 1px solid #B98535; border-radius: 4px; background: #1A191D; color: #FFB547; text-decoration: none; font-size: 14px; font-weight: 700; letter-spacing: 1px;">&lsaquo; DECK</a>
+    <h1 style="flex-grow: 1; margin: 0 0 0 8px; font-size: 20px; font-weight: 800; letter-spacing: 4px;">RADIO</h1>
+    <button type="button" aria-pressed="{{mineOn}}" onClick="{{toMine}}" style="{{mineStyle}}">MY STATIONS</button>
+    <button type="button" aria-pressed="{{findOn}}" onClick="{{toFind}}" style="{{findStyle}}">FIND</button>
+    <span role="img" aria-label="Battery 84 percent" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #FFB547;">84%<svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true"><rect x="0.5" y="0.5" width="24" height="13" rx="3" fill="none" stroke="#E9E4DA"></rect><rect x="25.5" y="4" width="2.5" height="6" fill="#E9E4DA"></rect><rect x="2.5" y="2.5" width="16.8" height="9" rx="1" fill="#FFB547"></rect></svg></span>
+  </div>
+  <div style="position: absolute; left: 8px; top: 56px; width: 784px; height: 78px; box-sizing: border-box; border: 1px solid #4A3518; border-radius: 6px; background: #2B1F0E; box-shadow: 0 0 14px rgba(255,181,71,.2); overflow: hidden; font-size: 14px; font-weight: 600; color: #B98535;">
+    <span style="position: absolute; left: 6px; top: 3px;">FM</span><span style="position: absolute; right: 6px; top: 3px;">MHz</span>
+    <sc-for list="{{ticks}}" as="t" hint-placeholder-count="43"><span style="{{t.line}}"></span><span style="{{t.num}}">{{t.f}}</span></sc-for>
+    <sc-for list="{{marks}}" as="m" hint-placeholder-count="6"><a href="RadioOn.dc.html" aria-label="{{m.name}}" style="{{m.style}}"></a></sc-for>
+    <div class="wf-needle" style="{{needle}}"></div>
+  </div>
+  <sc-if value="{{find}}" hint-placeholder-val="{{ true }}">
+    <div style="position: absolute; left: 8px; top: 144px; width: 784px; display: flex; gap: 8px;">
+      <button type="button" aria-expanded="{{landsOn}}" onClick="{{pickLand}}" style="{{landStyle}}">{{land}}</button>
+      <button type="button" aria-expanded="{{statesOn}}" onClick="{{pickState}}" style="{{stateStyle}}">{{state}}</button>
+      <button type="button" aria-label="Search by name, city or kind of music" onClick="{{search}}" style="{{searchStyle}}">{{words}}</button>
+    </div>
+  </sc-if>
+  <div style="{{listStyle}}">
+    <sc-for list="{{rows}}" as="t" hint-placeholder-count="5">
+      <div style="display: flex; align-items: center; gap: 10px; height: 50px; margin-bottom: 6px; padding-right: 10px; border-radius: 6px; background: #141317;">
+        <sc-if value="{{t.area}}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{t.pick}}" style="display: flex; flex-direction: column; justify-content: center; flex-grow: 1; height: 50px; padding: 0 6px 0 16px; border: 0; background: transparent; color: #E9E4DA; font-family: 'Barlow Condensed', sans-serif; text-align: left; cursor: pointer;">
+          <span style="font-size: 20px; line-height: 24px; font-weight: 600;">{{t.name}}</span>
+          <span style="font-size: 14px; line-height: 17px; font-weight: 600; color: #A8A4AE;">{{t.about}}</span>
+        </button></sc-if>
+        <sc-if value="{{t.station}}" hint-placeholder-val="{{ true }}"><a href="RadioOn.dc.html" style="display: flex; flex-direction: column; justify-content: center; flex-grow: 1; height: 50px; box-sizing: border-box; padding: 0 6px 0 16px; color: #E9E4DA; text-decoration: none;">
+          <span style="font-size: 20px; line-height: 24px; font-weight: 600;">{{t.name}}</span>
+          <span style="font-size: 14px; line-height: 17px; font-weight: 600; color: #A8A4AE;">{{t.about}}</span>
+        </a></sc-if>
+        <sc-if value="{{t.station}}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{t.keep}}" aria-label="{{t.keepAria}}" style="{{t.keepStyle}}">{{t.keepText}}</button></sc-if>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":800,"height":480}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    /* made-up stations; on the deck they come from the directory at radio-browser.info */
+    this.state = { tab: 'find', see: 'stations', land: 'United States', state: '', word: 0, busy: false, sure: '', saved: ['WTDK 93.9 FM', 'Harbour Jazz'] };
+  }
+  renderVals() {
+    const st = this.state;
+    const all = [['WTDK 93.9 FM', 'New York', 'MP3 128', 'news, talk'], ['KBAY 90.3 Seattle', 'Washington', 'AAC+ 64', 'indie, eclectic'], ['Harbour Jazz', 'California', 'MP3 256', 'jazz, swing'], ['KSEA 88.5', 'California', 'MP3 96', 'classical'],
+      ['Copper Moon Radio 101.1', 'Texas', 'AAC 128', 'country, folk'], ['WVHS 91.1 Freeform', 'New York', 'MP3 128', 'freeform, rock'], ['Cassette Culture', 'Washington', 'MP3 320', '80s, synthpop'], ['Night Bus 106.7', 'Texas', 'AAC 96', 'electronic, ambient']];
+    const words = ['', 'jazz', 'rock', 'Seattle'], word = words[st.word];
+    const find = st.tab === 'find', list = all.filter((a) => find ? (!st.state || a[1] === st.state) && (!word || (a[0] + a[3]).includes(word)) : st.saved.includes(a[0]));
+    const fmOf = (n) => { const m = n.match(/\d+\.\d/); return m ? +m[0] : 0; };
+    const px = (f) => 10 + (f - 87) * 764 / 21;
+    const b = (lit, w) => `width: ${w}px; height: ${w > 200 ? 38 : 32}px; white-space: nowrap; overflow: hidden; background: ${lit ? '#FFB547' : '#1A191D'}; color: ${lit ? '#1A191D' : '#FFB547'}; border: 1px solid #B98535; border-radius: 4px; font-family: 'Barlow Condensed', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; cursor: pointer;`;
+    const area = (name, n, set) => ({ name, about: n, area: true, station: false, pick: () => this.ask(set) });
+    const rows = find && st.see === 'lands' ? [area('Everywhere', '', { land: '', state: '' }), ...[['United States', '7,012 stations'], ['Germany', '5,930 stations'], ['France', '2,410 stations'], ['Greece', '1,755 stations'], ['Mexico', '1,480 stations']].map(([n, k]) => area(n, k, { land: n, state: '' }))]
+      : find && st.see === 'states' ? [area('All of ' + st.land, '', { state: '' }), ...['California', 'New York', 'Texas', 'Washington'].map((n) => area(n, all.filter((a) => a[1] === n).length + ' stations', { state: n }))]
+      : list.map(([name, place, codec, tags]) => {
+        const has = st.saved.includes(name);
+        return { name, about: `${place} · ${codec} · ${tags}`, area: false, station: true, keepText: !find ? (st.sure === name ? 'SURE?' : 'REMOVE') : has ? '\u2713 SAVED' : '+ SAVE', keepAria: (find && !has ? 'Save ' : 'Remove ') + name, keepStyle: b(find && has, 114).replace('32px', '40px'),
+          keep: () => !find && st.sure !== name ? this.setState({ sure: name }) : this.setState({ sure: '', saved: has ? st.saved.filter((x) => x !== name) : [...st.saved, name] }) };
+      });
+    const stations = rows.filter((x) => x.station);
+    return {
+      find, mineOn: find ? 'false' : 'true', findOn: find ? 'true' : 'false', mineStyle: b(!find, 148), findStyle: b(find, 102),
+      toMine: () => this.setState({ tab: 'mine', sure: '' }), toFind: () => this.setState({ tab: 'find', see: 'stations' }),
+      land: st.land || 'EVERYWHERE', state: st.state || 'ALL STATES', words: word || 'SEARCH', landsOn: String(st.see === 'lands'), statesOn: String(st.see === 'states'),
+      landStyle: b(st.see === 'lands', 256), stateStyle: b(st.see === 'states', 256) + (st.land ? '' : ' opacity: .4;'), searchStyle: b(false, 256),
+      pickLand: () => this.setState({ see: st.see === 'lands' ? 'stations' : 'lands' }), pickState: () => st.land && this.setState({ see: st.see === 'states' ? 'stations' : 'states' }),
+      search: () => this.ask({ word: (st.word + 1) % words.length }),
+      listStyle: `position: absolute; left: 8px; top: ${find ? 190 : 142}px; width: 784px; height: ${find ? 290 : 338}px; overflow-y: auto; scrollbar-width: none;`,
+      rows,
+      ticks: Array.from({ length: 43 }, (_, i) => {
+        const f = 87 + i / 2, big = f % 2 === 0;
+        return { f: big ? f : '', line: `position: absolute; left: ${px(f)}px; top: ${big ? 40 : 46}px; width: 1px; height: ${big ? 14 : 8}px; background: #B98535;`, num: `position: absolute; left: ${Math.min(739, px(f) - 20)}px; top: 56px; width: 40px; text-align: center; color: #FFB547;` };
+      }),
+      marks: stations.filter((x) => fmOf(x.name)).map((x) => ({ name: x.name, style: `position: absolute; left: ${px(fmOf(x.name)) - 5}px; top: 22px; width: 11px; height: 14px; padding: 0; border: 0; border-radius: 2px; background: #FFB547; cursor: pointer;` })),
+      needle: 'position: absolute; left: 9px; top: 6px; width: 3px; height: 66px; background: #FF3B30; box-shadow: 0 0 6px #FF3B30; pointer-events: none;' + (st.busy ? ' animation: wf-sweep 1.2s ease-in-out infinite alternate;' : ''),
+    };
+  }
+  /* the needle sweeps while the directory is asked */
+  ask(set) {
+    this.setState({ ...set, see: 'stations', busy: true });
+    setTimeout(() => this.setState({ busy: false }), 1500);
+  }
+}
+</script>
+</body>
+</html>

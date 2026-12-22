@@ -1,8 +1,9 @@
-/* rec/tag_edit.c: names and places in files that are finished, for all four formats. The sound and every other tag stay, whatever
+/* rec/tag_edit.c: names and places in files that are finished, for all five formats. The sound and every other tag stay, whatever
  * is typed; and the power may fail at any byte of the journal or of the file.   test_tags OUT_DIR AUS_FILE COVER_JPEG [4GB.wav] */
 #include "rec/tag_edit.c"                    /* its insides are cut off half way below */
 #include "lib/labels.h"
 #include "rec/m4a_writer.h"
+#include "rec/mp3_writer.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -66,6 +67,12 @@ static void one(const char *path, const char *j)
     }
     CHECK(tag_edit(path, j, "x", "y") == TE_OK); look(path, &was, snd, cov, "x", "y");
     CHECK(!rf_exists(j));
+    /* a radio recording keeps the address of its station through all that */
+    if (was.fmt == MF_MP3 || was.fmt == MF_M4A) {
+        blob_t b = slurp(path); static const char url[] = "https://kexp.streamguys1.com/kexp160.aac?a=b"; bool there = false;
+        for (size_t i = 0; i + sizeof url - 1 <= b.n && !there; i++) there = !memcmp(b.p + i, url, sizeof url - 1);
+        CHECK(there); free(b.p);
+    }
 
     /* the power fails. In the journal: nothing has happened to the file. In the file: it is finished at the next start. */
     int cuts = 0;
@@ -75,7 +82,7 @@ static void one(const char *path, const char *j)
         blob_t old = slurp(path);
         bf_t *f = bf_open(path, BF_UPDATE); CHECK(f);
         plan_t pl = { .size = old.n };
-        CHECK((was.fmt == MF_OPUS ? plan_opus(f, &pl, t, p) : was.fmt == MF_FLAC ? plan_flac(f, &pl, t, p) : was.fmt == MF_M4A ? plan_m4a(f, &pl, t, p) : plan_wav(f, &pl, t, p)) == TE_OK);
+        CHECK((was.fmt == MF_OPUS ? plan_opus(f, &pl, t, p) : was.fmt == MF_FLAC ? plan_flac(f, &pl, t, p) : was.fmt == MF_M4A ? plan_m4a(f, &pl, t, p) : was.fmt == MF_MP3 ? plan_mp3(f, &pl, t, p) : plan_wav(f, &pl, t, p)) == TE_OK);
         CHECK(journal_write(j, path, &pl) && bf_close(f) == 0);
         blob_t jr = slurp(j);
         tag_edit_resume(j); CHECK(!rf_exists(j)); look(path, &was, snd, cov, t, p);
@@ -131,7 +138,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 96000; i++) pcm[i] = (int16_t)(rand() % 2000 - 1000);
     const wav_fmt_t cd = { 48000, 2, 16, false };
     for (int c = 0; c < 2; c++) {                            /* without and with a cover */
-        const rec_tags_t g = { .title = "2026-12-22 19.30.05", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording", .source = "Zoom H4n", .encoder = "Tape Deck 0.1",
+        const rec_tags_t g = { .title = "2026-12-22 19.30.05", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording", .source = "Zoom H4n", .url = "https://kexp.streamguys1.com/kexp160.aac?a=b", .encoder = "Tape Deck 0.1",
                                .recorded = "2026-12-22T19:30:05", .track_no = 4, .partial = c, .cover_jpeg = c ? cov.p : NULL, .cover_len = c ? cov.n : 0 };
         snprintf(p, sizeof p, "%s/n%d.opus", argv[1], c);
         oo_writer_t *o = oo_open(p, 2, 48000, 312, &g, 0); CHECK(o);
@@ -141,6 +148,13 @@ int main(int argc, char **argv)
         flac_writer_t *fl = flac_open(p, &cd, c ? &g : NULL); CHECK(fl && flac_write(fl, pcm, sizeof pcm) == 0 && flac_close(fl, &g) == 0); one(p, j);
         snprintf(p, sizeof p, "%s/n%d.wav", argv[1], c);
         wav_writer_t *w = wav_open(p, &cd); CHECK(w && wav_write(w, pcm, sizeof pcm - 4u * (unsigned)c) == 0 && wav_close(w, &g) == 0); one(p, j);
+        if (!c) {
+            snprintf(p, sizeof p, "%s/n0.mp3", argv[1]);
+            mp3_writer_t *mw = mp3w_open(p); CHECK(mw);
+            static uint8_t fr[418] = { 0xFF, 0xFB, 0x90, 0x64 };       /* 128 kbit/s, 44.1 kHz */
+            for (int i = 0; i < 300; i++) { for (int b = 4; b < 417; b++) fr[b] = (uint8_t)(rand() % 200); CHECK(mp3w_frame(mw, fr, 417) == 0); }
+            CHECK(mp3w_close(mw, &g) == 0); one(p, j);
+        }
         snprintf(p, sizeof p, "%s/n%d.m4a", argv[1], c);
         uint8_t asc[2]; m4a_aac_lc_asc(44100, 2, asc);
         m4a_writer_t *m = m4a_open(p, 44100, 2, asc, 2); CHECK(m);
