@@ -4,10 +4,10 @@
 microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
 and a live microphone make it a small karaoke machine.
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists. It has no hi-fi speakers, runs on a battery on one of its two boards, and isn't ready to use out of the box.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
 
-Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif **ESP32-S31-Korvo-1** and the
-Waveshare **ESP32-S31-Touch-LCD-4.3C**. It appears on your phone as a Bluetooth speaker
+Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
+Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It appears on your phone as a Bluetooth speaker
 called *Tape Deck*, records whatever you play to microSD as tagged files with album art, and plays them back
 to any Bluetooth speaker. The UI looks like a cassette deck.
 
@@ -27,8 +27,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 | Part | Notes |
 |------|-------|
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
-| · **Espressif ESP32-S31-Korvo-1** | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
-| · **Waveshare ESP32-S31-Touch-LCD-4.3C** | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. No volume keys: **VOL−/VOL+** appear on screen while playing. |
+| · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
+| · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. The "-BOX" version comes with a case and a battery; the plain one has neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 8 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
