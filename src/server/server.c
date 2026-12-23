@@ -259,7 +259,7 @@ static bool on_card(const char *dir, const char *stem, char p[256])
 static bool have(const sub_album_t *a, const sub_song_t *s)
 {
     char dir[200], stem[96], p[256];
-    return sub_place(TD_LIB_DIR, a, s, dir, sizeof dir, stem, sizeof stem) && on_card(dir, stem, p);
+    return sub_place(TD_COPY_DIR, a, s, dir, sizeof dir, stem, sizeof stem) && on_card(dir, stem, p);
 }
 
 /* ================ what the screen asks for ================ */
@@ -1369,7 +1369,7 @@ static bool plays(const char *path)
 static got_t get_song(getter_t *g, const sub_album_t *a, const sub_song_t *s, bool *had, uint32_t *id)
 {
     char dir[200], stem[96], path[300], tmp[sizeof TMP + 16];
-    if (!sub_place(TD_LIB_DIR, a, s, dir, sizeof dir, stem, sizeof stem)) return CARD;
+    if (!sub_place(TD_COPY_DIR, a, s, dir, sizeof dir, stem, sizeof stem)) return CARD;
     if ((*had = on_card(dir, stem, path))) {
         *id = library_find(path);
         if (*id == LIB_NONE) *id = library_add_copied(path);

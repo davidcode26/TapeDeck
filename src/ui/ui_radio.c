@@ -97,7 +97,7 @@ static void fill(int row, uint32_t i)
     char b[120];
     lv_obj_set_hidden(r.keep[row], areas());
     lv_obj_set_y(r.name[row], areas() && !i ? 15 : 7);
-    lv_obj_set_width(r.name[row], areas() ? 365 : 300);
+    lv_obj_set_width(r.name[row], UI_MORE / 2 + (areas() ? 365 : 300));
     lv_obj_set_style_text_color(r.name[row], C_TEXT, 0);
     if (areas()) {
         area_t a;
@@ -286,21 +286,20 @@ void ui_radio_open(lv_obj_t *screen)
     if (r.over) return;
     memset(&r, 0, sizeof r);
     r.sure = -1;
-    r.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    r.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(r.over, true);
-    up_box(r.over, 0, 0, 800, 48, C_BAR, 0);
+    up_box(r.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(r.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
     up_text(r.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "RADIO");
     up_button(r.over, 250, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
-    r.tab[0] = up_button(r.over, 440, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
-    r.tab[1] = up_button(r.over, 596, 8, 102, 32, "BROWSE", &r.tab_l[1], on_tab, (void *)1);
-    ui_dial_build_fm(&r.dial, r.over, 8, 56, 784);
+    r.tab[0] = up_button(r.over, 440 + UI_MORE, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
+    r.tab[1] = up_button(r.over, 596 + UI_MORE, 8, 102, 32, "BROWSE", &r.tab_l[1], on_tab, (void *)1);
+    ui_dial_build_fm(&r.dial, r.over, 8, 56, 784 + UI_MORE);
 
-    r.filters = up_box(r.over, 0, 142, 800, 44, C_FACE, 0);
-    static const int16_t x[] = { 8, 272, 536 };
+    r.filters = up_box(r.over, 0, 142, UI_W, 44, C_FACE, 0);
     for (int i = 0; i < 3; i++) {
-        r.where[i] = up_button(r.filters, x[i], 2, 256, 38, "", &r.where_l[i], on_where, (void *)(intptr_t)i);
-        lv_obj_set_width(r.where_l[i], i < 2 ? 200 : 236);
+        r.where[i] = up_button(r.filters, 8 + i * (264 + UI_MORE / 3), 2, 256 + UI_MORE / 3, 38, "", &r.where_l[i], on_where, (void *)(intptr_t)i);
+        lv_obj_set_width(r.where_l[i], UI_MORE / 3 + (i < 2 ? 200 : 236));
         if (i < 2) {
             r.down[i] = up_text(r.where[i], 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN);
             lv_obj_align(r.down[i], LV_ALIGN_RIGHT_MID, -8, 0);
@@ -309,22 +308,22 @@ void ui_radio_open(lv_obj_t *screen)
         lv_label_set_long_mode(r.where_l[i], LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_align(r.where_l[i], LV_TEXT_ALIGN_CENTER, 0);
     }
-    r.say = up_text(r.over, 40, 250, 720, &lv_font_montserrat_20, C_MUTED, "");
+    r.say = up_text(r.over, 40, 250, 720 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
     lv_obj_set_style_text_align(r.say, LV_TEXT_ALIGN_CENTER, 0);
-    r.wifi = up_button(r.over, 310, 300, 180, 44, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
-    r.strip = up_box(r.over, 0, 142, 800, 44, C_FACE, 0);
-    r.why = up_text(r.strip, 24, 12, 600, &lv_font_montserrat_14, C_MUTED, "");
-    up_button(r.strip, 652, 2, 140, 38, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
-    up_list_init(&r.list, r.over, 8, 142, 784, 338, 56, fill);
+    r.wifi = up_button(r.over, 310 + UI_MORE / 2, 300, 180, 44, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
+    r.strip = up_box(r.over, 0, 142, UI_W, 44, C_FACE, 0);
+    r.why = up_text(r.strip, 24, 12, 600 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+    up_button(r.strip, 652 + UI_MORE, 2, 140, 38, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
+    up_list_init(&r.list, r.over, 8, 142, 784 + UI_MORE, 338, 56, fill);
     up_list_two(&r.list);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *p = r.list.row[i];
         lv_obj_set_clickable(p, true);
         lv_obj_set_style_bg_color(p, lv_color_hex(0x2A2830), LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        r.name[i] = up_text(p, 12, 7, 300, &lv_font_montserrat_20, C_TEXT, "");
-        r.about[i] = up_text(p, 12, 32, 300, &lv_font_montserrat_14, C_MUTED, "");
-        r.keep[i] = up_button(p, 322, 5, 60, 40, "", &r.keep_l[i], on_keep, (void *)(intptr_t)i);
+        r.name[i] = up_text(p, 12, 7, 300 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
+        r.about[i] = up_text(p, 12, 32, 300 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
+        r.keep[i] = up_button(p, 322 + UI_MORE / 2, 5, 60, 40, "", &r.keep_l[i], on_keep, (void *)(intptr_t)i);
     }
     r.timer = lv_timer_create(on_timer, 500, NULL);
     on_timer(NULL);

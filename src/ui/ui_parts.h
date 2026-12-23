@@ -1,6 +1,7 @@
 #pragma once
 /* The small parts the newer screens are made of. Call under the display lock. */
 #include "lvgl.h"
+#include "ui/ui_width.h"
 
 #define C_FACE   lv_color_hex(0x1A191D)
 #define C_BAR    lv_color_hex(0x242328)

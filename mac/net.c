@@ -17,7 +17,9 @@
 #undef time
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"     /* Secure Transport: the one that works on a socket */
 
+#ifndef MAC_SSID
 #define MAC_SSID "This Mac"
+#endif
 ESP_EVENT_DEFINE_BASE(WIFI_EVENT);
 ESP_EVENT_DEFINE_BASE(IP_EVENT);
 

@@ -8,32 +8,8 @@ ROOT=$(cd "$HERE/.." && pwd)
 SAN=${SAN:-}
 CACHE=$HOME/Library/Caches/tapedeck-mac       # not in the project: iCloud marks folders in Documents, and codesign refuses those marks
 OUT=$CACHE/build${SAN:+-$SAN}
-# a library as Espressif's component manager has downloaded it for the firmware. Its own copy: in the project's, iCloud loses files
-lib() {
-  h=$(awk -v n="  $1:" '$0 == n { f = 1 } f && /component_hash:/ { print substr($2, 1, 8); exit }' "$ROOT/dependencies.lock")
-  ls -d "$HOME/Library/Caches/Espressif/ComponentManager"/*/"$(echo "$1" | sed 's#/#__#')_"*"_$h" 2>/dev/null | head -1
-}
-LVGL=$(lib lvgl/lvgl)
-CODEC=$(lib espressif/esp_audio_codec)
-[ -n "$LVGL" ] && [ -n "$CODEC" ] || { echo "Build the firmware once first (pio run -e ws43c): the libraries come with it" >&2; exit 1; }
-mkdir -p "$OUT/o" "$OUT/chip"
-python3 -I "$ROOT/tools/version/stamp.py"
-
-# a header of each name the code asks for, all leading to chip.h
-for h in esp_app_desc esp_check esp_codec_dev esp_crt_bundle esp_err esp_event esp_heap_caps esp_idf_version esp_log esp_netif esp_netif_sntp esp_ota_ops esp_partition \
-         esp_pm esp_random esp_sleep esp_system esp_timer esp_tls esp_wifi nvs nvs_flash driver/gpio freertos/FreeRTOS freertos/task freertos/semphr freertos/queue \
-         freertos/ringbuf freertos/stream_buffer freertos/event_groups freertos/idf_additions; do
-  mkdir -p "$OUT/chip/$(dirname $h)"
-  [ -f "$OUT/chip/$h.h" ] || printf '#pragma once\n#include "%s/chip.h"\n' "$HERE" > "$OUT/chip/$h.h"
-done
-# from the USB library the code takes only the shape of a descriptor
-mkdir -p "$OUT/chip/usb"
-printf '#pragma once\n#include <stdint.h>\ntypedef struct { uint8_t bLength, bDescriptorType; uint16_t wTotalLength; } usb_config_desc_t;\ntypedef void *usb_host_client_handle_t, *usb_device_handle_t;\ntypedef struct usb_transfer_s usb_transfer_t;\n' > "$OUT/chip/usb/usb_host.h"
-
-printf '#pragma once\n#include "lvgl.h"\n#include "%s/chip.h"\n#include "%s/card.h"\n#define ESP_PLATFORM 1\n' "$HERE" "$HERE" > "$OUT/chip/deck.new"       # LVGL itself isn't to know of ESP_PLATFORM
-cmp -s "$OUT/chip/deck.new" "$OUT/chip/deck.h" || mv "$OUT/chip/deck.new" "$OUT/chip/deck.h"
-{ grep -hE '^CONFIG_(FATFS|WL)_' "$ROOT/sdkconfig.ws43c" | sed -E 's/^([A-Z0-9_]+)=y$/#define \1 1/; s/^([A-Z0-9_]+)=(.*)$/#define \1 \2/'; } > "$OUT/chip/sdkconfig.h"
-python3 "$ROOT/tools/fatfs_patch/patch_fatfs.py"
+CARD=$HERE
+. "$HERE/headers.sh"
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
 LV := $LVGL
@@ -53,6 +29,7 @@ deck: \$(O) lvgl.a
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC

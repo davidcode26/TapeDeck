@@ -134,30 +134,30 @@ void ui_search_open(lv_obj_t *screen, const search_does_t *does, uint32_t playin
     if (!search_open(&s.in)) return;
     s.does = does;
     s.playing = playing;
-    s.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    s.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(s.over, true);                                 /* nothing gets through to what's behind */
-    up_box(s.over, 0, 0, 800, 48, C_BAR, 0);
+    up_box(s.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(s.over, 8, 4, 80, 40, "DECK", NULL, on_deck, NULL);
     up_button(s.over, 94, 4, 80, 40, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
-    s.field = up_field(s.over, 182, 4, 470, 40, sizeof s_words - 8);
+    s.field = up_field(s.over, 182, 4, 470 + UI_MORE, 40, sizeof s_words - 8);
     lv_textarea_set_placeholder_text(s.field, "Artist, album or song");
     lv_textarea_set_text(s.field, s_words);
-    s.wipe = up_button(s.over, 660, 4, 46, 40, LV_SYMBOL_CLOSE, NULL, on_wipe, NULL);      /* right of it: the battery */
-    up_list_init(&s.list, s.over, 8, TOP, 784, KEYS_Y - TOP - 4, 56, fill);
+    s.wipe = up_button(s.over, 660 + UI_MORE, 4, 46, 40, LV_SYMBOL_CLOSE, NULL, on_wipe, NULL);      /* right of it: the battery */
+    up_list_init(&s.list, s.over, 8, TOP, 784 + UI_MORE, KEYS_Y - TOP - 4, 56, fill);
     up_list_two(&s.list);
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *p = s.list.row[r];
         lv_obj_set_clickable(p, true);
         lv_obj_set_style_bg_color(p, C_LINE, LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
-        s.title[r] = up_text(p, 12, 3, 312, &lv_font_montserrat_20, C_TEXT, "");
-        s.sub[r] = up_text(p, 12, 28, 312, &lv_font_montserrat_14, C_MUTED, "");
-        s.tab[r] = up_button(p, 337, 4, 46, 42, "", &s.tab_l[r], on_tab, (void *)(intptr_t)r);
+        s.title[r] = up_text(p, 12, 3, 312 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
+        s.sub[r] = up_text(p, 12, 28, 312 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
+        s.tab[r] = up_button(p, 337 + UI_MORE / 2, 4, 46, 42, "", &s.tab_l[r], on_tab, (void *)(intptr_t)r);
         lv_obj_set_style_border_width(s.tab[r], 0, 0);
         lv_obj_set_style_text_color(s.tab_l[r], C_DARK, 0);
         lv_obj_set_style_text_font(s.tab_l[r], &lv_font_montserrat_20, 0);
     }
-    s.none = up_text(s.over, 24, TOP + 80, 752, &lv_font_montserrat_20, C_MUTED, "");
+    s.none = up_text(s.over, 24, TOP + 80, 752 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
     lv_obj_set_style_text_align(s.none, LV_TEXT_ALIGN_CENTER, 0);
     s.keys = up_keys(s.over, KEYS_Y, 480 - KEYS_Y);
     lv_keyboard_set_textarea(s.keys, s.field);

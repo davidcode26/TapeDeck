@@ -7,7 +7,13 @@
 #include "bt/bt_known.h"
 #ifdef TD_ON_A_MAC                       /* the Mac app, see mac/devices.c */
 #include "mac.h"
+#ifdef TD_ANY_WIDTH                      /* the iPhone app: iOS's list, and no settings for a microphone */
+#define FIND "OTHER SPEAKERS"
+#define MORE_INPUTS 0
+#else
 #define FIND "BLUETOOTH SETTINGS"
+#define MORE_INPUTS 1
+#endif
 static const char *mac_icon(bool in, int i) { const mac_link_t l = mac_link(in, i); return l == MAC_BLUETOOTH ? LV_SYMBOL_BLUETOOTH : l == MAC_USB ? LV_SYMBOL_USB : NULL; }
 #define BOARD_ICON(p) mac_icon(false, (p)->rssi)
 #else
@@ -63,21 +69,21 @@ void ui_devices_open(lv_obj_t *screen)
 {
     if (s.over) return;
     memset(&s, 0, sizeof s);
-    s.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    s.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(s.over, true);                                 /* nothing gets through to what's behind */
-    up_box(s.over, 0, 0, 800, 48, C_BAR, 0);
+    up_box(s.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(s.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(s.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "PHONES AND SPEAKERS");
-    up_text(s.over, 24, 60, 752, &lv_font_montserrat_14, C_MUTED, "These connect by themselves. One you forget has to pair again. To add a phone, press REC.");
-    up_list_init(&s.list, s.over, 8, 92, 784, 336, 56, fill);
+    up_text(s.over, 24, 60, 752 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "These connect by themselves. One you forget has to pair again. To add a phone, press REC.");
+    up_list_init(&s.list, s.over, 8, 92, 784 + UI_MORE, 336, 56, fill);
     up_list_two(&s.list);
-    s.none = up_text(s.over, 24, 104, 752, &lv_font_montserrat_20, C_TEXT, "None yet");      /* the list would hide it */
+    s.none = up_text(s.over, 24, 104, 752 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "None yet");      /* the list would hide it */
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *p = s.list.row[r];
         s.icon[r] = up_text(p, 12, 14, 0, &lv_font_montserrat_20, C_AMBER, "");
-        s.name[r] = up_text(p, 50, 4, 230, &lv_font_montserrat_20, C_TEXT, "");
-        s.what[r] = up_text(p, 50, 29, 230, &lv_font_montserrat_14, C_MUTED, "");
-        up_button(p, 291, 5, 92, 40, "FORGET", &s.forget_l[r], on_forget, (void *)(intptr_t)r);
+        s.name[r] = up_text(p, 50, 4, 230 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
+        s.what[r] = up_text(p, 50, 29, 230 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
+        up_button(p, 291 + UI_MORE / 2, 5, 92, 40, "FORGET", &s.forget_l[r], on_forget, (void *)(intptr_t)r);
     }
     ui_devices_refresh();
 }
@@ -108,11 +114,11 @@ void ui_devices_ask(const td_peer_t *p)
     if (s_ask) { lv_obj_delete_async(s_ask); s_ask = NULL; }
     if (!p) return;
     memcpy(s_who, p->bda, 6);
-    s_ask = up_box(lv_layer_top(), 0, 0, 800, 480, lv_color_black(), 0);
+    s_ask = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s_ask, 0);                                     /* under the dark screen */
     lv_obj_set_style_bg_opa(s_ask, LV_OPA_60, 0);
     lv_obj_set_clickable(s_ask, true);
-    lv_obj_t *note = up_box(s_ask, 190, 140, 420, 200, C_NOTE, 4);
+    lv_obj_t *note = up_box(s_ask, 190 + UI_MORE / 2, 140, 420, 200, C_NOTE, 4);
     char b[96];
     snprintf(b, sizeof b, "Record from %.64s?", p->name[0] ? p->name : "this phone");
     lv_obj_set_style_text_align(up_text(note, 20, 26, 380, &lv_font_montserrat_20, C_NOTE_INK, b), LV_TEXT_ALIGN_CENTER, 0);
@@ -142,7 +148,7 @@ static void on_beside(lv_event_t *e) { (void)e; pick_away(); }
 /* the deck darkened, and a card on it with room for that many rows and one below; the rows go into what this returns */
 static lv_obj_t *drop(lv_obj_t *screen, int x, int y, int rows, lv_obj_t **card)
 {
-    s_pick.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    s_pick.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_50, 0);
     lv_obj_set_clickable(s_pick.over, true);
     lv_obj_add_event_cb(s_pick.over, on_beside, LV_EVENT_CLICKED, NULL);
@@ -246,11 +252,11 @@ void ui_devices_source(lv_obj_t *screen)
 #ifdef TD_ON_A_MAC                                           /* its microphones, for the board's and those on USB and Bluetooth */
     const char *input[MAC_INPUTS];
     int in_use;
-    const int inputs = mac_inputs(input, &in_use), n = inputs > 5 ? 6 : inputs + 1;
-    list = drop(screen, 200, 56, inputs + 1, &card);
+    const int inputs = mac_inputs(input, &in_use), rows = inputs + MORE_INPUTS, n = rows > 6 ? 6 : rows;
+    list = drop(screen, 200, 56, rows, &card);
     s_pick.source = true;
     for (int i = 0; i < inputs; i++) drop_row(list, i, mac_icon(true, i), input[i], c->rec_source == REC_SRC_MIC && i == in_use, on_input);
-    drop_row(list, inputs, LV_SYMBOL_BLUETOOTH, "Bluetooth settings", false, on_bluetooth);      /* no phone can play to it */
+    if (MORE_INPUTS) drop_row(list, inputs, LV_SYMBOL_BLUETOOTH, "Bluetooth settings", false, on_bluetooth);      /* no phone can play to it */
 #else
     const struct { const char *icon, *name; } src[] = {
         [REC_SRC_PHONE] = { LV_SYMBOL_BLUETOOTH, "Wait for Bluetooth" }, [REC_SRC_MIC] = { NULL, "Microphones" },

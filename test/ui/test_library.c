@@ -28,15 +28,15 @@ static void shelves(void)
     tap_text("IN YOUR MIX"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->n); OK(sees("ADD ALL") && sees("for a mix"));           /* and out again */
     /* the keys: PLAY starts a mix that isn't in, and is PLAY and PAUSE otherwise */
     const td_key_event_t *k = WITH(td_key_event_t);
-    s_last = -1; tap(256, 454); OK(quiet());                                /* nothing plays: nothing to go back in */
-    tap(308, 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PLAY);
+    s_last = -1; tap(RIGHT(256), 454); OK(quiet());                                /* nothing plays: nothing to go back in */
+    tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PLAY);
     s_state = DECK_PLAYING; run(400); shot("lib_keys");
-    tap(308, 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE);
-    tap(256, 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_REW); tap(360, 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_FF);
+    tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE);
+    tap(RIGHT(256), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_REW); tap(RIGHT(360), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_FF);
     tap_text("ADD ALL"); run(400); shot("lib_mix_waits");
-    tap(308, 454); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->mix && !WITH(td_list_req_t)->shuffle);
-    s_mix_in = true; run(400); tap(308, 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE); shot("lib_mix_plays");
-    s_state = DECK_RECORDING; run(400); s_last = -1; tap(308, 454); OK(quiet());
+    tap(RIGHT(308), 454); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->mix && !WITH(td_list_req_t)->shuffle);
+    s_mix_in = true; run(400); tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE); shot("lib_mix_plays");
+    s_state = DECK_RECORDING; run(400); s_last = -1; tap(RIGHT(308), 454); OK(quiet());
     s_state = DECK_STOPPED; s_mix_in = false; tap_text("IN YOUR MIX"); run(300); s_last = -1;
     tap_text("Echo Park"); run(500); OK(sees("Analog Hearts"));
     s_last = -1; tap_text(LV_SYMBOL_LEFT "  BACK"); run(500); OK(!sees("Analog Hearts") && sees("Vetrarn") && !sees("Synthwave"));     /* case, albums of the genre, genres, deck */
@@ -51,7 +51,7 @@ static void shelves(void)
     for (int i = 1; i < 8; i++) {
         const bool left = i & 1;
         down(left ? 560 : 240, 220); drag(left ? 560 - 40 * i : 240 + 40 * i, 220, 120); up(); run(2500);
-        const lv_color_t c = pixel(480, 62);            /* the paper of the first tape on the side in front */
+        const lv_color_t c = pixel(MID(480), 62);            /* the paper of the first tape on the side in front */
         OK(c.red > 200 && c.green > 200);
     }
     tap_text("HISTORY"); OK(posted(TD_EVT_UI_HISTORY));
@@ -86,20 +86,20 @@ static void searching(void)
 {
     ui_show_browse(); run(400); view("ALBUMS"); run(400);
     s_last = -1; tap_text("SEARCH"); run(300); OK(sees("Type a part of")); shot("search_empty");
-    tap(110, 285); run(300); OK(!sees("Type a part of"));                                    /* the keyboard's own keys */
-    tap(683, 24); run(300); OK(sees("Type a part of"));                                     /* the cross */
+    tap(WIDE(110), 285); run(300); OK(!sees("Type a part of"));                                    /* the keyboard's own keys */
+    tap(RIGHT(683), 24); run(300); OK(sees("Type a part of"));                                     /* the cross */
     type("har"); shot("search_words"); OK(sees("Harbour Lights") && sees("Copper Harbour") && !sees("Analog Hearts"));
     tap_text("Copper Harbour"); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_text(WITH(td_list_req_t)->first, LIB_TITLE), "Copper Harbour"));
     ui_browse_mark_playing(library_find_song("Winter Parade", "Copper Harbour")); run(100); OK(sees("Harbour Lights")); shot("search_plays");      /* it stays */
-    tap(362, 78); run(100); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->n == 1);
-    tap(683, 24); type("bjork"); OK(sees("Artist") && sees("Hopp")); shot("search_artist");
-    tap(768, 455); run(300); shot("search_no_keys"); OK(sees("Hopp"));                       /* the keyboard's OK: away with it */
+    tap(MID(362), 78); run(100); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->n == 1);
+    tap(RIGHT(683), 24); type("bjork"); OK(sees("Artist") && sees("Hopp")); shot("search_artist");
+    tap(WIDE(768), 455); run(300); shot("search_no_keys"); OK(sees("Hopp"));                       /* the keyboard's OK: away with it */
     tap(300, 24); run(300); type("x"); OK(sees("Nothing like that")); shot("search_none");
-    tap(683, 24); type("seafoam"); tap_text("Artist"); run(600); OK(sees("Harbour Lights") && sees("BACK TO RACK")); shot("search_to_artist");      /* one album: its case */
+    tap(RIGHT(683), 24); type("seafoam"); tap_text("Artist"); run(600); OK(sees("Harbour Lights") && sees("BACK TO RACK")); shot("search_to_artist");      /* one album: its case */
     tap_text("BACK TO RACK"); run(400); OK(sees("Winter Parade"));
-    tap_text("SEARCH"); run(300); OK(sees("Artist")); tap(683, 24); type("fm"); tap_text("Album"); run(600); OK(sees("Midnight Static")); shot("search_to_album");      /* the words had stayed */
+    tap_text("SEARCH"); run(300); OK(sees("Artist")); tap(RIGHT(683), 24); type("fm"); tap_text("Album"); run(600); OK(sees("Midnight Static")); shot("search_to_album");      /* the words had stayed */
     tap_text(LV_SYMBOL_LEFT "  BACK"); run(400); OK(!sees("Midnight Static"));
-    tap_text("SEARCH"); run(300); tap(683, 24); run(200); tap(134, 24); run(300); OK(quiet() && !sees("Type a part of"));
+    tap_text("SEARCH"); run(300); tap(RIGHT(683), 24); run(200); tap(134, 24); run(300); OK(quiet() && !sees("Type a part of"));
     tap_text("SEARCH"); run(300); tap(48, 24); run(300); OK(posted(TD_EVT_UI_DECK) && !sees("Type a part of"));
     tap_text("PUT ALL BACK"); run(200); s_last = -1; ui_browse_mark_playing(LIB_NONE);
 }
@@ -112,7 +112,7 @@ static void details(uint32_t clip)
     ui_show_browse(); run(400);
     view("SONGS"); run(500); shot("info_songs");
     s_last = -1;
-    tap(502, 224); run(200);
+    tap(MID(502) + (W - 800) / 4, 224); run(200);
     OK(ui_details_shown() && posted(TD_EVT_UI_DETAILS));
     const uint32_t id = *WITH(uint32_t);
     NEED(library_get(id, &t) && sees(t.title)); shot("info_opens");
@@ -157,7 +157,7 @@ static void finding(uint32_t clip)
     test_art = (art_status_t){ ART_BUSY, clip, 0, false }; ui_art_show(); run(100); OK(!sees("Tap the right cover"));
     test_art.n = 2; ui_art_show(); run(100); shot("find_two"); OK(sees("Tap the right cover") && sees("Looking for more") && sees("1995") && !sees("1996"));
     test_art = (art_status_t){ ART_DONE, clip, ART_PICS, false }; ui_art_show(); run(100); shot("find_six"); OK(sees("1999") && !sees("Looking for more"));
-    tap(400, 150); run(100); OK(posted(TD_EVT_UI_ART) && *WITH(int32_t) == 1 && !sees("Tap the right cover") && ui_details_shown());
+    tap(MID(400), 150); run(100); OK(posted(TD_EVT_UI_ART) && *WITH(int32_t) == 1 && !sees("Tap the right cover") && ui_details_shown());
     ui_art_show(); run(100); tap_text("NONE OF THEM"); run(100); OK(posted(TD_EVT_UI_ART) && *WITH(int32_t) == -1);
     ui_details_find(clip, UI_ART, FIND_CANT, "Beside the song"); run(100); OK(sees("Beside the song") && !sees("SEARCHING"));
     ui_details_find(clip, UI_ART, FIND_BUSY, NULL); tap_text("CLOSE"); run(100); OK(!ui_details_shown() && posted(TD_EVT_UI_ART) && *WITH(int32_t) == -1);      /* nobody waits for it */
@@ -173,8 +173,8 @@ static void names(uint32_t clip)
     NEED(ui_name_open());
     s_last = -1;
     tap_text("Rehearsal"); shot("name_picked");
-    tap(650, 96); run(200); shot("name_place");
-    tap(60, 260); tap(120, 210); tap(190, 210);                      /* small letters, q, w */
+    tap(MID(650), 96); run(200); shot("name_place");
+    tap(WIDE(60), 260); tap(WIDE(120), 210); tap(WIDE(190), 210);                      /* small letters, q, w */
     tap_text("SAVE"); run(300);
     OK(!ui_name_open());
     OK(posted(TD_EVT_UI_LABEL) && l->new_name && !l->tape && !strcmp(l->name, "Rehearsal") && !strcmp(l->place, "qw"));

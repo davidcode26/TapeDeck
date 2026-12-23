@@ -48,22 +48,22 @@ void ui_zone_open(lv_obj_t *screen)
 {
     if (z.over) return;
     z.list = (up_list_t){ 0 };
-    z.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    z.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(z.over, true);
-    lv_obj_t *bar = up_box(z.over, 0, 0, 800, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(z.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "TIME ZONE");
     int64_t utc;
-    up_text(bar, 300, 16, 380, &lv_font_montserrat_14, C_MUTED, clock_greenwich(&utc) ? "The time there now, daylight saving included" : "West to east");
-    up_list_init(&z.list, z.over, 8, 56, 784, 424, ROW, fill);
+    up_text(bar, 300, 16, 380 + UI_MORE, &lv_font_montserrat_14, C_MUTED, clock_greenwich(&utc) ? "The time there now, daylight saving included" : "West to east");
+    up_list_init(&z.list, z.over, 8, 56, 784 + UI_MORE, 424, ROW, fill);
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *b = z.list.row[r];
         lv_obj_set_clickable(b, true);
         lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
         lv_obj_add_event_cb(b, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
-        z.row[r].name = up_text(b, 16, 6, 560, &lv_font_montserrat_20, C_TEXT, "");
-        z.row[r].places = up_text(b, 16, 31, 560, &lv_font_montserrat_14, C_MUTED, "");
-        z.row[r].time = up_text(b, 590, 15, 170, &lv_font_montserrat_20, C_AMBER, "");
+        z.row[r].name = up_text(b, 16, 6, 560 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
+        z.row[r].places = up_text(b, 16, 31, 560 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+        z.row[r].time = up_text(b, 590 + UI_MORE, 15, 170, &lv_font_montserrat_20, C_AMBER, "");
         lv_obj_set_style_text_align(z.row[r].time, LV_TEXT_ALIGN_RIGHT, 0);
     }
     up_list_set(&z.list, (uint32_t)zones_n + 1);

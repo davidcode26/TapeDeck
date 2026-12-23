@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+#ifndef MAC_NAME
+#define MAC_NAME "the Mac"
+#endif
+
 /* sound.c: 16 bit, through CoreAudio. uid NULL: whatever the Mac uses just now */
 typedef struct snd snd_t;
 #define SND_QUEUE_MS 60                                 /* of the deck's speaker, and what CoreAudio has of it besides */
@@ -29,13 +33,20 @@ mac_link_t mac_link(bool in, int i);                    /* how one of those list
 void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, to connect a speaker or a headset */
 
 long   mac_deck_zone(long otherwise);
-bool   mac_zone_id(char id[40]);                       /* main.m: the Mac's time zone, if the deck knows it or one like it */
+bool   mac_zone_id(char id[40]);                       /* zone.m: the Mac's time zone, if the deck knows it or one like it */
+void   mac_zone_start(void);                           /* first of all */
 
 /* board.c, for the window */
-#define LCD_W 800
+#include "ui/ui_width.h"
+#define LCD_W UI_W
 #define LCD_H 480
+#ifdef TD_ANY_WIDTH                                     /* the iPhone app */
+#define LCD_MOST 1040
+#else
+#define LCD_MOST 800
+#endif
 typedef struct { bool on_battery; int percent; } mac_battery_t;
-extern uint32_t        mac_screen[LCD_W * LCD_H];       /* as shown last */
+extern uint32_t        mac_screen[LCD_MOST * LCD_H];       /* as shown last */
 extern _Atomic bool    mac_lit, mac_led;
 void mac_touch(bool down, int x, int y);
 typedef enum { TWO_DOWN, TWO_MOVE, TWO_UP, TWO_COAST, TWO_WHEEL } mac_two_t;      /* COAST: the Mac lets it run on */
@@ -47,6 +58,7 @@ void mac_battery(int percent, bool plugged);            /* percent < 0: none */
 bool mac_battery_get(int *percent, bool *plugged);
 /* main.m, for the board */
 void mac_redraw(void);
+void mac_project_page(void);                             /* in the browser */
 void mac_card_in_use(void);                             /* macOS has it mounted */
 void mac_first_songs(void);                             /* the card is new and empty */
 bool mac_card_trash(const char *file);

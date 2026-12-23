@@ -8,6 +8,7 @@
 #include "app/app_state.h"
 #include "ui/ui_name.h"
 #include "ui/ui_text.h"
+#include "ui/ui_width.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "lib/thumbs.h"
@@ -41,18 +42,18 @@
 #define ROW_H    48
 #define TOWER_Y  56
 #define TOWER_H  (ROWS * ROW_H + 4)
-#define FACE_W   340
-#define FACE_R   294.4f                      /* centre to face: FACE_W / 2 / tan 30° */
-#define MIDDLE   400
+#define FACE_W   (340 + UI_MORE / 2)
+#define FACE_R   (294.4f + .4330127f * UI_MORE)                   /* centre to face: FACE_W / 2 / tan 30° */
+#define MIDDLE   (UI_W / 2)
 #define PITCH    1.0471976f                  /* 60° */
-#define FACE_DX  255                         /* how far a face moves in one step of the rack */
+#define FACE_DX  (255 + UI_MORE * 3 / 8)                      /* how far a face moves in one step of the rack */
 #define NFACE    4                           /* faces drawn (three can show) */
 #define INFO_W   36                          /* the i before it, on the shelf of songs */
 #define TAB_W    46                          /* the pull tab at the end of a spine */
 
 #define CASE_ROWS 14                         /* recycled rows of the open case's song list, in two columns: 1 2, 3 4, … */
 #define CASE_RH   48
-#define CASE_W    552                        /* right of it: the button for deleting */
+#define CASE_W    (552 + UI_MORE)                     /* right of it: the button for deleting */
 #define CASE_CW   ((CASE_W - 6) / 2)
 
 enum { TAB_ARTISTS, TAB_ALBUMS, TAB_GENRES, TAB_SONGS, TAB_SOURCES, TAB_TAPES, NTABS };
@@ -274,7 +275,7 @@ static void tray_refresh(void)
     lv_obj_set_hidden(b.repeat, on);
     lv_obj_set_hidden(b.history, on);
     keys_look();
-    lv_obj_set_width(b.tray_text, b.note_until ? (on ? 364 : 378) : 210);
+    lv_obj_set_width(b.tray_text, UI_MORE + (b.note_until ? (on ? 364 : 378) : 210));
     if (b.note_until) return;
     if (b.bin) { ui_label(b.tray_text, "Tap a  " LV_SYMBOL_TRASH "  to delete"); return; }
     char t[64];
@@ -1320,9 +1321,9 @@ static lv_obj_t *mk_tab(lv_obj_t *p, int x, int y, int w, int h)
 static void build_rack(void)
 {
     /* top cap, sides, turntable */
-    lv_obj_t *cap = mk_box(b.scr, 72, 50, 656, 8, C_POST);
+    lv_obj_t *cap = mk_box(b.scr, 72, 50, 656 + UI_MORE, 8, C_POST);
     lv_obj_set_style_radius(cap, 4, 0);
-    b.tower = mk_box(b.scr, 0, TOWER_Y, 800, TOWER_H, C_FACE);
+    b.tower = mk_box(b.scr, 0, TOWER_Y, UI_W, TOWER_H, C_FACE);
     for (int i = 0; i < NFACE; i++) {
         face_t *f = &b.f[i];
         f->face = -1;
@@ -1350,16 +1351,16 @@ static void build_rack(void)
         f->shade = mk_box(f->box, -2, 0, FACE_W, TOWER_H, lv_color_black());
         lv_obj_set_style_bg_opa(f->shade, LV_OPA_TRANSP, 0);
     }
-    b.empty = mk_label(b.tower, 120, 110, 560, &lv_font_montserrat_20, C_MUTED, "");
+    b.empty = mk_label(b.tower, 120, 110, 560 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
     lv_label_set_long_mode(b.empty, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(b.empty, LV_SIZE_CONTENT);
     lv_obj_set_style_text_align(b.empty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_clickable(b.tower, true);
     lv_obj_add_event_cb(b.tower, on_rack, LV_EVENT_ALL, NULL);
 
-    lv_obj_t *base = mk_box(b.scr, 40, TOWER_Y + TOWER_H, 720, 26, C_POST);
+    lv_obj_t *base = mk_box(b.scr, 40, TOWER_Y + TOWER_H, 720 + UI_MORE, 26, C_POST);
     lv_obj_set_style_radius(base, 13, 0);
-    b.letters = mk_box(base, 0, 0, 720, 26, C_POST);
+    b.letters = mk_box(base, 0, 0, 720 + UI_MORE, 26, C_POST);
     lv_obj_set_style_radius(b.letters, 13, 0);
     lv_obj_set_clickable(b.letters, true);
     lv_obj_set_ext_click_area(b.letters, 6);
@@ -1367,13 +1368,13 @@ static void build_rack(void)
     lv_obj_add_event_cb(b.letters, on_letters, LV_EVENT_PRESSING, NULL);
     for (int i = 0; i < 27; i++) {
         const char t[2] = { i ? (char)('A' + i - 1) : '#', 0 };
-        lv_obj_t *l = mk_label(b.letters, 8 + i * 704 / 27, 5, 704 / 27, &lv_font_montserrat_14, C_AMBER, t);
+        lv_obj_t *l = mk_label(b.letters, 8 + i * (704 + UI_MORE) / 27, 5, (704 + UI_MORE) / 27, &lv_font_montserrat_14, C_AMBER, t);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
 
     /* the sticker that leads back from one artist's or genre's albums */
-    b.back = mk_btn(b.scr, 250, 394, 300, 30, "", &b.back_l, on_back, NULL);
-    b.all = mk_btn(b.scr, 558, 394, 160, 30, "", &b.all_l, on_all, NULL);
+    b.back = mk_btn(b.scr, 250 + UI_MORE / 2, 394, 300, 30, "", &b.back_l, on_back, NULL);
+    b.all = mk_btn(b.scr, 558 + UI_MORE / 2, 394, 160, 30, "", &b.all_l, on_all, NULL);
     lv_obj_set_hidden(b.all, true);
     lv_obj_set_style_bg_color(b.back, C_AMBER, 0);
     lv_obj_set_style_text_color(b.back_l, C_FACE, 0);
@@ -1386,7 +1387,7 @@ static void build_rack(void)
 /* a case taken out of the rack: cover on the left, the J-card with its songs on the right */
 static void build_case(void)
 {
-    b.cas = mk_box(b.scr, 8, 54, 748, 366, C_SMOKE);
+    b.cas = mk_box(b.scr, 8, 54, 748 + UI_MORE, 366, C_SMOKE);
     lv_obj_set_clickable(b.cas, true);
     lv_obj_set_style_radius(b.cas, 8, 0);
     lv_obj_set_style_border_width(b.cas, 2, 0);
@@ -1450,7 +1451,7 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_set_style_text_align(b.from_l, LV_TEXT_ALIGN_CENTER, 0);
     build_case();
 
-    lv_obj_t *bar = mk_box(b.scr, 0, 0, 800, 48, C_BAR);
+    lv_obj_t *bar = mk_box(b.scr, 0, 0, UI_W, 48, C_BAR);
     mk_btn(bar, 8, 4, 80, 40, "DECK", NULL, on_deck, NULL);
     b.step = mk_btn(bar, 94, 4, 80, 40, LV_SYMBOL_LEFT "  BACK", NULL, on_step, NULL);
     b.view_btn = mk_btn(bar, 180, 4, 160, 40, "", &b.view_l, on_views, NULL);
@@ -1458,31 +1459,31 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_align(mk_label(b.view_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     lv_obj_set_style_pad_all(b.view_btn, 0, 0);
     mk_btn(bar, 346, 4, 110, 40, LV_SYMBOL_KEYBOARD "  SEARCH", NULL, on_search, NULL);
-    b.spk_open = mk_btn(bar, 462, 4, 244, 40, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
+    b.spk_open = mk_btn(bar, 462, 4, 244 + UI_MORE, 40, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
     lv_obj_set_style_pad_all(b.spk_open, 0, 0);
-    lv_obj_set_width(b.spk_open_l, 194);
+    lv_obj_set_width(b.spk_open_l, 194 + UI_MORE);
     lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 28, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 7, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     lv_obj_set_height(b.spk_open_l, 17);
     lv_label_set_long_mode(b.spk_open_l, LV_LABEL_LONG_MODE_DOTS);
 
-    b.bin_btn = mk_btn(b.scr, 763, 376, 34, 46, LV_SYMBOL_TRASH, NULL, on_bin, NULL);
+    b.bin_btn = mk_btn(b.scr, UI_W - 37, 376, 34, 46, LV_SYMBOL_TRASH, NULL, on_bin, NULL);
 
     /* the mix */
-    lv_obj_t *tray = mk_box(b.scr, 0, 428, 800, 52, C_BAR);
-    b.tray_text = mk_label(tray, 16, 14, 450, &lv_font_montserrat_20, C_TEXT, "");
+    lv_obj_t *tray = mk_box(b.scr, 0, 428, UI_W, 52, C_BAR);
+    b.tray_text = mk_label(tray, 16, 14, 450 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
     for (int i = 0; i < 3; i++)
-        b.key[i] = mk_btn(tray, 232 + 52 * i, 6, 48, 40, i == 0 ? LV_SYMBOL_PREV : i == 1 ? LV_SYMBOL_PLAY : LV_SYMBOL_NEXT, &b.key_l[i], on_key_btn, (void *)(intptr_t)i);
-    b.mix_btn[0] = mk_btn(tray, 396, 6, 116, 40, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_mix_shuffle, NULL);
-    b.mix_btn[1] = mk_btn(tray, 520, 6, 124, 40, LV_SYMBOL_SAVE "  SAVE TAPE", NULL, on_mix_save, NULL);
-    b.mix_btn[2] = mk_btn(tray, 652, 6, 140, 40, LV_SYMBOL_CLOSE "  PUT ALL BACK", NULL, on_mix_clear, NULL);
-    b.shuffle = mk_btn(tray, 526, 6, 130, 40, "", &b.shuffle_l, on_shuffle, NULL);
-    b.repeat = mk_btn(tray, 662, 6, 130, 40, "", &b.repeat_l, on_repeat, NULL);
-    b.history = mk_btn(tray, 402, 6, 118, 40, LV_SYMBOL_LIST "  HISTORY", NULL, on_history, NULL);
+        b.key[i] = mk_btn(tray, 232 + UI_MORE + 52 * i, 6, 48, 40, i == 0 ? LV_SYMBOL_PREV : i == 1 ? LV_SYMBOL_PLAY : LV_SYMBOL_NEXT, &b.key_l[i], on_key_btn, (void *)(intptr_t)i);
+    b.mix_btn[0] = mk_btn(tray, 396 + UI_MORE, 6, 116, 40, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_mix_shuffle, NULL);
+    b.mix_btn[1] = mk_btn(tray, 520 + UI_MORE, 6, 124, 40, LV_SYMBOL_SAVE "  SAVE TAPE", NULL, on_mix_save, NULL);
+    b.mix_btn[2] = mk_btn(tray, 652 + UI_MORE, 6, 140, 40, LV_SYMBOL_CLOSE "  PUT ALL BACK", NULL, on_mix_clear, NULL);
+    b.shuffle = mk_btn(tray, 526 + UI_MORE, 6, 130, 40, "", &b.shuffle_l, on_shuffle, NULL);
+    b.repeat = mk_btn(tray, 662 + UI_MORE, 6, 130, 40, "", &b.repeat_l, on_repeat, NULL);
+    b.history = mk_btn(tray, 402 + UI_MORE, 6, 118, 40, LV_SYMBOL_LIST "  HISTORY", NULL, on_history, NULL);
 
     /* speakers: a drawer over the right two thirds */
-    lv_obj_t *side = b.side = mk_box(b.scr, 264, 52, 528, BROWSE_H, lv_color_hex(0x0B0A0C));
+    lv_obj_t *side = b.side = mk_box(b.scr, 264 + UI_MORE, 52, 528, BROWSE_H, lv_color_hex(0x0B0A0C));
     lv_obj_set_clickable(side, true);
     lv_obj_set_style_radius(side, 8, 0);
     lv_obj_set_style_border_width(side, 1, 0);
@@ -1497,7 +1498,7 @@ lv_obj_t *ui_browse_create(void)
     side_show(false);
 
     /* what the rack is sorted by: a list under its button. All around it closes it */
-    b.views = mk_box(b.scr, 0, 48, 800, 432, C_BAR);
+    b.views = mk_box(b.scr, 0, 48, UI_W, 432, C_BAR);
     lv_obj_set_style_bg_opa(b.views, LV_OPA_TRANSP, 0);
     lv_obj_set_clickable(b.views, true);
     lv_obj_add_event_cb(b.views, on_views, LV_EVENT_CLICKED, NULL);

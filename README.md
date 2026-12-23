@@ -21,7 +21,7 @@ Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-c
 
 **The same firmware also builds as a Mac app**, *Tape Deck Sim*, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
 microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
-Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac).
+Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac). There is an [iPhone version](#the-deck-on-an-iphone), too.
 
 **Record** what you hear onto a microSD card. Songs from a phone or the radio become a file each, with title and artist.
 
@@ -545,6 +545,7 @@ microphone and the local network, after a rebuild perhaps again.
 - **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
   Its title says when the deck's Wi-Fi is on and when the deck sleeps.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
+- **About:** *Settings › ABOUT* and the app's menu say what the app is. The boards don't have that page.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
 - **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
@@ -575,6 +576,36 @@ microphone and the local network, after a rebuild perhaps again.
 
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
 
+## The deck on an iPhone
+
+The same code as an iPhone app, held sideways. The deck is as high as the phone's screen and uses the extra width of a long one: more room for the display, more lights
+in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new:** tried mostly in the simulator, and recording with the phone's microphone isn't tested yet.
+
+1. Open Xcode, then *Settings › Accounts*, and add your Apple account. A free one will do.
+2. Plug in the iPhone, unlock it, and tap *Trust*. Switch on *Settings › Privacy & Security › Developer Mode* on the phone; it restarts.
+3. Build it and put it on the phone:
+
+   ```bash
+   sh ios/build.sh
+   ```
+
+4. The first time, iOS wants to know that you trust yourself: *Settings › General › VPN & Device Management*.
+
+With a free account the app opens for 7 days. The same command again gives it 7 more, and keeps the music, tapes and history that are in it. Deleting the app from the phone erases them.
+
+The cable is only for the first time. After that the command finds the phone over Wi-Fi, if it is unlocked and on the same network as the Mac. For dragging music without the cable, switch on
+*Show this iPhone when on Wi-Fi* once, on the phone's *General* page in the Finder.
+
+- **Music in:** connect the phone, pick it in the Finder, open *Files* and drag a folder of songs onto *Tape Deck*. The Files app on the phone can do it too. The songs stay ordinary files where you put
+  them; the deck finds them once all have arrived. The Finder replaces a folder of the same name, so give each one its own.
+  *Error -3234* means that songs are only in the cloud (OneDrive, iCloud) and not on the Mac: download the folder first, or copy it on the phone from the cloud's folder in the Files app.
+- **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
+- **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
+- **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
+- **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
+
+`sh ios/build.sh sim` puts it into the simulator that is running. It is silent there unless `TD_LOUD=1` is set for the app.
+
 ## Host tests
 
 The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
@@ -601,6 +632,8 @@ firmware's build, so build that once first:
 ```bash
 test/ui/run.sh
 ```
+
+`WIDE=904 test/ui/run.sh` runs them on a longer screen, as in the iPhone app.
 
 The exFAT driver has its own test, against disk images of 64 GB and 2 TB, formatted and checked by macOS:
 
@@ -636,6 +669,7 @@ test/host/bigfile.sh fat32
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
+| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / source, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |

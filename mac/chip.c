@@ -36,7 +36,7 @@ uint32_t esp_random(void) { return arc4random(); }
 
 const esp_app_desc_t *esp_app_get_description(void)
 {
-    static const esp_app_desc_t d = { .version = "Mac", .time = __TIME__, .date = __DATE__, .idf_ver = IDF_VER };
+    static const esp_app_desc_t d = { .version = APP_KIND, .time = __TIME__, .date = __DATE__, .idf_ver = IDF_VER };
     return &d;
 }
 

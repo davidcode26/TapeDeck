@@ -447,14 +447,14 @@ static void file_into_library(const char *tmp, const char *ext, const names_t *n
     rf_sanitize(title, sizeof title, n->title, "Untitled");
 
     static char dir[384], dest[384], extra[384];   /* only the rec task / init get here */
-    snprintf(dir, sizeof dir, "%s/%s/%s", TD_LIB_DIR, artist, album);
+    snprintf(dir, sizeof dir, "%s/%s/%s", TD_SAVE_DIR, artist, album);
     char stem[RF_NAME_MAX + 8];
     if (track_no) snprintf(stem, sizeof stem, "%02u %s", (unsigned)track_no, title);
     else snprintf(stem, sizeof stem, "%s", title);
 
     bool filed = rf_mkdirs(dir) == 0 && rf_unique_path(dest, sizeof dest, dir, stem, ext) == 0 && rename(tmp, dest) == 0;
     if (!filed && rf_exists(tmp)) {                /* a name the card won't take: a plain one, the tags have the real one */
-        snprintf(dir, sizeof dir, "%s/Unknown Artist/Unknown Album", TD_LIB_DIR);
+        snprintf(dir, sizeof dir, "%s/Unknown Artist/Unknown Album", TD_SAVE_DIR);
         snprintf(stem, sizeof stem, "Recording %08" PRIx32, esp_random());
         filed = rf_mkdirs(dir) == 0 && rf_unique_path(dest, sizeof dest, dir, stem, ext) == 0 && rename(tmp, dest) == 0;
     }

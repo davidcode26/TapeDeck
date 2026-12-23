@@ -94,13 +94,13 @@ static void on_song(lv_event_t *e)
 
 void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
 {
-    x.line = up_box(window, 0, y, 262, 50, lv_color_hex(0x0B0A0C), 0);
+    x.line = up_box(window, 0, y, 262 + UI_MORE, 50, lv_color_hex(0x0B0A0C), 0);
     lv_obj_set_clickable(x.line, true);
     lv_obj_set_style_bg_color(x.line, C_LINE, LV_STATE_PRESSED);
     lv_obj_add_event_cb(x.line, on_toggle, LV_EVENT_CLICKED, NULL);
-    x.what = up_text(x.line, 14, 5, 214, F14, C_AMBER3, "");
-    x.song = up_text(x.line, 14, 22, 236, F20, C_AMBER, "");
-    up_text(x.line, 236, 5, 0, F14, C_AMBER3, LV_SYMBOL_LIST);
+    x.what = up_text(x.line, 14, 5, 214 + UI_MORE, F14, C_AMBER3, "");
+    x.song = up_text(x.line, 14, 22, 236 + UI_MORE, F20, C_AMBER, "");
+    up_text(x.line, 236 + UI_MORE, 5, 0, F14, C_AMBER3, LV_SYMBOL_LIST);
     lv_obj_set_hidden(x.line, true);
 
     x.card = up_box(bay, 0, 0, 484, 312, C_CARD, 10);

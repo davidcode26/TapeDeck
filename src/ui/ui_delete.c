@@ -44,11 +44,11 @@ static void answer(lv_obj_t *note, int x, int w, lv_color_t c, const char *t, in
 static lv_obj_t *question(const char *title, const char *text)
 {
     if (s.ask) lv_obj_delete_async(s.ask);
-    s.ask = up_box(lv_layer_top(), 0, 0, 800, 480, lv_color_black(), 0);
+    s.ask = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s.ask, 0);                          /* under the dark screen */
     lv_obj_set_style_bg_opa(s.ask, LV_OPA_60, 0);
     lv_obj_set_clickable(s.ask, true);
-    lv_obj_t *note = up_box(s.ask, 150, 130, 500, 220, C_NOTE, 4);
+    lv_obj_t *note = up_box(s.ask, 150 + UI_MORE / 2, 130, 500, 220, C_NOTE, 4);
     lv_obj_set_style_text_align(up_text(note, 20, 24, 460, &lv_font_montserrat_20, C_NOTE_INK, title), LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *t = up_text(note, 20, 64, 460, &lv_font_montserrat_14, lv_color_hex(0x5E5747), text);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_WRAP);

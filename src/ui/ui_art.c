@@ -41,11 +41,11 @@ static void on_pick(lv_event_t *e) { answer((int32_t)(intptr_t)lv_event_get_user
 static void open_it(void)
 {
     s.n = 0;
-    s.over = up_box(lv_layer_top(), 0, 0, 800, 480, lv_color_black(), 0);
+    s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s.over, ui_details_shown() ? 1 : 0);                   /* over the song's note, under the dark screen */
     lv_obj_set_style_bg_opa(s.over, LV_OPA_60, 0);
     lv_obj_set_clickable(s.over, true);
-    s.note = up_box(s.over, (800 - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
+    s.note = up_box(s.over, (UI_W - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
     lv_obj_set_clickable(s.note, true);
     up_text(s.note, 24, 18, 0, &lv_font_montserrat_20, C_INK, "Tap the right cover");
     s.say = up_text(s.note, 240, 23, 180, &lv_font_montserrat_14, C_PENCIL, "");

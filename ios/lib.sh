@@ -1,0 +1,59 @@
+#!/bin/sh
+# Compiles the deck's code, LVGL and the app's own files into libdeck.a. Xcode runs this before it links the app (the project's
+# first build phase), with PLATFORM_NAME set. Needs the firmware built once, as mac/build.sh does.
+set -eu
+unset SDKROOT MAKEFLAGS MAKELEVEL 2>/dev/null || true
+IOS=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$IOS/.." && pwd)
+HERE=$ROOT/mac
+SDK=${PLATFORM_NAME:-iphonesimulator}
+CACHE=$HOME/Library/Caches/tapedeck-ios
+OUT=$CACHE/$SDK
+CARD=$IOS
+. "$HERE/headers.sh"
+[ "$SDK" = iphoneos ] && FOR=arm64-apple-ios17.0 || FOR=arm64-apple-ios17.0-simulator
+cat > "$OUT/Makefile.new" <<EOF
+S := $ROOT/src
+LV := $LVGL
+SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
+       \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
+MAC := chip.c board.c sound.c codecs.c net.c no_bluetooth.c zone.m
+IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
+LVSRC := \$(shell find \$(LV)/src -name '*.c')
+F := -g -O1 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
+CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1
+APP := -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DMAC_SSID='"This iPhone"' \
+       -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"'
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -isystem \$(LV) \
+     -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
+O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)
+LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
+libdeck.a: \$(O) \$(LO)
+	@rm -f \$@; libtool -static -no_warning_for_no_symbols -o \$@ \$(O) \$(LO)
+# ios/devices.m stands in for these, as mac/devices.c does in the Mac app
+o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
+o/src/main.o: C += -Dapp_state_init=mac_state_init
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
+o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
+o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
+o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
+o/lv/%.o: \$(LV)/src/%.c
+	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
+o/src/%.o: \$(S)/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@
+o/mac/%.c.o: $HERE/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -MMD -MP -c \$< -o \$@
+o/mac/%.m.o: $HERE/%.m Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -fobjc-arc -MMD -MP -c \$< -o \$@
+o/ios/%.c.o: $IOS/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -I$IOS -MMD -MP -c \$< -o \$@
+o/ios/%.m.o: $IOS/%.m Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -I$IOS -fobjc-arc -MMD -MP -c \$< -o \$@
+-include \$(O:.o=.d)
+EOF
+cmp -s "$OUT/Makefile.new" "$OUT/Makefile" || mv "$OUT/Makefile.new" "$OUT/Makefile"
+make -s -k -C "$OUT" -j "$(getconf _NPROCESSORS_ONLN)" libdeck.a
+SONGS="$CACHE/Demo Songs"
+MADE=$HOME/Library/Caches/tapedeck-mac/songs/Library
+[ -d "$MADE" ] || python3 "$HERE/demo_songs.py" "$MADE"
+[ -d "$SONGS" ] || cp -cR "$MADE" "$SONGS"

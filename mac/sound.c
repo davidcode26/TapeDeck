@@ -2,7 +2,11 @@
 #include "chip.h"
 #include "mac.h"
 #include <AudioToolbox/AudioToolbox.h>
+#include <TargetConditionals.h>
 #include <math.h>
+#if TARGET_OS_IPHONE
+void ios_session(bool in, bool on);                      /* ios/devices.m: asks iOS for the sound */
+#endif
 
 #define BUFS (SND_AHEAD_MS / 10)                        /* of 10 ms */
 struct snd {
@@ -38,6 +42,11 @@ static void on_out(void *arg, AudioQueueRef q, AudioQueueBufferRef b)
     pthread_cond_broadcast(&s->c);
     pthread_mutex_unlock(&s->m);
     louder(out, n, s->gain);
+#if TARGET_OS_SIMULATOR                                 /* silent: it comes out of the Mac, whatever is on there. TD_LOUD=1 to hear it */
+    static int loud = -1;
+    if (loud < 0) loud = getenv("TD_LOUD") != NULL;
+    if (!loud) memset(out, 0, n * 2);
+#endif
     memset(out + n, 0, (want - n) * 2);
     b->mAudioDataByteSize = b->mAudioDataBytesCapacity;
     if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
@@ -82,16 +91,21 @@ static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, boo
     s->ch = ch;
     s->in = in;
     s->gain = 1;
+#if TARGET_OS_IPHONE
+    ios_session(in, true);
+#endif
     s->cap = (size_t)rate * ms / 1000 * ch;
     s->d = calloc(s->cap, 2);
     const AudioStreamBasicDescription f = { .mSampleRate = rate, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
                                             .mBytesPerPacket = 2u * ch, .mFramesPerPacket = 1, .mBytesPerFrame = 2u * ch, .mChannelsPerFrame = ch, .mBitsPerChannel = 16 };
     OSStatus e = in ? AudioQueueNewInput(&f, on_in, s, NULL, NULL, 0, &s->q) : AudioQueueNewOutput(&f, on_out, s, NULL, NULL, 0, &s->q);
+#if !TARGET_OS_IPHONE
     if (!e && uid) {
         CFStringRef u = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
         e = AudioQueueSetProperty(s->q, kAudioQueueProperty_CurrentDevice, &u, sizeof u);
         CFRelease(u);
     }
+#endif
     for (int i = 0; !e && i < BUFS; i++) {
         AudioQueueBufferRef b;
         if ((e = AudioQueueAllocateBuffer(s->q, rate / 100 * 2 * ch, &b))) break;
@@ -127,6 +141,9 @@ void snd_close(snd_t *s)
     s->closing = true;
     pthread_mutex_unlock(&s->m);
     if (s->q) AudioQueueDispose(s->q, true);            /* no callback is running when this returns */
+#if TARGET_OS_IPHONE
+    ios_session(s->in, false);
+#endif
     pthread_mutex_destroy(&s->m);
     pthread_cond_destroy(&s->c);
     free(s->d);

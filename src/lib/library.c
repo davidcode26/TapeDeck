@@ -10,7 +10,12 @@
 #include "rec/recorder.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#ifdef TD_PLAIN_FILES
+#include <dirent.h>
+#include <sys/stat.h>
+#else
 #include "ff.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 static const char *TAG = "lib";
@@ -423,7 +428,7 @@ static void load_index(void)
 /* On the device this goes to FatFs directly: a directory entry already holds size and time, where
  * stat() would search the folder again for every file. mtime is whatever the platform has: it is
  * only compared with itself. */
-#ifdef ESP_PLATFORM
+#if defined ESP_PLATFORM && !defined TD_PLAIN_FILES
 typedef FF_DIR dir_t;
 static const char *ff_path(const char *p, char *buf, size_t cap)
 {
@@ -538,6 +543,9 @@ static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
         snprintf(t->title, sizeof t->title, "%.*s", (int)n, s);
     }
     const char *rel = t->path + strlen(s_dir) + 1, *first = strchr(rel, '/');
+#ifdef TD_PLAIN_FILES                             /* the iPhone app: what was dragged in has a folder round it */
+    if (first && strchr(first + 1, '/') && strchr(first + 1, '/') < slash) { rel = first + 1; first = strchr(rel, '/'); }
+#endif
     if (slash && first && slash > first) {        /* at least two folders deep */
         const char *al = slash;
         while (al[-1] != '/') al--;

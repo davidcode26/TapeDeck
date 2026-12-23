@@ -1,4 +1,5 @@
-/* Draws the app's icon, the deck's cassette, in all the sizes macOS wants: icon FOLDER.iconset (build.sh makes an .icns of it) */
+/* Draws the app's icon, the deck's cassette, in all the sizes macOS wants: icon FOLDER.iconset (build.sh makes an .icns of it).
+ * icon FILE.png: the one of the iPhone app, ios/App.xcassets. iOS rounds the corners itself. */
 #import <Cocoa/Cocoa.h>
 
 static NSColor *c(unsigned rgb) { return [NSColor colorWithSRGBRed:(rgb >> 16) / 255.0 green:(rgb >> 8 & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1]; }
@@ -30,9 +31,9 @@ static void hub(double x, double y)
 }
 
 /* on 1024 x 1024, from the bottom left; macOS wants the plate at 100, 824 wide */
-static void draw(void)
+static void draw(bool to_the_edge)
 {
-    NSBezierPath *plate = box(100, 100, 824, 824, 186);
+    NSBezierPath *plate = to_the_edge ? [NSBezierPath bezierPathWithRect:NSMakeRect(0, 0, 1024, 1024)] : box(100, 100, 824, 824, 186);
     [NSGraphicsContext saveGraphicsState];
     shade(10, 24, 0.35);
     fill(plate, 0xF59A3A);
@@ -76,6 +77,14 @@ int main(int argc, const char **argv)
 {
     @autoreleasepool {
         if (argc != 2) return 1;
+        if ([@(argv[1]) hasSuffix:@".png"]) {
+            CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef g = CGBitmapContextCreate(NULL, 1024, 1024, 8, 0, s, (CGBitmapInfo)kCGImageAlphaNoneSkipLast);        /* iOS wants none that is see-through */
+            NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:g flipped:NO];
+            draw(true);
+            NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithCGImage:CGBitmapContextCreateImage(g)];
+            return ![[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@(argv[1]) atomically:YES];
+        }
         [NSFileManager.defaultManager createDirectoryAtPath:@(argv[1]) withIntermediateDirectories:YES attributes:nil error:nil];
         for (int pt = 16; pt <= 512; pt *= 2)
             for (int x = 1; x <= 2; x++) {
@@ -88,7 +97,7 @@ int main(int argc, const char **argv)
                 NSAffineTransform *t = [NSAffineTransform transform];
                 [t scaleBy:px / 1024.0];
                 [t concat];
-                draw();
+                draw(false);
                 [NSGraphicsContext.currentContext flushGraphics];
                 NSString *name = [NSString stringWithFormat:@"%s/icon_%dx%d%s.png", argv[1], pt, pt, x == 2 ? "@2x" : ""];
                 if (![[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:name atomically:YES]) return 1;

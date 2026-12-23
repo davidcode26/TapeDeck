@@ -116,7 +116,7 @@ static const char *plain(char out[NET_SSID], const char *ssid)
 static void fill(int r, uint32_t i)
 {
     char s[64];
-    lv_obj_set_width(w.name[r], i < (uint32_t)s_i->n && s_i->net[i].saved ? 230 : 326);
+    lv_obj_set_width(w.name[r], i < (uint32_t)s_i->n && s_i->net[i].saved ? 230 + UI_MORE / 2 : 326 + UI_MORE / 2);
     if (i >= (uint32_t)s_i->n) {
         ui_label(w.icon[r], LV_SYMBOL_PLUS);
         lv_obj_set_style_opa(w.icon[r], LV_OPA_COVER, 0);
@@ -238,16 +238,16 @@ void ui_wifi_open(lv_obj_t *screen, bool until_online)
     if (!s_i) return;
     memset(&w, 0, sizeof w);
     w.until_online = until_online;
-    w.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
+    w.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(w.over, true);                                 /* nothing gets through to what's behind */
-    up_box(w.over, 0, 0, 800, 48, C_BAR, 0);
+    up_box(w.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(w.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(w.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "WI-FI");
-    w.sw = up_button(w.over, 598, 8, 100, 32, "", &w.sw_l, on_switch, NULL);       /* right of it: the battery */
-    w.head = up_text(w.over, 24, 58, 752, &lv_font_montserrat_20, C_TEXT, "");
-    w.sub = up_text(w.over, 24, 86, 752, &lv_font_montserrat_14, C_MUTED, "");
-    ui_dial_build(&w.dial, w.over, 8, 112, 784, "Wi-Fi");
-    up_list_init(&w.list, w.over, 8, 200, 784, 280, 56, fill);
+    w.sw = up_button(w.over, 598 + UI_MORE, 8, 100, 32, "", &w.sw_l, on_switch, NULL);       /* right of it: the battery */
+    w.head = up_text(w.over, 24, 58, 752 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
+    w.sub = up_text(w.over, 24, 86, 752 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+    ui_dial_build(&w.dial, w.over, 8, 112, 784 + UI_MORE, "Wi-Fi");
+    up_list_init(&w.list, w.over, 8, 200, 784 + UI_MORE, 280, 56, fill);
     up_list_two(&w.list);
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *p = w.list.row[r];
@@ -255,9 +255,9 @@ void ui_wifi_open(lv_obj_t *screen, bool until_online)
         lv_obj_set_style_bg_color(p, lv_color_hex(0x2A2830), LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
         w.icon[r] = up_text(p, 12, 14, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_WIFI);
-        w.name[r] = up_text(p, 50, 4, 326, &lv_font_montserrat_20, C_TEXT, "");
-        w.what[r] = up_text(p, 50, 29, 230, &lv_font_montserrat_14, C_MUTED, "");
-        w.forget[r] = up_button(p, 291, 5, 92, 40, "FORGET", &w.forget_l[r], on_forget, (void *)(intptr_t)r);
+        w.name[r] = up_text(p, 50, 4, 326 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
+        w.what[r] = up_text(p, 50, 29, 230 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
+        w.forget[r] = up_button(p, 291 + UI_MORE / 2, 5, 92, 40, "FORGET", &w.forget_l[r], on_forget, (void *)(intptr_t)r);
     }
     w.timer = lv_timer_create(on_timer, 500, NULL);
     on_timer(NULL);

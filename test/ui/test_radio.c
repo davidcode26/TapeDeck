@@ -23,7 +23,7 @@ static void no_network(void)
     s_dir[DIR_COUNTRIES] = DIR_NO_WIFI;
     tap_text("BACK"); run(700); shot("radio_why");
     OK(!net_wanted().need && sees("that is switched off"));
-    tap(400, 322); run(300); OK(net_wanted().look);                  /* its button there */
+    tap(MID(400), 322); run(300); OK(net_wanted().look);                  /* its button there */
     s_net.on = true; s_net.state = NET_IDLE; ui_net_changed(); run(700); OK(net_wanted().look);
     s_asked = -1;
     net_tell(net_wanted(), NET_NO); run(700); OK(s_asked == -1);

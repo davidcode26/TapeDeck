@@ -2,9 +2,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #include "mac.h"
+#include "board/board.h"
+#include "ui/ui.h"
+#include "ui/ui_about.h"
 #include "drives.h"
 #include "app/app_state.h"
-#include "app/zones.h"
 #include "rec/recorder.h"
 #include <pthread.h>
 #include <signal.h>
@@ -13,7 +15,6 @@
 
 void app_main(void);
 void esp_restart(void);
-long mac_zone;                                          /* s east of Greenwich */
 
 #define RIM      14                                     /* round the display; the board's LED is in it */
 #define WIDE_MM  93.65                                  /* the display: 4.3 inches across, 5 : 3 */
@@ -107,6 +108,8 @@ static void size_window(void)
     s_view.needsDisplay = YES;
 }
 
+void mac_project_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://" ABOUT_PAGE]]; }); }
+
 void mac_bluetooth_settings(void)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -134,21 +137,6 @@ void mac_says(bool asleep, bool on)
         if (now[1]) [a addObject:@"asleep"];
         s_view.window.title = a.count ? [@"Tape Deck Sim — " stringByAppendingString:[a componentsJoinedByString:@" · "]] : @"Tape Deck Sim";
     });
-}
-
-static char s_mac_zone[40];
-bool mac_zone_id(char id[40]) { strcpy(id, s_mac_zone); return id[0]; }
-static void find_zone(void)                             /* by its name, else one whose clocks show the same for a year */
-{
-    NSTimeZone *own = NSTimeZone.localTimeZone;
-    const zone_t *found = zone_find(own.name.UTF8String);
-    const int64_t t = time(NULL);
-    for (int i = 0; i < zones_n && !found; i++) {
-        bool same = true;
-        for (int d = 0; d < 366 && same; d++) same = zone_offset(&zones[i], t + d * 86400) * 60 == [own secondsFromGMTForDate:[NSDate dateWithTimeIntervalSince1970:(double)(t + d * 86400)]];
-        if (same) found = &zones[i];
-    }
-    if (found) strlcpy(s_mac_zone, found->id, sizeof s_mac_zone);
 }
 
 /* ---- the card ---- */
@@ -259,6 +247,14 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
 @end
 @implementation App
 - (void)windowDidChangeScreen:(NSNotification *)n { size_window(); }
+- (void)about:(id)x
+{
+    if (!mac_ready) return;
+    ui_wake();
+    board_display_lock(0);
+    ui_about_open(lv_screen_active(), mac_project_page);
+    board_display_unlock();
+}
 - (void)boot:(id)s { mac_boot_button(false); }
 - (void)bootLong:(id)s { mac_boot_button(true); }
 - (void)plug:(id)s { int p; bool in; if (mac_battery_get(&p, &in)) mac_battery(p, !in); }
@@ -333,14 +329,7 @@ static void *deck(void *arg) { (void)arg; app_main(); return NULL; }
 int main(int argc, const char **argv)
 {
     @autoreleasepool {
-        [NSTimeZone localTimeZone];
-        const time_t t = time(NULL);
-        struct tm tm;
-        localtime_r(&t, &tm);
-        mac_zone = tm.tm_gmtoff;
-        find_zone();
-        setenv("TZ", "UTC0", 1);                        /* as on the board: its clock holds local time, and it knows no zones */
-        tzset();
+        mac_zone_start();
         signal(SIGPIPE, SIG_IGN);
 
         NSString *home = argc > 2 ? @(argv[2]) : [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:@"Tape Deck"];
@@ -358,6 +347,8 @@ int main(int argc, const char **argv)
         NSApp.delegate = app;
         NSApp.mainMenu = [NSMenu new];
         NSMenu *m = menu(@"Tape Deck Sim");
+        [m addItemWithTitle:@"About Tape Deck Sim" action:@selector(about:) keyEquivalent:@""];
+        [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
         [m addItemWithTitle:@"Quit Tape Deck Sim" action:@selector(terminate:) keyEquivalent:@"q"];
         m = menu(@"Board");

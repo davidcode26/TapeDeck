@@ -7,7 +7,7 @@
 #define WRITE_BUF  16384
 
 /* ---- the file itself ------------------------------------------------------------------ */
-#if defined ESP_PLATFORM || defined BIGFILE_FATFS          /* BIGFILE_FATFS: the exFAT host test */
+#if (defined ESP_PLATFORM && !defined TD_PLAIN_FILES) || defined BIGFILE_FATFS       /* BIGFILE_FATFS: the exFAT host test. TD_PLAIN_FILES: the iPhone app */
 #include "ff.h"
 #ifdef ESP_PLATFORM
 #include "board/board.h"

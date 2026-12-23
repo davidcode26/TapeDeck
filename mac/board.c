@@ -10,12 +10,12 @@
 #include "src/misc/lv_event_private.h"
 #include <math.h>
 
-const char *board_name(void) { return "the Mac"; }
+const char *board_name(void) { return MAC_NAME; }
 
 /* ---- display and touch ---- */
-uint32_t        mac_screen[LCD_W * LCD_H];
+uint32_t        mac_screen[LCD_MOST * LCD_H];
 _Atomic bool    mac_lit, mac_led;
-static uint16_t s_fb[2][LCD_W * LCD_H];
+static uint16_t s_fb[2][LCD_MOST * LCD_H];
 static lv_display_t *s_disp;
 static SemaphoreHandle_t s_lock;
 static _Atomic bool s_light, s_panel = true, s_tick = true, s_touch_off;
@@ -247,7 +247,7 @@ esp_err_t board_display_start(void)
     lv_tick_set_cb(now);
     s_disp = lv_display_create(LCD_W, LCD_H);
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], sizeof s_fb[0], LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)(LCD_W * LCD_H * 2), LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(s_disp, flush);
     lv_indev_t *i = lv_indev_create();
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);
@@ -270,6 +270,7 @@ bool board_rtc_read(struct tm *out)                     /* the Mac's local time.
     return gmtime_r(&t, out) != NULL;
 }
 
+#ifndef TD_ANY_WIDTH                                    /* the phone has a real one: ios/main.m */
 /* ---- battery: 2000 mAh; the deck takes 300 mA, dark 90 ---- */
 #define FULL 2000
 static pthread_mutex_t s_batt_m = PTHREAD_MUTEX_INITIALIZER;
@@ -312,6 +313,8 @@ bool board_battery_read(board_battery_t *o)
     pthread_mutex_unlock(&s_batt_m);
     return true;
 }
+
+#endif
 
 /* ---- USB: nothing is plugged in ---- */
 esp_err_t uc_run(void) { mac_ready = true; return ESP_OK; }      /* called when the rest has started */

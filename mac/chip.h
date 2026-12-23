@@ -35,7 +35,10 @@ void     esp_restart(void);
 uint32_t esp_random(void);
 typedef struct { char version[32], time[16], date[16], idf_ver[32]; } esp_app_desc_t;
 const esp_app_desc_t *esp_app_get_description(void);
-#define IDF_VER "the Mac"
+#ifndef APP_KIND
+#define APP_KIND "Mac"
+#endif
+#define IDF_VER "the " APP_KIND
 #define esp_get_idf_version() IDF_VER
 
 /* ---- memory: the Mac has plenty ---- */

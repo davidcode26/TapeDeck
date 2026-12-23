@@ -198,21 +198,21 @@ static void build(const char *head, const char *about, const char *name, const c
     n.wifi = n.kinds = false;
     n.login = NULL;
     if (s_search) { n.found = s_search; s_search = NULL; } else n.found = NULL;
-    n.over = up_box(lv_screen_active(), 0, 0, 800, 480, C_FACE, 0);
+    n.over = up_box(lv_screen_active(), 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(n.over, true);                                 /* nothing gets through to what's behind */
-    up_box(n.over, 0, 0, 800, 48, C_BAR, 0);
+    up_box(n.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(n.over, 8, 8, 98, 32, LV_SYMBOL_CLOSE "  CANCEL", NULL, on_cancel, NULL);
-    lv_obj_t *t = up_text(n.over, 124, 6, 460, &lv_font_montserrat_20, C_TEXT, head);
+    lv_obj_t *t = up_text(n.over, 124, 6, 460 + UI_MORE, &lv_font_montserrat_20, C_TEXT, head);
     (void)t;
-    up_text(n.over, 124, 29, 460, &lv_font_montserrat_14, C_MUTED, about);
-    lv_obj_t *l, *b = up_button(n.over, 598, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
+    up_text(n.over, 124, 29, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, about);
+    lv_obj_t *l, *b = up_button(n.over, 598 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
     up_lit(b, l, true);
     n.field[1] = n.what[1] = NULL;
     n.save_l = l;
     n.was[1][0] = 0;
-    field(0, 16, place ? 500 : 768, "NAME", name, hint, max);
-    if (place) field(1, 528, 256, "PLACE", place, "Where, if you like", TD_LABEL_PLACE - 1);
-    n.picks = up_box(n.over, 12, 126, 776, 46, C_FACE, 0);
+    field(0, 16, place ? 500 + UI_MORE / 2 : 768 + UI_MORE, "NAME", name, hint, max);
+    if (place) field(1, 528 + UI_MORE / 2, 256 + UI_MORE / 2, "PLACE", place, "Where, if you like", TD_LABEL_PLACE - 1);
+    n.picks = up_box(n.over, 12, 126, 776 + UI_MORE, 46, C_FACE, 0);
     lv_obj_set_scrollable(n.picks, true);
     lv_obj_set_clickable(n.picks, true);
     lv_obj_set_scroll_dir(n.picks, LV_DIR_HOR);
@@ -301,7 +301,7 @@ void ui_name_wifi(const char *ssid)
     lv_textarea_set_placeholder_text(p, "Password");
     lv_textarea_set_password_mode(p, true);
     up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
-    n.say = up_text(n.over, 144, 140, 640, &lv_font_montserrat_14, C_MUTED, ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
+    n.say = up_text(n.over, 144, 140, 640 + UI_MORE, &lv_font_montserrat_14, C_MUTED, ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
     lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
     go_to(0);
 }
@@ -320,7 +320,7 @@ void ui_name_login(const char *server, const char *user, void (*done)(const char
     lv_textarea_set_placeholder_text(p, "Password");
     lv_textarea_set_password_mode(p, true);
     up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
-    n.say = up_text(n.over, 144, 140, 640, &lv_font_montserrat_14, C_MUTED, "As on the server. Capitals count. It is kept on the deck, for next time.");
+    n.say = up_text(n.over, 144, 140, 640 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "As on the server. Capitals count. It is kept on the deck, for next time.");
     lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
     go_to(user[0] ? 1 : 0);
 }

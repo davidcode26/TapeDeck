@@ -1,0 +1,198 @@
+/* Tape Deck Sim for the iPhone: the display, the finger, the phone's battery. The deck runs in threads of its own, app_main() as on
+ * the board. What the phone's screen is longer than the board's, the deck's pages use. */
+#import <AVKit/AVKit.h>
+#import <MediaPlayer/MediaPlayer.h>
+#import <UIKit/UIKit.h>
+#include "ios.h"
+#include "mac.h"
+#include "board/board.h"
+#include "ui/ui.h"
+#include "ui/ui_about.h"
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+
+int ui_width = 800;
+_Atomic bool mac_ready;
+void app_main(void);
+
+@interface DeckView : UIView
+@end
+@interface Deck : UIViewController
+@end
+static DeckView *s_view;
+
+@implementation DeckView { CALayer *_mid, *_left, *_right; bool _started; UITouch *_finger; }
+- (instancetype)initWithFrame:(CGRect)r
+{
+    self = [super initWithFrame:r];
+    self.backgroundColor = UIColor.blackColor;
+    CALayer *__strong *all[] = { &_left, &_right, &_mid };
+    for (int i = 0; i < 3; i++) {
+        *all[i] = [CALayer layer];
+        (*all[i]).actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null };
+        [self.layer addSublayer:*all[i]];
+    }
+    return self;
+}
+/* The deck is as high as the screen, and as wide as there is room beside the camera. Beyond that, its outermost pixels go on to
+ * the edge: the bars and what lies behind the pages do anyway. */
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    const CGSize s = self.bounds.size;
+    if (s.width <= s.height) return;                    /* it is still being turned */
+    const UIEdgeInsets in = self.safeAreaInsets;
+    const CGFloat room = s.width - 2 * MAX(in.left, in.right);
+    if (!_started) {
+        const int w = (int)(LCD_H * room / s.height) & ~1;
+        ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
+    }
+    const CGFloat k = MIN(s.height / LCD_H, room / ui_width), w = ui_width * k, h = LCD_H * k, x = (s.width - w) / 2, y = (s.height - h) / 2;
+    _mid.frame = CGRectMake(x, y, w, h);
+    _left.frame = CGRectMake(0, y, x, h);
+    _right.frame = CGRectMake(x + w, y, s.width - x - w, h);
+    _left.contentsRect = CGRectMake(0, 0, 1.0 / ui_width, 1);
+    _right.contentsRect = CGRectMake(1 - 1.0 / ui_width, 0, 1.0 / ui_width, 1);
+    if (_started) return;
+    _started = true;
+    fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide\n", s.width, s.height, MAX(in.left, in.right), ui_width);
+    pthread_t id;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 1 << 20);
+    pthread_create(&id, &a, (void *(*)(void *))(void *)app_main, NULL);
+    if (!ios_new) return;                               /* the first time, what this is */
+    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+        if (!mac_ready) return;
+        [t invalidate];
+        board_display_lock(0);
+        ui_about_open(lv_screen_active(), mac_project_page);
+        board_display_unlock();
+    }];
+}
+- (void)show
+{
+    id i = nil;
+    if (mac_lit) {
+        CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CFDataRef d = CFDataCreate(NULL, (const UInt8 *)mac_screen, ui_width * LCD_H * 4);
+        CGDataProviderRef p = CGDataProviderCreateWithCFData(d);
+        i = CFBridgingRelease(CGImageCreate((size_t)ui_width, LCD_H, 8, 32, (size_t)ui_width * 4, s, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, p, NULL, false, kCGRenderingIntentDefault));
+        CGDataProviderRelease(p); CFRelease(d); CGColorSpaceRelease(s);
+    }
+    _mid.contents = _left.contents = _right.contents = i;
+    UIApplication.sharedApplication.idleTimerDisabled = mac_lit;        /* the deck darkens by itself, and then the phone may lock */
+}
+- (void)touch:(BOOL)down
+{
+    const CGPoint p = [_finger locationInView:self];
+    const CGFloat k = ui_width / _mid.frame.size.width;
+    mac_touch(down, (int)((p.x - _mid.frame.origin.x) * k), (int)((p.y - _mid.frame.origin.y) * k));
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if (!_finger) { _finger = t.anyObject; [self touch:YES]; } }
+- (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if ([t containsObject:_finger]) [self touch:YES]; }
+- (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if ([t containsObject:_finger]) { [self touch:NO]; _finger = nil; } }
+- (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self touchesEnded:t withEvent:e]; }
+@end
+
+@implementation Deck
+- (void)loadView { self.view = s_view = [[DeckView alloc] initWithFrame:UIScreen.mainScreen.bounds]; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }           /* the keys are at the very bottom */
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+@end
+
+/* ---- what the deck asks of the app ---- */
+void mac_redraw(void)
+{
+    static _Atomic bool asked;
+    if (atomic_exchange(&asked, true)) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ asked = false; [s_view show]; });
+}
+void mac_says(bool asleep, bool on);
+void mac_says(bool asleep, bool on) { (void)asleep; (void)on; }
+void esp_restart(void);
+void esp_restart(void) { fprintf(stderr, "restart\n"); exit(0); }
+
+void ios_route_picker(void)                             /* iOS opens it only for a button of its own */
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static AVRoutePickerView *p;
+        if (!p) { p = [[AVRoutePickerView alloc] initWithFrame:CGRectMake(-60, 0, 40, 40)]; [s_view addSubview:p]; }
+        for (UIView *b in p.subviews) if ([b isKindOfClass:UIButton.class]) { [(UIButton *)b sendActionsForControlEvents:UIControlEventTouchUpInside]; return; }
+        fprintf(stderr, "iOS's list of speakers doesn't open\n");
+    });
+}
+void mac_project_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://" ABOUT_PAGE] options:@{} completionHandler:nil]; }); }
+void ios_volume(float v)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static MPVolumeView *p;
+        if (!p) { p = [[MPVolumeView alloc] initWithFrame:CGRectMake(-300, 0, 200, 40)]; [s_view addSubview:p]; }       /* while it is there, iOS shows no sign of its own */
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            for (UIView *b in p.subviews) if ([b isKindOfClass:UISlider.class]) ((UISlider *)b).value = v;
+        });
+    });
+}
+
+/* The phone's battery, for the sign in the corner. To the deck it is plugged in: iOS decides when the phone sleeps. */
+static _Atomic int s_percent = -1;
+static _Atomic bool s_charging;
+static void read_battery(void)
+{
+    UIDevice *d = UIDevice.currentDevice;
+    s_percent = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
+    s_charging = d.batteryState == UIDeviceBatteryStateCharging;
+}
+bool board_battery_read(board_battery_t *o)
+{
+    if (s_percent < 0) return false;
+    *o = (board_battery_t){ .percent = (uint8_t)s_percent, .charging = s_charging };
+    return true;
+}
+
+/* ---- start ---- */
+@interface Scene : UIResponder <UIWindowSceneDelegate>
+@property (strong, nonatomic) UIWindow *window;
+@end
+@implementation Scene
+- (void)scene:(UIScene *)s willConnectToSession:(UISceneSession *)i options:(UISceneConnectionOptions *)o
+{
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)s];
+    self.window.rootViewController = [Deck new];
+    [self.window makeKeyAndVisible];
+}
+- (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
+@end
+
+@interface App : UIResponder <UIApplicationDelegate>
+@end
+@implementation App
+- (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o
+{
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+    for (NSString *n in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification])
+        [NSNotificationCenter.defaultCenter addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { read_battery(); }];
+    read_battery();
+    return YES;
+}
+@end
+
+int main(int argc, char **argv)
+{
+    @autoreleasepool {
+        mac_zone_start();
+        signal(SIGPIPE, SIG_IGN);
+        NSString *home = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:@"Tape Deck"];
+        [NSFileManager.defaultManager createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:nil];
+        if (![NSFileManager.defaultManager changeCurrentDirectoryPath:home]) return 1;
+        strlcpy(ios_docs, [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0] fileSystemRepresentation], sizeof ios_docs);
+        freopen("log.txt", "w", stderr);
+        setvbuf(stderr, NULL, _IOLBF, 0);
+        ios_files_start();
+        ios_devices_start();
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));
+    }
+}

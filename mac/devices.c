@@ -5,7 +5,6 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "app/volume.h"
-#include "app/zones.h"
 #include "audio/spk_out.h"
 #include "ui/ui.h"
 #include "ui/ui_text.h"
@@ -225,32 +224,6 @@ void mac_spk_volume(uint8_t v)
 }
 
 /* ---- inputs ---- */
-void mac_state_init(void);
-void mac_state_init(void)                                        /* for app_state_init, of main.c: no phone can play to the Mac app */
-{
-    app_state_init();
-    app_settings()->rec_source = REC_SRC_MIC;
-    char id[40];
-    size_t n = sizeof id;
-    nvs_handle_t h;
-    if (nvs_open("deck", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_get_str(h, "tz", id, &n) != ESP_OK && mac_zone_id(id)) {       /* none was picked: the Mac's */
-        nvs_set_str(h, "tz", id);
-        nvs_set_i32(h, "zone", zone_offset(zone_find(id), clock_gettime_nsec_np(CLOCK_REALTIME) / 1000000000));
-        nvs_commit(h);
-    }
-    nvs_close(h);
-}
-long mac_deck_zone(long otherwise)                               /* what the deck has set its clock chip to, s east of Greenwich */
-{
-    nvs_handle_t h;
-    int32_t min;
-    if (nvs_open("deck", NVS_READONLY, &h) != ESP_OK) return otherwise;
-    if (nvs_get_i32(h, "zone", &min) == ESP_OK) otherwise = min * 60;
-    nvs_close(h);
-    return otherwise;
-}
-
 static dev_t_ s_in[MOST];
 static int s_n_in;
 int mac_inputs(const char *name[MAC_INPUTS], int *in_use)        /* the display is locked */

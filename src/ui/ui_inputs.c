@@ -148,18 +148,18 @@ lv_obj_t *ui_inputs_create(void)
     v.scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(v.scr, C_FACE, 0);
     lv_obj_set_scrollable(v.scr, false);
-    lv_obj_t *bar = up_box(v.scr, 0, 0, 800, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(v.scr, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "INPUTS");
-    v.name = up_text(bar, 226, 15, 460, &lv_font_montserrat_14, C_MUTED, "");
-    v.what = up_text(v.scr, 16, 65, 350, &lv_font_montserrat_14, C_AMBER, "");
-    v.rate = up_button(v.scr, 376, 54, 96, 38, "", &v.rate_l, on_rate, NULL);
-    v.page = up_button(v.scr, 480, 54, 96, 38, "", &v.page_l, on_page, NULL);
-    v.all = up_button(v.scr, 584, 54, 96, 38, "REC ALL", &v.all_l, on_all, NULL);
-    v.link = up_button(v.scr, 688, 54, 96, 38, "LINK", &v.link_l, on_link, NULL);
+    v.name = up_text(bar, 226, 15, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+    v.what = up_text(v.scr, 16, 65, 350 + UI_MORE, &lv_font_montserrat_14, C_AMBER, "");
+    v.rate = up_button(v.scr, 376 + UI_MORE, 54, 96, 38, "", &v.rate_l, on_rate, NULL);
+    v.page = up_button(v.scr, 480 + UI_MORE, 54, 96, 38, "", &v.page_l, on_page, NULL);
+    v.all = up_button(v.scr, 584 + UI_MORE, 54, 96, 38, "REC ALL", &v.all_l, on_all, NULL);
+    v.link = up_button(v.scr, 688 + UI_MORE, 54, 96, 38, "LINK", &v.link_l, on_link, NULL);
     for (int i = 0; i < STRIPS; i++) {
         void *a = (void *)(intptr_t)i;
-        lv_obj_t *p = v.s[i].box = up_box(v.scr, 9 + i * STEP, 100, STEP - 4, 372, C_ROW, 6);
+        lv_obj_t *p = v.s[i].box = up_box(v.scr, 9 + UI_MORE / 2 + i * STEP, 100, STEP - 4, 372, C_ROW, 6);
         v.s[i].rec = up_button(p, 6, 6, STEP - 16, 40, "", &v.s[i].rec_l, on_rec, a);
         v.s[i].lamp = up_box(p, 14, 54, 16, 8, lv_color_hex(0x3A1512), 2);
         lv_obj_t *m = up_box(p, 14, 66, 16, METER_H, lv_color_hex(0x0B0A0C), 2);

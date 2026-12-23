@@ -42,7 +42,7 @@ static void effects(void)
     tap_text("Analog Hearts"); run(300); shot("work_effects");
     OK(!s_fx_on);
     s_last = -1;
-    tap(118, 440); run(300); OK(s_fx_on && posted(TD_EVT_UI_FX));    /* LISTEN */
+    tap(MID(118), 440); run(300); OK(s_fx_on && posted(TD_EVT_UI_FX));    /* LISTEN */
     shot("work_hearing"); OK(sees("EFFECTS ON"));
     tap_text("SAVE AS A NEW SONG"); run(300);
     OK(s_njobs == 1 && s_jobs[0].kind == JOB_EFFECTS && strstr(s_jobs[0].src, "Analog Hearts"));
@@ -50,24 +50,24 @@ static void effects(void)
     /* the equalizer: the point goes where the finger takes it */
     tap_text("ADJUST"); run(400); shot("eq_flat");
     OK(s_fx_on && !s_fx.eq);
-    tap(402, 276); run(300); OK(!s_fx.eq);                           /* picks a band, and changes nothing */
-    down(400, 152); drag(520, 90, 400); run(100); up(); run(200); shot("eq_dragged");
+    tap(MID(402), 276); run(300); OK(!s_fx.eq);                           /* picks a band, and changes nothing */
+    down(MID(400), 152); drag(MID(520), 90, 400); run(100); up(); run(200); shot("eq_dragged");
     OK(s_fx.eq && s_fx.band[2].gain == 10 && s_fx.band[2].hz > 1700 && s_fx.band[2].hz < 2000);
-    tap(84, 276); down(136, 357); drag(200, 357, 400); run(100); up(); run(200);         /* the first one's frequency */
+    tap(MID(84), 276); down(MID(136), 357); drag(MID(200), 357, 400); run(100); up(); run(200);         /* the first one's frequency */
     OK(s_fx.band[0].hz > 700);
-    tap(240, 276); down(400, 357); drag(340, 357, 400); run(100); up(); run(200);        /* the second's gain */
+    tap(MID(240), 276); down(MID(400), 357); drag(MID(340), 357, 400); run(100); up(); run(200);        /* the second's gain */
     OK(s_fx.band[1].gain < 0);
-    tap(720, 276); down(672, 357); drag(760, 357, 400); run(100); up(); run(200);        /* the last one's width */
+    tap(MID(720), 276); down(MID(672), 357); drag(MID(760), 357, 400); run(100); up(); run(200);        /* the last one's width */
     OK(s_fx.band[4].width == 14);
     shot("eq_all");
-    tap(712, 440); run(200); OK(!s_fx.eq);
-    tap(712, 440); run(200); OK(s_fx.eq);
+    tap(MID(712), 440); run(200); OK(!s_fx.eq);
+    tap(MID(712), 440); run(200); OK(s_fx.eq);
     tap_text("BACK"); run(300); shot("work_effects_eq"); OK(s_fx_on);
     tap_text("ADJUST"); run(300);
     tap_text("ALL FLAT"); run(200); OK(!s_fx.band[2].gain && s_fx.band[0].hz == 100);
     tap_text("BACK"); run(300);
     s_njobs = 0;
-    tap(270, 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH); shot("work_speech");
+    tap(MID(270), 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH); shot("work_speech");
 
     ui_show_deck(); run(400); OK(!s_fx_on);                          /* not heard once one has left */
     ui_show_workbench(); run(500);

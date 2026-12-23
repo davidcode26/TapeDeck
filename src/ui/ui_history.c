@@ -1,3 +1,4 @@
+#include "ui/ui_width.h"
 #include "ui/ui_history.h"
 #include "ui/ui_name.h"
 #include "ui/ui_text.h"
@@ -165,8 +166,8 @@ static void diary_lines(void)
         const uint32_t id = r->id = there ? library_id(m, first + r->i) : LIB_NONE;
         const bool added = there && m->e[first + r->i].kind == HIST_ADDED, pen = there && !added && ui_name_can(id);
         lv_obj_set_hidden(r->pen, !pen);
-        lv_obj_set_width(r->title, pen ? 186 : 228);
-        lv_obj_set_width(r->sub, pen ? 186 : 228);
+        lv_obj_set_width(r->title, UI_MORE + (pen ? 186 : 228));
+        lv_obj_set_width(r->sub, UI_MORE + (pen ? 186 : 228));
         const bool blue = added || (there && m->e[first + r->i].fresh);       /* what came that day, also where it was played */
         lv_obj_set_hidden(r->rec, !there || !(blue || m->e[first + r->i].kind & HIST_RECORDED));
         if (!there) continue;                               /* an empty ruled line */
@@ -516,17 +517,17 @@ static void build_calendar(void)
 
 static void build_diary(void)
 {
-    lv_obj_t *cover = box(h.scr, 446, 58, 344, 416, C_LEATHER, 10);
-    lv_obj_t *st = box(cover, 4, 4, 336, 408, C_LEATHER, 8);             /* stitching */
+    lv_obj_t *cover = box(h.scr, 446, 58, 344 + UI_MORE, 416, C_LEATHER, 10);
+    lv_obj_t *st = box(cover, 4, 4, 336 + UI_MORE, 408, C_LEATHER, 8);             /* stitching */
     lv_obj_set_style_border_width(st, 1, 0);
     lv_obj_set_style_border_color(st, C_STITCH, 0);
-    box(cover, 13, 13, 322, 394, C_EDGE, 3);
-    lv_obj_t *p = box(cover, 10, 10, 322, 394, C_PAPER, 3);
-    h.day_l = text(p, 14, 10, 268, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
-    h.sum_l = text(p, 14, 36, 286, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
-    box(p, 0, 58, 322, 2, lv_color_hex(0xE58A84), 0);
+    box(cover, 13, 13, 322 + UI_MORE, 394, C_EDGE, 3);
+    lv_obj_t *p = box(cover, 10, 10, 322 + UI_MORE, 394, C_PAPER, 3);
+    h.day_l = text(p, 14, 10, 268 + UI_MORE, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
+    h.sum_l = text(p, 14, 36, 286 + UI_MORE, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+    box(p, 0, 58, 322 + UI_MORE, 2, lv_color_hex(0xE58A84), 0);
 
-    h.list = box(p, 0, 60, 322, 6 * ROW_H, C_PAPER, 0);
+    h.list = box(p, 0, 60, 322 + UI_MORE, 6 * ROW_H, C_PAPER, 0);
     lv_obj_set_scrollable(h.list, true);
     lv_obj_set_clickable(h.list, true);
     lv_obj_set_scroll_dir(h.list, LV_DIR_VER);
@@ -534,7 +535,7 @@ static void build_diary(void)
     h.space = box(h.list, 0, 0, 1, 1, C_PAPER, 0);
     for (int i = 0; i < ROWS; i++) {
         line_t *r = &h.r[i];
-        r->row = box(h.list, 0, 0, 322, ROW_H, C_PAPER, 0);
+        r->row = box(h.list, 0, 0, 322 + UI_MORE, ROW_H, C_PAPER, 0);
         lv_obj_set_style_bg_color(r->row, lv_color_hex(0xEDE3CA), LV_STATE_PRESSED);
         lv_obj_set_style_border_width(r->row, 1, 0);
         lv_obj_set_style_border_side(r->row, LV_BORDER_SIDE_BOTTOM, 0);
@@ -546,19 +547,19 @@ static void build_diary(void)
         r->rec = box(r->row, 32, 26, 42, 17, C_REC, 3);
         r->rec_l = text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC");
         lv_obj_center(r->rec_l);
-        r->title = text(r->row, 86, 3, 228, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
-        r->sub = text(r->row, 86, 27, 228, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
-        r->pen = box(r->row, 276, 0, 46, ROW_H - 1, C_PAPER, 0);
+        r->title = text(r->row, 86, 3, 228 + UI_MORE, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
+        r->sub = text(r->row, 86, 27, 228 + UI_MORE, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+        r->pen = box(r->row, 276 + UI_MORE, 0, 46, ROW_H - 1, C_PAPER, 0);
         lv_obj_set_style_bg_color(r->pen, C_MARKER, LV_STATE_PRESSED);
         lv_obj_set_clickable(r->pen, true);
         lv_obj_add_event_cb(r->pen, on_pen, LV_EVENT_CLICKED, r);
         lv_obj_center(text(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_TEXT_ALIGN_CENTER, LV_SYMBOL_EDIT));
     }
-    h.blank = text(p, 86, 74, 228, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
+    h.blank = text(p, 86, 74, 228 + UI_MORE, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
     h.play = button(p, 78, 354, 166, 34, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  PLAY THIS DAY", NULL, on_play, NULL);
     /* ribbon bookmark */
-    box(h.scr, 754, 54, 14, 58, lv_color_hex(0xB3231D), 0);
-    box(h.scr, 764, 54, 4, 58, lv_color_hex(0x8C1A15), 0);
+    box(h.scr, 754 + UI_MORE, 54, 14, 58, lv_color_hex(0xB3231D), 0);
+    box(h.scr, 764 + UI_MORE, 54, 4, 58, lv_color_hex(0x8C1A15), 0);
 }
 
 lv_obj_t *ui_history_create(void)
@@ -566,10 +567,10 @@ lv_obj_t *ui_history_create(void)
     h.scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(h.scr, C_FACE, 0);
     lv_obj_set_scrollable(h.scr, false);
-    lv_obj_t *bar = box(h.scr, 0, 0, 800, 48, C_BAR, 0);
+    lv_obj_t *bar = box(h.scr, 0, 0, UI_W, 48, C_BAR, 0);
     deck_button(bar, 8, 8, 104, 32, LV_SYMBOL_LEFT "  DECK", &h.back_l, on_back, NULL);
     text(bar, 128, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
-    h.onoff = deck_button(bar, 540, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
+    h.onoff = deck_button(bar, 540 + UI_MORE, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();
     build_diary();
 
@@ -621,10 +622,10 @@ void ui_clock_open(lv_obj_t *screen)
     struct tm t = { .tm_year = 126, .tm_mon = 0, .tm_mday = 1, .tm_hour = 12 };
     today(&t);
     k.v[0] = t.tm_mon + 1; k.v[1] = t.tm_mday; k.v[2] = t.tm_year + 1900; k.v[3] = t.tm_hour; k.v[4] = t.tm_min;
-    k.over = box(screen, 0, 0, 800, 480, lv_color_black(), 0);
+    k.over = box(screen, 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(k.over, LV_OPA_60, 0);
     lv_obj_set_clickable(k.over, true);
-    lv_obj_t *p = box(k.over, 110, 80, 580, 320, C_LEATHER, 10);
+    lv_obj_t *p = box(k.over, 110 + UI_MORE / 2, 80, 580, 320, C_LEATHER, 10);
     text(p, 0, 16, 580, &lv_font_montserrat_20, C_PAPER, LV_TEXT_ALIGN_CENTER, "What day is it?");
     for (int i = 0; i < 5; i++) {
         int x = 20 + i * 109;

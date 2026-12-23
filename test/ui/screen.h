@@ -9,8 +9,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 800, as on the boards; or, with WIDE=904 to run.sh, as on a phone */
+#ifdef TD_ANY_WIDTH
+#define W TD_ANY_WIDTH
+int ui_width = W;
+#else
 #define W 800
+#endif
 #define H 480
+/* where a longer screen has what is there at 800: at the right end, in the middle, or spread over all of it */
+#define RIGHT(x) ((x) + W - 800)
+#define MID(x)   ((x) + (W - 800) / 2)
+#define WIDE(x)  ((x) * W / 800)
 
 static int s_bad;
 #define OK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); s_bad++; } } while (0)
@@ -65,10 +75,26 @@ static __attribute__((unused)) lv_color_t pixel(int x, int y)
     return lv_color_make((uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31));
 }
 
+/* no text sticks out of its button, in any picture that is taken */
+static void fits(lv_obj_t *o, const char *shot)
+{
+    if (lv_obj_is_hidden(o)) return;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        lv_obj_t *c = lv_obj_get_child(o, (int32_t)i);
+        if (lv_obj_has_class(o, &lv_button_class) && lv_obj_has_class(c, &lv_label_class) && !lv_obj_is_hidden(c)) {
+            lv_area_t b, l;
+            lv_obj_get_coords(o, &b);
+            lv_obj_get_coords(c, &l);
+            if (l.x1 < b.x1 || l.x2 > b.x2) { printf("%s: \"%s\" is wider than its button\n", shot, lv_label_get_text(c)); OK(!"fits"); }
+        }
+        fits(c, shot);
+    }
+}
 static void shot(const char *name)
 {
     char p[99];
     lv_refr_now(NULL);
+    if (strcmp(name, "fail")) fits(lv_screen_active(), name);
     snprintf(p, sizeof p, "%s.ppm", name);
     FILE *f = fopen(p, "wb");
     NEED(f);

@@ -21,7 +21,7 @@ LV_FONT_DECLARE(ui_marker_22)
 
 #define CASE_X  20
 #define CASE_Y  8
-#define CASE_W  760
+#define CASE_W  (760 + UI_MORE)
 #define CASE_H  408
 #define RIM     10
 #define SPINE_W 58
@@ -335,7 +335,7 @@ static void show_volume(int percent)
 
 static lv_obj_t *sign(int w, int h)
 {
-    lv_obj_t *o = up_box(k.scr, (800 - w) / 2, CASE_Y + (CASE_H - h) / 2, w, h, lv_color_hex(0x0B0A0C), 18);
+    lv_obj_t *o = up_box(k.scr, (UI_W - w) / 2, CASE_Y + (CASE_H - h) / 2, w, h, lv_color_hex(0x0B0A0C), 18);
     lv_obj_set_style_bg_opa(o, LV_OPA_80, 0);
     lv_obj_set_clickable(o, false);
     lv_obj_set_hidden(o, true);
@@ -367,7 +367,7 @@ static void slide(int to, move_t m)
     lv_anim_start(&a);
 }
 
-static void leave(int dir) { k.dir = dir; slide(dir * 800, OUT); }
+static void leave(int dir) { k.dir = dir; slide(dir * UI_W, OUT); }
 
 static bool due(void) { return k.stale && (int32_t)(lv_tick_get() - k.due_at) >= 0; }
 
@@ -380,7 +380,7 @@ static void step(void)
         const bool other = due();
         if (!other && lv_tick_elaps(k.away_at) < GIVE_UP_MS) return;
         if (other && !draw_case()) { k.put_away(); return; }
-        at_x(k.img, (other ? -k.dir : k.dir) * 800);
+        at_x(k.img, (other ? -k.dir : k.dir) * UI_W);
         slide(0, IN);
     }
 }
@@ -506,7 +506,7 @@ static void touch_cb(lv_event_t *e)
         if (counts && k.song(dx < 0 ? 1 : -1)) leave(dx < 0 ? -1 : 1);
         else slide(0, IN);
     } else if (code == LV_EVENT_RELEASED && !k.axis) {
-        if (k.from.y >= STRIP_Y && k.from.x < 400) k.pause();
+        if (k.from.y >= STRIP_Y && k.from.x < UI_W / 2) k.pause();
         else k.put_away();
     }
 }
@@ -553,10 +553,10 @@ lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int), void (*volum
     }
     k.time = up_text(k.scr, 146, STRIP_Y + 19, 76, F20, C_AMBER, "");
     lv_obj_set_style_text_align(k.time, LV_TEXT_ALIGN_RIGHT, 0);
-    k.bar = up_box(k.scr, 234, STRIP_Y + 27, 190, 6, lv_color_hex(0x3A2A10), 3);
+    k.bar = up_box(k.scr, 234, STRIP_Y + 27, 190 + UI_MORE, 6, lv_color_hex(0x3A2A10), 3);
     k.fill = up_box(k.bar, 0, 0, 0, 6, C_AMBER, 3);
-    k.len = up_text(k.scr, 436, STRIP_Y + 19, 76, F20, C_AMBER3, "");
-    k.text = up_text(k.scr, 520, STRIP_Y + 13, 260, F14, C_AMBER3, "");
+    k.len = up_text(k.scr, 436 + UI_MORE, STRIP_Y + 19, 76, F20, C_AMBER3, "");
+    k.text = up_text(k.scr, 520 + UI_MORE, STRIP_Y + 13, 260, F14, C_AMBER3, "");
     lv_obj_set_height(k.text, 2 * lv_font_get_line_height(F14));
     k.cue = sign(150, 130);
     lv_obj_add_event_cb(k.cue, cue_draw, LV_EVENT_DRAW_MAIN_END, NULL);

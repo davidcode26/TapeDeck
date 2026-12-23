@@ -164,7 +164,7 @@ lv_obj_t *up_keys(lv_obj_t *p, int y, int h)
     lv_obj_t *k = lv_keyboard_create(p);
     lv_obj_set_align(k, LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(k, 0, y);
-    lv_obj_set_size(k, 800, h);
+    lv_obj_set_size(k, UI_W, h);
     lv_obj_set_style_bg_color(k, C_BAR, 0);
     lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(k, 8, 0);

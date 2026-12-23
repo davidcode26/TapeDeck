@@ -8,8 +8,8 @@ static void keys(void)
     shot("deck_stopped");
     OK(sees("798 h of blank tape") && !sees("SD "));
     s_last = -1;
-    tap(632, 24); OK(posted(TD_EVT_UI_HISTORY));
-    tap(684, 24); OK(posted(TD_EVT_UI_SETTINGS));
+    tap(RIGHT(632), 24); OK(posted(TD_EVT_UI_HISTORY));
+    tap(RIGHT(684), 24); OK(posted(TD_EVT_UI_SETTINGS));
     tap_nth(LV_SYMBOL_PLAY, 0); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);
     tap_text(LV_SYMBOL_EJECT); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_STOP);
     tap(66, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
@@ -48,7 +48,7 @@ static void source(void)
     tap(590, 24); OK(posted(TD_EVT_UI_SPEAKERS));
     /* a headset is offered by its name, and only once there is one */
     ui_last_headset(""); tap(290, 24); run(200); OK(quiet() && sees("USB microphone") && !sees("Trail Buds")); shot("source_list_none");
-    ui_last_headset("Trail Buds"); run(200); OK(sees("Trail Buds")); tap(700, 300); run(200); OK(!sees("Trail Buds"));
+    ui_last_headset("Trail Buds"); run(200); OK(sees("Trail Buds")); tap(RIGHT(700), 300); run(200); OK(!sees("Trail Buds"));
     tap(290, 24); run(200); shot("source_list"); OK(quiet() && sees("Trail Buds") && !sees("OPUS"));
     tap_text("USB microphone"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_REC_SOURCE && setting()->value == REC_SRC_USB);
     OK(sees("Trail Buds") && !sees("FLAC"));           /* still open, and once it is taken, how to record it */
@@ -72,7 +72,7 @@ static void source(void)
     s_cfg.usb_khz = 192; ui_settings_changed(); run(200); OK(sees("22 h of blank tape")); shot("source_list_khz");
     s_usb = (usb_inputs_t){ .channels = 32, .picked = 0xFFFFFFFF }; ui_settings_changed(); run(200); OK(sees("1 h of blank tape"));
     s_usb = (usb_inputs_t){ 0 }; s_raw = (wav_fmt_t){ 0 }; s_cfg.usb_khz = 48; s_cfg.mic_to = MIC_TO_OPUS; s_cfg.rec_source = REC_SRC_MIC; ui_settings_changed(); run(200);
-    tap(700, 300); run(200); OK(!sees("Trail Buds"));
+    tap(RIGHT(700), 300); run(200); OK(!sees("Trail Buds"));
     state(DECK_RECORDING, TD_PLAY_STOPPED); s_last = -1; tap(290, 24); run(200); OK(quiet() && !sees("Trail Buds") && sees("Stop recording"));
     run(6000);
     /* a phone that sends no AAC is recorded to Opus: then the hours are those of its bitrate */
@@ -87,7 +87,8 @@ static lv_color_t light(int x) { return pixel(x, 433); }
 static bool red(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green < 100; }
 static bool green(int x) { const lv_color_t c = light(x); return c.green > 200 && c.red < 100; }
 static bool amber(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green > 150; }
-enum { REC = 66, PLAY = 174, REW = 282, FF = 390, PAUSE = 606 };
+#define KEY(i) (66 + 108 * (i) + (W - 800) / 7 * (i) + (W - 800) / 14)
+enum { REC = KEY(0), PLAY = KEY(1), REW = KEY(2), FF = KEY(3), PAUSE = KEY(5) };
 static bool dark_all(void) { return !red(REC) && !green(PLAY) && !amber(REW) && !amber(FF) && !amber(PAUSE); }
 /* seen on and off within a second */
 static bool blinks(bool (*f)(int), int x) { int on = 0; for (int i = 0; i < 8; i++) { run(125); on += f(x); } return on > 1 && on < 7; }
@@ -156,30 +157,31 @@ static void holding(void)
 }
 
 /* the long meter, from -36 to 0 dBFS */
+enum { SEGS = 47 + (W - 800) / 16, LED = 31 + (W - 800) % 16 / 2 };
 static int lit(void)
 {
     int n = 0;
-    for (int i = 0; i < 47; i++) { const lv_color_t c = pixel(31 + i * 16, 402); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
+    for (int i = 0; i < SEGS; i++) { const lv_color_t c = pixel(LED + i * 16, 402); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
     return n;
 }
-static bool goes_green(void) { const lv_color_t c = pixel(31, 402); return c.green > 200 && c.red < 100; }
-static bool goes_yellow(void) { const lv_color_t c = pixel(31, 402); return c.green > 200 && c.red > 220 && c.blue < 100; }
+static bool goes_green(void) { const lv_color_t c = pixel(LED, 402); return c.green > 200 && c.red < 100; }
+static bool goes_yellow(void) { const lv_color_t c = pixel(LED, 402); return c.green > 200 && c.red > 220 && c.blue < 100; }
 static void meter(void)
 {
     /* green for what plays, yellow for what goes onto a tape, also when it does both */
     s_level = -180;
     state(DECK_PLAYING, TD_PLAY_PLAYING); run(1000); OK(goes_green()); shot("meter_play");
-    s_level = 0; run(1000); lv_color_t c = pixel(31 + 39 * 16, 402), t = pixel(31 + 46 * 16, 402); shot("meter_play_full");
+    s_level = 0; run(1000); lv_color_t c = pixel(LED + (SEGS * 40 / 47 - 1) * 16, 402), t = pixel(LED + (SEGS - 1) * 16, 402); shot("meter_play_full");
     OK(goes_green() && c.red < 100 && t.red > 220 && t.green > 200);                         /* green up to there, then yellow */
     s_level = -180; run(2500);
     state(DECK_REC_PAUSED, TD_PLAY_STOPPED); run(300); OK(goes_yellow());
     state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(goes_green()); ui_set_taping(true, false); run(300); OK(goes_yellow()); ui_set_taping(false, false); run(300); OK(goes_green());
     state(DECK_RECORDING, TD_PLAY_STOPPED);
-    s_level = -180; run(2500); OK(lit() >= 22 && lit() <= 24);
-    s_level = 0; run(1000); OK(lit() == 47); shot("meter_full"); t = pixel(31 + 46 * 16, 402); OK(t.red > 220 && t.green < 100);      /* red */
-    s_level = -600; run(100); const int falls = lit(); OK(falls < 47 && falls > 5);
+    s_level = -180; run(2500); OK(lit() >= SEGS / 2 - 1 && lit() <= SEGS / 2 + 1);
+    s_level = 0; run(1000); OK(lit() == SEGS); shot("meter_full"); t = pixel(LED + (SEGS - 1) * 16, 402); OK(t.red > 220 && t.green < 100);      /* red */
+    s_level = -600; run(100); const int falls = lit(); OK(falls < SEGS && falls > 5);
     run(3000); OK(lit() == 0);
-    s_level = -60; run(1000); OK(lit() >= 38 && lit() <= 40);
+    s_level = -60; run(1000); OK(lit() >= SEGS * 5 / 6 - 1 && lit() <= SEGS * 5 / 6 + 1);
 }
 
 /* what STOP asks before it opens the library */
@@ -206,9 +208,9 @@ static void microphones(void)
     ui_set_monitor(MON_OFF); s_last = -1;
     /* its level is set from the top bar only */
     s_last = -1; tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS)); ui_show_levels(); run(300); shot("mic_levels");
-    tap(404, 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
-    tap(594, 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
-    tap(300, 300); run(200); OK(quiet()); tap(404, 86); OK(quiet());                          /* beside it: gone */
+    tap(MID(404), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
+    tap(MID(594), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
+    tap(300, 300); run(200); OK(quiet()); tap(MID(404), 86); OK(quiet());                          /* beside it: gone */
     s_cfg.mic_auto = false; ui_settings_changed(); s_loud = true; run(400); shot("mic_too_loud");
     OK(sees("TOO LOUD: turn it down") && !sees("The last 5 s"));         /* there is room for one of them */
     run(2000); OK(!sees("TOO LOUD") && sees("The last 5 s"));
@@ -274,7 +276,7 @@ static void dark(void)
     snprintf(np.title, sizeof np.title, "Three"); ui_set_now_playing(&np); run(3000); OK(!ui_is_dark());
     tap(600, 200); run(30000); OK(!ui_is_dark()); run(35000); OK(ui_is_dark());      /* touched meanwhile: a minute */
     s_last = -1;
-    tap(684, 24); run(300); OK(!ui_is_dark() && quiet());
+    tap(RIGHT(684), 24); run(300); OK(!ui_is_dark() && quiet());
     s_on_battery = false;
     run(20000);
 }
@@ -289,9 +291,9 @@ static void sources(void)
     s_usb = (usb_inputs_t){ .name = "Mono Mic", .channels = 1, .picked = 1 };
     s_cfg.mic_to = MIC_TO_OPUS; s_cfg.output = OUT_BOARD; ui_settings_changed(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); shot("top_bar_usb"); OK(sees("OPUS 160"));
     s_cfg.output = OUT_BT; ui_last_speaker("OpenRun Pro 2 by Shokz"); ui_settings_changed(); run(300); shot("top_bar_two_lines");
-    { lv_obj_t *l = seen("OpenRun Pro 2 by Shokz", 0, true); OK(l && lv_obj_get_height(l) > 25 && !strstr(lv_label_get_text(l), "...")); }       /* on two lines, whole */
+    { lv_obj_t *l = seen("OpenRun Pro 2 by Shokz", 0, true); OK(l && (lv_obj_get_height(l) > 25 || W > 800) && !strstr(lv_label_get_text(l), "...")); }       /* on two lines, whole */
     OK(lv_obj_get_width(lv_obj_get_parent(seen("OPUS 160", 0, true))) == lv_obj_get_width(lv_obj_get_parent(seen("OpenRun", 0, true))));
-    ui_last_speaker("The big old speaker in the garden shed"); ui_settings_changed(); run(300); shot("top_bar_too_long"); OK(sees("..."));
+    ui_last_speaker("The big old speaker in the garden shed"); ui_settings_changed(); run(300); shot("top_bar_too_long"); OK(sees("...") || W > 800);
     s_cfg.mic_to = MIC_TO_FLAC; s_cfg.output = OUT_BT;
     ui_settings_changed(); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(5500); shot("mic_usb_flac");
     OK(sees("FLAC") && !sees("24 bit"));
@@ -314,7 +316,7 @@ static void phones(void)
     /* a new one wants in: nothing else can be pressed until that is answered */
     ui_set_pairing(false); ui_ask_phone(&p); run(300); shot("phone_ask");
     s_last = -1;
-    tap(684, 24); OK(quiet());
+    tap(RIGHT(684), 24); OK(quiet());
     tap_text("ALLOW"); OK(posted(TD_EVT_UI_PHONE) && WITH(td_answer_t)->yes && WITH(td_answer_t)->bda[0] == 1);
     ui_ask_phone(&p); run(200);
     s_last = -1;
@@ -368,14 +370,14 @@ static void inputs(void)
     OK(sees("3 of 12 to FLAC, up to 96 kHz"));
     s_last = -1;
     tap_nth("96 kHz", 1); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_USB_KHZ);
-    tap(56, 126); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_PICK && c->value == 0x14);
+    tap(MID(56), 126); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_PICK && c->value == 0x14);
     tap_text("1-8"); run(600); shot("in_page2"); OK(sees("9-12"));
 
     /* four that belong together, and the tape runs: which are recorded can't change now, the gain can */
     s_usb = (usb_inputs_t){ .name = "Tetra Mic", .vid = 1, .pid = 2, .channels = 4, .picked = 15, .own = 15, .gain = { 18, 18, 18, 18 }, .linked = true };
     state(DECK_RECORDING, TD_PLAY_STOPPED); ui_inputs_changed(); run(900); shot("in_linked");
     s_last = -1;
-    tap(56, 126); OK(quiet());
+    tap(MID(56), 126); OK(quiet());
     tap_text("LINK"); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_LINK && !c->value);
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
 }

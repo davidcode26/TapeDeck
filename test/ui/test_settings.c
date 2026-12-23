@@ -1,5 +1,6 @@
 /* The settings, the devices the deck knows, and Wi-Fi with its passwords. */
 #include "pages.h"
+#include "ui/ui_about.h"
 
 static const td_wifi_req_t *wifi(void) { return WITH(td_wifi_req_t); }
 
@@ -132,17 +133,17 @@ static void passwords(void)
     OK(ui_name_open());
     s_last = -1;
     tap_text("JOIN"); OK(quiet() && ui_name_open() && sees("8 characters or more"));
-    for (int i = 0; i < 8; i++) tap(i < 3 ? 110 + 73 * i : 332 + 72 * (i - 3), 260);        /* A to K */
+    for (int i = 0; i < 8; i++) tap(WIDE(i < 3 ? 110 + 73 * i : 332 + 72 * (i - 3)), 260);        /* A to K */
     tap_text("SHOW"); shot("pass_shown");
-    tap(40, 210); run(300); shot("pass_signs");                      /* the other half of the keyboard */
-    tap(740, 280); tap(735, 350); tap(40, 430); tap(110, 430); run(200); shot("pass_all_signs");
+    tap(WIDE(40), 210); run(300); shot("pass_signs");                      /* the other half of the keyboard */
+    tap(RIGHT(745), 280); tap(RIGHT(745), 350); tap(WIDE(40), 430); tap(WIDE(110), 430); run(200); shot("pass_all_signs");
     tap_text("JOIN");
     OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_JOIN && !strcmp(wifi()->ssid, "A very long network name, 32 let") && !wifi()->hidden);
     const char *p = wifi()->pass;
     OK(strlen(p) == 11 && strchr(p, '^') && strchr(p, '~') && strchr(p, '`') && strchr(p, '|'));
 
     s_net.state = NET_IDLE; s_net.trouble = NET_WRONG_PASSWORD; strcpy(s_net.trouble_with, "Upstairs"); ui_net_changed(); run(200); shot("wifi_wrong");
-    for (int i = 0; i < 2; i++) { down(400, 460); drag(400, 130, 400); up(); run(700); }
+    for (int i = 0; i < 2; i++) { down(MID(400), 460); drag(MID(400), 130, 400); up(); run(700); }
     shot("wifi_end");
     tap_text("Another network"); run(300); shot("pass_hidden");
     OK(ui_name_open() && sees("ANOTHER NETWORK"));
@@ -150,6 +151,20 @@ static void passwords(void)
     ui_name_song(library_find_song("The Dial Tones", "Midnight Static")); run(300);      /* the same keyboard, for a name again */
     if (ui_name_open()) { OK(sees("NAME THIS RECORDING")); tap_text("CANCEL"); }
     tap_text("BACK"); OK(!net_wanted().need && !net_wanted().look);
+}
+
+/* the apps' own page: the boards have no button for it */
+static int s_opened;
+static void opened(void) { s_opened++; }
+static void about(void)
+{
+    OK(!sees("ABOUT"));
+    for (int i = 0; i < 2; i++) ui_about_open(lv_screen_active(), opened);         /* asked for twice, there once */
+    run(300); shot("about");
+    OK(sees("pocket cassette deck") && sees("open source") && sees("real board"));
+    tap_text(ABOUT_PAGE); OK(s_opened == 1);
+    tap_text("BACK"); run(300); OK(!sees("open source"));
+    ui_about_open(lv_screen_active(), opened); run(300); OK(sees("open source")); tap_text("BACK"); run(300); OK(!sees("open source"));
 }
 
 int main(void)
@@ -162,5 +177,6 @@ int main(void)
     networks();
     picked();
     passwords();
+    about();
     return done("settings");
 }

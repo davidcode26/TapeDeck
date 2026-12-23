@@ -1,12 +1,13 @@
 #!/bin/sh
 # Runs the deck's real screen code on this computer: taps and swipes with a pretended finger, checks what happens, and
 # leaves a picture of each screen to look at. macOS and Linux; needs a C compiler and python3.
+# WIDE=904: with the longer screen of a phone.
 # LVGL comes from the firmware's build (managed_components), or from the folder in $LVGL.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 OUT=${TMPDIR:-/tmp}
-OUT=${OUT%/}/tapedeck-ui-test
+OUT=${OUT%/}/tapedeck-ui-test${WIDE:+-$WIDE}
 LVGL=${LVGL:-$ROOT/managed_components/lvgl__lvgl}
 CC=${CC:-cc}
 [ -f "$LVGL/lvgl.h" ] || { echo "LVGL isn't at $LVGL. Build the firmware once, or set LVGL to its folder." >&2; exit 1; }
@@ -31,7 +32,7 @@ fi
 rm -rf "$OUT/pictures" "$OUT/run" "$OUT/o" && mkdir -p "$OUT/pictures" "$OUT/run" "$OUT/o"
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
-exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C -DTD_ROOT='"card"' \\
+exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${WIDE:+-DTD_ANY_WIDTH=$WIDE} -DTD_ROOT='"card"' \\
   -I"$ROOT/test/host/fake" -I"$ROOT/src" -isystem "$LVGL" "\$@"
 EOF
 chmod +x "$OUT/cc"

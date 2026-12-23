@@ -200,12 +200,12 @@ void ui_details_open(uint32_t id)
 {
     if (s.over || !library_get(id, &s.t)) return;
     s.id = id;
-    s.over = up_box(lv_layer_top(), 0, 0, 800, 480, lv_color_black(), 0);
+    s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s.over, 0);                         /* under the dark screen */
     lv_obj_set_style_bg_opa(s.over, LV_OPA_60, 0);
     lv_obj_set_clickable(s.over, true);
     lv_obj_add_event_cb(s.over, on_close, LV_EVENT_CLICKED, NULL);       /* beside the note puts it away, too */
-    lv_obj_t *note = up_box(s.over, (800 - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
+    lv_obj_t *note = up_box(s.over, (UI_W - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
     lv_obj_set_clickable(note, true);
     up_text(note, 24, 18, NOTE_W - 48, &lv_font_montserrat_20, C_INK, s.t.title);
     up_text(note, 24, 46, NOTE_W - 48, &lv_font_montserrat_14, C_PENCIL, s.t.artist[0] ? s.t.artist : "Unknown Artist");

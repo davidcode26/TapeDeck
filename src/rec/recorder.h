@@ -30,6 +30,10 @@
 #define TD_REC_DIR   TD_ROOT "/.rec"
 #define TD_LIB_DIR   TD_ROOT "/Library"
 #define TD_TAPE_DIR  TD_ROOT "/Tapes"
+#ifndef TD_SAVE_DIR                      /* where in the library recordings go, and copies of a music server's songs: the iPhone app has a folder for each */
+#define TD_SAVE_DIR  TD_LIB_DIR
+#define TD_COPY_DIR  TD_LIB_DIR
+#endif
 
 esp_err_t recorder_init(void);          /* after SD mount: dirs, buffers, crash recovery */
 void      recorder_new_tape(void);      /* REC pressed: next "Tape NN" playlist */
