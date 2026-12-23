@@ -1,0 +1,210 @@
+/* The board's speaker and microphones, and Bluetooth ones: Audio Queues of CoreAudio, which convert whatever rate the device has. */
+#include "chip.h"
+#include "mac.h"
+#include <AudioToolbox/AudioToolbox.h>
+#include <math.h>
+
+#define BUFS 4                                          /* of 10 ms */
+struct snd {
+    AudioQueueRef q;
+    pthread_mutex_t m;
+    pthread_cond_t c;
+    int16_t *d;
+    size_t cap, n, first;                               /* samples */
+    uint8_t ch;
+    _Atomic float gain;
+    bool in, closing;
+};
+
+static void take(snd_t *s, int16_t *out, size_t n) { for (size_t i = 0; i < n; i++) { out[i] = s->d[s->first]; s->first = (s->first + 1) % s->cap; } s->n -= n; }
+static void put(snd_t *s, const int16_t *p, size_t n) { for (size_t i = 0, at = (s->first + s->n) % s->cap; i < n; i++) { s->d[at] = p[i]; at = (at + 1) % s->cap; } s->n += n; }
+static void louder(int16_t *p, size_t n, float g)
+{
+    if (g == 1) return;
+    for (size_t i = 0; i < n; i++) { const float v = (float)p[i] * g; p[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
+}
+
+static void on_out(void *arg, AudioQueueRef q, AudioQueueBufferRef b)
+{
+    snd_t *s = arg;
+    const size_t want = b->mAudioDataBytesCapacity / 2;
+    int16_t *out = b->mAudioData;
+    pthread_mutex_lock(&s->m);
+    const size_t n = s->n < want ? s->n : want;
+    take(s, out, n);
+    const bool closing = s->closing;
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+    louder(out, n, s->gain);
+    memset(out + n, 0, (want - n) * 2);
+    b->mAudioDataByteSize = b->mAudioDataBytesCapacity;
+    if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
+}
+
+static void on_in(void *arg, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *t, UInt32 np, const AudioStreamPacketDescription *d)
+{
+    (void)t; (void)np; (void)d;
+    snd_t *s = arg;
+    const size_t n = b->mAudioDataByteSize / 2;
+    louder(b->mAudioData, n, s->gain);
+    pthread_mutex_lock(&s->m);
+    if (n > s->cap - s->n) { const size_t drop = n - (s->cap - s->n); s->first = (s->first + drop) % s->cap; s->n -= drop; }     /* nobody reads: the oldest go */
+    put(s, b->mAudioData, n);
+    const bool closing = s->closing;
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+    if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
+}
+
+static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, bool in)
+{
+    snd_t *s = calloc(1, sizeof *s);
+    pthread_mutex_init(&s->m, NULL);
+    pthread_cond_init(&s->c, NULL);
+    s->ch = ch;
+    s->in = in;
+    s->gain = 1;
+    s->cap = (size_t)rate * ms / 1000 * ch;
+    s->d = calloc(s->cap, 2);
+    const AudioStreamBasicDescription f = { .mSampleRate = rate, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+                                            .mBytesPerPacket = 2u * ch, .mFramesPerPacket = 1, .mBytesPerFrame = 2u * ch, .mChannelsPerFrame = ch, .mBitsPerChannel = 16 };
+    OSStatus e = in ? AudioQueueNewInput(&f, on_in, s, NULL, NULL, 0, &s->q) : AudioQueueNewOutput(&f, on_out, s, NULL, NULL, 0, &s->q);
+    if (!e && uid) {
+        CFStringRef u = CFStringCreateWithCString(NULL, uid, kCFStringEncodingUTF8);
+        e = AudioQueueSetProperty(s->q, kAudioQueueProperty_CurrentDevice, &u, sizeof u);
+        CFRelease(u);
+    }
+    for (int i = 0; !e && i < BUFS; i++) {
+        AudioQueueBufferRef b;
+        if ((e = AudioQueueAllocateBuffer(s->q, rate / 100 * 2 * ch, &b))) break;
+        if (in) e = AudioQueueEnqueueBuffer(s->q, b, 0, NULL);
+        else on_out(s, s->q, b);
+    }
+    if (!e) e = AudioQueueStart(s->q, NULL);
+    if (!e) return s;
+    chip_log('E', "sound", "the Mac's %s doesn't start: %d", in ? "microphone" : "speaker", (int)e);
+    snd_close(s);
+    return NULL;
+}
+snd_t *snd_out(uint32_t rate, uint8_t ch, uint32_t queue_ms, const char *uid) { return start(rate, ch, queue_ms, uid, false); }
+snd_t *snd_in(uint32_t rate, const char *uid) { return start(rate, 1, 200, uid, true); }
+void snd_gain(snd_t *s, float db) { s->gain = powf(10, db / 20); }
+
+void snd_close(snd_t *s)
+{
+    if (!s) return;
+    pthread_mutex_lock(&s->m);
+    s->closing = true;
+    pthread_mutex_unlock(&s->m);
+    if (s->q) AudioQueueDispose(s->q, true);            /* no callback is running when this returns */
+    pthread_mutex_destroy(&s->m);
+    pthread_cond_destroy(&s->c);
+    free(s->d);
+    free(s);
+}
+
+static bool nap(snd_t *s, int64_t end)
+{
+    const int64_t left = end - esp_timer_get_time();
+    if (left <= 0) return false;
+    const struct timespec t = { left / 1000000, left % 1000000 * 1000 };
+    pthread_cond_timedwait_relative_np(&s->c, &s->m, &t);
+    return true;
+}
+size_t snd_write(snd_t *s, const int16_t *p, size_t frames, uint32_t ms)
+{
+    const int64_t end = esp_timer_get_time() + ms * 1000ll;
+    size_t left = frames * s->ch;
+    pthread_mutex_lock(&s->m);
+    while (left) {
+        size_t k = (s->cap - s->n) / s->ch * s->ch;
+        if (k > left) k = left;
+        put(s, p, k);
+        p += k;
+        left -= k;
+        if (left && !k && !nap(s, end)) break;
+    }
+    pthread_mutex_unlock(&s->m);
+    return frames - left / s->ch;
+}
+bool snd_read(snd_t *s, int16_t *p, size_t frames, uint32_t ms)
+{
+    const int64_t end = esp_timer_get_time() + ms * 1000ll;
+    pthread_mutex_lock(&s->m);
+    while (s->n < frames && nap(s, end)) {}
+    const bool ok = s->n >= frames;
+    if (ok) take(s, p, frames);
+    pthread_mutex_unlock(&s->m);
+    return ok;
+}
+void snd_drained(snd_t *s, size_t frames, uint32_t ms)
+{
+    const int64_t end = esp_timer_get_time() + ms * 1000ll;
+    pthread_mutex_lock(&s->m);
+    while (s->n > frames * s->ch && nap(s, end)) {}
+    pthread_mutex_unlock(&s->m);
+}
+
+/* ---- the board's codec ----
+ * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
+ * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
+struct chip_codec { snd_t *out, *in; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
+esp_codec_dev_handle_t board_codec(void);
+esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c = { .automatic = true }; return &c; }
+
+int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f)
+{
+    if (d->open) return -1;
+    d->f = *f;
+    d->open = true;
+    return 0;
+}
+int esp_codec_dev_close(esp_codec_dev_handle_t d)
+{
+    snd_close(d->out);
+    snd_close(d->in);
+    d->out = d->in = NULL;
+    d->open = false;
+    return 0;
+}
+static float s_vol = 90;
+int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v)
+{
+    s_vol = (float)v;
+    if (d->out) snd_gain(d->out, v ? -50 + s_vol / 2 : -120);
+    return 0;
+}
+int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
+{
+    if (!d->open) return -1;
+    if (!d->out) {
+        if (!(d->out = snd_out(d->f.sample_rate, d->f.channel, 60, NULL))) return -1;
+        esp_codec_dev_set_out_vol(d, (int)s_vol);
+    }
+    const size_t frames = (size_t)n / 2 / d->f.channel;
+    return snd_write(d->out, p, frames, 1000 + (uint32_t)(frames * 1000 / d->f.sample_rate)) == frames ? 0 : -1;
+}
+static float mic_db(esp_codec_dev_handle_t d) { return d->automatic ? 0 : d->gain - 18.5f; }      /* what the Mac's own level comes to */
+int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db)
+{
+    d->gain = db;
+    if (d->open && !d->in) d->in = snd_in(d->f.sample_rate, NULL);
+    if (d->in) snd_gain(d->in, mic_db(d));
+    return 0;
+}
+int chip_codec_reg(int reg, int v) { if (reg == 0x2B) board_codec()->automatic = v != 0; return 0; }      /* the ES8389's automatic level; the Mac rides its own */
+int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
+{
+    int16_t *o = p;
+    const size_t frames = (size_t)n / 2 / d->f.channel;
+    if (!d->open) return -1;
+    if (d->in) {
+        if (!snd_read(d->in, o, frames, 500)) return -1;
+        for (size_t i = frames; i--;) for (int c = d->f.channel; c--;) o[i * d->f.channel + (size_t)c] = o[i];
+        return 0;
+    }
+    memset(p, 0, (size_t)n);
+    if (d->out) snd_drained(d->out, frames, 100);       /* the speaker's clock */
+    else usleep((useconds_t)(frames * 1000000 / d->f.sample_rate));
+    return 0;
+}

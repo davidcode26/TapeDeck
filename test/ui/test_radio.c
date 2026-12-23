@@ -60,15 +60,20 @@ static void finding(void)
     s_saved[1] = k[0]; s_nsaved = 2; ui_stations_changed(); run(200);
 
     tap_text("SEARCH"); run(300); shot("radio_words");
-    tap_text("Jazz"); if (ui_name_open()) tap_text("FIND");
+    tap_text("Jazz"); if (ui_name_open()) tap_text(LV_SYMBOL_OK "  SEARCH");
     OK(!strcmp(s_where.q.text, "Jazz") && asked(DIR_STATIONS));
-    answer(DIR_STATIONS, DIR_IDLE);
+    answer(DIR_STATIONS, DIR_IDLE); shot("radio_word");
+
+    /* the word stays until its cross is tapped, or another place is picked */
+    s_asked = -1;
+    tap_text("Jazz"); OK(!ui_name_open() && !s_where.q.text[0] && !strcmp(s_where.q.code, "US") && asked(DIR_STATIONS) && sees("SEARCH"));
+    strcpy(s_where.q.text, "Jazz"); answer(DIR_STATIONS, DIR_IDLE);
 
     tap_text("ALL STATES"); OK(asked(DIR_STATES));
     for (int i = 0; i < 3; i++) { snprintf(s_area[1][i].name, sizeof s_area[1][i].name, "%s", state_name[i]); s_area[1][i].n = 900 - 100 * (uint32_t)i; }
     s_narea[1] = 3;
     answer(DIR_STATES, DIR_IDLE); shot("radio_states");
-    tap_text("California"); OK(!strcmp(s_where.q.state, "California"));
+    tap_text("California"); OK(!strcmp(s_where.q.state, "California") && !s_where.q.text[0]);
     s_nfound = 0; answer(DIR_STATIONS, DIR_FAILED); shot("radio_no_answer");
     OK(sees("The station directory didn't answer"));
     s_nfound = 6; answer(DIR_STATIONS, DIR_IDLE);
@@ -132,11 +137,21 @@ static void on_the_deck(void)
     OK(sees("ON AIR"));
     turned(d); OK(!d[0] && !d[1]);                                   /* no tape runs */
     strcpy(r.title, "Paper Lanterns"); strcpy(r.artist, "Juniper Heights"); ui_set_now_playing(&r); run(600); shot("radio_song");
+    OK(!sees("SPLIT") && sees("VOL+"));
     ui_set_taping(true, false); run(900); shot("radio_taping");
     OK(sees("RECORDING"));
+    /* SPLIT has its place, and the volume is in the window */
+    OK(sees("SPLIT") && !sees("VOL+") && sees("VOLUME"));
+    s_last = -1; tap_text("SPLIT"); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_SPLIT);
+    s_last = -1; tap_text(LV_SYMBOL_MINUS); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_VOL_DOWN);
     turned(d); OK(d[0] > 0 && d[1] > 0 && d[0] != d[1]);             /* one reel is fuller */
+    /* a station that says how long the song is: the tape winds over as it plays */
+    strcpy(r.title, "Second Song"); r.duration_ms = 40000; ui_set_now_playing(&r); run(300); turned(d); OK(d[0] < d[1]);
+    run(34000); turned(d); OK(d[0] > d[1]); shot("radio_song_ends");
+    run(20000); turned(d); OK(d[0] > d[1]);                          /* longer than it said: wound over, and no further */
+    r.duration_ms = 0;
     ui_set_taping(true, true); run(400); OK(sees("REC PAUSE"));
-    ui_set_taping(false, false); ui_notice("The SD card is full: the tape has ended"); run(6500); shot("radio_card_full");
+    ui_set_taping(false, false); run(300); OK(!sees("SPLIT") && sees("VOL+") && !sees("VOLUME")); ui_notice("The SD card is full: the tape has ended"); run(6500); shot("radio_card_full");
     OK(sees("The SD card is full"));                                 /* stays */
     ui_notice(NULL); run(300); OK(!sees("The SD card is full"));
     s_last = -1;

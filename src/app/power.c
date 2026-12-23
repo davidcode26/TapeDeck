@@ -23,6 +23,7 @@
 static const char *TAG = "power";
 
 static TaskHandle_t       s_task;
+static _Atomic bool       s_ready;               /* power_init is through: the event loop asks before that */
 static EventGroupHandle_t s_flags;
 #define AWAKE BIT0
 static _Atomic bool       s_touched;
@@ -139,7 +140,7 @@ static void sleep_now(void)
 bool power_enter(void)
 {
     atomic_fetch_add(&s_guests, 1);         /* first this, then the look: sleep_now does it the other way round */
-    if (!s_task || (xEventGroupGetBits(s_flags) & AWAKE)) return false;
+    if (!s_ready || (xEventGroupGetBits(s_flags) & AWAKE)) return false;
     xTaskNotifyGive(s_task);
     xEventGroupWaitBits(s_flags, AWAKE, pdFALSE, pdTRUE, portMAX_DELAY);
     return true;
@@ -196,5 +197,5 @@ void power_init(void)
     if (e != ESP_OK) { ESP_LOGE(TAG, "power management: %s", esp_err_to_name(e)); return; }
     gpio_install_isr_service(0);            /* the buttons may have done it already */
     esp_sleep_enable_gpio_wakeup();
-    if (xTaskCreatePinnedToCore(power_task, "power", 4096, NULL, 2, &s_task, 0) != pdPASS) s_task = NULL;
+    s_ready = xTaskCreatePinnedToCore(power_task, "power", 4096, NULL, 2, &s_task, 0) == pdPASS;
 }

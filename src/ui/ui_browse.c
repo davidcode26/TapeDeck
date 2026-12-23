@@ -304,6 +304,13 @@ static int32_t n_faces(void)
 
 static int32_t wrap(int32_t v, int32_t n) { v %= n; return v < 0 ? v + n : v; }
 
+/* It never comes to rest at one of the gaps: that looks as if everything was gone. The nearest side with something on it. */
+static int32_t rests(int32_t to)
+{
+    const int32_t faces = n_faces(), at = wrap(to, faces), last = n_items() ? (int32_t)((n_items() - 1) / ROWS) : 0;
+    return at <= last ? to : at - last <= faces - at ? to - (at - last) : to + (faces - at);
+}
+
 /* Songs and albums can be put on the mix, tapes and songs deleted. An artist or an album is opened to delete from it. */
 static bool has_tab(void) { return b.bin ? b.view == TAB_TAPES || b.view == TAB_SONGS : b.view != TAB_TAPES; }
 
@@ -435,6 +442,7 @@ static void turn_done(lv_anim_t *a)
 /* turns the rack until side `to` faces us */
 static void turn_to(int32_t to)
 {
+    to = rests(to);
     float d = fabsf((float)to - b.pos);
     lv_anim_delete(&b.pos, turn_cb);
     lv_anim_t a;
@@ -750,7 +758,7 @@ static void on_back(lv_event_t *e)
     (void)e;
     lv_anim_delete(&b.pos, turn_cb);
     b.drilled = false;
-    b.pos = (float)wrap((int32_t)b.top_pos, n_faces());
+    b.pos = (float)wrap(rests((int32_t)b.top_pos), n_faces());
     back_refresh("");
     rack_refill();
 }
@@ -904,7 +912,7 @@ void ui_browse_reload(void)
     /* sorting a big shelf takes a moment: while a scan adds songs, only when it has grown noticeably */
     if (st.scanning && b.built_for > 2000 && n >= b.built_for && n < b.built_for + b.built_for / 5) return;
     shelf_build();
-    b.pos = (float)wrap((int32_t)b.pos, n_faces());
+    b.pos = (float)wrap(rests((int32_t)b.pos), n_faces());
     rack_refill();
 }
 

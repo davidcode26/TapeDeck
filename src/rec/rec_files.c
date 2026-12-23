@@ -42,6 +42,8 @@ void rf_sanitize(char *dst, size_t cap, const char *src, const char *fallback)
 
 int rf_mkdirs(const char *dir)
 {
+    /* Only the last one's answer counts: FatFs says "invalid name" for the card's root, not "exists", and if one on the way
+     * can't be made, the last can't either. */
     char tmp[256];
     size_t n = strlen(dir);
     if (n >= sizeof tmp) return -1;
@@ -50,7 +52,8 @@ int rf_mkdirs(const char *dir)
         if (tmp[i] == '/' || tmp[i] == 0) {
             char save = tmp[i];
             tmp[i] = 0;
-            if (mkdir(tmp, 0775) != 0 && errno != EEXIST) return -1;
+            const bool ok = mkdir(tmp, 0775) == 0 || errno == EEXIST;
+            if (!save) return ok ? 0 : -1;
             tmp[i] = save;
         }
     }

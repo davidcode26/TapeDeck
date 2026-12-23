@@ -45,6 +45,7 @@ static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, lv_color_t c,
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(o, radius, 0);
     lv_obj_set_scrollable(o, false);
+    lv_obj_set_clickable(o, false);          /* a tap anywhere is one on the cassette */
     return o;
 }
 
@@ -57,6 +58,31 @@ static lv_obj_t *text(lv_obj_t *parent, int x, int y, int w, const lv_font_t *fo
     lv_obj_set_style_text_color(l, c, 0);
     ui_label(l, s);
     return l;
+}
+
+/* What is written by hand crawls when it is too long, or nobody could read the end: it rests at its beginning, then goes round. */
+#define CRAWL_REST 2500                      /* ms */
+#define CRAWL_PX   40                        /* pixels in a second */
+
+static void crawls(lv_obj_t *l)
+{
+    static lv_anim_t rest;                   /* LVGL takes the two waits from it, nothing else */
+    lv_anim_init(&rest);
+    lv_anim_set_delay(&rest, CRAWL_REST);
+    lv_anim_set_repeat_delay(&rest, CRAWL_REST);
+    lv_anim_set_repeat_count(&rest, LV_ANIM_REPEAT_INFINITE);
+    lv_obj_set_style_anim(l, &rest, 0);
+    lv_obj_set_style_anim_duration(l, lv_anim_speed(CRAWL_PX), 0);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+}
+
+static void write_on(lv_obj_t *l, const char *s)
+{
+    char t[400];
+    ui_text(t, sizeof t, s);
+    if (!strcmp(lv_label_get_text(l), t)) return;
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);       /* from its beginning, wherever the last one was */
+    lv_label_set_text(l, t);
 }
 
 /* A hub, as it looks with the cassette in a deck: a white ring with six teeth in the hole of the shell, and in it the
@@ -178,6 +204,8 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     box(label, 52, 40, 262, 1, C_RULE, 0);
     c->subtitle = text(label, 52, 45, 262, &ui_marker_15, C_INK2, "");
     box(label, 12, 65, 302, 1, C_RULE, 0);
+    crawls(c->title);
+    crawls(c->subtitle);
 
     lv_obj_t *frame = box(label, 328, 8, 80, 80, C_LABEL, 2);
     c->art_empty = box(frame, 0, 0, 80, 80, C_LABEL, 0);
@@ -235,8 +263,8 @@ void ui_cassette_set_label(lv_obj_t *cas, const char *title, const char *subtitl
         lv_obj_set_height(c->title, h);
         lv_obj_set_y(c->title, TITLE_Y + lv_font_get_line_height(&ui_marker_28) - h);      /* on the same line */
     }
-    ui_label(c->title, t);
-    ui_label(c->subtitle, subtitle ? subtitle : "");
+    write_on(c->title, t);
+    write_on(c->subtitle, subtitle ? subtitle : "");
 }
 
 void ui_cassette_set_side(lv_obj_t *cas, char side)

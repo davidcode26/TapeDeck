@@ -34,11 +34,28 @@ void air_utf8(char *out, size_t cap, const char *in)
     out[n] = 0;
 }
 
+/* what stands from p up to `end`, or up to the next quotation mark if that isn't there; returns where it stopped */
+static const char *upto(const char *p, const char *end, char *out, size_t cap)
+{
+    const char *e = p;
+    while (*e && strncasecmp(e, end, strlen(end))) e++;
+    if (!*e) e = p + strcspn(p, "\"");
+    char t[2 * AIR_TEXT];
+    snprintf(t, sizeof t, "%.*s", (int)(e - p), p);
+    air_utf8(out, cap, t);
+    return e;
+}
+
 bool air_song(const char *raw, char *artist, char *title, size_t cap)
 {
     char s[2 * AIR_TEXT];
     artist[0] = title[0] = 0;
     air_utf8(s, sizeof s, raw);
+    if (!strncasecmp(s, "title=\"", 7)) {    /* the same network's other way: title="...",artist="...",url="song_spot="M" ..." */
+        const char *p = upto(strchr(raw, '"') + 1, "\",artist=\"", title, cap);
+        if (!strncasecmp(p, "\",artist=\"", 10)) upto(p + 10, "\",url=\"", artist, cap);
+        return title[0] && !strstr(raw, "song_spot=\"T\"");               /* T: an advertisement */
+    }
     const char *quoted = strstr(raw, "text=\"");
     if (quoted) {                           /* one big network packs a whole record into it: song_spot="M" is music */
         if (!strstr(raw, "song_spot=\"M\"")) return false;
@@ -58,6 +75,16 @@ bool air_song(const char *raw, char *artist, char *title, size_t cap)
     else air_utf8(title, cap, !strncmp(s, "- ", 2) ? s + 2 : s);
     if (!title[0] && artist[0]) { memmove(title, artist, strlen(artist) + 1); artist[0] = 0; }
     return title[strspn(title, " -.")] != 0;
+}
+
+uint32_t air_song_ms(const char *raw)
+{
+    const char *p = strstr(raw, " length=\"");
+    unsigned h, m, s;
+    char q;
+    if (!p || sscanf(p + 9, "%2u:%2u:%2u%c", &h, &m, &s, &q) != 4 || q != '"' || m > 59 || s > 59) return 0;
+    const uint32_t all = h * 3600 + m * 60 + s;
+    return all >= 30 && all <= 3600 ? all * 1000 : 0;
 }
 
 /* ---- addresses ---- */

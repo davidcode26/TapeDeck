@@ -152,7 +152,15 @@ static void songs(void)
         { "Morgan & Morgan, P.A. - text=\"Morgan & Morgan, P.A.\" song_spot=\"T\" MediaBaseId=\"0\"", NULL, NULL },
         { "Adele - text=\"Hello\" song_spot=\"M\" MediaBaseId=\"0\"", "Adele", "Hello" }, { " - text=\"Spot Block End\" amgTrackId=\"9876543\" length=\"00:00:00\"", NULL, NULL },
         { "A\tB\r\nC - D", "A B C", "D" },
+        /* KOST and KIIS, as they came in December 2026 */
+        { "title=\"Please Come Home For Christmas\",artist=\"JON BON JOVI\",url=\"song_spot=\"F\" MediaBaseId=\"0\" itunesTrackId=\"0\" length=\"00:02:52\"\"", "JON BON JOVI", "Please Come Home For Christmas" },
+        { "Selena Gomez - text=\"Good For You\" song_spot=\"M\" MediaBaseId=\"2116612\" itunesTrackId=\"0\"", "Selena Gomez", "Good For You" },
+        { "TITLE=\"The 12\" Mix\",ARTIST=\"\"Weird Al\" Yankovic\",url=\"\"", "\"Weird Al\" Yankovic", "The 12\" Mix" }, { "title=\"Hello\",artist=\"Adele\"", "Adele", "Hello" },
+        { "title=\"Alone\"", "", "Alone" }, { "title=\"\",artist=\"\"", NULL, NULL }, { "title=\"", NULL, NULL }, { "title=\"Cut off here", "", "Cut off here" },
+        { "title=\"Sweet James\",artist=\"Sweet James\",url=\"song_spot=\"T\" MediaBaseId=\"0\"\"", NULL, NULL },
     };
+    CHECK(air_song_ms("Selena Gomez - text=\"Good For You\" song_spot=\"M\" amgArtworkURL=\"null\" length=\"00:03:06\" unsID=\"-1\"") == 186000);
+    CHECK(!air_song_ms("Adele - Hello") && !air_song_ms(" length=\"00:00:00\"") && !air_song_ms(" length=\"00:03") && !air_song_ms(" length=\"00:99:06\"") && !air_song_ms(" length=\"-1:03:06\"") && !air_song_ms(" length=\"09:03:06\""));
     char ar[AIR_TEXT], ti[AIR_TEXT];
     for (size_t i = 0; i < sizeof t / sizeof *t; i++) {
         const bool ok = air_song(t[i].raw, ar, ti, sizeof ar);

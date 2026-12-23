@@ -31,7 +31,7 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
 "$OUT/test_m4a" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT"
 
 echo "== build and run file-helper test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Dmkdir=card_mkdir -I"$ROOT/src" \
    "$ROOT/src/rec/rec_files.c" "$HERE/test_files.c" -o "$OUT/test_files"
 "$OUT/test_files" "$OUT"
 

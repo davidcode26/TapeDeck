@@ -1,0 +1,37 @@
+#pragma once
+/* What the files of the Mac app share. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+/* sound.c: 16 bit, through CoreAudio. uid NULL: whatever the Mac uses just now */
+typedef struct snd snd_t;
+snd_t *snd_out(uint32_t rate, uint8_t ch, uint32_t queue_ms, const char *uid);
+snd_t *snd_in(uint32_t rate, const char *uid);                                /* mono */
+size_t snd_write(snd_t *s, const int16_t *pcm, size_t frames, uint32_t ms);   /* waits so long for room; frames taken */
+bool   snd_read(snd_t *s, int16_t *pcm, size_t frames, uint32_t ms);          /* false: they didn't come */
+void   snd_drained(snd_t *s, size_t frames, uint32_t ms);                     /* until no more than these are waiting */
+void   snd_gain(snd_t *s, float db);
+void   snd_close(snd_t *s);
+
+/* board.c, for the window */
+#define LCD_W 800
+#define LCD_H 480
+typedef struct { bool on_battery; int percent; } mac_battery_t;
+extern uint32_t        mac_screen[LCD_W * LCD_H];       /* as shown last */
+extern _Atomic bool    mac_lit, mac_led;
+void mac_touch(bool down, int x, int y);
+typedef enum { TWO_DOWN, TWO_MOVE, TWO_UP, TWO_COAST, TWO_WHEEL } mac_two_t;      /* COAST: the Mac lets it run on */
+void mac_key(char c);                                    /* typed on the Mac: a letter, or one of these */
+enum { KEY_BACK = 8, KEY_TAB = 9, KEY_ENTER = 13, KEY_LEFT = 14, KEY_RIGHT = 15, KEY_DEL = 16, KEY_ESC = 27 };
+void mac_scroll(mac_two_t what, int x, int y, float dx, float dy);
+void mac_boot_button(bool held);
+void mac_battery(int percent, bool plugged);            /* percent < 0: none */
+bool mac_battery_get(int *percent, bool *plugged);
+/* main.m, for the board */
+void mac_redraw(void);
+void mac_card_in_use(void);                             /* macOS has it mounted */
+void mac_first_songs(void);                             /* the card is new and empty */
+/* card.c */
+bool mac_card_put(const char *from, const char *to);

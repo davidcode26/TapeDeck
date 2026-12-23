@@ -54,6 +54,8 @@ static struct {
     monitor_t mon;
     lv_obj_t *play_row, *words_btn, *words_l, *sing_btn, *sing_l;    /* the same place while playing */
     lv_obj_t *words;
+    uint32_t  song_at;                   /* on the radio: when this song began */
+    lv_obj_t *vol_row;                   /* while the radio is recorded: SPLIT has its keys' place */
     lv_obj_t *radio_row, *stations_btn;  /* the way to the radio: with nothing on, and while it plays */
     bool      radio, taping, tape_waits; /* a station is on; and is recorded; and that is paused */
     uint16_t  fm;
@@ -620,29 +622,22 @@ static void refresh_state(void)
     };
     ui_label(u.vfd_big, u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING ? (u.radio ? "TUNING" : "WAITING") : big[u.state]);
     if (radio_on() && u.state == DECK_PLAYING) ui_label(u.vfd_big, u.taping ? (u.tape_waits ? "REC PAUSE" : "RECORDING") : "ON AIR");
-    if (u.keys[K_VOL_UP]) {             /* SPLIT only matters while recording, volume only while playing */
-        lv_obj_set_hidden(u.keys[K_SPLIT], is_play_role());
-        lv_obj_set_hidden(u.keys[K_VOL_DN], !is_play_role());
-        lv_obj_set_hidden(u.keys[K_VOL_UP], !is_play_role());
+    if (u.keys[K_VOL_UP]) {             /* SPLIT only matters while recording, volume only while playing. The radio does both */
+        const bool split = !is_play_role() || u.taping;
+        lv_obj_set_hidden(u.keys[K_SPLIT], !split);
+        lv_obj_set_hidden(u.keys[K_VOL_DN], split);
+        lv_obj_set_hidden(u.keys[K_VOL_UP], split);
+        lv_obj_set_hidden(u.vol_row, !is_play_role() || !u.taping);
     }
     lights();
     /* the radio turns no tape, unless it is recorded */
     reels();
-    if (u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) {
-        u.queue_len = 0;
-        u.play_pos = 0;
-    }
     if (u.state == DECK_SPEAKER_PICK) {
-        memset(&u.meta, 0, sizeof u.meta);
-        set_art(NULL);
         ui_label(u.vfd_time, u.speaker_connected ? "Tap the cassette for the library" : "Tap the top right corner to pick a speaker");
     } else if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING && !u.radio) {
         ui_label(u.vfd_time, "Waiting for the speaker…");
     }
     if (u.state == DECK_STOPPED) {
-        memset(&u.meta, 0, sizeof u.meta);
-        memset(&u.codec, 0, sizeof u.codec);
-        set_art(NULL);
         ui_label(u.vfd_time, mic_source() ? src_text()->hint : "REC  from " LV_SYMBOL_BLUETOOTH "\nPLAY  to a speaker");
     } else if (u.state == DECK_REC_STANDBY && mic_source()) {
         ui_label(u.vfd_time, "Press PAUSE to start the tape");
@@ -690,7 +685,8 @@ static void tick_cb(lv_timer_t *t)
     } else if (u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || (u.taping && u.state == DECK_PLAYING)) {
         snprintf(b, sizeof b, "TRACK  %s\nTOTAL  %s", fmt_ms(t1, sizeof t1, track), fmt_ms(t2, sizeof t2, total));
         ui_label(u.vfd_time, b);
-        float p = u.meta.duration_ms ? (float)track / (float)u.meta.duration_ms : (float)(total % 2700000) / 2700000.0f;
+        /* the radio's song may have been on before REC, and a file may hold many */
+        float p = u.meta.duration_ms ? (float)(u.radio ? now - u.song_at : track) / (float)u.meta.duration_ms : (float)(total % 2700000) / 2700000.0f;
         ui_cassette_set_progress(u.cassette, p);
     } else if (u.state == DECK_REC_STANDBY && mic_source()) {
         const unsigned kept = (unsigned)((recorder_ready_ms() + 500) / 1000);
@@ -910,6 +906,11 @@ static void build_deck(void)
     u.mon_dn = up_button(u.mon_row, 156, 3, 44, 38, LV_SYMBOL_MINUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_DOWN);
     u.mon_up = up_button(u.mon_row, 206, 3, 44, 38, LV_SYMBOL_PLUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_UP);
     lv_obj_set_hidden(u.mon_row, true);
+    u.vol_row = up_box(vfd, 0, 212, 262, 46, lv_color_hex(0x0B0A0C), 0);
+    up_text(u.vol_row, 14, 14, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX "  VOLUME");
+    up_button(u.vol_row, 156, 3, 44, 38, LV_SYMBOL_MINUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_DOWN);
+    up_button(u.vol_row, 206, 3, 44, 38, LV_SYMBOL_PLUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_UP);
+    lv_obj_set_hidden(u.vol_row, true);
     u.pair_row = up_box(vfd, 0, 258, 262, 46, lv_color_hex(0x0B0A0C), 0);
     u.pair_btn = up_button(u.pair_row, 12, 3, 238, 38, "", &u.pair_l, pair_cb, NULL);
     lv_obj_set_hidden(u.pair_row, true);
@@ -1001,8 +1002,17 @@ void ui_show_deck(void)
 void ui_set_state(deck_state_t s)
 {
     board_display_lock(0);
-    if (s != u.state) ui_devices_pick(NULL, NULL, 0, NULL);     /* a list that is open is about before */
+    const bool other = s != u.state;
+    if (other) ui_devices_pick(NULL, NULL, 0, NULL);            /* a list that is open is about before */
     u.state = s;
+    /* only once: the first song says what it is before the deck has left DECK_SPEAKER_PICK */
+    if (other && (s == DECK_STOPPED || s == DECK_SPEAKER_PICK)) {
+        u.queue_len = 0;
+        u.play_pos = 0;
+        memset(&u.meta, 0, sizeof u.meta);
+        if (s == DECK_STOPPED) memset(&u.codec, 0, sizeof u.codec);
+        set_art(NULL);
+    }
     refresh_state();
     /* its meters only move while the microphone is listened to */
     if (s != DECK_REC_STANDBY && s != DECK_RECORDING && s != DECK_REC_PAUSED && lv_screen_active() == u.scr_inputs) lv_screen_load(u.scr_deck);
@@ -1217,6 +1227,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
 {
     board_display_lock(0);
     peek(np->title, np->artist);
+    if (strcmp(np->title, u.meta.title) || strcmp(np->artist, u.meta.artist)) u.song_at = lv_tick_get();
     memset(&u.meta, 0, sizeof u.meta);
     snprintf(u.meta.title, sizeof u.meta.title, "%s", np->title);
     snprintf(u.meta.artist, sizeof u.meta.artist, "%s", np->artist);

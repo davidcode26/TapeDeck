@@ -1,11 +1,22 @@
 /* Host test for src/rec/rec_files.c:  test_files TMPDIR */
 #include "rec/rec_files.h"
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
 #define SAN(in, exp) do { char b[128]; rf_sanitize(b, sizeof b, in, "Fallback"); \
     if (strcmp(b, exp)) { fprintf(stderr, "FAIL sanitize(%s) = [%s], want [%s]\n", in, b, exp); return 1; } } while (0)
+
+/* FatFs has another answer than a Mac for the card's own folder ("/sdcard", here the first in the path): EINVAL, not EEXIST */
+#undef mkdir
+int mkdir(const char *path, mode_t mode);
+int card_mkdir(const char *path, mode_t mode)
+{
+    if (strrchr(path, '/') == path) { errno = EINVAL; return -1; }
+    return mkdir(path, mode);
+}
 
 int main(int argc, char **argv)
 {
@@ -35,6 +46,7 @@ int main(int argc, char **argv)
     snprintf(dir, sizeof dir, "%s/Library/The Dial Tones/FM Summer", argv[1]);
     CHECK(rf_mkdirs(dir) == 0);
     CHECK(rf_mkdirs(dir) == 0);   /* idempotent */
+    CHECK(rf_mkdirs("/not_a_card/x/y") != 0);
     CHECK(rf_unique_path(p, sizeof p, dir, "03 Midnight Static", "m4a") == 0);
     CHECK(strstr(p, "/03 Midnight Static.m4a"));
     CHECK(rf_write_file(p, "x", 1) == 0);

@@ -298,7 +298,7 @@ void ui_name_search(const char *text, void (*done)(const char *))
     lv_obj_set_hidden(n.picks, false);
     show_picks();
     ui_label(n.what[0], "WORDS");
-    ui_label(n.save_l, LV_SYMBOL_OK "  FIND");
+    ui_label(n.save_l, LV_SYMBOL_OK "  SEARCH");
 }
 
 void ui_name_album(const char *text, void (*done)(const char *))
@@ -307,7 +307,7 @@ void ui_name_album(const char *text, void (*done)(const char *))
     s_search = done;
     build("SEARCH THE SERVER", "Albums, artists and songs", text, "Part of a name", 39, NULL);
     ui_label(n.what[0], "WORDS");
-    ui_label(n.save_l, LV_SYMBOL_OK "  FIND");
+    ui_label(n.save_l, LV_SYMBOL_OK "  SEARCH");
 }
 
 void ui_name_server(const char *text, void (*done)(const char *))

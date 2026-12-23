@@ -123,7 +123,7 @@ fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*g
     static uint8_t fr[418];
     for (int i = 0; !cut || i < 300; i++) {
         if (!go_on(arg)) return FETCH_STOPPED;
-        if (i % 100 == 0) { char t[40]; snprintf(t, sizeof t, "Artist %d - Song %d", tag, i / 100 % 5); to->title(to->ctx, t); to->title(to->ctx, t); }
+        if (i % 100 == 0) { char t[64]; snprintf(t, sizeof t, "Artist %d - Song %d length=\"00:03:00\"", tag, i / 100 % 5); to->title(to->ctx, t); to->title(to->ctx, t); }
         memset(fr, tag, 417);
         a->frames++;
         to->frame(to->ctx, &f, fr, 417);
@@ -134,6 +134,7 @@ fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*g
 
 /* ---- the player ---- */
 static atomic_int s_ahead;                             /* only the player may ask for it */
+static atomic_int s_halfway, s_timed;                   /* songs without their length, as they were on already; and with it */
 static atomic_int s_now, s_got, s_songs, s_wrong;       /* the tag that is tuned in, 0: none or changing */
 static atomic_bool s_stop, s_hold;
 static void *player(void *x)
@@ -148,7 +149,7 @@ static void *player(void *x)
         CHECK(ahead < 60000); s_ahead = (int)ahead;
         const bool same = was && was == s_now;
         if (g == RADIO_FRAME) { CHECK(n == 417 && f.rate == 44100); s_got++; if (same && b[0] != was) s_wrong++; }
-        else if (g == RADIO_SONG) { int k = 0; s_songs++; if (same && (sscanf(s.artist, "Artist %d", &k) != 1 || k != was)) s_wrong++; }
+        else if (g == RADIO_SONG) { int k = 0, no = -1; s_songs++; sscanf(s.title, "Song %d", &no); CHECK(s.ms == 180000 || (!s.ms && !no)); if (!s.ms) s_halfway++; else s_timed++; if (same && (sscanf(s.artist, "Artist %d", &k) != 1 || k != was)) s_wrong++; }
         else usleep(100);
     }
     return NULL;

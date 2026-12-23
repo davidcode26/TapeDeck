@@ -15,6 +15,13 @@ static void shelves(void)
     OK(sees("Analog Hearts") && !sees("Synthwave"));
     tap_text("ALBUMS"); run(500);
     OK(sees("FM Summer"));
+    /* however it is swiped, it stops where something is: a gap would look as if everything was gone */
+    for (int i = 1; i < 8; i++) {
+        const bool left = i & 1;
+        down(left ? 560 : 240, 220); drag(left ? 560 - 40 * i : 240 + 40 * i, 220, 120); up(); run(2500);
+        const lv_color_t c = pixel(480, 62);            /* the paper of the first tape on the side in front */
+        OK(c.red > 200 && c.green > 200);
+    }
     tap_text("HISTORY"); OK(posted(TD_EVT_UI_HISTORY));
     tap_text("SHUFFLE"); OK(posted(TD_EVT_UI_SHUFFLE));
 

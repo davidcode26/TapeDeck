@@ -390,13 +390,13 @@ to play on from there, or play the whole day again.
 Press **RADIO** on the deck while nothing is playing. It needs [Wi-Fi](#wi-fi), a speaker as for any other music, and no account.
 If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. Once the deck is online that page closes and the stations are there.
 
-- **FIND** asks the free directory at [radio-browser.info](https://www.radio-browser.info/). Pick a country (it remembers) and a state, or
-  **SEARCH** for a name, a city or a kind of music. It lists up to 120 stations, those listened to most first. Tap one to play it.
+- **BROWSE** asks the free directory at [radio-browser.info](https://www.radio-browser.info/). Pick a country (it remembers) and a state, or
+  **SEARCH** for a name, a city or a kind of music. The search stays on, lit and with a cross that turns it off; picking another place turns it off too. It lists up to 120 stations, those listened to most first. Tap one to play it.
 - **The dial** shows stations whose name says where they are on FM ("WNYC-FM 93.9"). The others are in the list only.
 - **MY STATIONS** are those you add with the plus beside them, up to 100; the bin takes one out again. While the radio plays, **F.FWD** and **REW** go from one to the next. They are in
   `TapeDeck/stations.m3u`, which you can edit on a computer to add an address of your own.
 - **REC** records the station while you listen, and the reels turn; while you only listen they stand still. **STOP** ends the recording, once more
-  the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file.
+  the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file; the volume is in the amber window meanwhile.
 - **What it records** is the station's own MP3 or AAC, unchanged, as `.mp3` or `.m4a`. With *splitting* on there is a file for each song the station
   announces, under `Library/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact.
   A title that lasts less than 20 seconds, such as a jingle, doesn't get a file of its own. The first song is marked as incomplete.
@@ -471,6 +471,34 @@ Tap the gear on the deck's top bar: splitting rules, shuffle /
 repeat, deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
+## The deck on a Mac
+
+The deck also runs as a Mac app, for trying things without a board: the real screens and the real code behind them, with the mouse
+as the finger. Build the firmware once first (its libraries come with it), then:
+
+```bash
+sh mac/build.sh
+```
+
+That builds the app, signs it for this Mac, and starts it. It lands in `~/Library/Caches/tapedeck-mac/build`; from there it can go into the Dock.
+It needs only the command line tools and no changed security settings: it runs in the App Sandbox, and macOS asks once for the
+microphone and the local network, after a rebuild perhaps again.
+
+- **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
+- **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
+- **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
+- **SD card:** `Tape Deck Card.img`, 64 GB exFAT that takes only the room of what's on it, worked on by the firmware's own FAT driver. A new one comes with
+  17 made-up songs. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
+  into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
+- **Sound** is the Mac's speaker and microphone, whichever are chosen in macOS.
+- **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
+  network while its Wi-Fi is off, the app stops with an assertion: on the board that would be a bug.
+- **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
+- **Not in it:** Bluetooth and USB; the deck looks and finds nothing. AAC, MP3 and Opus are done by the Mac's codecs, as Espressif's run only on its
+  chips. Memory limits, speed and task priorities aren't the board's either.
+
+`SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
+
 ## Host tests
 
 The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
@@ -531,6 +559,7 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `codecs`, `board`, `main.m` (window and menus) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |

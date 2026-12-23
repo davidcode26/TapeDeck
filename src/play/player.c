@@ -537,6 +537,7 @@ static void radio_announce(void)
     td_now_playing_t np = { .id = LIB_NONE, .queue_len = 1, .radio = true };
     strlcpy(np.title, s_song.title, sizeof np.title);
     strlcpy(np.artist, s_song.artist, sizeof np.artist);
+    np.duration_ms = s_song.ms;
     strlcpy(np.album, st.name, sizeof np.album);
     if (s_air.rate) route_name(np.route, sizeof np.route, &s_cur, out_link());
     td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);

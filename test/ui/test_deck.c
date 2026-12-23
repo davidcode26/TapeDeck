@@ -206,10 +206,53 @@ static void microphones(void)
     OK(sees("RECORDING"));
 }
 
+/* a line on the label that is too long rests, then crawls, and the next one starts at its beginning; one that fits stays put */
+static uint32_t ink(int y, int h)
+{
+    uint32_t sum = 0;
+    (void)pixel(0, 0);
+    for (int j = y; j < y + h; j++) for (int i = 104; i < 360; i++) sum = sum * 31 + s_px[j * W + i];
+    return sum;
+}
+static void crawling(void)
+{
+    td_now_playing_t np = { .title = "A title that goes on and on until nobody can read the end of it any more", .artist = "Band", .id = 7 };
+    state(DECK_PLAYING, TD_PLAY_PLAYING);
+    ui_set_now_playing(&np); run(500);
+    const uint32_t title = ink(84, 26), artist = ink(124, 18);
+    run(1000); OK(ink(84, 26) == title);
+    run(4000); shot("label_crawls"); OK(ink(84, 26) != title && ink(124, 18) == artist);
+    np.id = 8; snprintf(np.artist, sizeof np.artist, "A band with so many members that they had to name every one of them");
+    snprintf(np.title, sizeof np.title, "Short"); ui_set_now_playing(&np); run(500);
+    const uint32_t fits = ink(84, 26), names = ink(124, 18);
+    run(5000); OK(ink(84, 26) == fits && ink(124, 18) != names);
+    np.id = 7; snprintf(np.artist, sizeof np.artist, "Band");
+    snprintf(np.title, sizeof np.title, "A title that goes on and on until nobody can read the end of it any more"); ui_set_now_playing(&np); run(500);
+    OK(ink(84, 26) == title && ink(124, 18) == artist);
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300);
+}
+
+/* a tap anywhere on the cassette opens the library, but not while it records */
+static void to_library(void)
+{
+    static const lv_point_t at[] = { { 40, 250 }, { 220, 105 }, { 220, 136 }, { 76, 107 }, { 100, 190 }, { 165, 215 }, { 260, 215 }, { 350, 215 }, { 260, 325 }, { 90, 245 } };
+    for (unsigned i = 0; i < sizeof at / sizeof *at; i++) {
+        state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); s_last = -1;
+        tap(at[i].x, at[i].y);
+        OK(posted(TD_EVT_UI_BROWSE));
+    }
+    state(DECK_RECORDING, TD_PLAY_STOPPED); run(200); s_last = -1;
+    tap(220, 105); OK(quiet());
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(200);
+}
+
 /* plugged in it stays on while recording; on battery it goes dark after the set time, and a touch wakes it and does nothing else */
 static void dark(void)
 {
     td_now_playing_t np = { .title = "One", .artist = "Band", .id = 1 };
+    /* as the player tells it for the first song: what it is comes before the state has left SPEAKER_PICK */
+    state(DECK_STOPPED, TD_PLAY_STOPPED); state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED);
+    ui_set_now_playing(&np); state(DECK_PAUSED, TD_PLAY_WAITING); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); shot("first_song"); OK(sees("One") && sees("Band") && !sees("Waiting"));
     ui_set_now_playing(&np);
     run(70000); OK(!ui_is_dark());                           /* plugged in and playing: it stays on */
     s_on_battery = true; run(20000); OK(!ui_is_dark());
@@ -345,6 +388,8 @@ int main(void)
     meter();
     eject();
     microphones();
+    to_library();
+    crawling();
     dark();
     sources();
     phones();

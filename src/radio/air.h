@@ -80,4 +80,5 @@ int  air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, 
 
 /* "Artist - Title" and what else is sent. False: no song (an advertisement, the news, nothing). */
 bool air_song(const char *raw, char *artist, char *title, size_t cap);
+uint32_t air_song_ms(const char *raw);                      /* how long it is; 0: most stations don't say */
 void air_utf8(char *out, size_t cap, const char *in);       /* it may have been Latin-1; no control characters, trimmed */

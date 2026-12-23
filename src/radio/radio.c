@@ -56,7 +56,7 @@ typedef struct {
     uint32_t tune;
     bool     heard, waits;
     int64_t  told_at;
-    char     last[160];
+    char     last[600];                  /* the length comes last, after a long address */
     /* a song's */
     uint64_t at;                             /* raw: the next frame begins here, or after */
     uint64_t us, have_us;                    /* else: where the server is, and up to where we have it */
@@ -77,6 +77,7 @@ static void add(take_t *t, const item_t *h, const void *data, size_t len, uint32
 
 static void tell_title(take_t *t)
 {
+    const bool first = !t->told_at;          /* it was on already, who knows since when */
     t->waits = false;
     t->told_at = esp_timer_get_time();
     const item_t h = { .tune = t->tune, .is = IS_TITLE };
@@ -84,6 +85,7 @@ static void tell_title(take_t *t)
     station_t st;
     radio_station(&st);
     if (!air_song(t->last, s.artist, s.title, sizeof s.title) || !strcasecmp(s.title, st.name)) s = (radio_song_t){ 0 };
+    else s.ms = first ? 0 : air_song_ms(t->last);
     add(t, &h, &s, sizeof s, 0);
 }
 

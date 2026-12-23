@@ -83,7 +83,7 @@ Build target `ws43c`. Same module, LCD bus, SD and I2C pins; the rest is in `src
 | Backlight | PWM on GPIO47, so a blanked screen really goes dark |
 | Audio | ES8389 on I2S BCLK 37 / WS 38 / DOUT 39 / DIN 42, amp enable GPIO57, left channel only; 2 mics (left and right) |
 | SD power | GPIO56, active low |
-| Buttons | BOOT (GPIO61) only: short PLAY / pause, long STOP. VOL−/VOL+ replace SPLIT on screen in PLAY |
+| Buttons | BOOT (GPIO61) only: short PLAY / pause, long STOP. VOL−/VOL+ replace SPLIT on screen in PLAY; while the radio is recorded SPLIT stays and the volume is in the amber display |
 | LED | Red USER LED on GPIO55 (active low) lights with the REC key |
 | Battery | Li-ion charger + BQ27220 fuel gauge (I2C 0x55) |
 
@@ -805,8 +805,8 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 
 | Element | Real-world reference | In Tape Deck |
 |---------|----------------------|--------------|
-| Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label |
-| Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress |
+| Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label. A title is written smaller to fit; what still doesn't, rests 2.5 s and crawls round |
+| Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress, for a radio song too where the station sends its length |
 | REC light | Red LED in the REC key | Blinks while ready and in a pause, steady while recording; the board's LED does the same |
 | Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. PAUSE is lit with the key it pauses; REC and PLAY together only while the radio is recorded. REC blinks while it waits for the music, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound |
 | VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS, top seven red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
@@ -839,7 +839,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
 12. **Name:** name, place, suggestions and keyboard, for a recording or a tape.
 13. **Wi-Fi:** on/off, the tuning dial with up to 12 networks as stations, networks around and saved, with signal strength and FORGET; the same keyboard for the password.
-14. **Radio stations:** the FM dial, MUSIC SERVERS (16), MY STATIONS and FIND (country, state, search), in two columns with a plus to save one and a bin to remove it; a tap plays and goes back to the deck.
+14. **Radio stations:** the FM dial, MUSIC SERVERS (16), MY STATIONS and BROWSE (country, state, search), in two columns with a plus to save one and a bin to remove it; a tap plays and goes back to the deck.
 15. **Radio on air:** the deck with the song and station on the label; REC records it.
 16. **Music servers:** the servers found, with CONNECT and DISCONNECT, and *Another address*; of the connected one ALBUMS in seven orders, PLAYLISTS, SEARCH, and their songs with COPY; what is being copied, at the bottom, with STOP.
 

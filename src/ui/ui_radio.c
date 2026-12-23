@@ -22,7 +22,7 @@ typedef enum { SEE_SAVED, SEE_FOUND, SEE_COUNTRIES, SEE_STATES } see_t;
 
 static struct {
     lv_obj_t   *over, *tab[2], *tab_l[2];
-    lv_obj_t   *filters, *where[3], *where_l[3];
+    lv_obj_t   *filters, *where[3], *where_l[3], *down[2];
     lv_obj_t   *say, *wifi, *strip, *why;
     ui_dial_t   dial;
     lv_obj_t   *mark[MARKS];
@@ -138,11 +138,12 @@ static void show(void)
     lv_obj_set_hidden(r.filters, !find);
     ui_label(r.where_l[0], w.q.code[0] ? w.country : "EVERYWHERE");
     ui_label(r.where_l[1], w.q.state[0] ? w.q.state : "ALL STATES");
-    snprintf(b, sizeof b, LV_SYMBOL_KEYBOARD "  %s", w.q.text[0] ? w.q.text : "SEARCH");
+    snprintf(b, sizeof b, "%s  %s", w.q.text[0] ? LV_SYMBOL_CLOSE : LV_SYMBOL_KEYBOARD, w.q.text[0] ? w.q.text : "SEARCH");
     ui_label(r.where_l[2], b);
     up_lit(r.where[0], r.where_l[0], r.see == SEE_COUNTRIES);
     up_lit(r.where[1], r.where_l[1], r.see == SEE_STATES);
-    up_lit(r.where[2], r.where_l[2], false);
+    up_lit(r.where[2], r.where_l[2], w.q.text[0]);
+    for (int i = 0; i < 2; i++) lv_obj_set_style_text_color(r.down[i], r.see == (i ? SEE_STATES : SEE_COUNTRIES) ? C_FACE : C_AMBER, 0);
     lv_obj_set_state(r.where[1], LV_STATE_DISABLED, !w.q.code[0]);
 
     const dir_state_t ds = find ? dir_state(shown_list()) : DIR_IDLE;
@@ -152,16 +153,16 @@ static void show(void)
     const char *why = !net_on() ? "The radio comes over Wi-Fi, and that is switched off." : yet ? "The radio comes over Wi-Fi, and no network is saved yet."
                     : "The deck can't get online. Is a Wi-Fi network in reach?";
     b[0] = 0;
-    if (!find) { if (!n) snprintf(b, sizeof b, "No stations saved yet. FIND has thousands, from all over the world."); }
+    if (!find) { if (!n) snprintf(b, sizeof b, "No stations saved yet. BROWSE has thousands, from all over the world."); }
     else if (yet && !n) snprintf(b, sizeof b, "%s", why);
     else if (ds == DIR_BUSY) { if (!n) snprintf(b, sizeof b, "Asking for %s...", what[r.see]); }
     else if (offline && !n) snprintf(b, sizeof b, "%s", why);
-    else if (ds == DIR_FAILED) snprintf(b, sizeof b, "The station directory didn't answer. Tap FIND to ask again.");
+    else if (ds == DIR_FAILED) snprintf(b, sizeof b, "The station directory didn't answer. Tap BROWSE to ask again.");
     else if (!n) snprintf(b, sizeof b, r.see == SEE_STATES ? "The directory knows no states here." : "Nothing found. Try fewer words, or another place.");
     ui_label(r.say, b);
     lv_obj_set_hidden(r.say, !b[0]);
     lv_obj_set_hidden(r.wifi, !b[0] || !offline || !find || (ds == DIR_BUSY && !yet));
-    const bool strip = !find && n && offline;               /* above the saved ones, where FIND has its filters */
+    const bool strip = !find && n && offline;               /* above the saved ones, where BROWSE has its filters */
     if (strip) ui_label(r.why, why);
     lv_obj_set_hidden(r.strip, !strip);
     lv_obj_set_pos(r.list.box, 8, find || strip ? 190 : 142);
@@ -208,6 +209,7 @@ static void on_row(lv_event_t *e)
         snprintf(w.country, sizeof w.country, "%s", a.name);
         w.q.state[0] = 0;
     }
+    w.q.text[0] = 0;                         /* all there is at that place: a word from before would hide most of it */
     search(&w);
 }
 
@@ -243,7 +245,8 @@ static void on_where(lv_event_t *e)
     const int k = (int)(intptr_t)lv_event_get_user_data(e);
     dir_where_t w;
     dir_where(&w);
-    if (k == 2) ui_name_search(w.q.text, searched);
+    if (k == 2 && w.q.text[0]) { w.q.text[0] = 0; search(&w); }          /* the cross: without the word again */
+    else if (k == 2) ui_name_search("", searched);
     else { const see_t to = k ? SEE_STATES : SEE_COUNTRIES; look_at(r.see == to ? SEE_FOUND : to); }
 }
 
@@ -290,14 +293,18 @@ void ui_radio_open(lv_obj_t *screen)
     up_text(r.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "RADIO");
     up_button(r.over, 250, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
     r.tab[0] = up_button(r.over, 440, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
-    r.tab[1] = up_button(r.over, 596, 8, 102, 32, "FIND", &r.tab_l[1], on_tab, (void *)1);
+    r.tab[1] = up_button(r.over, 596, 8, 102, 32, "BROWSE", &r.tab_l[1], on_tab, (void *)1);
     ui_dial_build_fm(&r.dial, r.over, 8, 56, 784);
 
     r.filters = up_box(r.over, 0, 142, 800, 44, C_FACE, 0);
     static const int16_t x[] = { 8, 272, 536 };
     for (int i = 0; i < 3; i++) {
         r.where[i] = up_button(r.filters, x[i], 2, 256, 38, "", &r.where_l[i], on_where, (void *)(intptr_t)i);
-        lv_obj_set_width(r.where_l[i], 236);
+        lv_obj_set_width(r.where_l[i], i < 2 ? 200 : 236);
+        if (i < 2) {
+            r.down[i] = up_text(r.where[i], 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN);
+            lv_obj_align(r.down[i], LV_ALIGN_RIGHT_MID, -8, 0);
+        }
         lv_obj_set_height(r.where_l[i], lv_font_get_line_height(&lv_font_montserrat_14));
         lv_label_set_long_mode(r.where_l[i], LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_style_text_align(r.where_l[i], LV_TEXT_ALIGN_CENTER, 0);
