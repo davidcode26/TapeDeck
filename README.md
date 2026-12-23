@@ -17,6 +17,10 @@
 Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
 
+**The same firmware also builds as a Mac app**, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
+microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
+Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac).
+
 **Record** what you hear onto a microSD card. Songs from a phone or the radio become a file each, with title and artist.
 
 | Record from | Saved as |
@@ -47,6 +51,8 @@ A **workbench** converts recordings, adds an equalizer, compression or reverb, f
 Each part has its own section below, and [docs/FEATURES.md](docs/FEATURES.md) is the full specification.
 
 ## Hardware you need
+
+None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
 
 | Part | Notes |
 |------|-------|
@@ -509,7 +515,7 @@ repeat, deck sounds, the REC lamp on the board LED, the clock and **Time zone**,
 
 ## The deck on a Mac
 
-The deck also runs as a Mac app, for trying things without a board: the real screens and the real code behind them, with the mouse
+The firmware also builds as a Mac app: the real screens and the real code behind them, with the mouse
 as the finger. Build the firmware once first (its libraries come with it), then:
 
 ```bash
