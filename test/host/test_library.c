@@ -2,6 +2,7 @@
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "rec/rec_files.h"
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,21 @@ static void cp(const char *from, const char *to)
     snprintf(cmd, sizeof cmd, "mkdir -p \"$(dirname '%s')\" && cp '%s' '%s'", to, from, to);
     CHECK(system(cmd) == 0);
 }
+
+/* made by another program */
+static void others(const char *p)
+{
+    static char b[4 << 20];
+    FILE *f = fopen(p, "r+b");
+    CHECK(f);
+    const size_t n = fread(b, 1, sizeof b, f);
+    int hits = 0;
+    for (size_t i = 0; i + 9 <= n; i++) if (!memcmp(b + i, "Tape Deck", 9)) { CHECK(fseek(f, (long)i, SEEK_SET) == 0 && fwrite("Some Prog", 1, 9, f) == 9); hits++; }
+    CHECK(fclose(f) == 0 && hits);
+}
+
+static int s_told;
+static void told_of(const lib_track_t *t) { CHECK(t->path[0] && t->title[0] && !t->ours); s_told++; }
 
 int main(int argc, char **argv)
 {
@@ -121,6 +137,25 @@ int main(int argc, char **argv)
     CHECK(truncate(idx, st.st_size + 30) == 0);
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 1);
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 0);
+
+    /* put on the card by a computer: told of, once; not what the deck has added, what has changed, or a whole card at first sight */
+    s_told = 0;
+    library_on_new(told_of);
+    CHECK(library_scan(NULL) == 0 && !s_told);
+    char fresh[600];
+    snprintf(fresh, sizeof fresh, "%s/Blondie/Parallel/09 Late.m4a", lib);
+    cp(a, fresh);
+    CHECK(library_scan(NULL) == 0 && library_count() == 6 && !s_told && library_get(library_find(fresh), &t) && t.ours);      /* a recording of its own */
+    CHECK(remove(fresh) == 0 && library_scan(NULL) == 0);
+    cp(a, fresh);
+    others(fresh);
+    CHECK(library_scan(NULL) == 0 && library_count() == 6 && s_told == 1 && library_scan(NULL) == 0 && s_told == 1);
+    s_told = 0;
+    struct timespec back[2] = { { .tv_sec = 1000000000 }, { .tv_sec = 1000000000 } };
+    CHECK(utimensat(AT_FDCWD, fresh, back, 0) == 0 && library_scan(NULL) == 0 && !s_told);
+    CHECK(remove(idx) == 0 && library_init_at(lib, idx) == 0 && library_count() == 6 && !s_told);
+    CHECK(remove(fresh) == 0 && library_scan(NULL) == 0 && library_count() == 5);
+    library_on_new(NULL);
 
     /* mixes: saved, listed, loaded back in the same order */
     char tapes[400];

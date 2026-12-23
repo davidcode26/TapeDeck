@@ -79,8 +79,6 @@ static td_key_t key_from_pt(uint8_t code, bool *ok)
     case ESP_AVRC_PT_CMD_STOP:         return TD_KEY_STOP;
     case ESP_AVRC_PT_CMD_FORWARD:      return TD_KEY_FF;
     case ESP_AVRC_PT_CMD_BACKWARD:     return TD_KEY_REW;
-    case ESP_AVRC_PT_CMD_FAST_FORWARD: return TD_KEY_FF;
-    case ESP_AVRC_PT_CMD_REWIND:       return TD_KEY_REW;
     default: *ok = false; return TD_KEY_PLAY;
     }
 }
@@ -89,16 +87,18 @@ static void tg_cb(esp_avrc_tg_cb_event_t ev, esp_avrc_tg_cb_param_t *p)
 {
     switch (ev) {
     case ESP_AVRC_TG_CONNECTION_STATE_EVT:
-        if (!p->conn_stat.connected) memset(s_reg, 0, sizeof s_reg);
+        if (!p->conn_stat.connected) { memset(s_reg, 0, sizeof s_reg); td_wind(0); }
         ESP_LOGI(TAG, "speaker remote control %s", p->conn_stat.connected ? "connected" : "gone");
         break;
     case ESP_AVRC_TG_PASSTHROUGH_CMD_EVT:
+        if (p->psth_cmd.key_code == ESP_AVRC_PT_CMD_FAST_FORWARD || p->psth_cmd.key_code == ESP_AVRC_PT_CMD_REWIND) {      /* these are held */
+            td_wind(p->psth_cmd.key_state ? 0 : p->psth_cmd.key_code == ESP_AVRC_PT_CMD_REWIND ? -1 : 1);
+            break;
+        }
         if (p->psth_cmd.key_state == 0) {               /* on press */
             bool ok;
             td_key_t k = key_from_pt(p->psth_cmd.key_code, &ok);
-            /* FAST_FORWARD/REWIND are held keys; FORWARD/BACKWARD are track skips */
-            td_key_event_t e = { .key = k, .long_press = p->psth_cmd.key_code == ESP_AVRC_PT_CMD_FAST_FORWARD ||
-                                                         p->psth_cmd.key_code == ESP_AVRC_PT_CMD_REWIND };
+            td_key_event_t e = { .key = k };
             if (ok) td_post(TD_EVT_SPEAKER_REMOTE, &e, sizeof e);
         }
         break;

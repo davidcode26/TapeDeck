@@ -18,6 +18,7 @@ static const char *TAG = "bt_src";
 
 #define SEID_AAC 0     /* lower SEID = preferred when we initiate */
 #define SEID_SBC 1
+#define HANDS_FREE 0x111E                   /* the service of a headset: it takes phone calls, so it has a microphone */
 #define SBC_MAX_BITPOOL 53   /* "high quality" joint stereo, ~328 kbps at 44.1 kHz */
 
 typedef enum { MS_IDLE, MS_CHECKING, MS_STARTING, MS_STARTED, MS_STOPPING } media_state_t;
@@ -65,6 +66,30 @@ void bt_source_last_name(char *out, size_t cap)
     if (nvs_open("td", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_str(h, "speaker_name", out, &cap) != ESP_OK) out[0] = 0;
     nvs_close(h);
+}
+
+/* The last one that said it has a microphone; it stays when a plain speaker is connected after it. */
+bool bt_source_headset(uint8_t bda[6], char *name, size_t cap)
+{
+    nvs_handle_t h;
+    size_t n = 6;
+    if (name) name[0] = 0;
+    if (nvs_open("td", NVS_READONLY, &h) != ESP_OK) return false;
+    const bool ok = nvs_get_blob(h, "headset", bda, &n) == ESP_OK && n == 6;
+    if (ok && name && nvs_get_str(h, "headset_name", name, &cap) != ESP_OK) name[0] = 0;
+    nvs_close(h);
+    return ok;
+}
+
+static void remember_headset(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("td", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_blob(h, "headset", s_bda, 6);
+    nvs_set_str(h, "headset_name", s_name);
+    nvs_commit(h);
+    nvs_close(h);
+    td_post(TD_EVT_SPEAKER_MIC, NULL, 0);
 }
 
 /* ---- codec negotiation ------------------------------------------------------------ */
@@ -258,7 +283,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
         if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
             register_endpoints();
             uint8_t bda[6];
-            if (s_enabled && app_settings()->auto_reconnect && app_settings()->output == OUT_BT && recall(bda)) bt_source_connect(bda, false);   /* the speaker from last time */
+            if (s_enabled && app_settings()->output == OUT_BT && recall(bda)) bt_source_connect(bda, false);   /* the speaker from last time */
         }
         break;
     case ESP_A2D_CONNECTION_STATE_EVT:
@@ -358,10 +383,18 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
             nvs_close(h);
         }
         uint8_t gone[6];
-        if (s_connected && known_add(s_bda, KNOWN_SPEAKER, peer.name, gone)) esp_bt_gap_remove_bond_device(gone);
+        if (s_connected && known_add(s_bda, KNOWN_SPEAKER, peer.name, gone)) { bt_source_forget(gone); esp_bt_gap_remove_bond_device(gone); }
         if (s_connected) td_post(TD_EVT_SPEAKER_CONNECTED, &peer, sizeof peer);
+        if (s_connected) esp_bt_gap_get_remote_services(s_bda);     /* has it a microphone? */
         break;
     }
+    case ESP_BT_GAP_RMT_SRVCS_EVT:
+        if (p->rmt_srvcs.stat != ESP_BT_STATUS_SUCCESS || !s_connected || memcmp(p->rmt_srvcs.bda, s_bda, 6)) break;
+        for (int i = 0; i < p->rmt_srvcs.num_uuids; i++) {
+            const esp_bt_uuid_t *u = &p->rmt_srvcs.uuid_list[i];
+            if (u->len == ESP_UUID_LEN_16 && u->uuid.uuid16 == HANDS_FREE) { remember_headset(); break; }
+        }
+        break;
     case ESP_BT_GAP_AUTH_CMPL_EVT:
         if (p->auth_cmpl.stat != ESP_BT_STATUS_SUCCESS) ESP_LOGW(TAG, "pairing failed: %d", p->auth_cmpl.stat);
         break;
@@ -431,9 +464,10 @@ void bt_source_forget(const uint8_t bda[6])
     uint8_t last[6];
     nvs_handle_t h;
     if (s_enabled && s_connected && !memcmp(bda, s_bda, 6)) esp_a2d_source_disconnect(s_bda);
-    if (!recall(last) || memcmp(last, bda, 6) || nvs_open("td", NVS_READWRITE, &h) != ESP_OK) return;
-    nvs_erase_key(h, "speaker");
-    nvs_erase_key(h, "speaker_name");
+    const bool speaker = recall(last) && !memcmp(last, bda, 6), headset = bt_source_headset(last, NULL, 0) && !memcmp(last, bda, 6);
+    if ((!speaker && !headset) || nvs_open("td", NVS_READWRITE, &h) != ESP_OK) return;
+    if (speaker) { nvs_erase_key(h, "speaker"); nvs_erase_key(h, "speaker_name"); }
+    if (headset) { nvs_erase_key(h, "headset"); nvs_erase_key(h, "headset_name"); }
     nvs_commit(h);
     nvs_close(h);
 }

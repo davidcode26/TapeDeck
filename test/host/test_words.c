@@ -103,7 +103,7 @@ int main(int argc, char **argv)
     CHECK(!pick("???", "Abc", 200000, 1, "[" T("!!!", "Abc", "200", W("a")) "]"));
     EQ(pick("日本", "Abc", 200000, 1, "[" T("日本", "Abc", "200", W("a")) "]"), "a");
     char *big = malloc(400000);                 /* too long: cut, so not taken; and one behind it is */
-    size_t n = (size_t)sprintf(big, "[{\"trackName\":\"Song\",\"artistName\":\"Abc\",\"duration\":200,\"syncedLyrics\":\"[00:01.00] ");
+    size_t n = (size_t)snprintf(big, 400000, "[{\"trackName\":\"Song\",\"artistName\":\"Abc\",\"duration\":200,\"syncedLyrics\":\"[00:01.00] ");
     memset(big + n, 'x', 200000); strcpy(big + n + 200000, "\"}]");
     CHECK(!pick("Song", "Abc", 200000, 1, big));
     strcpy(big + n + 200000, "\"}," T("Song", "Abc", "202", W("ok")) "]");

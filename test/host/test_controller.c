@@ -1,0 +1,342 @@
+/* What the deck does with its keys and with what happens: the real controller and state machine (src/app), with everything they
+ * give orders to pretended. Each order is written down by name. Functions whose orders don't matter here: stubs_controller.c */
+#include "fake.h"
+#include "app/app_controller.h"
+#include "app/app_events.h"
+#include "app/app_state.h"
+#include "app/power.h"
+#include "audio/deck_sounds.h"
+#include "audio/mic.h"
+#include "audio/usb_mic.h"
+#include "bt/bt_known.h"
+#include "bt/bt_sink.h"
+#include "bt/bt_source.h"
+#include "esp_app_desc.h"
+#include "esp_idf_version.h"
+#include "lib/library.h"
+#include "play/player.h"
+#include "radio/directory.h"
+#include "radio/radio.h"
+#include "rec/recorder.h"
+#include "server/server.h"
+#include "ui/ui.h"
+#include <stdarg.h>
+
+static int s_bad;
+#define OK(c) do { if (!(c)) { printf("FAIL %s:%d: %s   [%s]\n", __FILE__, __LINE__, #c, s_log); s_bad++; } } while (0)
+
+/* ---- what was ordered since the last clear() ---- */
+static char s_log[8000];
+static void note(const char *f, ...)
+{
+    const size_t n = strlen(s_log);
+    va_list a; va_start(a, f);
+    vsnprintf(s_log + n, sizeof s_log - n, f, a);
+    va_end(a);
+    strlcat(s_log, "; ", sizeof s_log);
+}
+static void clear(void) { s_log[0] = 0; }
+static int times(const char *what)
+{
+    char w[100]; int n = 0;
+    snprintf(w, sizeof w, "%s; ", what);
+    for (const char *p = s_log; (p = strstr(p, w)); p += strlen(w)) n += p == s_log || p[-1] == ' ';
+    return n;
+}
+static bool did(const char *what) { return times(what) > 0; }
+
+/* ---- the event loop: one after the other, as they came ---- */
+typedef struct { int32_t id; uint8_t d[1200]; } ev_t;
+static ev_t s_ev[64]; static int s_n_ev;
+static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
+static esp_event_handler_t s_on;
+esp_err_t td_subscribe(int32_t id, esp_event_handler_t h, void *arg) { (void)id; (void)arg; s_on = h; return 0; }
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
+{
+    pthread_mutex_lock(&s_m);
+    if (n > sizeof s_ev->d || s_n_ev == 64) abort();
+    s_ev[s_n_ev].id = (int32_t)id;
+    if (n) memcpy(s_ev[s_n_ev].d, d, n);
+    s_n_ev++;
+    pthread_mutex_unlock(&s_m);
+    return 0;
+}
+static bool run(void)                        /* false: there was nothing */
+{
+    static _Alignas(8) ev_t e;
+    bool any = false;
+    for (;; any = true) {
+        pthread_mutex_lock(&s_m);
+        const bool there = s_n_ev > 0;
+        if (there) { e = s_ev[0]; memmove(s_ev, s_ev + 1, (size_t)--s_n_ev * sizeof *s_ev); }
+        pthread_mutex_unlock(&s_m);
+        if (!there) return any;
+        static _Alignas(8) uint8_t d[sizeof e.d];
+        memcpy(d, e.d, sizeof d);
+        s_on(NULL, "", e.id, d);
+    }
+}
+static void event(td_event_id_t id, const void *d, size_t n) { td_post(id, d, n); run(); }
+static void key(td_key_t k)      { const td_key_event_t e = { .key = k }; event(TD_EVT_KEY, &e, sizeof e); }
+static void remote(td_key_t k)   { const td_key_event_t e = { .key = k }; event(TD_EVT_SPEAKER_REMOTE, &e, sizeof e); }
+static void wind(int dir)        { const int8_t d = (int8_t)dir; event(TD_EVT_WIND, &d, sizeof d); }
+static void at(uint32_t ms)      { event(TD_EVT_PLAYBACK_POS, &ms, sizeof ms); }
+static void set(td_setting_t w, int32_t v) { const td_setting_change_t c = { w, v }; event(TD_EVT_UI_SETTING, &c, sizeof c); }
+
+/* ---- the player: songs 0 to 3 are on the card, 4 to 7 on a music server ---- */
+#define SONGS 8
+#define SERVED 4
+static uint32_t s_id = LIB_NONE; static bool s_radio, s_speaker = true, s_winds;
+static void says(td_play_state_t s) { td_post(TD_EVT_PLAYBACK_STATE, &s, sizeof s); }
+static void song(uint32_t id)
+{
+    s_id = id; s_radio = false;
+    td_now_playing_t np = { .id = id, .title = "Song", .duration_ms = 200000 };
+    td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);
+}
+static void plays(void) { says(s_speaker ? TD_PLAY_PLAYING : TD_PLAY_WAITING); }
+esp_err_t player_play_at(uint32_t id, bool sh, uint32_t ms) { (void)sh; note("play %u at %u", id, ms); song(id); plays(); return 0; }
+esp_err_t player_radio(const station_t *s) { note("radio %s", s->name); s_radio = true; s_id = LIB_NONE; const td_now_playing_t np = { .radio = true, .id = LIB_NONE }; td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np); plays(); return 0; }
+bool player_radio_on(void) { return s_radio; }
+bool player_can_start(void) { return s_speaker; }
+uint32_t player_current_id(void) { return s_id; }
+uint32_t player_position_ms(void) { return 5000; }
+void player_pause(bool p) { note("player %s", p ? "pauses" : "goes on"); if (p) says(TD_PLAY_PAUSED); else plays(); }
+void player_stop(void) { if (s_id != LIB_NONE || s_radio) { note("player stops"); says(TD_PLAY_STOPPED); } s_id = LIB_NONE; s_radio = false; }
+void player_next(void) { note("next"); song((s_id + 1) % SONGS); }
+void player_prev(void) { note("previous"); song((s_id + SONGS - 1) % SONGS); }
+bool player_can_wind(void) { return s_id < SERVED; }
+void player_wind(int d) { note("wind %d", d); s_winds = d; }
+int player_winding(void) { return s_winds; }
+
+/* ---- library, server ---- */
+uint32_t library_count(void) { return SONGS; }
+bool library_get(uint32_t id, lib_track_t *t) { if (id >= SONGS) return false; *t = (lib_track_t){ .id = id, .served = id >= SERVED }; return true; }
+bool library_at(uint32_t pos, lib_track_t *t) { return library_get(pos, t); }
+uint32_t library_pos_of(uint32_t id) { return id < SONGS ? id : LIB_NONE; }
+bool library_served(uint32_t id) { return id >= SERVED && id < SONGS; }
+const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return "/a/song.mp3"; }
+void library_status(lib_status_t *o) { memset(o, 0, sizeof *o); }
+bool sv_keep(uint32_t id) { note("keep %u", id); return true; }
+
+/* ---- stations ---- */
+static int s_saved; static station_t s_tuned;
+static station_t station(int i) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S%d", i); return s; }
+int saved_count(void) { return s_saved; }
+bool saved_get(int i, station_t *o) { if (i < 0 || i >= s_saved) return false; *o = station(i); return true; }
+int saved_find(const station_t *s) { for (int i = 0; i < s_saved; i++) if (!strcmp(station(i).name, s->name)) return i; return -1; }
+void radio_station(station_t *o) { *o = s_tuned; }
+static void tune(int i) { s_tuned = station(i); event(TD_EVT_UI_TUNE, &s_tuned, sizeof s_tuned); }
+
+/* ---- the recorder and what it records ---- */
+static bool s_full, s_rec, s_rec_radio, s_rec_pause, s_phone, s_mic_there = true;
+esp_err_t recorder_start(rec_input_t in, const wav_fmt_t *w, bool f) { (void)w; (void)f; note("record %s", in == REC_IN_RADIO ? "radio" : in == REC_IN_PHONE ? "phone" : "mic"); s_rec = true; s_rec_pause = false; s_rec_radio = in == REC_IN_RADIO; return 0; }
+void recorder_pause(bool p) { note("tape %s", p ? "pauses" : "goes on"); s_rec_pause = p; }
+bool recorder_is_paused(void) { return s_rec_pause; }
+void recorder_stop(void) { if (s_rec) note("tape ends"); s_rec = s_rec_radio = s_rec_pause = false; }
+uint32_t recorder_radio(void) { return s_rec_radio; }
+bool recorder_full(void) { return s_full; }
+void recorder_new_tape(void) { note("new tape"); }
+esp_err_t mic_start(mic_src_t from, uint32_t raw) { (void)from; (void)raw; note("mic on"); return s_mic_there ? 0 : -1; }
+void mic_stop(void) { note("mic off"); }
+wav_fmt_t mic_raw_format(void) { return (wav_fmt_t){ 0 }; }
+void usb_mic_inputs(usb_inputs_t *o) { memset(o, 0, sizeof *o); }
+bool bt_sink_remote_next(void) { if (s_phone) note("phone next"); return s_phone; }
+bool bt_sink_remote_prev(void) { if (s_phone) note("phone previous"); return s_phone; }
+void bt_sink_remote_play_pause(void) { note("phone plays"); }
+
+/* ---- speakers ---- */
+bool spk_out_present(void) { return true; }
+static bool s_known = true; bool bt_source_last(uint8_t b[6]) { memset(b, 7, 6); return s_known; }
+static bool s_headset; bool bt_source_headset(uint8_t b[6], char *n, size_t c) { memset(b, 7, 6); if (n) snprintf(n, c, "Buds"); return s_headset; }
+void ui_last_headset(const char *n) { note("headset %s;", n); }
+static bool s_usb; bool usb_spk_ready(void) { return s_usb; }
+int known_list(known_t o[KNOWN_MAX]) { const known_t k[] = { { { 9 }, KNOWN_PHONE, "Phone" }, { { 7 }, KNOWN_SPEAKER, "Boombox" }, { { 8 }, KNOWN_SPEAKER, "" } }; memcpy(o, k, sizeof k); return 3; }
+void ui_pick_speaker(const td_peer_t *p, int n) { note("offers %d", n); for (int i = 0; i < n; i++) note("%s %d", p[i].name, p[i].bda[0]); }
+esp_err_t bt_source_connect(const uint8_t bda[6], bool picked) { note("connect %d %d", bda[0], picked); return 0; }
+
+/* ---- what is seen and heard ---- */
+static bool s_deck = true, s_slept;
+bool ui_deck_visible(void) { return s_deck; }
+void ui_show_browse(void) { note("library"); s_deck = false; }
+void ui_show_deck_anim(void) { s_deck = true; }
+void ui_skipped(int by) { note("skip light %d", by); }
+void ui_flash(const char *m) { note("says %s", m); }
+void ui_notice(const char *m) { if (m) note("says %s", m); }
+void ui_set_taping(bool on, bool paused) { note("taping %d%s", on, paused ? " waits" : ""); }
+void deck_sound(deck_sound_t s) { if (s == SND_WHIRR) note("whirr"); else if (s == SND_AUTOSTOP) note("autostop"); }
+bool power_enter(void) { return s_slept; }
+int nvs_get_blob(nvs_handle_t h, const char *k, void *v, size_t *n) { (void)h; (void)k; (void)v; (void)n; return -1; }
+int nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { (void)h; (void)k; (void)v; (void)n; return 0; }
+const esp_app_desc_t *esp_app_get_description(void) { static const esp_app_desc_t d = { "1", "", "" }; return &d; }
+const char *esp_get_idf_version(void) { return ""; }
+
+/* ---- tests ---- */
+#define IS(s) OK(app_state_get() == (s))
+static void stop(void)
+{
+    for (int i = 0; i < 4 && app_state_get() != DECK_STOPPED; i++) { s_deck = false; key(TD_KEY_STOP); }
+    IS(DECK_STOPPED); s_deck = true; clear();
+}
+static void play(uint32_t id) { stop(); const uint32_t i = id; event(TD_EVT_UI_PLAY_TRACK, &i, sizeof i); IS(DECK_PLAYING); OK(s_id == id); s_deck = true; clear(); }
+static bool silent(void) { return !did("whirr") && !did("skip light 1") && !did("skip light -1"); }
+
+static void eject(void)
+{
+    stop();
+    key(TD_KEY_STOP); OK(did("library")); IS(DECK_SPEAKER_PICK);
+    play(1); key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops") && !did("library"));
+    key(TD_KEY_STOP); OK(did("library"));                     /* two presses after a song, not three */
+    clear(); key(TD_KEY_STOP); IS(DECK_STOPPED); OK(!did("library"));      /* in the library it leaves */
+}
+
+static void skipping(void)
+{
+    stop();
+    key(TD_KEY_FF); key(TD_KEY_REW); OK(silent() && !did("next") && !did("previous"));
+    play(1); key(TD_KEY_FF);  OK(did("next") && did("skip light 1") && did("whirr"));
+    clear(); key(TD_KEY_REW); OK(did("previous") && did("skip light -1") && did("whirr"));
+    key(TD_KEY_PAUSE); IS(DECK_PAUSED); clear(); key(TD_KEY_FF); OK(did("next") && did("whirr"));
+    /* a phone: only if there is one */
+    stop(); set(TD_SET_REC_SOURCE, REC_SRC_PHONE); key(TD_KEY_REC); IS(DECK_REC_STANDBY); clear();
+    key(TD_KEY_FF); OK(silent());
+    s_phone = true; key(TD_KEY_FF); OK(did("phone next") && did("skip light 1") && did("whirr"));
+    clear(); key(TD_KEY_REW); OK(did("phone previous") && did("skip light -1")); s_phone = false;
+    /* the speaker's own buttons skip as well, without the noise of a key */
+    play(2); remote(TD_KEY_FF); OK(did("next") && did("skip light 1") && !did("whirr"));
+}
+
+static void winding(void)
+{
+    play(1); wind(1); OK(did("wind 1") && silent() && !did("next")); wind(0); OK(did("wind 0") && !did("next")); clear();
+    key(TD_KEY_PAUSE); clear(); wind(-1); OK(did("wind -1")); wind(0);
+    play(SERVED); wind(1); wind(-1); OK(!did("wind 1") && !did("wind -1") && silent() && !did("next")); wind(0);
+    tune(0); clear(); wind(1); OK(!did("wind 1") && silent()); wind(0);
+    stop(); wind(1); OK(!did("wind 1")); wind(0);
+    set(TD_SET_REC_SOURCE, REC_SRC_PHONE); key(TD_KEY_REC); event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING);
+    s_phone = true; clear(); wind(1); wind(0); OK(!did("wind 1") && !did("phone next") && silent()); s_phone = false;
+}
+
+static void tapes(void)
+{
+    /* a microphone begins paused; PAUSE, PLAY or REC starts it */
+    static const td_key_t with[] = { TD_KEY_PAUSE, TD_KEY_PLAY, TD_KEY_REC };
+    for (int i = 0; i < 3; i++) {
+        stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); clear();
+        key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(did("mic on") && did("new tape") && !did("record mic"));
+        key(with[i]); IS(DECK_RECORDING); OK(times("record mic") == 1);
+        clear(); key(TD_KEY_PAUSE); IS(DECK_REC_PAUSED); OK(did("tape pauses"));
+        key(TD_KEY_PAUSE); IS(DECK_RECORDING); OK(did("tape goes on") && !did("record mic"));
+        clear(); s_phone = true; key(TD_KEY_FF); OK(silent() && !did("phone next")); s_phone = false;
+        key(TD_KEY_STOP); IS(DECK_STOPPED); OK(did("tape ends") && did("mic off"));
+    }
+    /* LEVELS gets the microphone ready, and tapes nothing; without one the deck stays stopped. A phone has no level here */
+    stop(); clear(); event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); OK(did("mic on") && !did("record mic"));
+    event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); stop();
+    s_mic_there = false; clear(); event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_STOPPED); OK(did("says The microphones didn't start")); s_mic_there = true;
+    /* voice mode: each microphone its own, a headset from the start */
+    OK(!app_mic_voice()); set(TD_SET_REC_SOURCE, REC_SRC_BT); OK(app_mic_voice()); set(TD_SET_REC_SOURCE, REC_SRC_MIC);
+    set(TD_SET_MIC_VOICE, 1); OK(app_mic_voice()); set(TD_SET_REC_SOURCE, REC_SRC_PHONE); OK(!app_mic_voice());
+    event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_STOPPED);
+    set(TD_SET_REC_SOURCE, REC_SRC_MIC); OK(app_mic_voice()); set(TD_SET_MIC_VOICE, 0); OK(!app_mic_voice());
+    s_mic_there = false; clear(); key(TD_KEY_REC); IS(DECK_STOPPED); OK(did("says The microphones didn't start")); s_mic_there = true;
+    /* a phone's tape starts with its music: PAUSE has nothing to start, PLAY asks the phone */
+    stop(); set(TD_SET_REC_SOURCE, REC_SRC_PHONE); key(TD_KEY_REC); IS(DECK_REC_STANDBY); clear();
+    key(TD_KEY_PAUSE); IS(DECK_REC_STANDBY); OK(!did("phone plays"));
+    key(TD_KEY_PLAY); IS(DECK_REC_STANDBY); OK(did("phone plays"));
+    event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING); OK(did("record phone"));
+}
+
+/* REC while something plays */
+static void rec_in_play(void)
+{
+    stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC);
+    for (uint32_t id = 1; id <= SERVED; id += SERVED - 1) {
+        play(id); key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(did("player stops") && did("mic on") && !did("record mic"));
+        s_full = true; play(id); key(TD_KEY_REC); IS(DECK_PLAYING); OK(!did("player stops") && did("autostop")); s_full = false;      /* no room: the song plays on */
+    }
+}
+
+static void radio(void)
+{
+    stop(); s_saved = 0; tune(0); IS(DECK_PLAYING); OK(did("radio S0") && !did("record radio")); clear();
+    key(TD_KEY_FF); OK(silent() && !did("radio S0"));         /* no other one is saved */
+    s_saved = 3; key(TD_KEY_FF); OK(did("radio S1") && did("skip light 1") && did("whirr"));
+    s_tuned = station(0); clear(); key(TD_KEY_REW); OK(did("radio S2") && did("skip light -1"));
+    /* one press of REC tapes it, and it is heard on */
+    clear(); key(TD_KEY_REC); IS(DECK_PLAYING); OK(did("record radio") && did("taping 1") && !did("player stops"));
+    clear(); key(TD_KEY_PAUSE); IS(DECK_PLAYING); OK(did("tape pauses") && did("taping 1 waits") && !did("player pauses"));
+    key(TD_KEY_REC); OK(did("tape goes on") && did("taping 1") && !did("record radio"));
+    clear(); key(TD_KEY_STOP); IS(DECK_PLAYING); OK(did("tape ends") && did("taping 0") && !did("player stops"));
+    clear(); key(TD_KEY_PAUSE); IS(DECK_PAUSED); OK(did("player pauses"));
+    key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops"));
+}
+
+/* songs of a music server that are really listened to are copied, if so set */
+static void keeping(void)
+{
+    set(TD_SET_KEEP_SERVED, 0); play(5); at(29000); at(31000); at(60000); OK(!strstr(s_log, "keep"));
+    set(TD_SET_KEEP_SERVED, 1); OK(app_settings()->keep_served);
+    play(5); at(1000); at(29999); OK(!strstr(s_log, "keep"));
+    at(30000); OK(times("keep 5") == 1); at(31000); at(90000); OK(times("keep 5") == 1);
+    /* the next one: only after its own 30 s; one skipped over never */
+    clear(); key(TD_KEY_FF); at(12000); key(TD_KEY_FF); at(1000); OK(!strstr(s_log, "keep"));
+    at(30500); OK(times("keep 7") == 1 && !did("keep 6"));
+    /* a position from the song before, that comes when the player has gone on */
+    play(5); { const uint32_t ms = 30000; td_post(TD_EVT_PLAYBACK_POS, &ms, sizeof ms); player_next(); run(); } OK(!did("keep 6") && times("keep 5") == 1);
+    at(30000); OK(times("keep 6") == 1);
+    play(5); at(20000); tune(0); at(40000); OK(!strstr(s_log, "keep"));                    /* the radio */
+    play(1); at(40000); OK(!strstr(s_log, "keep"));                                       /* on the card already */
+    s_full = true; play(5); at(40000); OK(!strstr(s_log, "keep")); s_full = false;
+    set(TD_SET_KEEP_SERVED, 0); play(5); at(40000); set(TD_SET_KEEP_SERVED, 1); at(41000); OK(times("keep 5") == 1);      /* set while it plays */
+}
+
+static void speakers(void)
+{
+    const td_peer_t here = { .name = "This device" };
+    stop(); event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3"));                         /* on a stopped deck as well */
+    clear(); event(TD_EVT_UI_CONNECT_SPEAKER, &here, sizeof here); IS(DECK_SPEAKER_PICK); OK(app_settings()->output == OUT_BOARD && !strstr(s_log, "play "));
+    play(1); set(TD_SET_REC_SOURCE, REC_SRC_USB); IS(DECK_PLAYING); OK(!did("player stops") && app_settings()->rec_source == REC_SRC_USB); clear();       /* for the next REC */
+    event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3") && did("This device 0") && did("Boombox 7") && did("Speaker 8"));
+    clear(); const td_peer_t p = { .bda = { 7 }, .name = "Boombox" };
+    event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); IS(DECK_PLAYING); OK(did("connect 7 1") && !did("player stops"));       /* the song goes on there */
+    clear(); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); OK(did("library")); s_deck = true;
+    /* PLAY plays, and opens nothing: on the deck itself if no Bluetooth speaker was ever picked, else it waits for that one */
+    stop(); app_settings()->output = OUT_BT; s_known = false; clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD && !did("library")); s_known = true;
+    stop(); app_settings()->output = OUT_BT; s_speaker = false; clear(); key(TD_KEY_PLAY); IS(DECK_PAUSED); OK(app_settings()->output == OUT_BT && !did("library")); s_speaker = true;
+    /* a headset is a source once it said it has a microphone, and no more when it is forgotten */
+    stop(); s_headset = true; clear(); event(TD_EVT_SPEAKER_MIC, NULL, 0); OK(did("headset Buds;")); set(TD_SET_REC_SOURCE, REC_SRC_BT); OK(app_settings()->rec_source == REC_SRC_BT);
+    s_headset = false; clear(); const uint8_t lost[6] = { 9 }; event(TD_EVT_UI_FORGET, lost, 6); OK(did("headset ;") && app_settings()->rec_source == REC_SRC_MIC);
+    /* forgotten: the same */
+    stop(); s_known = false; const uint8_t gone[6] = { 7 }; event(TD_EVT_UI_FORGET, gone, 6); OK(app_settings()->output == OUT_BOARD); s_known = true;
+    stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); clear();
+    event(TD_EVT_UI_SPEAKERS, NULL, 0); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); IS(DECK_REC_STANDBY); OK(!s_log[0]);
+}
+
+static void others(void)
+{
+    /* the speaker's STOP is a pause; it doesn't eject */
+    play(1); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(did("player pauses") && !did("player stops") && !did("library"));
+    clear(); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(!did("player goes on"));
+    remote(TD_KEY_PLAY); IS(DECK_PLAYING);
+    /* the press that wakes the deck does nothing else */
+    clear(); s_slept = true; key(TD_KEY_STOP); s_slept = false; IS(DECK_PLAYING); OK(!s_log[0]);
+}
+
+int main(void)
+{
+    app_state_init();
+    app_controller_init();
+    for (int i = 0; i < 2000 && !run(); i++) usleep(1000);    /* the card has been looked through */
+    eject();
+    skipping();
+    winding();
+    tapes();
+    rec_in_play();
+    radio();
+    keeping();
+    speakers();
+    others();
+    if (!s_bad) puts("test_controller OK");
+    return s_bad != 0;
+}

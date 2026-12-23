@@ -21,4 +21,5 @@ void      ui_browse_speaker_found(const td_peer_t *p);
 void      ui_browse_scanning(void);
 void      ui_browse_scan_done(void);
 bool      ui_browse_speakers_open(void);
+void ui_browse_speakers_show(void);
 void      ui_browse_set_speaker(const char *name, bool connected);   /* name NULL: none */

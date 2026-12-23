@@ -82,9 +82,10 @@ static void log_awake(deck_state_t st, bool dark, const board_battery_t *b, bool
     if (pl_add(&s_log, on_battery ? doing(st, dark, what, sizeof what) : NULL, &r, now_ms(), line, sizeof line)) power_log_write(line);
 }
 
+#define TOUCH_WAKES_MS (30 * 60000u)         /* asleep longer than that, only the button does */
+
 static void sleep_now(void)
 {
-    const uint8_t touch_min = app_settings()->touch_wake_min;           /* 0 none, 255 always */
     const bool can_touch = board_touch_int() >= 0;
     ESP_LOGI(TAG, "light sleep");
     ulTaskNotifyTake(pdTRUE, 0);            /* an old one; from the next line on they count */
@@ -100,10 +101,10 @@ static void sleep_now(void)
     const uint32_t t0 = now_ms();
     uint32_t t1 = t0;
 
-    if (can_touch && touch_min) {
+    if (can_touch) {
         watch_touch(true);
         esp_pm_lock_release(s_no_sleep);
-        woken = ulTaskNotifyTake(pdTRUE, touch_min == 255 ? portMAX_DELAY : pdMS_TO_TICKS(touch_min * 60000u));
+        woken = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(TOUCH_WAKES_MS));
         esp_pm_lock_acquire(s_no_sleep);
         watch_touch(false);
         between = read_now();

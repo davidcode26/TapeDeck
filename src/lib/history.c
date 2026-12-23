@@ -102,7 +102,7 @@ static bool write_line(time_t t, uint32_t up, const char *rest)
     return finish(f);
 }
 
-static void add(hist_kind_t kind, uint32_t up, uint32_t secs, const char *title, const char *artist, const char *album, const char *path)
+static void add(int kind, uint32_t up, uint32_t secs, const char *title, const char *artist, const char *album, const char *path, const char *of)
 {
     char *rest = NULL;
     size_t len;
@@ -110,11 +110,12 @@ static void add(hist_kind_t kind, uint32_t up, uint32_t secs, const char *title,
     if (!b) return;
     size_t r = strlen(s_root);
     if (!strncmp(path, s_root, r) && path[r] == '/') path += r + 1;
-    fprintf(b, "\t%s\t%u", kind == HIST_RECORDED ? "recorded" : "played", (unsigned)secs);
+    fprintf(b, "\t%s\t%u", kind == HIST_RECORDED ? "recorded" : kind == HIST_HEARD ? "played" : kind == HIST_ADDED ? "added" : "played+recorded", (unsigned)secs);
     put_field(b, title);
     put_field(b, artist);
     put_field(b, album);
     put_field(b, path);
+    if (kind == HIST_ADDED) put_field(b, of);
     if (fclose(b) == 0 && rest) {
         time_t t = now();
         if (t >= EPOCH_2025) t -= uptime() - up;
@@ -124,22 +125,29 @@ static void add(hist_kind_t kind, uint32_t up, uint32_t secs, const char *title,
     free(rest);
 }
 
-/* ---- what is playing --------------------------------------------------------------------------- */
-static void play_end(void)
+/* long enough to count as heard */
+static bool enough(uint32_t heard, uint32_t dur) { return heard && heard >= (dur && dur / 2 < 30000 ? dur / 2 : 30000); }
+
+static void tell(const char *path, uint32_t up)
 {
-    if (!s_play.on) return;
-    s_play.on = false;
-    uint32_t need = s_play.dur && s_play.dur / 2 < 30000 ? s_play.dur / 2 : 30000;
-    if (!s_on || !s_dir[0] || s_play.heard < need) return;
-    if (s_play.dur && s_play.heard + 3000 > s_play.dur && s_play.heard < s_play.dur) s_play.heard = s_play.dur;
-    add(HIST_PLAYED, s_play.up, (s_play.heard + 500) / 1000, s_play.title, s_play.artist, s_play.album, s_play.path);
     hist_played_fn told = s_told;
     if (!told) return;
     time_t t = now();
     struct tm tm;
     bool dated = t >= EPOCH_2025;
-    if (dated) { t -= uptime() - s_play.up; dated = localtime_r(&t, &tm) != NULL; }
-    told(s_play.path, dated ? order_of(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, (uint32_t)(tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec)) : 0);
+    if (dated) { t -= uptime() - up; dated = localtime_r(&t, &tm) != NULL; }
+    told(path, dated ? order_of(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, (uint32_t)(tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec)) : 0);
+}
+
+/* ---- what is playing --------------------------------------------------------------------------- */
+static void play_end(void)
+{
+    if (!s_play.on) return;
+    s_play.on = false;
+    if (!s_on || !s_dir[0] || !enough(s_play.heard, s_play.dur)) return;
+    if (s_play.dur && s_play.heard + 3000 > s_play.dur && s_play.heard < s_play.dur) s_play.heard = s_play.dur;
+    add(HIST_HEARD, s_play.up, (s_play.heard + 500) / 1000, s_play.title, s_play.artist, s_play.album, s_play.path, NULL);
+    tell(s_play.path, s_play.up);
 }
 
 void history_on_played(hist_played_fn fn) { s_told = fn; }
@@ -170,6 +178,13 @@ void history_play_pos(uint32_t ms)
     pthread_mutex_unlock(&s_lock);
 }
 
+void history_play_moved(uint32_t ms)
+{
+    pthread_mutex_lock(&s_lock);
+    s_play.pos = ms;
+    pthread_mutex_unlock(&s_lock);
+}
+
 void history_play_end(void)
 {
     pthread_mutex_lock(&s_lock);
@@ -177,11 +192,23 @@ void history_play_end(void)
     pthread_mutex_unlock(&s_lock);
 }
 
-void history_recorded(const char *title, const char *artist, const char *album, const char *path, uint32_t dur)
+void history_recorded(const char *title, const char *artist, const char *album, const char *path, uint32_t dur, uint32_t heard)
 {
     pthread_mutex_lock(&s_lock);
-    uint32_t s = (dur + 500) / 1000, up = uptime();
-    if (s_on && s_dir[0]) add(HIST_RECORDED, up > s ? up - s : 0, s, title, artist, album, path);
+    const uint32_t s = (dur + 500) / 1000, up = uptime(), began = up > s ? up - s : 0;
+    if (heard > dur) heard = dur;
+    const int kind = (path[0] ? HIST_RECORDED : 0) | (enough(heard, dur) ? HIST_HEARD : 0);
+    if (s_on && s_dir[0] && kind) {
+        add(kind, began, kind & HIST_HEARD ? (heard + 500) / 1000 : s, title, artist, album, path, NULL);
+        if (kind & HIST_HEARD && path[0]) tell(path, began);
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
+void history_added(const char *title, const char *artist, const char *album, const char *path, uint32_t dur, const char *of)
+{
+    pthread_mutex_lock(&s_lock);
+    if (s_on && s_dir[0]) add(HIST_ADDED, uptime(), (dur + 500) / 1000, title, artist, album, path, of);
     pthread_mutex_unlock(&s_lock);
 }
 
@@ -286,7 +313,93 @@ void history_month_free(hist_month_t *m)
 {
     free(m->text);
     free(m->e);
+    free(m->list);
     memset(m, 0, sizeof *m);
+}
+
+enum { SONG, AIR, TAPE, NEW, GONE };         /* hist_entry_t.from: played from a file, on the radio, recorded, added; GONE: is in another entry */
+#define SLACK 60                            /* s; the recorder and the loudspeaker don't agree to the second */
+#define AT_ONCE 15
+#define LOOK_BACK 1000
+
+/* s that a and b have in common; negative: how far apart they are */
+static int32_t shared(const hist_entry_t *a, const hist_entry_t *b)
+{
+    const int32_t a0 = (int32_t)(a->day * 86400u + a->at), b0 = (int32_t)(b->day * 86400u + b->at);
+    const int32_t a1 = a0 + (int32_t)a->secs, b1 = b0 + (int32_t)b->secs;
+    return (a1 < b1 ? a1 : b1) - (a0 > b0 ? a0 : b0);
+}
+
+/* The recording of what was on the radio: by its title. A station that doesn't say what it plays is written down under
+ * its own name, and its recordings under the date, or a number without a clock. */
+static bool same_song(const hist_month_t *m, uint32_t air, uint32_t tape)
+{
+    const char *a = history_text(m, air, HIST_TITLE), *t = history_text(m, tape, HIST_TITLE);
+    if (!strcmp(a, t)) return true;
+    return !history_text(m, air, HIST_ARTIST)[0] && !strcmp(a, history_text(m, air, HIST_ALBUM)) && ((strlen(t) >= 19 && t[4] == '-' && t[7] == '-') || !strncmp(t, "Track ", 6));
+}
+
+/* One entry of the two the radio leaves when it is taped. The listening keeps its time, the recording its file. A tape
+ * with more on it than that song stays an entry; only its hours don't count twice. */
+static void join(hist_month_t *m)
+{
+    for (uint32_t i = 0; i < m->n; i++) {
+        hist_entry_t *e = &m->e[i];
+        if (e->from == SONG || e->from == NEW) continue;
+        for (uint32_t j = i; j-- && i - j <= LOOK_BACK;) {
+            hist_entry_t *o = &m->e[j];
+            if (o->from == NEW || ((o->from == AIR) == (e->from == AIR) && o->from != SONG)) continue;
+            const int32_t both = shared(e, o);
+            if (both < -SLACK) break;
+            if (o->from == SONG) continue;
+            const uint32_t air = e->from == AIR ? i : j, tape = e->from == AIR ? j : i;
+            hist_entry_t *a = &m->e[air], *t = &m->e[tape];
+            if (t->from == GONE) continue;
+            if (a->kind == HIST_HEARD && same_song(m, air, tape)) {
+                a->kind = HIST_HEARD | HIST_RECORDED;
+                a->text = t->text;
+                t->from = GONE;
+            } else if (both > AT_ONCE) t->kind = HIST_RECORDED;
+        }
+    }
+}
+
+const char *history_added_of(const hist_month_t *m, uint32_t i)
+{
+    if (m->e[i].kind != HIST_ADDED) return "";
+    const char *p = history_text(m, i, HIST_PATH);
+    return p + strlen(p) + 1;
+}
+
+/* What came with the same album or playlist, on one day and one after another, is one entry. false: out of memory */
+static bool gather(hist_month_t *m)
+{
+    uint32_t news = 0, k = 0, lead = UINT32_MAX;
+    for (uint32_t i = 0; i < m->n; i++) news += m->e[i].kind == HIST_ADDED;
+    if (!news) return true;
+    if (!(m->list = malloc(news * sizeof *m->list))) return false;
+    for (uint32_t i = 0; i < m->n; i++) {
+        hist_entry_t *e = &m->e[i];
+        if (e->kind != HIST_ADDED) continue;
+        m->list[k++] = e->text;
+        const char *of = history_added_of(m, i);
+        if (of[0] && lead != UINT32_MAX && m->e[lead].day == e->day && !strcmp(of, history_added_of(m, lead))) {
+            m->e[lead].songs++;
+            m->e[lead].secs += e->secs;
+            e->from = GONE;
+        } else {
+            lead = i;
+            e->list = k - 1;
+        }
+    }
+    return true;
+}
+
+static void tidy(hist_month_t *m)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < m->n; i++) if (m->e[i].from != GONE) m->e[n++] = m->e[i];
+    m->n = n;
 }
 
 /* splits one line in place; false if it isn't a whole entry of this month */
@@ -296,7 +409,7 @@ static bool parse(hist_month_t *m, char *line, hist_entry_t *e)
     for (int i = 0; i < FIELDS; i++) {
         f[i] = line;
         line = strchr(line, '\t');
-        if (!line != (i == FIELDS - 1)) return false;
+        if (!line && i < FIELDS - 1) return false;
         if (line) *line++ = 0;
     }
     if (m->year) {
@@ -307,9 +420,14 @@ static bool parse(hist_month_t *m, char *line, hist_entry_t *e)
         e->at = (uint32_t)(h * 3600 + mi * 60 + s);
     } else {
         e->day = 1;
-        e->at = 0;
+        e->at = (uint32_t)strtoul(f[1], NULL, 10);
     }
-    e->kind = f[2][0] == 'r' ? HIST_RECORDED : HIST_PLAYED;
+    const bool new = f[2][0] == 'a';
+    if (new != (line != NULL) || (new && strchr(line, '\t'))) return false;
+    e->songs = 1;
+    e->list = 0;
+    e->kind = new ? HIST_ADDED : f[2][0] == 'r' ? HIST_RECORDED : strchr(f[2], '+') ? HIST_HEARD | HIST_RECORDED : HIST_HEARD;
+    e->from = new ? NEW : e->kind & HIST_RECORDED ? TAPE : f[7][0] ? SONG : AIR;
     e->secs = (uint32_t)strtoul(f[3], NULL, 10);
     e->text = (uint32_t)(f[4] - m->text);
     return true;
@@ -343,15 +461,22 @@ bool history_month(int year, int month, hist_month_t *m)
             if (parse(m, s, &e)) {
                 /* nearly always the latest; earlier only if the clock was put back */
                 uint32_t i = m->n++;
-                for (; i && (m->e[i - 1].day > e.day || (m->e[i - 1].day == e.day && m->e[i - 1].at > e.at)); i--) m->e[i] = m->e[i - 1];
+                for (; i && year && (m->e[i - 1].day > e.day || (m->e[i - 1].day == e.day && m->e[i - 1].at > e.at)); i--) m->e[i] = m->e[i - 1];
                 m->e[i] = e;
-                *(e.kind == HIST_RECORDED ? &m->recorded[e.day] : &m->played[e.day]) += e.secs;
             }
             s = nl + 1;
         }
     }
     pthread_mutex_unlock(&s_lock);
+    if (ok) { join(m); ok = gather(m); }
     if (!ok) { history_month_free(m); return false; }
+    tidy(m);
+    for (uint32_t i = 0; i < m->n; i++) {
+        const hist_entry_t *e = &m->e[i];
+        if (e->kind & HIST_HEARD) m->heard[e->day] += e->secs;
+        if (e->kind & HIST_RECORDED) m->recorded[e->day]++;
+        if (e->kind & HIST_ADDED) m->added[e->day] += e->songs;
+    }
     for (uint32_t d = 0, i = 0; d < 33; d++) {
         while (i < m->n && m->e[i].day < d) i++;
         m->first[d] = i;
@@ -376,7 +501,7 @@ static void played_in(int y, int m, hist_played_fn fn, char *line, size_t cap)
             c[n++] = s;
             if ((s = strchr(s, '\t'))) *s++ = 0;
         }
-        if (n < FIELDS || strcmp(c[2], "played")) continue;
+        if (n < FIELDS || strncmp(c[2], "played", 6)) continue;
         uint32_t order = 1;
         if (y) {
             if (sscanf(c[0], "%d-%d-%d", &yy, &mo, &d) != 3 || sscanf(c[1], "%d:%d:%d", &h, &mi, &sec) != 3 ||
@@ -404,11 +529,26 @@ void history_played_all(hist_played_fn fn, void (*tick)(void))
     free(line);
 }
 
-const char *history_text(const hist_month_t *m, uint32_t i, hist_field_t f)
+static const char *field(const hist_month_t *m, uint32_t text, hist_field_t f)
 {
-    const char *s = m->text + m->e[i].text;
+    const char *s = m->text + text;
     while (f--) s += strlen(s) + 1;
     return s;
+}
+
+const char *history_text(const hist_month_t *m, uint32_t i, hist_field_t f) { return field(m, m->e[i].text, f); }
+
+void history_song_path(const hist_month_t *m, uint32_t i, uint32_t song, char *out, size_t n)
+{
+    const hist_entry_t *e = &m->e[i];
+    snprintf(out, n, "%s/%s", s_root, field(m, e->kind == HIST_ADDED ? m->list[e->list + song] : e->text, HIST_PATH));
+}
+
+bool history_same_artist(const hist_month_t *m, uint32_t i)
+{
+    const hist_entry_t *e = &m->e[i];
+    for (uint32_t k = 1; k < e->songs; k++) if (strcmp(field(m, m->list[e->list + k], HIST_ARTIST), history_text(m, i, HIST_ARTIST))) return false;
+    return true;
 }
 
 void history_full_path(const hist_month_t *m, uint32_t i, char *out, size_t n)

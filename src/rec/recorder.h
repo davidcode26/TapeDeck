@@ -7,12 +7,12 @@
  * ordering is what guarantees the next song's title never lands on the
  * previous file.
  *
- *  TYPE I · DIRECT (M1):  raw AAC AUs (IDF already strips LATM) ─▶ m4a_writer ─▶ SD
- *  TYPE II · OPUS  (M2):  decode ─▶ Opus ─▶ Ogg ─▶ SD
+ *  PHONE, AAC:           raw AAC AUs (IDF already strips LATM) ─▶ m4a_writer ─▶ SD
+ *  PHONE, SBC:            decode ─▶ Opus ─▶ Ogg ─▶ SD
  *  MIC:                   48 kHz PCM ─▶ Opus ─▶ Ogg ─▶ SD, each clip named after its start time,
  *                         or PCM in any format ─▶ WAV ─▶ SD
  *
- *  RADIO:                 frames as the station sends them ─▶ .mp3 or .m4a, whatever the TYPE
+ *  RADIO:                 frames as the station sends them ─▶ .mp3 or .m4a
  *
  * A card that fills up ends the tape while there is still room to finish its files properly.
  *
@@ -42,7 +42,7 @@ void      recorder_unready(void);       /* and forget them */
 uint32_t  recorder_ready_ms(void);      /* kept so far */
 /* wav: the microphone's sound goes into a WAV file in this format, NULL: Opus. With anything other than
  * the two formats above it comes by recorder_push_raw. */
-esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wav, bool flac);   /* flac: rather than WAV, if it can hold that */
+esp_err_t recorder_start(rec_input_t input, const wav_fmt_t *wav, bool flac);   /* flac: rather than WAV, if it can hold that */
 void      recorder_pause(bool paused);
 bool      recorder_is_running(void);
 bool      recorder_is_paused(void);

@@ -28,16 +28,38 @@ if [ ! -f "$LIB" ]; then
   mv "$LIB.tmp" "$LIB"
 fi
 
-rm -rf "$OUT/pictures" && mkdir -p "$OUT/pictures"
+rm -rf "$OUT/pictures" "$OUT/run" "$OUT/o" && mkdir -p "$OUT/pictures" "$OUT/run" "$OUT/o"
+cat > "$OUT/cc" <<EOF
+#!/bin/sh
+exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C -DTD_ROOT='"card"' \\
+  -I"$ROOT/test/host/fake" -I"$ROOT/src" -isystem "$LVGL" "\$@"
+EOF
+chmod +x "$OUT/cc"
+
+echo "== the deck's code"
+export OUT
+(cd "$ROOT/src" && ls ui/*.c ui/fonts/*.c lib/*.c dsp/effects.c dsp/pcm_conv.c dsp/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c play/media_read.c play/mp3_file.c \
+   radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|lyrics_find" \
+   | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
+
+run() # test_$1.c, $2.c for what is called and not needed, and the objects
+{
+  t=$1 stubs=$2; shift 2
+  "$OUT/cc" "$HERE/test_$t.c" "$HERE/$stubs.c" "$@" "$LIB" -lm -o "$OUT/run/test_$t" || return 1
+  mkdir -p "$OUT/run/$t" && cd "$OUT/run/$t" && COVERS="$HERE/covers" "$OUT/run/test_$t"
+}
+set --
+for f in ui_cassette ui_lyrics ui_next ui_parts ui_stripes ui_text ui_marker_15 ui_marker_17 ui_marker_22 ui_marker_28 ui_marker_40 artwork stripes lyrics; do set -- "$@" "$OUT/o/$f.o"; done
+TESTS="case words"; PAGES="deck library history settings radio workbench"
+for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
+for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
+wait
 bad=0
-for t in case words; do
-  echo "== $t"
-  # shellcheck disable=SC2086
-  "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C \
-     -I"$ROOT/test/host/fake" -I"$ROOT/src" -isystem "$LVGL" "$HERE/test_$t.c" "$HERE/stubs.c" \
-     "$ROOT"/src/ui/ui_cassette.c "$ROOT"/src/ui/ui_lyrics.c "$ROOT"/src/ui/ui_next.c "$ROOT"/src/ui/ui_parts.c "$ROOT"/src/ui/ui_stripes.c "$ROOT"/src/ui/ui_text.c "$ROOT"/src/ui/fonts/*.c \
-     "$ROOT/src/lib/artwork.c" "$ROOT/src/lib/stripes.c" "$ROOT/src/lib/lyrics.c" "$LIB" -lm -o "$OUT/test_$t"
-  (cd "$OUT/pictures" && COVERS="$HERE/covers" "$OUT/test_$t") || bad=1
+for t in $TESTS $PAGES; do
+  grep -v "songs (.* read, " "$OUT/run/$t.log" || true
+  [ ! -f "$OUT/run/$t/fail.ppm" ] || mv "$OUT/run/$t/fail.ppm" "$OUT/pictures/fail_$t.ppm"
+  [ "$(cat "$OUT/run/$t.rc")" = 0 ] || { grep -q "^$t: FAILED" "$OUT/run/$t.log" || echo "$t: FAILED, stopped early"; bad=1; }
+  for f in "$OUT/run/$t"/*.ppm; do [ ! -f "$f" ] || mv "$f" "$OUT/pictures/"; done
 done
 
 python3 -I - "$OUT/pictures" <<'EOF'

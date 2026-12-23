@@ -1,0 +1,334 @@
+/* The player itself, winding: real files and readers, pretend codecs and speakers. The sound says where it is from: at t ms
+ * into a song it is t / 2, so what comes out tells place, direction, speed and loudness. In real time: the player watches a clock. */
+#include "fake.h"
+#include "app/app_events.h"
+#include "app/app_state.h"
+#include "audio/spk_out.h"
+#include "audio/usb_spk.h"
+#include "audio/vu.h"
+#include "bt/bt_avrc_play.h"
+#include "bt/bt_source.h"
+#include "encoder/impl/esp_aac_enc.h"
+#include "lib/cover.h"
+#include "lib/library.h"
+#include "play/play_queue.h"
+#include "play/player.h"
+#include "play/wind.h"
+#include "radio/radio.h"
+#include "rec/m4a_writer.h"
+#include "rec/ogg_opus_writer.h"
+#include "rec/recorder.h"
+#include "rec/wav_file.h"
+#include <math.h>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)
+#define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
+
+/* ---- songs ---- */
+enum { WAV, OPUS, MP3, AAC, SERVED, SONGS };
+#define LONG_MS 60000
+static char s_path[SONGS][300];
+static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3 };
+static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
+
+static void make(const char *dir)
+{
+    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3" };
+    for (int i = 0; i < SONGS; i++) snprintf(s_path[i], sizeof s_path[i], "%s/%d.%s", dir, i, ext[i]);
+    const wav_fmt_t f = { 48000, 2, 16, false };
+    wav_writer_t *w = wav_open(s_path[WAV], &f); CHECK(w);
+    static int16_t b[LONG_MS * 48 * 2];
+    for (int i = 0; i < LONG_MS * 48; i++) b[2 * i] = b[2 * i + 1] = at_ms(i / 48.0);
+    CHECK(!wav_write(w, b, sizeof b) && !wav_close(w, &(rec_tags_t){ 0 }));
+    oo_writer_t *o = oo_open(s_path[OPUS], 2, 48000, 312, &(rec_tags_t){ 0 }, 0); CHECK(o);
+    for (int32_t i = 0; i < LONG_MS / 20 + 1; i++) { uint8_t p[60] = { 0xfc }; memcpy(p + 1, &i, 4); CHECK(!oo_write_packet(o, p, sizeof p, 960)); }
+    CHECK(!oo_close(o, &(rec_tags_t){ 0 }, LONG_MS * 48, NULL));
+    FILE *m = fopen(s_path[MP3], "wb"); CHECK(m);
+    for (int32_t i = 0; i < LONG_MS * 441 / 11520; i++) {
+        const size_t n = (size_t)((i + 1) * 18432000LL / 44100 - i * 18432000LL / 44100);       /* 128 kbit/s, some padded */
+        uint8_t p[418] = { 0xFF, 0xFB, n > 417 ? 0x92 : 0x90, 0 }; memcpy(p + 40, &i, 4); CHECK(fwrite(p, n, 1, m) == 1);
+    }
+    fclose(m);
+    uint8_t asc[2];
+    m4a_aac_lc_asc(44100, 2, asc);
+    m4a_writer_t *a = m4a_open(s_path[AAC], 44100, 2, asc, 2); CHECK(a);
+    for (int32_t i = 0; i < LONG_MS * 441 / 10240; i++) { uint8_t p[300] = { 0x21 }; memcpy(p + 1, &i, 4); CHECK(!m4a_write_au(a, p, sizeof p)); }
+    CHECK(!m4a_close(a, &(m4a_tags_t){ 0 }));
+}
+
+/* ---- codecs: a frame holds its number; the decoder makes the sound that belongs there ---- */
+static _Atomic int s_skip;                                            /* what the encoder of the open file put in front */
+static esp_audio_err_t sound(esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f, int at, int n, int rate)
+{
+    int32_t k;
+    memcpy(&k, in->buffer + at, 4);
+    CHECK(o->len >= (uint32_t)n * 4);
+    for (int i = 0; i < n; i++) ((int16_t *)o->buffer)[2 * i] = ((int16_t *)o->buffer)[2 * i + 1] = at_ms(((double)k * n + i - s_skip) * 1000 / rate);
+    o->decoded_size = (uint32_t)n * 4;
+    in->consumed = in->len;
+    f->channel = 2;
+    f->sample_rate = (uint32_t)rate;
+    return 0;
+}
+esp_audio_err_t esp_opus_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = malloc(1); return 0; }
+esp_audio_err_t esp_opus_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; return sound(i, o, f, 1, 960, 48000); }
+esp_audio_err_t esp_opus_dec_close(void *h) { free(h); return 0; }
+esp_audio_err_t esp_opus_dec_reset(void *h) { (void)h; return 0; }
+esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = malloc(1); return 0; }
+esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f)
+{ (void)h; return i->buffer[0] == 0xFF ? sound(i, o, f, 40, 1152, 44100) : sound(i, o, f, 1, 1024, 44100); }
+esp_audio_err_t esp_aac_dec_close(void *h) { free(h); return 0; }
+esp_audio_err_t esp_aac_enc_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = malloc(1); return 0; }
+esp_audio_err_t esp_aac_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o)
+{ (void)h; CHECK(i->len == 4096); o->buffer[0] = 0xEE; memcpy(o->buffer + 1, i->buffer, 2); o->encoded_bytes = 3; return 0; }
+esp_audio_err_t esp_aac_enc_get_frame_size(void *h, int *in, int *out) { (void)h; *in = 4096; *out = 1536; return 0; }
+void esp_aac_enc_close(void *h) { free(h); }
+esp_audio_err_t esp_sbc_enc_open(void *c, uint32_t n, void **h) { (void)c; (void)n; (void)h; return -1; }
+esp_audio_err_t esp_sbc_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o) { (void)h; (void)i; (void)o; return -1; }
+esp_audio_err_t esp_sbc_enc_get_frame_size(void *h, int *in, int *out) { (void)h; (void)in; (void)out; return -1; }
+void esp_sbc_enc_close(void *h) { (void)h; }
+
+/* ---- speakers ---- */
+static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
+static int16_t s_out[48000 * 60]; static size_t s_n;            /* what the board's speaker was given */
+static _Atomic bool s_bt, s_run;
+static _Atomic int s_whole, s_coded, s_last_whole;            /* Bluetooth: frames of the file, and frames made here */
+bool spk_out_selected(void) { return !s_bt; }
+bool spk_out_start(void) { s_run = true; return true; }
+void spk_out_stop(void) { s_run = false; }
+bool spk_out_running(void) { return s_run; }
+bool spk_out_write(const int16_t *p, size_t n)
+{
+    pthread_mutex_lock(&s_m);
+    for (size_t i = 0; i < n && s_n < sizeof s_out / 2; i++) { CHECK(p[2 * i] == p[2 * i + 1]); s_out[s_n++] = p[2 * i]; }
+    pthread_mutex_unlock(&s_m);
+    return true;
+}
+static const bt_src_link_t k_link = { .codec = TD_CODEC_AAC, .sample_rate = 44100, .channels = 2, .mtu = 1000 };
+static const td_codec_info_t k_codec;
+const bt_src_link_t *bt_source_link(void) { return &k_link; }
+const td_codec_info_t *bt_source_codec(void) { return &k_codec; }
+bool bt_source_connected(void) { return s_bt; }
+bool bt_source_streaming(void) { return s_bt && s_run; }
+void bt_source_stream_start(void) { s_run = true; }
+void bt_source_stream_stop(void) { s_run = false; }
+esp_err_t bt_source_send(const uint8_t *d, size_t len, uint16_t frames, uint32_t ts)
+{
+    (void)ts; CHECK(frames == 1);
+    if (d[0] == 0xEE) { s_coded++; return 0; }
+    int32_t k; CHECK(len == 300 && d[0] == 0x21); memcpy(&k, d + 1, 4); s_last_whole = k; s_whole++;
+    return 0;
+}
+bool usb_spk_selected(void) { return false; }
+bool usb_spk_ready(void) { return false; }
+bool usb_spk_start(void) { return false; }
+void usb_spk_stop(void) { }
+bool usb_spk_running(void) { return false; }
+uint32_t usb_spk_rate(void) { return 48000; }
+void usb_spk_map(cm_map_t *m) { cm_default(m, 2); }
+bool usb_spk_write(const int16_t *p, size_t n) { (void)p; (void)n; return false; }
+uint32_t usb_spk_queued_us(void) { return 0; }
+
+/* ---- the rest of the deck ---- */
+static deck_settings_t s_cfg; deck_settings_t *app_settings(void) { return &s_cfg; }
+int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
+static _Atomic int s_state = -1, s_ended; static _Atomic uint32_t s_song = LIB_NONE;
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
+{
+    (void)n;
+    if (id == TD_EVT_PLAYBACK_STATE) s_state = *(const td_play_state_t *)d;
+    if (id == TD_EVT_PLAYBACK_TRACK) s_song = ((const td_now_playing_t *)d)->id;
+    if (id == TD_EVT_PLAYBACK_ENDED) s_ended++;
+    return 0;
+}
+bool library_get(uint32_t id, lib_track_t *t)
+{
+    if (id >= SONGS) return false;
+    *t = (lib_track_t){ .id = id, .format = k_fmt[id], .duration_ms = LONG_MS, .sample_rate = 48000, .channels = 2, .served = id == SERVED, .size = 1000000 };
+    snprintf(t->path, sizeof t->path, "%.255s", s_path[id]);
+    return true;
+}
+bool library_served(uint32_t id) { return id == SERVED; }
+bool library_has(uint32_t id) { return id < SONGS; }
+uint32_t library_count(void) { return SONGS; }
+uint32_t library_queue(uint32_t *ids, uint32_t cap, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)cap; (void)sh; (void)seed; (void)first; CHECK(0); return 0; }
+uint32_t library_arrange(uint32_t *ids, uint32_t n, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)sh; (void)seed; (void)first; return n; }
+cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len) { (void)t; (void)img; (void)len; return COVER_NONE; }
+void bt_avrc_play_set_track(const td_now_playing_t *np) { (void)np; }
+void bt_avrc_play_set_status(td_play_state_t st, uint32_t ms) { (void)st; (void)ms; }
+void bt_avrc_play_set_art(const uint8_t *j, size_t n, uint32_t id) { (void)j; (void)n; (void)id; }
+void bt_avrc_play_set_art_path(const char *p) { (void)p; }
+void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t rate, uint32_t in) { (void)p; (void)n; (void)ch; (void)rate; (void)in; }
+void vu_feed_aac(const uint8_t *a, size_t n, uint32_t rate, uint8_t ch, uint32_t in, vu_pcm_t *p) { (void)a; (void)n; (void)rate; (void)ch; (void)in; if (p) memset(p, 0, sizeof *p); }
+void vu_reset(void) { }
+void radio_tune(const station_t *s) { (void)s; }
+void radio_play(const radio_file_t *f) { (void)f; }
+bool radio_follow(const radio_file_t *f) { (void)f; return false; }
+void radio_off(void) { }
+radio_state_t radio_state(void) { return RADIO_JOINING; }
+radio_trouble_t radio_trouble(void) { return 0; }
+bool radio_is_song(void) { return true; }
+void radio_station(station_t *o) { memset(o, 0, sizeof *o); }
+uint32_t radio_ahead_ms(void) { return 0; }
+bool radio_any(void) { return false; }
+radio_got_t radio_read(uint8_t *b, size_t cap, size_t *len, air_fmt_t *f, radio_song_t *s) { (void)b; (void)cap; (void)len; (void)f; (void)s; return 0; }
+void radio_trim(uint32_t *s, uint64_t *t) { *s = 0; *t = 0; }
+uint64_t radio_at(void) { return 0; }
+uint32_t recorder_radio(void) { return 0; }
+void recorder_radio_codec(const td_codec_info_t *c) { (void)c; }
+void recorder_radio_song(const char *a, const char *t, bool j) { (void)a; (void)t; (void)j; }
+esp_err_t recorder_radio_frame(const uint8_t *data, size_t len) { (void)data; (void)len; return 0; }
+
+/* ---- one piece, of every kind of file ---- */
+static void pieces(int song)
+{
+    static uint8_t buf[65536];
+    media_info_t mi;
+    media_reader_t *r = mr_open(s_path[song], &mi); CHECK(r);
+    static decoder_t d; CHECK(decoder_open(&d, &mi));
+    s_skip = mi.pre_skip;
+    wind_t w = { 0 };
+    for (int back = 0; back < 2; back++)
+        for (uint32_t from = 0; from < LONG_MS - 1000; from += 7777) {
+            CHECK(wind_piece(&w, r, &mi, &d, buf, sizeof buf, from, back) == 1);
+            const size_t n = d.rate * WIND_PIECE_MS / 1000;
+            CHECK(w.ch == 2 && w.frames == n && !w.pcm[0] && !w.pcm[2 * n - 1]);
+            for (size_t i = n / 10; i < n * 9 / 10; i += 97) {
+                const double ms = from + (double)(back ? n - 1 - i : i) * 1000 / d.rate;
+                if (abs(w.pcm[2 * i] - at_ms(ms) / 4) > (song == MP3 ? 4 : 1))      /* its places are estimated: a frame */
+                    { fprintf(stderr, "song %d from %u back %d sample %zu: %d, not %d\n", song, from, back, i, w.pcm[2 * i], at_ms(ms) / 4); CHECK(0); }
+            }
+        }
+    CHECK(wind_piece(&w, r, &mi, &d, buf, sizeof buf, LONG_MS + 100, false) == 0);
+    const int last = wind_piece(&w, r, &mi, &d, buf, sizeof buf, mi.duration_ms - 100, false);
+    CHECK(last == 1 && w.frames && w.frames < d.rate / 5);
+    wind_free(&w);
+    decoder_close(&d);
+    mr_close(r);
+}
+
+/* ---- the player ---- */
+static void forget(void) { pthread_mutex_lock(&s_m); s_n = 0; pthread_mutex_unlock(&s_m); }
+static int now_sound(void) { int v = 0; pthread_mutex_lock(&s_m); if (s_n > 400) v = s_out[s_n - 400]; pthread_mutex_unlock(&s_m); return v; }
+
+static void play(uint32_t song, uint32_t from)
+{
+    media_info_t mi;
+    if (song != SERVED) { mr_close(mr_open(s_path[song], &mi)); s_skip = mi.pre_skip; }
+    uint32_t *ids = malloc(2 * sizeof *ids);
+    ids[0] = song; ids[1] = WAV;
+    s_song = LIB_NONE;
+    CHECK(player_play_list(ids, 2, LIB_NONE, false) == ESP_OK);
+    SOON(s_song == song);
+    (void)from;
+}
+
+/* While it winds: the sound goes that way within each piece, is a quarter as loud and an octave up. Returns where it was last. */
+static double listen_back(int dir, double from)
+{
+    pthread_mutex_lock(&s_m);
+    int right = 0, wrong = 0;
+    double last = from;
+    for (size_t i = 0; i + 960 < s_n; i += 480) {
+        const int a = s_out[i], b = s_out[i + 960];             /* 20 ms: 40 of the song, so 20 / 4 */
+        if (a < 200 || b < 200 || abs(b - a) > 12) continue;    /* the edge of a piece */
+        if (abs(b - a - dir * 5) <= 2) right++; else wrong++;
+        last = b * 8.0;
+    }
+    printf("   %+d: %d of %d as they should be, heard last %.1f s\n", dir, right, right + wrong, last / 1000);
+    CHECK(right > 50 && wrong * 10 < right);
+    pthread_mutex_unlock(&s_m);
+    return last;
+}
+
+static void winds(uint32_t song)
+{
+    printf("  song %u\n", song);
+    play(song, 0);
+    SOON(now_sound() > 100);                                  /* at 200 ms, as loud as it is */
+    CHECK(player_can_wind());
+    player_wind(1);
+    SOON(player_winding() == 1);
+    forget();
+    usleep(3000000);
+    double at = listen_back(1, 0);
+    CHECK(at > 9000 && at < 14500);                           /* 3 s at 4 times */
+    player_wind(0);
+    SOON(!player_winding());
+    forget();
+    SOON(now_sound() > 1000);
+    double on = now_sound() * 2.0;
+    printf("   goes on at %.1f s\n", on / 1000);
+    CHECK(fabs(on - at) < 2500);
+    usleep(200000);
+    CHECK(now_sound() * 2.0 > on + 50 && now_sound() * 2.0 < on + 900);      /* at its own speed */
+
+    player_wind(-1);
+    SOON(player_winding() == -1);
+    forget();
+    usleep(1200000);
+    const double back = listen_back(-1, on);
+    CHECK(back < on - 2500 && back > on - 8000);
+    player_wind(0);
+    SOON(!player_winding());
+    forget();
+    SOON(now_sound() > 400);
+    CHECK(fabs(now_sound() * 2.0 - back) < 1800);
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2);
+    make(argv[1]);
+    for (int i = WAV; i <= AAC; i++) pieces(i);
+
+    CHECK(player_init() == ESP_OK);
+    for (uint32_t i = WAV; i <= AAC; i++) winds(i);
+
+    /* back to the start: it plays on from there, though the key is still held */
+    player_wind(-1); SOON(player_winding() == -1); SOON(!player_winding());
+    forget(); SOON(now_sound() > 20); CHECK(now_sound() < 700);
+    usleep(300000); CHECK(!player_winding() && s_song == AAC && s_state == TD_PLAY_PLAYING);
+    player_wind(0);
+
+    /* another key while it winds */
+    player_wind(1); SOON(player_winding() == 1); usleep(200000);
+    s_skip = 0;
+    player_next(); SOON(s_song == WAV); CHECK(!player_winding());
+    player_wind(0);
+
+    /* paused: heard while the key is down, and paused again further on */
+    SOON(now_sound() > 50); player_pause(true); SOON(s_state == TD_PLAY_PAUSED);
+    player_wind(1); SOON(player_winding() == 1); forget(); usleep(1500000);
+    const double at = listen_back(1, 0);
+    player_wind(0); SOON(s_state == TD_PLAY_PAUSED && !player_winding() && !s_run);
+    forget(); usleep(200000); CHECK(!s_n);
+    player_pause(false); SOON(now_sound() > 1000); CHECK(fabs(now_sound() * 2.0 - at) < 1500);
+
+    /* to the end of the last song: that is the end of the tape */
+    CHECK(!s_ended);
+    player_wind(1); for (int i = 0; i < 20000 && !s_ended; i++) usleep(1000);
+    CHECK(s_ended == 1 && s_state == TD_PLAY_STOPPED && !player_winding() && !player_can_wind());
+    player_wind(0);
+
+    /* a music server's song: nothing at all */
+    play(SERVED, 0);
+    CHECK(!player_can_wind());
+    player_wind(1); usleep(300000); CHECK(!player_winding()); player_wind(0);
+
+    /* AAC goes to a Bluetooth speaker as it is; winding it has to be made anew, and afterwards it goes as it is again */
+    player_stop(); SOON(s_state == TD_PLAY_STOPPED);
+    s_bt = true;
+    play(AAC, 0);
+    SOON(s_whole > 30); CHECK(!s_coded);
+    player_wind(1); SOON(player_winding() == 1); usleep(1500000);
+    CHECK(s_coded > 30);
+    const int w0 = s_whole, l0 = s_last_whole;
+    player_wind(0); SOON(!player_winding()); SOON(s_whole > w0 + 10);
+    const int c0 = s_coded; usleep(300000); CHECK(s_coded == c0);
+    printf("  Bluetooth: from frame %d to %d\n", l0, s_last_whole);
+    CHECK(s_last_whole > l0 + 100 && s_last_whole < l0 + 500);     /* 1.5 s at 4 times: 6 s, 260 frames */
+    puts("winding ok");
+    fflush(stdout);
+    _exit(0);                                                 /* the player's task has no end */
+}

@@ -42,6 +42,7 @@ void      bt_source_disconnect(void);
 bool      bt_source_connected(void);
 const char *bt_source_peer_name(void);
 bool      bt_source_last(uint8_t bda[6]);           /* the remembered one; false: there is none */
+bool      bt_source_headset(uint8_t bda[6], char *name, size_t cap);      /* the last one with a microphone; name may be NULL */
 void      bt_source_last_name(char *out, size_t cap);  /* its name, "" if not known */
 
 /* Valid after TD_EVT_SPEAKER_CODEC. */

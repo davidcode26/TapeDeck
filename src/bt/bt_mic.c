@@ -139,12 +139,12 @@ static bool make_silence(void)
     return done;
 }
 
-bool bt_mic_known(void) { uint8_t b[6]; return bt_source_last(b); }
+bool bt_mic_known(void) { uint8_t b[6]; return bt_source_headset(b, NULL, 0); }
 
 esp_err_t bt_mic_start(void)
 {
     if (s_want) return ESP_OK;
-    if (!bt_source_last(s_bda) || bt_core_init() != ESP_OK) return ESP_ERR_NOT_FOUND;
+    if (!bt_source_headset(s_bda, NULL, 0) || bt_core_init() != ESP_OK) return ESP_ERR_NOT_FOUND;
     if (!s_hp && !(s_hp = hp_create())) return ESP_ERR_NO_MEM;
     if (!make_silence()) return ESP_FAIL;
     if (!s_lock && !(s_lock = xSemaphoreCreateMutex())) return ESP_ERR_NO_MEM;

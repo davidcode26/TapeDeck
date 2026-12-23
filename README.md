@@ -4,15 +4,14 @@
 microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
 and a live microphone make it a small karaoke machine.
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
 
 Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It appears on your phone as a Bluetooth speaker
 called *Tape Deck*, records whatever you play to microSD as tagged files with album art, and plays them back
 to any Bluetooth speaker. The UI looks like a cassette deck.
 
-- `TYPE I · DIRECT`: AAC from the phone is remuxed into `.m4a` bit-for-bit (no extra loss)
-- `TYPE II · OPUS`: the best codec the phone offers is decoded and re-encoded to Opus
+- `BLUETOOTH`: the AAC it sends goes into `.m4a` bit-for-bit (no extra loss). A phone that sends no AAC is recorded to Opus
 - `MIC`: the two on-board microphones, in stereo, encoded to Opus as you record
 - `USB MIC`: a USB microphone or audio interface: mono or stereo to Opus, or up to 32 inputs and 192 kHz to WAV or FLAC
 - `BT MIC`: the microphone of the Bluetooth headset you listen with, in call quality
@@ -109,14 +108,14 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
 - The battery icon appears only when a battery is connected, because the fuel gauge (BQ27220) runs from it.
   The gauge estimates charge from a stored battery capacity that Tape Deck doesn't set, so the percentage
   can be off if your battery's capacity is different.
-- **On battery the screen also times out while recording or playing** (after **Settings › Blank screen after**; tap
-  to wake it). Plugged in, it stays on. The board has no signal for external power, so Tape Deck checks
+- **On battery the screen also times out while recording or playing** (after a minute; tap
+  to wake it), and comes on for ten seconds at each new song. Plugged in, it stays on. The board has no signal for external power, so Tape Deck checks
   whether the battery is discharging, which can take about 10 seconds to notice.
 - **It sleeps to save the battery.** On battery, with the screen dark and nothing playing, recording or converting, the deck goes into
-  light sleep after a few seconds and a tap wakes it. After 10 more minutes (**Settings › On battery, asleep: touch wakes for**) the touch
+  light sleep after a few seconds and a tap wakes it. After 30 more minutes the touch
   screen and the SD card go off as well, and only **BOOT** wakes it. That press does nothing else. If it was left paused, or
   waiting for a phone or speaker, it stops after 15 minutes first; PLAY picks the song up where it was. It stays awake while anything is plugged into
-  USB or the battery is charging. With **Blank screen after › Never** it doesn't sleep at all.
+  USB or the battery is charging.
 - **Power log:** on battery the deck writes what it was doing and what that cost to `TapeDeck/power.csv`: seconds, mA, mW,
   volts and mAh for every stretch of playing, recording, idling or sleeping. The draw while asleep is worked out from the charge used, in whole mAh, so
   let it sleep for a few hours to get a good figure.
@@ -135,16 +134,30 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
 4. **PLAY** pauses and resumes. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
    Long-press **PLAY** (or **STOP**) to finish.
 
-Tap the **TYPE** box in the top bar (while stopped or in standby) to switch:
+The keys on the screen carry symbols only: ● REC, ▶ PLAY, ⏮ REW, ⏭ F.FWD, ■ ⏏ STOP/EJECT and ⏸ PAUSE. They spring back, and their lights
+show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. REC blinks while it waits for the music or is paused, PLAY
+while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the library.
 
-- **TYPE I · DIRECT** → `NN Title.m4a`: the phone's AAC kept bit-for-bit. A phone that only sends SBC is
-  recorded as Opus instead (the deck tells you).
-- **TYPE II · OPUS** → `NN Title.opus`: any phone, decoded and re-encoded to Opus 160 kbps.
-- **MIC**, **USB MIC**, **BT MIC**: record a microphone instead of a phone (next section). The last two appear only
-  when a USB microphone is plugged in, or a speaker or headset is remembered.
+**Tap ⏮ or ⏭ to skip, hold them to wind.** Songs on the card are heard while they wind, forwards or backwards: quieter, an octave up, and
+at 4 times the speed. Let go, and it plays on from there. Rewind and fast-forward on a
+Bluetooth speaker do the same. Songs on a music server, the radio and a phone being recorded can't be wound, so holding does nothing there.
+
+**The top bar has two lists.** The left one is what REC records; it can't be changed while a tape
+is recorded. The right one is where PLAY plays.
+
+- **Wait for Bluetooth** (a phone, or anything else that plays over it; connect it or pair it after REC) → `NN Title.m4a`: its AAC kept bit-for-bit. A phone that only sends SBC is recorded to `NN Title.opus`
+  instead (the deck tells you, and the list then offers its bitrate). Otherwise there is nothing to set.
+- **Microphones**, **USB microphone**, or your **Bluetooth headset**, by its name once you have connected one: pick one, and the same list shows **VOICE MODE**, OPUS, FLAC or WAV (next section), and
+  the bitrate for Opus (96 to 256 kbps) or, for a USB microphone to FLAC or WAV, the highest rate (48, 96 or 192 kHz). Tap beside the list to close it.
+
+With a microphone chosen, **LEVELS** in the top bar gets it ready, as REC does, and drops AUTO and a fader, with the meter live below; with
+an audio interface it opens **INPUTS**. STOP goes back.
+
+The cassette's body shows how many hours of blank tape are left, and so does the list. It follows every choice: source, format, bitrate, voice mode and, for
+a USB device, its picked inputs. With the radio on it goes by the station's bitrate. For Opus it is close to exact; FLAC is a guess, at 60 % of WAV.
 
 On an exFAT card one Opus recording can run until the card is full (about 14 hours per GB at 160 kbps). FAT32
-allows 4 GB a file, about 58 hours; Tape Deck then goes on in a new file without a gap. Type I does the same
+allows 4 GB a file, about 58 hours; Tape Deck then goes on in a new file without a gap. An `.m4a` does the same
 after about 6½ hours.
 
 **MONITOR** lets you hear the recording: on a USB speaker or headphones, or the deck's own speaker. Tap it to go from one to the next to
@@ -160,32 +173,33 @@ options → Bluetooth audio codec picks AAC or SBC.
 
 ## Record with the microphones
 
-1. Tap the **TYPE** box until it says **MIC** (or **Settings › Record from**), then press **REC**. The meter
+1. Pick **Microphones** from the left list in the top bar, then press **REC**. The meter
    moves but nothing is recorded yet.
 2. Leave the level on **AUTO**, where the codec chip adjusts the gain, or tap it for **MANUAL** and set the
    fader so that loud moments stay just below the red. *TOO LOUD* means the sound is being clipped. On the
    Korvo-1, VOL± moves the fader too.
-3. Press **PLAY** (or **REC** again) to start the tape, **PAUSE** to leave something out, **SPLIT** to begin a new
+3. The deck waits, paused. Press **PAUSE** (or **PLAY**, or **REC** again) to start the tape, **PAUSE** again to leave something out, **SPLIT** to begin a new
    file, **STOP** to finish.
 
-**The last seconds before PLAY** are on the tape too, so you don't miss a start: in standby the deck keeps the last 5 seconds in
+**The last seconds before the start** are on the tape too, so you don't miss a start: in standby the deck keeps the last 5 seconds in
 memory and shows how many it has. It works for every microphone, and the clip is named after its real start. Eight inputs of 24 bits at
-48 kHz leave room for about 1.8 seconds, stereo at 96 kHz for 3.6. Nothing is written to the card until you press PLAY. To turn it off:
+48 kHz leave room for about 1.8 seconds, stereo at 96 kHz for 3.6. Nothing is written to the card until the tape starts. To turn it off:
 **Settings › Microphones start the tape**.
 
-**Noise reduction** (Settings, off by default) is for speech. It learns the steady background, such as a fan, hiss or
+**VOICE MODE** (in the top bar's source list) is noise reduction for speech. The deck remembers it for each kind of microphone; for a Bluetooth
+headset it's on from the start. It learns the steady background, such as a fan, hiss or
 ventilation, and turns it down by up to 20 dB, recording 16 kHz mono at up to 32 kbps. It can't separate voices: with
 people talking all around, as in a café, the pauses get quieter but the speaker stands out no better. Get the
 microphones close, and leave it off for music. A recording made with it can't be undone; to decide later, record without it and use the
 **speech filter** in the workbench.
 
-Without it, files are 48 kHz stereo Opus at the bitrate in Settings. Either way they are named after the time they started and filed under
+Without it, files are 48 kHz stereo Opus at the bitrate picked in the source list. Either way they are named after the time they started and filed under
 `Library/Microphones/Tape NN/`. Without the clock set they are called *Track NN*. Clips under a second are dropped.
 Deck sounds are silent and the speaker amplifier is off meanwhile, so neither ends up on the tape.
 
 ### USB microphones
 
-Plug it in, and the deck shows its name and offers **USB MIC**. Levels, tape keys, noise reduction and files work as
+Plug it in, and the deck shows its name and offers **USB MIC**. Levels, tape keys, voice mode and files work as
 above; the **MANUAL** fader runs from −6 to +27 dB. The deck uses 48 kHz where the microphone offers it and
 otherwise converts. The speaker button beside the level is the monitor. For microphones it works only over USB: use headphones, or it may howl. While it's on,
 **REW** and **F.FWD** become **VOL−** and **VOL+**. Pulling the microphone out stops the tape and keeps what was recorded.
@@ -204,21 +218,22 @@ Gains can be changed while recording, the inputs and the rate only before. The d
 
 ### FLAC or WAV instead of Opus
 
-**Settings › Microphones record to** has two choices that keep every sample:
+The top bar's source list has two choices that keep every sample:
 
 - **FLAC (no loss)**: typically 50 to 70 % of the size of WAV, and it holds the title, artist and cover. Up to 8 channels; above that the deck records WAV.
 - **WAV**: for programs that don't read FLAC, and for more than 8 channels.
 
 A USB microphone is then recorded at its own rate and resolution, up to the 48, 96 or 192 kHz you allow. AUTO level is off; set the gains on
-the **INPUTS** screen. Turn noise reduction off, or it's 16 kHz speech. More than two inputs never go to Opus: the deck
+the **INPUTS** screen. Turn voice mode off, or it's 16 kHz speech. More than two inputs never go to Opus: the deck
 records WAV then, or FLAC if you chose it. It plays all the channels, mixed to fit the speaker. Eight channels of 24-bit
 at 96 kHz fill 8 GB an hour as WAV, and not every card may keep up. How many channels the chip can pack into FLAC at high rates
 is an estimate until it's measured on a board: stereo at any rate and 8 channels at 48 kHz should be fine, 8 channels at 192 kHz probably not.
 
 ### Bluetooth headsets
 
-Connect the headset once as a speaker (**PLAY**, then pick it), then choose **BT MIC** and press **REC**. The deck
-calls the last speaker it used, the way a phone would, and says when the microphone is on. **PLAY** starts the tape.
+Connect the headset once as a speaker (the list at the top right, **FIND ANOTHER**). The deck asks it whether it has a microphone; if so,
+its name appears in the list of sources, and stays there until you forget it or connect another headset. Choose it and press **REC**. The deck
+calls it, the way a phone would, and says when the microphone is on. **PAUSE** starts the tape.
 
 Bluetooth only opens a headset's microphone in a phone call, so the sound is mono at 16 kHz, or 8 kHz with older
 headsets, and you can't listen to music while recording. For better sound use the on-board or a USB microphone.
@@ -226,9 +241,9 @@ headsets, and you can't listen to music while recording. For better sound use th
 ## Try playing
 
 1. Record a few songs first (above), or copy your own music onto the card (next section).
-2. Press **PLAY** (or tap the cassette). The tape carousel opens, with the speaker dial in
-   a drawer on the right. Put your speaker in pairing mode and tap it; next time it reconnects
-   on its own.
+2. Press **PLAY**: it goes on where you stopped, on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
+   deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
+   To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
    then a song. The deck shows it on the cassette with the route, e.g. `AAC passthrough ✓` or
    `Opus → SBC 44 kHz`. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
@@ -341,10 +356,18 @@ first start after copying thousands of songs takes a while but you can already p
 ## History
 
 The calendar button on the deck (or **HISTORY** in the library) opens a paper calendar and a diary of every song
-played or recorded. Highlighter strokes show how long you listened each day; tap a day to read it, tap a song
+played, recorded or added. Highlighter strokes show how long you listened each day; tap a day to read it, tap a song
 to play on from there, or play the whole day again.
 
+- **Each line is one thing that happened:** something you heard, something you recorded (marked **REC**), or both. A radio song
+  you tape is one line, and so is a phone's song you record with **MONITOR** on. The hours count only what you heard; recording
+  a microphone never counts as listening.
+- **New songs** get a blue **ADDED** tag and a blue dot on the calendar: those copied from a music server, and those a computer put
+  on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. **PLAY THIS DAY** leaves
+  them out, since you haven't heard them yet. The first look at a card full of music isn't written down.
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
+- **Streamed music is written down too**, recorded or not. A music server's songs play again from here while the deck is connected to it.
+  Radio songs can't, unless you recorded them: then the line plays the recording.
 - **It needs the clock.** Set it once under **Settings › Clock** or on the calendar. On the Waveshare board a
   CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one, unless it
   can get the time over [Wi-Fi](#wi-fi). Songs heard
@@ -404,6 +427,8 @@ such as [MiniDLNA](https://sourceforge.net/projects/minidlna/) or the one built 
 - **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (Apple Lossless, WMA, Ogg Vorbis)
   is fetched as an MP3 made by the server.
 - They go to `Library/<Artist>/<Album>/` with the album's cover, and are then songs like any others. What is there already isn't copied again.
+- **Settings › Keep the server songs I play** (off at first) copies every song you listen to for 30 seconds, while it plays. If the Wi-Fi is
+  too slow for both, the music goes first and the copy waits.
 - It waits while you record, and makes way when the music is about to stutter. After a break in the connection it goes on where it was. Songs still waiting are forgotten when you switch the deck off.
 - **The login** is kept in the deck's flash, not encrypted, as the Wi-Fi passwords are. The password itself is never sent, only a checksum of it. With a plain `http` address others on your network
   could still read along and use that checksum, so a separate user on the server is a good idea.
@@ -434,9 +459,8 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 
 ## Settings
 
-Tap the gear on the deck's top bar: recording type and bitrate, splitting rules, shuffle /
-repeat, resume where you left off, reconnect the last speaker, counter style, screen blanking,
-deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
+Tap the gear on the deck's top bar: splitting rules, shuffle /
+repeat, counter style, deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## Host tests
@@ -457,8 +481,9 @@ memory growth and leaks, the converter killed forty times, and the deleting of a
 test/host/soak.sh
 ```
 
-The deck's real screen code runs on the computer too, with a pretended finger. This checks the deck, the tape's case with its gestures, and the lyrics
-(not the library, settings, radio and other pages yet), and leaves a picture of each screen to look at. It works on macOS and Linux, needs no board, and takes LVGL from the
+The deck's real screen code runs on the computer too, with a pretended finger and a small card of songs. This checks the deck, the tape's case with its gestures,
+the lyrics, the library with names and deleting, the speakers, the history, settings, Wi-Fi, radio, inputs and the workbench
+(not the music server's page yet), and leaves a picture of each screen to look at. It works on macOS and Linux, needs no board, and takes LVGL from the
 firmware's build, so build that once first:
 
 ```bash

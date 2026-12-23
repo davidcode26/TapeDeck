@@ -93,7 +93,7 @@ int main(void)
     const int ff = s_keys[TD_KEY_FF];
     run(300); down(600, 200); drag(200, 210, 200); up(); run(400);
     OK(at_rest() && s_keys[TD_KEY_FF] == ff);
-    ui_flash("This speaker has its own volume: use its buttons"); run(300);
+    ui_flash("Use the speaker's own volume buttons"); run(300);
     shot("case_message");
 
     tap(400, 200); run(500);

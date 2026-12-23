@@ -516,6 +516,10 @@ static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
     snprintf(t->place, sizeof t->place, "%s", mi->place);
 }
 
+static void (*s_new)(const lib_track_t *t);
+static bool s_tell_new;
+void library_on_new(void (*fn)(const lib_track_t *t)) { s_new = fn; }
+
 /* The song at path: known already, or read and taken in. LIB_NONE if it isn't playable. */
 static uint32_t see_file(const char *path, uint64_t size, int64_t mtime)
 {
@@ -531,6 +535,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime)
     media_info_t *mi = malloc(sizeof *mi);
     lib_track_t *t = calloc(1, sizeof *t);
     uint32_t got = LIB_NONE;
+    bool fresh = false;
     s_probes++;
     if (mi && t && media_probe(path, mi) == 0) {
         snprintf(t->path, sizeof t->path, "%s", path);
@@ -544,11 +549,13 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime)
             got = id;
         } else {
             uint32_t heard = 0;
+            fresh = id == LIB_NONE;
             if (id != LIB_NONE) { heard = E(id)->heard; E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
             got = take(t, IN_ORDER);
             if (got != LIB_NONE) { s_st.added++; E(got)->heard = heard; }
         }
         UNLOCK();
+        if (fresh && got != LIB_NONE && s_tell_new && s_new && !t->ours) s_new(t);
     } else {
         s_st.unreadable++;
     }
@@ -603,6 +610,7 @@ int library_scan(void (*tick)(void))
     if (s_st.scanning) { UNLOCK(); return -1; }
     s_st = (lib_status_t){ .scanning = true };
     s_pass++;
+    s_tell_new = s_count > 0;
     UNLOCK();
     s_unflushed = 0;
     snprintf(s_walk, sizeof s_walk, "%s", s_dir);
@@ -616,6 +624,7 @@ int library_scan(void (*tick)(void))
         if (s_st.removed) { drop_dead(); s_rewrite = true; }
     }
     s_st.scanning = false;
+    s_tell_new = false;
     UNLOCK();
     flush_index();
     LOGI("%u songs (%u read, %u removed, %u unreadable, %u paths too long)%s", (unsigned)s_count, (unsigned)s_st.added,

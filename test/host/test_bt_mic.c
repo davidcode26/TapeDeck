@@ -56,7 +56,7 @@ static uint32_t s_n;
 static void later(int ev, int st) { pthread_mutex_lock(&s_m); s_q[s_tail++ % 32].ev = ev; s_q[(s_tail - 1) % 32].state = st; pthread_mutex_unlock(&s_m); }
 esp_err_t bt_core_init(void) { return 0; }
 static bool s_known = true;
-bool bt_source_last(uint8_t b[6]) { memset(b, 7, 6); return s_known; }
+bool bt_source_headset(uint8_t b[6], char *n, size_t c) { (void)n; (void)c; memset(b, 7, 6); return s_known; }
 esp_err_t esp_hf_ag_register_callback(void (*cb)(esp_hf_cb_event_t, esp_hf_cb_param_t *)) { s_cb = cb; return 0; }
 esp_err_t esp_hf_ag_register_audio_data_callback(void (*cb)(esp_hf_sync_conn_hdl_t, esp_hf_audio_buff_t *, bool)) { s_data = cb; return 0; }
 esp_err_t esp_hf_ag_init(void) { CHECK(!s_up); s_up = true; later(ESP_HF_PROF_STATE_EVT, ESP_HF_INIT_SUCCESS); return 0; }

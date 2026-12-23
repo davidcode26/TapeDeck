@@ -88,6 +88,16 @@ static inline int xSemaphoreTake(SemaphoreHandle_t s, TickType_t w)
 static inline void xSemaphoreGive(SemaphoreHandle_t s)
 { pthread_mutex_lock(&s->m); s->n = 1; pthread_cond_signal(&s->c); pthread_mutex_unlock(&s->m); }
 
+#ifndef configASSERT
+#define configASSERT(x) do { if (!(x)) abort(); } while (0)
+#endif
+#ifndef portMUX_INITIALIZER_UNLOCKED
+typedef pthread_mutex_t portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED PTHREAD_MUTEX_INITIALIZER
+#define taskENTER_CRITICAL(m) pthread_mutex_lock(m)
+#define taskEXIT_CRITICAL(m) pthread_mutex_unlock(m)
+#endif
+
 /* queue */
 typedef struct { pthread_mutex_t m; size_t item, cap, n; uint8_t d[]; } *QueueHandle_t;
 static inline QueueHandle_t xQueueCreate(size_t cap, size_t item) { QueueHandle_t q = calloc(1, sizeof *q + cap * item); pthread_mutex_init(&q->m, NULL); q->item = item; q->cap = cap; return q; }
@@ -130,6 +140,9 @@ static inline int nvs_commit(nvs_handle_t h) { (void)h; return 0; }
 #define nvs_close(h) ((void)(h))
 
 #define ESP_EVENT_DECLARE_BASE(x) extern const char *x
+typedef const char *esp_event_base_t;
+#define ESP_EVENT_ANY_ID -1
+#define ESP_ERROR_CHECK(x) do { if ((x) != ESP_OK) abort(); } while (0)
 typedef void (*esp_event_handler_t)(void *, const char *, int32_t, void *);
 
 /* esp_audio_codec: the decoders are never reached from the microphones */

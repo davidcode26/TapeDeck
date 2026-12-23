@@ -994,6 +994,7 @@ static void side_show(bool on)
     lv_obj_set_hidden(b.side, !on);
     lv_obj_set_state(b.spk_open, LV_STATE_CHECKED, on);
 }
+void ui_browse_speakers_show(void) { if (b.scr) side_show(true); }
 static void on_side(lv_event_t *e) { (void)e; side_show(lv_obj_is_hidden(b.side)); }
 
 /* ---- speakers: an FM tuning dial ------------------------------------------------------------ */

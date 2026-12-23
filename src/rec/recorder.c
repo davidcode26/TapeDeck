@@ -4,8 +4,8 @@
  *   BT task ──push──▶ ring buffer (PSRAM, audio + control items) ──▶ rec task
  *
  * Kinds of track:
- *   .m4a   TYPE I · DIRECT with an AAC source: AAC access units remuxed, bit-exact
- *   .opus  TYPE II · OPUS, or any SBC source: decode → (44.1→48 kHz) → Opus → Ogg
+ *   .m4a   a phone that sends AAC: its access units remuxed, bit-exact
+ *   .opus  a phone that only sends SBC: decode → (44.1→48 kHz) → Opus → Ogg; and microphones
  *   .wav   microphones, if set so: the samples as they come
  *   .flac  the same, packed without loss
  *   .mp3   a radio station's frames, as they come
@@ -23,7 +23,6 @@
 #include "rec/ogg_opus_writer.h"
 #include "rec/rec_files.h"
 #include "rec/resample.h"
-#include "decoder/impl/esp_aac_dec.h"
 #include "audio/vu.h"
 #include "audio/monitor.h"
 #include "decoder/impl/esp_sbc_dec.h"
@@ -61,6 +60,7 @@ static const char *TAG = "rec";
 #define FW_NAME          "Tape Deck 0.2"
 /* A title that comes sooner takes over the file: a jingle before a song gets no file of its own, and a station
  * that changes its title all the time can't fill the card with them. */
+#define MIN_SONG_MS      10000         /* from a phone: shorter ones, skipped or an ad, aren't kept */
 #ifndef RADIO_SONG_MS
 #define RADIO_SONG_MS    20000
 #endif
@@ -107,6 +107,7 @@ typedef struct {
     flac_writer_t  *fw;
     /* .mp3 (real_samples: ms; last_sync_samples too) */
     mp3_writer_t   *pw;
+    uint64_t        heard_us;       /* over the monitor */
 } track_t;
 
 /* ---- shared state ---------------------------------------------------------- */
@@ -124,7 +125,6 @@ static uint32_t         s_pre_rate;                /* bytes a second */
 static _Atomic TickType_t s_pre_at;
 static _Atomic uint32_t s_pre_ms;
 static _Atomic bool     s_alive;                   /* rec_task still has the state below */
-static rec_mode_t        s_mode;
 static wav_fmt_t         s_wav;                    /* .rate 0: not to WAV or FLAC */
 static bool              s_flac;
 static _Atomic bool      s_radio;                  /* this tape is one of a radio station */
@@ -151,10 +151,7 @@ static bool              s_note_sent, s_sd_failed;
 static int               s_complexity = 8;
 
 /* decode chain (continuous across tracks) */
-typedef esp_audio_err_t (*dec_fn_t)(void *, esp_audio_dec_in_raw_t *, esp_audio_dec_out_frame_t *, esp_audio_dec_info_t *);
 static void     *s_dec;
-static dec_fn_t  s_dec_decode;
-static esp_audio_err_t (*s_dec_close)(void *);
 static uint8_t  *s_pcm;  static uint32_t s_pcm_cap;      /* decoder output */
 static int16_t  *s_pcm48; static size_t s_pcm48_bytes;   /* resampler output */
 static rs_t     *s_rs;   static uint8_t s_rs_ch;
@@ -423,10 +420,24 @@ static void remove_tag_sidecar(const char *tmp)
     remove(p);
 }
 
+/* The radio is only taped while it plays; a phone is heard while the monitor is on. A microphone never counts: that is
+ * listening to the sound of it, not to music. */
+static uint32_t heard_ms(const track_t *t, uint32_t dur)
+{
+    const uint64_t ms = s_radio ? dur : t->heard_us / 1000;
+    return ms < dur ? (uint32_t)ms : dur;
+}
+
+static void to_monitor(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate)
+{
+    monitor_feed(pcm, frames, ch, rate);
+    if (rate && monitor_on() != MON_OFF) s_cur.heard_us += (uint64_t)frames * 1000000 / rate;
+}
+
 /* Moves a finished file into Library/<Artist>/<Album>/, keeps the biggest cover
  * seen as cover.jpg, appends it to the current tape's playlist and announces it. */
 static void file_into_library(const char *tmp, const char *ext, const names_t *n, uint16_t track_no,
-                              const uint8_t *art, size_t art_len, uint32_t dur_ms, bool partial)
+                              const uint8_t *art, size_t art_len, uint32_t dur_ms, uint32_t heard_ms, bool partial)
 {
     char artist[RF_NAME_MAX + 1], album[RF_NAME_MAX + 1], title[RF_NAME_MAX + 1];
     rf_sanitize(artist, sizeof artist, n->artist, "Unknown Artist");
@@ -466,7 +477,7 @@ static void file_into_library(const char *tmp, const char *ext, const names_t *n
     snprintf(extra, sizeof extra, "..%s", dest + strlen(TD_ROOT));   /* "../Library/…" */
     rf_tape_append(TD_TAPE_DIR, s_tape_no, extra, dur_ms / 1000, n->artist, n->title);
 
-    td_saved_track_t ev = { .duration_ms = dur_ms, .partial = partial };
+    td_saved_track_t ev = { .duration_ms = dur_ms, .heard_ms = heard_ms, .partial = partial };
     snprintf(ev.path, sizeof ev.path, "%s", dest);
     snprintf(ev.title, sizeof ev.title, "%s", n->title);
     snprintf(ev.artist, sizeof ev.artist, "%s", n->artist);
@@ -477,7 +488,7 @@ static void file_into_library(const char *tmp, const char *ext, const names_t *n
 
 static void announce_discard(const track_t *t, const names_t *n, uint32_t dur)
 {
-    td_saved_track_t ev = { .duration_ms = dur, .partial = t->partial };
+    td_saved_track_t ev = { .duration_ms = dur, .heard_ms = s_radio ? 0 : heard_ms(t, dur), .partial = t->partial };
     snprintf(ev.title, sizeof ev.title, "%s", n->title);
     snprintf(ev.artist, sizeof ev.artist, "%s", n->artist);
     ESP_LOGI(TAG, "discarded \"%s\" (%" PRIu32 " ms%s)", n->title, dur, t->partial ? ", partial" : "");
@@ -488,17 +499,16 @@ static bool keep_track(const track_t *t, uint32_t dur)
 {
     if (t->rest) return dur > 0;
     if (is_mic() || s_radio) return dur >= MIC_MIN_MS;
-    const deck_settings_t *cfg = app_settings();
-    return dur >= cfg->min_track_seconds * 1000u && !(t->partial && !cfg->keep_partial_tracks);
+    return dur >= MIN_SONG_MS && (!t->partial || app_settings()->keep_partial_tracks);
 }
 
 static const char *codec_name(td_codec_t c) { return c == TD_CODEC_AAC ? "AAC" : c == TD_CODEC_SBC ? "SBC" : c == TD_CODEC_MIC ? "Microphones" : "?"; }
 
-/* Which kind of file the current source and mode produce. */
+/* Which kind of file the current source produces. */
 static track_kind_t kind_for_source(void)
 {
     if (s_radio) return s_codec.codec == TD_CODEC_MP3 ? TK_MP3 : s_codec.codec == TD_CODEC_AAC ? TK_M4A : TK_NONE;
-    if (s_codec.codec == TD_CODEC_AAC) return s_mode == REC_MODE_LOSSLESS ? TK_M4A : TK_OPUS;
+    if (s_codec.codec == TD_CODEC_AAC) return TK_M4A;
     if (s_codec.codec == TD_CODEC_SBC) return TK_OPUS;
     return TK_NONE;
 }
@@ -589,7 +599,7 @@ static void m4a_finish(track_t *t, const names_t *n)
         .partial = t->partial, .cover_jpeg = t->art, .cover_len = t->art_len,
     };
     if (m4a_close(t->mw, &tags) == 0) {
-        file_into_library(t->tmp, "m4a", n, t->meta.track_no, t->art, t->art_len, dur, t->partial);
+        file_into_library(t->tmp, "m4a", n, t->meta.track_no, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
     } else {
         ESP_LOGE(TAG, "finishing %s failed; journal kept for recovery", t->tmp);
         card_failed(false);
@@ -808,7 +818,7 @@ static void opus_finish(track_t *t, const names_t *n)
     }
     bool fit = false;
     if (oo_close(t->ow, &g, t->real_samples, &fit) == 0) {
-        file_into_library(t->tmp, "opus", n, t->meta.track_no, t->art, t->art_len, dur, t->partial);
+        file_into_library(t->tmp, "opus", n, t->meta.track_no, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
     } else {
         ESP_LOGE(TAG, "finishing %s failed; will be repaired on next boot", t->tmp);
         card_failed(false);
@@ -862,7 +872,7 @@ static void wav_finish(track_t *t, const names_t *n)
     rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
                      .comment = comment, .source = from, .encoder = FW_NAME, .recorded = when, .track_no = t->meta.track_no };
     const bool flac = t->fw != NULL;
-    if ((flac ? flac_close(t->fw, &g) : wav_close(t->ww, &g)) == 0) file_into_library(t->tmp, flac ? "flac" : "wav", n, t->meta.track_no, NULL, 0, dur, false);
+    if ((flac ? flac_close(t->fw, &g) : wav_close(t->ww, &g)) == 0) file_into_library(t->tmp, flac ? "flac" : "wav", n, t->meta.track_no, NULL, 0, dur, 0, false);
     else wav_fail();                              /* repaired at the next start */
 }
 
@@ -906,14 +916,14 @@ static void mp3_finish(track_t *t, const names_t *n)
     now_iso(when, sizeof when);
     const rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre, .comment = comment, .source = s_station,
                            .url = s_url, .encoder = FW_NAME, .track_id = id, .recorded = when, .partial = t->partial };
-    if (mp3w_close(t->pw, &g) == 0) file_into_library(t->tmp, "mp3", n, 0, NULL, 0, dur, t->partial);
+    if (mp3w_close(t->pw, &g) == 0) file_into_library(t->tmp, "mp3", n, 0, NULL, 0, dur, heard_ms(t, dur), t->partial);
     else wav_fail();                              /* repaired at the next start */
 }
 
 /* ======================= decode chain ===================================== */
 static void dec_close(void)
 {
-    if (s_dec) s_dec_close(s_dec);
+    if (s_dec) esp_sbc_dec_close(s_dec);
     s_dec = NULL;
     rs_destroy(s_rs);
     s_rs = NULL;
@@ -922,25 +932,11 @@ static void dec_close(void)
 static bool dec_open(void)
 {
     esp_audio_err_t rc;
-    if (s_codec.codec == TD_CODEC_AAC) {
-        esp_aac_dec_cfg_t c = ESP_AAC_DEC_CONFIG_DEFAULT();
-        c.sample_rate = s_codec.sample_rate;
-        c.channel = s_codec.channels ? s_codec.channels : 2;
-        c.bits_per_sample = 16;
-        c.no_adts_header = true;          /* the stack hands us raw access units */
-        rc = esp_aac_dec_open(&c, sizeof c, &s_dec);
-        s_dec_decode = esp_aac_dec_decode;
-        s_dec_close = esp_aac_dec_close;
-    } else if (s_codec.codec == TD_CODEC_SBC) {
-        esp_sbc_dec_cfg_t c = ESP_SBC_DEC_CONFIG_DEFAULT();
-        c.sbc_mode = ESP_SBC_MODE_STD;
-        c.ch_num = 2;                     /* mono sources come out duplicated */
-        rc = esp_sbc_dec_open(&c, sizeof c, &s_dec);
-        s_dec_decode = esp_sbc_dec_decode;
-        s_dec_close = esp_sbc_dec_close;
-    } else {
-        return false;
-    }
+    if (s_codec.codec != TD_CODEC_SBC) return false;
+    esp_sbc_dec_cfg_t c = ESP_SBC_DEC_CONFIG_DEFAULT();
+    c.sbc_mode = ESP_SBC_MODE_STD;
+    c.ch_num = 2;                         /* mono sources come out duplicated */
+    rc = esp_sbc_dec_open(&c, sizeof c, &s_dec);
     if (rc != ESP_AUDIO_ERR_OK) { s_dec = NULL; return false; }
     if (!s_pcm) {
         s_pcm_cap = 16 * 1024;
@@ -995,7 +991,7 @@ static void opus_audio(const uint8_t *data, size_t len)
     while (in.len) {
         esp_audio_dec_out_frame_t out = { .buffer = s_pcm, .len = s_pcm_cap };
         esp_audio_dec_info_t info = { 0 };
-        esp_audio_err_t rc = s_dec_decode(s_dec, &in, &out, &info);
+        esp_audio_err_t rc = esp_sbc_dec_decode(s_dec, &in, &out, &info);
         if (rc == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > s_pcm_cap) {
             uint8_t *nb = ps_realloc(s_pcm, out.needed_size);
             if (!nb) return;
@@ -1010,7 +1006,7 @@ static void opus_audio(const uint8_t *data, size_t len)
         if (out.decoded_size && info.channel) {
             const uint32_t rate = info.sample_rate ? info.sample_rate : s_codec.sample_rate;
             vu_feed((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate, 0);
-            monitor_feed((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate);
+            to_monitor((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate);
         }
         if (out.decoded_size && info.channel)
             pcm_out((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel),
@@ -1087,7 +1083,7 @@ static void handle_audio(const uint8_t *data, uint16_t len)
     if (s_sd_failed) return;
     track_kind_t k = kind_for_source();
     if (k == TK_NONE) return;
-    if (k == TK_OPUS && s_mode == REC_MODE_LOSSLESS && !s_note_sent) {
+    if (k == TK_OPUS && !s_note_sent) {
         s_note_sent = true;
         post_error(TD_REC_NOTE_SBC_AS_OPUS);
     }
@@ -1095,10 +1091,10 @@ static void handle_audio(const uint8_t *data, uint16_t len)
     else if (k == TK_M4A) {
         m4a_audio(data, len);
         if (s_radio) { rotate_if_full(); return; }                 /* the player has decoded it for the meters */
-        /* DIRECT never decodes; a side decoder drives the meters (the file is untouched) */
+        /* never decoded; a side decoder drives the meters (the file is untouched) */
         vu_pcm_t p;
         vu_feed_aac(data, len, s_codec.sample_rate, s_codec.channels ? s_codec.channels : 2, 0, &p);
-        monitor_feed(p.pcm, p.frames, p.ch, p.rate);
+        to_monitor(p.pcm, p.frames, p.ch, p.rate);
     }
     else opus_audio(data, len);
     rotate_if_full();
@@ -1286,7 +1282,7 @@ static void recover_pending(void)
             continue;
         }
         ESP_LOGI(TAG, "recovered %s (%" PRIu32 " s)", path, dur / 1000);
-        file_into_library(path, opus ? "opus" : wav ? "wav" : flac ? "flac" : mp3 ? "mp3" : "m4a", &n, tr.meta.track_no, NULL, 0, dur, true);
+        file_into_library(path, opus ? "opus" : wav ? "wav" : flac ? "flac" : mp3 ? "mp3" : "m4a", &n, tr.meta.track_no, NULL, 0, dur, 0, true);
         if (!rf_exists(path)) remove_tag_sidecar(path);
     }
     heap_caps_free(names);
@@ -1361,7 +1357,7 @@ void recorder_ready(rec_input_t input, const wav_fmt_t *wav, unsigned ms)
 
 uint32_t recorder_ready_ms(void) { return s_pre_ms; }
 
-esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wav, bool flac)
+esp_err_t recorder_start(rec_input_t input, const wav_fmt_t *wav, bool flac)
 {
     if (s_running) return ESP_OK;
     if (!s_rb) return ESP_ERR_INVALID_STATE;   /* no SD card */
@@ -1388,7 +1384,6 @@ esp_err_t recorder_start(rec_mode_t mode, rec_input_t input, const wav_fmt_t *wa
     }
     xSemaphoreGive(s_cache_lock);
 
-    s_mode = mode;
     s_session_ms = s_track_ms = s_dropped = 0;
     s_session_samples48 = 0;
     s_m4a_session_aus = 0;

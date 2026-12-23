@@ -58,6 +58,9 @@ int      library_init(void);                 /* device: loads the index only; ca
 /* Brings the library up to date with the card. Can take minutes for a large new library, so give it a
  * task of its own. tick (may be NULL) runs before each file is looked at and may block. 0 on success. */
 int      library_scan(void (*tick)(void));
+/* told by the scan of every song that wasn't in the library: something put it on the card. Not of the deck's own recordings, and
+ * not while there was nothing in the library: a first look at a card, or a rebuilt index */
+void     library_on_new(void (*fn)(const lib_track_t *t));
 void     library_status(lib_status_t *out);
 
 uint32_t library_count(void);

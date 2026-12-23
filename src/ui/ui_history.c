@@ -22,6 +22,7 @@
 #define C_PENCIL lv_color_hex(0x5A5040)
 #define C_FADED  lv_color_hex(0x9A9080)
 #define C_RED    lv_color_hex(0xB3231D)
+#define C_REC    lv_color_hex(0xD2352C)
 #define C_MARKER lv_color_hex(0xFFE066)      /* highlighter */
 #define C_LEATHER lv_color_hex(0x5C2E1B)
 #define C_STITCH lv_color_hex(0xB07B4F)
@@ -38,7 +39,7 @@ static const char *const MONTHS[] = { "January", "February", "March", "April", "
 static const char *const DAYS[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
 typedef struct { lv_obj_t *box, *num, *mark, *hours, *dot; } cell_t;
-typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *pen; uint32_t i, id; } line_t;     /* pen: names the recording */
+typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *rec_l, *pen; uint32_t i, id; } line_t;     /* pen: names the recording */
 
 static struct {
     lv_obj_t *scr, *onoff, *onoff_l;
@@ -132,6 +133,11 @@ static const hist_month_t *page(uint32_t *first, uint32_t *n)
 static uint32_t library_id(const hist_month_t *m, uint32_t i)
 {
     char p[400];
+    for (uint32_t k = 1; k < m->e[i].songs; k++) {           /* any of those that came together */
+        history_song_path(m, i, k, p, sizeof p);
+        const uint32_t id = library_find_any(p);
+        if (id != LIB_NONE) return id;
+    }
     history_full_path(m, i, p, sizeof p);
     const uint32_t id = library_find_any(p);                 /* gone: another copy of the song will do */
     return id != LIB_NONE ? id : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
@@ -152,21 +158,29 @@ static void diary_lines(void)
         lv_obj_set_hidden(r->title, !there);
         lv_obj_set_hidden(r->sub, !there);
         const uint32_t id = r->id = there ? library_id(m, first + r->i) : LIB_NONE;
-        const bool pen = there && ui_name_can(id);
+        const bool added = there && m->e[first + r->i].kind == HIST_ADDED, pen = there && !added && ui_name_can(id);
         lv_obj_set_hidden(r->pen, !pen);
         lv_obj_set_width(r->title, pen ? 186 : 228);
         lv_obj_set_width(r->sub, pen ? 186 : 228);
-        lv_obj_set_hidden(r->rec, !there || m->e[first + r->i].kind != HIST_RECORDED);
+        lv_obj_set_hidden(r->rec, !there || !(m->e[first + r->i].kind & (HIST_RECORDED | HIST_ADDED)));
         if (!there) continue;                               /* an empty ruled line */
         const hist_entry_t *e = &m->e[first + r->i];
+        lv_obj_set_x(r->rec, added ? 12 : 32);
+        lv_obj_set_width(r->rec, added ? 62 : 42);
+        lv_obj_set_style_bg_color(r->rec, added ? C_INK : C_REC, 0);
+        ui_label(r->rec_l, added ? "ADDED" : "REC");
         char t[16] = "";
         if (h.day) clock_time(t, sizeof t, e->at);
         ui_label(r->time, t);
         /* our own recordings may have been named since it was written down */
-        ui_label(r->title, pen ? library_text(id, LIB_TITLE) : history_text(m, first + r->i, HIST_TITLE));
+        const char *of = history_added_of(m, first + r->i);
+        const bool several = e->songs > 1;
+        ui_label(r->title, several ? of : pen ? library_text(id, LIB_TITLE) : history_text(m, first + r->i, HIST_TITLE));
         const char *place = pen ? library_text(id, LIB_PLACE) : "";
         char sub[220];
-        snprintf(sub, sizeof sub, "%s%s%s", history_text(m, first + r->i, HIST_ARTIST), *place ? "  \xE2\x80\xA2  " : "", place);
+        const char *artist = history_text(m, first + r->i, HIST_ARTIST);
+        if (several) snprintf(sub, sizeof sub, "%u songs%s%s", (unsigned)e->songs, history_same_artist(m, first + r->i) ? "  \xE2\x80\xA2  " : "", history_same_artist(m, first + r->i) ? artist : "");
+        else snprintf(sub, sizeof sub, "%s%s%s", artist, *place ? "  \xE2\x80\xA2  " : "", place);
         ui_label(r->sub, sub);
         /* songs no longer in the library have faded */
         lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : C_INK, 0);
@@ -175,24 +189,26 @@ static void diary_lines(void)
 
 static void diary_show(void)
 {
-    uint32_t first, n, played = 0, taped = 0;
+    uint32_t first, n, heard = 0, songs = 0, taped = 0, added = 0;
     char b[120], d[24];
     const hist_month_t *m = page(&first, &n);
     for (uint32_t i = first; i < first + n; i++) {
-        if (m->e[i].kind == HIST_RECORDED) taped++;
-        else played += m->e[i].secs;
+        if (m->e[i].kind & HIST_RECORDED) taped++;
+        if (m->e[i].kind & HIST_ADDED) added += m->e[i].songs;
+        if (m->e[i].kind & HIST_HEARD) { songs++; heard += m->e[i].secs; }
     }
     if (h.day) snprintf(b, sizeof b, "%s, %s %d", DAYS[hist_weekday(h.year, h.month, h.day)], MONTHS[h.month - 1], h.day);
     else snprintf(b, sizeof b, "Before the clock was set");
     ui_label(h.day_l, b);
-    how_long(d, sizeof d, played);
+    how_long(d, sizeof d, heard);
     int k = 0;
     b[0] = 0;
-    if (n > taped) k = snprintf(b, sizeof b, "%u song%s, %s", (unsigned)(n - taped), n - taped == 1 ? "" : "s", d);
-    if (taped) snprintf(b + k, sizeof b - (size_t)k, "%s%u recorded", k ? "  •  " : "", (unsigned)taped);
+    if (songs) k = snprintf(b, sizeof b, "%u song%s, %s", (unsigned)songs, songs == 1 ? "" : "s", d);
+    if (taped) k += snprintf(b + k, sizeof b - (size_t)k, "%s%u %s", k ? "  •  " : "", (unsigned)taped, songs && added ? "rec" : "recorded");
+    if (added) snprintf(b + k, sizeof b - (size_t)k, "%s%u added", k ? "  •  " : "", (unsigned)added);
     ui_label(h.sum_l, b);
     lv_obj_set_hidden(h.blank, n > 0);
-    lv_obj_set_hidden(h.play, n == 0);
+    lv_obj_set_hidden(h.play, !songs && !taped);
     uint32_t lines = n < 6 ? 6 : n;                         /* rule the page to the bottom */
     lv_obj_set_height(h.space, (int32_t)(lines * ROW_H));
     lv_obj_update_layout(h.list);
@@ -202,6 +218,27 @@ static void diary_show(void)
 
 static void on_scroll(lv_event_t *e) { (void)e; diary_lines(); }
 
+static void play_these(td_list_req_t *r)
+{
+    if (!r->n) ui_label(h.sum_l, "None of them are in the library now");
+    if (!r->n || td_post(TD_EVT_UI_PLAY_LIST, r, sizeof *r) != ESP_OK) free(r->ids);
+}
+
+/* what was added together, which isn't part of the day's music: nobody has heard it yet */
+static void play_added(const hist_month_t *m, uint32_t i)
+{
+    const uint32_t n = m->e[i].songs;
+    td_list_req_t r = { .ids = malloc(n * sizeof(uint32_t)), .first = LIB_NONE };
+    char p[400];
+    if (!r.ids) return;
+    for (uint32_t k = 0; k < n; k++) {
+        history_song_path(m, i, k, p, sizeof p);
+        const uint32_t id = library_find_any(p);
+        if (id != LIB_NONE) r.ids[r.n++] = id;
+    }
+    play_these(&r);
+}
+
 /* plays the day in the order it was heard, from the tapped song on; each song once */
 static void play_from(uint32_t start)
 {
@@ -210,6 +247,7 @@ static void play_from(uint32_t start)
     td_list_req_t r = { .ids = malloc((n ? n : 1) * sizeof(uint32_t)), .first = LIB_NONE };
     if (!r.ids) return;
     for (uint32_t i = 0; i < n; i++) {
+        if (m->e[first + i].kind == HIST_ADDED) continue;
         uint32_t id = library_id(m, first + i), k = 0;
         if (i == start) {
             if (id == LIB_NONE) { free(r.ids); ui_label(h.sum_l, "That song isn't in the library now"); return; }
@@ -218,16 +256,16 @@ static void play_from(uint32_t start)
         while (k < r.n && r.ids[k] != id) k++;
         if (id != LIB_NONE && k == r.n) r.ids[r.n++] = id;
     }
-    if (!r.n) ui_label(h.sum_l, "None of these songs are in the library now");
-    if (!r.n || td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) != ESP_OK) free(r.ids);
+    play_these(&r);
 }
 
 static void on_line(lv_event_t *e)
 {
     const line_t *r = lv_event_get_user_data(e);
     uint32_t first, n;
-    page(&first, &n);
-    if (r->i < n) play_from(r->i);
+    const hist_month_t *m = page(&first, &n);
+    if (r->i >= n) return;
+    if (m->e[first + r->i].kind == HIST_ADDED) play_added(m, first + r->i); else play_from(r->i);
 }
 static void on_pen(lv_event_t *e) { ui_name_song(((const line_t *)lv_event_get_user_data(e))->id); }
 static void on_play(lv_event_t *e) { (void)e; play_from(UINT32_MAX); }
@@ -257,7 +295,7 @@ static void calendar_show(void)
         bool in = day >= 1 && day <= len;
         lv_obj_set_hidden(c->box, !in);
         if (!in) continue;
-        uint32_t s = h.m.played[day];
+        uint32_t s = h.m.heard[day];
         sum += s;
         snprintf(b, sizeof b, "%d", day);
         ui_label(c->num, b);
@@ -270,11 +308,12 @@ static void calendar_show(void)
         else if (s) snprintf(b, sizeof b, "%u m", (unsigned)((s + 59) / 60));
         else b[0] = 0;
         ui_label(c->hours, b);
-        lv_obj_set_hidden(c->dot, !h.m.recorded[day]);
+        lv_obj_set_hidden(c->dot, !h.m.recorded[day] && !h.m.added[day]);
+        lv_obj_set_style_bg_color(c->dot, h.m.recorded[day] ? C_REC : C_INK, 0);
     }
     how_long(d, sizeof d, sum);
     if (sum) snprintf(b, sizeof b, "%s of music this month", d);
-    else snprintf(b, sizeof b, "Nothing written down this month");
+    else snprintf(b, sizeof b, h.m.n ? "Nothing played this month" : "Nothing written down this month");
     ui_label(h.total, b);
     bool set = clock_is_set();
     lv_obj_set_hidden(h.extra, set && !history_has_undated());
@@ -458,8 +497,9 @@ static void build_diary(void)
         lv_obj_add_event_cb(r->row, on_line, LV_EVENT_CLICKED, r);
         box(r->row, 78, 0, 1, ROW_H, lv_color_hex(0xE58A84), 0);        /* margin line */
         r->time = text(r->row, 4, 6, 70, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_RIGHT, "");
-        r->rec = box(r->row, 32, 26, 42, 17, lv_color_hex(0xD2352C), 3);
-        lv_obj_center(text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC"));
+        r->rec = box(r->row, 32, 26, 42, 17, C_REC, 3);
+        r->rec_l = text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC");
+        lv_obj_center(r->rec_l);
         r->title = text(r->row, 86, 3, 228, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
         r->sub = text(r->row, 86, 27, 228, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
         r->pen = box(r->row, 276, 0, 46, ROW_H - 1, C_PAPER, 0);

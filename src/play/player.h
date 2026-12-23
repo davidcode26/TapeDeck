@@ -42,7 +42,11 @@ void     player_cover_came(void);            /* a music server's: the song may h
 void      player_next(void);
 void      player_prev(void);                 /* restart the track if > 3 s in, like a CD player */
 void      player_jump(uint32_t at, uint32_t id);   /* to the song seen at this place in the queue (play_queue.h) */
-void      player_seek_ms(int32_t delta_ms);  /* relative cue */
+/* Winds the song with sound (play/wind.h), +1 or -1; 0: plays on from what was last heard, or
+ * stays paused if it was. At the song's start it plays on, at its end the next song does. Only songs of the card. */
+bool      player_can_wind(void);
+void      player_wind(int dir);
+int       player_winding(void);             /* what it does now */
 void      player_set_shuffle(bool on);       /* reshuffles what's left, keeps the current track */
 uint32_t  player_position_ms(void);
 bool      player_can_start(void);            /* there is a speaker */

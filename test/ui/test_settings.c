@@ -1,0 +1,130 @@
+/* The settings, the devices the deck knows, and Wi-Fi with its passwords. */
+#include "pages.h"
+
+static const td_wifi_req_t *wifi(void) { return WITH(td_wifi_req_t); }
+
+/* brings a row of the settings to where a finger can get at it */
+static bool row(const char *text)
+{
+    lv_obj_t *list = lv_obj_get_child(lv_screen_active(), 1);
+    for (int y = 0; y < 3000; y += 80) {
+        lv_obj_scroll_to_y(list, y, LV_ANIM_OFF); run(50);
+        if (sees(text)) return true;
+    }
+    return false;
+}
+
+static void settings(void)
+{
+    const td_setting_change_t *c = WITH(td_setting_change_t);
+    ui_show_settings(); run(400); shot("set_top");
+    s_last = -1;
+    tap_text("WORKBENCH"); OK(posted(TD_EVT_UI_WORKBENCH));
+    OK(row("Deck sounds"));
+    s_last = -1;
+    tap_text("Deck sounds"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_SOUNDS && c->value == 2);
+
+    OK(row("Keep the server songs I play")); shot("set_keep");
+    s_last = -1;
+    tap_text("Keep the server songs I play"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_KEEP_SERVED && c->value == 1);
+
+    /* the history isn't gone by one tap */
+    ui_settings_info("58 GB free of 64 GB\n1,204 songs", "Tape Deck 0.1 on the Waveshare board\nMade with ESP-IDF 6.1.1"); OK(row("REBUILD")); shot("set_end");
+    OK(row("Erase")); shot("set_history");
+    s_last = -1;
+    tap_text("Erase"); OK(quiet()); shot("set_erase");
+    tap_text("KEEP IT"); OK(quiet());
+    tap_text("Erase"); tap_text("ERASE"); OK(posted(TD_EVT_UI_CLEAR_HISTORY));
+}
+
+static void devices(void)
+{
+    s_known[0] = (known_t){ { 1 }, KNOWN_PHONE, "Living room phone" };
+    s_known[1] = (known_t){ { 2 }, KNOWN_SPEAKER, "Kitchen Speaker" };
+    s_known[2] = (known_t){ { 3 }, KNOWN_SPEAKER, "" };
+    s_nknown = 3;
+    OK(row("Phones and speakers"));
+    tap_text("Phones and speakers"); run(300); shot("dev_list");
+    OK(sees("Living room phone") && sees("Kitchen Speaker") && sees("A speaker"));
+    s_last = -1;
+    tap_nth("FORGET", 0); OK(quiet() && sees("SURE?"));
+    tap_text("SURE?"); OK(posted(TD_EVT_UI_FORGET) && s_with[0] == 1);
+    s_nknown = 0; ui_devices_changed(); run(200); shot("dev_none");
+    OK(sees("None yet"));
+    tap_text("BACK");
+}
+
+static void networks(void)
+{
+    static const net_t k[] = {
+        { "Juniper", -48, NET_LOCKED, 1, true, true }, { "Phone", -66, NET_LOCKED, 6, true, true }, { "Library guests", -55, NET_OPEN, 6, false, true },
+        { "A very long network name, 32 let", -63, NET_LOCKED, 11, false, true }, { "Company", -70, NET_CANT, 11, false, true },
+        { "Björk 5", -80, NET_LOCKED, 6, false, true }, { "Upstairs", -85, NET_LOCKED, 13, false, true }, { "Cabin", -127, NET_LOCKED, 0, true, false } };
+    OK(!net_wanted().need && !net_wanted().look);
+    OK(row("Wi-Fi"));
+    tap_text("Wi-Fi"); run(300);
+    shot("wifi_off");
+    NEED(net_wanted().look);
+    s_last = -1;
+    tap_text("OFF"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_ON);
+    s_net = (net_info_t){ .state = NET_LOOKING, .on = true }; ui_net_changed(); run(200); OK(sees("Looking for networks"));
+    s_net.state = NET_IDLE; memcpy(s_net.net, k, sizeof k); s_net.n = 8; ui_net_changed(); run(200); shot("wifi_list");
+    tap_text("Juniper"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_JOIN && !strcmp(wifi()->ssid, "Juniper") && !wifi()->pass[0]);
+    s_net.state = NET_JOINING; strcpy(s_net.ssid, "Juniper"); ui_net_changed(); run(200); OK(sees("Joining Juniper"));
+    s_zone = true; s_net.state = NET_ONLINE; strcpy(s_net.ip, "192.168.1.42"); ui_net_changed(); run(200); shot("wifi_online");
+    OK(sees("Connected to Juniper") && sees("192.168.1.42"));
+    s_last = -1;
+    tap_text("Company"); OK(quiet() && !ui_name_open());             /* we can't use that one */
+    run(1300); OK(net_wanted().look);                                /* online, but nobody had picked it: the page stays */
+}
+
+/* the one the user picked is joined: the page closes by itself, and lets go of the network */
+static void picked(void)
+{
+    s_net.state = NET_JOINING; s_net.asked = true; ui_net_changed(); run(600);
+    s_net.state = NET_ONLINE; s_net.asked = false; ui_net_changed(); run(600); shot("wifi_joined");
+    OK(net_wanted().look);
+    run(1200); OK(!net_wanted().need);
+    ui_wifi_open(lv_screen_active(), false); run(300); OK(net_wanted().look);
+}
+
+static void passwords(void)
+{
+    s_last = -1;
+    tap_nth("FORGET", 1); OK(quiet());
+    tap_text("SURE?"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_FORGET && !strcmp(wifi()->ssid, "Phone"));
+
+    tap_text("A very long network name"); run(200); shot("pass_empty");
+    OK(ui_name_open());
+    s_last = -1;
+    tap_text("JOIN"); OK(quiet() && ui_name_open() && sees("8 characters or more"));
+    for (int i = 0; i < 8; i++) tap(i < 3 ? 110 + 73 * i : 332 + 72 * (i - 3), 260);        /* A to K */
+    tap_text("SHOW"); shot("pass_shown");
+    tap(40, 210); run(300); shot("pass_signs");                      /* the other half of the keyboard */
+    tap(740, 280); tap(735, 350); tap(40, 430); tap(110, 430); run(200); shot("pass_all_signs");
+    tap_text("JOIN");
+    OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_JOIN && !strcmp(wifi()->ssid, "A very long network name, 32 let") && !wifi()->hidden);
+    const char *p = wifi()->pass;
+    OK(strlen(p) == 11 && strchr(p, '^') && strchr(p, '~') && strchr(p, '`') && strchr(p, '|'));
+
+    s_net.state = NET_IDLE; s_net.trouble = NET_WRONG_PASSWORD; strcpy(s_net.trouble_with, "Upstairs"); ui_net_changed(); run(200); shot("wifi_wrong");
+    for (int i = 0; i < 2; i++) { down(400, 460); drag(400, 130, 400); up(); run(700); }
+    shot("wifi_end");
+    tap_text("Another network"); run(300); shot("pass_hidden");
+    OK(ui_name_open() && sees("ANOTHER NETWORK"));
+    tap_text("CANCEL");
+    ui_name_song(library_find_song("The Dial Tones", "Midnight Static")); run(300);      /* the same keyboard, for a name again */
+    if (ui_name_open()) { OK(sees("NAME THIS RECORDING")); tap_text("CANCEL"); }
+    tap_text("BACK"); OK(!net_wanted().need && !net_wanted().look);
+}
+
+int main(void)
+{
+    start();
+    settings();
+    devices();
+    networks();
+    picked();
+    passwords();
+    return done("settings");
+}

@@ -89,6 +89,7 @@ typedef struct {
     uint16_t      got, had, failed;         /* songs, since it began */
 } get_info_t;
 bool        sv_get(const sub_album_t *a, const sub_song_t *s);              /* s NULL: all of it. false: the list is full, or no memory. a->list without an id: the tape a->name of the card */
+bool        sv_keep(uint32_t id);                                             /* a served song of the library, to where its album would go; not if it's there */
 void        sv_get_stop(void);                                              /* and forgets the rest */
 get_state_t sv_get_state(const sub_album_t *a, const char *song);           /* song NULL: the album */
 void        sv_get_info(get_info_t *out);

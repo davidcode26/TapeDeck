@@ -1552,6 +1552,11 @@ static bool get_one(getter_t *g, get_t *w)
         else s_info.got++;
         for (int k = 0; r == GOT && k < s_n_songs; k++) if (!strcmp(s_songs[k].id, s->id)) s_here[k] = true;
         unlock();
+        if (r == GOT && !had && id != LIB_NONE) {
+            td_added_t a = { .id = id };
+            if (w->whole) snprintf(a.of, sizeof a.of, "%s", w->a.name);
+            td_post(TD_EVT_ADDED, &a, sizeof a);
+        }
         const td_server_ev_t e = { .library = r == GOT && (!had || listed) };
         td_post(TD_EVT_SERVER, &e, sizeof e);
         failed = r != GOT && r != CANT_SO && r != ODD && r != NO_SONG;       /* the next one would fail as well */
@@ -2024,6 +2029,15 @@ bool sv_get(const sub_album_t *a, const sub_song_t *s)
     xTaskNotifyGive(s_getter.task);
     tell();
     return true;
+}
+
+bool sv_keep(uint32_t id)
+{
+    if (!s_on || !library_served(id)) return false;
+    sub_album_t a = { .list = true };        /* so its own words say whose it is; they are asked for */
+    sub_song_t s = { 0 };
+    path_parts(library_text(id, LIB_PATH), s.album_id, s.id);
+    return s.id[0] && sv_get(&a, &s);
 }
 
 void sv_get_stop(void)

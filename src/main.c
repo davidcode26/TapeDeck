@@ -43,6 +43,8 @@ static void log_memory(void *arg)
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }
 
+static void put_on_card(const lib_track_t *t) { history_added(t->title, t->artist, t->album, t->path, t->duration_ms, t->album); }
+
 void app_main(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -71,6 +73,7 @@ void app_main(void)
         labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
         history_on_played(library_heard);
+        library_on_new(put_on_card);
         history_enable(app_settings()->history);
         td_post(TD_EVT_SD_MOUNTED, NULL, 0);
     }

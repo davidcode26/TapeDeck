@@ -35,6 +35,7 @@ esp_err_t esp_avrc_ct_cover_art_get_image(uint8_t *h, uint8_t *d, uint16_t n) { 
 esp_err_t esp_bt_gap_register_callback(void (*cb)(esp_bt_gap_cb_event_t, esp_bt_gap_cb_param_t *)) { s_g = cb; return 0; }
 esp_err_t esp_bt_gap_set_scan_mode(esp_bt_connection_mode_t c, esp_bt_discovery_mode_t d) { s_conn = c; s_disc = d; return 0; }
 esp_err_t esp_bt_gap_read_remote_name(esp_bd_addr_t a) { s_named = a[0]; return 0; }
+static _Atomic int s_services; esp_err_t esp_bt_gap_get_remote_services(esp_bd_addr_t a) { s_services = a[0]; return 0; }
 esp_err_t esp_bt_gap_remove_bond_device(esp_bd_addr_t a) { s_unbond = a[0]; return 0; }
 esp_err_t bt_core_init(void) { return 0; }
 void bt_avrc_play_enable(void) {}
@@ -63,12 +64,14 @@ void recorder_set_source(const char *n) { snprintf(s_src, sizeof s_src, "%s", n)
 void recorder_mark_track_boundary(void) { s_marks++; }
 void recorder_note_position(uint32_t ms) { (void)ms; }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)n; if (id == TD_EVT_COVER_ART_READY) free(((const td_cover_art_t *)d)->jpeg); if (id == TD_EVT_SINK_ASK) s_asked_for = ((const td_peer_t *)d)->bda[0]; s_ev[id]++; return 0; }
-static deck_settings_t s_set = { .auto_reconnect = true, .output = OUT_BT }; deck_settings_t *app_settings(void) { return &s_set; }
+static deck_settings_t s_set = { .output = OUT_BT }; deck_settings_t *app_settings(void) { return &s_set; }
 
 #define BDA(n) { (uint8_t)(n), 2, 3, 4, 5, 6 }
 static void a2d(int ev, esp_a2d_cb_param_t p) { s_a((esp_a2d_cb_event_t)ev, &p); }
 static void conn(int n, bool on) { a2d(ESP_A2D_CONNECTION_STATE_EVT, (esp_a2d_cb_param_t){ .conn_stat = { .state = on ? ESP_A2D_CONNECTION_STATE_CONNECTED : ESP_A2D_CONNECTION_STATE_DISCONNECTED, .remote_bda = BDA(n), .audio_mtu = 895 } }); }
 static void name(int n, const char *s) { esp_bt_gap_cb_param_t p = { .read_rmt_name = { .bda = BDA(n) } }; snprintf((char *)p.read_rmt_name.rmt_name, 249, "%s", s); s_g(ESP_BT_GAP_READ_REMOTE_NAME_EVT, &p); }
+static void serves(int n, int stat, uint16_t what) { esp_bt_uuid_t u[] = { { .len = ESP_UUID_LEN_16, .uuid = { .uuid16 = 0x110B } }, { .len = ESP_UUID_LEN_16, .uuid = { .uuid16 = what } } };
+    esp_bt_gap_cb_param_t p = { .rmt_srvcs = { .bda = BDA(n), .stat = stat, .num_uuids = 2, .uuid_list = u } }; s_g(ESP_BT_GAP_RMT_SRVCS_EVT, &p); }
 static void plays(void) { a2d(ESP_A2D_AUDIO_STATE_EVT, (esp_a2d_cb_param_t){ .audio_stat = { ESP_A2D_AUDIO_STATE_STARTED } }); }
 static void sound(void) { esp_a2d_audio_buff_t b = { .data_len = 4, .data = (uint8_t *)"abc" }; s_d(1, &b); }
 static void avrc(int ev, esp_avrc_ct_cb_param_t p) { s_c((esp_avrc_ct_cb_event_t)ev, &p); }
@@ -91,7 +94,7 @@ int main(void)
     const uint8_t p1[6] = BDA(1), p2[6] = BDA(2), p9[6] = BDA(9);
     s_jpg[2999] = 0x5A;
     /* no phone known: the window is open by itself. The new one is asked about, and until then nothing of it counts */
-    CHECK(bt_sink_enable("Tape Deck", REC_MODE_LOSSLESS) == 0 && s_any && s_disc == ESP_BT_GENERAL_DISCOVERABLE && s_armed && bt_sink_pairing());
+    CHECK(bt_sink_enable("Tape Deck") == 0 && s_any && s_disc == ESP_BT_GENERAL_DISCOVERABLE && s_armed && bt_sink_pairing());
     conn(1, true); CHECK(!s_any && s_disc == ESP_BT_NON_DISCOVERABLE && !s_ev[TD_EVT_SINK_CONNECTED] && s_named == 1);
     name(1, "Mine\nALLOWED"); CHECK(s_ev[TD_EVT_SINK_ASK] == 1 && s_asked_for == 1);
     plays(); sound(); title("Secret"); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, (esp_avrc_ct_cb_param_t){ .change_ntf = { .event_id = ESP_AVRC_RN_TRACK_CHANGE } });
@@ -118,8 +121,8 @@ int main(void)
     bt_sink_disable(); CHECK(!s_any && s_conn == ESP_BT_NON_CONNECTABLE); conn(1, true); sound(); CHECK(s_pushed == was);
     /* on and off while a phone is busy */
     uint8_t g[6]; CHECK(!known_add(p1, KNOWN_PHONE, "Mine", g));
-    pthread_t t; bt_sink_enable("Tape Deck", REC_MODE_LOSSLESS); CHECK(!s_any); pthread_create(&t, NULL, hammer, NULL);
-    for (int i = 0; i < 400; i++) { usleep(500); bt_sink_disable(); bt_sink_refresh_metadata(); bt_sink_enable("Tape Deck", REC_MODE_LOSSLESS); }
+    pthread_t t; bt_sink_enable("Tape Deck"); CHECK(!s_any); pthread_create(&t, NULL, hammer, NULL);
+    for (int i = 0; i < 400; i++) { usleep(500); bt_sink_disable(); bt_sink_refresh_metadata(); bt_sink_enable("Tape Deck"); }
     s_stop = true; pthread_join(t, NULL); bt_sink_disable(); CHECK(s_arts > 1);
 
     /* playing: only the speaker that was picked can pair, and only one that was picked can connect */
@@ -129,9 +132,16 @@ int main(void)
     CHECK(!bt_source_last(g)); bt_source_connect(p9, true); CHECK(s_called == 9 && s_one == 9);
     conn(8, true); CHECK(s_hung == 8 && !bt_source_connected());
     conn(9, true); name(9, "Porch"); CHECK(bt_source_connected() && !s_one && s_ev[TD_EVT_SPEAKER_CONNECTED] == 1 && known_is(p9, KNOWN_SPEAKER) && bt_source_last(g) && g[0] == 9);
+    /* which have a microphone: asked once connected, and remembered apart from the speaker */
+    char hn[64]; CHECK(s_services == 9 && !bt_source_headset(g, hn, sizeof hn));
+    serves(9, ESP_BT_STATUS_SUCCESS, 0x110E); serves(9, ESP_BT_STATUS_FAIL, 0x111E); serves(8, ESP_BT_STATUS_SUCCESS, 0x111E); CHECK(!bt_source_headset(g, hn, sizeof hn) && !s_ev[TD_EVT_SPEAKER_MIC]);
+    serves(9, ESP_BT_STATUS_SUCCESS, 0x111E); CHECK(bt_source_headset(g, hn, sizeof hn) && g[0] == 9 && !strcmp(hn, "Porch") && s_ev[TD_EVT_SPEAKER_MIC] == 1);
+    conn(9, false); const uint8_t p7[6] = BDA(7); bt_source_connect(p7, true); conn(7, true); name(7, "Plain"); serves(7, ESP_BT_STATUS_SUCCESS, 0x110E);
+    CHECK(bt_source_last(g) && g[0] == 7 && bt_source_headset(g, hn, sizeof hn) && g[0] == 9); conn(7, false);
+    known_forget(p7); bt_source_forget(p7); CHECK(!bt_source_last(g) && bt_source_headset(g, NULL, 0)); bt_source_connect(p9, true); conn(9, true); name(9, "Porch"); s_ev[TD_EVT_SPEAKER_DISCONNECTED] = 0;
     conn(9, false); CHECK(s_ev[TD_EVT_SPEAKER_DISCONNECTED] == 1); conn(9, true); name(9, "Porch"); CHECK(bt_source_connected()); conn(9, false); bt_source_disable();
     s_called = 0; bt_source_enable(); a2d(ESP_A2D_PROF_STATE_EVT, (esp_a2d_cb_param_t){ .a2d_prof_stat = { ESP_A2D_INIT_SUCCESS } }); CHECK(s_called == 9 && !s_one); conn(9, false);      /* called again by itself: with its old key or not at all */
-    known_forget(p9); bt_source_forget(p9); CHECK(!bt_source_last(g)); s_hung = 0; conn(9, true); CHECK(s_hung == 9); bt_source_disable();
+    known_forget(p9); bt_source_forget(p9); CHECK(!bt_source_last(g) && !bt_source_headset(g, NULL, 0)); s_hung = 0; conn(9, true); CHECK(s_hung == 9); bt_source_disable();
 
     /* the list: eight of each, the one not seen for longest goes */
     known_t k[KNOWN_MAX]; known_forget(p1); CHECK(known_list(k) == 0);

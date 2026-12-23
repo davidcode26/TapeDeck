@@ -35,6 +35,7 @@ typedef enum {
     TD_EVT_SPEAKER_SCAN_DONE,
     TD_EVT_SPEAKER_CONNECTED,
     TD_EVT_SPEAKER_DISCONNECTED,   /* td_spk_gone_t                              */
+    TD_EVT_SPEAKER_MIC,             /* the one connected has a microphone, and is remembered for it */
     TD_EVT_SPEAKER_CODEC,          /* td_codec_info_t: what the speaker accepted */
     TD_EVT_SPEAKER_STREAMING,      /* bool: A2DP media started / suspended       */
     TD_EVT_SPEAKER_VOLUME,         /* uint8_t 0..127: turned on the speaker      */
@@ -52,10 +53,13 @@ typedef enum {
 
     /* Input: physical buttons and touch keys */
     TD_EVT_KEY,                    /* td_key_event_t                             */
+    TD_EVT_WIND,                   /* int8_t: REW (-1) or F.FWD (1) is held, 0: let go */
 
     /* Touch UI requests (handled by app_controller) */
     TD_EVT_UI_PLAY_TRACK,          /* uint32_t library id                        */
     TD_EVT_UI_CONNECT_SPEAKER,     /* td_peer_t                                  */
+    TD_EVT_UI_SPEAKERS,            /* which ones are there? ui_pick_speaker()    */
+    TD_EVT_UI_FIND_SPEAKER,        /* none of those: to the tuning dial          */
     TD_EVT_UI_SCAN,                /* bool: look for speakers, or stop           */
     TD_EVT_UI_SHUFFLE,             /* bool                                       */
     TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
@@ -80,6 +84,7 @@ typedef enum {
     TD_EVT_BT_MIC,                 /* td_bt_mic_t: the headset being recorded    */
     TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
     TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
+    TD_EVT_UI_LEVELS,              /* set the microphone's level, seeing the meter */
     TD_EVT_UI_INPUTS,              /* open the screen for a USB interface's inputs */
     TD_EVT_UI_INPUT,               /* td_input_change_t                          */
     TD_EVT_UI_WORKBENCH,           /* open the workbench screen                  */
@@ -98,6 +103,7 @@ typedef enum {
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
 
+    TD_EVT_ADDED,                  /* td_added_t: a song was copied from a music server */
     TD_EVT_SERVER,                 /* td_server_ev_t: a music server has answered, or something was copied from it */
 
     TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
@@ -166,11 +172,12 @@ typedef struct {
     char     title[TD_META_STR];
     char     artist[TD_META_STR];
     uint32_t duration_ms;
+    uint32_t heard_ms;        /* how much of it the deck also played aloud meanwhile */
     bool     partial;
 } td_saved_track_t;           /* TD_EVT_REC_TRACK_SAVED */
 
 typedef enum {
-    TD_REC_NOTE_SBC_AS_OPUS,  /* not an error: DIRECT mode, phone sent SBC, recording Opus instead */
+    TD_REC_NOTE_SBC_AS_OPUS,  /* not an error: the phone sends no AAC, so no .m4a but Opus */
     TD_REC_ERR_RATE,          /* sample rate we cannot record */
     TD_REC_ERR_CODEC,         /* decoder/encoder failed to open */
     TD_REC_ERR_SD_WRITE,      /* write/close failed: card broken or removed */
@@ -197,11 +204,11 @@ typedef enum { TD_BT_MIC_READY, TD_BT_MIC_FAILED, TD_BT_MIC_LOST } td_bt_mic_t; 
 
 /* settings the touch UI can change (applied by app_controller) */
 typedef enum {
-    TD_SET_REC_MODE, TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_MIN_TRACK_S, TD_SET_KEEP_PARTIAL,
-    TD_SET_SHUFFLE, TD_SET_REPEAT, TD_SET_RESUME, TD_SET_AUTO_RECONNECT,
-    TD_SET_COUNTER_TIME, TD_SET_SCREEN_OFF_MIN, TD_SET_TOUCH_WAKE_MIN, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
+    TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_KEEP_PARTIAL,
+    TD_SET_SHUFFLE, TD_SET_REPEAT,
+    TD_SET_COUNTER_TIME, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
-    TD_SET_SING_LEVEL, TD_SET_SING_ECHO,
+    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
     TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
     TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */
@@ -214,6 +221,7 @@ typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
 typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+typedef struct { uint32_t id; char of[96]; } td_added_t;      /* of: the album or playlist, "" for one song alone */
 /* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */
 typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t got, failed; } td_server_ev_t;
 #define TD_LABEL_NAME  128
@@ -247,7 +255,7 @@ typedef struct {
 typedef enum {
     TD_KEY_REC, TD_KEY_PLAY, TD_KEY_STOP, TD_KEY_PAUSE, TD_KEY_SPLIT,
     TD_KEY_REW, TD_KEY_FF, TD_KEY_VOL_UP, TD_KEY_VOL_DOWN,
-    TD_KEY_MODE,                   /* TYPE I · DIRECT > TYPE II · OPUS > MIC */
+    TD_KEY_MODE,                   /* the next source: phone > microphones     */
 } td_key_t;
 typedef struct { td_key_t key; bool long_press; } td_key_event_t;
 
@@ -257,3 +265,4 @@ esp_err_t td_events_init(void);
 esp_err_t td_post(td_event_id_t id, const void *data, size_t len);
 esp_err_t td_subscribe(int32_t id, esp_event_handler_t handler, void *arg); /* ESP_EVENT_ANY_ID ok */
 void      td_key(td_key_t key, bool long_press);
+void      td_wind(int dir);        /* TD_EVT_WIND */

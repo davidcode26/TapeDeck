@@ -12,6 +12,7 @@
 
 esp_err_t ui_init(void);                 /* display + touch, boot screen */
 void      ui_show_deck(void);
+bool      ui_deck_visible(void);
 void      ui_set_state(deck_state_t s);
 void      ui_set_track(const td_track_meta_t *m);
 void      ui_set_art(uint8_t *jpeg, size_t len);    /* takes ownership */
@@ -30,6 +31,7 @@ void      ui_show_browse(void);
 void      ui_show_deck_anim(void);
 bool      ui_browse_visible(void);
 void      ui_library_changed(void);
+void      ui_skipped(int by);                       /* the light in REW (-1) or F.FWD (1) blinks */
 void      ui_note(const char *msg);                 /* like ui_flash, and on the library screen too */
 void      ui_set_now_playing(const td_now_playing_t *np);
 /* radio */
@@ -42,6 +44,11 @@ void      ui_set_play_state(td_play_state_t st);
 void      ui_set_play_pos(uint32_t ms);
 void      ui_set_volume(uint8_t v);                 /* 0..127, after a change: shown while the case is open */
 void      ui_set_speaker(const char *name, bool connected);   /* NULL: none */
+void      ui_pick_speaker(const td_peer_t *p, int n);         /* a list on the deck, after TD_EVT_UI_SPEAKERS */
+void      ui_last_speaker(const char *name);                  /* at the start: the one from last time, "" for none */
+void      ui_last_headset(const char *name);                  /* whose microphone can be recorded, "" for none */
+const char *ui_headset(void);
+void      ui_find_speaker(void);                              /* the library's tuning dial */
 void      ui_speakers_clear(bool scanning);
 void      ui_speakers_scanning(void);        /* it asks for that itself: TD_EVT_UI_SCAN */
 bool      ui_speakers_open(void);
@@ -59,6 +66,9 @@ void      ui_set_monitor(monitor_t m);                   /* where the recording 
 
 /* the inputs of a USB interface */
 void      ui_show_inputs(void);
+bool      ui_phone_to_opus(void);               /* the phone sends no AAC. This and the next: under the display lock */
+void      ui_tape_left(char *b, size_t n);      /* the bitrate, if one is set, and the hours that leaves */
+void      ui_show_levels(void);                 /* the microphone's level, under the button in the top bar */
 void      ui_inputs_changed(void);
 
 /* workbench */

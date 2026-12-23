@@ -308,6 +308,23 @@ cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_B
    "$HERE/test_bt_mic.c" -o "$OUT/test_bt_mic" -lm
 "$OUT/test_bt_mic"
 
+echo "== winding, both ways, in every kind of file, with the sound that comes out"
+mkdir -p "$OUT/wind"
+for SAN in address,undefined thread; do
+cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/play/player.c" "$ROOT/src/play/wind.c" "$ROOT/src/play/play_queue.c" "$ROOT/src/play/decoder.c" "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" \
+   "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/resample.c" \
+   "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/dsp/effects.c" "$HERE/test_player.c" -o "$OUT/test_player_$SAN" -lm
+"$OUT/test_player_$SAN" "$OUT/wind"
+done
+
+echo "== the controller: what each key does in each state, and when a server's song is kept"
+for SAN in address,undefined thread; do
+  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
+     "$ROOT/src/app/app_controller.c" "$ROOT/src/app/app_state.c" "$ROOT/src/app/awake.c" "$HERE/test_controller.c" "$HERE/stubs_controller.c" -o "$OUT/test_controller_$SAN"
+  "$OUT/test_controller_$SAN"
+done
+
 sh "$HERE/soak.sh"
 
 echo "ALL HOST TESTS PASSED  (artifacts in $OUT)"

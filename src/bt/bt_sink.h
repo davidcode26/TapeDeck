@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-esp_err_t bt_sink_enable(const char *device_name, rec_mode_t mode);
+esp_err_t bt_sink_enable(const char *device_name);
 void      bt_sink_disable(void);
 
 /* Phones the user has allowed can connect at any time. A new one can only pair while this window is open, for
@@ -27,5 +27,5 @@ void      bt_sink_refresh_metadata(void);
 
 /* Remote transport control of the phone, mapped from deck buttons. */
 void      bt_sink_remote_play_pause(void);
-void      bt_sink_remote_next(void);
-void      bt_sink_remote_prev(void);
+bool      bt_sink_remote_next(void);                /* false: no phone to ask */
+bool      bt_sink_remote_prev(void);

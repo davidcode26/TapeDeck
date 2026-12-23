@@ -85,8 +85,10 @@ esp_codec_dev_handle_t board_codec(void) { static int x; return &x; }
 static int s_amp_off; void board_amp_off(void) { s_amp_off++; }
 bool deck_sounds_hold(bool h) { s_held = h; return true; }
 static _Atomic unsigned s_vu; void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t r, uint32_t in) { (void)p; (void)n; (void)ch; (void)r; (void)in; s_vu++; }
-void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i, vu_pcm_t *p) { (void)a; (void)l; (void)r; (void)c; (void)i; if (p) *p = (vu_pcm_t){ 0 }; }
+void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i, vu_pcm_t *p) { (void)a; (void)l; (void)r; (void)c; (void)i; static int16_t pcm[2048]; if (p) *p = s_phone ? (vu_pcm_t){ pcm, 1024, 2, 48000 } : (vu_pcm_t){ 0 }; }
 void monitor_feed(const int16_t *p, size_t n, uint8_t c, uint32_t r) { (void)p; (void)n; (void)c; (void)r; }
+static _Atomic monitor_t s_mon;
+monitor_t monitor_on(void) { return s_mon; }
 void monitor_feed_raw(const void *p, size_t n, const wav_fmt_t *f) { (void)p; (void)n; (void)f; }
 void vu_reset(void) {}
 
@@ -114,14 +116,14 @@ void bt_mic_set_level(bool a, int l) { (void)a; (void)l; }
 esp_err_t bt_mic_read(int16_t *o, size_t n, bool *clip) { (void)o; (void)n; (void)clip; return -1; }
 
 /* the app */
-static deck_settings_t s_set = { .rec_mode = REC_MODE_LOSSLESS, .opus_bitrate_kbps = 160, .auto_split_tracks = true, .min_track_seconds = 20 };
+static deck_settings_t s_set = { .opus_bitrate_kbps = 160, .auto_split_tracks = true };
 deck_settings_t *app_settings(void) { return &s_set; }
-static td_saved_track_t s_saved[32]; static _Atomic int s_nsaved, s_ndisc, s_nerr, s_lasterr = -1;
+static td_saved_track_t s_saved[32], s_disc; static _Atomic int s_nsaved, s_ndisc, s_nerr, s_lasterr = -1;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
     (void)n;
     if (id == TD_EVT_REC_TRACK_SAVED) { CHECK(s_nsaved < 32); s_saved[s_nsaved] = *(const td_saved_track_t *)d; s_nsaved++; }
-    if (id == TD_EVT_REC_DISCARDED) s_ndisc++;
+    if (id == TD_EVT_REC_DISCARDED) { s_disc = *(const td_saved_track_t *)d; s_ndisc++; }
     if (id == TD_EVT_REC_ERROR) { s_nerr++; s_lasterr = *(const td_rec_error_t *)d; }
     return 0;
 }
@@ -148,7 +150,7 @@ int main(void)
 #ifdef BIGFILE_MAX
     /* a card whose format allows only small files: the recording goes on in the next one by itself */
     mic_set_level(true, 0);
-    CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL, false) == 0);
+    CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_IN_MIC, NULL, false) == 0);
     for (int i = 0; i < 4; i++) { blocks(100); usleep(1000000); }     /* files are named to the second */
     recorder_stop();
     s_go = true;                                       /* mic_stop waits for the block being read */
@@ -174,7 +176,7 @@ int main(void)
     recorder_note_position(60000);
     recorder_set_source("Zoom H4n");
     recorder_new_tape();
-    CHECK(recorder_start(REC_MODE_LOSSLESS, REC_IN_MIC, NULL, false) == 0);
+    CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0);
     blocks(150);
     recorder_pause(true); blocks(40); recorder_pause(false);
     blocks(50);
@@ -190,15 +192,15 @@ int main(void)
     CHECK(strlen(s_saved[0].title) == 19 && strstr(s_saved[0].path, "/Microphones/Tape 01/") && strstr(s_saved[0].path, ".opus"));
 
     /* a slip of the finger is dropped, 1.5 s is not (the 20 s rule is for songs) */
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL, false) == 0); blocks(20); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(20); recorder_stop();
     CHECK(s_ndisc == 1 && s_nsaved == 2);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL, false) == 0); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == 3);
 
     /* noise reduction: 16 kHz mono, and the clock still right */
     mic_set_voice(true);
     blocks(5);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_VOICE, NULL, false) == 0); blocks(100); recorder_stop();
+    CHECK(recorder_start(REC_IN_VOICE, NULL, false) == 0); blocks(100); recorder_stop();
     CHECK(s_nsaved == 4 && s_voice_enc && s_saved[3].duration_ms >= 1960 && s_saved[3].duration_ms <= 2040);
     mic_set_voice(false);
     blocks(5);
@@ -214,7 +216,7 @@ int main(void)
     mic_set_level(false, 7);
     int regs = s_reg[0x2b];
     CHECK(mic_start(MIC_USB, 0) == 0 && s_usb_on == 1 && s_opened == 0 && s_usb_level == 7 && s_held && s_reg[0x2b] == regs);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL, false) == 0); blocks(100); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(100); recorder_stop();
     CHECK(s_nsaved == 5 && s_saved[4].duration_ms >= 1960 && s_saved[4].duration_ms <= 2040);
     s_loud = true; blocks(3); s_loud = false; CHECK(mic_clipped());
     s_usb_gone = true; s_go = true; usleep(1400000); CHECK(s_nerr == 1);
@@ -227,7 +229,7 @@ int main(void)
     const wav_fmt_t w48 = { 48000, 2, 16, false }, w16 = { 16000, 1, 16, false };
     CHECK(mic_start(MIC_BOARD, 0) == 0);
     blocks(5);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, &w48, false) == 0); blocks(75); usleep(1100000); recorder_split_now(); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, &w48, false) == 0); blocks(75); usleep(1100000); recorder_split_now(); blocks(75); recorder_stop();
     CHECK(s_nsaved == opus + 2 && s_enc_open == 0 && strstr(s_saved[opus].path, ".wav") && s_saved[opus].duration_ms % 20 == 0);
     uint8_t *a, *b; size_t an, bn;
     wav_info_t wi = slurp(s_saved[opus].path, &a, &an), wj = slurp(s_saved[opus + 1].path, &b, &bn);
@@ -236,7 +238,7 @@ int main(void)
     for (size_t i = 0; i + 3840 < an; i += 3840) CHECK(((int16_t *)(void *)(a + i + 3840))[0] == ((int16_t *)(void *)(a + i))[0] + 1);
     free(a); free(b);
     mic_set_voice(true); blocks(5);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_VOICE, &w16, false) == 0); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_IN_VOICE, &w16, false) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == opus + 3 && s_saved[opus + 2].duration_ms >= 1400 && s_saved[opus + 2].duration_ms <= 1600);
     mic_set_voice(false);
     s_go = true; mic_stop(); s_go = false;
@@ -247,7 +249,7 @@ int main(void)
     CHECK(rf.channels == 6 && rf.rate == 96000);
     unsigned vu = s_vu; s_loud = true; blocks(5); s_loud = false; CHECK(s_vu >= vu + 5 && mic_clipped());
     for (int flac = 0; flac < 2; flac++) {
-        CHECK(recorder_start(REC_MODE_LOSSLESS, REC_IN_MIC, &rf, flac) == 0);
+        CHECK(recorder_start(REC_IN_MIC, &rf, flac) == 0);
         blocks(150); recorder_pause(true); blocks(10); recorder_pause(false); blocks(150);
         recorder_stop();
         const char *p = s_saved[opus + 3 + flac].path;
@@ -282,7 +284,7 @@ int main(void)
         recorder_push_meta(&phone); recorder_split_now();                    /* not for this tape */
         if (i > 1) { s_go = true; usleep((useconds_t)(rand() % 3000)); }
         const int at = s_block; const time_t now = time(NULL);
-        CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, &w48, i & 1) == 0 && recorder_ready_ms() == 0);
+        CHECK(recorder_start(REC_IN_MIC, &w48, i & 1) == 0 && recorder_ready_ms() == 0);
         blocks(75); recorder_stop();
         CHECK(s_nsaved == k + 1 && s_nerr == 0 && !strcmp(s_saved[k].artist, "Microphones"));
         if (i & 1) {
@@ -300,22 +302,22 @@ int main(void)
     int k = s_nsaved;
     recorder_ready(REC_IN_MIC, &w48, 1000); blocks(60); usleep(700000); blocks(10);
     CHECK(recorder_ready_ms() >= 200 && recorder_ready_ms() <= 240);
-    usleep(700000); CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, &w48, false) == 0); blocks(75); recorder_stop();
+    usleep(700000); CHECK(recorder_start(REC_IN_MIC, &w48, false) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == k + 1 && s_saved[k].duration_ms <= 1560);
     recorder_ready(REC_IN_MIC, &w48, 1000); blocks(60);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_MIC, NULL, false) == 0); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == k + 2 && s_saved[k + 1].duration_ms <= 1560 && s_nerr == 0);
     recorder_ready(REC_IN_MIC, NULL, 1000); blocks(60); recorder_unready(); CHECK(recorder_ready_ms() == 0);
     recorder_ready(REC_IN_MIC, NULL, 0); blocks(10); CHECK(recorder_ready_ms() == 0);
     /* speech, to Opus */
     mic_set_voice(true); blocks(5); recorder_ready(REC_IN_VOICE, NULL, 1000); blocks(60);
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_VOICE, NULL, false) == 0); blocks(75); recorder_stop();
+    CHECK(recorder_start(REC_IN_VOICE, NULL, false) == 0); blocks(75); recorder_stop();
     CHECK(s_nsaved == k + 3 && s_saved[k + 2].duration_ms >= 2440 && s_saved[k + 2].duration_ms <= 2560 && s_nerr == 0);
     mic_set_voice(false); s_go = true; mic_stop(); s_go = false;
     /* many channels: as much as fits, and still room for more */
     CHECK(mic_start(MIC_USB, 96000) == 0); recorder_ready(REC_IN_MIC, &rf, 5000); blocks(300);
     CHECK(recorder_ready_ms() >= 1180 && recorder_ready_ms() <= 1220);
-    CHECK(recorder_start(REC_MODE_LOSSLESS, REC_IN_MIC, &rf, false) == 0); blocks(100); recorder_stop();
+    CHECK(recorder_start(REC_IN_MIC, &rf, false) == 0); blocks(100); recorder_stop();
     CHECK(s_nsaved == k + 4 && s_nerr == 0); slurp(s_saved[k + 3].path, &a, &an);
     for (size_t i = 0, was = 0; i < an; i += 960 * 18) { const size_t bl = a[i] | (size_t)a[i + 1] << 8; CHECK(!i || bl == was + 1); was = bl; }
     CHECK(an / (960 * 18) >= 210); free(a);
@@ -331,7 +333,7 @@ int main(void)
     const td_codec_info_t mp3 = { .codec = TD_CODEC_MP3, .sample_rate = 44100, .channels = 2 }, plus = { .codec = TD_CODEC_AAC, .sample_rate = 24000, .channels = 2, .plus = true };
     CHECK(!recorder_radio());
     recorder_radio_station("KEXP 90.3 Seattle", "https://kexp.streamguys1.com/kexp160.aac?a=b");
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0);
+    CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0);
     const uint32_t no = recorder_radio(); CHECK(no);
     recorder_radio_codec(&mp3); recorder_radio_song("Bj\xc3\xb6rk", "J\xc3\xb3ga", true); MP3(400);
     recorder_radio_song("", "News at ten", false); MP3(200); recorder_pause(true); CHECK(recorder_radio_frame(fr, 417) != 0); recorder_pause(false); MP3(100);
@@ -343,27 +345,42 @@ int main(void)
     CHECK(media_probe(s_saved[1].path, &mi) == 0 && mi.frame_count == 300 && !mi.partial && !strcmp(mi.title, "News at ten") && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
     CHECK(media_probe(s_saved[2].path, &mi) == 0 && strlen(mi.title) == 19 && mi.title[4] == '-');
     CHECK(media_probe(s_saved[3].path, &mi) == 0 && mi.fmt == MF_M4A && mi.frame_count == 100 && mi.sample_rate == 24000 && mi.asc_len == 5 && mi.aac_object == 2 && mi.asc[2] == 0x56 && mi.asc[3] == 0xE5 && mi.asc[4] == 0x98);
+    for (int i = 0; i < 4; i++) CHECK(s_saved[i].duration_ms && s_saved[i].heard_ms == s_saved[i].duration_ms);           /* the radio is always heard */
     { FILE *f = fopen(s_saved[0].path, "rb"); static char h[4097]; CHECK(fread(h, 1, 4096, f) == 4096); fclose(f); bool u = false; for (int i = 0; i < 4050; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
     { FILE *f = fopen(s_saved[3].path, "rb"); static char h[60000]; const size_t n = fread(h, 1, sizeof h, f); fclose(f); bool u = false; for (size_t i = 0; i + 44 <= n; i++) u = u || !memcmp(h + i, "https://kexp.streamguys1.com/kexp160.aac?a=b", 44); CHECK(u); }
     /* titles that come too soon don't make files of their own: the song keeps the file, under the newest name */
-    s_nsaved = 0; CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0);
+    s_nsaved = 0; CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0);
     recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true);
     for (int i = 0; i < 14; i++) { char q[8]; snprintf(q, sizeof q, "T%d", i); recorder_radio_song("X", q, false); MP3(5); }
     MP3(800); recorder_radio_song("Y", "Next", false); MP3(800); recorder_stop();
     CHECK(s_nsaved == 2 && media_probe(s_saved[0].path, &mi) == 0 && mi.frame_count == 870 && !strcmp(mi.title, "T13") && media_probe(s_saved[1].path, &mi) == 0 && !strcmp(mi.title, "Next"));
     /* a phone that says mono and sends stereo, and the other way round, and packets with nothing in them */
     for (int say = 1; say <= 2; say++) {
-        const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = (uint8_t)say, .bits_per_sample = 16 };
+        const td_codec_info_t c = { .codec = TD_CODEC_SBC, .sample_rate = 48000, .channels = (uint8_t)say, .bits_per_sample = 16 };
         uint8_t au[8] = { (uint8_t)(3 - say) };
-        s_phone = true; recorder_set_input_codec(&c); CHECK(recorder_start(REC_MODE_OPUS, REC_IN_PHONE, NULL, false) == 0);
+        s_phone = true; recorder_set_input_codec(&c); CHECK(recorder_start(REC_IN_PHONE, NULL, false) == 0);
         CHECK(recorder_push_encoded(au, 0, 1, 0) != 0);
         for (int i = 0; i < 300; i++) { au[0] = (uint8_t)(1 + (i + say) % 2); recorder_push_encoded(au, 8, 1, (uint32_t)i * 1024); usleep(300); }
         recorder_stop(); s_phone = false;
     }
+    /* how much of a phone's song was heard: what came while the monitor was on */
+    for (int kind = 0; kind < 3; kind++) {
+        const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };
+        uint8_t au[8] = { 2 };
+        const int packets = kind == 2 ? 400 : 500;           /* 8.5 s: too short to keep, and 10.7 s */
+        s_set.keep_partial_tracks = true; s_nsaved = s_ndisc = 0;
+        s_phone = true; s_mon = MON_OFF; recorder_set_input_codec(&c); CHECK(recorder_start(REC_IN_PHONE, NULL, false) == 0);
+        for (int i = 0; i < packets; i++) { if (i == packets / 2 && kind) { usleep(300000); s_mon = MON_BOARD; } recorder_push_encoded(au, 8, 1, (uint32_t)i * 1024); usleep(300); }
+        usleep(300000); s_mon = MON_OFF; recorder_stop(); s_phone = false; s_set.keep_partial_tracks = false;
+        const td_saved_track_t *e = kind == 2 ? &s_disc : &s_saved[0];
+        if (s_ndisc != (kind == 2) || s_nsaved != (kind != 2)) fprintf(stderr, "kind %d: %d saved, %d discarded, %d errors, last %d, %u ms\n", kind, (int)s_nsaved, (int)s_ndisc, (int)s_nerr, (int)s_lasterr, (unsigned)s_disc.duration_ms);
+        CHECK(kind == 2 ? s_ndisc == 1 && !s_nsaved : s_nsaved == 1 && !s_ndisc);
+        if (e->duration_ms < 8000 || (kind ? e->heard_ms < e->duration_ms * 45 / 100 || e->heard_ms > e->duration_ms * 55 / 100 : e->heard_ms)) { fprintf(stderr, "kind %d: %u ms, heard %u\n", kind, (unsigned)e->duration_ms, (unsigned)e->heard_ms); CHECK(0); }
+    }
     s_nsaved = s_ndisc = 0; s_nerr = 0;
     /* "a file for each song" switched off: one, named after when it began */
     s_set.auto_split_tracks = false; s_nsaved = 0;
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0 && recorder_radio() == no + 2);
+    CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0 && recorder_radio() == no + 2);
     recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true); MP3(100); recorder_radio_song("C", "D", false); MP3(100); recorder_stop();
     CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.frame_count == 200 && mi.title[4] == '-' && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
     s_set.auto_split_tracks = true;
@@ -373,8 +390,8 @@ int main(void)
         s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_go = false; s_free = 100ull << 20; s_eat = 40ull << 20;
         const bool radio = kind < 2;
         CHECK(!recorder_full());
-        if (radio) { CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("A", "B", true); }
-        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
+        if (radio) { CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("A", "B", true); }
+        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
         for (int t = 0; t < 800 && !s_nerr; t++) { if (kind == 0) { MP3(1); } else if (kind == 1) recorder_radio_frame(fr, 300); else blocks(1); usleep(10000); }
         if (s_nerr != 1 || s_nsaved != 1 || s_lasterr != TD_REC_ERR_SD_FULL) fprintf(stderr, "kind %d: %d errors, last %d, %d saved, %llu free\n", kind, s_nerr, s_lasterr, s_nsaved, (unsigned long long)s_free);
         CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_SD_FULL && s_nsaved == 1 && recorder_full() && s_saved[0].duration_ms > 1000);
@@ -388,8 +405,8 @@ int main(void)
     for (int kind = 0; kind < 5; kind++) {
         s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_go = false;
         const bool radio = kind < 2;
-        if (radio) { CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("Artist", "Title", true); }
-        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_MODE_OPUS, REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
+        if (radio) { CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(kind ? &plus : &mp3); recorder_radio_song("Artist", "Title", true); }
+        else { CHECK(mic_start(MIC_BOARD, 0) == 0 && recorder_start(REC_IN_MIC, kind == 2 ? NULL : &w48, kind == 4) == 0); }
         small.rlim_cur = kind == 2 ? 12000 : kind == 3 ? 600000 : 150000; CHECK(setrlimit(RLIMIT_FSIZE, &small) == 0);
         for (int t = 0; t < 20000 && !s_nerr; t++) { if (kind == 0) { MP3(1); } else if (kind == 1) recorder_radio_frame(fr, 300); else blocks(1); if (radio && !(t % 20)) usleep(1000); }
         CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_SD_WRITE);
@@ -405,7 +422,7 @@ int main(void)
     { DIR *d = opendir(TD_REC_DIR); struct dirent *e; while ((e = readdir(d))) CHECK(e->d_name[0] == '.'); closedir(d); }           /* nothing is left lying about */
     /* ---- and it says so some minutes before ---- */
     s_nsaved = 0; s_nerr = 0; s_lasterr = -1; s_free = 400ull << 20; s_eat = 3ull << 20;
-    CHECK(recorder_start(REC_MODE_OPUS, REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true);
+    CHECK(recorder_start(REC_IN_RADIO, NULL, false) == 0); recorder_radio_codec(&mp3); recorder_radio_song("A", "B", true);
     for (int t = 0; t < 1200 && !s_nerr; t++) { MP3(1); usleep(10000); }
     CHECK(s_nerr == 1 && s_lasterr == TD_REC_NOTE_SD_LOW && !s_nsaved);
     for (int t = 0; t < 300; t++) { MP3(1); usleep(10000); }

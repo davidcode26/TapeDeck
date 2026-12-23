@@ -34,3 +34,9 @@ void td_key(td_key_t key, bool long_press)
     td_key_event_t k = { .key = key, .long_press = long_press };
     td_post(TD_EVT_KEY, &k, sizeof k);
 }
+
+void td_wind(int dir)
+{
+    const int8_t d = (int8_t)dir;
+    td_post(TD_EVT_WIND, &d, sizeof d);
+}

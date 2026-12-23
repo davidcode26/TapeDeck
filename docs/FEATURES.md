@@ -71,7 +71,7 @@ key events, so either works.
 | PLAY | Recording: pause / resume · in standby: tell the phone to play. Stopped: enter PLAY (library + speakers). Playing: pause / resume | **STOP** (playing: stop but keep the speaker; again: leave PLAY) |
 | VOL+ / VOL− | Playing: speaker volume (AVRCP absolute volume) | Next / previous track: the phone's while recording, ours while playing |
 
-Tapping the cassette (when not recording) opens the browse screen.
+Tapping the cassette (when not recording), or STOP/EJECT once the deck is stopped, opens the browse screen.
 
 ### 2.2 Waveshare ESP32-S31-Touch-LCD-4.3C
 
@@ -181,22 +181,21 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 
 ### 5.2 Recording modes
 
-The user picks a mode in Settings (and on the REC STANDBY screen) with a two-position
-"tape type" switch, a nod to the **NORMAL / CrO₂** selector:
+Nobody has to choose: what the phone sends decides. AAC is always kept as it is; only a phone that doesn't send it is recorded to Opus.
 
-| Switch | Mode | File | Pipeline |
+| The phone sends | The cassette says | File | Pipeline |
 |--------|------|------|----------|
-| **TYPE I · DIRECT** | Lossless remux | `.m4a` (MPEG-4 audio, AAC-LC) | AAC frames copied bit-for-bit; no decode/encode |
-| **TYPE II · OPUS** | Transcode | `.opus` (Ogg Opus) | Best negotiated codec → PCM → Opus |
+| **AAC** | TYPE I | `.m4a` (MPEG-4 audio, AAC-LC) | AAC frames copied bit-for-bit; no decode/encode |
+| **SBC only** | TYPE II | `.opus` (Ogg Opus) | Decode → PCM → Opus |
 
 > **File extension.** The original brief said `.m2a`. That extension means MPEG-1/2 Audio Layer II,
 > which cannot carry AAC. Bluetooth AAC is MPEG-4 AAC-LC, and the standard container for it with
 > tags and cover art is MPEG-4 Part 14 audio, **`.m4a`**. Tape Deck writes `.m4a`. If raw frames
 > are ever wanted, an ADTS `.aac` export can be added, but ADTS cannot hold cover art.
 
-**MIC** is a third position of the same switch: the on-board microphones instead of a phone, always Opus (§5.10).
+Microphones instead of a phone: §5.10.
 
-#### 5.2.1 TYPE I · DIRECT (lossless remux to .m4a)
+#### 5.2.1 AAC: lossless remux to .m4a
 
 - Tape Deck advertises **only the AAC endpoint**, plus the SBC endpoint the A2DP spec requires.
   AAC is listed first so the source chooses it.
@@ -209,13 +208,12 @@ The user picks a mode in Settings (and on the REC STANDBY screen) with a two-pos
   2. appends each access unit to the MP4 `mdat`, journalling its size to `.idx`;
   3. writes `moov` (tables + tags + cover) at the end of the track.
 - **Result:** the audio is bit-identical to what the phone sent. No extra generation loss.
-- **If the source only sends SBC** (some Androids and PCs), the track is recorded as TYPE II
-  (Opus) and the deck says "Phone sends SBC: recording as Opus". *(As built in M2. A Settings
-  choice to refuse instead comes with the Settings screen, M4.)*
+- **If the source only sends SBC** (some Androids and PCs), the track is recorded to
+  Opus and the deck says "Phone sends SBC: recording as Opus".
 
-#### 5.2.2 TYPE II · OPUS (best quality, transcoded)
+#### 5.2.2 Anything else: to Opus
 
-Tape Deck advertises every codec it can decode and lets the source pick the best. Preference
+Tape Deck advertises the codecs it can decode, AAC first, and the source picks. Preference
 order, which also decides the order the endpoints are registered:
 
 | Rank | Codec | Transport | Typical quality | Status in ESP-IDF 6.1.1 |
@@ -344,7 +342,7 @@ cover keep red over orange.
 | AVRCP `TRACK_CHANGE` | Close the current file and open a new one. The cut lands *Split delay* (default 150 ms) after the frame where the notification arrived, because phones notify slightly before the new song's audio reaches us. Metadata and art that arrive in that window go to the new file. |
 | User presses **SPLIT** (the "pause-unpause" trick) | Manual cut. Metadata is re-requested. |
 | Joined mid-song (position > 5 s at first notification) | The file is marked *partial*: a little torn-tape icon in the library. Setting: *Keep partial songs* (default on). |
-| Track shorter than *Minimum length* (default 20 s) | Discarded: ads, previews, skipped songs. |
+| Track shorter than 10 s | Discarded: ads, previews, skipped songs. |
 | Silence > 8 s while streaming | Optional auto-split for sources without AVRCP (DJ mixes, radio apps). |
 | Same title/artist recorded again | Kept as "Title (2)". A setting can instead *skip songs already in the library*. |
 
@@ -412,8 +410,8 @@ default).
 ### 5.10 Microphones (as built)
 
 48 kHz stereo PCM goes from the ES8389 to the meters, and while the tape runs through the same ring buffer,
-Opus encoder and crash recovery as Bluetooth audio. REC arms the microphones so the level can be set; PLAY
-starts the tape.
+Opus encoder and crash recovery as Bluetooth audio. REC arms the microphones, paused, so the level can be set; PAUSE
+starts the tape (PLAY and REC do too).
 
 - **Before PLAY:** while armed, the last 5 s stay in the recorder's ring buffer (4 MB of PSRAM), at most 2 MB of them, the oldest dropped as
   new ones come. PLAY only stops the dropping, so there is no join to get wrong: the test starts tapes while the microphone runs and
@@ -423,7 +421,7 @@ starts the tape.
   under -4 dB, moving about 12 dB a second. The bits are from Everest's datasheet (rev 5.0, registers 0x29 to
   0x2D). Linux's driver mislabels the fields and leaves the gain limit at -31 dB, so don't copy it.
 - **MANUAL:** a 12-step fader over the preamp, 3.5 to 36.5 dB, 3 dB a step. It can be moved while recording.
-- **Noise reduction** (`audio/denoise`, off by default): both microphones mixed and brought down to 16 kHz mono, 10 ms
+- **Voice mode** (noise reduction for speech, `audio/denoise`; remembered per source, on by default only for a Bluetooth headset): both microphones mixed and brought down to 16 kHz mono, 10 ms
   hops, noise tracked per band by speech probability (Gerkmann & Hendriks 2012), log-MMSE gain (Ephraim & Malah
   1985), at most 20 dB. Opus voice mode, 32 kbps at most. Measured on the Mac with a synthetic voice: with noise
   5 dB below the voice, speech stands out 4 to 6 dB more against hiss, fan and hum; pauses are about 18 dB quieter; against
@@ -435,7 +433,7 @@ starts the tape.
 - **To check on hardware:** the AUTO settings by ear, whether its two channels move together (if not, the
   stereo image will wander), and how much screen or radio noise the microphones pick up.
 
-- **WAV or FLAC instead of Opus** (Settings › *Microphones record to*): 16-bit, crash-safe like the other formats. WAV goes
+- **WAV or FLAC instead of Opus** (picked in the top bar's source list): 16-bit, crash-safe like the other formats. WAV goes
   over 4 GB as RF64 on exFAT. FLAC (`rec/flac_file`) is our own writer: fixed predictors, 16 or 24 bits, up to 8 channels and 192 kHz, with
   tags and cover. It leaves the optional MD5 checksum empty; every frame still has its CRC. The reader takes any FLAC of up to 24 bits.
 
@@ -445,7 +443,7 @@ starts the tape.
 - **Driver:** our own (`audio/usb_mic`, `audio/usb_audio`) on Espressif's USB host library, because their
   `usb_host_uac` handles Audio Class 1.0 only. Ours does Class 1.0 and 2.0 at full and high speed, 16, 24 or 32 bits,
   8 to 48 kHz, mono or stereo. It prefers 48 kHz and 24 bits, and sets and checks the clock.
-- **To WAV or FLAC:** with either chosen and noise reduction off, or whenever more than two inputs are picked,
+- **To WAV or FLAC:** with either chosen and voice mode off, or whenever more than two inputs are picked,
   the samples keep their rate and width: up to 32 inputs, 16 to 32 bits, and up to 48, 96 or 192 kHz as set. At 0 dB they are untouched. No automatic
   level. FLAC falls back to WAV above 8 channels or 24 bits. The deck plays all channels, mixed to fit the output (§6.9).
   8 channels of 24-bit are 1.2 MB/s at 48 kHz, 2.3 at 96, 4.6 at 192. The SD card's limit is still to be measured.
@@ -461,9 +459,11 @@ starts the tape.
 
 ### 5.12 Bluetooth headset microphone (as built)
 
-- `bt/bt_mic` is the hands-free *audio gateway*, the phone's side: it calls the remembered speaker and sends silence
+- `bt/bt_mic` is the hands-free *audio gateway*, the phone's side: it calls the remembered headset and sends silence
   back, which keeps the call open. `audio/hfp_pcm` decodes mSBC (16 kHz) or takes plain 8 kHz samples, fills lost
   frames, and shares the USB microphone's level control.
+- **Which one:** each speaker is asked for its services once connected. The last with hands-free (`0x111E`) is remembered apart from the last speaker, so a
+  plain speaker connected later doesn't replace it. The source list has it by name; without one it isn't there, and forgetting it goes back to the microphones.
 - Call quality only, and no music at the same time: both are limits of Bluetooth Classic.
 - **Radio settings:** the controller must run in dual mode with one synchronous (call) channel. Until December 2026 both
   boards' configurations had it on LE only, in which case no Classic audio at all would have worked; `bt_core.c` now
@@ -579,22 +579,40 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
   A song is there already if that name is, with any of the deck's file types. The list, up to 100 albums or songs, is in memory only.
 - **The way into the house** stays shut (`radio/fetch`): a server out there can't redirect the deck to an address at home.
 - **To check on hardware:** speed to the card, streaming and copying while playing to a Bluetooth speaker (one antenna), and free internal memory with https.
+- **Keep the server songs I play** (Settings, off at first): `sv_keep` puts a song on the copy list once 30 s of it have played, so one skipped over isn't copied. `test/host/test_controller.c` checks that rule, and what each key does in each state, on the real controller. It goes where its album would, and tapes that list it have the file from then on.
+
+### 5.18 Winding with sound (as built, not yet run on hardware)
+
+- **How** (`play/wind`): a piece of 240 ms is decoded, played at twice its speed (an octave up) and 12 dB down, and the next one is taken further along. The speed is 4× all the time, as on a tape deck. Only about twice as much is decoded
+  as when playing, plus what the decoder needs before each piece. Backwards, each piece is turned round. The ends of a piece are faded over 8 ms.
+- **Too slow a processor** makes the steps longer, not the tape slower; the sound then has gaps.
+- **Letting go:** the song goes on from the piece that was heard then, not from the one decoded last: a Bluetooth speaker is some 0.3 s behind.
+- **AAC that goes to the speaker as it is** is decoded and encoded while it winds, and goes as it is again afterwards.
+- **Ends:** at the start of the song it plays on from there; at the end the next song plays. Neither waits for the key. Paused, it is heard while the key is held, then paused again.
+- **History** doesn't count wound time as heard.
+- **Not wound:** a music server's songs, the radio, a phone being recorded (`player_can_wind`).
+- **Checked by machine:** `test/host/test_player.c` runs the player with real files whose sound tells its place in the song, in WAV, Opus, MP3 and AAC, both ways.
+- **To check on hardware:** whether the processor keeps up (FLAC at high rates, Opus with many channels, a slow card), and how it sounds.
 
 ## 6. PLAY: Bluetooth speaker playback
 
 > **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The library
 > is a turning tape carousel (§6.3), with the FM tuning dial for speakers in a drawer beside it (§6.1). REW/FF tap skip tracks; the speaker's own
-> FF/REW hold seeks ±10 s. The song and position survive a reboot when *Resume* is on. See §6.6 for how
+> FF/REW wind as long as they are held (§5.18). The song and position survive a reboot. See §6.6 for how
 > track info and cover art reach the speaker.
 
 ### 6.1 Finding a speaker
 
-- **PLAY** with no speaker connected opens the **tuning dial**: a horizontal FM-style dial whose
+- **PLAY** never asks: it plays on the output that is set. Until a Bluetooth speaker has been picked, or once the last one is forgotten, that is
+  the deck's own; a Bluetooth speaker is called, and the song waits for it.
+- **FIND ANOTHER**, at the foot of the speaker list, opens the **tuning dial**: a horizontal FM-style dial whose
   needle sweeps, over the band Bluetooth is in (2400 to 2480 MHz). It scans for as long as the dial is open, 10 s at a time, except while a speaker connects and
   while the tape plays over Bluetooth. Each audio sink found appears as a station marker on the dial and as a row in the list below (name, signal bars), and goes
   again when two scans have missed it. Their places on the dial are made up: Bluetooth hops over the whole band.
 - Tap a station to connect. The last speaker is remembered and reconnects automatically the next
-  time PLAY is pressed. Once one is connected the dial goes away, back to the deck if PLAY brought it up, else to the tapes.
+  time PLAY is pressed. Once one is connected the dial goes away, back to the deck if it was opened from there, else to the tapes.
+- **Changing it later:** the list at the top right of the deck, stopped or playing: this
+  device, a USB speaker, the Bluetooth speakers used before (up to 8), and FIND ANOTHER for the dial. The song goes on at the one picked.
 - Only devices whose Class of Device includes *Rendering/Audio* are listed.
 
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
@@ -650,8 +668,8 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 | Control | Behaviour |
 |---------|-----------|
 | ▶ PLAY / ❚❚ PAUSE | Toggle |
-| ■ STOP/EJECT | Stop; a second press returns to the library |
-| ◀◀ REW / ▶▶ FF | Tap: previous/next track. Hold: cue/review at 4× with reels spinning fast. Previous restarts the track if more than 3 s in. |
+| ■ ⏏ STOP/EJECT | Stop. Pressed on the deck when nothing plays or records: open the library, like tapping the cassette |
+| ⏮ REW / ⏭ F.FWD | Tap, on letting go: previous/next track. Hold (0.4 s): cue/review with sound, until it is let go, at 4×, with the light on and the reels turning fast, backwards for REW. Only songs on the card: on a music server, the radio or a phone holding does nothing (§5.18). Previous restarts the track if more than 3 s in. |
 | 🔀 SHUFFLE | Off / On: no repeats until the list is exhausted, least recently heard first, avoids the same artist twice in a row |
 | 🔁 REPEAT | Off / All / One |
 | Volume | AVRCP absolute volume to the speaker, shown as a rotary knob |
@@ -716,9 +734,20 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 
 - **What:** every song played for 30 s (or half its length, if shorter) and every song recorded, with start
   time, seconds heard, title, artist, album and file. Seeking doesn't count as listening, pausing doesn't split
-  an entry, and a repeat is a new one. Entries carry their own names, so they outlive the files.
+  an entry, and a repeat is a new one. An entry is *heard*, *recorded* or both, not one of two types. Entries carry their own names, so they outlive the files.
 - **Where:** `History/YYYY-MM.tsv`, tab-separated text, only ever added to and synced after each song. A power
   cut loses at most the song playing. About 130 bytes each: 6 MB a year at 120 songs a day.
+- **Heard while recorded:** the radio always; a phone for as long as the monitor was on (the recorder measures it, by the same 30 s
+  rule); a microphone never. The third column says `played`, `recorded` or `played+recorded`; the seconds are those heard, or the
+  recording's length if it wasn't.
+- **One entry for a taped radio song:** the listening and the recording end at different moments, so each writes its own line when it is
+  done and neither waits. Reading a month joins them: a radio line (no file) and a recording that overlap and have the same title, or
+  a station that names no songs and a recording named after its date. The radio line keeps its time, the recording gives the file.
+  One tape of many songs stays an entry of its own, recorded only, so hours never count twice. A spreadsheet shows both lines.
+- **Added:** a song copied from a server (`TD_EVT_ADDED`), or one the library's scan didn't know (`library_on_new`; not the deck's own
+  recordings, and not while the library was empty). One line each, kind `added`, with a ninth column: the playlist or album it came with.
+  Reading makes one entry of those with the same ninth column that follow each other on a day, so a copy that was cut off has what came.
+  A file renamed or moved by a computer counts as new.
 - **Reading:** one month is in memory at a time (about 0.5 MB for a heavy one), so the size of the whole
   history doesn't matter. `test/host/test_history.c` checks 80 years, 3.5 million entries.
 - **Without a clock** entries go to `undated.tsv` with the time since power-on. Setting the clock dates
@@ -726,8 +755,8 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 - **Clock:** local time, no time zones to pick; summer time is changed by hand. Set once, it is kept right over Wi-Fi (§9.2). Waveshare: PCF85063A with a coin cell.
   Korvo-1: lost at power-off.
 - **Erasing** all of it is in Settings, behind a question, away from the buttons used every day.
-- **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, faded titles
-  are no longer on the card. Tapping a song plays the day on from there, each song once.
+- **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, a blue one that something was added, faded titles
+  are no longer on the card. Tapping a song plays the day on from there, each song once, without the added ones; tapping those plays just them.
 
 ---
 
@@ -742,7 +771,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   capital letters, Western accents and punctuation don't count); from both, the length has to be within 3 s. The nearest length wins. Only timed
   lyrics are taken. They go to `Song.lrc.tmp`, then `Song.lrc`; a file that is there is never replaced. A song played from a music server gets
   them for this once. Word stamps are dropped: the deck shows lines.
-- **SING** mixes a USB microphone or the on-board ones into the music, with level and echo in Settings. Only through *This
+- **SING** mixes a USB microphone or the on-board ones into the music, with level and reverb in Settings. Only through *This
   device*: Bluetooth would return the voice at least 0.15 s late. The on-board microphones can howl; a USB one is better.
 - **To check on hardware:** the delay from microphone to speaker, and howling.
 
@@ -771,9 +800,9 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 | Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label |
 | Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress |
 | REC lamp | Red LED next to the REC key | Blinks in standby, solid while recording, mirrored on the board's LED |
-| Transport keys | Chunky silver piano keys | Touch buttons with a 3D "pressed down" state; REC is red |
+| Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. REC blinks while it waits for the music or is paused, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound |
 | Tape counter | 3-digit mechanical counter with reset button | Rolling digits. Tap to reset, like the real thing |
-| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 20-segment LED bar in the display window (−36…0 dBFS, top three red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. DIRECT recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
+| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS, top seven red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
 | Tape carousel | Spinning cassette rack on the shelf | Library |
@@ -792,12 +821,12 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 1. **Boot:** cassette slides in, reels turn once, tagline "Record off the radio with Tape Deck".
 2. **Deck (stopped):** cassette, counter, VU meter at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
-3. **Rec standby:** blinking REC lamp, "Tape Deck is ready. Pick it on your phone", tape-type switch (DIRECT / OPUS).
+3. **Rec standby:** blinking REC lamp, "Tape Deck is ready. Pick it on your phone", source list and what it sends.
 4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), counter, VU meter, SPLIT and PAUSE.
 5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), a connected music server's among them on blue paper with a Wi-Fi sign, open case with J-card list, letters on the base, mix tray.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
-8. **Settings:** recording mode, Opus bitrate, AAC fallback, splitting rules, art size, sounds, counter style, storage, about.
+8. **Settings:** one scrolling list in large type: recording, playing, deck, connections, history, storage, about.
 9. **History:** spiral-bound wall calendar beside a leather diary open at the chosen day.
 10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates; clean up (songs on tapes that the connected music server no longer has).
 11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
@@ -811,34 +840,37 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ## 9. Settings reference
 
-> **As built in M4:** the Settings screen (gear on the deck's top bar) has Type, Opus bitrate,
-> split on track change, shortest song kept, keep partial songs, shuffle, repeat, resume,
-> reconnect last speaker, tape counter, blank screen after, deck sounds, REC lamp on the board LED,
-> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, record from phone, microphones, USB microphone or Bluetooth headset, microphone level, noise reduction (speech), microphones to Opus, FLAC or WAV, microphones start the tape at PLAY or 5 s before, highest USB rate to FLAC or WAV, karaoke voice and echo,
+> **The deck's top bar** has two drop-downs. Left: what is recorded (WAIT FOR BLUETOOTH, microphones, USB microphone, and the Bluetooth headset by its name, once one is known) and for
+> microphones, for which the list stays open, voice mode, the format (OPUS, FLAC or WAV) and its bitrate (Opus, 96 to 256 kbps) or highest rate (USB to FLAC or WAV); a phone that
+> sends no AAC offers the bitrate too. Nowhere else, and fixed while a file is written. Bluetooth and USB carry their
+> symbol in both lists, the deck's own microphones and speaker none. **LEVELS**, there for microphones while stopped or recording, puts a stopped deck
+> in standby so that the meter is live, and drops AUTO and a fader (INPUTS for a USB device with several). Right: the output (§6.1); while recording a phone, its name is there instead.
+> The hours of blank tape stand on the cassette's body and at the foot of the source list, by the free space and the bitrate of the chosen format: for Opus the set one, which is for
+> all channels together; for a phone's AAC what it sends, 256 kbps until one has; for WAV rate × channels × bits, a USB device's
+> by its picked inputs and the highest rate until it runs; FLAC 60 % of that; with the radio on, the station's bitrate. Under an hour it is minutes.
+>
+> **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
+> split on track change, keep partial songs, shuffle, repeat, tape counter, deck sounds, REC lamp on the board LED,
+> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PLAY or 5 s before, karaoke voice and reverb,
 > storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
-> choices. "Screen dim" is a black screen (the backlight also goes off on the Waveshare board) that any
-> tap or key brings back. It stays on while recording or playing (the cassette shows the
+> choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
+> the microphone level is set on the deck, which remembers it. After a minute the screen goes black (the backlight also goes off on the Waveshare board); any
+> tap or key brings it back, and each new song for 10 s. It stays on while recording or playing (the cassette shows the
 > track), except on battery, detected by the fuel gauge reading a discharge (no pin senses USB or DC power); paused or stopped counts as idle, timed from the later of the last touch and when the
-> tape stopped. Asleep on battery, a touch wakes it for 10 minutes by default, then only BOOT (§9.1). Rows below without a control on the device are not built yet.
+> tape stopped. Asleep on battery, a touch wakes it for 30 minutes, then only BOOT (§9.1). Rows below without a control on the device are not built yet.
 
 | Group | Setting | Default |
 |-------|---------|---------|
-| Recording | Mode | TYPE I · DIRECT |
-| | If AAC isn't available | Fall back to Opus |
-| | Opus bitrate | 160 kbps |
-| | Split on track change | On |
+| Recording | Split on track change | On |
 | | Split on silence (> 8 s) | Off |
-| | Minimum track length | 20 s |
 | | Keep partial songs | On |
 | | Skip songs already in library | Off |
 | | Cover art max size | 1000 px |
 | | Tape length (auto-stop) | Off (C60/C90/C120) |
 | Playback | Shuffle | Off |
 | | Repeat | Off |
-| | Resume where I left off | On |
-| | Auto-reconnect last speaker | On |
 | Display | Tape counter | Mechanical (000–999) / Time |
-| | Brightness, screen dim after | 80 %, 2 min |
+| | Brightness | 80 % |
 | Sound | Deck sounds (clunks, whirr) | On, low |
 | Storage | Free space, rebuild library index, format card | — |
 | Bluetooth | Device name ("Tape Deck"), forget paired phones/speakers | — |
@@ -849,9 +881,9 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 | When | What is saved |
 |------|---------------|
 | Always | The processor drops from 320 to 80 MHz whenever it has nothing to do |
-| Screen dark | Backlight and display controller off, no more frames read from memory; no meters; touch read 20 times a second |
+| Screen dark | Backlight and display controller off, no more frames read from memory; no meters |
 | On battery, dark, stopped, nobody holding it awake | Bluetooth off, light sleep. All memory is kept. A touch or BOOT wakes it |
-| 10 minutes later (setting) | Touch controller asleep (0.07 to 0.12 mA instead of 3.3, by its datasheet) and card switched off. BOOT wakes it |
+| 30 minutes later | Touch controller asleep (0.07 to 0.12 mA instead of 3.3, by its datasheet) and card switched off. BOOT wakes it |
 
 - **Stay-awake handles** (`app/awake`), like power assertions on iOS: whoever needs the deck awake holds one. Now: recording, playing,
   reading the card, workbench jobs, anything on USB, Wi-Fi while its radio is on. It sleeps once none are held. Each has a name, and in the dark on battery the log
@@ -958,8 +990,8 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | Milestone | Contents |
 |-----------|----------|
 | **M0: Bring-up** | Display + touch, SD, buttons, boot screen, BT sink connects (this scaffold) |
-| **M1: Record DIRECT** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
-| **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in DIRECT, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
+| **M1: Record M4A** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
+| **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in M4A, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
 | **M3: Play** ✅ code complete, not yet run on hardware | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
 | **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC lamp on the RGB LED, tap-to-zero counter (mechanical or m:ss), screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M6: LE Audio** | LC3 unicast sink, Auracast "radio" |

@@ -26,11 +26,11 @@ LV_FONT_DECLARE(ui_marker_15)
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
-    lv_obj_t *side, *title, *subtitle, *footer, *type, *art, *art_empty, *stripes;
+    lv_obj_t *side, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
     uint16_t *art_px;                        /* 80 x 80 */
-    bool spinning, fast;
+    int speed;
     uint32_t turn[2], rad[2], at;            /* 1/1000 degree; how far out the tape goes; when they were last turned */
     float progress;
 } cassette_t;
@@ -134,8 +134,8 @@ static void reels_cb(void *var, int32_t v)
     const uint32_t ms = LV_MIN(lv_tick_elaps(c->at), 100);
     c->at = lv_tick_get();
     for (int i = 0; i < 2; i++) {
-        const uint32_t by = ms * (360000u * R_EMPTY / EMPTY_MS) / c->rad[i] * (c->fast ? 5 : 1);
-        c->turn[i] = (c->turn[i] + TURNS * 100 - by % (TURNS * 100)) % (TURNS * 100);
+        const uint32_t by = ms * (360000u * R_EMPTY / EMPTY_MS) / c->rad[i] * (uint32_t)LV_ABS(c->speed) % (TURNS * 100);
+        c->turn[i] = (c->turn[i] + (c->speed < 0 ? by : TURNS * 100 - by)) % (TURNS * 100);
         lv_obj_set_user_data(c->hub[i], (void *)(intptr_t)(c->turn[i] / 100));
         lv_obj_invalidate(c->hub[i]);
     }
@@ -209,6 +209,8 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_t *head = box(root, 100, 218, 260, 72, C_HEAD, 6);   /* head opening */
     box(head, 34, 30, 16, 16, lv_color_hex(0x0E0D10), LV_RADIUS_CIRCLE);
     box(head, 210, 30, 16, 16, lv_color_hex(0x0E0D10), LV_RADIUS_CIRCLE);
+    c->left = text(head, 52, 29, 156, &lv_font_montserrat_14, lv_color_hex(0x9A96A0), "");
+    lv_obj_set_style_text_align(c->left, LV_TEXT_ALIGN_CENTER, 0);
 
     c->progress = 0;
     ui_cassette_set_progress(root, 0);
@@ -250,6 +252,12 @@ void ui_cassette_set_footer(lv_obj_t *cas, const char *footer)
     ui_label(c->footer, footer ? footer : "");
 }
 
+void ui_cassette_set_left(lv_obj_t *cas, const char *left)
+{
+    cassette_t *c = lv_obj_get_user_data(cas);
+    ui_label(c->left, left);
+}
+
 void ui_cassette_set_type(lv_obj_t *cas, const char *type)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
@@ -287,13 +295,13 @@ void ui_cassette_set_stripes(lv_obj_t *cas, const stripes_t *s)
     ui_stripes_set(c->stripes, s);
 }
 
-void ui_cassette_set_spinning(lv_obj_t *cas, bool on, bool fast)
+void ui_cassette_set_spinning(lv_obj_t *cas, int speed)
 {
     cassette_t *c = lv_obj_get_user_data(cas);
-    if (c->spinning == on && c->fast == fast) return;
-    c->spinning = on; c->fast = fast;
+    if (c->speed == speed) return;
+    c->speed = speed;
     lv_anim_delete(c, reels_cb);
-    if (!on) return;
+    if (!speed) return;
     c->at = lv_tick_get();
     lv_anim_t a;
     lv_anim_init(&a);

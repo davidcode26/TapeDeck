@@ -66,9 +66,11 @@ static void *wifi(void *a) { (void)a; for (int seen = -1;; usleep(500)) { const 
 static uint8_t s_nvs[1024]; static _Atomic size_t s_nvs_n;
 int nvs_get_blob(nvs_handle_t h, const char *k, void *v, size_t *n) { (void)h; (void)k; if (!s_nvs_n || *n < s_nvs_n) return -1; memcpy(v, s_nvs, *n = s_nvs_n); return 0; }
 int nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { (void)h; (void)k; CHECK(n <= sizeof s_nvs); memcpy(s_nvs, v, s_nvs_n = n); return 0; }
+static atomic_int s_added; static uint32_t s_added_id; static char s_of[96];
 static atomic_int s_events, s_library, s_over, s_off, s_cover;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
-{ const td_server_ev_t *e = d; CHECK(id == TD_EVT_SERVER && n == sizeof *e); s_events++; if (e->save) sv_save(); if (e->library) s_library++; if (e->off) s_off++; if (e->cover) s_cover++; if (e->over) s_over++; return 0; }
+{ if (id == TD_EVT_ADDED) { const td_added_t *a = d; CHECK(n == sizeof *a); s_added++; s_added_id = a->id; memcpy(s_of, a->of, sizeof s_of); return 0; }
+  const td_server_ev_t *e = d; CHECK(id == TD_EVT_SERVER && n == sizeof *e); s_events++; if (e->save) sv_save(); if (e->library) s_library++; if (e->off) s_off++; if (e->cover) s_cover++; if (e->over) s_over++; return 0; }
 
 /* ESP-TLS without the TLS, on real sockets */
 typedef struct { esp_tls_t t; int fd; } conn_t;
@@ -126,7 +128,7 @@ static bool arg(const char *q, const char *k, char *out, size_t cap)
 /* ---- the same computer as a DLNA server. Song i of album i / 10; what kind of file: i % 10. Every song stands in a second list, under another id ---- */
 #define UDN "uuid:4d696e69-444c-164e-9d41-0242ac110002"
 static const char *dl_ip = "127.0.0.1"; static atomic_int s_dl_port;
-static int put_text(char *o, size_t cap, const char *s) { int n = 0; for (; *s && (size_t)n + 6 < cap; s++) n += sprintf(o + n, *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : "%c", *s); return n; }
+static int put_text(char *o, size_t cap, const char *s) { int n = 0; for (; *s && (size_t)n + 6 < cap; s++) n += snprintf(o + n, cap - (size_t)n, *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : "%c", *s); return n; }
 static int dl_item(char *b, size_t cap, int i, const char *id)
 {
     const int k = i % 10; char u[100], res[900]; int n = 0; snprintf(u, sizeof u, "http://%s:%d/MediaItems", dl_ip, s_dl_port);
@@ -387,6 +389,10 @@ static void tapes(void)
     sub_album_t a = { .list = true }; snprintf(a.name, sizeof a.name, "%s", made.name);
     int o = s_over; CHECK(sv_get(&a, NULL)); copied(o); get_info_t g = info(); CHECK(g.got == 2 && g.failed == 1 && sv_get_state(&a, NULL) == GET_FAILED);
     CHECK(same(in(3, "01 First.mp3"), F_MP3) && same(in(3, "01 Second.flac"), F_FLAC));
+    /* one that was played and is to be kept: only its id is known here. A second time nothing is fetched */
+    const uint32_t kept = library_find(LIB_SERVED "al-5/mp3-5"); CHECK(kept != LIB_NONE && !rf_exists(in(5, "01 First.mp3")));
+    for (int i = 0; i < 2; i++) { o = s_over; const int d0 = v.downloads; CHECK(sv_keep(kept)); copied(o); g = info(); CHECK(!g.failed && g.got == !i && g.had == i && same(in(5, "01 First.mp3"), F_MP3) && v.downloads == d0 + !i); }
+    CHECK(!sv_keep(library_find(in(5, "01 First.mp3"))) && !sv_keep(LIB_NONE));
     sv_disconnect();
     for (int i = 0; i < 2; i++) { CHECK(playlist_load(TD_TAPE_DIR, i ? made2.name : made.name, &ids) == 4 && ids[0] == library_find(in(3, "01 First.mp3")) && ids[1] == mix[1] && ids[2] == library_find(in(3, "01 Second.flac")) && ids[3] == ids[0]); free(ids);
         CHECK(lines(i ? made2.name : made.name, all, sizeof all) == before && strstr(all, LIB_SERVED "al-4/gone-4#") && strstr(all, "\n../Library/AC_DC/Album_ 3_/01 First.mp3\n")); }
@@ -509,13 +515,14 @@ static void client(void)
     sv_ask_albums(SV_SEARCH, "hit"); settle(SV_ALBUMS); CHECK(sv_album_count() == 2 && sv_album(1, &a) && !strcmp(a.id, "al-9") && !strcmp(a.song, "Another \"hit\""));
 
     /* the files as they are, each once; what can't be played as MP3; what is gone is said to be */
-    reset(); get_info_t g = get_all(7);
+    reset(); int ad = s_added; get_info_t g = get_all(7);
+    { lib_track_t t; if (s_added != ad + 4 || strcmp(s_of, "Album: 7?")) fprintf(stderr, "%d added, of \"%s\"; got %d, had %d, failed %d, trouble %d\n", s_added - ad, s_of, g.got, g.had, g.failed, g.trouble); CHECK(s_added == ad + 4 && !strcmp(s_of, "Album: 7?") && library_get(s_added_id, &t) && !t.served); ad = s_added; }
     CHECK(g.got == 4 && g.failed == 1 && !g.had && g.trouble == GET_NOT_GIVEN && !g.busy && sv_get_state(&(sub_album_t){ .id = "al-7" }, NULL) == GET_FAILED);
     CHECK(same(in(7, "01 First.mp3"), F_MP3) && same(in(7, "2-02 Second.flac"), F_FLAC) && same(in(7, "03 Third.mp3"), F_MP3) && same(in(7, "04 Fourth.mp3"), F_MP3) && same(in(7, "cover.jpg"), F_JPEG));
     CHECK(v.downloads == 4 && !v.raws && v.mp3s == 2 && v.covers == 1 && library_count() == 4 && s_library >= 4);
     CHECK(!rf_exists(TD_ROOT "/.get/part") && !rf_exists(TD_ROOT "/.get/cover"));
     /* again: nothing is asked for that is there, also when the workbench has made something else of it */
-    CHECK(rename(in(7, "2-02 Second.flac"), in(7, "2-02 Second.opus")) == 0); reset(); g = get_all(7); CHECK(g.had == 4 && !g.got && v.downloads == 1);
+    CHECK(rename(in(7, "2-02 Second.flac"), in(7, "2-02 Second.opus")) == 0); reset(); g = get_all(7); CHECK(g.had == 4 && !g.got && v.downloads == 1 && s_added == ad);
     a = album(7); sv_open(&a); settle(SV_SONGS); CHECK(sv_song_count() == 5 && sv_song(0, &so, &here) && here && sv_song(4, &so, &here) && !here);
     /* files aren't given out: it streams them as they are, and stops asking */
     login(); reset(); v.no_download = true; g = get_all(8); CHECK(g.got == 4 && v.downloads == 1 && v.raws >= 3 && same(in(8, "2-02 Second.flac"), F_FLAC));

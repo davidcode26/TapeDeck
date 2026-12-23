@@ -17,16 +17,11 @@
 static const char *TAG = "deck";
 static _Atomic deck_state_t s_state = DECK_BOOT;
 static deck_settings_t s_settings = {
-    .rec_mode = REC_MODE_LOSSLESS,
+    .voice = { [REC_SRC_BT] = true },        /* a headset is for talking */
     .opus_bitrate_kbps = 160,
     .auto_split_tracks = true,
     .keep_partial_tracks = true,
-    .min_track_seconds = 20,
     .split_delay_ms = 150,
-    .resume = true,
-    .auto_reconnect = true,
-    .screen_off_min = 5,
-    .touch_wake_min = 10,
     .sounds = 1,
     .led_mirror = true,
     .history = true,
@@ -118,10 +113,15 @@ static int source_arm(void)
     return s_settings.rec_source < sizeof arm ? arm[s_settings.rec_source] : ARM_PHONE;
 }
 
+bool app_mic_voice(void)
+{
+    return s_settings.rec_source != REC_SRC_PHONE && s_settings.rec_source <= REC_SRC_BT && s_settings.voice[s_settings.rec_source];
+}
+
 bool app_mic_raw(void)
 {
     if (s_settings.rec_source != REC_SRC_USB) return false;
-    return usb_mic_raw_only() || (s_settings.mic_to && !s_settings.mic_voice);
+    return usb_mic_raw_only() || (s_settings.mic_to && !app_mic_voice());
 }
 bool app_mic_wav(void) { return s_settings.rec_source != REC_SRC_PHONE && (s_settings.mic_to || app_mic_raw()); }
 
@@ -152,7 +152,7 @@ static uint32_t raw_rate(void) { return app_mic_raw() ? (s_settings.usb_khz ? s_
 /* what the armed microphone sends, and the format of its file (.rate 0: Opus) */
 static rec_input_t mic_input(wav_fmt_t *wav)
 {
-    const bool voice = s_settings.mic_voice && !s_raw_rate;
+    const bool voice = app_mic_voice() && !s_raw_rate;
     *wav = !app_mic_wav() ? (wav_fmt_t){ 0 } : voice ? (wav_fmt_t){ 16000, 1, 16, false } : s_raw_rate ? mic_raw_format() : (wav_fmt_t){ 48000, 2, 16, false };
     return voice ? REC_IN_VOICE : REC_IN_MIC;
 }
@@ -179,7 +179,7 @@ static void name_source(int arm)
     char name[64] = "";
     usb_inputs_t in;
     if (arm == ARM_USB) { usb_mic_inputs(&in); snprintf(name, sizeof name, "%s", in.channels && in.name[0] ? in.name : "a USB microphone"); }
-    else if (arm == ARM_BT) { bt_source_last_name(name, sizeof name); if (!name[0]) strcpy(name, "a Bluetooth headset"); }
+    else if (arm == ARM_BT) { uint8_t bda[6]; bt_source_headset(bda, name, sizeof name); if (!name[0]) strcpy(name, "a Bluetooth headset"); }
     else strcpy(name, "the deck's microphones");
     recorder_set_source(name);
 }
@@ -190,13 +190,13 @@ static bool arm(void)
         mic_set_level(s_settings.mic_auto, app_mic_level());
         s_raw_rate = raw_rate();
         s_picked = usb_mic_picked();
-        mic_set_voice(s_settings.mic_voice);
+        mic_set_voice(app_mic_voice());
         if (mic_start(source_arm() == ARM_BT ? MIC_HEADSET : source_arm() == ARM_USB ? MIC_USB : MIC_BOARD, s_raw_rate) != ESP_OK) return false;
         s_armed = source_arm();
         name_source(s_armed);
         keep_last_seconds();
     } else {
-        bt_sink_enable("Tape Deck", s_settings.rec_mode);
+        bt_sink_enable("Tape Deck");
         s_armed = ARM_PHONE;
     }
     return true;
@@ -232,7 +232,7 @@ static void change(deck_state_t next)
         else {
             wav_fmt_t wav = { 0 };
             const rec_input_t in = s_armed == ARM_PHONE ? REC_IN_PHONE : mic_input(&wav);
-            if (recorder_start(s_settings.rec_mode, in, wav.rate ? &wav : NULL, to_flac()) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
+            if (recorder_start(in, wav.rate ? &wav : NULL, to_flac()) != ESP_OK) { ESP_LOGW(TAG, "cannot record (no SD card?)"); return; }
         }
         break;
     case DECK_REC_PAUSED:

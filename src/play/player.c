@@ -2,6 +2,7 @@
 #include "play/play_queue.h"
 #include "audio/vu.h"
 #include "play/decoder.h"
+#include "play/wind.h"
 #include "audio/spk_out.h"
 #include "audio/usb_spk.h"
 #include "lib/cover.h"
@@ -35,7 +36,7 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_SEEK, C_SHUFFLE, C_JUMP, C_RADIO, C_ART } cmd_kind_t;
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART } cmd_kind_t;
 /* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
 typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
@@ -95,6 +96,12 @@ static bool         s_net_busy;              /* the tuner still has something of
 static uint8_t      s_net_bad;               /* songs in a row that couldn't be had */
 static uint64_t     s_net_at;                /* paused: the file goes on at this byte */
 static bool         s_art_later;             /* its cover is on its way */
+
+/* winding */
+static wind_t         s_wind;
+static _Atomic int8_t s_wind_dir, s_wind_want;           /* what it does; what the key says, so that letting go is never missed */
+static bool           s_wind_paused;                     /* it was, and will be again */
+static uint32_t       s_wind_from;                       /* where in the song */
 
 /* output */
 static void      *s_enc;
@@ -420,6 +427,27 @@ static void fifo_push(int16_t *pcm, size_t frames)
     s_fifo_n += frames;
 }
 
+/* PCM at that rate → resample → FIFO */
+static void to_fifo(int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate)
+{
+    if (!s_cm_in->copy) {
+        if (!grow(&s_mix, &s_mix_cap, frames * s_mid_map.n)) return;
+        cm_run(s_cm_in, pcm, frames, s_mix);
+        pcm = s_mix;
+        ch = s_mid_map.n;
+    }
+    if (rate == s_out_rate) { fifo_push(pcm, frames); return; }
+    if (!s_rs || s_rs_in != rate || rs_channels(s_rs) != ch) {
+        rs_destroy(s_rs);
+        s_rs = rs_create_rate(ch, rate, s_out_rate);
+        s_rs_in = rate;
+        if (!s_rs) { ESP_LOGE(TAG, "no resampler %lu -> %lu", (unsigned long)rate, (unsigned long)s_out_rate); return; }
+    }
+    const size_t most = rs_max_out_of(s_rs, frames);
+    if (!grow(&s_rs_out, &s_rs_out_cap, most * ch)) return;
+    fifo_push(s_rs_out, rs_process(s_rs, pcm, frames, s_rs_out, most));
+}
+
 /* decoded PCM at the decoder rate → trim → resample → FIFO */
 static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
 {
@@ -437,24 +465,8 @@ static void pcm_in(int16_t *pcm, size_t frames, uint8_t ch)
         frames = s_cur.in_samples < s_cur.end ? (size_t)(s_cur.end - s_cur.in_samples) : 0;
     if (!frames) return;
     s_cur.in_samples += frames;
-    uint32_t rate = s_dec.rate;
-    s_pos_ms = (uint32_t)(s_cur.in_samples * 1000 / rate);
-    if (!s_cm_in->copy) {
-        if (!grow(&s_mix, &s_mix_cap, frames * s_mid_map.n)) return;
-        cm_run(s_cm_in, pcm, frames, s_mix);
-        pcm = s_mix;
-        ch = s_mid_map.n;
-    }
-    if (rate == s_out_rate) { fifo_push(pcm, frames); return; }
-    if (!s_rs || s_rs_in != rate || rs_channels(s_rs) != ch) {
-        rs_destroy(s_rs);
-        s_rs = rs_create_rate(ch, rate, s_out_rate);
-        s_rs_in = rate;
-        if (!s_rs) { ESP_LOGE(TAG, "no resampler %lu -> %lu", (unsigned long)rate, (unsigned long)s_out_rate); return; }
-    }
-    const size_t most = rs_max_out_of(s_rs, frames);
-    if (!grow(&s_rs_out, &s_rs_out_cap, most * ch)) return;
-    fifo_push(s_rs_out, rs_process(s_rs, pcm, frames, s_rs_out, most));
+    s_pos_ms = (uint32_t)(s_cur.in_samples * 1000 / s_dec.rate);
+    to_fifo(pcm, frames, ch, s_dec.rate);
 }
 
 static void decoded(void *ctx, int16_t *pcm, size_t frames, uint8_t ch)
@@ -619,9 +631,79 @@ static void radio_begin(const station_t *st)
     radio_tune(st);
 }
 
+/* ---- winding ---- */
+static void handle(const cmd_t *c);
+static void seek_to(uint32_t ms);
+static void pause_cmd(bool on) { handle(&(cmd_t){ .kind = on ? C_PAUSE : C_RESUME }); }
+
+static void wind_start(int dir)
+{
+    if (s_wind_dir == dir) return;
+    if (!s_cur.r || s_radio || s_state == TD_PLAY_STOPPED) return;
+    if (s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) return;
+    if (!s_wind_dir && s_state == TD_PLAY_PAUSED) { s_wind_paused = true; pause_cmd(false); }
+    else if (!s_wind_dir) {                                  /* from what is heard now */
+        const uint32_t lag = heard_in_ms();
+        s_pos_ms = s_pos_ms > lag ? s_pos_ms - lag : 0;
+        flush_pkt();
+    }
+    s_fifo_n = 0;
+    s_wind_from = s_pos_ms;
+    s_wind_dir = (int8_t)dir;
+}
+
+static void wind_off(void)
+{
+    s_wind_dir = 0;
+    wind_free(&s_wind);
+}
+
+/* It goes on from the piece that is heard as the key comes up, not from the one read last */
+static void wind_end(void)
+{
+    if (!s_wind_dir) return;
+    const bool back = s_wind_dir < 0;
+    const uint32_t gone = back ? s_wind_from - s_pos_ms : s_pos_ms - s_wind_from;
+    uint32_t over = heard_in_ms() * WIND_SPEED;
+    if (over > gone) over = gone;
+    seek_to(back ? s_pos_ms + over : s_pos_ms - over);
+    wind_off();
+    if (s_wind_paused) { s_wind_paused = false; pause_cmd(true); }
+}
+
+static bool wind_pump(void)
+{
+    if (s_fifo_n < s_enc_frame_samples) {
+        const bool back = s_wind_dir < 0;
+        const uint32_t pos = s_pos_ms, dur = s_cur.mi.duration_ms;
+        if (back && !pos) { wind_end(); return true; }       /* the start of the tape */
+        const int64_t t0 = esp_timer_get_time();
+        const int rc = wind_piece(&s_wind, s_cur.r, &s_cur.mi, &s_dec, s_frame, FRAME_MAX, !back ? pos : pos > WIND_PIECE_MS ? pos - WIND_PIECE_MS : 0, back);
+        if (rc < 0) { ESP_LOGW(TAG, "can't wind this one"); wind_end(); return true; }
+        if (!rc) {
+            wind_off();
+            const bool more = advance(false);
+            if (more && s_wind_paused) pause_cmd(true);
+            s_wind_paused = false;
+            return more;
+        }
+        const uint32_t rate = s_dec.rate * WIND_PITCH;
+        plan(s_wind.ch);
+        vu_feed(s_wind.pcm, s_wind.frames, s_wind.ch, rate, heard_in_ms());
+        to_fifo(s_wind.pcm, s_wind.frames, s_wind.ch, rate);
+        /* if the deck can't keep up, the steps get longer: the tape goes as fast */
+        const uint32_t took = (uint32_t)((esp_timer_get_time() - t0) / 1000), heard = WIND_PIECE_MS / WIND_PITCH;
+        const uint32_t step = (took > heard ? took : heard) * WIND_SPEED;
+        s_pos_ms = !back ? (dur && pos + step > dur ? dur : pos + step) : pos > step ? pos - step : 0;
+    }
+    if (s_fifo_n >= s_enc_frame_samples) encode_one();
+    return true;
+}
+
 /* Produce and send roughly one packet's worth. Returns false at the end of the queue. */
 static bool pump(void)
 {
+    if (s_wind_dir) return wind_pump();
     net_ahead();
     if (s_radio) {
         for (int i = 0; s_fifo_n < s_enc_frame_samples; i++) {
@@ -738,6 +820,8 @@ static void reset_output(void)
 
 static void halt(void)
 {
+    wind_off();
+    s_wind_paused = false;
     net_off();
     s_radio = false;
     close_track();
@@ -882,6 +966,7 @@ static bool link_ready(void)
 
 static void handle(const cmd_t *c)
 {
+    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART) wind_end();
     switch (c->kind) {
     case C_PLAY:
         stop_all();
@@ -967,12 +1052,9 @@ static void handle(const cmd_t *c)
             out_start();
         }
         break;
-    case C_SEEK: {
-        if (!has_track()) break;
-        int64_t t = (int64_t)s_pos_ms + c->arg;
-        seek_to(t < 0 ? 0 : (uint32_t)t);
+    case C_WIND:
+        if (s_wind_want) wind_start(s_wind_want); else wind_end();
         break;
-    }
     case C_SHUFFLE:
         if (has_track() && (bool)c->arg != s_shuffle) {
             build_queue(s_cur.t.id, c->arg);                 /* current track stays put, rest re-ordered */
@@ -1012,6 +1094,7 @@ static void player_task(void *arg)
     bool have_enc = false;
 
     for (;;) {
+        if (!s_wind_want) wind_end();
         bool playing = (has_track() || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) have_enc = false;
         if (s_restarted) { s_restarted = false; have_enc = false; }
@@ -1082,7 +1165,7 @@ static void player_task(void *arg)
             continue;
         }
         uint32_t lag = heard_in_ms();
-        s_heard_ms = s_pos_ms > lag ? s_pos_ms - lag : 0;
+        s_heard_ms = s_wind_dir ? s_pos_ms : s_pos_ms > lag ? s_pos_ms - lag : 0;
         if (s_pos_ms / POS_EVERY_MS != s_last_pos_post / POS_EVERY_MS) {
             s_last_pos_post = s_pos_ms;
             uint32_t p = s_pos_ms;
@@ -1137,7 +1220,9 @@ void     player_cover_came(void)     { send_cmd(C_ART, 0); }
 void     player_next(void)           { send_cmd(C_NEXT, 0); }
 void     player_prev(void)           { send_cmd(C_PREV, 0); }
 void     player_jump(uint32_t at, uint32_t id) { send((cmd_t){ .kind = C_JUMP, .arg = (int32_t)at, .n = id }); }
-void     player_seek_ms(int32_t d)   { send_cmd(C_SEEK, d); }
+bool     player_can_wind(void)       { const uint32_t id = s_cur_id; return id != LIB_NONE && !s_radio && !library_served(id); }
+void     player_wind(int dir)        { s_wind_want = (int8_t)dir; send_cmd(C_WIND, 0); }
+int      player_winding(void)        { return s_wind_dir; }
 void     player_set_shuffle(bool on) { send_cmd(C_SHUFFLE, on); }
 uint32_t player_position_ms(void)    { return s_pos_ms; }
 int32_t  player_lead_ms(void)        { return s_lead_ms; }

@@ -452,9 +452,8 @@ static void avrc_ct_cb(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
 /* ---- public ------------------------------------------------------------------------ */
 static void on_window_end(void *arg) { (void)arg; bt_sink_pair(false); }
 
-esp_err_t bt_sink_enable(const char *name, rec_mode_t mode)
+esp_err_t bt_sink_enable(const char *name)
 {
-    (void)mode;
     if (s_enabled) return ESP_OK;
     if (!s_lock && !(s_lock = xSemaphoreCreateMutex())) return ESP_ERR_NO_MEM;
     if (!s_window) {
@@ -540,11 +539,13 @@ void bt_sink_forget(const uint8_t bda[6])
     xSemaphoreGive(s_lock);
 }
 
-static void passthrough(uint8_t key)
+static bool passthrough(uint8_t key)
 {
+    if (!s_connected || !s_ok) return false;
     esp_avrc_ct_send_passthrough_cmd(next_tl(), key, ESP_AVRC_PT_CMD_STATE_PRESSED);
     esp_avrc_ct_send_passthrough_cmd(next_tl(), key, ESP_AVRC_PT_CMD_STATE_RELEASED);
+    return true;
 }
 void bt_sink_remote_play_pause(void) { passthrough(ESP_AVRC_PT_CMD_PLAY); }
-void bt_sink_remote_next(void)       { passthrough(ESP_AVRC_PT_CMD_FORWARD); }
-void bt_sink_remote_prev(void)       { passthrough(ESP_AVRC_PT_CMD_BACKWARD); }
+bool bt_sink_remote_next(void)       { return passthrough(ESP_AVRC_PT_CMD_FORWARD); }
+bool bt_sink_remote_prev(void)       { return passthrough(ESP_AVRC_PT_CMD_BACKWARD); }
