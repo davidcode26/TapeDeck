@@ -4,6 +4,14 @@
 microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
 and a live microphone make it a small karaoke machine.
 
+| | |
+|:---:|:---:|
+| ![The deck: a cassette with the song's title and cover on its label, turning, beside an amber display that says PLAYING, over a level meter and seven keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
+| ![The library: a rack of cassettes with their covers on the spines, sorted by song, that turns like a carousel](docs/screens/library.png)<br>The library, a rack of tapes that turns | ![The history: a wall calendar with highlighter strokes for the time listened each day, beside a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
+| ![Lyrics in place of the cassette, lit up word by word](docs/screens/lyrics.png)<br>Lyrics, word by word | ![A radio song on the cassette's label, with the lights on REC and PLAY both on](docs/screens/radio.png)<br>Internet radio, recorded while you listen |
+
+*The deck's own screens, drawn by its code on a Mac. The songs are made up.*
+
 ![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
 
 Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
@@ -588,6 +596,7 @@ test/host/bigfile.sh fat32
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/FEATURES.md` | Full feature specification |
+| `docs/screens/` | The pictures above, taken with `mac/click.py` and the screen tests |
 
 ## License
 
