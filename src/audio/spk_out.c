@@ -19,7 +19,10 @@ static const char *TAG = "speaker";
 
 #define STEP   VM_STEP                      /* 10 ms */
 #define BYTES  (STEP * 4)
-#define QUEUE  (10 * BYTES)                 /* of music */
+#ifndef SPK_QUEUE_MS                        /* the iPhone app has more, see ios/lib.sh */
+#define SPK_QUEUE_MS 100
+#endif
+#define QUEUE  (SPK_QUEUE_MS / 10 * BYTES)  /* of music */
 #define PREAMP 21.5f                        /* dB, the board's microphones for singing close to them */
 
 static SemaphoreHandle_t s_lock;            /* start, stop, select: player and controller */

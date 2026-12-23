@@ -12,7 +12,13 @@
 /* sound.c: 16 bit, through CoreAudio. uid NULL: whatever the Mac uses just now */
 typedef struct snd snd_t;
 #define SND_QUEUE_MS 60                                 /* of the deck's speaker, and what CoreAudio has of it besides */
+#ifdef TD_PLAIN_FILES                                   /* the iPhone: with Bluetooth headphones it fetches in bursts, and 20 ms in store weren't enough */
+#define SND_AHEAD_MS 80
+#define SND_KEEP_MS 200                                 /* in store while a song plays */
+#else
 #define SND_AHEAD_MS 40
+#define SND_KEEP_MS 10
+#endif
 snd_t *snd_out(uint32_t rate, uint8_t ch, uint32_t queue_ms, const char *uid);
 snd_t *snd_in(uint32_t rate, const char *uid);                                /* mono */
 size_t snd_write(snd_t *s, const int16_t *pcm, size_t frames, uint32_t ms);   /* waits so long for room; frames taken */

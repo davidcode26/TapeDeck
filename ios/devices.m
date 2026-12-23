@@ -1,6 +1,7 @@
 /* The phone's microphone, speaker and headphones. To the deck they are the board's: "This device" and its microphones. iOS itself
  * decides where the sound goes; its own list of speakers is where the deck's BLUETOOTH SETTINGS are on the Mac. */
 #import <AVFoundation/AVFoundation.h>
+#import <UIKit/UIKit.h>
 #include "ios.h"
 #include "chip.h"
 #include "mac.h"
@@ -38,8 +39,25 @@ void ios_session(bool in, bool on)
         [a setCategory:want mode:AVAudioSessionModeDefault
                options:s_mics ? AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetoothA2DP | AVAudioSessionCategoryOptionAllowBluetoothHFP : 0 error:&e];
     if (on && !e) [a setActive:YES error:&e];
+    static int io = -1;                                 /* TD_IO=93: iOS asks for so many ms at once, as it does with the screen locked */
+    if (io < 0) io = getenv("TD_IO") ? atoi(getenv("TD_IO")) : 0;
+    if (io) [a setPreferredIOBufferDuration:io / 1000.0 error:nil];
+    if (on) ESP_LOGI(TAG, "iOS takes %.0f ms at once", a.IOBufferDuration * 1000);
     pthread_mutex_unlock(&s_m);
     if (e) ESP_LOGW(TAG, "iOS: %s", e.localizedDescription.UTF8String);
+}
+
+/* Written down, because it tells whether a gap in the sound is iOS's doing: how often it holds the whole app up. */
+static void *held(void *arg)
+{
+    pthread_setname_np("held");
+    for (int64_t was = esp_timer_get_time();;) {
+        usleep(200000);
+        const int64_t now = esp_timer_get_time();
+        if (now - was > 600000) ESP_LOGW(TAG, "iOS held the app up for %d ms", (int)((now - was) / 1000) - 200);
+        was = now;
+    }
+    return arg;
 }
 
 static void pause_deck(void) { if (app_state_get() == DECK_PLAYING) td_key(TD_KEY_PAUSE, false); }
@@ -54,6 +72,18 @@ void ios_devices_start(void)
     [c addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {       /* pulled out: not on to the loudspeaker */
         if ([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) pause_deck();
     }];
+    for (NSNotificationName n in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification, AVAudioSessionMediaServicesWereLostNotification,
+                                   AVAudioSessionRouteChangeNotification, UIApplicationProtectedDataWillBecomeUnavailable, NSProcessInfoPowerStateDidChangeNotification])
+        [c addObserverForName:n object:nil queue:nil usingBlock:^(NSNotification *x) {
+            ESP_LOGI(TAG, "%s %d", x.name.UTF8String, [x.userInfo[AVAudioSessionRouteChangeReasonKey] intValue]);
+        }];
+    pthread_attr_t at;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    pthread_attr_set_qos_class_np(&at, QOS_CLASS_USER_INTERACTIVE, 0);
+    pthread_t id;
+    pthread_create(&id, &at, held, NULL);
+    pthread_attr_destroy(&at);
     [c addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:nil usingBlock:^(NSNotification *n) { mac_out_picked++; }];
 }
 
@@ -116,14 +146,16 @@ void mac_ui_label(lv_obj_t *l, const char *s)
 uint32_t mac_out_delay_ms(void);
 uint32_t mac_out_delay_ms(void)
 {
-    static _Atomic uint32_t ms = SND_QUEUE_MS + SND_AHEAD_MS + 30;
+    static _Atomic uint32_t ms = SND_KEEP_MS + SND_AHEAD_MS + 30;
     static _Atomic int64_t at = -1000000;
     const int64_t t = esp_timer_get_time();
     if (t - at < 500000) return ms;                     /* asked for every bit of sound */
     at = t;
-    AVAudioSession *a = AVAudioSession.sharedInstance;
-    const double sum = SND_QUEUE_MS + SND_AHEAD_MS + (a.outputLatency + a.IOBufferDuration) * 1000;
-    ms = sum > 600 ? 600 : (uint32_t)sum;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{      /* iOS may take its time to answer, and the song must go on */
+        AVAudioSession *a = AVAudioSession.sharedInstance;
+        const double sum = SND_KEEP_MS + SND_AHEAD_MS + (a.outputLatency + a.IOBufferDuration) * 1000;
+        ms = sum > 600 ? 600 : (uint32_t)sum;
+    });
     return ms;
 }
 uint8_t mac_volume_get(const vol_of_t *of);

@@ -4,6 +4,7 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <TargetConditionals.h>
 #include <math.h>
+#include <stdatomic.h>
 #if TARGET_OS_IPHONE
 void ios_session(bool in, bool on);                      /* ios/devices.m: asks iOS for the sound */
 #endif
@@ -18,6 +19,8 @@ struct snd {
     uint8_t ch;
     _Atomic float gain;
     bool in, closing;
+    _Atomic uint32_t missing;                           /* frames of silence, because nothing was there in time */
+    int64_t told;
     bool started, given_up;                             /* begin() is through; nobody waits for it any more */
     OSStatus e;
 };
@@ -39,6 +42,7 @@ static void on_out(void *arg, AudioQueueRef q, AudioQueueBufferRef b)
     const size_t n = s->n < want ? s->n : want;
     take(s, out, n);
     const bool closing = s->closing;
+    if (s->told && !closing) s->missing += (uint32_t)((want - n) / s->ch);
     pthread_cond_broadcast(&s->c);
     pthread_mutex_unlock(&s->m);
     louder(out, n, s->gain);
@@ -192,6 +196,24 @@ void snd_drained(snd_t *s, size_t frames, uint32_t ms)
     pthread_mutex_unlock(&s->m);
 }
 
+/* More room, filled up with silence: only for songs, as the keys' sounds would come late. */
+static void store(snd_t *s, size_t frames)
+{
+    const size_t want = frames * s->ch, cap = want + s->cap;
+    pthread_mutex_lock(&s->m);
+    int16_t *d = s->cap < want ? calloc(cap, 2) : NULL;
+    if (d) {
+        const size_t n = s->n, quiet = n < want ? want - n : 0;
+        take(s, d + quiet, n);
+        free(s->d);
+        s->d = d;
+        s->cap = cap;
+        s->first = 0;
+        s->n = quiet + n;
+    }
+    pthread_mutex_unlock(&s->m);
+}
+
 /* ---- the board's codec ----
  * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
  * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
@@ -235,6 +257,13 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
         esp_codec_dev_set_out_vol(d, (int)s_vol);
     }
     const size_t frames = (size_t)n / 2 / d->f.channel;
+    const int64_t now = esp_timer_get_time();
+    if (!d->out->told) d->out->told = now;
+    else if (now - d->out->told > 10000000) {           /* gaps are written down, so that they can be looked for */
+        const uint32_t gone = atomic_exchange(&d->out->missing, 0);
+        if (gone) chip_log('W', "sound", "%u ms of silence in the last %d s: too late", (unsigned)(gone * 1000ull / d->f.sample_rate), (int)((now - d->out->told) / 1000000));
+        d->out->told = now;
+    }
     if (snd_write(d->out, p, frames, 1000 + (uint32_t)(frames * 1000 / d->f.sample_rate)) == frames) return 0;
     snd_close(d->out);                                  /* it was unplugged: the next one opens what there is then */
     d->out = NULL;
@@ -265,7 +294,11 @@ int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
         return 0;
     }
     memset(p, 0, (size_t)n);
-    if (d->out) snd_drained(d->out, frames, 100);       /* the speaker's clock */
+    if (d->out) {                                       /* the speaker's clock */
+        const size_t keep = d->f.sample_rate / 1000 * SND_KEEP_MS;
+        if (keep > frames) store(d->out, keep);
+        snd_drained(d->out, keep > frames ? keep : frames, 100);
+    }
     else usleep((useconds_t)(frames * 1000000 / d->f.sample_rate));
     return 0;
 }

@@ -33,7 +33,9 @@ static const char *TAG = "player";
 #define FADE_IN_MS     20
 #define ART_LATEST_US  300000
 #define LEAD_US        120000   /* keep this much audio queued ahead of real time in the stack */
+#ifndef SPK_LEAD_US             /* the iPhone app has more, see ios/lib.sh */
 #define SPK_LEAD_US    70000    /* the board's own speaker: 100 ms fit, and sliders answer sooner */
+#endif
 #define USB_LEAD_US    100000   /* a USB one: 100 ms fit too, and another 20 or 30 are on the way */
 #define FRAME_MAX      8192     /* largest compressed input frame we read */
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
@@ -1238,7 +1240,12 @@ static void player_task(void *arg)
         if (playing && streaming) {
             if (!s_t0_us) s_t0_us = esp_timer_get_time();
             /* it ran dry, opening a song took long: from here on it is counted anew, or the lead would stay short for good */
-            if (!usb_spk_selected() && ahead_us() < 0) { s_t0_us = esp_timer_get_time(); s_sent_us = 0; }
+            if (!usb_spk_selected() && ahead_us() < 0) {
+                const int late = (int)(-ahead_us() / 1000);
+                if (late > 5) ESP_LOGW(TAG, "the sound ran dry: %d ms late", late);
+                s_t0_us = esp_timer_get_time();
+                s_sent_us = 0;
+            }
             const int64_t ahead = ahead_us();
             wait = ahead > lead ? pdMS_TO_TICKS((ahead - lead) / 1000 + 1) : 0;
             s_lead_ms = (int32_t)(ahead / 1000) + (int32_t)((LEAD_US - lead) / 1000);
