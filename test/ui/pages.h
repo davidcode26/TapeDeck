@@ -72,7 +72,11 @@ const char *app_mic_file(void)      { return s_cfg.mic_to == MIC_TO_FLAC ? "FLAC
 wav_fmt_t   mic_raw_format(void)    { return s_raw; }
 bool        clock_is_set(void)      { return s_clock; }
 bool        clock_zone_known(void)  { return s_zone; }
-void        clock_text(char *o, size_t n) { snprintf(o, n, "Tue Dec 22 2026, 2:03 PM"); }
+static const zone_t *s_picked;
+static bool s_greenwich;
+const zone_t *clock_picked(void)    { return s_picked; }
+bool        clock_greenwich(int64_t *u) { *u = 1798000000; return s_greenwich; }      /* 2026-12-23 04:26 */
+void        clock_text(char *o, size_t n) { snprintf(o, n, "Wed Nov 25 2026, 10:00 AM"); }
 bool        board_battery_read(board_battery_t *b) { *b = (board_battery_t){ .percent = 84, .on_battery = s_on_battery }; return true; }
 bool        board_sd_space(uint64_t *a, uint64_t *f) { *a = 128000000000; *f = 92000000000; return true; }
 uint32_t    recorder_ready_ms(void) { return 5000; }

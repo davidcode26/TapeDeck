@@ -265,8 +265,8 @@ void board_rec_led_set(bool on) { mac_led = on; mac_redraw(); }
 bool board_rtc_write(const struct tm *t) { (void)t; return true; }
 bool board_rtc_read(struct tm *out)                     /* the Mac's local time. The deck itself knows no zones: main.m */
 {
-    extern long mac_zone;
-    const time_t t = (time_t)(clock_gettime_nsec_np(CLOCK_REALTIME) / 1000000000) + mac_zone;
+    extern long mac_zone;                               /* until the deck has one of its own */
+    const time_t t = (time_t)(clock_gettime_nsec_np(CLOCK_REALTIME) / 1000000000) + mac_deck_zone(mac_zone);
     return gmtime_r(&t, out) != NULL;
 }
 

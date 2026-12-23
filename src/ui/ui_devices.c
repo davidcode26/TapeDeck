@@ -174,13 +174,13 @@ static void on_pick(lv_event_t *e)
     td_post(TD_EVT_UI_CONNECT_SPEAKER, &s_pick.p[i], sizeof s_pick.p[i]);
 }
 
-void ui_devices_pick(lv_obj_t *screen, const td_peer_t *p, int n, const char *now)
+void ui_devices_pick(lv_obj_t *screen, int x, const td_peer_t *p, int n, const char *now)
 {
     pick_away();
     if (!screen) return;
     if (n > PICKS) n = PICKS;
     memcpy(s_pick.p, p, (size_t)n * sizeof *p);
-    lv_obj_t *card, *list = drop(screen, 480, n, &card);
+    lv_obj_t *card, *list = drop(screen, x, n, &card);
     for (int i = 0; i < n; i++) {
         const bool board = !memcmp(p[i].bda, (uint8_t[6]){ 0 }, 6), usb = !memcmp(p[i].bda, (uint8_t[6]){ 0, 0, 0, 0, 0, 1 }, 6);
         drop_row(list, i, board ? NULL : usb ? LV_SYMBOL_USB : LV_SYMBOL_BLUETOOTH, p[i].name, now && !strcmp(p[i].name, now), on_pick);
@@ -288,7 +288,7 @@ void ui_devices_levels(lv_obj_t *screen)
 {
     lv_obj_t *card;
     pick_away();
-    drop(screen, 480, 0, &card);
+    drop(screen, 400, 0, &card);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_TRANSP, 0);              /* the meter is what one looks at */
     s_pick.aut = up_button(card, 8, 8, 84, 44, "AUTO", &s_pick.aut_l, on_auto, NULL);
     s_pick.fader = up_fader(card, 112, 27, 170, 0, MIC_LEVELS - 1, on_level, NULL);

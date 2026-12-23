@@ -758,7 +758,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   history doesn't matter. `test/host/test_history.c` checks 80 years, 3.5 million entries.
 - **Without a clock** entries go to `undated.tsv` with the time since power-on. Setting the clock dates
   the ones from this session; older ones stay listed as *Before the clock was set*.
-- **Clock:** local time, no time zones to pick; summer time is changed by hand. Set once, it is kept right over Wi-Fi (§9.2). Waveshare: PCF85063A with a coin cell.
+- **Clock:** local time. With a time zone picked in Settings (`app/zones`: 59 zones, each an offset and one of seven rules) it is set over Wi-Fi (§9.2) and summer time begins and ends by itself. The clock chip runs on local time too, and the deck saves the offset it was set to, so it puts right at boot what changed while it was off. Without a zone it is set by hand, summer time included. Set to an hour the picked zone doesn't have, the zone is dropped. Waveshare: PCF85063A with a coin cell.
   Korvo-1: lost at power-off.
 - **Erasing** all of it is in Settings, behind a question, away from the buttons used every day.
 - **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, a blue one that something was added, faded titles
@@ -854,7 +854,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > **The deck's top bar** has two drop-downs. Left: what is recorded (WAIT FOR BLUETOOTH, microphones, USB microphone, and the Bluetooth headset by its name, once one is known) and for
 > microphones, for which the list stays open, voice mode, the format (OPUS, FLAC or WAV) and its bitrate (Opus, 96 to 256 kbps) or highest rate (USB to FLAC or WAV); a phone that
 > sends no AAC offers the bitrate too. Nowhere else, and fixed while a file is written. While the radio plays, the station is the only source: RECORD RADIO with its bitrate, if the directory has one. Bluetooth and USB carry their
-> symbol in both lists, the deck's own microphones and speaker none. **LEVELS**, there for microphones while stopped or recording, puts a stopped deck
+> symbol in both lists, the deck's own microphones and speaker none. The calendar and the gear stand together at the right end, beside the battery. **LEVELS**, next to the source for microphones while stopped or recording, puts a stopped deck
 > in standby so that the meter is live, and drops AUTO and a fader (INPUTS for a USB device with several). Right: the output (§6.1); while recording a phone, its name is there instead.
 > The hours of blank tape stand on the cassette's body and at the foot of the source list, by the free space and the bitrate of the chosen format: for Opus the set one, which is for
 > all channels together; for a phone's AAC what it sends, 256 kbps until one has; for WAV rate × channels × bits, a USB device's
@@ -862,7 +862,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 >
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
 > split on track change, keep partial songs, shuffle, repeat, deck sounds, REC lamp on the board LED,
-> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
+> history on/off, **Erase all history** (asks first), clock, time zone, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
 > storage (free space, songs, **Rebuild library**) and About (version, **Check for update**, §9.3). Tap a row to step through its
 > choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
 > the microphone level is set on the deck, which remembers it. After a minute the screen goes black (the backlight also goes off on the Waveshare board); any
@@ -917,7 +917,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 - **Networks** (`net/net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
   vain it waits 5 s to 5 min. A new network is saved once it has given an address. An open network with the name of a saved one with a password is never joined.
 - **Security:** WPA2, WPA3 and open (with OWE where offered). No WEP, WPA, enterprise logins or web sign-in pages.
-- **Time:** SNTP from `pool.ntp.org` gives UTC. The zone is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
+- **Time:** SNTP from `pool.ntp.org` gives UTC. The offset is that of the picked time zone (§6.7, *Clock*). Without one it is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
 - **Memory:** buffers in PSRAM where possible, none of the speed options that put code in internal RAM. What it takes is in the log each time it starts.
 - **To check on hardware:** joining at all, internal memory with Bluetooth and Wi-Fi up together (fixed use is 123 KB of data on the Waveshare board), and Bluetooth recording while the clock connects, and while the Wi-Fi page scans. Espressif lists
   classic Bluetooth connections beside a Wi-Fi station as stable on this chip, but says nothing about A2DP in particular.

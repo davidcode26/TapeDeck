@@ -37,6 +37,19 @@ static void settings(void)
     tap_text("Erase"); tap_text("ERASE"); OK(posted(TD_EVT_UI_CLEAR_HISTORY));
 }
 
+static void zone(void)
+{
+    const char *id = (const char *)WITH(char);
+    s_picked = NULL; s_greenwich = false; ui_settings_changed(); OK(row("Time zone") && sees("Pick one"));
+    tap_text("Time zone"); run(300); OK(sees("American Samoa") && sees("UTC -11") && sees("None")); shot("zone_first");
+    s_last = -1; tap_text("BACK"); run(300); OK(quiet() && !sees("Hawaii"));
+    s_greenwich = true; s_picked = zone_find("America/Chicago"); ui_settings_changed(); run(100); OK(sees("US Central")); shot("zone_row");
+    OK(lv_obj_get_height(seen("Wed Nov 25 2026", 0, true)) < 45);        /* the longest date on one line */
+    tap_text("Time zone"); run(300); OK(sees("Chicago, Dallas") && sees("10:26 PM") && sees("11:26 PM")); shot("zone");
+    s_last = -1; tap_text("New York"); run(300); OK(posted(TD_EVT_UI_ZONE) && !strcmp(id, "America/New_York") && !sees("Mexico City"));
+    tap_text("Time zone"); run(300); lv_obj_scroll_to_y(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 1), 0, LV_ANIM_OFF); run(100); s_last = -1; tap_text("Daylight saving is set by hand"); run(300); OK(posted(TD_EVT_UI_ZONE) && !id[0]);
+}
+
 static void firmware(void)
 {
     ui_settings_info(NULL, "Tape Deck 2026-12-22 20:15 f36dfe3\nESP-IDF 6.1.1, built Dec 22 2026 20:19:01\nOpen-source codecs: Espressif esp_audio_codec, LVGL. Record off the radio.");
@@ -143,6 +156,7 @@ int main(void)
 {
     start();
     settings();
+    zone();
     firmware();
     devices();
     networks();

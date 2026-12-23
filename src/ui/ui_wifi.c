@@ -163,7 +163,7 @@ static void refresh(void)
     if (bad) snprintf(b, sizeof b, "%s: %s", plain(name, s_i->trouble_with), trouble(s_i->trouble));
     else if (!s_i->on) snprintf(b, sizeof b, "Switched on, it connects only when something needs it. That is the radio, and the clock once a day.");
     else if (s_i->trouble) snprintf(b, sizeof b, "There may not be enough memory just now. Stop the tape, then switch it off and on.");
-    else if (!clock_zone_known()) snprintf(b, sizeof b, "Set the clock once, to within a few minutes. From then on the internet keeps it right.");
+    else if (!clock_zone_known()) snprintf(b, sizeof b, "Pick your time zone in the settings. From then on the internet keeps the clock right.");
     else if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s. It disconnects when you leave this page and nothing else needs it.", s_i->ip);
     else snprintf(b, sizeof b, "It connects only when something needs it, to the strongest saved network.");
     ui_label(w.sub, b);

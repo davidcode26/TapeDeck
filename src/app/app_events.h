@@ -93,6 +93,8 @@ typedef enum {
     TD_EVT_UI_WIFI,                /* td_wifi_req_t                              */
     TD_EVT_WIFI,                   /* the network's state or list has changed    */
     TD_EVT_UTC,                    /* int64_t: the time from the internet        */
+    TD_EVT_CLOCK,                  /* clock.h: summer time may have begun or ended */
+    TD_EVT_UI_ZONE,                /* char[]: the zone's id, "": none            */
 
     TD_EVT_RADIO,                  /* radio.h: the station has come, gone or can't be had */
     TD_EVT_STATIONS,               /* directory.h: an answer is there           */
@@ -212,6 +214,7 @@ typedef enum {
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
+    TD_SET_ZONE,                   /* likewise: TD_EVT_UI_ZONE */
     TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
     TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */
     TD_SET_SERVER,                 /* likewise: server/server.h */

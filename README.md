@@ -1,8 +1,6 @@
 # Tape Deck
 
-**A pocket cassette deck for the digital age.** It records from your phone over Bluetooth, from built-in, USB and headset
-microphones and from internet radio, and plays your whole music library, MP3s included, to any Bluetooth speaker or its own. It sings along, too: timed lyrics
-and a live microphone make it a small karaoke machine.
+**A pocket cassette deck for the digital age.** It records, plays, and keeps everything in one library.
 
 | | |
 |:---:|:---:|
@@ -14,20 +12,39 @@ and a live microphone make it a small karaoke machine.
 
 ![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
 
-Tape Deck is firmware for two ESP32-S31 touch-screen boards: the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
-Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It appears on your phone as a Bluetooth speaker
-called *Tape Deck*, records whatever you play to microSD as tagged files with album art, and plays them back
-to any Bluetooth speaker. The UI looks like a cassette deck.
+## What it does
 
-- `BLUETOOTH`: the AAC it sends goes into `.m4a` bit-for-bit (no extra loss). A phone that sends no AAC is recorded to Opus
-- `MIC`: the two on-board microphones, in stereo, encoded to Opus as you record
-- `USB MIC`: a USB microphone or audio interface: mono or stereo to Opus, or up to 32 inputs and 192 kHz to WAV or FLAC
-- `BT MIC`: the microphone of the Bluetooth headset you listen with, in call quality
-- **RADIO**: internet stations from all over the world, to listen to or to record exactly as they are sent
+Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
+Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
 
-A **workbench** converts WAV and FLAC recordings in the background, adds an equalizer, compression or reverb to songs, filters noise out of speech and finds duplicates.
+**Record** what you hear onto a microSD card. Songs from a phone or the radio become a file each, with title and artist.
 
-See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
+| Record from | Saved as |
+|---|---|
+| A phone, over Bluetooth: it sees the deck as a speaker | M4A, exactly the AAC the phone sent. Opus if it sends none |
+| Internet radio | MP3 or M4A, exactly as the station sends it |
+| The deck's own microphones | Opus, WAV or FLAC |
+| USB microphones and audio interfaces | Opus; or FLAC (up to 8 inputs) and WAV (up to 32), up to 192 kHz |
+| A Bluetooth headset's microphone | Opus, WAV or FLAC, in call quality |
+
+**Play** it through a Bluetooth speaker, a USB speaker or the deck's own.
+
+| Play from | Formats |
+|---|---|
+| The card: your recordings, and any music you copy to it | MP3, M4A (AAC), Opus, FLAC, WAV |
+| Internet radio, from all over the world | MP3, AAC |
+| A music server at home (Subsonic, Navidrome, DLNA) | MP3; a Subsonic server turns everything else into it |
+
+**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. **SING** mixes your voice into the music through a live
+microphone, with reverb if you like.
+
+**The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. Pull out a few to make a mix, and
+save it as a tape. The library also remembers: its **history** is a calendar and a diary of every song you played, recorded or added, also from
+the radio. Tap a song to hear it again, or play a whole day; a radio song only if you recorded it.
+
+A **workbench** converts recordings, adds an equalizer, compression or reverb, filters noise out of speech and finds duplicates.
+
+Each part has its own section below, and [docs/FEATURES.md](docs/FEATURES.md) is the full specification.
 
 ## Hardware you need
 
@@ -38,7 +55,7 @@ See [docs/FEATURES.md](docs/FEATURES.md) for the full specification.
 | · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
-| USB microphone or speaker (optional) | Up to 8 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
+| USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
 | Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
 
 > ### ⚠️ Not yet tested on hardware
@@ -394,7 +411,7 @@ to play on from there, or play the whole day again. It stays open while you do, 
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
 - **Streamed music is written down too**, recorded or not. A music server's songs play again from here while the deck is connected to it.
   Radio songs can't, unless you recorded them: then the line plays the recording.
-- **It needs the clock.** Set it once under **Settings › Clock** or on the calendar. On the Waveshare board a
+- **It needs the clock.** Pick your **Time zone** in the settings and Wi-Fi sets it, or set it by hand under **Settings › Clock** or on the calendar. On the Waveshare board a
   CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one, unless it
   can get the time over [Wi-Fi](#wi-fi). Songs heard
   before you set the clock are kept, and those since the last power-on get their dates after all.
@@ -476,8 +493,9 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 
 - **It connects only when something needs it.** That's the radio while it plays, a music server while it is connected or copied from, the clock for a few seconds once a day, and the radio's, the music server's and the Wi-Fi's
   own pages while they're in use. The rest of the time the radio is off, so it hardly matters to the battery.
-- **The clock:** set it once by hand, to within 7 minutes. The deck works out your time zone from that, and from then on
-  the internet (`pool.ntp.org`) keeps it right, also after a power-off. **Summer time is still changed by hand:** set the clock an hour on or back.
+- **The clock:** pick your time zone under **Settings › Time zone**. From then on the internet (`pool.ntp.org`) sets the clock and keeps it right, and
+  daylight saving time begins and ends by itself, also while the deck is off. The rules are part of the firmware: if a country changes them, that takes an update.
+  Without a zone, set the clock once by hand, to within 7 minutes; the deck works out how far you are from Greenwich, but daylight saving is then up to you.
 - WPA2, WPA3 and open networks work, on 2.4 GHz. Old ones (WEP, the first WPA) and company networks with a user name don't, nor do
   hotel networks that want you to sign in on a web page. Passwords have 8 to 63 characters, any on a US keyboard.
 - Passwords are kept in the deck's flash, not on the card, and aren't encrypted: whoever has the board and a cable can read them.
@@ -486,7 +504,7 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 ## Settings
 
 Tap the gear on the deck's top bar: splitting rules, shuffle /
-repeat, deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
+repeat, deck sounds, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## The deck on a Mac
@@ -508,8 +526,8 @@ microphone and the local network, after a rebuild perhaps again.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
 - **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
-- **SD card:** `Tape Deck Card.img`, 64 GB exFAT that takes only the room of what's on it, worked on by the firmware's own FAT driver. A new one comes with
-  17 made-up songs. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
+- **SD card:** `Tape Deck Card.img`, 64 GB exFAT at first, that takes only the room of what's on it, worked on by the firmware's own FAT driver. The first one comes with
+  17 made-up songs. *Format Card* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
   into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
 - **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
   is for the deck only. The volume keys set the volume of that output, as the Mac's own keys do. An output that doesn't start within 5 seconds is given up, and the
@@ -517,6 +535,7 @@ microphone and the local network, after a rebuild perhaps again.
 - **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
   network while its Wi-Fi is off, the app stops with an assertion: on the board that would be a bug.
 - **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
+- **Clock:** the Mac's, and at first its time zone, if the deck's list has it or one like it.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
 - **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, MP3 and Opus are done by the Mac's codecs, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.

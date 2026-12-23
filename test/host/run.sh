@@ -253,6 +253,10 @@ echo "== Wi-Fi: which network and when, who needs it, and the time zone"
 cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/net/net_brain.c" "$ROOT/src/net/net_hold.c" "$HERE/test_net.c" -o "$OUT/test_net"
 "$OUT/test_net"
 
+echo "== the clock: time zones and summer time"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Dtime=fake_time -Dsettimeofday=fake_settimeofday -include sys/time.h -include time.h -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/clock.c" "$ROOT/src/app/zones.c" "$HERE/test_clock.c" -o "$OUT/test_clock"
+"$OUT/test_clock"
+
 echo "== radio: what stations and their directory send, whole and damaged, and MP3 files made of it"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \

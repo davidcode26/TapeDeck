@@ -2,6 +2,7 @@
 #include "ui/ui_text.h"
 #include "ui/ui_history.h"
 #include "ui/ui_wifi.h"
+#include "ui/ui_zone.h"
 #include "ui/ui_server.h"
 #include "server/server.h"
 #include "ui/ui_devices.h"
@@ -56,6 +57,7 @@ static const item_t k_items[] = {
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
+    { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
 };
 #define N_ITEMS (sizeof k_items / sizeof k_items[0])
@@ -100,6 +102,7 @@ static void on_item(lv_event_t *e)
 {
     const item_t *it = lv_event_get_user_data(e);
     if (it->which == TD_SET_CLOCK) { ui_clock_open(s.scr); return; }
+    if (it->which == TD_SET_ZONE) { ui_zone_open(s.scr); return; }
     if (it->which == TD_SET_DEVICES) { ui_devices_open(s.scr); return; }
     if (it->which == TD_SET_WIFI) { ui_wifi_open(s.scr, false); return; }
     if (it->which == TD_SET_SERVER) { ui_server_open(s.scr); return; }
@@ -122,6 +125,7 @@ void ui_settings_refresh(void)
         int i = index_of(&k_items[k]);
         char b[40], server[22];
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
+        else if (k_items[k].which == TD_SET_ZONE) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, clock_picked() ? clock_picked()->name : "Pick one");
         else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? "On, when needed" : "Off");
         else if (k_items[k].which == TD_SET_SERVER) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, !sv_server(server, sizeof server, NULL) ? "Stream or copy from it" : sv_connected() ? "Connected" : "Not connected");
         else if (k_items[k].which == TD_SET_DEVICES) snprintf(b, sizeof b, "Known to the deck " LV_SYMBOL_RIGHT);
@@ -329,8 +333,8 @@ lv_obj_t *ui_settings_create(void)
         lv_obj_set_scrollable(row, false);
         lv_obj_add_event_cb(row, on_item, LV_EVENT_CLICKED, (void *)it);
         txt(row, 16, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_TEXT, it->name);
-        s.val[k] = txt(row, 388, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_AMBER, "");
-        lv_obj_set_width(s.val[k], 380);
+        s.val[k] = txt(row, 308, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_AMBER, "");
+        lv_obj_set_width(s.val[k], 460);     /* room for "Wed Nov 25 2026, 10:00 AM" */
         lv_obj_set_style_text_align(s.val[k], LV_TEXT_ALIGN_RIGHT, 0);
         y += ROW + 6;
     }

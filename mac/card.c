@@ -1,5 +1,5 @@
 /* The SD card: one big file, "Tape Deck Card.img", that takes only as much room on the disk as is on the card. The firmware's
- * own FatFs works on it, with exFAT; macOS isn't asked to mount anything. It has a partition table like any card, so while the
+ * own FatFs works on it, with FAT32 up to 32 GB and exFAT above, as cards are sold; macOS isn't asked to mount anything. It has a partition table like any card, so while the
  * app is closed a double click in the Finder mounts it. Both at once would ruin it: whoever has it open keeps the other out. */
 #define CARD_C
 #include "chip.h"
@@ -14,10 +14,11 @@
 
 #define IMAGE  "Tape Deck Card.img"
 #define SECTOR 512
-#define SIZE   (64ull * 1000 * 1000 * 1000 / SECTOR * SECTOR)
+#define GB     (1000ull * 1000 * 1000)
 
 /* ---- the disk under FatFs ---- */
 static int s_img = -1;
+static uint64_t s_size;                                 /* of the card, in bytes: that of the file */
 PARTITION VolToPart[FF_VOLUMES] = { { 0, 0 }, { 1, 0 } };
 DSTATUS disk_status(BYTE d) { return d || s_img < 0 ? STA_NOINIT : 0; }
 DSTATUS disk_initialize(BYTE d) { return disk_status(d); }
@@ -36,7 +37,7 @@ DRESULT disk_ioctl(BYTE d, BYTE cmd, void *arg)
     (void)d;
     switch (cmd) {
     case CTRL_SYNC:        return fsync(s_img) ? RES_ERROR : RES_OK;
-    case GET_SECTOR_COUNT: *(LBA_t *)arg = (LBA_t)(SIZE / SECTOR); return RES_OK;
+    case GET_SECTOR_COUNT: *(LBA_t *)arg = (LBA_t)(s_size / SECTOR); return RES_OK;
     case GET_SECTOR_SIZE:  *(WORD *)arg = SECTOR; return RES_OK;
     case GET_BLOCK_SIZE:   *(DWORD *)arg = 1; return RES_OK;
     case CTRL_TRIM: {                                   /* deleted: its room goes back to the Mac. Whole 4 KB blocks only */
@@ -70,31 +71,47 @@ void ff_mutex_give(int v) { pthread_mutex_unlock(&s_vol[v]); }
 static FATFS s_fs;
 static bool s_in;
 
-static bool format(void)
+int mac_card_gb(void) { return (int)((s_size + GB / 2) / GB); }
+static bool format(int gb)
 {
     static BYTE work[65536];
-    if (ftruncate(s_img, (off_t)SIZE)) return false;
-    return f_mkfs("0:", &(MKFS_PARM){ .fmt = FM_EXFAT }, work, sizeof work) == FR_OK;
+    s_size = gb * GB / SECTOR * SECTOR;
+    if (ftruncate(s_img, (off_t)s_size)) return false;
+    return f_mkfs("0:", &(MKFS_PARM){ .fmt = gb > 32 ? FM_EXFAT : FM_FAT32 }, work, sizeof work) == FR_OK;
+}
+/* 0 and the file is ours */
+static int take(void)
+{
+    s_img = open(IMAGE, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK, 0644);
+    return s_img < 0 ? errno : 0;
 }
 esp_err_t board_sd_mount(void)
 {
     if (s_in) return ESP_OK;
-    bool fresh = false;
+    bool fresh = false, asked = false;
     if (s_img < 0) {
-        s_img = open(IMAGE, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK, 0644);
-        if (s_img < 0) {
-            ESP_LOGE("card", "%s: %s", IMAGE, strerror(errno));
-            if (errno == EWOULDBLOCK || errno == EBUSY) mac_card_in_use();
+        const int gb = mac_card_wanted();               /* the menu has asked for another one, and started the app anew */
+        asked = gb > 0;
+        int e = take();
+        for (int i = 0; gb && e == EWOULDBLOCK && i < 100; i++) { usleep(100000); e = take(); }         /* the one before is still quitting */
+        struct stat st;
+        if (!e && gb && !fstat(s_img, &st) && st.st_size) {
+            if (!mac_card_trash(IMAGE)) ESP_LOGE("card", "the old card can't go to the Trash: it stays");
+            else { close(s_img); e = take(); }
+        }
+        if (e) {
+            ESP_LOGE("card", "%s: %s", IMAGE, strerror(e));
+            if (e == EWOULDBLOCK || e == EBUSY) mac_card_in_use();
             return ESP_FAIL;
         }
-        struct stat st;
         fresh = !fstat(s_img, &st) && !st.st_size;
-        if (fresh && !format()) { ESP_LOGE("card", "can't format"); ftruncate(s_img, 0); close(s_img); s_img = -1; return ESP_FAIL; }
+        s_size = (uint64_t)st.st_size;
+        if (fresh && !format(gb ? gb : 64)) { ESP_LOGE("card", "can't format"); ftruncate(s_img, 0); close(s_img); s_img = -1; return ESP_FAIL; }
     }
     const FRESULT r = f_mount(&s_fs, "0:", 1);
     if (r != FR_OK) { ESP_LOGE("card", "FatFs can't read it: %d", r); f_mount(NULL, "0:", 0); return ESP_FAIL; }
     s_in = true;
-    if (fresh) { f_setlabel("0:TAPE DECK"); mac_first_songs(); }
+    if (fresh) { f_setlabel("0:TAPE DECK"); if (!asked) mac_first_songs(); }
     return ESP_OK;
 }
 bool board_sd_sleep(bool on)                            /* the file stays ours */

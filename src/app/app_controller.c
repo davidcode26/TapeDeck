@@ -514,7 +514,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
     case TD_SET_KEEP_SERVED:    cfg->keep_served = v; break;
-    case TD_SET_CLOCK: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: return;       /* have a page of their own */
+    case TD_SET_CLOCK: case TD_SET_ZONE: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: return;       /* have a page of their own */
     }
     app_settings_save();
     ui_settings_changed();
@@ -1175,6 +1175,17 @@ static void handle(int32_t id, void *data)
         net_clock_now();
         history_clock_was_set();
         ui_settings_changed();
+        break;
+    case TD_EVT_UI_ZONE: {
+        const bool was = clock_is_set();
+        clock_pick(data);
+        net_clock_now();
+        if (!was && clock_is_set()) history_clock_was_set();
+        ui_settings_changed();
+        break;
+    }
+    case TD_EVT_CLOCK:
+        if (clock_summer()) ui_settings_changed();
         break;
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;

@@ -76,6 +76,7 @@ static struct {
     char speaker[64];
     bool speaker_connected;
     lv_obj_t *levels;                       /* a button there while a microphone is the source */
+    lv_obj_t *tool[2];                      /* history and settings: at the right end, beside the battery */
     lv_obj_t *spk_btn, *spk_l, *spk_v;      /* where to; tap for another */
     char     headset[64];          /* the one with a microphone; "": none */
     char     spk_last[64];         /* the Bluetooth one PLAY will call */
@@ -400,8 +401,6 @@ static void refresh_battery(void)
     /* make room for it on the deck's status line */
     u.batt_shown = shown;
     lv_obj_set_hidden(u.batt, !shown || ui_case_is_open());
-    lv_obj_set_x(u.status, shown ? 480 : 500);
-    lv_obj_set_width(u.status, shown ? 226 : 284);
 }
 
 /* ---- the cover, and the case of the tape --------------------------------------------- */
@@ -493,11 +492,14 @@ static void refresh_status(void)
     ui_cassette_set_type(u.cassette, radio_on() ? "RADIO" : mic_source() ? src_text()->type : direct ? "TYPE I" : "TYPE II");
     lv_obj_set_style_opa(u.src_btn, source_fixed() ? LV_OPA_60 : LV_OPA_COVER, 0);
     const bool levels = mic_source() && (u.state == DECK_STOPPED || is_rec_role());
-    const int x = levels ? 566 : 486, w = (u.batt_shown ? 706 : 784) - x;
+    const int right = u.batt_shown ? 708 : 784, x = levels ? 486 : 406, w = right - 82 - x;
+    lv_obj_set_x(u.tool[0], right - 76);
+    lv_obj_set_x(u.tool[1], right - 36);
+    lv_obj_set_width(u.status, right - 90 - 406);
     lv_obj_set_hidden(u.levels, !levels);
     lv_obj_set_x(u.spk_btn, x);
     lv_obj_set_width(u.spk_btn, w);
-    lv_obj_set_width(u.spk_l, w - 56);
+    lv_obj_set_width(u.spk_l, w - 53);
     lv_obj_set_hidden(u.spk_btn, is_rec_role());
     lv_obj_set_hidden(u.status, !is_rec_role());
     if (u.state == DECK_STOPPED) {
@@ -840,8 +842,8 @@ static void build_deck(void)
     lv_obj_align(label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -8, 0);
     /* history and settings */
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *gear = lv_button_create(bar);
-        lv_obj_set_pos(gear, 406 + i * 40, 8);
+        lv_obj_t *gear = u.tool[i] = lv_button_create(bar);
+        lv_obj_set_y(gear, 8);
         lv_obj_set_size(gear, 36, 32);
         lv_obj_set_style_pad_all(gear, 0, 0);
         lv_obj_set_style_bg_color(gear, lv_color_hex(0x1A191D), 0);
@@ -864,22 +866,22 @@ static void build_deck(void)
         lv_obj_set_clickable(panel(cal, 2, 7, 16, 2, C_AMBER, 0), false);
         for (int k = 0; k < 2; k++) lv_obj_set_clickable(panel(cal, 5 + k * 8, 0, 2, 5, C_AMBER, 0), false);
     }
-    u.status = label(bar, 500, 16, 284, &lv_font_montserrat_14, C_AMBER, "");
+    u.status = label(bar, 406, 16, 1, &lv_font_montserrat_14, C_AMBER, "");
     lv_obj_set_style_text_align(u.status, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_t *levels_l;
-    u.levels = up_button(bar, 486, 8, 76, 32, "LEVELS", &levels_l, levels_cb, NULL);
+    u.levels = up_button(bar, 406, 8, 76, 32, "LEVELS", &levels_l, levels_cb, NULL);
     lv_obj_set_hidden(u.levels, true);
     lv_obj_set_style_pad_all(u.levels, 0, 0);
     lv_obj_align(levels_l, LV_ALIGN_LEFT_MID, 17, 0);
     dot = panel(u.levels, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);          /* it is about what is recorded, too */
     lv_obj_set_clickable(dot, false);
     lv_obj_align(dot, LV_ALIGN_LEFT_MID, 4, 0);
-    u.spk_btn = up_button(bar, 486, 8, 298, 32, "", &u.spk_l, speakers_cb, NULL);
+    u.spk_btn = up_button(bar, 406, 8, 294, 32, "", &u.spk_l, speakers_cb, NULL);
     lv_obj_set_width(u.spk_l, 260);
-    lv_obj_align(u.spk_l, LV_ALIGN_LEFT_MID, 32, 0);
+    lv_obj_align(u.spk_l, LV_ALIGN_LEFT_MID, 30, 0);
     lv_obj_align(label(u.spk_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 9, 0);
     u.spk_v = label(u.spk_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN);
-    lv_obj_align(u.spk_v, LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_align(u.spk_v, LV_ALIGN_RIGHT_MID, -8, 0);
     lv_obj_set_height(u.spk_l, 17);
     lv_label_set_long_mode(u.spk_l, LV_LABEL_LONG_MODE_DOTS);
 
@@ -1024,7 +1026,7 @@ void ui_set_state(deck_state_t s)
 {
     board_display_lock(0);
     const bool other = s != u.state;
-    if (other) ui_devices_pick(NULL, NULL, 0, NULL);            /* a list that is open is about before */
+    if (other) ui_devices_pick(NULL, 0, NULL, 0, NULL);            /* a list that is open is about before */
     u.state = s;
     /* only once: the first song says what it is before the deck has left DECK_SPEAKER_PICK */
     const bool stopped = s == DECK_STOPPED || s == DECK_SPEAKER_PICK;
@@ -1425,7 +1427,7 @@ void ui_set_speaker(const char *name, bool connected)
 void ui_pick_speaker(const td_peer_t *p, int n)
 {
     board_display_lock(0);
-    if (!is_rec_role()) ui_devices_pick(lv_screen_active() == u.scr_browse ? u.scr_browse : u.scr_deck, p, n, u.state != DECK_STOPPED ? u.speaker : app_settings()->output == OUT_BOARD ? "This device" : u.spk_last);
+    if (!is_rec_role()) ui_devices_pick(lv_screen_active() == u.scr_browse ? u.scr_browse : u.scr_deck, lv_screen_active() == u.scr_browse ? 480 : (int)lv_obj_get_style_x(u.spk_btn, 0) - 6, p, n, u.state != DECK_STOPPED ? u.speaker : app_settings()->output == OUT_BOARD ? "This device" : u.spk_last);
     board_display_unlock();
 }
 

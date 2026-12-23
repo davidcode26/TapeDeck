@@ -2,6 +2,9 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #include "mac.h"
+#include "app/app_state.h"
+#include "app/zones.h"
+#include "rec/recorder.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -17,6 +20,7 @@ long mac_zone;                                          /* s east of Greenwich *
 @interface DeckView : NSView
 @end
 static DeckView *s_view;
+static NSArray<NSString *> *s_args = @[];              /* for a script: the folder */
 static bool s_over;                                     /* files are being held over it */
 
 static void draw(CGContextRef c, CGRect at)
@@ -131,6 +135,21 @@ void mac_says(bool asleep, bool on)
     });
 }
 
+static char s_mac_zone[40];
+bool mac_zone_id(char id[40]) { strcpy(id, s_mac_zone); return id[0]; }
+static void find_zone(void)                             /* by its name, else one whose clocks show the same for a year */
+{
+    NSTimeZone *own = NSTimeZone.localTimeZone;
+    const zone_t *found = zone_find(own.name.UTF8String);
+    const int64_t t = time(NULL);
+    for (int i = 0; i < zones_n && !found; i++) {
+        bool same = true;
+        for (int d = 0; d < 366 && same; d++) same = zone_offset(&zones[i], t + d * 86400) * 60 == [own secondsFromGMTForDate:[NSDate dateWithTimeIntervalSince1970:(double)(t + d * 86400)]];
+        if (same) found = &zones[i];
+    }
+    if (found) strlcpy(s_mac_zone, found->id, sizeof s_mac_zone);
+}
+
 /* ---- the card ---- */
 void mac_card_in_use(void)
 {
@@ -142,6 +161,34 @@ void mac_card_in_use(void)
         [NSApp terminate:nil];
     });
 }
+/* Another card: the app writes down which, starts itself anew, and that one puts the old card into the Trash and formats the new */
+#define WANTED @"format card.txt"
+int mac_card_wanted(void)
+{
+    const int gb = [NSString stringWithContentsOfFile:WANTED encoding:NSUTF8StringEncoding error:nil].intValue;
+    [NSFileManager.defaultManager removeItemAtPath:WANTED error:nil];
+    return gb;
+}
+bool mac_card_trash(const char *file)
+{
+    NSError *e = nil;
+    const bool ok = [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:@(file)].absoluteURL resultingItemURL:nil error:&e];
+    if (!ok) fprintf(stderr, "Trash: %s\n", e.localizedDescription.UTF8String);
+    return ok;
+}
+static void format_card(int gb)
+{
+    if (![@(gb).stringValue writeToFile:WANTED atomically:YES encoding:NSUTF8StringEncoding error:nil]) return;
+    NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
+    c.createsNewApplicationInstance = YES;
+    c.arguments = s_args;
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:NSBundle.mainBundle.bundleURL configuration:c completionHandler:^(NSRunningApplication *a, NSError *e) {
+        if (!a) fprintf(stderr, "can't start again: %s\n", e.localizedDescription.UTF8String);
+        dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+    }];
+}
+static NSString *size_name(int gb) { return gb < 1000 ? [NSString stringWithFormat:@"%d GB", gb] : [NSString stringWithFormat:@"%d TB", gb / 1000]; }
+
 void mac_first_songs(void)                              /* what build.sh has put into the app */
 {
     NSString *from = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Library"];
@@ -152,7 +199,7 @@ void mac_first_songs(void)                              /* what build.sh has put
 }
 
 /* "Tape Deck --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
- * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
+ * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · format GB (without asking) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
  * its name and the pixels in base64: the sandbox lets the app write nowhere else. mac/click.py makes files of them. */
 static void *script(void *arg)
 {
@@ -203,6 +250,7 @@ static void *script(void *arg)
             if (!mac_drop(p)) fprintf(stderr, "nothing to drop: %s\n", f);
             [p releaseGlobally];
         }
+        else if (sscanf(l, "format %d", &x) == 1) { dispatch_async(dispatch_get_main_queue(), ^{ format_card(x); }); pause(); }
         else if (sscanf(l, "battery %d %299s", &x, f) == 2) mac_battery(x, !strcmp(f, "in"));
         else if (!strncmp(l, "boot", 4)) mac_boot_button(false);
         else if (!strncmp(l, "quit", 4)) break;
@@ -212,6 +260,7 @@ static void *script(void *arg)
 }
 
 /* ---- menus ---- */
+static bool recording(void) { return app_state_get() == DECK_RECORDING || recorder_radio(); }
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation>
 @end
 @implementation App
@@ -229,8 +278,19 @@ static void *script(void *arg)
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"picture.png" atomically:YES];
     [NSWorkspace.sharedWorkspace selectFile:[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"picture.png"] inFileViewerRootedAtPath:@""];
 }
+- (void)format:(NSMenuItem *)s
+{
+    NSAlert *a = [NSAlert new];
+    a.alertStyle = NSAlertStyleWarning;
+    a.messageText = [NSString stringWithFormat:@"Put in a new, empty %@ card?", size_name((int)s.tag)];
+    a.informativeText = @"The songs, recordings, tapes and history on the card now won't be on the new one. The old card's file goes to the Trash, where it stays until you empty it. Tape Deck starts again.";
+    [a addButtonWithTitle:@"Cancel"];
+    [a addButtonWithTitle:@"Format"].hasDestructiveAction = YES;
+    if ([a runModal] == NSAlertSecondButtonReturn && !recording()) format_card((int)s.tag);
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)i
 {
+    if (i.action == @selector(format:)) { i.state = i.tag == mac_card_gb(); return !recording(); }
     int p; bool in;
     const bool there = mac_battery_get(&p, &in);
     if (i.action == @selector(plug:)) { i.state = in; return there; }
@@ -269,6 +329,7 @@ int main(int argc, const char **argv)
         struct tm tm;
         localtime_r(&t, &tm);
         mac_zone = tm.tm_gmtoff;
+        find_zone();
         setenv("TZ", "UTC0", 1);                        /* as on the board: its clock holds local time, and it knows no zones */
         tzset();
         signal(SIGPIPE, SIG_IGN);
@@ -276,6 +337,7 @@ int main(int argc, const char **argv)
         NSString *home = argc > 2 ? @(argv[2]) : [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:@"Tape Deck"];
         [NSFileManager.defaultManager createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:nil];
         if (![NSFileManager.defaultManager changeCurrentDirectoryPath:home]) return 1;
+        if (argc > 2) s_args = @[@"--in", home];
         const bool scripted = argc > 1 && !strcmp(argv[1], "--script");
         if (!scripted) freopen("log.txt", "w", stderr);
         setvbuf(stderr, NULL, _IOLBF, 0);
@@ -294,6 +356,9 @@ int main(int argc, const char **argv)
         [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Show the Card's File in the Finder" action:@selector(showCard:) keyEquivalent:@"o"];
         [m addItemWithTitle:@"Take a Picture" action:@selector(picture:) keyEquivalent:@"s"];
+        m = menu(@"Format Card");
+        for (NSNumber *g in @[@8, @16, @32, @64, @128, @256, @512, @1000, @2000])
+            [m addItemWithTitle:[size_name(g.intValue) stringByAppendingString:g.intValue > 32 ? @" SDXC, exFAT…" : @" SDHC, FAT32…"] action:@selector(format:) keyEquivalent:@""].tag = g.intValue;
         m = menu(@"Battery");
         [m addItemWithTitle:@"Plugged In" action:@selector(plug:) keyEquivalent:@"p"];
         [m addItem:NSMenuItem.separatorItem];

@@ -24,6 +24,9 @@ int    mac_inputs(const char *name[MAC_INPUTS], int *in_use);
 void   mac_input_pick(int i);
 void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, to connect a speaker or a headset */
 
+long   mac_deck_zone(long otherwise);
+bool   mac_zone_id(char id[40]);                       /* main.m: the Mac's time zone, if the deck knows it or one like it */
+
 /* board.c, for the window */
 #define LCD_W 800
 #define LCD_H 480
@@ -42,7 +45,10 @@ bool mac_battery_get(int *percent, bool *plugged);
 void mac_redraw(void);
 void mac_card_in_use(void);                             /* macOS has it mounted */
 void mac_first_songs(void);                             /* the card is new and empty */
+int  mac_card_wanted(void);                             /* the size in GB of a card that is to be formatted, once; 0: none */
+bool mac_card_trash(const char *file);
 /* card.c */
+int  mac_card_gb(void);
 bool mac_card_put(const char *from, const char *to);
 extern _Atomic bool mac_card_stop;                      /* give up what is being copied */
 /* drop.m: songs dropped on the window */

@@ -11,4 +11,4 @@ void ui_devices_ask(const td_peer_t *p);     /* NULL: the question is no longer 
 void ui_devices_source(lv_obj_t *screen);           /* the same for what is recorded, and to what */
 void ui_devices_levels(lv_obj_t *screen);           /* AUTO and a fader for the microphone */
 void ui_devices_drop_refresh(void);                 /* a setting changed: shown in what is open of these */
-void ui_devices_pick(lv_obj_t *screen, const td_peer_t *p, int n, const char *now);
+void ui_devices_pick(lv_obj_t *screen, int x, const td_peer_t *p, int n, const char *now);
