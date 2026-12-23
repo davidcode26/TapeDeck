@@ -2,7 +2,9 @@
 #include "ui/ui_browse.h"
 #include "ui/ui_delete.h"
 #include "ui/ui_details.h"
+#include "ui/ui_search.h"
 #include "ui/ui.h"
+#include "app/app_controller.h"
 #include "app/app_state.h"
 #include "ui/ui_name.h"
 #include "ui/ui_text.h"
@@ -53,7 +55,8 @@
 #define CASE_W    552                        /* right of it: the button for deleting */
 #define CASE_CW   ((CASE_W - 6) / 2)
 
-enum { TAB_ARTISTS, TAB_ALBUMS, TAB_GENRES, TAB_SONGS, TAB_TAPES, NTABS };
+enum { TAB_ARTISTS, TAB_ALBUMS, TAB_GENRES, TAB_SONGS, TAB_SOURCES, TAB_TAPES, NTABS };
+static const char *const s_views[NTABS] = { "ARTISTS", "ALBUMS", "GENRES", "SONGS", "SOURCES", "TAPES" };
 
 typedef struct {
     lv_obj_t *box, *stripe, *img, *letter, *title, *sub, *tab;
@@ -67,7 +70,7 @@ typedef struct { lv_obj_t *box, *shade; spine_t s[ROWS]; int32_t face; } face_t;
 typedef struct { lv_obj_t *row, *no, *title, *dur, *tab, *info; uint32_t i; } case_row_t;
 
 static struct {
-    lv_obj_t *scr, *empty, *tab[NTABS], *tower, *letters, *back, *back_l;
+    lv_obj_t *scr, *empty, *tab[NTABS], *views, *view_btn, *view_l, *tower, *letters, *back, *step, *back_l, *all, *all_l;
     face_t    f[NFACE];
     int       view;
     float     pos;                           /* the side facing us; fractions while it turns */
@@ -92,6 +95,7 @@ static struct {
     char      cas_from[100];
     lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen, *cas_get, *cas_get_l;
     sub_album_t cas_what;                    /* what the button to download is about; no id and no name: nothing */
+    bool      cas_mixed;                     /* songs of several artists: each says whose it is */
     uint32_t  cas_away;                      /* songs of this tape on a server that isn't connected */
     char      cas_tape[64];                  /* the open case is this tape; "" = an album */
     case_row_t cr[CASE_ROWS];
@@ -103,7 +107,7 @@ static struct {
     uint32_t *mix, nmix, mix_cap;
     uint8_t  *in_mix;                        /* one bit per song id */
     uint32_t  in_mix_cap;
-    lv_obj_t *tray_text, *mix_btn[4];
+    lv_obj_t *tray_text, *mix_btn[3], *key[3], *key_l[3];      /* back, play or pause, next */
     uint32_t  note_until;
     uint32_t  thumb_gen;
     /* speakers */
@@ -248,20 +252,45 @@ static int mix_state(const uint32_t *ids, uint32_t n)
     return !in ? 0 : in == n ? 2 : 1;
 }
 
+static void all_look(void);
+static void side_show(bool on);
+
+/* The keys of the deck that one wants here. PLAY starts the mix, if there is one and it isn't the tape that is in; it changes to
+ * PAUSE while something plays. While something is recorded they rest: here nobody sees what they would stop. */
+static bool mix_waits(void) { return b.nmix && !app_mix_in(); }
+static void keys_look(void)
+{
+    const deck_state_t st = app_state_get();
+    const bool on = st == DECK_PLAYING || st == DECK_PAUSED, rec = st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED;
+    ui_label(b.key_l[1], st == DECK_PLAYING && !mix_waits() ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    for (int i = 0; i < 3; i++) lv_obj_set_state(b.key[i], LV_STATE_DISABLED, i == 1 ? rec : !on);
+}
 static void tray_refresh(void)
 {
+    all_look();
     bool on = b.nmix > 0;
-    for (int i = 0; i < 4; i++) lv_obj_set_hidden(b.mix_btn[i], !on);
+    for (int i = 0; i < 3; i++) { lv_obj_set_hidden(b.mix_btn[i], !on); lv_obj_set_hidden(b.key[i], b.note_until != 0); }      /* a message needs the room */
     lv_obj_set_hidden(b.shuffle, on);
     lv_obj_set_hidden(b.repeat, on);
     lv_obj_set_hidden(b.history, on);
-    lv_obj_set_width(b.tray_text, on ? 250 : 378);
+    keys_look();
+    lv_obj_set_width(b.tray_text, b.note_until ? (on ? 364 : 378) : 210);
     if (b.note_until) return;
     if (b.bin) { ui_label(b.tray_text, "Tap a  " LV_SYMBOL_TRASH "  to delete"); return; }
     char t[64];
-    snprintf(t, sizeof t, "YOUR MIX:  %u song%s", (unsigned)b.nmix, b.nmix == 1 ? "" : "s");
-    ui_label(b.tray_text, on ? t : "Pull tapes out with  " LV_SYMBOL_PLUS "  to make a mix");
+    snprintf(t, sizeof t, "MIX:  %u song%s", (unsigned)b.nmix, b.nmix == 1 ? "" : "s");
+    ui_label(b.tray_text, on ? t : "Tap  " LV_SYMBOL_PLUS "  for a mix");
 }
+
+static void send_list(td_event_id_t ev, const uint32_t *ids, uint32_t n, uint32_t first, bool shuffle)
+{
+    td_list_req_t r = { .ids = malloc((n ? n : 1) * sizeof *ids), .n = n, .first = first, .shuffle = shuffle, .mix = ids == b.mix };
+    if (!r.ids) return;
+    if (n) memcpy(r.ids, ids, n * sizeof *ids);
+    if ((!n && ev != TD_EVT_UI_MIX) || td_post(ev, &r, sizeof r) != ESP_OK) free(r.ids);      /* else the receiver owns it */
+}
+/* if it is what plays, that changes too */
+static void mix_changed(void) { send_list(TD_EVT_UI_MIX, b.mix, b.nmix, LIB_NONE, false); }
 
 static void mix_toggle(const uint32_t *ids, uint32_t n)
 {
@@ -273,16 +302,9 @@ static void mix_toggle(const uint32_t *ids, uint32_t n)
     } else {
         for (uint32_t i = 0; i < n; i++) if (!mix_add(ids[i])) break;
     }
+    mix_changed();
     b.note_until = 0;
     tray_refresh();
-}
-
-static void send_list(td_event_id_t ev, const uint32_t *ids, uint32_t n, uint32_t first, bool shuffle)
-{
-    td_list_req_t r = { .ids = malloc((n ? n : 1) * sizeof *ids), .n = n, .first = first, .shuffle = shuffle };
-    if (!r.ids) return;
-    memcpy(r.ids, ids, n * sizeof *ids);
-    if (!n || td_post(ev, &r, sizeof r) != ESP_OK) free(r.ids);      /* else the receiver owns it */
 }
 
 /* ---- what is on the shelf ------------------------------------------------------------------ */
@@ -428,7 +450,7 @@ static void rack_refill(void)
     else if (none) ui_label(b.empty, b.view == TAB_TAPES ? "No tapes yet.\nRecording makes one, and so does saving a mix."
         : "No songs yet.\nPress REC, connect your phone to \"Tape Deck\" and play something,\n"
           "or copy music to TapeDeck/Library on the SD card from a computer.");
-    lv_obj_set_hidden(b.letters, b.view == TAB_TAPES || b.drilled || none);
+    lv_obj_set_hidden(b.letters, b.view == TAB_TAPES || b.view == TAB_SOURCES || b.drilled || none);
 }
 
 static void turn_cb(void *var, int32_t v)
@@ -474,7 +496,7 @@ static void spin_to_item(uint32_t i)
 
 static void shelf_build(void)
 {
-    static const lib_by_t by[] = { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG };
+    static const lib_by_t by[] = { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG, LIB_BY_SOURCE };
     b.dirty = false;
     if (b.view == TAB_TAPES) {
         free(b.lists);
@@ -488,8 +510,23 @@ static void shelf_build(void)
     b.built_for = library_count();
 }
 
+static void top_look(void)                               /* BACK: one step, if there is one */
+{
+    if (b.step) lv_obj_set_state(b.step, LV_STATE_DISABLED, !b.drilled && lv_obj_is_hidden(b.cas));
+}
+
+/* ADD ALL: the albums of an artist or a genre, at once */
+static void all_look(void)
+{
+    if (!b.all) return;
+    lv_obj_set_hidden(b.all, !b.drilled || b.bin);
+    if (b.drilled) ui_label(b.all_l, mix_state(b.sub.ids, b.sub.n) == 2 ? LV_SYMBOL_OK "  IN YOUR MIX" : LV_SYMBOL_PLUS "  ADD ALL");
+}
+
 static void back_refresh(const char *name)
 {
+    top_look();
+    all_look();
     lv_obj_set_hidden(b.back, !b.drilled);
     if (!b.drilled) return;
     char t[150];
@@ -518,9 +555,11 @@ static void case_rows(void)
         snprintf(title, sizeof title, "%s%s", t.title, t.partial ? "  (partial)" : "");
         fmt_dur(d, sizeof d, t.duration_ms);
         bool now = id == b.playing_id;
+        char line[sizeof d + sizeof t.artist + 24];
+        snprintf(line, sizeof line, "%s%s%s%s", t.served ? LV_SYMBOL_WIFI "  " : "", d, b.cas_mixed ? "  ·  " : "", b.cas_mixed ? t.artist : "");
         ui_label(r->no, now ? LV_SYMBOL_PLAY : no);
         ui_label(r->title, title);
-        if (t.served) { char w[sizeof d + 8]; snprintf(w, sizeof w, LV_SYMBOL_WIFI "  %s", d); ui_label(r->dur, w); } else ui_label(r->dur, d);
+        ui_label(r->dur, line);
         lv_obj_set_style_bg_color(r->row, t.served ? C_SERVED : C_PAPER, 0);
         lv_obj_set_hidden(r->tab, b.bin && t.served);
         lv_obj_set_style_text_color(r->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
@@ -588,6 +627,8 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     b.cas_ids = t;
     b.cas_n = k;
     b.cas_tape[0] = 0;                                      /* open_item says so if it is one */
+    b.cas_mixed = false;
+    for (uint32_t i = 1; i < k && !b.cas_mixed; i++) b.cas_mixed = strcmp(library_text(t[i], LIB_ARTIST), library_text(t[0], LIB_ARTIST)) != 0;
     b.cas_away = 0;
     memset(&b.cas_what, 0, sizeof b.cas_what);
     lv_obj_set_hidden(b.cas_pen, true);
@@ -603,6 +644,7 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     lv_obj_scroll_to_y(b.cas_list, 0, LV_ANIM_OFF);
     case_rows();
     case_cover();
+    top_look();
 }
 
 /* how many of its songs are on a server that isn't connected, or no longer has them */
@@ -705,9 +747,10 @@ static void on_row_info(lv_event_t *e)
     if (r->i < b.cas_n) ui_details_open(b.cas_ids[r->i]);
 }
 static void on_case_scroll(lv_event_t *e) { (void)e; case_rows(); }
-static void on_case_play(lv_event_t *e)
+static void on_case_shuffle(lv_event_t *e)          /* in its order: a tap on its first song */
 {
-    send_list(TD_EVT_UI_PLAY_LIST, b.cas_ids, b.cas_n, LIB_NONE, (bool)(uintptr_t)lv_event_get_user_data(e));
+    (void)e;
+    send_list(TD_EVT_UI_PLAY_LIST, b.cas_ids, b.cas_n, LIB_NONE, true);
 }
 static void on_case_add(lv_event_t *e) { (void)e; if (b.cas_n) mix_toggle(b.cas_ids, b.cas_n); case_rows(); }
 
@@ -715,6 +758,7 @@ static void case_close(void)
 {
     if (lv_obj_is_hidden(b.cas)) return;
     lv_obj_set_hidden(b.cas, true);
+    top_look();
     b.cas_waiting = false;
     rack_refill();                                          /* the mix may have changed */
 }
@@ -758,15 +802,17 @@ static void open_item(uint32_t i)
     rack_refill();
 }
 
-static void on_back(lv_event_t *e)
+static void rack_back(void)
 {
-    (void)e;
     lv_anim_delete(&b.pos, turn_cb);
     b.drilled = false;
     b.pos = (float)wrap(rests((int32_t)b.top_pos), n_faces());
     back_refresh("");
     rack_refill();
 }
+
+static void on_back(lv_event_t *e) { (void)e; rack_back(); }
+static void on_all(lv_event_t *e) { (void)e; if (b.drilled) { mix_toggle(b.sub.ids, b.sub.n); rack_refill(); } }
 
 static void rack_tap(int32_t x, int32_t y)
 {
@@ -850,12 +896,38 @@ static void show_view(int view)
     b.drilled = false;
     b.pos = 0;
     for (int i = 0; i < NTABS; i++) lv_obj_set_state(b.tab[i], LV_STATE_CHECKED, i == view);
+    ui_label(b.view_l, s_views[view]);
+    lv_obj_set_hidden(b.views, true);
     shelf_build();
     back_refresh("");
     rack_refill();
 }
 
-static void on_tab(lv_event_t *e) { show_view((int)(intptr_t)lv_event_get_user_data(e)); }
+
+/* ---- what the search found ---- */
+static void on_found(search_kind_t kind, const uint32_t *ids, uint32_t n, uint32_t first)
+{
+    if (kind == SEARCH_SONG) { send_list(TD_EVT_UI_PLAY_LIST, ids, n, first, false); return; }      /* the search stays, for another one */
+    const uint32_t want = *ids;                             /* the shelf is sorted anew */
+    ui_search_close();
+    show_view(kind == SEARCH_ARTIST ? TAB_ARTISTS : TAB_ALBUMS);
+    for (uint32_t i = 0, k; i < b.shelf.ng; i++) {
+        if (*library_shelf_songs(&b.shelf, i, &k) != want) continue;
+        b.pos = (float)(i / ROWS);
+        rack_refill();
+        open_item(i);
+        return;
+    }
+}
+static void on_found_mix(const uint32_t *ids, uint32_t n) { mix_toggle(ids, n); rack_refill(); }
+static void on_search(lv_event_t *e)
+{
+    (void)e;
+    static const search_does_t does = { on_found, mix_state, on_found_mix };
+    lv_obj_set_hidden(b.views, true);
+    side_show(false);
+    ui_search_open(b.scr, &does, b.playing_id);
+}
 
 /* ---- the music server's songs, among those of the card ---- */
 static void from_look(void)
@@ -889,11 +961,20 @@ void ui_browse_server(void)
 }
 
 /* ---- keeping up ----------------------------------------------------------------------------------- */
+void ui_browse_covers(void)
+{
+    if (!b.scr) return;
+    for (int i = 0; i < NFACE; i++)
+        for (int r = 0; r < ROWS; r++) if (b.f[i].face >= 0 && lv_obj_is_hidden(b.f[i].s[r].img) && !lv_obj_is_hidden(b.f[i].s[r].box)) spine_thumb(&b.f[i].s[r]);
+    if (!lv_obj_is_hidden(b.cas)) case_cover();
+}
+
 static void look_around(void);
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
     if (b.note_until && (int32_t)(lv_tick_get() - b.note_until) > 0) { b.note_until = 0; tray_refresh(); }
+    keys_look();
     look_around();
     if (lv_screen_active() != b.scr) return;
     if (b.dirty && !b.down && !b.drilled && lv_obj_is_hidden(b.cas) && !lv_anim_get(&b.pos, turn_cb)) ui_browse_reload();
@@ -928,6 +1009,7 @@ void ui_browse_mark_playing(uint32_t id)
 {
     b.playing_id = id;
     if (!b.scr) return;
+    ui_search_playing(id);
     if (b.view == TAB_SONGS && !b.down) rack_refill();
     if (!lv_obj_is_hidden(b.cas)) case_rows();
 }
@@ -952,6 +1034,7 @@ void ui_browse_note(const char *msg)
     if (!b.scr) return;
     b.note_until = lv_tick_get() + 4000;
     if (!b.note_until) b.note_until = 1;
+    tray_refresh();
     ui_label(b.tray_text, msg);
     if (b.view == TAB_TAPES) ui_browse_reload();            /* a mix was saved */
 }
@@ -960,18 +1043,26 @@ void ui_browse_note(const char *msg)
 static bool    s_shuffle;
 static uint8_t s_repeat;
 
-static void on_mix_go(lv_event_t *e)
+static void mix_go(bool shuffle)
 {
     uint32_t there = 0;
     for (uint32_t i = 0; i < b.nmix; i++) there += library_has(b.mix[i]);
     if (!there) { ui_browse_note("These songs are on a music server: connect to play them"); return; }
-    send_list(TD_EVT_UI_PLAY_LIST, b.mix, b.nmix, LIB_NONE, (bool)(uintptr_t)lv_event_get_user_data(e));
+    send_list(TD_EVT_UI_PLAY_LIST, b.mix, b.nmix, LIB_NONE, shuffle);
+}
+static void on_mix_shuffle(lv_event_t *e) { (void)e; mix_go(true); }
+static void on_key_btn(lv_event_t *e)
+{
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i == 1 && mix_waits()) mix_go(false);
+    else td_key(i == 0 ? TD_KEY_REW : i == 2 ? TD_KEY_FF : app_state_get() == DECK_PLAYING ? TD_KEY_PAUSE : TD_KEY_PLAY, false);
 }
 static void on_mix_save(lv_event_t *e) { (void)e; send_list(TD_EVT_UI_SAVE_LIST, b.mix, b.nmix, LIB_NONE, false); }
 static void on_mix_clear(lv_event_t *e)
 {
     (void)e;
     mix_clear();
+    mix_changed();
     b.note_until = 0;
     tray_refresh();
     rack_refill();
@@ -980,7 +1071,13 @@ static void on_mix_clear(lv_event_t *e)
 static void on_shuffle(lv_event_t *e) { (void)e; bool v = !s_shuffle; td_post(TD_EVT_UI_SHUFFLE, &v, sizeof v); }
 static void on_repeat(lv_event_t *e)  { (void)e; uint8_t v = (uint8_t)((s_repeat + 1) % 3); td_post(TD_EVT_UI_REPEAT, &v, sizeof v); }
 static void on_history(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_HISTORY, NULL, 0); }
+static void on_step(lv_event_t *e)    { (void)e; if (!lv_obj_is_hidden(b.cas)) case_close(); else if (b.drilled) rack_back(); }
 static void on_deck(lv_event_t *e)    { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
+static void on_views(lv_event_t *e) { (void)e; lv_obj_set_hidden(b.views, !lv_obj_is_hidden(b.views)); }     /* the button, and beside the list */
+static void on_tab(lv_event_t *e)
+{
+    show_view((int)(intptr_t)lv_event_get_user_data(e));
+}
 
 void ui_browse_set_modes(bool shuffle, uint8_t repeat)
 {
@@ -1276,6 +1373,8 @@ static void build_rack(void)
 
     /* the sticker that leads back from one artist's or genre's albums */
     b.back = mk_btn(b.scr, 250, 394, 300, 30, "", &b.back_l, on_back, NULL);
+    b.all = mk_btn(b.scr, 558, 394, 160, 30, "", &b.all_l, on_all, NULL);
+    lv_obj_set_hidden(b.all, true);
     lv_obj_set_style_bg_color(b.back, C_AMBER, 0);
     lv_obj_set_style_text_color(b.back_l, C_FACE, 0);
     lv_obj_set_width(b.back_l, 276);
@@ -1300,10 +1399,9 @@ static void build_case(void)
     b.cas_img = lv_image_create(b.cas);
     lv_obj_set_pos(b.cas_img, 20, 14);
     lv_image_set_src(b.cas_img, &b.cas_dsc);
-    mk_btn(b.cas, 14, 170, 156, 42, LV_SYMBOL_PLAY "  PLAY", NULL, on_case_play, (void *)0);
-    mk_btn(b.cas, 14, 217, 156, 42, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_case_play, (void *)1);
-    mk_btn(b.cas, 14, 264, 156, 42, "", &b.cas_add_l, on_case_add, NULL);
-    mk_btn(b.cas, 14, 311, 156, 42, LV_SYMBOL_CLOSE "  PUT BACK", NULL, on_case_close, NULL);
+    mk_btn(b.cas, 14, 170, 156, 42, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_case_shuffle, NULL);
+    mk_btn(b.cas, 14, 217, 156, 42, "", &b.cas_add_l, on_case_add, NULL);
+    mk_btn(b.cas, 14, 311, 156, 42, LV_SYMBOL_LEFT "  BACK TO RACK", NULL, on_case_close, NULL);
 
     lv_obj_t *card = mk_box(b.cas, 184, 8, CASE_W, 346, C_PAPER);
     lv_obj_set_style_radius(card, 3, 0);
@@ -1330,7 +1428,7 @@ static void build_case(void)
         lv_obj_add_event_cb(r->row, on_case_row, LV_EVENT_CLICKED, r);
         r->no = mk_label(r->row, 12, 27, 40, &lv_font_montserrat_14, C_PENCIL, "");
         r->title = mk_label(r->row, 12, 4, CASE_CW - 100, &lv_font_montserrat_20, C_INK, "");
-        r->dur = mk_label(r->row, 54, 27, 80, &lv_font_montserrat_14, C_PENCIL, "");
+        r->dur = mk_label(r->row, 54, 27, CASE_CW - 54 - 90, &lv_font_montserrat_14, C_PENCIL, "");
         r->info = ui_details_button(r->row, CASE_CW - 90, 0, 40, CASE_RH - 1, C_PENCIL, on_row_info, r);
         r->tab = mk_tab(r->row, CASE_CW - 48, 4, 42, CASE_RH - 10);
         lv_obj_set_clickable(r->tab, true);
@@ -1353,13 +1451,16 @@ lv_obj_t *ui_browse_create(void)
     build_case();
 
     lv_obj_t *bar = mk_box(b.scr, 0, 0, 800, 48, C_BAR);
-    mk_btn(bar, 8, 8, 84, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_deck, NULL);
-    static const struct { const char *t; int x, w; } tabs[NTABS] = {
-        { "ARTISTS", 104, 84 }, { "ALBUMS", 190, 80 }, { "GENRES", 272, 80 }, { "SONGS", 354, 74 }, { "TAPES", 430, 72 } };
-    for (int i = 0; i < NTABS; i++) b.tab[i] = mk_btn(bar, tabs[i].x, 8, tabs[i].w, 32, tabs[i].t, NULL, on_tab, (void *)(intptr_t)i);
-    b.spk_open = mk_btn(bar, 514, 8, 192, 32, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
+    mk_btn(bar, 8, 4, 80, 40, "DECK", NULL, on_deck, NULL);
+    b.step = mk_btn(bar, 94, 4, 80, 40, LV_SYMBOL_LEFT "  BACK", NULL, on_step, NULL);
+    b.view_btn = mk_btn(bar, 180, 4, 160, 40, "", &b.view_l, on_views, NULL);
+    lv_obj_align(b.view_l, LV_ALIGN_LEFT_MID, 14, 0);
+    lv_obj_align(mk_label(b.view_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
+    lv_obj_set_style_pad_all(b.view_btn, 0, 0);
+    mk_btn(bar, 346, 4, 110, 40, LV_SYMBOL_KEYBOARD "  SEARCH", NULL, on_search, NULL);
+    b.spk_open = mk_btn(bar, 462, 4, 244, 40, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
     lv_obj_set_style_pad_all(b.spk_open, 0, 0);
-    lv_obj_set_width(b.spk_open_l, 143);
+    lv_obj_set_width(b.spk_open_l, 194);
     lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 28, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 7, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
@@ -1371,10 +1472,11 @@ lv_obj_t *ui_browse_create(void)
     /* the mix */
     lv_obj_t *tray = mk_box(b.scr, 0, 428, 800, 52, C_BAR);
     b.tray_text = mk_label(tray, 16, 14, 450, &lv_font_montserrat_20, C_TEXT, "");
-    b.mix_btn[0] = mk_btn(tray, 276, 6, 104, 40, LV_SYMBOL_PLAY "  PLAY", NULL, on_mix_go, (void *)0);
-    b.mix_btn[1] = mk_btn(tray, 388, 6, 124, 40, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_mix_go, (void *)1);
-    b.mix_btn[2] = mk_btn(tray, 520, 6, 124, 40, LV_SYMBOL_SAVE "  SAVE TAPE", NULL, on_mix_save, NULL);
-    b.mix_btn[3] = mk_btn(tray, 652, 6, 140, 40, LV_SYMBOL_CLOSE "  PUT ALL BACK", NULL, on_mix_clear, NULL);
+    for (int i = 0; i < 3; i++)
+        b.key[i] = mk_btn(tray, 232 + 52 * i, 6, 48, 40, i == 0 ? LV_SYMBOL_PREV : i == 1 ? LV_SYMBOL_PLAY : LV_SYMBOL_NEXT, &b.key_l[i], on_key_btn, (void *)(intptr_t)i);
+    b.mix_btn[0] = mk_btn(tray, 396, 6, 116, 40, LV_SYMBOL_SHUFFLE "  SHUFFLE", NULL, on_mix_shuffle, NULL);
+    b.mix_btn[1] = mk_btn(tray, 520, 6, 124, 40, LV_SYMBOL_SAVE "  SAVE TAPE", NULL, on_mix_save, NULL);
+    b.mix_btn[2] = mk_btn(tray, 652, 6, 140, 40, LV_SYMBOL_CLOSE "  PUT ALL BACK", NULL, on_mix_clear, NULL);
     b.shuffle = mk_btn(tray, 526, 6, 130, 40, "", &b.shuffle_l, on_shuffle, NULL);
     b.repeat = mk_btn(tray, 662, 6, 130, 40, "", &b.repeat_l, on_repeat, NULL);
     b.history = mk_btn(tray, 402, 6, 118, 40, LV_SYMBOL_LIST "  HISTORY", NULL, on_history, NULL);
@@ -1393,6 +1495,19 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_set_scrollable(b.spk_list, true);
     lv_obj_set_clickable(b.spk_list, true);
     side_show(false);
+
+    /* what the rack is sorted by: a list under its button. All around it closes it */
+    b.views = mk_box(b.scr, 0, 48, 800, 432, C_BAR);
+    lv_obj_set_style_bg_opa(b.views, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(b.views, true);
+    lv_obj_add_event_cb(b.views, on_views, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = mk_box(b.views, 176, 0, 228, NTABS * 48 + 4, C_BAR);
+    lv_obj_set_style_radius(l, 6, 0);
+    lv_obj_set_style_border_width(l, 1, 0);
+    lv_obj_set_style_border_color(l, C_AMBER3, 0);
+    lv_obj_set_clickable(l, true);
+    for (int i = 0; i < NTABS; i++) b.tab[i] = mk_btn(l, 3, 3 + 48 * i, 220, 44, s_views[i], NULL, on_tab, (void *)(intptr_t)i);
+    lv_obj_set_hidden(b.views, true);
 
     ui_browse_set_modes(s_shuffle, s_repeat);
     spk_state_text();

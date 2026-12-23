@@ -8,8 +8,11 @@
 #ifdef TD_ON_A_MAC                       /* the Mac app, see mac/devices.c */
 #include "mac.h"
 #define FIND "BLUETOOTH SETTINGS"
+static const char *mac_icon(bool in, int i) { const mac_link_t l = mac_link(in, i); return l == MAC_BLUETOOTH ? LV_SYMBOL_BLUETOOTH : l == MAC_USB ? LV_SYMBOL_USB : NULL; }
+#define BOARD_ICON(p) mac_icon(false, (p)->rssi)
 #else
 #define FIND "FIND ANOTHER"
+#define BOARD_ICON(p) NULL
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -137,14 +140,14 @@ static void pick_away(void)
 static void on_beside(lv_event_t *e) { (void)e; pick_away(); }
 
 /* the deck darkened, and a card on it with room for that many rows and one below; the rows go into what this returns */
-static lv_obj_t *drop(lv_obj_t *screen, int x, int rows, lv_obj_t **card)
+static lv_obj_t *drop(lv_obj_t *screen, int x, int y, int rows, lv_obj_t **card)
 {
     s_pick.over = up_box(screen, 0, 0, 800, 480, C_FACE, 0);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_50, 0);
     lv_obj_set_clickable(s_pick.over, true);
     lv_obj_add_event_cb(s_pick.over, on_beside, LV_EVENT_CLICKED, NULL);
     if (rows > 6) rows = 6;                                             /* more: it scrolls */
-    *card = up_box(s_pick.over, x, 48, 304, rows * ROW + 62, C_BAR, 8);
+    *card = up_box(s_pick.over, x, y, 304, rows * ROW + 62, C_BAR, 8);
     lv_obj_set_clickable(*card, true);
     lv_obj_set_style_border_width(*card, 1, 0);
     lv_obj_set_style_border_color(*card, C_AMBER3, 0);
@@ -174,16 +177,16 @@ static void on_pick(lv_event_t *e)
     td_post(TD_EVT_UI_CONNECT_SPEAKER, &s_pick.p[i], sizeof s_pick.p[i]);
 }
 
-void ui_devices_pick(lv_obj_t *screen, int x, const td_peer_t *p, int n, const char *now)
+void ui_devices_pick(lv_obj_t *screen, int x, int y, const td_peer_t *p, int n, const char *now)
 {
     pick_away();
     if (!screen) return;
     if (n > PICKS) n = PICKS;
     memcpy(s_pick.p, p, (size_t)n * sizeof *p);
-    lv_obj_t *card, *list = drop(screen, x, n, &card);
+    lv_obj_t *card, *list = drop(screen, x, y, n, &card);
     for (int i = 0; i < n; i++) {
         const bool board = !memcmp(p[i].bda, (uint8_t[6]){ 0 }, 6), usb = !memcmp(p[i].bda, (uint8_t[6]){ 0, 0, 0, 0, 0, 1 }, 6);
-        drop_row(list, i, board ? NULL : usb ? LV_SYMBOL_USB : LV_SYMBOL_BLUETOOTH, p[i].name, now && !strcmp(p[i].name, now), on_pick);
+        drop_row(list, i, board ? BOARD_ICON(&p[i]) : usb ? LV_SYMBOL_USB : LV_SYMBOL_BLUETOOTH, p[i].name, now && !strcmp(p[i].name, now), on_pick);
     }
     up_button(card, 8, (n > 6 ? 6 : n) * ROW + 10, 286, 44, FIND, NULL, on_find, NULL);
 }
@@ -234,7 +237,7 @@ void ui_devices_source(lv_obj_t *screen)
     if (ui_radio_plays()) {                                  /* recorded as it comes */
         char name[48] = "Record radio";
         ui_radio_rate(name + strlen(name), sizeof name - strlen(name));
-        list = drop(screen, 200, 1, &card);
+        list = drop(screen, 200, 56, 1, &card);
         s_pick.source = true;
         drop_row(list, 0, LV_SYMBOL_WIFI, name, true, on_beside);
         lv_obj_set_height(card, ROW + 10);
@@ -244,9 +247,9 @@ void ui_devices_source(lv_obj_t *screen)
     const char *input[MAC_INPUTS];
     int in_use;
     const int inputs = mac_inputs(input, &in_use), n = inputs > 5 ? 6 : inputs + 1;
-    list = drop(screen, 200, inputs + 1, &card);
+    list = drop(screen, 200, 56, inputs + 1, &card);
     s_pick.source = true;
-    for (int i = 0; i < inputs; i++) drop_row(list, i, NULL, input[i], c->rec_source == REC_SRC_MIC && i == in_use, on_input);
+    for (int i = 0; i < inputs; i++) drop_row(list, i, mac_icon(true, i), input[i], c->rec_source == REC_SRC_MIC && i == in_use, on_input);
     drop_row(list, inputs, LV_SYMBOL_BLUETOOTH, "Bluetooth settings", false, on_bluetooth);      /* no phone can play to it */
 #else
     const struct { const char *icon, *name; } src[] = {
@@ -254,7 +257,7 @@ void ui_devices_source(lv_obj_t *screen)
         [REC_SRC_USB] = { LV_SYMBOL_USB, "USB microphone" }, [REC_SRC_BT] = { LV_SYMBOL_BLUETOOTH, ui_headset() },
     };
     const int n = ui_headset()[0] ? 4 : 3;                   /* the headset is the last */
-    list = drop(screen, 200, n, &card);
+    list = drop(screen, 200, 56, n, &card);
     s_pick.source = true;
     for (int i = 0; i < n; i++) drop_row(list, i, src[i].icon, src[i].name, c->rec_source == i, on_source);
 #endif
@@ -284,11 +287,11 @@ static void on_level(lv_event_t *e)
     if (v != app_settings()->mic_level || app_settings()->mic_auto) set(TD_SET_MIC_LEVEL, v);
 }
 
-void ui_devices_levels(lv_obj_t *screen)
+void ui_devices_levels(lv_obj_t *screen, int x)
 {
     lv_obj_t *card;
     pick_away();
-    drop(screen, 400, 0, &card);
+    drop(screen, x, 56, 0, &card);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_TRANSP, 0);              /* the meter is what one looks at */
     s_pick.aut = up_button(card, 8, 8, 84, 44, "AUTO", &s_pick.aut_l, on_auto, NULL);
     s_pick.fader = up_fader(card, 112, 27, 170, 0, MIC_LEVELS - 1, on_level, NULL);

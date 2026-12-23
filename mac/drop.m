@@ -134,13 +134,6 @@ static void scanned(void)                               /* until no scan runs */
     usleep(400000);                                     /* and the deck has heard of its end */
 }
 
-static uint64_t room_on_mac(void)
-{
-    NSNumber *n = nil;
-    [[NSURL fileURLWithPath:NSFileManager.defaultManager.currentDirectoryPath] getResourceValue:&n forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil];
-    return n.unsignedLongLongValue;
-}
-
 static void drop(NSArray<NSURL *> *urls)
 {
     for (int i = 0; !mac_ready && !mac_card_stop; i++) { if (i > 200) return; usleep(100000); }
@@ -179,7 +172,7 @@ static void drop(NSArray<NSURL *> *urls)
     }
     if (!t.all) { note(t.cant ? @"The deck can't play files of that kind" : @"No songs in there"); return; }
     if (need + (100 << 20) > room) { note(@"The card hasn't enough room for all that"); return; }
-    if (need + (1ull << 30) > room_on_mac()) { note(@"The Mac's disk hasn't enough room for all that"); return; }
+    if (!mac_card_live() && need + (1ull << 30) > mac_room()) { note(@"The Mac's disk hasn't enough room for all that"); return; }
 
     clear();
     if (rf_mkdirs(TMP)) { note(@"The card can't be written on"); return; }
@@ -241,6 +234,7 @@ bool mac_drop(NSPasteboard *p)
     } });
     return true;
 }
+
 void mac_drop_end(void)                                 /* the app quits: not in the middle of a file */
 {
     mac_card_stop = true;

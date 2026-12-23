@@ -26,7 +26,7 @@ int main(void)
     history_recorded(k[2].title, k[2].artist, k[2].album, k[2].path, 200000, 0);
     hist_test_now = NOON;
 
-    ui_show_history(); run(500); shot("hist_today");
+    ui_show_history(); run(500); shot("hist_today"); OK(sees("  DECK") && !sees("LIBRARY"));
     OK(sees("December") && sees("Tuesday, December 22") && sees("of music this month"));
     OK(sees(k[1].title) && sees("Lost Tape") && sees("REC"));
     const td_list_req_t *l = WITH(td_list_req_t);
@@ -34,6 +34,11 @@ int main(void)
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n == 3);       /* without the one that is gone */
     tap_text(k[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == k[1].id);
     tap_text("Lost Tape"); OK(quiet());
+    tap_text("  DECK"); OK(posted(TD_EVT_UI_DECK));
+    ui_show_browse(); run(500); ui_show_history(); run(500); shot("hist_from_library"); OK(!sees("  DECK"));      /* back to where it was opened */
+    tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE));
+    s_state = DECK_RECORDING; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK)); s_state = DECK_STOPPED;
+    ui_show_deck(); run(500); ui_show_history(); run(500); OK(sees("  DECK"));
     ui_history_mark_playing(k[1].id); run(200); shot("hist_playing"); OK(sees(k[1].title) && sees("December"));
     ui_history_mark_playing(LIB_NONE);
 

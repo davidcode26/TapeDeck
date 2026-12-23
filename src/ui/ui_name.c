@@ -10,9 +10,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define C_PAPER lv_color_hex(0xF2E8D0)
-#define C_INK   lv_color_hex(0x1F2A5C)
-#define C_PENCIL lv_color_hex(0x8A7C64)
 
 static struct {
     lv_obj_t *over, *field[2], *picks, *pick[LABEL_PICKS], *pick_l[LABEL_PICKS], *keys;
@@ -173,21 +170,7 @@ static void on_pick(lv_event_t *e)
 static void field(int i, int x, int w, const char *what, const char *text, const char *hint, uint32_t max)
 {
     n.what[i] = up_text(n.over, x + 2, 54, w, &lv_font_montserrat_14, C_MUTED, what);
-    lv_obj_t *t = n.field[i] = lv_textarea_create(n.over);
-    lv_textarea_set_one_line(t, true);
-    lv_textarea_set_max_length(t, max);
-    lv_obj_set_pos(t, x, 74);
-    lv_obj_set_size(t, w, 46);
-    lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
-    lv_obj_set_style_text_color(t, C_INK, 0);
-    lv_obj_set_style_bg_color(t, C_PAPER, 0);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(t, 4, 0);
-    lv_obj_set_style_border_width(t, 3, 0);
-    lv_obj_set_style_pad_hor(t, 10, 0);
-    lv_obj_set_style_pad_ver(t, 8, 0);
-    lv_obj_set_style_text_color(t, C_PENCIL, LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_obj_set_style_border_color(t, C_INK, LV_PART_CURSOR | LV_STATE_FOCUSED);
+    lv_obj_t *t = n.field[i] = up_field(n.over, x, 74, w, 46, max);
     char b[TD_LABEL_NAME];
     ui_text(b, sizeof b, hint);
     lv_textarea_set_placeholder_text(t, b);
@@ -242,23 +225,7 @@ static void build(const char *head, const char *about, const char *name, const c
         lv_obj_set_style_pad_hor(n.pick[i], 14, 0);
         lv_obj_set_style_radius(n.pick[i], 19, 0);
     }
-    lv_obj_t *k = n.keys = lv_keyboard_create(n.over);
-    lv_obj_set_align(k, LV_ALIGN_TOP_LEFT);
-    lv_obj_set_pos(k, 0, 178);
-    lv_obj_set_size(k, 800, 302);
-    lv_obj_set_style_bg_color(k, C_BAR, 0);
-    lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(k, 8, 0);
-    lv_obj_set_style_pad_gap(k, 6, 0);
-    lv_obj_set_style_text_font(k, &lv_font_montserrat_20, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k, C_KEY, LV_PART_ITEMS);
-    lv_obj_set_style_bg_opa(k, LV_OPA_COVER, LV_PART_ITEMS);
-    lv_obj_set_style_text_color(k, C_FACE, LV_PART_ITEMS);
-    lv_obj_set_style_radius(k, 5, LV_PART_ITEMS);
-    lv_obj_set_style_shadow_width(k, 0, LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(k, C_MUTED, LV_PART_ITEMS | LV_STATE_CHECKED);     /* shift, delete and the like */
-    lv_obj_set_style_bg_color(k, C_AMBER, LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_keyboard_set_popovers(k, false);
+    lv_obj_t *k = n.keys = up_keys(n.over, 178, 302);
     lv_obj_add_event_cb(k, on_save, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(k, on_cancel, LV_EVENT_CANCEL, NULL);
     go_to(0);

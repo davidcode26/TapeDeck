@@ -42,7 +42,8 @@ typedef struct { lv_obj_t *box, *num, *mark, *hours, *dot; } cell_t;
 typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *rec_l, *pen; uint32_t i, id; } line_t;     /* pen: names the recording */
 
 static struct {
-    lv_obj_t *scr, *onoff, *onoff_l;
+    lv_obj_t *scr, *onoff, *onoff_l, *back_l;
+    bool      library;                       /* opened from there */
     lv_obj_t *month_l, *year_l, *total, *extra, *extra_l, *circle;
     cell_t    c[42];
     lv_obj_t *day_l, *sum_l, *list, *space, *blank, *play;
@@ -405,7 +406,12 @@ static void on_extra(lv_event_t *e)
 }
 
 /* ---- top bar ------------------------------------------------------------------------------------------- */
-static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
+static void on_back(lv_event_t *e)
+{
+    (void)e;
+    const deck_state_t st = app_state_get();                 /* while it records there is no library */
+    td_post(h.library && st != DECK_REC_STANDBY && st != DECK_RECORDING && st != DECK_REC_PAUSED ? TD_EVT_UI_BROWSE : TD_EVT_UI_DECK, NULL, 0);
+}
 
 static void on_onoff(lv_event_t *e)
 {
@@ -420,7 +426,7 @@ void ui_history_refresh(void)
     bool on = app_settings()->history;
     ui_label(h.onoff_l, on ? LV_SYMBOL_EDIT "  WRITING: ON" : LV_SYMBOL_EDIT "  WRITING: OFF");
     lv_obj_set_style_text_color(h.onoff_l, on ? C_AMBER : lv_color_hex(0xA8A4AE), 0);
-    if (h.year && lv_screen_active() == h.scr) ui_history_open();
+    if (h.year && lv_screen_active() == h.scr) ui_history_open(h.library);
 }
 
 static void on_timer(lv_timer_t *t)
@@ -444,8 +450,10 @@ void ui_history_mark_playing(uint32_t id)
 
 void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines(); }
 
-void ui_history_open(void)
+void ui_history_open(bool library)
 {
+    h.library = library;
+    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  LIBRARY" : LV_SYMBOL_LEFT "  DECK");
     struct tm t;
     int y0, m0, y = 2026, m = 1;
     if (today(&t)) { y = t.tm_year + 1900; m = t.tm_mon + 1; }
@@ -559,8 +567,8 @@ lv_obj_t *ui_history_create(void)
     lv_obj_set_style_bg_color(h.scr, C_FACE, 0);
     lv_obj_set_scrollable(h.scr, false);
     lv_obj_t *bar = box(h.scr, 0, 0, 800, 48, C_BAR, 0);
-    deck_button(bar, 8, 8, 84, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_deck, NULL);
-    text(bar, 112, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
+    deck_button(bar, 8, 8, 104, 32, LV_SYMBOL_LEFT "  DECK", &h.back_l, on_back, NULL);
+    text(bar, 128, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
     h.onoff = deck_button(bar, 540, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();
     build_diary();

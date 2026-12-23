@@ -10,8 +10,11 @@
 enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE };      /* deck_settings_t.repeat */
 
 /* the player's */
-void     queue_set(uint32_t *ids, uint32_t n);    /* takes ids (malloc); starts at the first */
+void     queue_set(uint32_t *ids, uint32_t n, uint32_t first);      /* takes ids (malloc); starts at that song, if it is there, else at the top */
 void     queue_go(uint32_t at);
+/* the tape is these songs now: those that left go, new ones come at the end, the others stay in the order they play in.
+ * The song that plays stays in any case. False: it is one that left, so call this again once another one plays */
+bool     queue_change(const uint32_t *ids, uint32_t n);
 uint32_t queue_len(void);
 uint32_t queue_pos(void);
 /* what follows; QUEUE_NONE: the tape ends. user: F.FWD, which goes round and leaves a repeated song */

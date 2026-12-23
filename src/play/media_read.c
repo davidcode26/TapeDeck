@@ -27,6 +27,17 @@ static void copy_str(char *dst, size_t cap, const uint8_t *src, size_t n)
 
 static bool is_ours(const uint8_t *encoder, size_t n) { return n >= 9 && !memcmp(encoder, "Tape Deck", 9); }
 
+static void from_tag(media_info_t *mi, const char *v, size_t n)
+{
+    for (int i = 1; i < FROM_KINDS; i++) if (strlen(media_from_word(i)) == n && !memcmp(media_from_word(i), v, n)) mi->from = (uint8_t)i;
+}
+/* Recordings from before there was that tag: only the radio's have the address of a stream, and only the microphones' that genre */
+static void from_guess(media_info_t *mi)
+{
+    if (mi->from) return;
+    mi->from = !mi->ours ? FROM_IMPORTED : !strcmp(mi->genre, "Field Recording") ? FROM_LIVE : mi->source[0] ? FROM_BLUETOOTH : FROM_IMPORTED;
+}
+
 media_fmt_t media_fmt_from_path(const char *path)
 {
     const char *dot = strrchr(path, '.');
@@ -201,6 +212,8 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
                 if (n >= 0 && ne - (size_t)n == 4 + 8 && !memcmp(b + n + 4, "recorded", 8)) copy_str(mi->date, sizeof mi->date, v, vl);
                 if (n >= 0 && ne - (size_t)n == 4 + 6 && !memcmp(b + n + 4, "source", 6)) copy_str(mi->source, sizeof mi->source, v, vl);
                 if (n >= 0 && ne - (size_t)n == 4 + 5 && !memcmp(b + n + 4, "place", 5)) copy_str(mi->place, sizeof mi->place, v, vl);
+                if (n >= 0 && ne - (size_t)n == 4 + 4 && !memcmp(b + n + 4, "from", 4)) from_tag(mi, (const char *)v, vl);
+                if (n >= 0 && ne - (size_t)n == 4 + 10 && !memcmp(b + n + 4, "stream_url", 10) && !mi->from) mi->from = FROM_RADIO;
             }
         }
         p += size;
@@ -508,6 +521,7 @@ static void parse_comments(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
         else if (KEY("GENRE")) copy_str(mi->genre, sizeof mi->genre, v, val_len);
         else if (KEY("TAPEDECK_RECORDED") || (KEY("DATE") && !mi->date[0])) copy_str(mi->date, sizeof mi->date, v, val_len);
         else if (KEY("LOCATION")) copy_str(mi->place, sizeof mi->place, v, val_len);
+        else if (KEY("TAPEDECK_FROM")) from_tag(mi, (const char *)v, val_len);
         else if (KEY("TAPEDECK_SOURCE")) copy_str(mi->source, sizeof mi->source, v, val_len);
         else if (KEY("TRACKNUMBER") || KEY("TRACKTOTAL") || KEY("TOTALTRACKS")) {
             char b[16];
@@ -731,6 +745,7 @@ static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
     snprintf(mi->date, sizeof mi->date, "%.23s", w->recorded);
     memcpy(mi->place, w->place, sizeof mi->place);
     mi->ours = w->ours;
+    from_tag(mi, w->from, strlen(w->from));
     mi->track_no = w->track_no;
     return 0;
 }
@@ -826,7 +841,7 @@ int media_probe(const char *path, media_info_t *mi)
         rc = mp3_open(&m, s, mi);
         mp3_close(&m);
     }
-    if (!rc) default_map(mi);
+    if (!rc) { default_map(mi); from_guess(mi); }
     if (f) bf_close(f);
     if (s) fclose(s);
     return rc;

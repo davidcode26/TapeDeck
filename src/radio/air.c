@@ -123,8 +123,10 @@ int air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls
     char at[8] = "", range[48] = "";
     if (port != (tls ? 443 : 80)) snprintf(at, sizeof at, ":%u", port);
     if (from) snprintf(range, sizeof range, "Range: bytes=%llu-\r\n", (unsigned long long)from);
-    const int n = snprintf(out, cap, "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: TapeDeck/0.2\r\nAccept: */*\r\n%s%sConnection: close\r\n\r\n",
-                           *path == '/' ? "" : "/", (int)strcspn(path, "#"), path, host, at, titles ? "Icy-MetaData: 1\r\n" : "", range);
+    /* MusicBrainz wants to know where to complain. Nobody else is told */
+    const char *who = !strcmp(host, "musicbrainz.org") ? " ( https://github.com/davidcode26/TapeDeck )" : "";
+    const int n = snprintf(out, cap, "GET %s%.*s HTTP/1.1\r\nHost: %s%s\r\nUser-Agent: TapeDeck/0.2%s\r\nAccept: */*\r\n%s%sConnection: close\r\n\r\n",
+                           *path == '/' ? "" : "/", (int)strcspn(path, "#"), path, host, at, who, titles ? "Icy-MetaData: 1\r\n" : "", range);
     return n > 0 && (size_t)n < cap ? n : 0;
 }
 

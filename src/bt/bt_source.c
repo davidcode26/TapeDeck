@@ -26,6 +26,9 @@ typedef enum { MS_IDLE, MS_CHECKING, MS_STARTING, MS_STARTED, MS_STOPPING } medi
 static bool            s_enabled, s_initialised, s_connected;
 static volatile uint32_t s_trying;          /* ms, when it began to connect; 0: it doesn't */
 static _Atomic media_state_t s_media;
+#define USUAL_DELAY_MS 150
+#define MOST_DELAY_MS  600                  /* the level meter can't wait for ever (vu.c) */
+static _Atomic uint32_t s_delay_ms = USUAL_DELAY_MS;
 static bool            s_want_stream;
 static esp_a2d_conn_hdl_t s_conn;
 static uint8_t         s_bda[6];
@@ -308,6 +311,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
             const bool was = s_connected, other = s_trying && memcmp(p->conn_stat.remote_bda, s_bda, 6);
             if (!other) { s_trying = 0; esp_td_pairing(false, NULL); }
             s_connected = false;
+            s_delay_ms = USUAL_DELAY_MS;
             set_streaming(false);
             s_media = MS_IDLE;
             const td_spk_gone_t why = other ? TD_SPK_CHANGED : was ? TD_SPK_LOST : TD_SPK_NO_ANSWER;
@@ -322,6 +326,13 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
     case ESP_A2D_REPORT_SNK_CODEC_CAPS_EVT:
         set_preference(p->a2d_report_snk_codec_caps_stat.conn_hdl, &p->a2d_report_snk_codec_caps_stat.mcc);
         break;
+    case ESP_A2D_REPORT_SNK_DELAY_VALUE_EVT: {          /* in 0.1 ms; may come before it counts as connected, and again */
+        const uint32_t ms = p->a2d_report_delay_value_stat.delay_value / 10;
+        if (!ms) break;                                 /* nobody is that fast */
+        s_delay_ms = ms < MOST_DELAY_MS ? ms : MOST_DELAY_MS;
+        ESP_LOGI(TAG, "the speaker's delay: %u ms", (unsigned)ms);
+        break;
+    }
     case ESP_A2D_AUDIO_CFG_EVT:
         on_codec_cfg(&p->audio_cfg.mcc);
         break;
@@ -494,6 +505,7 @@ void bt_source_disconnect(void)
 }
 
 bool bt_source_connected(void) { return s_connected; }
+uint32_t bt_source_delay_ms(void) { return s_delay_ms; }
 const char *bt_source_peer_name(void) { return s_name; }
 const bt_src_link_t *bt_source_link(void) { return &s_link; }
 const td_codec_info_t *bt_source_codec(void) { return &s_out; }

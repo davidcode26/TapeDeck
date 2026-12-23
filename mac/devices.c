@@ -165,6 +165,34 @@ void mac_ui_label(lv_obj_t *l, const char *s)                    /* the screens 
     ui_label(l, s);
 }
 
+/* ---- how long until one hears what was sent: what waits in sound.c, and the device: some 30 ms
+ * for the Mac's own speakers, 200 for a Bluetooth headset ---- */
+uint32_t mac_out_delay_ms(void);
+uint32_t mac_out_delay_ms(void)
+{
+    static _Atomic uint32_t ms = SND_QUEUE_MS + SND_AHEAD_MS + 30;
+    static _Atomic int64_t at = -1000000;
+    const int64_t t = esp_timer_get_time();
+    if (t - at < 500000) return ms;                              /* asked for every bit of sound */
+    at = t;
+    const AudioObjectID o = now(false, NULL);
+    const AudioObjectPropertyScope out = kAudioDevicePropertyScopeOutput, all = kAudioObjectPropertyScopeGlobal;
+    AudioObjectID stream[8] = { 0 };
+    UInt32 n = sizeof stream, device = 0, more = 0, safety = 0, buffer = 0;
+    Float64 rate = 0;
+    const AudioObjectPropertyAddress a = { kAudioDevicePropertyStreams, out, 0 };
+    if (AudioObjectGetPropertyData(o, &a, 0, NULL, &n, stream)) stream[0] = 0;
+    get(o, kAudioDevicePropertyLatency, out, &device, sizeof device);
+    get(o, kAudioDevicePropertySafetyOffset, out, &safety, sizeof safety);
+    get(o, kAudioDevicePropertyBufferFrameSize, all, &buffer, sizeof buffer);
+    get(o, kAudioDevicePropertyNominalSampleRate, all, &rate, sizeof rate);
+    if (stream[0]) get(stream[0], kAudioStreamPropertyLatency, all, &more, sizeof more);
+    if (rate < 8000) return ms;
+    const double sum = SND_QUEUE_MS + SND_AHEAD_MS + ((double)device + more + safety + buffer) * 1000 / rate;
+    ms = sum > 600 ? 600 : (uint32_t)sum;                        /* the meter can't wait for ever */
+    return ms;
+}
+
 /* ---- the volume: the Mac's, where that output has one ---- */
 static const AudioObjectPropertyAddress k_vol = { kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput, 0 };
 static bool level(AudioObjectID o, int *v)
@@ -232,5 +260,12 @@ int mac_inputs(const char *name[MAC_INPUTS], int *in_use)        /* the display 
     *in_use = -1;
     for (int i = 0; i < s_n_in; i++) { name[i] = s_in[i].name; if (s_in[i].id == o) *in_use = i; }
     return s_n_in;
+}
+mac_link_t mac_link(bool in, int i)                              /* of the ones listed last */
+{
+    UInt32 t = 0;
+    if (i < 0 || i >= (in ? s_n_in : s_n_out)) return MAC_BUILT_IN;
+    get((in ? s_in : s_out)[i].id, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, &t, sizeof t);
+    return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE ? MAC_BLUETOOTH : t == kAudioDeviceTransportTypeUSB ? MAC_USB : MAC_BUILT_IN;
 }
 void mac_input_pick(int i) { if (i >= 0 && i < s_n_in) pick(true, &s_in[i]); }

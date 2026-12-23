@@ -29,4 +29,9 @@ bool        lf_feed(lf_t *f, const char *p, size_t n);                          
 const char *lf_found(const lf_t *f);                                             /* an .lrc file's text, or NULL */
 bool        lf_by_word(const lf_t *f);                                           /* and it has the words' times */
 bool        lf_words(char *out, size_t cap, const char *yaml);                   /* a "Lyricsfile" as .lrc with <mm:ss.xx>; false: it has no words' times */
+/* the same names, however they are written; for art_find.c too */
+void        lf_core(char *out, size_t cap, const char *in);                      /* without "(feat. …)", "[Remastered]" and the like */
+bool        lf_same(const char *a, const char *b, bool whole);                   /* whole: with those */
+bool        lf_same_artist(const char *a, const char *b);
+bool        lf_add(char *out, size_t cap, size_t *n, const char *what, const char *name, bool cut);      /* to an address, coded */
 bool        lf_path(char *out, size_t cap, const char *song, const char *ext);   /* "Song.opus" -> "Song" ext */

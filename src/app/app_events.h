@@ -71,6 +71,7 @@ typedef enum {
     TD_EVT_LIBRARY_PROGRESS,       /* a scan has added songs                     */
     TD_EVT_LIBRARY_REBUILT,        /* a scan is done                             */
     TD_EVT_UI_PLAY_LIST,           /* td_list_req_t                              */
+    TD_EVT_UI_MIX,                 /* td_list_req_t: the mix has changed. n = 0: put back */
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
     TD_EVT_UI_DELETE,              /* td_delete_t: a song, or a tape             */
     TD_EVT_UI_LABEL,               /* td_label_t: a name for a recording or a tape */
@@ -98,8 +99,11 @@ typedef enum {
 
     TD_EVT_RADIO,                  /* radio.h: the station has come, gone or can't be had */
     TD_EVT_STATIONS,               /* directory.h: an answer is there           */
-    TD_EVT_UI_FIND_WORDS,          /* timed lyrics for the song that plays       */
+    TD_EVT_UI_FIND_WORDS,          /* uint32_t, a library id: timed lyrics for it */
     TD_EVT_WORDS,                  /* words.h: there they are, or not           */
+    TD_EVT_UI_FIND_ART,            /* uint32_t, a library id: a cover for its album */
+    TD_EVT_ART,                    /* art.h: a picture more, or that was all    */
+    TD_EVT_UI_ART,                 /* int32_t: that picture; -1: none of them   */
     TD_EVT_UI_RADIO,               /* open the radio page                        */
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
@@ -240,7 +244,7 @@ typedef struct {
 typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
-typedef struct { uint32_t *ids, n, first; bool shuffle; } td_list_req_t;
+typedef struct { uint32_t *ids, n, first; bool shuffle, mix; } td_list_req_t;       /* mix: it is the one on the shelves */
 
 typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
 

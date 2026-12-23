@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 lv_obj_t *ui_history_create(void);
-void      ui_history_open(void);            /* at today, just before the screen shows */
+void      ui_history_open(bool library);    /* at today, just before the screen shows; library: it was opened from there, so it goes back there */
 void      ui_history_mark_playing(uint32_t id);    /* LIB_NONE = nothing */
 void      ui_history_names_changed(void);   /* the library was changed */
 void      ui_history_refresh(void);         /* the clock or the on/off setting changed */

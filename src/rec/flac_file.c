@@ -286,7 +286,7 @@ static size_t text_block(uint8_t *b, const rec_tags_t *g, const wav_fmt_t *m)
     const struct { const char *k, *v; } t[] = {
         { "TITLE", g ? g->title : NULL }, { "ARTIST", g ? g->artist : NULL }, { "ALBUM", g ? g->album : NULL }, { "GENRE", g ? g->genre : NULL },
         { "TRACKNUMBER", no }, { "TRACKTOTAL", total }, { "DATE", g ? g->recorded : NULL }, { "COMMENT", g ? g->comment : NULL },
-        { "TAPEDECK_ID", g ? g->track_id : NULL }, { "TAPEDECK_SOURCE", g ? g->source : NULL }, { "LOCATION", g ? g->place : NULL }, { "TAPEDECK_PARTIAL", g && g->partial ? "1" : NULL },
+        { "TAPEDECK_ID", g ? g->track_id : NULL }, { "TAPEDECK_SOURCE", g ? g->source : NULL }, { "TAPEDECK_FROM", g ? g->from : NULL }, { "LOCATION", g ? g->place : NULL }, { "TAPEDECK_PARTIAL", g && g->partial ? "1" : NULL },
         /* microphones, not for any set of speakers */
         { "WAVEFORMATEXTENSIBLE_CHANNEL_MASK", m->channels > 2 ? "0x0" : NULL },
     };

@@ -43,7 +43,8 @@ static OSStatus one_packet(AudioConverterRef c, UInt32 *n, AudioBufferList *b, A
     return noErr;
 }
 
-/* What an AAC file has in its "esds". For AAC+: the hidden half is there, at twice the rate. */
+/* What an AAC file has in its "esds". For AAC+: the hidden half is there, at twice the rate. One channel can have both sides
+ * hidden in it as well (version 2); if it hasn't, both come out the same. */
 static size_t aac_cookie(uint8_t *o, uint32_t rate, uint8_t ch, bool plus)
 {
     static const uint32_t rates[] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000 };
@@ -53,7 +54,7 @@ static size_t aac_cookie(uint8_t *o, uint32_t rate, uint8_t ch, bool plus)
     uint8_t asc[4];
     size_t n = 2;
     if (plus) {
-        const uint32_t v = 5u << 27 | i << 23 | (uint32_t)ch << 19 | j << 15 | 2u << 10;
+        const uint32_t v = (ch == 1 ? 29u : 5u) << 27 | i << 23 | (uint32_t)ch << 19 | j << 15 | 2u << 10;
         for (int k = 0; k < 4; k++) asc[k] = (uint8_t)(v >> (24 - 8 * k));
         n = 4;
     } else { asc[0] = (uint8_t)(2 << 3 | i >> 1); asc[1] = (uint8_t)(i << 7 | ch << 3); }
@@ -72,7 +73,7 @@ static bool dec_make(co_t *o)
     OSStatus e = AudioConverterNew(&in, &out, &o->c);
     if (!e && o->id != kAudioFormatMPEGLayer3 && o->id != kAudioFormatOpus) {
         uint8_t k[40];
-        const size_t n = aac_cookie(k, o->plus ? o->rate / 2 : o->rate, o->ch, o->plus);
+        const size_t n = aac_cookie(k, o->plus ? o->rate / 2 : o->rate, o->id == kAudioFormatMPEG4AAC_HE_V2 ? 1 : o->ch, o->plus);
         e = AudioConverterSetProperty(o->c, kAudioConverterDecompressionMagicCookie, (UInt32)n, k);
     }
     if (e) chip_log('W', "codecs", "no decoder for '%.4s' %u Hz %u ch: %d", (char *)&(uint32_t){ htonl(o->id) }, o->rate, o->ch, (int)e);
@@ -106,10 +107,10 @@ esp_audio_err_t esp_aac_dec_open(void *cfg, uint32_t sz, void **h)
     const esp_aac_dec_cfg_t *c = cfg;
     co_t *o = calloc(1, sizeof *o);
     o->plus = c->aac_plus_enable;
-    o->id = o->plus ? kAudioFormatMPEG4AAC_HE : kAudioFormatMPEG4AAC;
+    o->id = !o->plus ? kAudioFormatMPEG4AAC : c->channel == 1 ? kAudioFormatMPEG4AAC_HE_V2 : kAudioFormatMPEG4AAC_HE;
     o->rate = (uint32_t)c->sample_rate * (o->plus ? 2 : 1);
     o->frames = o->plus ? 2048 : 1024;
-    o->ch = c->channel;
+    o->ch = o->id == kAudioFormatMPEG4AAC_HE_V2 ? 2 : c->channel;
     if (!dec_make(o)) { free(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
     *h = o;
     return ESP_AUDIO_ERR_OK;

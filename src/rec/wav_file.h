@@ -44,7 +44,7 @@ typedef struct {
     uint64_t  data_off, frames;
     bool      placed;            /* mask counts; otherwise the file is from before there were masks */
     uint32_t  mask;              /* which speakers the channels are for; 0: none in particular */
-    char      title[128], artist[128], album[128], genre[64], recorded[32], source[64], place[64];
+    char      title[128], artist[128], album[128], genre[64], recorded[32], source[64], place[64], from[16];
     bool      ours;              /* made by this deck */
     uint16_t  track_no;
 } wav_info_t;

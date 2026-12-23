@@ -116,6 +116,20 @@ cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
    "$HERE/test_library.c" -o "$OUT/test_library" -lm
 "$OUT/test_library" "$OUT"
 
+echo "== where songs are from: radio, server, Bluetooth, imported, live"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_source.c" -o "$OUT/test_source" -lm
+rm -rf "$OUT/source"; mkdir -p "$OUT/source" && "$OUT/test_source" "$OUT/source"
+rm -rf "$OUT/source"
+
+echo "== searching the library"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/search.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_search.c" -o "$OUT/test_search" -lm
+rm -rf "$OUT/search"; mkdir -p "$OUT/search" && "$OUT/test_search" "$OUT/search"
+rm -rf "$OUT/search"
+
 echo "== a music server's songs among those of the card"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
    "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
@@ -272,6 +286,13 @@ for s in thread address,undefined; do
   cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/words.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
      "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_words.c" -o "$OUT/test_words" -lm
   mkdir -p "$OUT/words" && "$OUT/test_words" "$OUT/words"
+done
+
+echo "== covers from the internet: which albums, damaged answers, busy servers, and the file"
+for s in thread address,undefined; do
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DBUSY_MS=100 -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/radio/art.c" "$ROOT/src/lib/art_find.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
+     "$ROOT/src/play/media_read.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_art.c" -o "$OUT/test_art" -lm
+  mkdir -p "$OUT/art" && "$OUT/test_art" "$OUT/art"
 done
 
 echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"

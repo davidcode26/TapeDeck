@@ -289,6 +289,12 @@ static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, si
             if ((t[0] != 0 && t[0] != 3) || k >= tn) continue;
             if (!strcmp(v, "SOURCE")) text_utf8(mi->source, sizeof mi->source, t[0], t + k, tn - k);
             else if (!strcmp(v, "PLACE")) text_utf8(mi->place, sizeof mi->place, t[0], t + k, tn - k);
+            else if (!strcmp(v, "FROM")) {
+                char w[16];
+                text_utf8(w, sizeof w, t[0], t + k, tn - k);
+                for (int i = 1; i < FROM_KINDS; i++) if (!strcmp(w, media_from_word((media_from_t)i))) mi->from = (uint8_t)i;
+            }
+            else if (!strcmp(v, "STREAM_URL") && !mi->from) mi->from = FROM_RADIO;
             else if (!strcmp(v, "PARTIAL")) mi->partial = t[k] == '1';
         }
         else if (IS("TSSE", "TSS")) mi->ours = !strncmp(v, "Tape Deck", 9);

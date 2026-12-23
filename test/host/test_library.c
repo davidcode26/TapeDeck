@@ -89,8 +89,8 @@ int main(int argc, char **argv)
     CHECK(library_at(2, &t));
     uint32_t start = t.id;
     n = library_queue(q, 8, false, 0, start);
-    CHECK(n == 5 && q[0] == start);
-    for (uint32_t i = 0; i < n; i++) { lib_track_t u; CHECK(library_get(q[i], &u)); CHECK(library_pos_of(q[i]) == (2 + i) % 5); }
+    CHECK(n == 5 && q[2] == start);            /* in its place, with the others round it */
+    for (uint32_t i = 0; i < n; i++) { lib_track_t u; CHECK(library_get(q[i], &u)); CHECK(library_pos_of(q[i]) == i); }
     n = library_queue(q, 8, true, 1234, start);
     CHECK(n == 5 && q[0] == start);
     uint32_t seen = 0;

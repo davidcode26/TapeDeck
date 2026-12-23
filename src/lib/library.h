@@ -38,6 +38,7 @@ typedef struct {
     bool     has_art, partial;
     bool     ours;           /* recorded or made here: it can be labelled */
     bool     served;         /* on a music server: has to be streamed */
+    uint8_t  from;           /* media_from_t: how it got here */
     char     place[64];      /* where, as it was labelled; served: the server's id of its cover */
     uint64_t size;
     int64_t  mtime;          /* only compared, never shown: see dir_t in library.c. served: a number for the server, see library_served_by */
@@ -69,6 +70,7 @@ bool     library_at(uint32_t pos, lib_track_t *out);
 bool     library_get(uint32_t id, lib_track_t *out);
 uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
+uint32_t library_add_copied(const char *path);       /* the same, of a music server's file. It stays as it was there, so that is noted beside the index */
 
 uint32_t library_remove_all(char *const *paths, uint32_t n);   /* the same for many, with the index written once; returns how many it knew */
 bool     library_remove(const char *path);   /* before a file is deleted: nothing can start to play it any more */
@@ -104,7 +106,7 @@ typedef struct { uint32_t drop, keep; } lib_double_t;
 uint32_t library_doubles(lib_double_t **out);
 
 /* ---- shelves: songs sorted into tapes, the way the carousel shows them ---- */
-typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG } lib_by_t;
+typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG, LIB_BY_SOURCE } lib_by_t;      /* SOURCE: media_from_t, in that order */
 typedef struct { uint32_t first, count; } lib_group_t;       /* a run of lib_shelf_t.ids */
 typedef struct {
     lib_by_t     by;
@@ -114,7 +116,7 @@ typedef struct {
 } lib_shelf_t;
 /* Groups songs, A–Z ("The Beatles" under B; no name last). within: only these songs (n of them), which
  * is how an artist opens into albums; NULL = all that is on the card. An album is its name plus its folder, so
- * compilations stay together and two "Greatest Hits" stay apart. LIB_BY_SONG sorts all of it by
+ * compilations stay together and two "Greatest Hits" stay apart; of a radio station's songs the name is enough. LIB_BY_SONG sorts all of it by
  * title, and keeps the order of `within`. Free with library_shelf_free. */
 bool     library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out);
 bool     library_shelf_shown(lib_by_t by, lib_shelf_t *out);      /* of what library_show says */
@@ -130,6 +132,8 @@ uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
 typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_PATH, LIB_PLACE, LIB_COVER } lib_text_t;      /* COVER: a served one's */
 const char *library_text(uint32_t id, lib_text_t what);
 bool     library_has(uint32_t id);           /* still there */
+/* Whether its folder has songs of its album only, so that a cover.jpg there is that album's. artists: they are of several */
+bool     library_own_folder(uint32_t id, bool *artists);
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
 /* The same recording after the workbench changed its format: the name with another ending. */
 uint32_t library_find_any(const char *path);
@@ -145,7 +149,7 @@ void     library_unheard(void);              /* forgets it for every song */
  * of the list early, so in a long list what was heard last stays out of the first half.
  * Fills up to cap ids, returns how many. */
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed, uint32_t first);
-/* Puts a list of songs in playing order, in place: as it is but starting at `first` and wrapping, or
+/* Puts a list of songs in playing order, in place: as it is, wherever `first` is in it, or
  * shuffled with `first` at the front. Drops songs that are gone; returns how many are left. */
 uint32_t library_arrange(uint32_t *ids, uint32_t n, bool shuffle, uint32_t seed, uint32_t first);
 uint32_t library_probe_count(void);          /* files probed since init (tests: index hits) */

@@ -62,6 +62,7 @@ static void tag_make(uint8_t *t, const rec_tags_t *g)
     at = t_frame(t, at, "TSSE", NULL, g->encoder);
     at = t_frame(t, at, "COMM", "", g->comment);
     at = t_frame(t, at, "TXXX", "SOURCE", g->source);
+    at = t_frame(t, at, "TXXX", "FROM", g->from);
     at = t_frame(t, at, "TXXX", "STREAM_URL", g->url);
     at = t_frame(t, at, "TXXX", "PLACE", g->place);
     at = t_frame(t, at, "TXXX", "TRACK_ID", g->track_id);

@@ -25,11 +25,11 @@ def png(bgra):
 
 
 out, home = sys.argv[1], [os.path.abspath(p) for p in sys.argv[2:3]]
-app = os.environ.get("APP") or os.path.expanduser("~/Library/Caches/tapedeck-mac/build/Tape Deck.app")
+app = os.environ.get("APP") or os.path.expanduser("~/Library/Caches/tapedeck-mac/build/Tape Deck Sim.app")
 os.makedirs(out, exist_ok=True)
 for h in home:
     os.makedirs(h, exist_ok=True)
-p = subprocess.Popen([os.path.join(app, "Contents", "MacOS", "Tape Deck"), "--script", *home], stdin=sys.stdin, stdout=subprocess.PIPE, text=True)
+p = subprocess.Popen([os.path.join(app, "Contents", "MacOS", "Tape Deck Sim"), "--script", *home], stdin=sys.stdin, stdout=subprocess.PIPE, text=True)
 for line in p.stdout:
     name, _, data = line.rstrip("\n").partition(" ")
     if data:

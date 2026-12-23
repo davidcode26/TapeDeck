@@ -38,7 +38,7 @@ static void look(const char *path, const media_info_t *was, uint64_t snd, uint64
     media_info_t m;
     CHECK(media_probe(path, &m) == 0);
     CHECK(!strcmp(m.title, title) && !strcmp(m.place, place));
-    CHECK(m.ours && !strcmp(m.artist, was->artist) && !strcmp(m.album, was->album) && !strcmp(m.genre, was->genre) && !strcmp(m.source, was->source));
+    CHECK(m.ours && !strcmp(m.artist, was->artist) && !strcmp(m.album, was->album) && !strcmp(m.genre, was->genre) && !strcmp(m.source, was->source) && m.from == FROM_BLUETOOTH);
     CHECK(m.track_no == was->track_no && m.duration_ms == was->duration_ms && m.channels == was->channels && m.has_cover == was->has_cover && m.partial == was->partial);
     CHECK(sound(path) == snd && cover_sum(path) == cov);
 }
@@ -138,7 +138,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 96000; i++) pcm[i] = (int16_t)(rand() % 2000 - 1000);
     const wav_fmt_t cd = { 48000, 2, 16, false };
     for (int c = 0; c < 2; c++) {                            /* without and with a cover */
-        const rec_tags_t g = { .title = "2026-12-22 19.30.05", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording", .source = "Zoom H4n", .url = "https://kexp.streamguys1.com/kexp160.aac?a=b", .encoder = "Tape Deck 0.1",
+        const rec_tags_t g = { .title = "2026-12-22 19.30.05", .artist = "Microphones", .album = "Tape 07", .genre = "Field Recording", .source = "Zoom H4n", .from = "bluetooth", .url = "https://kexp.streamguys1.com/kexp160.aac?a=b", .encoder = "Tape Deck 0.1",
                                .recorded = "2026-12-22T19:30:05", .track_no = 4, .partial = c, .cover_jpeg = c ? cov.p : NULL, .cover_len = c ? cov.n : 0 };
         snprintf(p, sizeof p, "%s/n%d.opus", argv[1], c);
         oo_writer_t *o = oo_open(p, 2, 48000, 312, &g, 0); CHECK(o);

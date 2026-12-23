@@ -4,7 +4,7 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <math.h>
 
-#define BUFS 4                                          /* of 10 ms */
+#define BUFS (SND_AHEAD_MS / 10)                        /* of 10 ms */
 struct snd {
     AudioQueueRef q;
     pthread_mutex_t m;
@@ -212,8 +212,8 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
         char uid[128];
         d->picked = mac_out_picked;
         const bool picked = mac_device(false, uid);
-        d->out = snd_out(d->f.sample_rate, d->f.channel, 60, picked ? uid : NULL);
-        if (!d->out && picked) { mac_device_dead(false); d->out = snd_out(d->f.sample_rate, d->f.channel, 60, NULL); }
+        d->out = snd_out(d->f.sample_rate, d->f.channel, SND_QUEUE_MS, picked ? uid : NULL);
+        if (!d->out && picked) { mac_device_dead(false); d->out = snd_out(d->f.sample_rate, d->f.channel, SND_QUEUE_MS, NULL); }
         if (!d->out) return -1;
         esp_codec_dev_set_out_vol(d, (int)s_vol);
     }

@@ -85,6 +85,8 @@ static int16_t s_level = -60;                                    /* 0.1 dBFS */
 bool        vu_take(int16_t *d)     { *d = s_level; return true; }
 static void state(deck_state_t s, td_play_state_t p) { s_state = s; ui_set_state(s); ui_set_play_state(p); run(100); }
 
+static bool s_mix_in;
+bool        app_mix_in(void)        { return s_mix_in; }
 static bool s_loud;
 bool        mic_clipped(void)       { const bool y = s_loud; s_loud = false; return y; }
 
@@ -187,7 +189,7 @@ static void card(void)
         { "Seafoam Sister/Saltwater Tapes", "Breakwater", "Seafoam Sister", "Saltwater Tapes", "Dream Pop", "ocean" },
         { "The Dial Tones/FM Summer", "Midnight Static", "The Dial Tones", "FM Summer", "Synthwave", "sunset" },
         { "The Dial Tones/FM Summer", "Porch Light Avenue in the Rain", "The Dial Tones", "FM Summer", "Synthwave", "sunset" },
-        { "Björk/Vetrarnótt", "Hoppípolla", "Björk", "Vetrarnótt", "Electronic", NULL },
+        { "Björk/Vetrarnótt", "Hoppípolla", "Björk", "Vetrarnótt", "Indie", NULL },
         { "Winter Parade/Echo Park", "Analog Hearts", "Winter Parade", "Echo Park", "Indie", "grey" },
         { "Winter Parade/Echo Park", "Copper Harbour", "Winter Parade", "Echo Park", "Indie", "grey" },
     };

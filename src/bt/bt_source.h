@@ -54,6 +54,7 @@ bool      bt_source_speaker_supports_aac(void);
 void      bt_source_stream_start(void);
 void      bt_source_stream_stop(void);
 bool      bt_source_streaming(void);
+uint32_t  bt_source_delay_ms(void);                 /* from a packet to its sound: as the speaker reports it, else as most have it */
 
 /* One A2DP packet: `frames` SBC frames back to back, or exactly one raw AAC access unit
  * (the stack adds LATM / the SBC media header). ts in samples. ESP_ERR_TIMEOUT if the

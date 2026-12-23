@@ -61,10 +61,16 @@ void      ui_speaker_found(const td_peer_t *p);
 void      ui_speakers_done(void);
 void      ui_set_modes(bool shuffle, uint8_t repeat);
 
-typedef enum { FIND_CANT, FIND_CAN, FIND_BUSY } ui_find_t;                    /* timed lyrics on the internet, for the song that plays */
+typedef enum { FIND_CANT, FIND_CAN, FIND_BUSY } ui_find_t;                    /* on the internet: a song's timed lyrics, its album's cover */
 void      ui_set_lyrics(lyrics_t *l, ui_find_t find);    /* takes what's in it; NULL: none */
 void      ui_details_read(uint32_t id, const media_info_t *mi);     /* ui_details.c: what TD_EVT_UI_DETAILS asked for. mi NULL: the file can't be read */
 void      ui_set_find(ui_find_t find);
+void      ui_set_find_art(ui_find_t find);               /* the same for a cover for the song that plays */
+/* ui_details.c, if that song's note is open: what it has, in a few words, and whether the rest can be looked for. text NULL: as it was */
+typedef enum { UI_WORDS, UI_ART } ui_what_t;
+void      ui_details_find(uint32_t id, ui_what_t what, ui_find_t find, const char *text);
+void      ui_art_show(void);                             /* ui_art.c: the covers that were found, to pick one; again when there are more */
+void      ui_covers_changed(void);                       /* an album has a cover now */
 void      ui_show_lyrics(void);                          /* as if LYRICS had been tapped */
 void      ui_set_sing(sing_t mic);                       /* the microphone being sung into */
 

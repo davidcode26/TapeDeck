@@ -8,8 +8,8 @@ static void keys(void)
     shot("deck_stopped");
     OK(sees("798 h of blank tape") && !sees("SD "));
     s_last = -1;
-    tap(648, 24); OK(posted(TD_EVT_UI_HISTORY));
-    tap(688, 24); OK(posted(TD_EVT_UI_SETTINGS));
+    tap(632, 24); OK(posted(TD_EVT_UI_HISTORY));
+    tap(684, 24); OK(posted(TD_EVT_UI_SETTINGS));
     tap_nth(LV_SYMBOL_PLAY, 0); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);
     tap_text(LV_SYMBOL_EJECT); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_STOP);
     tap(66, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
@@ -78,7 +78,7 @@ static void source(void)
     /* a phone that sends no AAC is recorded to Opus: then the hours are those of its bitrate */
     s_cfg.rec_source = REC_SRC_PHONE; state(DECK_STOPPED, TD_PLAY_STOPPED); ui_settings_changed(); run(200); OK(sees("798 h of blank tape"));
     const td_codec_info_t sbc = { .codec = TD_CODEC_SBC, .sample_rate = 44100, .channels = 2, .bitrate_kbps = 328 };
-    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); ui_set_codec(&sbc); run(11000); OK(sees("1277 h of blank tape") && sees("BLUETOOTH OPUS") && sees("TYPE II")); shot("top_bar_opus");
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); ui_set_codec(&sbc); run(11000); OK(sees("1277 h of blank tape") && sees("BLUETOOTH") && sees("OPUS") && sees("TYPE II")); shot("top_bar_opus");
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(200);
 }
 
@@ -159,14 +159,24 @@ static void holding(void)
 static int lit(void)
 {
     int n = 0;
-    for (int i = 0; i < 47; i++) { const lv_color_t c = pixel(31 + i * 16, 398); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
+    for (int i = 0; i < 47; i++) { const lv_color_t c = pixel(31 + i * 16, 402); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
     return n;
 }
+static bool goes_green(void) { const lv_color_t c = pixel(31, 402); return c.green > 200 && c.red < 100; }
+static bool goes_yellow(void) { const lv_color_t c = pixel(31, 402); return c.green > 200 && c.red > 220 && c.blue < 100; }
 static void meter(void)
 {
+    /* green for what plays, yellow for what goes onto a tape, also when it does both */
+    s_level = -180;
+    state(DECK_PLAYING, TD_PLAY_PLAYING); run(1000); OK(goes_green()); shot("meter_play");
+    s_level = 0; run(1000); lv_color_t c = pixel(31 + 39 * 16, 402), t = pixel(31 + 46 * 16, 402); shot("meter_play_full");
+    OK(goes_green() && c.red < 100 && t.red > 220 && t.green > 200);                         /* green up to there, then yellow */
+    s_level = -180; run(2500);
+    state(DECK_REC_PAUSED, TD_PLAY_STOPPED); run(300); OK(goes_yellow());
+    state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(goes_green()); ui_set_taping(true, false); run(300); OK(goes_yellow()); ui_set_taping(false, false); run(300); OK(goes_green());
     state(DECK_RECORDING, TD_PLAY_STOPPED);
     s_level = -180; run(2500); OK(lit() >= 22 && lit() <= 24);
-    s_level = 0; run(1000); OK(lit() == 47); shot("meter_full");
+    s_level = 0; run(1000); OK(lit() == 47); shot("meter_full"); t = pixel(31 + 46 * 16, 402); OK(t.red > 220 && t.green < 100);      /* red */
     s_level = -600; run(100); const int falls = lit(); OK(falls < 47 && falls > 5);
     run(3000); OK(lit() == 0);
     s_level = -60; run(1000); OK(lit() >= 38 && lit() <= 40);
@@ -196,9 +206,9 @@ static void microphones(void)
     ui_set_monitor(MON_OFF); s_last = -1;
     /* its level is set from the top bar only */
     s_last = -1; tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS)); ui_show_levels(); run(300); shot("mic_levels");
-    tap(450, 78); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
-    tap(640, 78); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
-    tap(300, 300); run(200); OK(quiet()); tap(450, 78); OK(quiet());                          /* beside it: gone */
+    tap(404, 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
+    tap(594, 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
+    tap(300, 300); run(200); OK(quiet()); tap(404, 86); OK(quiet());                          /* beside it: gone */
     s_cfg.mic_auto = false; ui_settings_changed(); s_loud = true; run(400); shot("mic_too_loud");
     OK(sees("TOO LOUD: turn it down") && !sees("The last 5 s"));         /* there is room for one of them */
     run(2000); OK(!sees("TOO LOUD") && sees("The last 5 s"));
@@ -219,16 +229,16 @@ static void crawling(void)
     td_now_playing_t np = { .title = "A title that goes on and on until nobody can read the end of it any more", .artist = "Band", .id = 7 };
     state(DECK_PLAYING, TD_PLAY_PLAYING);
     ui_set_now_playing(&np); run(500);
-    const uint32_t title = ink(84, 26), artist = ink(124, 18);
-    run(1000); OK(ink(84, 26) == title);
-    run(4000); shot("label_crawls"); OK(ink(84, 26) != title && ink(124, 18) == artist);
+    const uint32_t title = ink(92, 26), artist = ink(132, 18);
+    run(1000); OK(ink(92, 26) == title);
+    run(4000); shot("label_crawls"); OK(ink(92, 26) != title && ink(132, 18) == artist);
     np.id = 8; snprintf(np.artist, sizeof np.artist, "A band with so many members that they had to name every one of them");
     snprintf(np.title, sizeof np.title, "Short"); ui_set_now_playing(&np); run(500);
-    const uint32_t fits = ink(84, 26), names = ink(124, 18);
-    run(5000); OK(ink(84, 26) == fits && ink(124, 18) != names);
+    const uint32_t fits = ink(92, 26), names = ink(132, 18);
+    run(5000); OK(ink(92, 26) == fits && ink(132, 18) != names);
     np.id = 7; snprintf(np.artist, sizeof np.artist, "Band");
     snprintf(np.title, sizeof np.title, "A title that goes on and on until nobody can read the end of it any more"); ui_set_now_playing(&np); run(500);
-    OK(ink(84, 26) == title && ink(124, 18) == artist);
+    OK(ink(92, 26) == title && ink(132, 18) == artist);
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300);
 }
 
@@ -264,7 +274,7 @@ static void dark(void)
     snprintf(np.title, sizeof np.title, "Three"); ui_set_now_playing(&np); run(3000); OK(!ui_is_dark());
     tap(600, 200); run(30000); OK(!ui_is_dark()); run(35000); OK(ui_is_dark());      /* touched meanwhile: a minute */
     s_last = -1;
-    tap(688, 24); run(300); OK(!ui_is_dark() && quiet());
+    tap(684, 24); run(300); OK(!ui_is_dark() && quiet());
     s_on_battery = false;
     run(20000);
 }
@@ -278,6 +288,10 @@ static void sources(void)
     s_cfg.rec_source = REC_SRC_USB; s_cfg.mic_to = MIC_TO_FLAC; s_raw = (wav_fmt_t){ .rate = 96000, .channels = 8, .bits = 24 };
     s_usb = (usb_inputs_t){ .name = "Mono Mic", .channels = 1, .picked = 1 };
     s_cfg.mic_to = MIC_TO_OPUS; s_cfg.output = OUT_BOARD; ui_settings_changed(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); shot("top_bar_usb"); OK(sees("OPUS 160"));
+    s_cfg.output = OUT_BT; ui_last_speaker("OpenRun Pro 2 by Shokz"); ui_settings_changed(); run(300); shot("top_bar_two_lines");
+    { lv_obj_t *l = seen("OpenRun Pro 2 by Shokz", 0, true); OK(l && lv_obj_get_height(l) > 25 && !strstr(lv_label_get_text(l), "...")); }       /* on two lines, whole */
+    OK(lv_obj_get_width(lv_obj_get_parent(seen("OPUS 160", 0, true))) == lv_obj_get_width(lv_obj_get_parent(seen("OpenRun", 0, true))));
+    ui_last_speaker("The big old speaker in the garden shed"); ui_settings_changed(); run(300); shot("top_bar_too_long"); OK(sees("..."));
     s_cfg.mic_to = MIC_TO_FLAC; s_cfg.output = OUT_BT;
     ui_settings_changed(); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(5500); shot("mic_usb_flac");
     OK(sees("FLAC") && !sees("24 bit"));
@@ -300,7 +314,7 @@ static void phones(void)
     /* a new one wants in: nothing else can be pressed until that is answered */
     ui_set_pairing(false); ui_ask_phone(&p); run(300); shot("phone_ask");
     s_last = -1;
-    tap(688, 24); OK(quiet());
+    tap(684, 24); OK(quiet());
     tap_text("ALLOW"); OK(posted(TD_EVT_UI_PHONE) && WITH(td_answer_t)->yes && WITH(td_answer_t)->bda[0] == 1);
     ui_ask_phone(&p); run(200);
     s_last = -1;
@@ -314,11 +328,15 @@ static void next(void)
     n = library_queue(ids, n, false, 0, LIB_NONE);
     NEED(n == 8);
     const uint32_t third = ids[3], fourth = ids[4];
-    queue_set(ids, n);
+    queue_set(ids, n, LIB_NONE);
     td_now_playing_t np = { .title = "Low Tide Radio", .artist = "Seafoam Sister", .album = "Saltwater Tapes", .duration_ms = 180000, .route = "AAC passthrough", .queue_len = n };
     ui_set_speaker("Kitchen Speaker", true);
     state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(6000); shot("next_deck");
     OK(sees("NEXT"));
+    const uint8_t from = app_settings()->rec_source;
+    app_settings()->rec_source = REC_SRC_MIC; ui_set_now_playing(&np); run(400); OK(sees("TYPE II") && sees("TAPE") && sees("PLAYING"));       /* the song's, not what REC would take */
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(400); OK(!sees("TYPE II") && sees("MICROPHONES") && sees("REC READY")); shot("type_mic");
+    app_settings()->rec_source = from; state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(400);
     tap_text("NEXT"); run(400); shot("next_list");
     OK(sees("THIS TAPE"));
     tap_text(library_text(third, LIB_TITLE)); run(400);
@@ -332,7 +350,7 @@ static void next(void)
     queue_go(n - 1); run(400); shot("next_last");
     OK(sees("The last song") && sees(library_text(third, LIB_TITLE)));            /* those before it are there too */
     tap_text(LV_SYMBOL_CLOSE); run(300);
-    OK(!sees("THIS TAPE") && sees("End of the tape"));
+    OK(!sees("THIS TAPE") && sees("End of the tape") && sees("8 / 8"));
     tap_text("End of the tape"); run(300); OK(sees("THIS TAPE"));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("THIS TAPE"));
 }
@@ -369,7 +387,7 @@ static void station_hours(void)
     td_now_playing_t np = { .title = "News", .radio = true, .id = LIB_NONE };
     ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("638 h of blank tape") && sees("This device")); shot("radio_hours");
     /* and the station is the one source there is */
-    OK(sees("RADIO • 320 kbps") && !sees("BLUETOOTH")); tap(290, 24); run(200); shot("radio_source");
+    OK(sees("RADIO") && sees("320 kbps") && !sees("BLUETOOTH")); tap(290, 24); run(200); shot("radio_source");
     OK(quiet() && sees("Record radio • 320 kbps") && !sees("Microphones") && !sees("Wait for Bluetooth"));
     s_station.kbps = 0; ui_set_now_playing(&np); run(200); OK(sees("Record radio") && !sees("kbps"));       /* another one, that doesn't say */
     tap_text("Record radio"); OK(quiet() && !sees("Record radio"));
@@ -398,7 +416,7 @@ static void stays_in(void)
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("Hoppipolla") && sees("Side A"));
     /* the radio: the station stays, not its song */
     td_now_playing_t on = { .id = LIB_NONE, .queue_len = 1, .radio = true, .title = "Roads", .artist = "Portishead", .album = "Radio Paradise" };
-    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_set_now_playing(&on); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("Roads") && sees("ON AIR"));
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_set_now_playing(&on); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("Roads") && sees("PLAYING"));
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(300); OK(sees("Radio Paradise") && !sees("Roads") && sees("PLAY  the radio") && sees("STOPPED"));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); shot("last_station"); OK(sees("Radio Paradise") && sees("PLAY  the radio"));
     ui_library_changed(); run(200); OK(sees("Radio Paradise"));

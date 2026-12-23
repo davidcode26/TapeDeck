@@ -1,7 +1,8 @@
-/* Tape Deck as a Mac app: the window, the menus and the card. The deck runs in threads of its own, app_main() as on the board. */
+/* Tape Deck Sim, the deck as a Mac app: the window, the menus and the card. The deck runs in threads of its own, app_main() as on the board. */
 #import <AVFoundation/AVFoundation.h>
 #import <Cocoa/Cocoa.h>
 #include "mac.h"
+#include "drives.h"
 #include "app/app_state.h"
 #include "app/zones.h"
 #include "rec/recorder.h"
@@ -131,7 +132,7 @@ void mac_says(bool asleep, bool on)
         NSMutableArray *a = [NSMutableArray array];
         if (now[0]) [a addObject:@"Wi-Fi"];
         if (now[1]) [a addObject:@"asleep"];
-        s_view.window.title = a.count ? [@"Tape Deck — " stringByAppendingString:[a componentsJoinedByString:@" · "]] : @"Tape Deck";
+        s_view.window.title = a.count ? [@"Tape Deck Sim — " stringByAppendingString:[a componentsJoinedByString:@" · "]] : @"Tape Deck Sim";
     });
 }
 
@@ -156,18 +157,10 @@ void mac_card_in_use(void)
     dispatch_async(dispatch_get_main_queue(), ^{
         NSAlert *a = [NSAlert new];
         a.messageText = @"The card is open on the Mac";
-        a.informativeText = @"Eject TAPE DECK in the Finder, then start Tape Deck again. Both can't write on it at once.";
+        a.informativeText = @"Eject TAPE DECK in the Finder, then start Tape Deck Sim again. Both can't write on it at once.";
         [a runModal];
         [NSApp terminate:nil];
     });
-}
-/* Another card: the app writes down which, starts itself anew, and that one puts the old card into the Trash and formats the new */
-#define WANTED @"format card.txt"
-int mac_card_wanted(void)
-{
-    const int gb = [NSString stringWithContentsOfFile:WANTED encoding:NSUTF8StringEncoding error:nil].intValue;
-    [NSFileManager.defaultManager removeItemAtPath:WANTED error:nil];
-    return gb;
 }
 bool mac_card_trash(const char *file)
 {
@@ -176,9 +169,8 @@ bool mac_card_trash(const char *file)
     if (!ok) fprintf(stderr, "Trash: %s\n", e.localizedDescription.UTF8String);
     return ok;
 }
-static void format_card(int gb)
+void mac_again(void)                                    /* starts the app anew */
 {
-    if (![@(gb).stringValue writeToFile:WANTED atomically:YES encoding:NSUTF8StringEncoding error:nil]) return;
     NSWorkspaceOpenConfiguration *c = [NSWorkspaceOpenConfiguration configuration];
     c.createsNewApplicationInstance = YES;
     c.arguments = s_args;
@@ -187,6 +179,7 @@ static void format_card(int gb)
         dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
     }];
 }
+static void format_card(int gb) { if (mac_next([NSString stringWithFormat:@"format\n%d", gb])) mac_again(); }
 static NSString *size_name(int gb) { return gb < 1000 ? [NSString stringWithFormat:@"%d GB", gb] : [NSString stringWithFormat:@"%d TB", gb / 1000]; }
 
 void mac_first_songs(void)                              /* what build.sh has put into the app */
@@ -198,8 +191,8 @@ void mac_first_songs(void)                              /* what build.sh has put
     fprintf(stderr, "a new card, with %d songs on it\n", n);
 }
 
-/* "Tape Deck --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
- * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · format GB (without asking) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
+/* "Tape Deck Sim --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
+ * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · answer N (to questions from here on: the button, 0 the first) · format GB (without asking) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
  * its name and the pixels in base64: the sandbox lets the app write nowhere else. mac/click.py makes files of them. */
 static void *script(void *arg)
 {
@@ -250,6 +243,7 @@ static void *script(void *arg)
             if (!mac_drop(p)) fprintf(stderr, "nothing to drop: %s\n", f);
             [p releaseGlobally];
         }
+        else if (sscanf(l, "answer %d", &x) == 1) mac_answer = x;
         else if (sscanf(l, "format %d", &x) == 1) { dispatch_async(dispatch_get_main_queue(), ^{ format_card(x); }); pause(); }
         else if (sscanf(l, "battery %d %299s", &x, f) == 2) mac_battery(x, !strcmp(f, "in"));
         else if (!strncmp(l, "boot", 4)) mac_boot_button(false);
@@ -278,6 +272,10 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"picture.png" atomically:YES];
     [NSWorkspace.sharedWorkspace selectFile:[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"picture.png"] inFileViewerRootedAtPath:@""];
 }
+- (void)useDrive:(id)s { mac_pick_drive(CARD_LIVE); }
+- (void)useFile:(id)s { if (mac_card_live()) { mac_card_no_drive(); mac_again(); } }
+- (void)copyOut:(id)s { mac_pick_drive(CARD_OUT); }
+- (void)copyIn:(id)s { mac_pick_drive(CARD_IN); }
 - (void)format:(NSMenuItem *)s
 {
     NSAlert *a = [NSAlert new];
@@ -288,9 +286,20 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
     [a addButtonWithTitle:@"Format"].hasDestructiveAction = YES;
     if ([a runModal] == NSAlertSecondButtonReturn && !recording()) format_card((int)s.tag);
 }
+- (void)formatDrive:(NSMenuItem *)s { mac_format_drive(s.tag > 32); }
+- (void)menuNeedsUpdate:(NSMenu *)m                     /* a real drive has its size; the card's file can have any */
+{
+    const bool live = mac_card_live();
+    for (NSMenuItem *i in m.itemArray) if (i.action == @selector(formatDrive:)) i.hidden = !live; else if (i.action == @selector(format:) || i.isSectionHeader) i.hidden = live;
+}
 - (BOOL)validateMenuItem:(NSMenuItem *)i
 {
-    if (i.action == @selector(format:)) { i.state = i.tag == mac_card_gb(); return !recording(); }
+    if (i.action == @selector(formatDrive:)) return !recording() && mac_card_live();
+    if (i.action == @selector(format:)) { i.state = i.tag == mac_card_gb(); return !recording() && !mac_card_live(); }
+    if (i.action == @selector(useDrive:)) { i.state = mac_card_live(); return !recording(); }
+    if (i.action == @selector(useFile:)) { i.state = !mac_card_live(); return !recording(); }
+    if (i.action == @selector(copyOut:) || i.action == @selector(copyIn:)) return !recording() && !mac_card_live();
+    if (i.action == @selector(showCard:)) return !mac_card_live();
     int p; bool in;
     const bool there = mac_battery_get(&p, &in);
     if (i.action == @selector(plug:)) { i.state = in; return there; }
@@ -301,7 +310,7 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
     }
     return YES;
 }
-- (void)applicationWillTerminate:(NSNotification *)n { mac_drop_end(); }
+- (void)applicationWillTerminate:(NSNotification *)n { mac_drop_end(); mac_card_end(); }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 @end
 
@@ -339,6 +348,7 @@ int main(int argc, const char **argv)
         if (![NSFileManager.defaultManager changeCurrentDirectoryPath:home]) return 1;
         if (argc > 2) s_args = @[@"--in", home];
         const bool scripted = argc > 1 && !strcmp(argv[1], "--script");
+        mac_scripted = scripted;
         if (!scripted) freopen("log.txt", "w", stderr);
         setvbuf(stderr, NULL, _IOLBF, 0);
 
@@ -347,18 +357,28 @@ int main(int argc, const char **argv)
         App *app = [App new];
         NSApp.delegate = app;
         NSApp.mainMenu = [NSMenu new];
-        NSMenu *m = menu(@"Tape Deck");
+        NSMenu *m = menu(@"Tape Deck Sim");
         [m addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
-        [m addItemWithTitle:@"Quit Tape Deck" action:@selector(terminate:) keyEquivalent:@"q"];
+        [m addItemWithTitle:@"Quit Tape Deck Sim" action:@selector(terminate:) keyEquivalent:@"q"];
         m = menu(@"Board");
         [m addItemWithTitle:@"Press the BOOT Button" action:@selector(boot:) keyEquivalent:@"b"];
         [m addItemWithTitle:@"Hold the BOOT Button" action:@selector(bootLong:) keyEquivalent:@"B"];
         [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Show the Card's File in the Finder" action:@selector(showCard:) keyEquivalent:@"o"];
         [m addItemWithTitle:@"Take a Picture" action:@selector(picture:) keyEquivalent:@"s"];
-        m = menu(@"Format Card");
+        m = menu(@"SD Card");
+        [m addItemWithTitle:@"Use a Drive or Card…" action:@selector(useDrive:) keyEquivalent:@"u"];
+        [m addItemWithTitle:@"Use the Card File on This Mac" action:@selector(useFile:) keyEquivalent:@""];
+        [m addItem:NSMenuItem.separatorItem];
+        [m addItemWithTitle:@"Export to a Card…" action:@selector(copyOut:) keyEquivalent:@"e"];
+        [m addItemWithTitle:@"Import from a Card…" action:@selector(copyIn:) keyEquivalent:@"i"];
+        [m addItem:NSMenuItem.separatorItem];
+        [m addItem:[NSMenuItem sectionHeaderWithTitle:@"Format as"]];
         for (NSNumber *g in @[@8, @16, @32, @64, @128, @256, @512, @1000, @2000])
             [m addItemWithTitle:[size_name(g.intValue) stringByAppendingString:g.intValue > 32 ? @" SDXC, exFAT…" : @" SDHC, FAT32…"] action:@selector(format:) keyEquivalent:@""].tag = g.intValue;
+        [m addItemWithTitle:@"Format as FAT32…" action:@selector(formatDrive:) keyEquivalent:@""].tag = 32;
+        [m addItemWithTitle:@"Format as exFAT…" action:@selector(formatDrive:) keyEquivalent:@""].tag = 64;
+        m.delegate = (id<NSMenuDelegate>)NSApp.delegate;
         m = menu(@"Battery");
         [m addItemWithTitle:@"Plugged In" action:@selector(plug:) keyEquivalent:@"p"];
         [m addItem:NSMenuItem.separatorItem];
@@ -368,7 +388,7 @@ int main(int argc, const char **argv)
 
         const NSRect r = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + 2 * RIM);
         NSWindow *w = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-        w.title = @"Tape Deck";
+        w.title = @"Tape Deck Sim";
         w.releasedWhenClosed = NO;
         w.contentView = s_view = [[DeckView alloc] initWithFrame:r];
         [s_view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];

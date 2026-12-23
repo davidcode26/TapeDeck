@@ -21,7 +21,7 @@ static bool has(const char *s, const char *w)
 }
 
 /* without "(feat. …)", "[Remastered]" and " - 2011 Remaster"; the whole of it if nothing else would be left */
-static void core(char *out, size_t cap, const char *in)
+void lf_core(char *out, size_t cap, const char *in)
 {
     size_t n = 0;
     int in_br = 0;
@@ -56,16 +56,16 @@ static void plain(char *out, size_t cap, const char *in)
     out[n] = 0;
 }
 
-static bool same(const char *a, const char *b, bool whole)
+bool lf_same(const char *a, const char *b, bool whole)
 {
     char ca[128], cb[128], x[260], y[260];
     if (whole) { plain(x, sizeof x, a); plain(y, sizeof y, b); }
-    else { core(ca, sizeof ca, a); core(cb, sizeof cb, b); plain(x, sizeof x, ca); plain(y, sizeof y, cb); }
+    else { lf_core(ca, sizeof ca, a); lf_core(cb, sizeof cb, b); plain(x, sizeof x, ca); plain(y, sizeof y, cb); }
     return x[0] ? !strcmp(x, y) : !strcasecmp(a, b);                            /* "???" is a title too */
 }
 
 /* one may name more people than the other */
-static bool same_artist(const char *a, const char *b)
+bool lf_same_artist(const char *a, const char *b)
 {
     char x[260], y[260];
     plain(x, sizeof x, a);
@@ -76,7 +76,7 @@ static bool same_artist(const char *a, const char *b)
 
 /* ---- asking ---- */
 /* what: "&title=". cut: a long name may be shortened, by whole characters */
-static bool add(char *out, size_t cap, size_t *n, const char *what, const char *name, bool cut)
+bool lf_add(char *out, size_t cap, size_t *n, const char *what, const char *name, bool cut)
 {
     const size_t w = strlen(what);
     if (*n + w >= cap) return false;
@@ -103,19 +103,19 @@ int lf_url(char *out, size_t cap, const lf_song_t *s, int ask)
     size_t n = 0;
     if (!s->title[0]) return 0;
     if (ask == 0) {
-        if (!s->artist[0] || !add(out, cap, &n, HOST "/api/get?track_name=", s->title, false) || !add(out, cap, &n, "&artist_name=", s->artist, false)) return 0;
+        if (!s->artist[0] || !lf_add(out, cap, &n, HOST "/api/get?track_name=", s->title, false) || !lf_add(out, cap, &n, "&artist_name=", s->artist, false)) return 0;
         const uint32_t sec = (s->ms + 500) / 1000;
         char d[12];
         snprintf(d, sizeof d, "%u", (unsigned)sec);
-        if (sec >= 1 && sec <= 3600 && !add(out, cap, &n, "&duration=", d, false)) return 0;
+        if (sec >= 1 && sec <= 3600 && !lf_add(out, cap, &n, "&duration=", d, false)) return 0;
         return (int)n;
     }
     char t[128], a[128];
-    core(t, sizeof t, s->title);
-    core(a, sizeof a, s->artist);
+    lf_core(t, sizeof t, s->title);
+    lf_core(a, sizeof a, s->artist);
     if (strchr(a, ';') && a[0] != ';') *strchr(a, ';') = 0;                      /* "One; Two" */
-    if (!add(out, cap, &n, HOST "/api/search?track_name=", t, true)) return 0;
-    if (a[0] && !add(out, cap, &n, "&artist_name=", a, true)) return 0;
+    if (!lf_add(out, cap, &n, HOST "/api/search?track_name=", t, true)) return 0;
+    if (a[0] && !lf_add(out, cap, &n, "&artist_name=", a, true)) return 0;
     return (int)n;
 }
 
@@ -320,11 +320,11 @@ static void on_pair(void *ctx, const char *key, const char *v)
         return;
     }
     const lf_song_t *w = &f->want;
-    const bool whole = same(w->title, s->title, true);
+    const bool whole = lf_same(w->title, s->title, true);
     uint32_t off = w->ms && s->ms ? (w->ms > s->ms ? w->ms - s->ms : s->ms - w->ms) : OFF_MS;
     bool take = (f->timed || f->by_word) && off <= OFF_MS;
     /* the first question was for this very song, and the server knows more about spelling than we do */
-    if (f->ask) take = take && (whole || same(w->title, s->title, false)) && (w->artist[0] ? same_artist(w->artist, s->artist) : w->ms && s->ms);
+    if (f->ask) take = take && (whole || lf_same(w->title, s->title, false)) && (w->artist[0] ? lf_same_artist(w->artist, s->artist) : w->ms && s->ms);
     if (!whole) off += OFF_MS / 2;
     if (!f->by_word) off += LINE_MS;
     if (take && off < f->best) { f->best = off; f->found_by_word = f->by_word; strcpy(f->found, f->by_word ? f->words : f->text); }

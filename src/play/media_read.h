@@ -23,6 +23,15 @@ typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC } media_
 
 #define MR_STR 128
 
+/* How a song got here. In a tag of what the deck records and makes; the rest came from somewhere else. The numbers are in the
+ * library's index, and in the order the library shows them. */
+typedef enum { FROM_UNKNOWN, FROM_RADIO, FROM_SERVER, FROM_BLUETOOTH, FROM_IMPORTED, FROM_LIVE, FROM_KINDS } media_from_t;
+static inline const char *media_from_word(int f)     /* as in the tag: "radio". "" if unknown */
+{
+    static const char *const w[FROM_KINDS] = { "", "radio", "server", "bluetooth", "imported", "live" };
+    return f > 0 && f < FROM_KINDS ? w[f] : "";
+}
+
 typedef struct {
     media_fmt_t fmt;
     uint32_t    sample_rate;     /* rate of the decoded audio (Opus: always 48000) */
@@ -41,6 +50,7 @@ typedef struct {
     uint16_t    pre_skip;        /* opus, mp3: decoded samples to drop at the start */
     char        title[MR_STR], artist[MR_STR], album[MR_STR], genre[64];
     char        source[64];      /* our own recordings: the phone or microphone it came from */
+    uint8_t     from;            /* media_from_t */
     char        place[64];       /* where, as it was labelled */
     bool        ours;            /* recorded or made by this deck: rec/tag_edit can label it */
     uint16_t    track_no, track_total;

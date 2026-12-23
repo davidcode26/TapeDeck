@@ -196,6 +196,7 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
         tb_field(&t, "TAPEDECK_ID", g->track_id);
         tb_field(&t, "TAPEDECK_RECORDED", g->recorded);
         tb_field(&t, "TAPEDECK_SOURCE", g->source);
+        tb_field(&t, "TAPEDECK_FROM", g->from);
         tb_field(&t, "LOCATION", g->place);
         if (g->partial) tb_field(&t, "TAPEDECK_PARTIAL", "1");
         if (g->cover_jpeg && g->cover_len) tb_picture(&t, g->cover_jpeg, g->cover_len);

@@ -32,6 +32,12 @@ int main(void)
     ui_set_find(FIND_CAN); ui_flash("No timed lyrics found for this song"); run(300);
     shot("words_none");
 
+    /* a cover too: three keys in the row */
+    ui_set_find_art(FIND_CAN); run(200); OK(!lv_obj_is_hidden(u.art_btn) && says(u.art_l, "FIND ART")); shot("art_find");
+    tap_on(u.art_btn); OK(s_posted[TD_EVT_UI_FIND_ART] == 1);
+    ui_set_find_art(FIND_BUSY); ui_set_find(FIND_BUSY); run(200); OK(off(u.art_btn)); shot("art_searching"); tap_on(u.art_btn); OK(s_posted[TD_EVT_UI_FIND_ART] == 1);
+    ui_set_find_art(FIND_CANT); ui_set_find(FIND_CAN); run(200); OK(lv_obj_is_hidden(u.art_btn));
+
     /* they come */
     words("[00:00.00]Tide comes in slow tonight\n[00:05.00]Radio hums on the kitchen floor\n[00:09.00]Nobody calls any more\n", FIND_CANT);
     ui_show_lyrics(); run(300);

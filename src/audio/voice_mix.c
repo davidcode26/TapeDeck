@@ -134,10 +134,11 @@ void vm_mix(vm_t *v, int16_t *m, const int16_t *board, uint8_t level, bool echo)
     float want = any ? (float)level * (float)level / 2500 : 0, step = (want - v->level) / VM_STEP;
     for (int i = 0; i < VM_STEP; i++) {
         v->level += step;
-        float s = (float)(m[2 * i] + m[2 * i + 1]) / 2 + (float)voice[i] * v->level;
+        const float sung = (float)voice[i] * v->level, l = m[2 * i] + sung, r = m[2 * i + 1] + sung, most = fmaxf(fabsf(l), fabsf(r));
         v->duck += 0.0002f * (1 - v->duck);
-        if (fabsf(s) * v->duck > 32000) v->duck = 32000 / fabsf(s);
-        m[2 * i] = m[2 * i + 1] = (int16_t)lrintf(s * v->duck);
+        if (most * v->duck > 32000) v->duck = 32000 / most;
+        m[2 * i] = (int16_t)lrintf(l * v->duck);
+        m[2 * i + 1] = (int16_t)lrintf(r * v->duck);
     }
     v->level = want;
 }

@@ -158,7 +158,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 | STOPPED | Cassette at rest, "Press REC or PLAY". The song that was played last stays on the tape, with its cover and the reels where it stopped, also after a restart; REC takes a new tape | Idle |
 | REC STANDBY | REC blinking, "Waiting for" and the Bluetooth symbol, PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
 | RECORDING | REC lit, reels turning, times running, label fills in as metadata arrives | Sink streaming |
-| REC PAUSED | REC and PAUSE lit, reels stopped, "PAUSE" | Sink connected; audio discarded |
+| REC PAUSED | REC and PAUSE lit, reels stopped, "REC PAUSED" | Sink connected; audio discarded |
 | SPEAKER PICK | Radio tuning dial scanning for speakers | Inquiry scan |
 | PLAYING | Reels turning, VU meter, label shows the recording's own art/info | Source streaming |
 
@@ -403,6 +403,9 @@ default).
   270 bytes (names shared by many songs are stored once), and 3 MB of PSRAM is always left free;
   if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
   MP3s; speed on the board is not measured yet.
+- **Source:** every song is from the radio, a music server, Bluetooth, imported, or live (on-board, USB or headset microphone). Recordings carry it as a tag (`TAPEDECK_FROM`, `TXXX:FROM`,
+  a freeform `from` in M4A, `IFRM` in WAV), copies made on the deck keep it, and it is in `index.bin` (version 4; version 3 is taken over and each file looked into once). Older recordings are worked out from
+  their other tags. Files from elsewhere are never rewritten: one without the tag counts as imported, and copies from a server are listed in `from-server.txt` beside the index.
 - **Free-space gauge:** shown as remaining "minutes of tape" at the current bitrate.
 - **A full card** (as built): the recorder looks at the free space every 2 s. Under 32 MB it closes the file, ends the tape and says so; that leaves room for the index
   of a long .m4a and for repairs. From how fast the card fills it warns once when less than 10 minutes are left. A write that fails ends the tape too, without
@@ -547,7 +550,9 @@ Played like a tape, and recorded from there: the player takes the station's fram
   and what couldn't be asked is asked then. With a saved network out of reach the page stays, says so and has a WI-FI button, on MY STATIONS too.
 - **Certificates** are checked against ESP-IDF's bundle, their dates aren't: the clock may never have been set.
 - **Memory:** ring, lists, task stacks, TCP/IP and encryption buffers are in PSRAM where the IDF lets them.
-- **To check on hardware:** Wi-Fi with a Bluetooth speaker (one antenna), free internal memory with Bluetooth, Wi-Fi and https together, and AAC+ stations.
+- **AAC+ version 2** (parametric stereo) has one channel in its header and both sides hidden in it. Recordings say so in their `AudioSpecificConfig` (0x548), for other players; ones made before
+  2026-12-23 don't, and are stereo on the deck all the same. A station that is really mono plays the same on both sides.
+- **To check on hardware:** Espressif's decoder with AAC+ version 2, Wi-Fi with a Bluetooth speaker (one antenna), free internal memory with Bluetooth, Wi-Fi and https together, and AAC+ stations.
 
 ### 5.17 A music server: playing from it and copying (as built, not yet run on hardware)
 
@@ -618,7 +623,8 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
   like any other. It is also used when no Bluetooth speaker ever connected, or the last one is forgotten.
-  The Waveshare's amplifier carries only the left channel, so the music is mixed to mono, on both boards.
+  `BOARD_SPK_CHANNELS` says what the output has, and `dsp/chan_mix` makes that of the music, as for a USB device: 2 on the Korvo-1 and the Mac,
+  1 on the Waveshare, whose amplifier carries only the left channel.
 
 - **USB speakers** are listed by name while plugged in (§6.9).
 - **Volume** (`app/volume`) is remembered for the last 16 speakers. A new USB device starts at half, in case it's headphones. Bluetooth uses
@@ -637,7 +643,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 | `.mp3` | Either | Decode MP3 → AAC 256k or SBC. Rates from 8 to 48 kHz; encoder delay and padding are trimmed when the file has a LAME header, so albums stay gapless. Free-format MP3 isn't supported. |
 
 Tape Deck asks the speaker for 44.1 kHz stereo (what recordings and almost all music are), so
-`.m4a` passes through and Opus is resampled 48 → 44.1 kHz once. Tracks join gaplessly: the PCM
+`.m4a` passes through and Opus is resampled 48 → 44.1 kHz once. With the cue keys, or from the list of this tape, the next song comes in over the last 0.1 s of the old one, with one decoder: that piece is decoded before the new file is opened, then mixed under it (`leave_song`, `mix_tail`). AAC that passes through is only cut. Tracks join gaplessly: the PCM
 FIFO carries over between files, Opus pre-skip and end padding are trimmed, and AAC priming is
 cut using the file's duration. Sending is paced to real time with ~120 ms queued in the stack.
 
@@ -647,19 +653,30 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 
 - **Turning:** drag it, flick it (it coasts and clicks to a side), tap a neighbouring side, or tap / slide
   along the **# A–Z** letters on its base.
-- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, or TAPES (recording sessions and saved mixes). Upper
+- **SEARCH** (`lib/search`, `ui/ui_search`): as one types, 0.15 s after the last letter. Every word has to begin a word of the name; accents, dots and apostrophes don't count.
+  Up to 30 artists and 50 albums, then songs with a word in the title, then the other songs of such an artist or album, 240 in all. It has what the library shows, the music server's too.
+- **DECK** at the top left goes to the deck from anywhere in the library, **BACK** one step.
+- **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
+- **History** goes back to the library when it was opened there, else to the deck.
+- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, SOURCES, or TAPES (recording sessions and saved mixes), chosen from one list. Upper
   and lower case and a leading "The" don't matter. Songs with no artist, album or genre tag take the
   folder's name or come last.
+- **An album** is its name plus its folder, so two "Greatest Hits" stay apart. Radio recordings lie in their artists' folders and have the station for their album:
+  for them the name is enough. An open case with several artists says each song's.
 - **Each tape** shows the cover, the name in ink and a line below (artist, or how many songs). No cover:
   the initial on a coloured label, always the same colour for the same name.
 - **Tapping a tape** opens an artist or genre as a rack of its albums, and an album or tape as an
-  open case: large cover, J-card song list, PLAY, SHUFFLE, ADD TO MIX. Tapping a song plays on
+  open case: large cover, J-card song list, SHUFFLE, ADD TO MIX. Tapping a song plays on
   through that case; on the SONGS shelf, through the whole shelf.
 - **Pulling a tape out** with its **+** tab adds all its songs to the mix, in the order pulled; again puts
-  them back. The tray below then shows the count with PLAY, SHUFFLE, SAVE TAPE
-  (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts.
+  them back. The tray below then shows the count with SHUFFLE, SAVE TAPE
+  (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts. An open artist or genre has ADD ALL for all its albums.
+- **The mix that plays is live:** `TD_EVT_UI_MIX` tells the controller of every change, and if the mix is the tape that is in, `queue_change` follows: new songs come at the
+  end, also when shuffled, those put back go. The song that is playing plays to its end and is gone then. After PUT ALL BACK
+  what plays goes on, as a tape by itself.
+- **Keys:** the tray has back, play or pause, and next, as on the deck. Play starts the mix if there is one that isn't in the deck yet. While something is recorded they rest.
 - **Details:** an i in a circle beside each song (SONGS shelf, open cases) and in the deck's display. `ui/ui_details` shows at once what the library knows; `TD_EVT_UI_DETAILS`
-  has the controller read the file (`media_probe`) for the rest: date, bit rate, bits, source, cover. The bit rate is the average of the sound alone, without tags.
+  has the controller read the file (`media_probe`) for the rest: date, bit rate, bits, source, cover, lyrics. The cover is shown too, and FIND ART and FIND LYRICS are here. The bit rate is the average of the sound alone, without tags.
 - **Deleting:** the bin beside the turntable turns the **+** tabs into bins, on songs (SONGS shelf, open cases) and on tapes; artists, genres and albums are
   opened to get at their songs. `ui/ui_delete` asks: KEEP IT or DELETE, for a tape also ONLY THE TAPE or TAPE AND SONGS, with the number of its songs that are on other tapes.
 - **Covers** are made in the background as tapes come into view, once per album (§5.9), and wait while
@@ -777,6 +794,10 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   capital letters, Western accents and punctuation don't count); from both, the length has to be within 3 s. The nearest length wins. Only timed
   lyrics are taken. They go to `Song.lrc.tmp`, then `Song.lrc`; a file that is there is never replaced. A song played from a music server gets
   them for this once.
+- **FIND ART** (`lib/art_find`, `radio/art`) asks musicbrainz.org for release groups by album and artist, over https and only on a tap, then coverartarchive.org for the
+  front cover (500 pixels, JPEG) of up to six. Names are compared as for lyrics. One that agrees fully is saved at once; several, or only similar ones, are shown to pick
+  from. It goes to `cover.jpg` in the album's folder, never over one that is there. "Busy" (503) is common and is asked again, up to 15 times, 2 s apart. MusicBrainz alone is told the project's page as a contact.
+  A song from the radio (`FROM_RADIO`) is looked for by its own title, and its cover goes to `<song>.jpg`, which `lib/cover` prefers to `cover.jpg`.
 - **Word by word:** LRCLIB's answers have a second form of the words, `lyricsfile` (YAML), for many well-known songs with the start of each word. `lf_words` turns that
   into `.lrc` with `<mm:ss.xx>` before each word, but only if the words are those of the line and in order; else the line keeps its own time. A pause of 5 s or
   more gets an empty line. If the first answer is timed by the line only, the search is asked too, and its answer is taken only if it is by the word; there a
@@ -813,7 +834,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 | Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress, for a radio song too where the station sends its length |
 | REC light | Red LED in the REC key | Blinks while ready and in a pause, steady while recording; the board's LED does the same |
 | Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. PAUSE is lit with the key it pauses; REC and PLAY together only while the radio is recorded. REC blinks while it waits for the music, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound |
-| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS, top seven red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
+| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing: queued audio, plus the delay a Bluetooth speaker reports (150 ms if it doesn't). Green with the top seven yellow while playing, yellow with them red while recording or ready to |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
 | Tape carousel | Spinning cassette rack on the shelf | Library |
@@ -851,7 +872,11 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ## 9. Settings reference
 
-> **The deck's top bar** has two drop-downs. Left: what is recorded (WAIT FOR BLUETOOTH, microphones, USB microphone, and the Bluetooth headset by its name, once one is known) and for
+> **The amber display** says the same two things in every state: where the sound comes from (TAPE, MUSIC SERVER, RADIO, BLUETOOTH, MICROPHONES, USB MICROPHONE, BLUETOOTH HEADSET), and below it
+> what the deck does with it: STOPPED, PLAYING, PAUSED, WAITING (for the speaker or the server), TUNING, NO SPEAKER, REC READY, RECORDING, REC PAUSED. A red dot stands before RECORDING, for the
+> radio too, and nowhere else. The mark at the bottom left of the cassette is what the song is stored as, or while recording what the tape is recorded from.
+>
+> **The deck's top bar** is 56 px high, 8 more than on the other screens, for buttons of 48 px. It has two drop-downs with two lines each: the source over its format, and the output's name. Both are always equally wide. Left: what is recorded (WAIT FOR BLUETOOTH, microphones, USB microphone, and the Bluetooth headset by its name, once one is known) and for
 > microphones, for which the list stays open, voice mode, the format (OPUS, FLAC or WAV) and its bitrate (Opus, 96 to 256 kbps) or highest rate (USB to FLAC or WAV); a phone that
 > sends no AAC offers the bitrate too. Nowhere else, and fixed while a file is written. While the radio plays, the station is the only source: RECORD RADIO with its bitrate, if the directory has one. Bluetooth and USB carry their
 > symbol in both lists, the deck's own microphones and speaker none. The calendar and the gear stand together at the right end, beside the battery. **LEVELS**, next to the source for microphones while stopped or recording, puts a stopped deck

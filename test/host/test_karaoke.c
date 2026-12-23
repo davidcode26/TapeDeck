@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     int16_t m[VM_STEP * 2], b[VM_STEP * 2];
     for (int i = 0; i < VM_STEP; i++) { m[2 * i] = 1000; m[2 * i + 1] = 3000; b[2 * i] = b[2 * i + 1] = 500; }
     vm_mix(v, m, NULL, 50, false);
-    for (int i = 0; i < VM_STEP * 2; i++) CHECK(m[i] == 2000);
+    for (int i = 0; i < VM_STEP; i++) CHECK(m[2 * i] == 1000 && m[2 * i + 1] == 3000);        /* the two sides stay apart */
     memset(m, 0, sizeof m); vm_mix(v, m, b, 50, false);
     memset(m, 0, sizeof m); vm_mix(v, m, b, 50, false);
     CHECK(abs(m[100] - 500) <= 1);

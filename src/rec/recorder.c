@@ -266,6 +266,8 @@ void recorder_set_source(const char *name)
     xSemaphoreGive(s_cache_lock);
 }
 
+static bool is_mic(void);
+static const char *from_word(void) { return media_from_word(s_radio ? FROM_RADIO : is_mic() ? FROM_LIVE : FROM_BLUETOOTH); }
 static void get_source(char out[64])
 {
     if (s_radio) { memcpy(out, s_station, sizeof s_station); return; }
@@ -521,7 +523,7 @@ static void new_tmp_path(track_t *t, const char *ext)
 /* ======================= .m4a tracks ====================================== */
 static bool m4a_begin(track_t *t)
 {
-    uint8_t asc[5];
+    uint8_t asc[7];
     uint8_t ch = s_codec.channels ? s_codec.channels : 2;
     const uint8_t asc_len = s_codec.plus ? m4a_aac_plus_asc(s_codec.sample_rate, ch, asc) : m4a_aac_lc_asc(s_codec.sample_rate, ch, asc);
     if (!asc_len) {
@@ -594,7 +596,7 @@ static void m4a_finish(track_t *t, const names_t *n)
     now_iso(when, sizeof when);
     rec_tags_t tags = {
         .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
-        .comment = comment, .source = from, .url = s_radio ? s_url : NULL, .encoder = FW_NAME, .track_id = id, .recorded = when,
+        .comment = comment, .source = from, .from = from_word(), .url = s_radio ? s_url : NULL, .encoder = FW_NAME, .track_id = id, .recorded = when,
         .track_no = t->meta.track_no, .track_total = t->meta.track_total,
         .partial = t->partial, .cover_jpeg = t->art, .cover_len = t->art_len,
     };
@@ -617,7 +619,7 @@ static void opus_tags(const track_t *t, const names_t *n, rec_tags_t *g, char *c
     now_iso(when, 24);
     *g = (rec_tags_t){
         .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
-        .comment = comment, .source = from, .encoder = FW_NAME, .track_id = id, .recorded = when,
+        .comment = comment, .source = from, .from = from_word(), .encoder = FW_NAME, .track_id = id, .recorded = when,
         .track_no = t->meta.track_no, .track_total = t->meta.track_total, .partial = t->partial,
         .cover_jpeg = with_art ? t->art : NULL, .cover_len = with_art ? t->art_len : 0,
     };
@@ -870,7 +872,7 @@ static void wav_finish(track_t *t, const names_t *n)
              s_wav.channels == 1 ? "" : "s", s_wav.bits, s_wav.rate / 1000.0);
     now_iso(when, sizeof when);
     rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
-                     .comment = comment, .source = from, .encoder = FW_NAME, .recorded = when, .track_no = t->meta.track_no };
+                     .comment = comment, .source = from, .from = from_word(), .encoder = FW_NAME, .recorded = when, .track_no = t->meta.track_no };
     const bool flac = t->fw != NULL;
     if ((flac ? flac_close(t->fw, &g) : wav_close(t->ww, &g)) == 0) file_into_library(t->tmp, flac ? "flac" : "wav", n, t->meta.track_no, NULL, 0, dur, 0, false);
     else wav_fail();                              /* repaired at the next start */
@@ -914,7 +916,7 @@ static void mp3_finish(track_t *t, const names_t *n)
     snprintf(comment, sizeof comment, "Recorded by Tape Deck from %s · MP3 %u kbps", s_station, (unsigned)(mp3w_bytes(t->pw) * 8 / dur));
     snprintf(id, sizeof id, "%016" PRIx64, t->hash);
     now_iso(when, sizeof when);
-    const rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre, .comment = comment, .source = s_station,
+    const rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre, .comment = comment, .source = s_station, .from = from_word(),
                            .url = s_url, .encoder = FW_NAME, .track_id = id, .recorded = when, .partial = t->partial };
     if (mp3w_close(t->pw, &g) == 0) file_into_library(t->tmp, "mp3", n, 0, NULL, 0, dur, heard_ms(t, dur), t->partial);
     else wav_fail();                              /* repaired at the next start */
@@ -1263,6 +1265,7 @@ static void recover_pending(void)
         uint32_t dur = 0;
         rec_tags_t tags = { .title = n.title, .artist = n.artist, .album = n.album, .genre = tr.meta.genre,
                             .encoder = FW_NAME, .comment = "Recovered after power loss", .source = tr.source, .url = tr.url,
+                            .from = media_from_word(tr.url[0] ? FROM_RADIO : wav || flac || !strcmp(tr.meta.genre, "Field Recording") ? FROM_LIVE : FROM_BLUETOOTH),
                             .track_no = tr.meta.track_no, .track_total = tr.meta.track_total, .partial = true };
         int rc;
         if (opus) {

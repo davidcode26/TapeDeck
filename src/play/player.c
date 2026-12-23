@@ -29,6 +29,9 @@
 
 static const char *TAG = "player";
 
+#define FADE_MS        100      /* another song with a key: the old one goes on under the new one this long */
+#define FADE_IN_MS     20
+#define ART_LATEST_US  300000
 #define LEAD_US        120000   /* keep this much audio queued ahead of real time in the stack */
 #define SPK_LEAD_US    70000    /* the board's own speaker: 100 ms fit, and sliders answer sooner */
 #define USB_LEAD_US    100000   /* a USB one: 100 ms fit too, and another 20 or 30 are on the way */
@@ -36,8 +39,8 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER } cmd_kind_t;
-/* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE } cmd_kind_t;
+/* ids: C_PLAY and C_CHANGE, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
 typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
 /* everything about the track being read (which, in transcode mode, is what is heard
@@ -57,6 +60,7 @@ typedef struct {
 static QueueHandle_t s_cmds;
 static TaskHandle_t  s_task;
 
+static bool      s_leaves;                    /* the song that plays is off the list: gone once another one plays */
 static bool      s_shuffle;                   /* how the queue (play_queue.c) was made */
 
 /* state, written only by the player task */
@@ -95,7 +99,8 @@ static bool         s_net_fresh;             /* nothing of s_cur has been taken 
 static bool         s_net_busy;              /* the tuner still has something of an earlier song, or of s_cur */
 static uint8_t      s_net_bad;               /* songs in a row that couldn't be had */
 static uint64_t     s_net_at;                /* paused: the file goes on at this byte */
-static bool         s_art_later;             /* its cover is on its way */
+static int64_t      s_art_due;               /* its cover is to be read: once enough sound is on its way, or at this time. 0: no */
+static bool         s_art_later;             /* it has no cover, so far */
 
 /* winding */
 static wind_t         s_wind;
@@ -113,6 +118,10 @@ static uint8_t   *s_pkt; static size_t s_pkt_len; static uint16_t s_pkt_frames;
 static int16_t   *s_fifo; static size_t s_fifo_n;        /* frames in FIFO */
 static size_t     s_fifo_cap = FIFO_FRAMES;             /* more for USB speakers with higher rates */
 static uint8_t    s_fifo_ch;                             /* it has room for */
+static int16_t   *s_tail; static size_t s_tail_cap;      /* what the last song would have gone on with */
+static size_t     s_tail_n, s_mix_at, s_mix_n;           /* frames of it; how far the change is, and how long it takes: 0 = none */
+static bool       s_quiet;                               /* decoding for s_tail: not for the meter */
+static bool       s_have_enc;                            /* the output is set up */
 static uint8_t   *s_frame;                               /* compressed input frame */
 static uint32_t   s_rtp_ts;
 static int64_t    s_t0_us; static uint64_t s_sent_us;    /* pacing */
@@ -145,8 +154,14 @@ bool player_can_start(void) { return out_connected(); }
 static void *ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
 /* how long until audio produced now comes out of the speaker: what is queued ahead of
- * real time plus a typical A2DP sink delay */
-#define SPEAKER_DELAY_MS (s_local ? 30 : 150)
+ * real time plus the speaker's own delay */
+#ifdef TD_ON_A_MAC
+uint32_t mac_out_delay_ms(void);            /* it may be a Bluetooth headset */
+#define LOCAL_DELAY_MS mac_out_delay_ms()
+#else
+#define LOCAL_DELAY_MS 30
+#endif
+#define SPEAKER_DELAY_MS (s_local ? LOCAL_DELAY_MS : bt_source_delay_ms())
 /* A USB speaker has a clock of its own, so what waits for it is counted; the others keep time with us. */
 static int64_t ahead_us(void)
 {
@@ -247,10 +262,11 @@ static void route_name(char *out, size_t cap, const track_t *t, const bt_src_lin
 
 static void load_art(const lib_track_t *t)
 {
+    s_art_due = 0;
     uint8_t *img = NULL;
     size_t len = 0;
     bt_avrc_play_set_art_path(t ? t->path : "");           /* for the album's thumb.jpg */
-    s_art_later = t && cover_find(t, &img, &len) == COVER_LATER;
+    s_art_later = t && cover_find(t, &img, &len) != COVER_HERE;
     bt_avrc_play_set_art(img, len, t ? t->id : LIB_NONE);                 /* copies what it needs */
     if (img) {
         td_cover_art_t a = { .jpeg = img, .len = len, .is_thumbnail = false };
@@ -314,11 +330,14 @@ static void net_off(void)
 
 static bool has_track(void) { return s_cur.r || s_cur.net; }
 
+static void tail_out(void);
+
 /* opens queue entry qpos; false if unreadable */
 static bool open_track(uint32_t qpos, bool announce)
 {
     close_track();
-    const uint32_t id = queue_id(qpos), qlen = queue_len();
+    const uint32_t id = queue_id(qpos);
+    uint32_t qlen = queue_len();
     if (id == QUEUE_NONE) return false;
     /* said before looking: a workbench job takes a song out of the library, then checks that it isn't
      * this one, then deletes the file */
@@ -355,7 +374,9 @@ static bool open_track(uint32_t qpos, bool announce)
     s_cur.rate = s_cur.mi.sample_rate;
     s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
     if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
+    if (s_mix_n && (s_cur.net || s_cur.pass)) tail_out();      /* nothing to mix it with */
     queue_go(qpos);
+    if (s_leaves && s_list) { s_leaves = !queue_change(s_list, s_nlist); qpos = queue_pos(); qlen = queue_len(); }
     s_pos_ms = 0;
     s_last_pos_post = 0;
     if (announce) {
@@ -370,7 +391,7 @@ static bool open_track(uint32_t qpos, bool announce)
         ESP_LOGI(TAG, "[%u/%u] %s — %s (%s)", (unsigned)qpos + 1, (unsigned)qlen, np.artist, np.title, np.route);
         td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);
         bt_avrc_play_set_track(&np);
-        load_art(&s_cur.t);
+        s_art_due = esp_timer_get_time() + ART_LATEST_US;
     }
     return true;
 }
@@ -418,12 +439,30 @@ static void plan(uint8_t ch)
     s_planned = true;
 }
 
+/* From one song to another: the old one, decoded already, fades out under the new one. So one decoder is enough. */
+static void mix_tail(int16_t *b, size_t frames)
+{
+    const size_t in = s_out_rate / 1000 * FADE_IN_MS;
+    for (; frames && s_mix_at < s_mix_n; frames--, s_mix_at++) {
+        const float up = s_mix_at < in ? (float)s_mix_at / (float)in : 1;
+        float down = s_mix_at < s_tail_n ? 1 - (float)s_mix_at / (float)s_tail_n : 0;
+        down *= down;
+        const int16_t *old = s_tail + s_mix_at * s_out_ch;
+        for (int c = 0; c < s_out_ch; c++, b++) {
+            const float v = (float)*b * up + (down > 0 ? (float)old[c] * down : 0);
+            *b = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+        }
+    }
+    if (s_mix_at >= s_mix_n) s_mix_n = 0;
+}
+
 /* in the middle layout, at the output rate; may be changed */
 static void fifo_push(int16_t *pcm, size_t frames)
 {
     if (s_fifo_n + frames > s_fifo_cap) frames = s_fifo_cap - s_fifo_n;
     if (s_fx) fx_process(s_fx, pcm, frames);
     cm_run(s_cm_out, pcm, frames, s_fifo + s_fifo_n * s_out_ch);
+    if (s_mix_n) mix_tail(s_fifo + s_fifo_n * s_out_ch, frames);
     s_fifo_n += frames;
 }
 
@@ -473,7 +512,7 @@ static void decoded(void *ctx, int16_t *pcm, size_t frames, uint8_t ch)
 {
     (void)ctx;
     plan(ch);
-    vu_feed(pcm, frames, ch, s_dec.rate, heard_in_ms());
+    if (!s_quiet) vu_feed(pcm, frames, ch, s_dec.rate, heard_in_ms());
     pcm_in(pcm, frames, ch);
 }
 
@@ -803,7 +842,8 @@ static bool build_queue(uint32_t first, bool shuffle)
     } else {
         len = library_queue(q, n, shuffle, esp_random(), first);
     }
-    queue_set(q, len);
+    queue_set(q, len, first);
+    s_leaves = false;
     s_shuffle = shuffle;
     return len > 0;
 }
@@ -812,6 +852,7 @@ static void reset_output(void)
 {
     vu_reset();
     s_fifo_n = 0;
+    s_mix_n = 0;
     s_pkt_len = 0;
     s_pkt_frames = 0;
     if (s_rs) rs_reset(s_rs);
@@ -819,10 +860,53 @@ static void reset_output(void)
     s_sent_us = 0;
 }
 
+/* Before another song, or another place in this one: while it plays, the output goes on as if nothing had happened, and
+ * the next fractions of a second are kept to fade out. AAC that goes to the speaker as it is can't be: it is just cut. */
+static void leave_song(void)
+{
+    if (s_state != TD_PLAY_PLAYING || !s_have_enc || s_restarted || !out_streaming() || s_radio) { reset_output(); return; }
+    const size_t want = s_out_rate * FADE_MS / 1000;
+    s_quiet = true;
+    if (s_cur.net) for (int i = 0; i < 4 * RADIO_AT_ONCE && s_fifo_n < want; i++) {
+        const radio_got_t got = net_take();
+        if (got == RADIO_END || got == RADIO_NOTHING) break;
+    }
+    while (s_cur.r && !s_cur.pass && s_fifo_n < want) {
+        size_t len;
+        uint32_t samples;
+        if (mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples) != 1 || len > FRAME_MAX) break;
+        decoder_run(&s_dec, s_frame, len, decoded, NULL);
+        if (s_cur.end && s_cur.in_samples >= s_cur.end) break;
+    }
+    s_quiet = false;
+    s_tail_n = s_fifo_n < want ? s_fifo_n : want;
+    if (!grow(&s_tail, &s_tail_cap, want * s_out_ch)) s_tail_n = 0;
+    if (s_tail_n) memcpy(s_tail, s_fifo, s_tail_n * s_out_ch * sizeof(int16_t));
+    s_fifo_n = 0;
+    s_mix_at = 0;
+    s_mix_n = want;
+    if (s_rs) rs_reset(s_rs);
+}
+
+/* it fades out alone: what comes now can't be mixed, or isn't there yet */
+static void tail_out(void)
+{
+    s_fifo_n = 0;
+    while (s_mix_n && s_mix_at < s_tail_n) {
+        memset(s_fifo, 0, s_enc_frame_samples * s_out_ch * sizeof(int16_t));
+        mix_tail(s_fifo, s_enc_frame_samples);
+        s_fifo_n = s_enc_frame_samples;
+        encode_one();
+    }
+    flush_pkt();
+    s_mix_n = 0;
+}
+
 static void halt(void)
 {
     wind_off();
     s_wind_paused = false;
+    s_art_due = 0;
     net_off();
     s_radio = false;
     close_track();
@@ -849,6 +933,7 @@ static void net_seek(uint32_t ms, uint64_t at)
     s_pos_ms = ms;
 }
 
+static void seek_song(uint32_t ms);
 static void seek_to(uint32_t ms)
 {
     if (s_cur.net) {
@@ -860,9 +945,14 @@ static void seek_to(uint32_t ms)
         return;
     }
     if (!s_cur.r) return;
+    reset_output();
+    seek_song(ms);
+}
+
+static void seek_song(uint32_t ms)                           /* a file; what was on its way has been seen to */
+{
     if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms > 1000 ? s_cur.mi.duration_ms - 1000 : 0;
     if (mr_seek_ms(s_cur.r, ms) != 0) ESP_LOGW(TAG, "seek failed");
-    reset_output();
     uint32_t at = mr_pos_ms(s_cur.r);
     if (s_cur.mi.fmt != MF_M4A) {
         /* the reader lands early for decoder pre-roll; drop up to the target */
@@ -967,19 +1057,21 @@ static bool link_ready(void)
 
 static void handle(const cmd_t *c)
 {
-    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER) wind_end();
+    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER && c->kind != C_CHANGE) wind_end();
     switch (c->kind) {
-    case C_PLAY:
+    case C_PLAY: {
         stop_all();
         free(s_list);
         s_list = c->ids;
         s_nlist = c->n;
         if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
-        if (!open_track(0, true) && !advance(true)) { stop_all(); break; }
-        if (c->start_ms && queue_pos() == 0 && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);
+        const uint32_t from = queue_pos();                       /* those before it stay on the tape, before it */
+        if (!open_track(from, true) && !advance(true)) { stop_all(); break; }
+        if (c->start_ms && queue_pos() == from && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);
         post_state(out_streaming() ? TD_PLAY_PLAYING : TD_PLAY_WAITING);
         out_start();
         break;
+    }
     case C_PAUSE:
     case C_RESUME:
     case C_TOGGLE: {
@@ -1027,13 +1119,19 @@ static void handle(const cmd_t *c)
         break;
     case C_NEXT:
         if (!has_track()) break;
-        reset_output();
+        leave_song();
         if (!advance(true)) stop_all();
         break;
     case C_PREV:
         if (!has_track()) break;
-        if (s_pos_ms > 3000 || queue_pos() == 0) { seek_to(0); break; }
-        reset_output();
+        if (s_pos_ms > 3000 || queue_pos() == 0) {
+            if (s_cur.net) { seek_to(0); break; }
+            leave_song();
+            if (s_mix_n && s_cur.pass) tail_out();
+            seek_song(0);
+            break;
+        }
+        leave_song();
         {
             uint32_t p = queue_pos();
             bool ok = false;
@@ -1044,7 +1142,7 @@ static void handle(const cmd_t *c)
     case C_JUMP:
         /* the queue may have changed since it was on the screen: then the tap means nothing */
         if (!has_track() || queue_id((uint32_t)c->arg) != c->n) break;
-        reset_output();
+        leave_song();
         queue_go((uint32_t)c->arg);
         if (!open_track((uint32_t)c->arg, true) && !advance(true)) { stop_all(); break; }
         if (s_state == TD_PLAY_PAUSED) {                         /* choosing a song means hearing it */
@@ -1062,8 +1160,15 @@ static void handle(const cmd_t *c)
         }
         s_shuffle = c->arg;
         break;
+    case C_CHANGE:
+        if (!has_track() || !s_list) { free(c->ids); break; }
+        free(s_list);
+        s_list = c->ids;
+        s_nlist = c->n;
+        s_leaves = !queue_change(s_list, s_nlist);
+        break;
     case C_ART:
-        if (s_art_later && s_cur.net) load_art(&s_cur.t);
+        if (s_art_later && s_cur_id == s_cur.t.id) load_art(&s_cur.t);
         break;
     case C_COVER: {
         lib_track_t t;
@@ -1099,13 +1204,11 @@ static void player_task(void *arg)
     s_frame = ps_malloc(FRAME_MAX);
     s_pkt = malloc(1024 * 3);
     configASSERT(s_fifo && s_frame && s_pkt && s_cm_in && s_cm_out);
-    bool have_enc = false;
-
     for (;;) {
         if (!s_wind_want) wind_end();
         bool playing = (has_track() || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
-        if (fx_poll()) have_enc = false;
-        if (s_restarted) { s_restarted = false; have_enc = false; }
+        if (fx_poll()) s_have_enc = false;
+        if (s_restarted) { s_restarted = false; s_have_enc = false; }
         bool streaming = out_streaming();
         const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
         TickType_t wait = portMAX_DELAY;
@@ -1121,10 +1224,11 @@ static void player_task(void *arg)
                 s_lead_ms = INT32_MAX;
                 if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
                 if (!streaming) {                             /* nobody hears it, but it may be recorded */
-                    have_enc = false;
+                    s_have_enc = false;
                     if (s_radio && recorder_radio()) for (int i = 0; i < 4 * RADIO_AT_ONCE && radio_take(false); i++) { }
                     if (out_connected()) out_start();
                 }
+                if (s_art_due && !s_radio) load_art(&s_cur.t);
                 cmd_t c;
                 if (xQueueReceive(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE) handle(&c);
                 continue;
@@ -1133,6 +1237,8 @@ static void player_task(void *arg)
         if (!playing || !streaming) s_lead_ms = INT32_MAX;
         if (playing && streaming) {
             if (!s_t0_us) s_t0_us = esp_timer_get_time();
+            /* it ran dry, opening a song took long: from here on it is counted anew, or the lead would stay short for good */
+            if (!usb_spk_selected() && ahead_us() < 0) { s_t0_us = esp_timer_get_time(); s_sent_us = 0; }
             const int64_t ahead = ahead_us();
             wait = ahead > lead ? pdMS_TO_TICKS((ahead - lead) / 1000 + 1) : 0;
             s_lead_ms = (int32_t)(ahead / 1000) + (int32_t)((LEAD_US - lead) / 1000);
@@ -1140,21 +1246,23 @@ static void player_task(void *arg)
             wait = pdMS_TO_TICKS(50);                         /* waiting for the speaker */
         }
 
+        if (s_art_due && (wait || esp_timer_get_time() > s_art_due) && has_track()) { load_art(&s_cur.t); continue; }
+
         cmd_t c;
         if (xQueueReceive(s_cmds, &c, wait) == pdTRUE) { handle(&c); continue; }
         if (!playing) continue;
 
         if (!streaming) {
             if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
-            have_enc = false;
+            s_have_enc = false;
             s_t0_us = 0;
             s_sent_us = 0;
             if (out_connected()) out_start();
             continue;
         }
-        if (!have_enc) {
+        if (!s_have_enc) {
             if (!link_ready()) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }
-            have_enc = true;
+            s_have_enc = true;
             /* the speaker's codec decides passthrough: re-evaluate for the open track */
             bool pass = can_pass(&s_cur.mi, out_link());
             if (!s_radio && !s_cur.net && pass != s_cur.pass) {
@@ -1221,6 +1329,11 @@ esp_err_t player_radio(const station_t *s)
     return ESP_FAIL;
 }
 bool     player_radio_on(void)   { return s_radio; }
+void player_change_list(uint32_t *ids, uint32_t n)
+{
+    if (!send((cmd_t){ .kind = C_CHANGE, .ids = ids, .n = n })) free(ids);
+}
+
 uint32_t player_current_id(void) { return s_cur_id; }
 void     player_pause(bool p)        { send_cmd(p ? C_PAUSE : C_RESUME, 0); }
 void     player_toggle(void)         { send_cmd(C_TOGGLE, 0); }

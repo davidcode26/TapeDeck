@@ -14,6 +14,12 @@
 #endif
 
 #define BOARD_SD_ROOT "/sdcard"
+/* How many channels the deck's own speaker output really has: dsp/chan_mix makes them of what plays, as for a USB device */
+#if defined(TAPEDECK_BOARD_KORVO1) || defined(TD_ON_A_MAC)
+#define BOARD_SPK_CHANNELS 2
+#else
+#define BOARD_SPK_CHANNELS 1             /* the Waveshare's amplifier takes the left channel only */
+#endif
 
 typedef struct {
     uint8_t percent;            /* state of charge, 0..100 */

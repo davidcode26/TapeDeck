@@ -2,6 +2,8 @@
 
 **A pocket cassette deck for the digital age.** It records, plays, and keeps everything in one library.
 
+![Tape Deck playing a song, its level meter moving in green and the cassette's spindles turning, and then recording from a phone, with the meter in yellow and red](docs/screens/tape-deck.png)
+
 | | |
 |:---:|:---:|
 | ![The deck: a cassette with the song's title and cover on its label, turning, beside an amber display that says PLAYING, over a level meter and seven keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
@@ -17,7 +19,7 @@
 Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
 
-**The same firmware also builds as a Mac app**, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
+**The same firmware also builds as a Mac app**, *Tape Deck Sim*, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
 microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
 Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac).
 
@@ -159,7 +161,7 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
   volts and mAh for every stretch of playing, recording, idling or sleeping. The draw while asleep is worked out from the charge used, in whole mAh, so
   let it sleep for a few hours to get a good figure.
 - The speaker amplifier carries only the left channel. Music played on *This device* is therefore
-  mixed to mono; Bluetooth speakers get stereo.
+  mixed to mono there; the Korvo-1, the Mac app and Bluetooth speakers get stereo. A Waveshare with a stereo codec only needs `BOARD_SPK_CHANNELS` set to 2.
 
 ## Try recording
 
@@ -285,21 +287,23 @@ headsets, and you can't listen to music while recording. For better sound use th
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
    The library has the same list at its top right. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
-   then a song. The library stays open, with the song that plays in red, so you can try another; **DECK** shows it on the cassette. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
-4. Sort the tapes by **ARTISTS**, **ALBUMS**, **GENRES** or **SONGS**. The **+** on a tape pulls it out
-   into your mix (a whole artist or genre, an album, or one song); then **PLAY**, **SHUFFLE** or
-   **SAVE TAPE** at the bottom. Saved mixes and recording sessions are under **TAPES**.
-5. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
+   then a song. The library stays open, with the song that plays in red, so you can try another; **BACK** at the top goes one step back, **DECK** beside it straight to the cassette. The three keys at the bottom go back, play or pause, and go on to the next song.
+4. **SEARCH** finds artists, albums and songs while you type. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
+   Tap a song to play it, an artist or an album to open it, or a **+** for your mix. The words are still there the next time; the cross clears them.
+5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS** or **SOURCES**: radio, music server, Bluetooth, imported, and live from a microphone. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
+   into your mix (an album or one song; with an artist or genre open, **ADD ALL** takes all its albums); then the **play** key, **SHUFFLE** or
+   **SAVE TAPE** at the bottom. While your mix plays, it changes with you: a song you add comes at its end, one you put back is gone. Saved mixes and recording sessions are under **TAPES** in the same list.
+6. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
    edge one again when you're done. The deck asks first. A tape can go alone, which keeps its songs, or with all of them; the question says how many
    are on other tapes too. A deleted song leaves the library at once and the card when it isn't playing and nothing is being recorded. Until then,
    CANCEL in the workbench brings it back; afterwards nothing does.
-6. The deck's display shows what plays **NEXT**. Tap it for the songs to come, and tap one to jump to it.
+7. The deck's display shows what plays **NEXT**. Tap it for the whole tape and tap a song to jump to it. A song you picked from an album keeps its place there: those before it stand above it, and it plays on to the album's end.
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
-7. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
+8. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
    and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
    The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.
-8. The speaker (or car) should show title, artist, album, time and the cover. That needs the
+9. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
@@ -335,6 +339,18 @@ time stamps the button is **FIND TIMED LYRICS**.
 - Only words timed for a recording of the same length (within 3 seconds) are taken. If they are wrong all the same, delete the `.lrc` file on a computer.
 - A `.lrc` file that is there already is never replaced.
 - Words for a song that is still on your music server are shown, but not saved.
+
+**What is this song?** The **i** in a circle, on the deck and beside each song in the library, shows its cover, its tags and file, and whether it has lyrics and of
+which kind. What is missing can be looked for there, with **FIND LYRICS** and **FIND ART**.
+
+**FIND ART**, also on the deck while a song without a cover plays, asks [MusicBrainz](https://musicbrainz.org) for the album and the [Cover Art Archive](https://coverartarchive.org) for its cover. Neither needs an account.
+
+- If one album fits for certain, its cover is taken at once. If several could be it, their covers come up side by side: tap the right one, or **NONE OF THEM**.
+- A song recorded from the radio has its station as the album, so the song itself is looked for, and its cover is saved for it alone, as `Song.jpg` beside `Song.m4a`.
+- MusicBrainz is often too busy to answer. The deck keeps asking for up to a minute, then says so; try again later.
+- It is saved as `cover.jpg` in the album's folder, for all its songs. A cover that is there already is never replaced.
+- It only asks when you tap, and tells them the names of the album and the artist. It can take up to a minute.
+- An album without a name, or a folder with songs of several albums, can't get one this way, nor can songs on a music server.
 - Many well-known songs are timed word by word: then each word of the large line lights up as it is sung. The others are timed line by line. An `.lrc` file
   of your own with a time before each word (`<01:23.45>`) does the same. A file that is there already is never replaced: to get the words' times for it, delete it and look again.
 - Not tried on a board yet.
@@ -394,7 +410,7 @@ Copy MP3, `.m4a` (AAC), `.opus`, `.flac` or `.wav` files into `TapeDeck/Library/
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
 - **Sorting** uses the files' tags; untagged files go by their folder names (`Artist/Album/`).
-- **Covers** come from the file, or `cover.jpg` / `folder.jpg` beside it. Small copies are made once and kept on
+- **Covers** come from the file, `Song.jpg` for that song alone, or `cover.jpg` / `folder.jpg` beside it. Small copies are made once and kept on
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
   a coloured label instead, and no large picture.
 - **MP3** is decoded and re-encoded for the speaker, since Bluetooth speakers rarely take MP3 itself.
@@ -443,7 +459,7 @@ If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. On
   A title that lasts less than 20 seconds, such as a jingle, doesn't get a file of its own. The first song is marked as incomplete.
 - **In each file's tags** are the station's name and the address it came from; they stay when you rename the recording.
 - After a gap in the connection it tries again by itself, for up to ten minutes. A recording goes on in the same file.
-- Stations that send MP3 or AAC (also AAC+) work. HLS streams (`.m3u8`), Ogg and FLAC don't, and the directory's answers leave them out.
+- Stations that send MP3 or AAC (also AAC+, and its version 2 with stereo hidden in one channel) work. HLS streams (`.m3u8`), Ogg and FLAC don't, and the directory's answers leave them out.
 - **Addresses in your own network** work only for stations you wrote into `stations.m3u` yourself. One from the directory can't send the deck to your router.
 - https stations must prove who they are with a certificate, as in a web browser, but it isn't checked whether that has expired.
 - The directory is told which station you play, because its order is made of that. It isn't told anything else about you.
@@ -515,7 +531,7 @@ repeat, deck sounds, the REC lamp on the board LED, the clock and **Time zone**,
 
 ## The deck on a Mac
 
-The firmware also builds as a Mac app: the real screens and the real code behind them, with the mouse
+The firmware also builds as a Mac app, *Tape Deck Sim*: the real screens and the real code behind them, with the mouse
 as the finger. Build the firmware once first (its libraries come with it), then:
 
 ```bash
@@ -533,8 +549,19 @@ microphone and the local network, after a rebuild perhaps again.
 - **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
 - **SD card:** `Tape Deck Card.img`, 64 GB exFAT at first, that takes only the room of what's on it, worked on by the firmware's own FAT driver. The first one comes with
-  17 made-up songs. *Format Card* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
+  17 made-up songs. *SD Card › Format as* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
   into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
+- **A drive or card instead of the file:** *SD Card › Use a Drive or Card…* lets the deck play from and record to one that is connected to the Mac, directly. *Use the Card File on This Mac* goes
+  back. It must be FAT32 or exFAT. The deck uses the folder `TapeDeck` on it and leaves the rest alone; music has to be in `TapeDeck/Library`, where songs dropped on the window go too. While the deck has the drive
+  it isn't in the Finder. The choice is kept, and the app says so if the drive isn't there.
+  *Format as FAT32* and *Format as exFAT* take the place of the sizes in the menu meanwhile; they erase the whole drive, up to 2 TB, and ask first.
+- **Export and import** copy a whole card block by block, without the empty parts, before the deck starts. *Export to a Card…* **erases the other card** and makes it the same as the deck's.
+  *Import from a Card…* puts a copy of a deck's card in place of the deck's own, which goes to the Trash. Both ask first. An export needs a card at least as large as the deck's; the card's file is
+  5 % smaller than its name so that it fits on any real one of that size.
+- **Permission for drives:** macOS asks for your password each time a drive is opened. That is Apple's own `authopen`; the app doesn't see the password and nothing of it runs as administrator. If macOS
+  refuses all the same, the app shows the way to *System Settings › Privacy & Security › Full Disk Access*. A rebuilt app may have to be turned on there again. Drives inside the Mac and ones with a
+  Mac's own file system are never offered. **Not tried yet with a real drive:** the copying is tested on plain files (`mac/drive/test.sh`), the password and the settings page aren't.
+- **A card for the real deck** that you erase in Disk Utility needs *Master Boot Record* as the scheme. The app reads GUID ones too; the deck can't.
 - **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
   is for the deck only. The volume keys set the volume of that output, as the Mac's own keys do. An output that doesn't start within 5 seconds is given up, and the
   deck goes back to the Mac's.
@@ -608,10 +635,10 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
-| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `icon.m` (draws the icon) |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
-| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / source, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it), `words` (fetches timed lyrics) |
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
@@ -623,7 +650,7 @@ test/host/bigfile.sh fat32
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/FEATURES.md` | Full feature specification |
-| `docs/screens/` | The pictures above, taken with `mac/click.py` and the screen tests |
+| `docs/screens/` | The pictures above, taken with `mac/click.py` and the screen tests. The one that moves is made by `test/ui/film.sh` |
 
 ## License
 

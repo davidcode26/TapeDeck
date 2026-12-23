@@ -110,6 +110,7 @@ const bt_src_link_t *bt_source_link(void) { return &k_link; }
 const td_codec_info_t *bt_source_codec(void) { return &k_codec; }
 bool bt_source_connected(void) { return s_bt; }
 bool bt_source_streaming(void) { return s_bt && s_run; }
+uint32_t bt_source_delay_ms(void) { return 150; }
 void bt_source_stream_start(void) { s_run = true; }
 void bt_source_stream_stop(void) { s_run = false; }
 esp_err_t bt_source_send(const uint8_t *d, size_t len, uint16_t frames, uint32_t ts)
@@ -209,6 +210,7 @@ static void pieces(int song)
 
 /* ---- the player ---- */
 static void forget(void) { pthread_mutex_lock(&s_m); s_n = 0; pthread_mutex_unlock(&s_m); }
+static bool enough(size_t n) { pthread_mutex_lock(&s_m); const bool b = s_n > n; pthread_mutex_unlock(&s_m); return b; }
 static int now_sound(void) { int v = 0; pthread_mutex_lock(&s_m); if (s_n > 400) v = s_out[s_n - 400]; pthread_mutex_unlock(&s_m); return v; }
 
 static void play(uint32_t song, uint32_t from)
@@ -276,6 +278,34 @@ static void winds(uint32_t song)
     CHECK(fabs(now_sound() * 2.0 - back) < 1800);
 }
 
+/* With a cue key while it plays: no jump in the sound, no hole, and the old song is gone after a tenth of a second */
+static void changes(uint32_t song, bool back)
+{
+    media_info_t mi;
+    mr_close(mr_open(s_path[song], &mi)); s_skip = mi.pre_skip;
+    uint32_t *ids = malloc(2 * sizeof *ids);
+    ids[0] = song; ids[1] = WAV;
+    CHECK(player_play_list_at(ids, 2, LIB_NONE, false, 20000) == ESP_OK);
+    SOON(now_sound() > 9000 && now_sound() < 12000);
+    forget(); SOON(enough(4800));
+    if (back) player_prev(); else player_next();
+    SOON(now_sound() < 1000);
+    usleep(200000);
+    pthread_mutex_lock(&s_m);
+    int jump = 0;
+    size_t left = 0, there = 0;
+    for (size_t i = 1; i < s_n; i++) {
+        const int d = abs(s_out[i] - s_out[i - 1]);
+        if (d > jump) jump = d;
+        if (!left && s_out[i] < 9000) left = i;
+        if (!there && s_out[i] < 100) there = i;
+    }
+    pthread_mutex_unlock(&s_m);
+    printf("  song %u, %s: steps up to %d, %zu ms\n", song, back ? "from the start" : "to the next", jump, (there - left) / 48);
+    CHECK(left && there > left && jump < 60 && there - left < 48 * 110 && there - left > 48 * 40);
+    CHECK(s_state == TD_PLAY_PLAYING && s_song == (back ? song : WAV));
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2);
@@ -284,6 +314,15 @@ int main(int argc, char **argv)
 
     CHECK(player_init() == ESP_OK);
     for (uint32_t i = WAV; i <= AAC; i++) winds(i);
+
+    for (uint32_t i = WAV; i <= AAC; i++) { changes(i, false); changes(i, true); }
+    /* the third song of an album: it starts there, and the one before it is still before it */
+    uint32_t *album = malloc(4 * sizeof *album);
+    memcpy(album, (uint32_t[]){ WAV, OPUS, MP3, AAC }, 4 * sizeof *album);
+    s_song = LIB_NONE; CHECK(player_play_list(album, 4, MP3, false) == ESP_OK); SOON(s_song == MP3); CHECK(queue_pos() == 2 && queue_len() == 4);
+    player_prev(); SOON(s_song == OPUS);
+    player_next(); SOON(s_song == MP3); player_next(); SOON(s_song == AAC);
+    play(AAC, 0); SOON(now_sound() > 1000);
 
     /* back to the start: it plays on from there, though the key is still held */
     player_wind(-1); SOON(player_winding() == -1); SOON(!player_winding());
@@ -328,6 +367,10 @@ int main(int argc, char **argv)
     const int c0 = s_coded; usleep(300000); CHECK(s_coded == c0);
     printf("  Bluetooth: from frame %d to %d\n", l0, s_last_whole);
     CHECK(s_last_whole > l0 + 100 && s_last_whole < l0 + 500);     /* 1.5 s at 4 times: 6 s, 260 frames */
+    player_next(); SOON(s_song == WAV); SOON(s_coded > c0 + 20);
+    const int c1 = s_coded, w1 = s_whole;
+    player_prev(); SOON(s_song == AAC); SOON(s_whole > w1 + 20);     /* WAV fades out by itself, then the file's own frames */
+    CHECK(s_coded > c1 + 3);
     puts("winding ok");
     fflush(stdout);
     _exit(0);                                                 /* the player's task has no end */

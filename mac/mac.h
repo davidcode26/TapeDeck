@@ -7,6 +7,8 @@
 
 /* sound.c: 16 bit, through CoreAudio. uid NULL: whatever the Mac uses just now */
 typedef struct snd snd_t;
+#define SND_QUEUE_MS 60                                 /* of the deck's speaker, and what CoreAudio has of it besides */
+#define SND_AHEAD_MS 40
 snd_t *snd_out(uint32_t rate, uint8_t ch, uint32_t queue_ms, const char *uid);
 snd_t *snd_in(uint32_t rate, const char *uid);                                /* mono */
 size_t snd_write(snd_t *s, const int16_t *pcm, size_t frames, uint32_t ms);   /* waits so long for room; frames taken */
@@ -22,6 +24,8 @@ bool   mac_device(bool in, char uid[128]);              /* false: none was picke
 void   mac_device_dead(bool in);                       /* the one that was picked doesn't start: back to the Mac's */
 int    mac_inputs(const char *name[MAC_INPUTS], int *in_use);
 void   mac_input_pick(int i);
+typedef enum { MAC_BUILT_IN, MAC_USB, MAC_BLUETOOTH } mac_link_t;
+mac_link_t mac_link(bool in, int i);                    /* how one of those listed last is connected */
 void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, to connect a speaker or a headset */
 
 long   mac_deck_zone(long otherwise);
@@ -45,11 +49,29 @@ bool mac_battery_get(int *percent, bool *plugged);
 void mac_redraw(void);
 void mac_card_in_use(void);                             /* macOS has it mounted */
 void mac_first_songs(void);                             /* the card is new and empty */
-int  mac_card_wanted(void);                             /* the size in GB of a card that is to be formatted, once; 0: none */
 bool mac_card_trash(const char *file);
+/* what the menu has asked for before the app started itself anew. FORMAT, OUT and IN are done once; LIVE stays */
+typedef enum { CARD_FILE, CARD_FORMAT, CARD_OUT, CARD_IN, CARD_LIVE, CARD_ERASE } mac_job_t;
+mac_job_t mac_card_job(int *gb);                        /* gb, to erase a drive: up to 32 means FAT32, over that exFAT */
+int  mac_card_drive(mac_job_t j, uint64_t *size, uint32_t *sector);           /* the drive it is about, open; asks the user what it must. -1: not to be had */
+void mac_card_erased(void);                             /* the drive in use: its marks are others now */
+void mac_card_no_drive(void);                           /* from now on the file again */
+void mac_tell(const char *what, const char *more);      /* and waits until it is read */
+void mac_progress(const char *what, double part);       /* < 0: over */
+uint64_t mac_room(void);                                /* on the disk with the card's file */
+/* drive.c: real drives and cards, through drive/service.c */
+typedef struct { char bsd[32], name[128], uuid[64]; uint64_t size; bool fits; } mac_drive_t;      /* fits: FAT32 or exFAT */
+int  mac_drives(mac_drive_t *out, int cap);
+int  mac_drive_open(const char *bsd, uint64_t *size, uint32_t *sector, char error[16]);          /* gone, busy, cancelled, blocked, other */
+bool mac_drive_flush(void);
+void mac_drive_close(void);                             /* macOS mounts it again */
+void mac_drive_gone(void);                              /* main.m: it was pulled out while the deck used it */
 /* card.c */
 int  mac_card_gb(void);
 bool mac_card_put(const char *from, const char *to);
+bool mac_card_live(void);                               /* the deck works on a real drive */
+void mac_card_gone(void);
+void mac_card_end(void);                                /* the app quits */
 extern _Atomic bool mac_card_stop;                      /* give up what is being copied */
 /* drop.m: songs dropped on the window */
 extern _Atomic bool mac_ready;                          /* the deck has started, card and all */

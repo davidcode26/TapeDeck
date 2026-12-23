@@ -1372,7 +1372,7 @@ static got_t get_song(getter_t *g, const sub_album_t *a, const sub_song_t *s, bo
     if (!sub_place(TD_LIB_DIR, a, s, dir, sizeof dir, stem, sizeof stem)) return CARD;
     if ((*had = on_card(dir, stem, path))) {
         *id = library_find(path);
-        if (*id == LIB_NONE) *id = library_add(path);
+        if (*id == LIB_NONE) *id = library_add_copied(path);
         return GOT;
     }
     got_t r = CANT_SO;
@@ -1402,7 +1402,7 @@ static got_t get_song(getter_t *g, const sub_album_t *a, const sub_song_t *s, bo
             if (rf_mkdirs(dir) != 0) return CARD;
             get_cover(g, dir, s->cover);
             if (!wanted(g)) { remove(tmp); return STOPPED; }
-            return rename(tmp, path) == 0 && (*id = library_add(path)) != LIB_NONE ? GOT : CARD;
+            return rename(tmp, path) == 0 && (*id = library_add_copied(path)) != LIB_NONE ? GOT : CARD;
         }
         if (r != CANT_SO && r != ODD) break;
         if (r == ODD) way = way < AS_MP3 ? AS_MP3 - 1 : way;   /* the same bytes another way won't help */

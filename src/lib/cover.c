@@ -1,4 +1,5 @@
 #include "lib/cover.h"
+#include "lib/lyrics_find.h"
 #include "play/media_read.h"
 #include "server/server.h"
 #include <stdio.h>
@@ -38,6 +39,8 @@ bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
     *len = 0;
     if (t->served) return cover_find(t, img, len) == COVER_HERE;
     if (t->has_art && media_cover(t->path, img, len) == 0 && *img) return true;
+    char own[300];                          /* for this song alone: "Song.jpg" */
+    if (lf_path(own, sizeof own, t->path, ".jpg") && from_file(own, img, len)) return true;
     static const char *const names[] = { "cover.jpg", "folder.jpg" };   /* FAT and exFAT ignore case */
     for (int i = 0; i < 2; i++) {
         char p[300];

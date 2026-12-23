@@ -125,6 +125,7 @@ static void build_udta(buf_t *b, const m4a_tags_t *t)
     ilst_freeform(b, "id", t->track_id);
     ilst_freeform(b, "recorded", t->recorded);
     ilst_freeform(b, "source", t->source);
+    ilst_freeform(b, "from", t->from);
     ilst_freeform(b, "stream_url", t->url);
     ilst_freeform(b, "place", t->place);
     if (t->partial) ilst_freeform(b, "partial", "1");
@@ -254,7 +255,7 @@ uint8_t m4a_aac_lc_asc(uint32_t sr, uint8_t ch, uint8_t out[2])
 }
 
 /* The same, and that there is AAC+ in it: players that know only the plain kind stop reading before that. */
-uint8_t m4a_aac_plus_asc(uint32_t core, uint8_t ch, uint8_t out[5])
+uint8_t m4a_aac_plus_asc(uint32_t core, uint8_t ch, uint8_t out[7])
 {
     uint8_t twice[2];
     if (!m4a_aac_lc_asc(core, ch, out) || !m4a_aac_lc_asc(core * 2, ch, twice)) return 0;
@@ -262,7 +263,11 @@ uint8_t m4a_aac_plus_asc(uint32_t core, uint8_t ch, uint8_t out[5])
     out[2] = 0x56;                           /* 0x2B7: more follows; object type 5; yes; the rate that comes out */
     out[3] = 0xE5;
     out[4] = (uint8_t)(0x80 | fi << 3);
-    return 5;
+    if (ch != 1) return 5;
+    out[4] |= 5;                             /* 0x548, yes: how to make two sides of the one. A station that is really mono plays the same on both */
+    out[5] = 0x48;
+    out[6] = 0x80;
+    return 7;
 }
 
 m4a_writer_t *m4a_open(const char *path, uint32_t sr, uint8_t ch, const uint8_t *asc, uint8_t asc_len)

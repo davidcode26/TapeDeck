@@ -20,6 +20,10 @@ lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_o
 void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched-on button is filled */
 lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg);
 
+/* one line to type into, and the keyboard, as wide as the display; lv_keyboard_set_textarea joins them */
+lv_obj_t *up_field(lv_obj_t *p, int x, int y, int w, int h, uint32_t max);
+lv_obj_t *up_keys(lv_obj_t *p, int y, int h);
+
 /* A list of any length made of a few recycled rows. fill() puts item i into a row. */
 #define UL_ROWS 16                           /* two columns of seven and a bit, half scrolled */
 typedef struct {

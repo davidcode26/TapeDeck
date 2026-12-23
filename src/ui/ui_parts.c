@@ -137,3 +137,46 @@ void up_list_to(up_list_t *l, uint32_t i)
     lv_obj_scroll_to_y(l->box, y > most ? (most > 0 ? most : 0) : y, LV_ANIM_OFF);
     layout(l, true);
 }
+
+/* ---- typing ---- */
+lv_obj_t *up_field(lv_obj_t *p, int x, int y, int w, int h, uint32_t max)
+{
+    lv_obj_t *t = lv_textarea_create(p);
+    lv_textarea_set_one_line(t, true);
+    lv_textarea_set_max_length(t, max);
+    lv_obj_set_pos(t, x, y);
+    lv_obj_set_size(t, w, h);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0x1F2A5C), 0);
+    lv_obj_set_style_bg_color(t, lv_color_hex(0xF2E8D0), 0);
+    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(t, 4, 0);
+    lv_obj_set_style_border_width(t, 3, 0);
+    lv_obj_set_style_pad_hor(t, 10, 0);
+    lv_obj_set_style_pad_ver(t, (h - 30) / 2, 0);
+    lv_obj_set_style_text_color(t, lv_color_hex(0x8A7C64), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_border_color(t, lv_color_hex(0x1F2A5C), LV_PART_CURSOR | LV_STATE_FOCUSED);
+    return t;
+}
+
+lv_obj_t *up_keys(lv_obj_t *p, int y, int h)
+{
+    lv_obj_t *k = lv_keyboard_create(p);
+    lv_obj_set_align(k, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(k, 0, y);
+    lv_obj_set_size(k, 800, h);
+    lv_obj_set_style_bg_color(k, C_BAR, 0);
+    lv_obj_set_style_bg_opa(k, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(k, 8, 0);
+    lv_obj_set_style_pad_gap(k, 6, 0);
+    lv_obj_set_style_text_font(k, &lv_font_montserrat_20, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k, C_KEY, LV_PART_ITEMS);
+    lv_obj_set_style_bg_opa(k, LV_OPA_COVER, LV_PART_ITEMS);
+    lv_obj_set_style_text_color(k, C_FACE, LV_PART_ITEMS);
+    lv_obj_set_style_radius(k, 5, LV_PART_ITEMS);
+    lv_obj_set_style_shadow_width(k, 0, LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(k, C_MUTED, LV_PART_ITEMS | LV_STATE_CHECKED);     /* shift, delete and the like */
+    lv_obj_set_style_bg_color(k, C_AMBER, LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_keyboard_set_popovers(k, false);
+    return k;
+}

@@ -131,12 +131,15 @@ int main(void)
     s_hung = 0; conn(1, true); CHECK(s_hung == 1);                                       /* a phone isn't a speaker */
     CHECK(!bt_source_last(g)); bt_source_connect(p9, true); CHECK(s_called == 9 && s_one == 9);
     conn(8, true); CHECK(s_hung == 8 && !bt_source_connected());
+    a2d(ESP_A2D_REPORT_SNK_DELAY_VALUE_EVT, (esp_a2d_cb_param_t){ .a2d_report_delay_value_stat = { 1920 } }); CHECK(bt_source_delay_ms() == 192);       /* it may say so before it is connected */
     conn(9, true); name(9, "Porch"); CHECK(bt_source_connected() && !s_one && s_ev[TD_EVT_SPEAKER_CONNECTED] == 1 && known_is(p9, KNOWN_SPEAKER) && bt_source_last(g) && g[0] == 9);
+    CHECK(bt_source_delay_ms() == 192); a2d(ESP_A2D_REPORT_SNK_DELAY_VALUE_EVT, (esp_a2d_cb_param_t){ .a2d_report_delay_value_stat = { 0 } }); CHECK(bt_source_delay_ms() == 192);
+    a2d(ESP_A2D_REPORT_SNK_DELAY_VALUE_EVT, (esp_a2d_cb_param_t){ .a2d_report_delay_value_stat = { 65535 } }); CHECK(bt_source_delay_ms() == 600);
     /* which have a microphone: asked once connected, and remembered apart from the speaker */
     char hn[64]; CHECK(s_services == 9 && !bt_source_headset(g, hn, sizeof hn));
     serves(9, ESP_BT_STATUS_SUCCESS, 0x110E); serves(9, ESP_BT_STATUS_FAIL, 0x111E); serves(8, ESP_BT_STATUS_SUCCESS, 0x111E); CHECK(!bt_source_headset(g, hn, sizeof hn) && !s_ev[TD_EVT_SPEAKER_MIC]);
     serves(9, ESP_BT_STATUS_SUCCESS, 0x111E); CHECK(bt_source_headset(g, hn, sizeof hn) && g[0] == 9 && !strcmp(hn, "Porch") && s_ev[TD_EVT_SPEAKER_MIC] == 1);
-    conn(9, false); const uint8_t p7[6] = BDA(7); bt_source_connect(p7, true); conn(7, true); name(7, "Plain"); serves(7, ESP_BT_STATUS_SUCCESS, 0x110E);
+    conn(9, false); CHECK(bt_source_delay_ms() == 150); const uint8_t p7[6] = BDA(7); bt_source_connect(p7, true); conn(7, true); name(7, "Plain"); serves(7, ESP_BT_STATUS_SUCCESS, 0x110E);
     CHECK(bt_source_last(g) && g[0] == 7 && bt_source_headset(g, hn, sizeof hn) && g[0] == 9); conn(7, false);
     known_forget(p7); bt_source_forget(p7); CHECK(!bt_source_last(g) && bt_source_headset(g, NULL, 0)); bt_source_connect(p9, true); conn(9, true); name(9, "Porch"); s_ev[TD_EVT_SPEAKER_DISCONNECTED] = 0;
     conn(9, false); CHECK(s_ev[TD_EVT_SPEAKER_DISCONNECTED] == 1); conn(9, true); name(9, "Porch"); CHECK(bt_source_connected()); conn(9, false); bt_source_disable();

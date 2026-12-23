@@ -33,6 +33,7 @@ int main(int argc, char **argv)
     uint8_t asc[2];
     CHECK(m4a_aac_lc_asc(44100, 2, asc) == 2);
     CHECK(asc[0] == 0x12 && asc[1] == 0x10);     /* well-known AAC-LC 44.1 kHz stereo ASC */
+    { uint8_t p[7]; CHECK(m4a_aac_plus_asc(24000, 2, p) == 5 && !memcmp(p, "\x13\x10\x56\xE5\x98", 5) && m4a_aac_plus_asc(24000, 1, p) == 7 && !memcmp(p, "\x13\x08\x56\xE5\x9D\x48\x80", 7)); }
     CHECK(m4a_aac_lc_asc(48000, 2, asc) == 2 && asc[0] == 0x11 && asc[1] == 0x90);
     CHECK(m4a_aac_lc_asc(12345, 2, asc) == 0);
 

@@ -32,22 +32,29 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define DECK_NAME "David's Tape Deck"         /* yours? put your own name here */
+
 static const char *TAG = "ui";
 
 #define C_BAY     lv_color_hex(0x0E0D10)
 #define C_AMBER2  lv_color_hex(0xE8A23C)
 #define C_RED_OFF lv_color_hex(0x4A2422)
+/* played: green and yellow, for there is nothing to turn down, and red beside green looks as if it stood lower. Recorded: yellow and red */
+#define C_VU_PLAY     lv_color_hex(0x3DDC6A)
+#define C_VU_PLAY_OFF lv_color_hex(0x15331F)
+#define C_VU_REC      lv_color_hex(0xFFDD2E)
+#define C_VU_REC_OFF  lv_color_hex(0x3A3312)
 #define C_KEY_DN  lv_color_hex(0xA29EAA)
 
-enum { VU_SEGS = 47, VU_RED = 40, VU_STEP = 16 };        /* the meter: a long one, right across the deck */
+enum { VU_SEGS = 47, VU_TOP = 40, VU_STEP = 16 };        /* the meter: a long one, right across the deck */
 enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
 
 static struct {
-    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l;
+    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
     lv_obj_t *batt, *batt_pct, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
     lv_timer_t *vu_timer;
-    lv_obj_t *vfd_big, *vfd_time, *vfd_msg, *name_btn, *info_btn;
+    lv_obj_t *vfd_src, *vfd_dot, *vfd_big, *vfd_time, *vfd_msg, *name_btn, *info_btn;
     lv_obj_t *keys[K_COUNT];
     lv_obj_t *mon_row, *mon_btn, *mon_l, *mon_dn, *mon_up;           /* the same place while something is recorded */
     lv_obj_t *pair_row, *pair_btn, *pair_l;                          /* likewise, until one is there */
@@ -62,10 +69,12 @@ static struct {
     uint16_t  fm;
     char      notice[96];
     lv_obj_t *find_btn, *find_l;        /* on words without times */
-    ui_find_t find;
+    ui_find_t find, find_art;
+    lv_obj_t *art_btn, *art_l;          /* between LYRICS and SING, while the song has no cover */
     bool      words_on;                 /* wanted; shown when the song has some */
     sing_t    sing;
     lv_obj_t *vu, *vu_seg[VU_SEGS];
+    bool vu_rec;
     float     vu_db;                    /* meter ballistics state, dBFS */
     int8_t    vu_lit, wind;             /* player_winding() */
     deck_state_t state;
@@ -83,7 +92,7 @@ static struct {
     uint32_t peek_until;
     unsigned radio_kbps;                    /* as the directory has it; 0: it doesn't say */
     bool     peek;
-    uint32_t play_pos, queue_pos, queue_len;
+    uint32_t play_pos, queue_pos, queue_len, queue_gen;
     td_play_state_t play_state;
     uint32_t flash_until;
     uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
@@ -129,13 +138,13 @@ static const char *fmt_ms(char *b, size_t n, uint32_t ms)
 
 static bool mic_source(void) { return app_settings()->rec_source != REC_SRC_PHONE; }
 /* microphones by where they are: the type box, the cassette, and the stopped display */
-typedef struct { const char *type, *tape, *hint; } src_text_t;
+typedef struct { const char *type, *tape, *hint, *sign; } src_text_t;
 static const src_text_t *src_text(void)
 {
     static const src_text_t t[] = {
-        [REC_SRC_MIC] = { "MIC", "Microphones", "the mics" },
-        [REC_SRC_USB] = { "USB MIC", "USB microphone", "the USB mic" },
-        [REC_SRC_BT]  = { "BT MIC", "Bluetooth headset", "the headset" },
+        [REC_SRC_MIC] = { "MIC", "Microphones", "the mics", "MICROPHONES" },
+        [REC_SRC_USB] = { "USB MIC", "USB microphone", "the USB mic", "USB MICROPHONE" },
+        [REC_SRC_BT]  = { "BT MIC", "Bluetooth headset", "the headset", "BLUETOOTH HEADSET" },
     };
     uint8_t s = app_settings()->rec_source;
     return &t[s >= REC_SRC_MIC && s <= REC_SRC_BT ? s : REC_SRC_MIC];
@@ -377,6 +386,9 @@ static void build_battery(void)
     lv_obj_set_hidden(u.batt, true);
 }
 
+/* the deck's bar is taller than the others */
+static void batt_y_cb(lv_event_t *e) { if (u.batt) lv_obj_set_y(u.batt, lv_event_get_code(e) == LV_EVENT_SCREEN_LOAD_START ? 18 : 14); }
+
 static void refresh_battery(void)
 {
     static uint32_t read_at;
@@ -469,6 +481,19 @@ static void photo_cb(lv_event_t *e)
     refresh_case();
 }
 
+/* what the song on the tape is stored as; M4A and Opus are what the deck makes of a phone's music: two types of tape */
+static const char *song_type(void)
+{
+    lib_track_t t;
+    if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
+    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : "TYPE I";
+}
+
+static void refresh_type(void)
+{
+    ui_cassette_set_type(u.cassette, radio_on() || rests_radio() ? "RADIO" : !is_rec_role() ? song_type() : mic_source() ? src_text()->type : !phone_to_opus() ? "TYPE I" : "TYPE II");
+}
+
 /* ---- refresh ------------------------------------------------------------------------ */
 static void refresh_status(void)
 {
@@ -478,28 +503,32 @@ static void refresh_status(void)
     ui_cassette_set_left(u.cassette, left);
     const deck_settings_t *cfg = app_settings();
     const bool direct = !phone_to_opus();
-    char mode[48];
+    char mode[48], as[24];                  /* its two lines */
     /* how it is connected goes as a symbol, as in the list; the deck's own microphones have none */
     const char *by = cfg->rec_source == REC_SRC_USB ? LV_SYMBOL_USB " " : cfg->rec_source == REC_SRC_MIC ? "" : LV_SYMBOL_BLUETOOTH " ";
-    if (radio_on()) {
-        char rate[24];
-        snprintf(mode, sizeof mode, LV_SYMBOL_WIFI " RADIO%s", ui_radio_rate(rate, sizeof rate));
-    } else if (app_mic_wav()) snprintf(mode, sizeof mode, "%sMIC · %s", by, app_mic_file());
-    else if (mic_source()) snprintf(mode, sizeof mode, "%sMIC · OPUS %u", by, mic_kbps());
-    else if (direct) snprintf(mode, sizeof mode, "%sBLUETOOTH · M4A", by);
-    else snprintf(mode, sizeof mode, "%sBLUETOOTH OPUS", by);
+    snprintf(mode, sizeof mode, "%s%s", radio_on() ? LV_SYMBOL_WIFI " " : by, radio_on() ? "RADIO" : mic_source() ? "MIC" : "BLUETOOTH");
+    as[0] = 0;
+    if (radio_on()) { if (u.radio_kbps) snprintf(as, sizeof as, "%u kbps", u.radio_kbps); }
+    else if (app_mic_wav()) snprintf(as, sizeof as, "%s", app_mic_file());
+    else if (mic_source()) snprintf(as, sizeof as, "OPUS %u", mic_kbps());
+    else snprintf(as, sizeof as, "%s", direct ? "M4A" : "OPUS");
     ui_label(u.src_l, mode);
-    ui_cassette_set_type(u.cassette, radio_on() ? "RADIO" : mic_source() ? src_text()->type : direct ? "TYPE I" : "TYPE II");
+    ui_label(u.src_2, as);
+    lv_obj_set_y(u.src_l, as[0] ? -9 : 0);
+    refresh_type();
     lv_obj_set_style_opa(u.src_btn, source_fixed() ? LV_OPA_60 : LV_OPA_COVER, 0);
     const bool levels = mic_source() && (u.state == DECK_STOPPED || is_rec_role());
-    const int right = u.batt_shown ? 708 : 784, x = levels ? 486 : 406, w = right - 82 - x;
-    lv_obj_set_x(u.tool[0], right - 76);
-    lv_obj_set_x(u.tool[1], right - 36);
-    lv_obj_set_width(u.status, right - 90 - 406);
+    const int right = u.batt_shown ? 708 : 784, w = (right - 104 - 200 - (levels ? 84 : 4)) / 2, x = right - 104 - w;     /* source and output as wide as each other */
+    lv_obj_set_width(u.src_btn, w);
+    lv_obj_set_x(u.levels, 204 + w);
+    lv_obj_set_x(u.status, 204 + w);
+    lv_obj_set_x(u.tool[0], right - 100);
+    lv_obj_set_x(u.tool[1], right - 48);
+    lv_obj_set_width(u.status, right - 112 - 204 - w);
     lv_obj_set_hidden(u.levels, !levels);
     lv_obj_set_x(u.spk_btn, x);
     lv_obj_set_width(u.spk_btn, w);
-    lv_obj_set_width(u.spk_l, w - 53);
+    lv_obj_set_width(u.spk_l, w - 51);
     lv_obj_set_hidden(u.spk_btn, is_rec_role());
     lv_obj_set_hidden(u.status, !is_rec_role());
     if (u.state == DECK_STOPPED) {
@@ -560,6 +589,7 @@ static void refresh_label(void)
     else snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
     ui_cassette_set_label(u.cassette, title, sub);
     ui_cassette_set_footer(u.cassette, foot);
+    refresh_type();
     refresh_stripes();
     if (!case_fits()) { case_away(); return; }
     const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot };
@@ -583,6 +613,12 @@ static void refresh_next(void)
     bool play = u.state == DECK_PLAYING || u.state == DECK_PAUSED;
     const bool list = play && u.queue_len && !u.radio, say = u.flash_until || u.notice[0];
     bool line = list && !say;
+    if (list && u.queue_gen != queue_generation()) {         /* the mix that plays has changed */
+        u.queue_gen = queue_generation();
+        u.queue_len = queue_len();
+        u.queue_pos = queue_pos();
+        refresh_label();
+    }
     ui_next_show(list, line);
     ui_next_poll();
     /* with the RADIO button there it has the place of the hint */
@@ -623,19 +659,43 @@ static void refresh_level(void)
     lv_obj_set_state(u.find_btn, LV_STATE_DISABLED, u.find == FIND_BUSY);
     up_lit(u.words_btn, u.words_l, have && u.words_on);
     lv_obj_set_hidden(u.words, !(have && u.words_on));
+    const bool art = play && !u.radio && u.find_art != FIND_CANT && u.sing == SING_OFF;       /* a microphone's name needs the room */
+    lv_obj_set_hidden(u.art_btn, !art);
+    ui_label(u.art_l, u.find_art == FIND_BUSY ? "LOOKING" : "FIND ART");
+    lv_obj_set_state(u.art_btn, LV_STATE_DISABLED, u.find_art == FIND_BUSY);
+    lv_obj_set_x(u.words_btn, art ? 6 : 12);
+    lv_obj_set_width(u.words_btn, art ? 104 : 114);
+    lv_obj_set_x(u.sing_btn, art ? 202 : 136);
+    lv_obj_set_width(u.sing_btn, art ? 54 : 114);
     ui_label(u.sing_l, u.sing == SING_USB ? "USB MIC" : u.sing == SING_BOARD ? "DECK MICS" : "SING");
     up_lit(u.sing_btn, u.sing_l, u.sing != SING_OFF);
 }
 
-static void refresh_state(void)
+/* The top of the display, always the same two things: where the sound comes from, and what the deck does with it.
+ * The red dot is there whenever something goes on the tape. */
+static void refresh_sign(void)
 {
     static const char *big[] = {
-        [DECK_BOOT] = "", [DECK_STOPPED] = "STOPPED", [DECK_REC_STANDBY] = "READY",
-        [DECK_RECORDING] = "RECORDING", [DECK_REC_PAUSED] = "REC PAUSE", [DECK_SPEAKER_PICK] = "SELECT",
+        [DECK_BOOT] = "", [DECK_STOPPED] = "STOPPED", [DECK_REC_STANDBY] = "REC READY",
+        [DECK_RECORDING] = "RECORDING", [DECK_REC_PAUSED] = "REC PAUSED", [DECK_SPEAKER_PICK] = "STOPPED",
         [DECK_PLAYING] = "PLAYING", [DECK_PAUSED] = "PAUSED",
     };
-    ui_label(u.vfd_big, u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING ? (u.radio ? "TUNING" : "WAITING") : big[rests() || rests_radio() ? DECK_STOPPED : u.state]);
-    if (radio_on() && u.state == DECK_PLAYING) ui_label(u.vfd_big, u.taping ? (u.tape_waits ? "REC PAUSE" : "RECORDING") : "ON AIR");
+    const bool radio = radio_on() || rests_radio();
+    const char *now = big[u.state];
+    if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) now = u.radio ? "TUNING" : "WAITING";
+    if (u.state == DECK_SPEAKER_PICK && !u.speaker_connected && !rests() && !rests_radio()) now = "NO SPEAKER";
+    if (radio_on() && u.state == DECK_PLAYING && u.taping) now = u.tape_waits ? "REC PAUSED" : "RECORDING";
+    const bool red = u.state == DECK_RECORDING || (radio_on() && u.state == DECK_PLAYING && u.taping && !u.tape_waits);
+    ui_label(u.vfd_src, u.state == DECK_BOOT ? "" : radio ? "RADIO" : is_rec_role() ? (mic_source() ? src_text()->sign : "BLUETOOTH")
+                      : u.song_id != LIB_NONE && library_served(u.song_id) ? "MUSIC SERVER" : "TAPE");
+    ui_label(u.vfd_big, now);
+    lv_obj_set_hidden(u.vfd_dot, !red);
+    lv_obj_set_x(u.vfd_big, red ? 35 : 14);
+}
+
+static void refresh_state(void)
+{
+    refresh_sign();
     if (u.keys[K_VOL_UP]) {             /* SPLIT only matters while recording, volume only while playing. The radio does both */
         const bool split = !is_play_role() || u.taping;
         lv_obj_set_hidden(u.keys[K_SPLIT], !split);
@@ -753,17 +813,21 @@ static void vu_cb(lv_timer_t *t)
     float target = fresh && live ? db / 10.0f : -60.0f;
     u.vu_db += (target - u.vu_db) * (target > u.vu_db ? 0.65f : 0.10f);
     /* -36 … 0 dBFS */
+    const bool rec = source_fixed() || u.state == DECK_REC_STANDBY;     /* yellow: this goes onto a tape. Green: it is only played */
     int lit = (int)((u.vu_db + 36.0f) * VU_SEGS / 36.0f + 0.5f);
     lit = lit < 0 ? 0 : lit > VU_SEGS ? VU_SEGS : lit;
-    if (lit == u.vu_lit) return;
-    const int from = LV_MIN(lit, u.vu_lit), to = LV_MAX(lit, u.vu_lit);
+    if (lit == u.vu_lit && rec == u.vu_rec) return;
+    const bool all = rec != u.vu_rec;
+    const int from = all ? 0 : LV_MIN(lit, u.vu_lit), to = all ? VU_SEGS : LV_MAX(lit, u.vu_lit);
+    u.vu_rec = rec;
     lv_area_t a;                                        /* in one go: many small areas would redraw the whole screen */
     lv_obj_get_coords(u.vu_seg[from], &a);
     a.x2 += (to - 1 - from) * VU_STEP;
     lv_obj_invalidate_area(u.vu, &a);
     for (int i = from; i < to; i++) {
         bool on = i < lit;
-        lv_color_t col = i >= VU_RED ? (on ? C_RED : C_RED_OFF) : (on ? C_AMBER : lv_color_hex(0x3A2A12));
+        const bool top = i >= VU_TOP;
+        const lv_color_t col = rec && top ? (on ? C_RED : C_RED_OFF) : rec || top ? (on ? C_VU_REC : C_VU_REC_OFF) : on ? C_VU_PLAY : C_VU_PLAY_OFF;
         lv_obj_set_style_bg_color(u.vu_seg[i], col, 0);
     }
     u.vu_lit = (int8_t)lit;
@@ -782,7 +846,8 @@ static void mon_vol_cb(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_
 static void source_cb(lv_event_t *e) { (void)e; if (source_fixed()) ui_flash("Stop recording to change this"); else ui_devices_source(u.scr_deck); }
 static void levels_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_LEVELS, NULL, 0); }
 static void speakers_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_SPEAKERS, NULL, 0); }
-static void find_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_WORDS, NULL, 0); }
+static void find_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_WORDS, &u.song_id, sizeof u.song_id); }
+static void art_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_ART, &u.song_id, sizeof u.song_id); }
 static void words_cb(lv_event_t *e)
 {
     if (!ui_lyrics_have()) { find_cb(e); return; }
@@ -819,13 +884,15 @@ static void build_deck(void)
     lv_obj_set_style_bg_color(u.scr_deck, C_FACE, 0);
     lv_obj_set_scrollable(u.scr_deck, false);
 
-    lv_obj_t *bar = panel(u.scr_deck, 0, 0, 800, 48, C_BAR, 0);
-    label(bar, 16, 6, 0, &lv_font_montserrat_20, C_TEXT, "TAPE DECK");
-    label(bar, 16, 28, 0, &lv_font_montserrat_14, C_MUTED, "STEREO CASSETTE DECK");
+    lv_obj_t *bar = panel(u.scr_deck, 0, 0, 800, 56, C_BAR, 0);
+    lv_obj_add_event_cb(u.scr_deck, batt_y_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
+    lv_obj_add_event_cb(u.scr_deck, batt_y_cb, LV_EVENT_SCREEN_UNLOAD_START, NULL);
+    label(bar, 8, 10, 0, &lv_font_montserrat_20, C_TEXT, DECK_NAME);
+    label(bar, 8, 32, 0, &lv_font_montserrat_14, C_MUTED, "STEREO CASSETTE DECK");
     /* what REC records, and to what: a list, with a red dot. A drop-down like the output at the other end, with a speaker */
     u.src_btn = lv_button_create(bar);
-    lv_obj_set_pos(u.src_btn, 200, 8);
-    lv_obj_set_size(u.src_btn, 202, 32);
+    lv_obj_set_pos(u.src_btn, 200, 4);
+    lv_obj_set_size(u.src_btn, 156, 48);
     lv_obj_set_style_pad_all(u.src_btn, 0, 0);
     lv_obj_set_style_bg_color(u.src_btn, lv_color_hex(0x1A191D), 0);
     lv_obj_set_style_bg_color(u.src_btn, lv_color_hex(0x34333A), LV_STATE_PRESSED);
@@ -835,16 +902,18 @@ static void build_deck(void)
     lv_obj_set_style_shadow_width(u.src_btn, 0, 0);
     lv_obj_add_event_cb(u.src_btn, source_cb, LV_EVENT_CLICKED, NULL);
     u.src_l = label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "");
-    lv_obj_align(u.src_l, LV_ALIGN_LEFT_MID, 25, 0);
+    lv_obj_align(u.src_l, LV_ALIGN_LEFT_MID, 22, -9);
+    u.src_2 = label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER2, "");
+    lv_obj_align(u.src_2, LV_ALIGN_LEFT_MID, 22, 9);
     lv_obj_t *dot = panel(u.src_btn, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);
     lv_obj_set_clickable(dot, false);
-    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 9, 0);
-    lv_obj_align(label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -8, 0);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_align(label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     /* history and settings */
     for (int i = 0; i < 2; i++) {
         lv_obj_t *gear = u.tool[i] = lv_button_create(bar);
-        lv_obj_set_y(gear, 8);
-        lv_obj_set_size(gear, 36, 32);
+        lv_obj_set_y(gear, 4);
+        lv_obj_set_size(gear, 48, 48);
         lv_obj_set_style_pad_all(gear, 0, 0);
         lv_obj_set_style_bg_color(gear, lv_color_hex(0x1A191D), 0);
         lv_obj_set_style_bg_color(gear, lv_color_hex(0x34333A), LV_STATE_PRESSED);
@@ -866,26 +935,27 @@ static void build_deck(void)
         lv_obj_set_clickable(panel(cal, 2, 7, 16, 2, C_AMBER, 0), false);
         for (int k = 0; k < 2; k++) lv_obj_set_clickable(panel(cal, 5 + k * 8, 0, 2, 5, C_AMBER, 0), false);
     }
-    u.status = label(bar, 406, 16, 1, &lv_font_montserrat_14, C_AMBER, "");
+    u.status = label(bar, 360, 20, 1, &lv_font_montserrat_14, C_AMBER, "");
     lv_obj_set_style_text_align(u.status, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_t *levels_l;
-    u.levels = up_button(bar, 406, 8, 76, 32, "LEVELS", &levels_l, levels_cb, NULL);
+    u.levels = up_button(bar, 360, 4, 76, 48, "LEVELS", &levels_l, levels_cb, NULL);
     lv_obj_set_hidden(u.levels, true);
     lv_obj_set_style_pad_all(u.levels, 0, 0);
     lv_obj_align(levels_l, LV_ALIGN_LEFT_MID, 17, 0);
     dot = panel(u.levels, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);          /* it is about what is recorded, too */
     lv_obj_set_clickable(dot, false);
     lv_obj_align(dot, LV_ALIGN_LEFT_MID, 4, 0);
-    u.spk_btn = up_button(bar, 406, 8, 294, 32, "", &u.spk_l, speakers_cb, NULL);
+    u.spk_btn = up_button(bar, 360, 4, 320, 48, "", &u.spk_l, speakers_cb, NULL);
     lv_obj_set_width(u.spk_l, 260);
     lv_obj_align(u.spk_l, LV_ALIGN_LEFT_MID, 30, 0);
     lv_obj_align(label(u.spk_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 9, 0);
     u.spk_v = label(u.spk_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN);
     lv_obj_align(u.spk_v, LV_ALIGN_RIGHT_MID, -8, 0);
-    lv_obj_set_height(u.spk_l, 17);
+    lv_obj_set_height(u.spk_l, LV_SIZE_CONTENT);            /* one line in the middle, or two */
+    lv_obj_set_style_max_height(u.spk_l, 2 * lv_font_get_line_height(&lv_font_montserrat_14), 0);
     lv_label_set_long_mode(u.spk_l, LV_LABEL_LONG_MODE_DOTS);
 
-    lv_obj_t *bay = panel(u.scr_deck, 16, 56, 488, 316, C_BAY, 14);
+    lv_obj_t *bay = panel(u.scr_deck, 16, 64, 488, 316, C_BAY, 14);
     lv_obj_set_style_border_width(bay, 2, 0);
     lv_obj_set_style_border_color(bay, lv_color_hex(0x2F2E34), 0);
     u.cassette = ui_cassette_create(bay);
@@ -901,10 +971,14 @@ static void build_deck(void)
     u.find_btn = up_button(u.words, 132, 262, 220, 40, "FIND TIMED LYRICS", &u.find_l, find_cb, NULL);
     lv_obj_set_hidden(u.words, true);
 
-    lv_obj_t *vfd = panel(u.scr_deck, 520, 56, 264, 316, lv_color_hex(0x0B0A0C), 8);
+    lv_obj_t *vfd = panel(u.scr_deck, 520, 64, 264, 316, lv_color_hex(0x0B0A0C), 8);
     lv_obj_set_style_border_width(vfd, 1, 0);
     lv_obj_set_style_border_color(vfd, C_LINE, 0);
-    u.vfd_big = label(vfd, 14, 12, 236, &lv_font_montserrat_28, C_AMBER, "");
+    u.vfd_src = label(vfd, 14, 6, 190, &lv_font_montserrat_14, C_AMBER3, "");
+    u.vfd_big = label(vfd, 14, 21, 236, &lv_font_montserrat_28, C_AMBER, "");
+    u.vfd_dot = panel(vfd, 14, 31, 14, 14, C_RED, LV_RADIUS_CIRCLE);
+    lv_obj_set_clickable(u.vfd_dot, false);
+    lv_obj_set_hidden(u.vfd_dot, true);
     u.vfd_time = label(vfd, 14, 54, 236, &lv_font_montserrat_20, C_AMBER2, "");
     lv_label_set_long_mode(u.vfd_time, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(u.vfd_time, LV_SIZE_CONTENT);
@@ -918,6 +992,7 @@ static void build_deck(void)
     u.play_row = up_box(vfd, 0, 258, 262, 46, lv_color_hex(0x0B0A0C), 0);
     u.words_btn = up_button(u.play_row, 12, 3, 114, 38, LV_SYMBOL_LIST "  LYRICS", &u.words_l, words_cb, NULL);
     u.sing_btn = up_button(u.play_row, 136, 3, 114, 38, "SING", &u.sing_l, sing_cb, NULL);
+    u.art_btn = up_button(u.play_row, 114, 3, 84, 38, "FIND ART", &u.art_l, art_cb, NULL);
     lv_obj_set_hidden(u.play_row, true);
     u.stations_btn = up_button(u.play_row, 12, 3, 114, 38, "STATIONS", NULL, radio_cb, NULL);
     u.radio_row = up_box(vfd, 0, 258, 262, 46, lv_color_hex(0x0B0A0C), 0);
@@ -936,11 +1011,11 @@ static void build_deck(void)
     u.pair_row = up_box(vfd, 0, 258, 262, 46, lv_color_hex(0x0B0A0C), 0);
     u.pair_btn = up_button(u.pair_row, 12, 3, 238, 38, "", &u.pair_l, pair_cb, NULL);
     lv_obj_set_hidden(u.pair_row, true);
-    /* VU meter: a row of amber LED segments, the top three red, like a 90s deck. One for all channels. */
-    u.vu = panel(u.scr_deck, 16, 380, 768, 36, lv_color_hex(0x0B0A0C), 6);
+    /* VU meter: a row of LED segments, green for what plays, yellow for what is recorded, the top ones red. One for all channels. */
+    u.vu = panel(u.scr_deck, 16, 388, 768, 28, lv_color_hex(0x0B0A0C), 6);
     lv_obj_set_style_border_width(u.vu, 1, 0);
     lv_obj_set_style_border_color(u.vu, C_LINE, 0);
-    for (int i = 0; i < VU_SEGS; i++) u.vu_seg[i] = panel(u.vu, 9 + i * VU_STEP, 6, 12, 22, i >= VU_RED ? C_RED_OFF : lv_color_hex(0x3A2A12), 1);
+    for (int i = 0; i < VU_SEGS; i++) u.vu_seg[i] = panel(u.vu, 9 + i * VU_STEP, 5, 12, 16, i >= VU_TOP ? C_VU_REC_OFF : C_VU_PLAY_OFF, 1);
     u.vu_db = -60.0f;
 
     u.keys[K_REC]   = key(u.scr_deck, 16, 100, NULL, NULL, TD_KEY_REC);
@@ -979,7 +1054,7 @@ static void boot_screen(void)
     lv_obj_t *scr = lv_screen_active();
     u.scr_boot = scr;
     lv_obj_set_style_bg_color(scr, C_FACE, 0);
-    lv_obj_t *t = label(scr, 0, 24, 0, &lv_font_montserrat_40, C_TEXT, "TAPE DECK");
+    lv_obj_t *t = label(scr, 0, 24, 0, &lv_font_montserrat_40, C_TEXT, DECK_NAME);
     lv_obj_align(t, LV_ALIGN_TOP_MID, 0, 24);
     lv_obj_t *c = ui_cassette_create(scr);
     lv_obj_align(c, LV_ALIGN_TOP_MID, 0, 96);
@@ -1026,7 +1101,7 @@ void ui_set_state(deck_state_t s)
 {
     board_display_lock(0);
     const bool other = s != u.state;
-    if (other) ui_devices_pick(NULL, 0, NULL, 0, NULL);            /* a list that is open is about before */
+    if (other) ui_devices_pick(NULL, 0, 0, NULL, 0, NULL);            /* a list that is open is about before */
     u.state = s;
     /* only once: the first song says what it is before the deck has left DECK_SPEAKER_PICK */
     const bool stopped = s == DECK_STOPPED || s == DECK_SPEAKER_PICK;
@@ -1234,6 +1309,14 @@ void ui_show_deck_anim(void)
 
 bool ui_browse_visible(void) { return lv_screen_active() == u.scr_browse; }
 
+void ui_covers_changed(void)
+{
+    board_display_lock(0);
+    ui_browse_covers();
+    ui_details_cover();
+    board_display_unlock();
+}
+
 void ui_note(const char *msg)
 {
     ui_flash(msg);
@@ -1305,6 +1388,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     snprintf(u.station, sizeof u.station, "%s", np->radio ? np->album : "");
     u.queue_pos = np->queue_pos;
     u.queue_len = np->queue_len;
+    u.queue_gen = queue_generation();
     if (!np->radio || !u.radio) u.play_pos = 0;
     u.radio = np->radio;
     if (u.radio) { static station_t st; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
@@ -1338,6 +1422,14 @@ void ui_set_find(ui_find_t find)
 {
     board_display_lock(0);
     u.find = find;
+    refresh_level();
+    board_display_unlock();
+}
+
+void ui_set_find_art(ui_find_t find)
+{
+    board_display_lock(0);
+    u.find_art = find;
     refresh_level();
     board_display_unlock();
 }
@@ -1427,14 +1519,14 @@ void ui_set_speaker(const char *name, bool connected)
 void ui_pick_speaker(const td_peer_t *p, int n)
 {
     board_display_lock(0);
-    if (!is_rec_role()) ui_devices_pick(lv_screen_active() == u.scr_browse ? u.scr_browse : u.scr_deck, lv_screen_active() == u.scr_browse ? 480 : (int)lv_obj_get_style_x(u.spk_btn, 0) - 6, p, n, u.state != DECK_STOPPED ? u.speaker : app_settings()->output == OUT_BOARD ? "This device" : u.spk_last);
+    if (!is_rec_role()) ui_devices_pick(lv_screen_active() == u.scr_browse ? u.scr_browse : u.scr_deck, lv_screen_active() == u.scr_browse ? 480 : (int)lv_obj_get_style_x(u.spk_btn, 0) - 6, lv_screen_active() == u.scr_browse ? 48 : 56, p, n, u.state != DECK_STOPPED ? u.speaker : app_settings()->output == OUT_BOARD ? "This device" : u.spk_last);
     board_display_unlock();
 }
 
 void ui_show_levels(void)
 {
     board_display_lock(0);
-    ui_devices_levels(u.scr_deck);
+    ui_devices_levels(u.scr_deck, (int)lv_obj_get_style_x(u.levels, 0) - 6);
     board_display_unlock();
 }
 
@@ -1519,7 +1611,7 @@ void ui_show_history(void)
 {
     board_display_lock(0);
     ui_history_refresh();
-    ui_history_open();
+    ui_history_open(lv_screen_active() == u.scr_browse);
     lv_screen_load_anim(u.scr_history, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
     board_display_unlock();
 }

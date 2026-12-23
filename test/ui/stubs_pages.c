@@ -51,3 +51,17 @@ NOTHING(sv_tidy_count)
 NOTHING(sv_tidy_gone)
 NOTHING(sv_tidy_look)
 NOTHING(sv_tried)
+
+/* covers from the internet: test_library.c says how many there are, in how it goes on (art.h) */
+#include "radio/art.h"
+#include <stdio.h>
+art_status_t test_art;
+void art_status(art_status_t *o) { *o = test_art; }
+bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap)
+{
+    if (i >= test_art.n) return false;
+    for (int k = 0; px && k < THUMB_L * THUMB_L; k++) px[k] = (uint16_t)(0x1234 * (i + 1) + k / THUMB_L);
+    snprintf(title, cap, i & 1 ? "Seafoam Sister (Expanded Edition, with everything)" : "Seafoam Sister");
+    snprintf(about, cap, "%d  •  Album", 1994 + i);
+    return true;
+}

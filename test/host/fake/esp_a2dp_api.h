@@ -2,7 +2,7 @@
 /* The parts of Espressif's A2DP that src/bt/bt_sink.c and bt_source.c use; test_bt_link.c plays the phones and speakers. */
 #include "esp_gap_bt_api.h"
 typedef uint16_t esp_a2d_conn_hdl_t;
-typedef enum { ESP_A2D_AUDIO_CFG_EVT, ESP_A2D_AUDIO_STATE_EVT, ESP_A2D_CONNECTION_STATE_EVT, ESP_A2D_MEDIA_CTRL_ACK_EVT, ESP_A2D_PROF_STATE_EVT, ESP_A2D_REPORT_SNK_ALL_CODEC_CAPS_EVT, ESP_A2D_REPORT_SNK_CODEC_CAPS_EVT } esp_a2d_cb_event_t;
+typedef enum { ESP_A2D_AUDIO_CFG_EVT, ESP_A2D_AUDIO_STATE_EVT, ESP_A2D_CONNECTION_STATE_EVT, ESP_A2D_MEDIA_CTRL_ACK_EVT, ESP_A2D_PROF_STATE_EVT, ESP_A2D_REPORT_SNK_ALL_CODEC_CAPS_EVT, ESP_A2D_REPORT_SNK_CODEC_CAPS_EVT, ESP_A2D_REPORT_SNK_DELAY_VALUE_EVT } esp_a2d_cb_event_t;
 typedef enum { ESP_A2D_CONNECTION_STATE_DISCONNECTED, ESP_A2D_CONNECTION_STATE_CONNECTING, ESP_A2D_CONNECTION_STATE_CONNECTED } esp_a2d_connection_state_t;
 enum { ESP_A2D_AUDIO_STATE_SUSPEND, ESP_A2D_AUDIO_STATE_STARTED };
 enum { ESP_A2D_MCT_SBC, ESP_A2D_MCT_M24 };
@@ -45,6 +45,7 @@ typedef union {
     struct { esp_a2d_media_ctrl_t cmd; int status; } media_ctrl_stat;
     struct { int sep_num; struct { esp_a2d_mcc_t mcc; } sep_mcc[4]; } a2d_report_snk_all_codec_caps_stat;
     struct { esp_a2d_conn_hdl_t conn_hdl; esp_a2d_mcc_t mcc; } a2d_report_snk_codec_caps_stat;
+    struct a2d_report_delay_stat_param { uint16_t delay_value; } a2d_report_delay_value_stat;
 } esp_a2d_cb_param_t;
 typedef void (*esp_a2d_cb_t)(esp_a2d_cb_event_t, esp_a2d_cb_param_t *);
 typedef void (*esp_a2d_data_cb_t)(esp_a2d_conn_hdl_t, esp_a2d_audio_buff_t *);

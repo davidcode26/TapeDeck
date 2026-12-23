@@ -139,6 +139,7 @@ static void addresses(void)
     bool tls; char h[32], r[700]; uint16_t port; const char *path;
     CHECK(air_split_url("https://a.b?x=1#y", &tls, h, sizeof h, &port, &path) && tls && port == 443 && !strcmp(h, "a.b") && !strcmp(path, "?x=1#y"));
     CHECK(air_request(r, sizeof r, h, port, tls, path, true, 0) > 0 && !strncmp(r, "GET /?x=1 HTTP/1.1\r\nHost: a.b\r\n", 31) && strstr(r, "Icy-MetaData: 1\r\n"));
+    CHECK(!strstr(r, "github") && air_request(r, sizeof r, "musicbrainz.org", 443, true, "/", false, 0) > 0 && strstr(r, "\r\nUser-Agent: TapeDeck/0.2 ( https://github.com/davidcode26/TapeDeck )\r\n"));
     CHECK(air_split_url("HTTP://a:8000/x", &tls, h, sizeof h, &port, &path) && !tls && port == 8000 && air_request(r, sizeof r, h, port, tls, path, false, 5000000000ull) > 0 && strstr(r, "Host: a:8000\r\n") && !strstr(r, "Icy") && strstr(r, "\r\nRange: bytes=5000000000-\r\n"));
     static const char *const no[] = { "", "ftp://a/", "http://", "http:///x", "http://a:0/", "http://a:99999/", "http://a:8x/", "http://u:p@a/", "http://a/x y", "http://a/\r\nEvil: 1", "http://an.address.that.is.too.long.to.fit.in/" };
     for (size_t i = 0; i < sizeof no / sizeof *no; i++) CHECK(!air_split_url(no[i], &tls, h, sizeof h, &port, &path));

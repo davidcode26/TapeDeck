@@ -27,6 +27,8 @@ esp_err_t player_init(void);
 esp_err_t player_play(uint32_t first_id, bool shuffle);
 /* Same, starting `start_ms` into the first track ("the tape stays where you left it"). */
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms);
+/* The list that plays has changed: new songs come at its end, one that left and plays now does so to its end. Takes ids. */
+void      player_change_list(uint32_t *ids, uint32_t n);
 uint32_t  player_current_id(void);          /* library id of the open track, LIB_NONE if none */
 /* Plays a list of songs in its order, starting at first_id (LIB_NONE = the top), or shuffled.
  * Takes ownership of ids (malloc). */
@@ -40,7 +42,7 @@ void      player_pause(bool paused);
 void      player_toggle(void);
 void      player_stop(void);
 void     player_cover(uint32_t id);           /* while nothing plays: posts this song's, for the tape that is in */
-void     player_cover_came(void);            /* a music server's: the song may have waited for it */
+void     player_cover_came(void);            /* a music server's, or one that was found: the song may have waited for it */
 void      player_next(void);
 void      player_prev(void);                 /* restart the track if > 3 s in, like a CD player */
 void      player_jump(uint32_t at, uint32_t id);   /* to the song seen at this place in the queue (play_queue.h) */

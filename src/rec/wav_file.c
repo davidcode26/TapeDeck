@@ -141,7 +141,7 @@ static size_t write_tags(bf_t *f, const rec_tags_t *g)
     if (g->track_no) snprintf(no, sizeof no, "%u", (unsigned)g->track_no);
     const struct { const char *id, *v; } t[] = {
         { "INAM", g->title }, { "IART", g->artist }, { "IPRD", g->album }, { "IGNR", g->genre },
-        { "ITRK", no }, { "ICRD", g->recorded }, { "ICMT", g->comment }, { "ISRC", g->source }, { "ILOC", g->place }, { "ISFT", g->encoder },
+        { "ITRK", no }, { "ICRD", g->recorded }, { "ICMT", g->comment }, { "ISRC", g->source }, { "IFRM", g->from }, { "ILOC", g->place }, { "ISFT", g->encoder },
     };
     size_t n = 12;
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -228,6 +228,7 @@ static void parse_info(bf_t *f, size_t size, wav_info_t *wi)
             else if (!memcmp(b + p, "IGNR", 4)) info_text(wi->genre, sizeof wi->genre, v, l);
             else if (!memcmp(b + p, "ICRD", 4)) info_text(wi->recorded, sizeof wi->recorded, v, l);
             else if (!memcmp(b + p, "ISRC", 4)) info_text(wi->source, sizeof wi->source, v, l);
+            else if (!memcmp(b + p, "IFRM", 4)) info_text(wi->from, sizeof wi->from, v, l);
             else if (!memcmp(b + p, "ILOC", 4)) info_text(wi->place, sizeof wi->place, v, l);
             else if (!memcmp(b + p, "ISFT", 4)) wi->ours = l >= 9 && !memcmp(v, "Tape Deck", 9);
             else if (!memcmp(b + p, "ITRK", 4)) { char no[8]; info_text(no, sizeof no, v, l); wi->track_no = (uint16_t)atoi(no); }

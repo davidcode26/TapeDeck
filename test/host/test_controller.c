@@ -107,6 +107,7 @@ esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first, bool sh
 esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first, bool sh) { return player_play_list_at(ids, n, first, sh, 0); }
 bool queue_save(const char *p, const uint32_t *ids, uint32_t n) { (void)p; note("tape %s", list(ids, n)); return true; }
 uint32_t queue_load(const char *p, uint32_t **ids) { (void)p; *ids = malloc(12); memcpy(*ids, (uint32_t[]){ 3, 2, 0 }, 12); return 3; }
+void player_change_list(uint32_t *ids, uint32_t n) { note("change %s", list(ids, n)); free(ids); }
 esp_err_t player_radio(const station_t *s) { note("radio %s", s->name); s_radio = true; s_id = LIB_NONE; const td_now_playing_t np = { .radio = true, .id = LIB_NONE }; td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np); plays(); return 0; }
 bool player_radio_on(void) { return s_radio; }
 int media_probe(const char *p, media_info_t *mi) { (void)p; memset(mi, 0, sizeof *mi); return 0; }
@@ -215,6 +216,26 @@ static void picks(const uint32_t *ids, uint32_t n, uint32_t first)
 {
     td_list_req_t r = { .ids = malloc(n * 4), .n = n, .first = first };
     memcpy(r.ids, ids, n * 4); stop(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); IS(DECK_PLAYING); s_deck = true;
+}
+
+/* the mix from the library: while it plays, what is put on it or taken off is heard, without PLAY */
+static void mixes(td_event_id_t id, const uint32_t *ids, uint32_t n)
+{
+    td_list_req_t r = { .ids = malloc(n * 4 + 4), .n = n, .first = LIB_NONE, .mix = true };
+    if (n) memcpy(r.ids, ids, n * 4);
+    clear(); event(id, &r, sizeof r);
+}
+static void live_mix(void)
+{
+    stop(); s_deck = true;
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 3 }, 1); OK(!did("change") && !did("tape"));           /* another tape is in */
+    mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2 }, 2); OK(did("play 1 at 0 of 1,2,"));
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 1, 2, 3 }, 3); OK(did("change 1,2,3,") && did("tape 1,2,3,") && !did("play "));
+    mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2, 3 }, 3); OK(!did("play ")); IS(DECK_PLAYING);     /* it does already */
+    key(TD_KEY_STOP); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 1, 3 }, 2); clear(); key(TD_KEY_PLAY); OK(did("play 1 at 5000 of 1,3,"));
+    mixes(TD_EVT_UI_MIX, NULL, 0); OK(!did("change") && !did("tape")); IS(DECK_PLAYING);        /* all put back: the tape goes on */
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(!did("change"));                             /* a new mix */
+    picks((uint32_t[]){ 1, 6 }, 2, 1); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 2 }, 2); OK(!did("change"));
 }
 
 static void left_off(void)
@@ -421,6 +442,7 @@ int main(void)
     app_controller_init();
     for (int i = 0; i < 2000 && !run(); i++) usleep(1000);    /* the card has been looked through */
     left_off();
+    live_mix();
     eject();
     skipping();
     winding();

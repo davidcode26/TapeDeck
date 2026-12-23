@@ -46,6 +46,7 @@ bool bt_source_speaker_supports_aac(void) { return false; }
 void bt_source_stream_start(void) {}
 void bt_source_stream_stop(void) {}
 bool bt_source_streaming(void) { return false; }
+uint32_t bt_source_delay_ms(void) { return 150; }
 esp_err_t bt_source_send(const uint8_t *d, size_t n, uint16_t f, uint32_t ts) { (void)d; (void)n; (void)f; (void)ts; return ESP_ERR_INVALID_STATE; }
 
 bool bt_mic_known(void) { return false; }

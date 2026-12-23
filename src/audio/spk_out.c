@@ -3,6 +3,7 @@
 #include "audio/usb_mic.h"
 #include "audio/voice_mix.h"
 #include "board/board.h"
+#include "dsp/chan_mix.h"
 #include "esp_codec_dev.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -23,8 +24,9 @@ static const char *TAG = "speaker";
 
 static SemaphoreHandle_t s_lock;            /* start, stop, select: player and controller */
 static SemaphoreHandle_t s_done;
-static vm_t *s_vm;                          /* these four once and for all: nothing to run out of later */
-static int16_t *s_in, *s_out;
+static vm_t *s_vm;                          /* these once and for all: nothing to run out of later */
+static int16_t *s_in, *s_out, *s_one;
+static cm_t *s_cm;                          /* only where the output isn't stereo */
 static uint8_t *s_raw;                      /* 10 ms of the USB microphone, up to 32 channels: in PSRAM */
 static StreamBufferHandle_t s_music;
 static _Atomic bool s_selected, s_running, s_singing;
@@ -91,6 +93,10 @@ static void mix_task(void *arg)
         size_t got = xStreamBufferReceive(s_music, out, BYTES, 0);
         memset((uint8_t *)out + got, 0, BYTES - got);
         vm_mix(vm, out, mic == SING_BOARD ? in : NULL, s_level, s_echo);
+        if (s_cm) {                                                        /* one speaker: all of it on both of the codec's slots */
+            cm_run(s_cm, out, STEP, s_one);
+            for (int i = 0; i < STEP; i++) out[2 * i] = out[2 * i + 1] = s_one[i];
+        }
         esp_codec_dev_write(dev, out, BYTES);
     }
     if (mic == SING_USB) { vm_usb_close(vm); usb_mic_stop(); }
@@ -117,6 +123,16 @@ static bool ready(void)
     if (!s_in) s_in = heap_caps_malloc(BYTES, MALLOC_CAP_INTERNAL);
     if (!s_out) s_out = heap_caps_malloc(BYTES, MALLOC_CAP_INTERNAL);
     if (!s_raw) s_raw = heap_caps_malloc(STEP * UA_MAX_FRAME, MALLOC_CAP_SPIRAM);
+    if (BOARD_SPK_CHANNELS != 2 && !s_cm) {
+        if (!s_one) s_one = heap_caps_malloc(BYTES / 2, MALLOC_CAP_INTERNAL);
+        cm_t *c = s_one ? heap_caps_malloc(sizeof *c, MALLOC_CAP_SPIRAM) : NULL;
+        if (!c) return false;
+        cm_map_t in, to;
+        cm_default(&in, 2);
+        cm_default(&to, BOARD_SPK_CHANNELS);
+        cm_setup(c, &in, &to, SPK_RATE);
+        s_cm = c;
+    }
     return s_lock && s_done && s_music && s_vm && s_in && s_out && s_raw;
 }
 

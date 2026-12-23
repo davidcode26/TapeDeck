@@ -207,7 +207,7 @@ rn_result_t render_convert(const char *in, const char *out, rn_to_t to, unsigned
              m->channels == 1 ? "" : "s", m->bits, m->rate / 1000.0);
     if (p->mi.has_cover) media_cover(in, &art, &art_len);
     const rec_tags_t tags = { .title = p->mi.title, .artist = p->mi.artist, .album = p->mi.album, .genre = p->mi.genre,
-                              .recorded = p->w.recorded, .source = p->mi.source, .place = p->mi.place, .comment = comment, .encoder = FW_NAME, .track_no = p->mi.track_no,
+                              .recorded = p->w.recorded, .source = p->mi.source, .from = media_from_word(p->mi.from), .place = p->mi.place, .comment = comment, .encoder = FW_NAME, .track_no = p->mi.track_no,
                               .track_total = p->mi.track_total, .cover_jpeg = art, .cover_len = art_len };
     if (to == RN_TO_FLAC) {
         rc = flac_can(m) ? RN_ERR_WRITE : RN_ERR_KIND;
@@ -355,7 +355,7 @@ static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsi
     if (mi->has_cover) media_cover(in, &art, &art_len);
     char title[sizeof mi->title + 16];
     snprintf(title, sizeof title, "%s (%s)", mi->title, fx ? "edited" : "speech");
-    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = mi->album, .genre = mi->genre, .source = mi->source, .place = mi->place, .encoder = FW_NAME,
+    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = mi->album, .genre = mi->genre, .source = mi->source, .from = media_from_word(mi->from), .place = mi->place, .encoder = FW_NAME,
                               .comment = fx ? "Edited with Tape Deck" : "Noise reduced by Tape Deck", .track_no = mi->track_no, .track_total = mi->track_total,
                               .cover_jpeg = art, .cover_len = art_len };
     j->in_ch = mi->channels;

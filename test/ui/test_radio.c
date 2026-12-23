@@ -134,7 +134,7 @@ static void on_the_deck(void)
     state(DECK_PAUSED, TD_PLAY_WAITING); ui_set_now_playing(&r); run(600); shot("radio_tuning");
     OK(sees("TUNING"));
     s_radio = RADIO_ON; state(DECK_PLAYING, TD_PLAY_PLAYING); ui_radio_changed(); ui_set_play_pos(5000); run(600); shot("radio_on_air");
-    OK(sees("ON AIR"));
+    OK(sees("PLAYING"));
     turned(d); OK(!d[0] && !d[1]);                                   /* no tape runs */
     strcpy(r.title, "Paper Lanterns"); strcpy(r.artist, "Juniper Heights"); ui_set_now_playing(&r); run(600); shot("radio_song");
     OK(!sees("SPLIT") && sees("VOL+"));

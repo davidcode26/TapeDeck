@@ -341,7 +341,7 @@ int main(void)
     recorder_radio_codec(&plus); for (int i = 0; i < 100; i++) { memset(fr, 0x21, 300); fr[1] = (uint8_t)i; CHECK(recorder_radio_frame(fr, 300) == 0); }
     recorder_stop(); CHECK(!recorder_radio());
     CHECK(s_nsaved == 4 && !s_ndisc && !s_nerr);
-    CHECK(media_probe(s_saved[0].path, &mi) == 0 && strstr(s_saved[0].path, "/KEXP 90.3 Seattle/") && strstr(s_saved[0].path, ".mp3") && mi.frame_count == 400 && mi.ours && mi.partial && !strcmp(mi.title, "J\xc3\xb3ga") && !strcmp(mi.artist, "Bj\xc3\xb6rk") && !strcmp(mi.album, "KEXP 90.3 Seattle") && !strcmp(mi.source, "KEXP 90.3 Seattle"));
+    CHECK(media_probe(s_saved[0].path, &mi) == 0 && mi.from == FROM_RADIO && strstr(s_saved[0].path, "/KEXP 90.3 Seattle/") && strstr(s_saved[0].path, ".mp3") && mi.frame_count == 400 && mi.ours && mi.partial && !strcmp(mi.title, "J\xc3\xb3ga") && !strcmp(mi.artist, "Bj\xc3\xb6rk") && !strcmp(mi.album, "KEXP 90.3 Seattle") && !strcmp(mi.source, "KEXP 90.3 Seattle"));
     CHECK(media_probe(s_saved[1].path, &mi) == 0 && mi.frame_count == 300 && !mi.partial && !strcmp(mi.title, "News at ten") && !strcmp(mi.artist, "KEXP 90.3 Seattle"));
     CHECK(media_probe(s_saved[2].path, &mi) == 0 && strlen(mi.title) == 19 && mi.title[4] == '-');
     CHECK(media_probe(s_saved[3].path, &mi) == 0 && mi.fmt == MF_M4A && mi.frame_count == 100 && mi.sample_rate == 24000 && mi.asc_len == 5 && mi.aac_object == 2 && mi.asc[2] == 0x56 && mi.asc[3] == 0xE5 && mi.asc[4] == 0x98);
@@ -396,7 +396,7 @@ int main(void)
         if (s_nerr != 1 || s_nsaved != 1 || s_lasterr != TD_REC_ERR_SD_FULL) fprintf(stderr, "kind %d: %d errors, last %d, %d saved, %llu free\n", kind, s_nerr, s_lasterr, s_nsaved, (unsigned long long)s_free);
         CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_SD_FULL && s_nsaved == 1 && recorder_full() && s_saved[0].duration_ms > 1000);
         s_eat = 0; recorder_stop(); CHECK(s_nsaved == 1 && s_nerr == 1);
-        CHECK(media_probe(s_saved[0].path, &mi) == 0 && mi.duration_ms + 30 > s_saved[0].duration_ms && mi.duration_ms < s_saved[0].duration_ms + 30);
+        CHECK(media_probe(s_saved[0].path, &mi) == 0 && mi.from == (radio ? FROM_RADIO : FROM_LIVE) && mi.duration_ms + 30 > s_saved[0].duration_ms && mi.duration_ms < s_saved[0].duration_ms + 30);
         if (!radio) { s_go = true; mic_stop(); }
     }
     /* ---- writing fails in the middle: said once, nothing hangs, and at the next start all of it that was written is saved, with its name ---- */
@@ -416,7 +416,7 @@ int main(void)
         const int before = s_nsaved;
         CHECK(recorder_init() == 0);                                   /* the next start */
         if (s_nsaved != 1 || before) fprintf(stderr, "kind %d: %d saved at once, %d in all\n", kind, before, s_nsaved);
-        CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.duration_ms > 1000 && !strcmp(mi.artist, radio ? "Artist" : "Microphones"));
+        CHECK(s_nsaved == 1 && media_probe(s_saved[0].path, &mi) == 0 && mi.duration_ms > 1000 && mi.from == (radio ? FROM_RADIO : FROM_LIVE) && !strcmp(mi.artist, radio ? "Artist" : "Microphones"));
         if (!radio) { s_go = true; mic_stop(); }
     }
     { DIR *d = opendir(TD_REC_DIR); struct dirent *e; while ((e = readdir(d))) CHECK(e->d_name[0] == '.'); closedir(d); }           /* nothing is left lying about */
