@@ -61,7 +61,7 @@ static struct {
     lv_point_t from;
     uint32_t down_at;
     int      axis, vol_y;                    /* 0 not settled, 1 sideways, 2 up and down */
-    bool     can_next, turning;
+    bool     can_next, stopped, turning;
     uint32_t turn;                           /* degrees */
     char     vol[24];
     uint32_t vol_at, hint_at;
@@ -439,7 +439,8 @@ static const char *clock_of(char *b, size_t n, uint32_t ms)
 void ui_case_now(const case_now_t *n)
 {
     char b[200];
-    k.can_next = n->can_next;
+    k.can_next = n->can_next && !n->stopped;
+    k.stopped = n->stopped;
     k.turning = n->turning;
     ui_label(k.time, clock_of(b, sizeof b, n->pos_ms));
     ui_label(k.len, n->duration_ms ? clock_of(b, sizeof b, n->duration_ms) : "");
@@ -448,7 +449,9 @@ void ui_case_now(const case_now_t *n)
     lv_color_t c = C_AMBER3;
     if (n->say) { snprintf(b, sizeof b, "%s", n->say); c = C_AMBER; }
     else if (k.vol[0] && lv_tick_elaps(k.vol_at) < 1500) { snprintf(b, sizeof b, "%s", k.vol); c = C_AMBER; }
+    else if (n->stopped && k.hint_at && lv_tick_elaps(k.hint_at) < 6000) snprintf(b, sizeof b, "Up, down: volume\nTap: deck  \xE2\x80\xA2  Tap reels: play");
     else if (k.hint_at && lv_tick_elaps(k.hint_at) < 6000) snprintf(b, sizeof b, "Swipe: songs  \xE2\x80\xA2  Up, down: volume\nTap: deck  \xE2\x80\xA2  Tap reels: pause");
+    else if (n->stopped) { snprintf(b, sizeof b, "STOPPED"); c = C_AMBER; }
     else if (n->paused) { snprintf(b, sizeof b, "PAUSED"); c = C_AMBER; }
     else if (n->next) snprintf(b, sizeof b, "NEXT\n%s", n->next);
     else snprintf(b, sizeof b, "NEXT\nEnd of the tape");
@@ -487,7 +490,7 @@ static void touch_cb(lv_event_t *e)
         }
         if (k.axis == 1 && (k.move == REST || k.move == DRAG)) {
             k.move = DRAG;
-            at_x(k.img, dx < 0 && !k.can_next ? dx / 4 : dx);       /* nothing follows: it holds back */
+            at_x(k.img, k.stopped || (dx < 0 && !k.can_next) ? dx / 4 : dx);       /* nothing follows: it holds back */
         }
         if (k.axis == 2) {
             k.held = true;
@@ -501,7 +504,7 @@ static void touch_cb(lv_event_t *e)
     k.held = false;
     if (k.move == DRAG) {
         const bool far = LV_ABS(dx) >= FAR_PX || (LV_ABS(dx) >= FLICK_PX && lv_tick_elaps(k.down_at) < FLICK_MS);
-        const bool counts = code == LV_EVENT_RELEASED && far && (dx > 0 || k.can_next);
+        const bool counts = code == LV_EVENT_RELEASED && far && !k.stopped && (dx > 0 || k.can_next);
         if (counts) show_cue(dx < 0 ? 1 : -1);               /* also back to the beginning of this song */
         if (counts && k.song(dx < 0 ? 1 : -1)) leave(dx < 0 ? -1 : 1);
         else slide(0, IN);

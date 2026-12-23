@@ -5,6 +5,7 @@
  *   swipe left / right   the next / previous song: the case goes with the finger
  *   swipe up / down      the volume
  *   tap                  puts it away; on the reels below: pause
+ * With the tape stopped it stays on its song, and the reels start it.
  * Call under the display lock.
  */
 #include "lib/artwork.h"
@@ -19,7 +20,7 @@ typedef struct {
     bool        turning, paused;
     const char *next;                /* the song that comes next, or NULL */
     const char *say;                 /* a passing message, or NULL */
-    bool        can_next;
+    bool        can_next, stopped;
 } case_now_t;
 
 lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int step), void (*volume)(int step), void (*pause)(void));   /* a screen. song: false if no other one will come */

@@ -121,6 +121,24 @@ int main(void)
     deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(500);
     OK(!ui_case_is_open() && !k.pic && k.art);            /* the tape stays in the deck */
 
+    /* and so its case can be opened, but it stays on its song; the reels play it */
+    deck(DECK_STOPPED, TD_PLAY_STOPPED); run(300);
+    const int was_ff = s_keys[TD_KEY_FF], was_rew = s_keys[TD_KEY_REW], jumps = s_jumps, was_pause = s_keys[TD_KEY_PAUSE];
+    tap_on(ui_cassette_photo(u.cassette)); run(600);
+    OK(ui_case_is_open() && !strcmp(k.title, k_song[3].title));
+    shot("case_stopped");
+    down(600, 200); drag(200, 210, 200); up(); run(400);
+    down(200, 200); drag(600, 210, 200); up(); run(400);
+    OK(at_rest() && lv_obj_is_hidden(k.cue) && s_keys[TD_KEY_FF] == was_ff && s_keys[TD_KEY_REW] == was_rew && s_jumps == jumps);
+    run(6000); shot("case_stopped_later");
+    OK(!strcmp(lv_label_get_text(k.text), "STOPPED"));
+    tap(60, 450);
+    OK(s_keys[TD_KEY_PLAY] == 1 && s_keys[TD_KEY_PAUSE] == was_pause && ui_case_is_open());
+    deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(200); deck(DECK_PLAYING, TD_PLAY_PLAYING); run(300);
+    OK(ui_case_is_open());
+    deck(DECK_STOPPED, TD_PLAY_STOPPED); run(500);
+    OK(!ui_case_is_open());
+
     /* nor while recording */
     ui_set_state(DECK_RECORDING); OK(!k.art); art("sunset"); run(300);
     tap(400, 130); run(400);

@@ -302,6 +302,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    **History**, so what you play with History off, or erase, counts as never played.
 8. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
    and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
+   With the tape stopped the case opens too: it stays on its song, and the reels play it.
    The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.
 9. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
@@ -577,6 +578,14 @@ microphone and the local network, after a rebuild perhaps again.
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
 
 ## The deck on an iPhone
+
+![The deck on an iPhone held sideways: the cassette with a song's title and cover on its label, beside an amber display that says PLAYING, over a long level meter and wide keys](docs/screens/iphone-deck.png)
+
+| | |
+|:---:|:---:|
+| ![The tape's case on an iPhone: the cover large, with the title, artist and album beside it in marker](docs/screens/iphone-cover.png)<br>The cover, a tap away | ![An album in the iPhone's library: its cover beside its four songs in two columns](docs/screens/iphone-album.png)<br>An album in the library |
+
+*Taken in the simulator, an iPhone 16 Pro. The songs are the made-up ones that come with the app.*
 
 The same code as an iPhone app, held sideways. The deck is as high as the phone's screen and uses the extra width of a long one: more room for the display, more lights
 in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new:** tried mostly in the simulator, and recording with the phone's microphone isn't tested yet.

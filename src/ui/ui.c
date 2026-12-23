@@ -420,6 +420,7 @@ static void refresh_battery(void)
 
 /* ---- the cover, and the case of the tape --------------------------------------------- */
 static bool case_fits(void) { return (u.state == DECK_PLAYING || u.state == DECK_PAUSED) && !u.radio; }
+static bool case_rests(void) { return rests() && !rests_radio(); }              /* a stopped tape has one, too */
 
 static void refresh_stripes(void)
 {
@@ -455,7 +456,7 @@ static bool case_song(int step)
 }
 
 static void case_volume(int step) { td_key(step > 0 ? TD_KEY_VOL_UP : TD_KEY_VOL_DOWN, false); }
-static void case_pause(void)      { td_key(TD_KEY_PAUSE, false); }
+static void case_pause(void)      { td_key(case_rests() ? TD_KEY_PLAY : TD_KEY_PAUSE, false); }
 
 static void refresh_case(void)
 {
@@ -470,7 +471,7 @@ static void refresh_case(void)
         .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
         .next = v.next != QUEUE_NONE ? library_text(v.next, LIB_TITLE) : NULL,
         .say = u.flash_until || u.notice[0] ? lv_label_get_text(u.vfd_msg) : NULL,
-        .can_next = queue_next(repeat, true) != QUEUE_NONE,
+        .can_next = queue_next(repeat, true) != QUEUE_NONE, .stopped = case_rests(),
     };
     ui_case_now(&n);
 }
@@ -478,7 +479,7 @@ static void refresh_case(void)
 static void cassette_cb(lv_event_t *e);
 static void photo_cb(lv_event_t *e)
 {
-    if (!case_fits()) { cassette_cb(e); return; }
+    if (!case_fits() && !(case_rests() && ui_case_ready())) { cassette_cb(e); return; }
     if (!ui_case_ready() || !ui_case_open()) return;
     lv_screen_load_anim(u.scr_case, LV_SCREEN_LOAD_ANIM_MOVE_TOP, 200, 0, false);
     refresh_case();
@@ -594,7 +595,12 @@ static void refresh_label(void)
     ui_cassette_set_footer(u.cassette, foot);
     refresh_type();
     refresh_stripes();
-    if (!case_fits()) { case_away(); return; }
+    /* put away when the tape ends or is stopped; one that was opened after that stays, also while PLAY looks for the speaker */
+    static bool played;
+    const bool plays = case_fits();
+    if (!plays && (played || !case_rests())) case_away();
+    played = plays;
+    if (!plays && !case_rests()) return;
     const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot };
     ui_case_set_label(&l);
 }
