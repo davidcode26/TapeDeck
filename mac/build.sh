@@ -49,7 +49,7 @@ C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) -
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) o/ff/ff.o o/ff/ffunicode.o
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 deck: \$(O) lvgl.a
-	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework Security
+	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework UniformTypeIdentifiers -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework Security
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init

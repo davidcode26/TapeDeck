@@ -314,7 +314,7 @@ bool board_battery_read(board_battery_t *o)
 }
 
 /* ---- USB: nothing is plugged in ---- */
-esp_err_t uc_run(void) { return ESP_OK; }
+esp_err_t uc_run(void) { mac_ready = true; return ESP_OK; }      /* called when the rest has started */
 bool      uc_plugged(void) { return false; }
 esp_err_t usb_mic_init(void) { return ESP_OK; }
 bool      usb_mic_ready(void) { return false; }

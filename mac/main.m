@@ -17,6 +17,7 @@ long mac_zone;                                          /* s east of Greenwich *
 @interface DeckView : NSView
 @end
 static DeckView *s_view;
+static bool s_over;                                     /* files are being held over it */
 
 static void draw(CGContextRef c, CGRect at)
 {
@@ -40,6 +41,7 @@ static void draw(CGContextRef c, CGRect at)
     const CGFloat k = CGContextGetCTM(c).a;             /* the screen's pixels for one of the deck's */
     CGContextSetInterpolationQuality(c, k == round(k) ? kCGInterpolationNone : kCGInterpolationHigh);
     draw(c, CGRectMake(RIM, RIM, LCD_W, LCD_H));
+    if (s_over) { [[NSColor colorWithRed:1 green:0.7 blue:0.26 alpha:1] setStroke]; NSBezierPath *b = [NSBezierPath bezierPathWithRect:NSInsetRect(self.bounds, 5, 5)]; b.lineWidth = 6; [b stroke]; }
     [(mac_led ? NSColor.redColor : [NSColor colorWithWhite:0.2 alpha:1]) setFill];
     [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(LCD_W + RIM - 14, LCD_H + RIM + 4, 6, 6)] fill];
 }
@@ -52,6 +54,16 @@ static void draw(CGContextRef c, CGRect at)
 - (void)mouseDragged:(NSEvent *)e { [self touch:e down:YES]; }
 - (void)mouseUp:(NSEvent *)e { [self touch:e down:NO]; }
 - (BOOL)acceptsFirstResponder { return YES; }
+- (void)over:(bool)on { s_over = on; self.needsDisplay = YES; }
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)i
+{
+    if (![i.draggingPasteboard canReadObjectForClasses:@[NSURL.class] options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }]) return NSDragOperationNone;
+    [self over:true];
+    return NSDragOperationCopy;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)i { [self over:false]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)i { [self over:false]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)i { return mac_drop(i.draggingPasteboard); }
 - (void)keyDown:(NSEvent *)e
 {
     if (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) { [super keyDown:e]; return; }
@@ -140,7 +152,7 @@ void mac_first_songs(void)                              /* what build.sh has put
 }
 
 /* "Tape Deck --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
- * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
+ * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
  * its name and the pixels in base64: the sandbox lets the app write nowhere else. mac/click.py makes files of them. */
 static void *script(void *arg)
 {
@@ -185,6 +197,12 @@ static void *script(void *arg)
             }
             fprintf(stderr, "ticked: that is all\n");
         });
+        else if (sscanf(l, "drop %299[^\n]", f) == 1) {
+            NSPasteboard *p = [NSPasteboard pasteboardWithUniqueName];
+            [p writeObjects:@[[NSURL fileURLWithPath:@(f)]]];
+            if (!mac_drop(p)) fprintf(stderr, "nothing to drop: %s\n", f);
+            [p releaseGlobally];
+        }
         else if (sscanf(l, "battery %d %299s", &x, f) == 2) mac_battery(x, !strcmp(f, "in"));
         else if (!strncmp(l, "boot", 4)) mac_boot_button(false);
         else if (!strncmp(l, "quit", 4)) break;
@@ -223,6 +241,7 @@ static void *script(void *arg)
     }
     return YES;
 }
+- (void)applicationWillTerminate:(NSNotification *)n { mac_drop_end(); }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 @end
 
@@ -287,6 +306,7 @@ int main(int argc, const char **argv)
         w.title = @"Tape Deck";
         w.releasedWhenClosed = NO;
         w.contentView = s_view = [[DeckView alloc] initWithFrame:r];
+        [s_view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         size_window();
         [w center];
         fprintf(stderr, "window: %.0f points wide\n", w.frame.size.width);

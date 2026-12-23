@@ -506,6 +506,8 @@ microphone and the local network, after a rebuild perhaps again.
   Its title says when the deck's Wi-Fi is on and when the deck sleeps.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
+- **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
+  `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
 - **SD card:** `Tape Deck Card.img`, 64 GB exFAT that takes only the room of what's on it, worked on by the firmware's own FAT driver. A new one comes with
   17 made-up songs. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
   into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.

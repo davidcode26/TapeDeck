@@ -44,3 +44,11 @@ void mac_card_in_use(void);                             /* macOS has it mounted 
 void mac_first_songs(void);                             /* the card is new and empty */
 /* card.c */
 bool mac_card_put(const char *from, const char *to);
+extern _Atomic bool mac_card_stop;                      /* give up what is being copied */
+/* drop.m: songs dropped on the window */
+extern _Atomic bool mac_ready;                          /* the deck has started, card and all */
+void mac_drop_end(void);
+#ifdef __OBJC__
+@class NSPasteboard;
+bool mac_drop(NSPasteboard *p);                         /* false: no files */
+#endif

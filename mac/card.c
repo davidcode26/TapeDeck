@@ -261,15 +261,20 @@ struct dirent *card_readdir(DIR *dir)
 int card_closedir(DIR *dir) { struct dir *d = (struct dir *)(void *)dir; const int r = no(f_closedir(&d->d)); free(d); return r; }
 
 /* ---- from the Mac onto it ---- */
+_Atomic bool mac_card_stop;
 bool mac_card_put(const char *from, const char *to)     /* folders are made as needed */
 {
     char dir[300];
     for (const char *s = to + strlen(BOARD_SD_ROOT) + 1; (s = strchr(s, '/')); s++) { snprintf(dir, sizeof dir, "%.*s", (int)(s - to), to); card_mkdir(dir, 0777); }
     FILE *a = fopen(from, "rb"), *b = a ? card_fopen(to, "wb") : NULL;
-    static char buf[65536];
-    bool ok = b != NULL;
-    for (size_t n; ok && (n = fread(buf, 1, sizeof buf, a));) ok = fwrite(buf, 1, n, b) == n;
+    const size_t cap = 65536;
+    char *buf = malloc(cap);
+    bool ok = b && buf;
+    for (size_t n; ok && (n = fread(buf, 1, cap, a));) ok = fwrite(buf, 1, n, b) == n && !mac_card_stop;
+    if (ok && ferror(a)) ok = false;
     if (b && fclose(b)) ok = false;
+    if (b && !ok) card_remove(to);
     if (a) fclose(a);
+    free(buf);
     return ok;
 }
