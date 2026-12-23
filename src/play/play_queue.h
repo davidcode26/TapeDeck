@@ -17,6 +17,10 @@ uint32_t queue_pos(void);
 /* what follows; QUEUE_NONE: the tape ends. user: F.FWD, which goes round and leaves a repeated song */
 uint32_t queue_next(uint8_t repeat, bool user);
 
+/* a list of songs in a file, for the tape that is in. n = 0: no file. queue_load: malloc'd, returns how many, 0 for a damaged one */
+bool     queue_save(const char *path, const uint32_t *ids, uint32_t n);
+uint32_t queue_load(const char *path, uint32_t **ids);
+
 /* anyone's */
 typedef struct {
     uint32_t len, pos;

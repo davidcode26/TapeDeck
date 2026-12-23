@@ -90,11 +90,33 @@ static void size_window(void)
     s_view.needsDisplay = YES;
 }
 
+void mac_bluetooth_settings(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        const bool ok = [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.BluetoothSettings"]];
+        fprintf(stderr, "mac: %s\n", ok ? "Bluetooth settings" : "macOS doesn't open its Bluetooth settings");
+    });
+}
+
 void mac_redraw(void)
 {
     static _Atomic bool asked;
     if (atomic_exchange(&asked, true)) return;
     dispatch_async(dispatch_get_main_queue(), ^{ asked = false; s_view.needsDisplay = YES; });
+}
+
+/* what the deck does without a sign of its own, in the window's title */
+void mac_says(bool asleep, bool on);
+void mac_says(bool asleep, bool on)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static bool now[2];
+        now[asleep] = on;
+        NSMutableArray *a = [NSMutableArray array];
+        if (now[0]) [a addObject:@"Wi-Fi"];
+        if (now[1]) [a addObject:@"asleep"];
+        s_view.window.title = a.count ? [@"Tape Deck — " stringByAppendingString:[a componentsJoinedByString:@" · "]] : @"Tape Deck";
+    });
 }
 
 /* ---- the card ---- */
@@ -118,7 +140,7 @@ void mac_first_songs(void)                              /* what build.sh has put
 }
 
 /* "Tape Deck --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
- * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
+ * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
  * its name and the pixels in base64: the sandbox lets the app write nowhere else. mac/click.py makes files of them. */
 static void *script(void *arg)
 {
@@ -142,6 +164,7 @@ static void *script(void *arg)
         }
         else if (sscanf(l, "type %299[^\n]", f) == 1) { for (char *c = f; *c; c++) mac_key(*c); usleep(300000); }
         else if (sscanf(l, "key %d", &x) == 1) { mac_key((char)x); usleep(300000); }
+        else if (!strncmp(l, "title", 5)) dispatch_sync(dispatch_get_main_queue(), ^{ fprintf(stderr, "title: %s\n", s_view.window.title.UTF8String); });
         else if (sscanf(l, "wait %d", &ms) == 1) usleep((useconds_t)ms * 1000);
         else if (sscanf(l, "picture %299[^\n]", f) == 1) {
             NSData *d = mac_lit ? [NSData dataWithBytes:mac_screen length:sizeof mac_screen] : [NSMutableData dataWithLength:sizeof mac_screen];
@@ -179,7 +202,7 @@ static void *script(void *arg)
 - (void)bootLong:(id)s { mac_boot_button(true); }
 - (void)plug:(id)s { int p; bool in; if (mac_battery_get(&p, &in)) mac_battery(p, !in); }
 - (void)level:(NSMenuItem *)s { int p; bool in; mac_battery_get(&p, &in); mac_battery((int)s.tag, in); }     /* plugged in it charges from there */
-- (void)showCard:(id)s { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@"Tape Deck Card.img"]]]; }
+- (void)showCard:(id)s { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@"Tape Deck Card.img"].absoluteURL]]; }        /* the Finder makes nothing of a relative one */
 - (void)picture:(id)s
 {
     NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:LCD_W pixelsHigh:LCD_H bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO

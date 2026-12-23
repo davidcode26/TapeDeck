@@ -70,8 +70,8 @@ static uint32_t my_address(void)
 }
 esp_err_t esp_wifi_init(const wifi_init_config_t *c) { (void)c; return ESP_OK; }
 esp_err_t esp_wifi_deinit(void) { return ESP_OK; }
-esp_err_t esp_wifi_start(void) { s_radio = true; return ESP_OK; }
-esp_err_t esp_wifi_stop(void) { s_radio = s_online = false; cut_all(); return ESP_OK; }
+esp_err_t esp_wifi_start(void) { s_radio = true; mac_says(false, true); return ESP_OK; }
+esp_err_t esp_wifi_stop(void) { s_radio = s_online = false; mac_says(false, false); cut_all(); return ESP_OK; }
 esp_err_t esp_wifi_set_config(int itf, wifi_config_t *c) { (void)itf; memcpy(s_want, c->sta.ssid, 32); s_want[32] = 0; return ESP_OK; }
 static void connect_task(void *arg)
 {

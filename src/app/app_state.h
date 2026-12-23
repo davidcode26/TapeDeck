@@ -8,6 +8,7 @@
  *
  * Record and play are mutually exclusive (one A2DP role at a time).
  */
+#include "radio/stations.h"
 #include "app/app_events.h"
 
 typedef enum {
@@ -56,6 +57,9 @@ typedef struct { uint32_t id; uint32_t pos_ms; } deck_resume_t;
 void           app_resume_get(deck_resume_t *r);
 void           app_resume_set(uint32_t id, uint32_t pos_ms);   /* writes NVS only if it moved a lot */
 void           app_resume_flush(void);                         /* writes NVS if anything changed */
+/* What was listened to last, a song or the radio: PLAY goes on with that, also after a restart. */
+bool           app_station_get(station_t *s);                  /* false: it was a song, the one above */
+void           app_station_set(const station_t *s);            /* NULL: a song plays */
 
 void           app_state_init(void);
 deck_state_t   app_state_get(void);

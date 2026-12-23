@@ -9,6 +9,7 @@
 #include "bt/bt_sink.h"
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
+#include "play/play_queue.h"
 #include "play/player.h"
 #include "radio/directory.h"
 #include "radio/radio.h"
@@ -101,6 +102,7 @@ static void next_monitor(void)
 static bool is_play_state(deck_state_t s) { return s == DECK_SPEAKER_PICK || s == DECK_PLAYING || s == DECK_PAUSED; }
 static bool     s_kept;                    /* the song that plays has been looked at by keep_served */
 static uint32_t s_last_id = LIB_NONE;      /* last song played: PLAY resumes the list there */
+static uint32_t s_last_ms;                 /* and where in it, for a server's: those aren't in app_resume */
 
 /* ---- the board's own speaker and a USB one, first in the list; addresses no Bluetooth device has ---- */
 static const td_peer_t k_here = { .name = "This device", .rssi = -40 };
@@ -252,7 +254,7 @@ static void start_radio_tape(void)
 
 static void say_if_waiting(void)
 {
-    if (!player_can_start()) ui_flash("Calling the speaker. For another, tap the top right");
+    if (!player_can_start()) ui_note("Calling the speaker. For another, tap the top right");
 }
 
 static void tune(const station_t *s)
@@ -261,6 +263,7 @@ static void tune(const station_t *s)
     end_radio_tape();
     s_told = false;
     say_if_waiting();
+    app_station_set(s);
     player_radio(s);
 }
 
@@ -297,16 +300,57 @@ static void radio_event(void)
 }
 
 static bool s_scanning;                    /* a library scan is running */
+
+/* The tape that is in: the songs picked last, whether an album, a mix or three tapes, in their own order. NULL: the whole library.
+ * The card has it too, for after a restart; without a server's songs, which are other ones by then. */
+#define TAPE_FILE TD_ROOT "/.tape"
+static uint32_t *s_tape, s_ntape;
+static void tape_is(const uint32_t *ids, uint32_t n)
+{
+    free(s_tape);
+    s_tape = n ? malloc(n * sizeof *s_tape) : NULL;
+    s_ntape = s_tape ? n : 0;
+    if (!s_tape) { queue_save(TAPE_FILE, NULL, 0); return; }
+    memcpy(s_tape, ids, n * sizeof *ids);
+    uint32_t *card = malloc(n * sizeof *card), k = 0;
+    for (uint32_t i = 0; card && i < n; i++) if (!library_served(ids[i])) card[k++] = ids[i];
+    if (k && !queue_save(TAPE_FILE, card, k)) ESP_LOGW(TAG, "can't write down which tape is in");   /* k = 0: the last one of the card stays, as its song does */
+    free(card);
+}
+static bool on_tape(uint32_t id)
+{
+    for (uint32_t i = 0; i < s_ntape; i++) if (s_tape[i] == id) return true;
+    return false;
+}
+static bool play_tape(uint32_t id, uint32_t start_ms)
+{
+    if (!on_tape(id) || library_pos_of(id) == LIB_NONE) return false;      /* not from it, as after listening in the workbench */
+    uint32_t *ids = malloc(s_ntape * sizeof *ids);          /* the player's to keep */
+    if (!ids) return false;
+    memcpy(ids, s_tape, s_ntape * sizeof *ids);
+    enter_play();
+    end_radio_tape();
+    say_if_waiting();
+    player_play_list_at(ids, s_ntape, id, app_settings()->shuffle, start_ms);
+    return true;
+}
+
 static void play_from_at(uint32_t id, uint32_t start_ms);
 static void play_from(uint32_t id) { play_from_at(id, 0); }
 
-/* PLAY with nothing chosen: the song and spot from last time */
+/* PLAY with nothing chosen: the station, or the song and spot, from last time */
 static void play_resume(void)
 {
+    static station_t st;
+    if (app_station_get(&st)) { tune(&st); return; }
+    if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_show_browse(); return; }
     deck_resume_t r;
     app_resume_get(&r);
-    if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) play_from_at(r.id, r.pos_ms);
-    else play_from(s_last_id);
+    uint32_t id = s_last_id, ms = 0;
+    if (id != LIB_NONE && library_served(id)) ms = s_last_ms;
+    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { id = r.id; ms = r.pos_ms; }
+    for (uint32_t i = 0; i < s_ntape && (id == LIB_NONE || library_pos_of(id) == LIB_NONE); i++) id = s_tape[i], ms = 0;     /* its first song that is there */
+    if (!play_tape(id, ms)) play_from_at(id, ms);
 }
 
 static void play_from_at(uint32_t id, uint32_t start_ms)
@@ -629,15 +673,16 @@ static void on_key(const td_key_event_t *k)
         }
         else if (st == DECK_PLAYING) player_pause(true);
         else if (st == DECK_PAUSED) player_pause(false);
-        else if (k->key == TD_KEY_PLAY && (st == DECK_STOPPED || st == DECK_SPEAKER_PICK)) {
-            if (st == DECK_STOPPED && !library_count()) { enter_play(); ui_show_browse(); }
-            else play_resume();
-        }
+        else if (k->key == TD_KEY_PLAY && (st == DECK_STOPPED || st == DECK_SPEAKER_PICK)) play_resume();
         break;
     case TD_KEY_STOP:
         if (taping) { end_radio_tape(); break; }             /* once more for the radio */
         if (st == DECK_PLAYING || st == DECK_PAUSED) {
-            if (player_current_id() != LIB_NONE && !library_served(player_current_id())) app_resume_set(player_current_id(), player_position_ms());
+            if (player_current_id() != LIB_NONE) {
+                s_last_ms = player_position_ms();
+                if (!library_served(player_current_id())) app_resume_set(player_current_id(), s_last_ms);
+                ui_set_play_pos(s_last_ms);
+            }
             app_resume_flush();
             player_stop();
             go(DECK_SPEAKER_PICK);                    /* keep the speaker */
@@ -967,7 +1012,9 @@ static void handle(int32_t id, void *data)
             history_play_start(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->album, "", 0);
             break;
         }
+        app_station_set(NULL);
         s_last_id = np->id;
+        s_last_ms = 0;
         s_kept = false;
         if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */
         history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
@@ -996,6 +1043,7 @@ static void handle(int32_t id, void *data)
         if (player_winding()) history_play_moved(*(const uint32_t *)data);
         else history_play_pos(*(const uint32_t *)data);
         keep_served(*(const uint32_t *)data);
+        s_last_ms = *(const uint32_t *)data;
         if (player_current_id() != LIB_NONE && !library_served(player_current_id())) app_resume_set(player_current_id(), *(const uint32_t *)data);
         break;
     case TD_EVT_PLAYBACK_ART: {
@@ -1006,22 +1054,25 @@ static void handle(int32_t id, void *data)
     case TD_EVT_PLAYBACK_ENDED:
         deck_sound(SND_AUTOSTOP);
         app_resume_set(LIB_NONE, 0);          /* side B finished: start over next time */
+        s_last_ms = 0;
+        ui_set_play_pos(0);
         ui_flash("END OF TAPE");
         break;
 
     /* ---- touch requests ---- */
     case TD_EVT_UI_PLAY_TRACK:
+        tape_is(NULL, 0);
         play_from(*(const uint32_t *)data);
         ui_show_deck_anim();
         break;
     case TD_EVT_UI_PLAY_LIST: {
         const td_list_req_t *r = data;
+        tape_is(r->ids, r->n);
         enter_play();
         end_radio_tape();
         say_if_waiting();
         player_play_list(r->ids, r->n, r->first, r->shuffle);        /* takes the list */
-        ui_set_modes(r->shuffle, app_settings()->repeat);
-        ui_show_deck_anim();
+        ui_set_modes(r->shuffle, app_settings()->repeat);            /* the library or the calendar stays open, for another one */
         break;
     }
     case TD_EVT_UI_SAVE_LIST: {
@@ -1044,6 +1095,13 @@ static void handle(int32_t id, void *data)
             if (l->new_name) labels_used(LABEL_NAME, l->name);
             labels_used(LABEL_PLACE, l->place);
         } else ui_note("Couldn't save the name: try again");
+        break;
+    }
+    case TD_EVT_UI_DETAILS: {
+        const uint32_t id = *(const uint32_t *)data;
+        media_info_t *mi = malloc(sizeof *mi);
+        ui_details_read(id, mi && media_probe(library_text(id, LIB_PATH), mi) == 0 ? mi : NULL);
+        free(mi);
         break;
     }
     case TD_EVT_UI_DELETE: {
@@ -1300,5 +1358,11 @@ void app_controller_init(void)
     ui_set_modes(app_settings()->shuffle, app_settings()->repeat);
     ui_library_changed();
     ui_set_state(app_state_get());
+    s_ntape = queue_load(TAPE_FILE, &s_tape);
+    deck_resume_t r;                                    /* the tape from last time is still in */
+    app_resume_get(&r);
+    static station_t st;
+    if (app_station_get(&st)) ui_set_last_station(st.name, st.fm);
+    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
     start_scan();
 }

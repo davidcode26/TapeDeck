@@ -85,9 +85,12 @@ int main(int argc, char **argv)
     media_info_t m = probe("v23.mp3");
     CHECK(m.fmt == MF_MP3 && m.sample_rate == 44100 && m.channels == 2 && m.total_samples == 441000 * 6 && m.duration_ms == 60000);
     CHECK(!strcmp(m.title, "Jóga – 音楽") && !strcmp(m.artist, "Björk") && !strcmp(m.genre, "Rock") && m.track_no == 2 && m.track_total == 10);
+    CHECK(!strcmp(m.date, "1997") && m.kbps >= 32 && !m.vbr);
+    const uint16_t kbps = m.kbps;
     cover_is("v23.mp3", cover, cl);
     m = probe("v24.mp3");
     CHECK(!strcmp(m.title, "Été") && !strcmp(m.artist, "First") && !strcmp(m.genre, "Synthpop") && m.track_no == 7 && m.duration_ms == 60000);
+    CHECK(!strcmp(m.date, "2003-05-06") && m.vbr && m.kbps >= 32);
     cover_is("v24.mp3", cover, cl);
     m = probe("itunes.mp3");
     CHECK(strlen(m.title) == 127 && !strcmp(m.artist, "Plain"));
@@ -95,7 +98,7 @@ int main(int argc, char **argv)
     CHECK(!strcmp(m.title, "Old") && !strcmp(m.artist, "Timer"));
     cover_is("v22.mp3", cover, cl);
     m = probe("v1.mp3");
-    CHECK(!strcmp(m.title, "Señor") && !strcmp(m.artist, "Los Uno") && !strcmp(m.album, "LP") && !strcmp(m.genre, "Jazz") && m.track_no == 5);
+    CHECK(!strcmp(m.title, "Señor") && !strcmp(m.artist, "Los Uno") && !strcmp(m.album, "LP") && !strcmp(m.genre, "Jazz") && m.track_no == 5 && !strcmp(m.date, "1999") && m.kbps == kbps);
     m = probe("junk.mp3");
     CHECK(!m.title[0]);
     m = probe("low.mp3");

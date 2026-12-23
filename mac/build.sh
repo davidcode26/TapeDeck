@@ -39,7 +39,7 @@ S := $ROOT/src
 LV := $LVGL
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := \$(wildcard $HERE/*.c $HERE/*.m)
+MAC := \$(filter-out %/icon.m,\$(wildcard $HERE/*.c $HERE/*.m))
 FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
@@ -50,6 +50,11 @@ O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) o/ff/ff.
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 deck: \$(O) lvgl.a
 	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework Security
+# mac/devices.c stands in for these
+o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
+o/src/main.o: C += -Dapp_state_init=mac_state_init
+o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
+o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 lvgl.a: \$(LO)
 	@rm -f \$@; echo LVGL; ar rcs \$@ \$(LO)
 o/lv/%.o: \$(LV)/src/%.c
@@ -72,6 +77,10 @@ rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 [ -d "$CACHE/songs/Library" ] || python3 "$HERE/demo_songs.py" "$CACHE/songs/Library"
 cp -cR "$CACHE/songs/Library" "$APP/Contents/Resources/"
 cp "$HERE/Info.plist" "$APP/Contents/"
+if [ ! -f "$OUT/icon.icns" ] || [ "$HERE/icon.m" -nt "$OUT/icon.icns" ]; then
+  clang -fobjc-arc "$HERE/icon.m" -framework Cocoa -o "$OUT/icon" && "$OUT/icon" "$OUT/icon.iconset" && iconutil -c icns "$OUT/icon.iconset" -o "$OUT/icon.icns"
+fi
+cp "$OUT/icon.icns" "$APP/Contents/Resources/"
 cp "$OUT/deck" "$APP/Contents/MacOS/Tape Deck"
 if [ -z "$SAN" ]; then codesign -s - -f -o runtime --entitlements "$HERE/entitlements.plist" "$APP" 2>"$OUT/sign.log" || { cat "$OUT/sign.log" >&2; exit 1; }
 else codesign -s - -f "$APP" 2>"$OUT/sign.log" || { cat "$OUT/sign.log" >&2; exit 1; }; fi       # a sanitizer needs to get out of the sandbox

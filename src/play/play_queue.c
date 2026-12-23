@@ -1,5 +1,6 @@
 #include "play/play_queue.h"
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -62,4 +63,51 @@ bool queue_ahead(uint32_t k, uint32_t *at, uint32_t *id)
     }
     UNLOCK();
     return ok;
+}
+
+/* ---- the file: magic, how many, the ids, their sum ---- */
+#define MAGIC 0x45504154u                         /* "TAPE" */
+#define MOST  1000000u
+
+static uint32_t sum(const uint32_t *ids, uint32_t n)
+{
+    uint32_t h = 2166136261u ^ n;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ ids[i]) * 16777619u;
+    return h;
+}
+
+bool queue_save(const char *path, const uint32_t *ids, uint32_t n)
+{
+    char tmp[128];
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || n > MOST) return false;
+    if (!n) { remove(tmp); remove(path); return true; }
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    const uint32_t head[2] = { MAGIC, n }, end = sum(ids, n);
+    bool ok = fwrite(head, sizeof head, 1, f) == 1 && fwrite(ids, sizeof *ids, n, f) == n && fwrite(&end, sizeof end, 1, f) == 1;
+    ok = fclose(f) == 0 && ok;
+    if (ok) { remove(path); ok = rename(tmp, path) == 0; }
+    else remove(tmp);
+    return ok;
+}
+
+static uint32_t load(const char *path, uint32_t **ids)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    uint32_t head[2], end, n = 0, *q = NULL;
+    if (fread(head, sizeof head, 1, f) == 1 && head[0] == MAGIC && head[1] && head[1] <= MOST && (q = malloc(head[1] * sizeof *q))
+        && fread(q, sizeof *q, head[1], f) == head[1] && fread(&end, sizeof end, 1, f) == 1 && end == sum(q, head[1])) n = head[1];
+    fclose(f);
+    if (n) *ids = q; else free(q);
+    return n;
+}
+
+uint32_t queue_load(const char *path, uint32_t **ids)
+{
+    char tmp[128];
+    *ids = NULL;
+    const uint32_t n = load(path, ids);
+    if (n || snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) return n;
+    return load(tmp, ids);                        /* the power went between remove and rename */
 }

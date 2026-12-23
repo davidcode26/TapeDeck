@@ -74,6 +74,7 @@ typedef enum {
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
     TD_EVT_UI_DELETE,              /* td_delete_t: a song, or a tape             */
     TD_EVT_UI_LABEL,               /* td_label_t: a name for a recording or a tape */
+    TD_EVT_UI_DETAILS,             /* uint32_t, a library id: read what its file says, for ui_details_read() */
     TD_EVT_UI_HISTORY,             /* open the history calendar                  */
     TD_EVT_UI_CLEAR_HISTORY,
     TD_EVT_UI_SET_CLOCK,           /* int64_t, local time                        */

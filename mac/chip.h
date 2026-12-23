@@ -249,8 +249,9 @@ typedef int esp_pm_lock_handle_t;
 typedef struct { int max_freq_mhz, min_freq_mhz; bool light_sleep_enable; } esp_pm_config_t;
 #define esp_pm_configure(c) ((void)(c), ESP_OK)
 #define esp_pm_lock_create(t, a, n, h) (*(h) = 1, ESP_OK)
-#define esp_pm_lock_acquire(h) ((void)(h), ESP_OK)
-#define esp_pm_lock_release(h) ((void)(h), ESP_OK)
+void mac_says(bool asleep, bool on);                      /* main.m: in the window's title. asleep: or Wi-Fi */
+#define esp_pm_lock_acquire(l) ((void)(l), mac_says(true, false), ESP_OK)
+#define esp_pm_lock_release(l) ((void)(l), mac_says(true, true), ESP_OK)
 #define CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ 320
 
 /* ---- the second program slot ---- there is none: an update is found and downloaded no further than its head */

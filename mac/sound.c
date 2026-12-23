@@ -14,6 +14,8 @@ struct snd {
     uint8_t ch;
     _Atomic float gain;
     bool in, closing;
+    bool started, given_up;                             /* begin() is through; nobody waits for it any more */
+    OSStatus e;
 };
 
 static void take(snd_t *s, int16_t *out, size_t n) { for (size_t i = 0; i < n; i++) { out[i] = s->d[s->first]; s->first = (s->first + 1) % s->cap; } s->n -= n; }
@@ -56,6 +58,22 @@ static void on_in(void *arg, AudioQueueRef q, AudioQueueBufferRef b, const Audio
     if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
 }
 
+/* Some outputs never start, such as that of a meeting program that isn't running, and CoreAudio waits for them for ever. */
+static void *begin(void *arg)
+{
+    snd_t *s = arg;
+    const OSStatus e = AudioQueueStart(s->q, NULL);
+    pthread_mutex_lock(&s->m);
+    s->e = e;
+    s->started = true;
+    const bool given_up = s->given_up;
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+    if (given_up) snd_close(s);
+    return NULL;
+}
+static bool nap(snd_t *s, int64_t end);
+
 static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, bool in)
 {
     snd_t *s = calloc(1, sizeof *s);
@@ -80,7 +98,19 @@ static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, boo
         if (in) e = AudioQueueEnqueueBuffer(s->q, b, 0, NULL);
         else on_out(s, s->q, b);
     }
-    if (!e) e = AudioQueueStart(s->q, NULL);
+    pthread_t id;
+    if (!e && !uid) e = AudioQueueStart(s->q, NULL);
+    else if (!e && !(e = pthread_create(&id, NULL, begin, s))) {
+        pthread_detach(id);
+        const int64_t end = esp_timer_get_time() + (in ? 60 : 5) * 1000000ll;      /* macOS may ask first whether the app may listen */
+        pthread_mutex_lock(&s->m);
+        while (!s->started && nap(s, end)) {}
+        s->given_up = !s->started;
+        e = s->started ? s->e : kAudioQueueErr_CannotStart;
+        const bool given_up = s->given_up;
+        pthread_mutex_unlock(&s->m);
+        if (given_up) return NULL;                      /* begin() clears it away, should it ever come back */
+    }
     if (!e) return s;
     chip_log('E', "sound", "the Mac's %s doesn't start: %d", in ? "microphone" : "speaker", (int)e);
     snd_close(s);
@@ -148,7 +178,7 @@ void snd_drained(snd_t *s, size_t frames, uint32_t ms)
 /* ---- the board's codec ----
  * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
  * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
-struct chip_codec { snd_t *out, *in; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
+struct chip_codec { snd_t *out, *in; uint32_t picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
 esp_codec_dev_handle_t board_codec(void);
 esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c = { .automatic = true }; return &c; }
 
@@ -177,18 +207,32 @@ int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v)
 int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
 {
     if (!d->open) return -1;
+    if (d->out && d->picked != mac_out_picked) { snd_close(d->out); d->out = NULL; }
     if (!d->out) {
-        if (!(d->out = snd_out(d->f.sample_rate, d->f.channel, 60, NULL))) return -1;
+        char uid[128];
+        d->picked = mac_out_picked;
+        const bool picked = mac_device(false, uid);
+        d->out = snd_out(d->f.sample_rate, d->f.channel, 60, picked ? uid : NULL);
+        if (!d->out && picked) { mac_device_dead(false); d->out = snd_out(d->f.sample_rate, d->f.channel, 60, NULL); }
+        if (!d->out) return -1;
         esp_codec_dev_set_out_vol(d, (int)s_vol);
     }
     const size_t frames = (size_t)n / 2 / d->f.channel;
-    return snd_write(d->out, p, frames, 1000 + (uint32_t)(frames * 1000 / d->f.sample_rate)) == frames ? 0 : -1;
+    if (snd_write(d->out, p, frames, 1000 + (uint32_t)(frames * 1000 / d->f.sample_rate)) == frames) return 0;
+    snd_close(d->out);                                  /* it was unplugged: the next one opens what there is then */
+    d->out = NULL;
+    return -1;
 }
 static float mic_db(esp_codec_dev_handle_t d) { return d->automatic ? 0 : d->gain - 18.5f; }      /* what the Mac's own level comes to */
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db)
 {
     d->gain = db;
-    if (d->open && !d->in) d->in = snd_in(d->f.sample_rate, NULL);
+    char uid[128];
+    if (d->open && !d->in) {
+        const bool picked = mac_device(true, uid);
+        d->in = snd_in(d->f.sample_rate, picked ? uid : NULL);
+        if (!d->in && picked) { mac_device_dead(true); d->in = snd_in(d->f.sample_rate, NULL); }
+    }
     if (d->in) snd_gain(d->in, mic_db(d));
     return 0;
 }

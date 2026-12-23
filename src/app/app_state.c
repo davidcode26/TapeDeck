@@ -58,6 +58,21 @@ void app_resume_flush(void)
     }
 }
 
+static station_t s_station;                 /* url "": it was a song */
+bool app_station_get(station_t *s) { *s = s_station; return s_station.url[0]; }
+
+void app_station_set(const station_t *s)
+{
+    if (s ? !memcmp(s, &s_station, sizeof s_station) : !s_station.url[0]) return;
+    if (s) s_station = *s; else memset(&s_station, 0, sizeof s_station);
+    nvs_handle_t h;
+    if (nvs_open("deck", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, "station", &s_station, sizeof s_station);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 static const char *k_names[] = {
     "BOOT", "STOPPED", "REC_STANDBY", "RECORDING", "REC_PAUSED",
     "SPEAKER_PICK", "PLAYING", "PAUSED",
@@ -92,6 +107,9 @@ static void settings_load(void)
             s_resume.pos_ms = 0;
         }
         s_resume_saved = s_resume;
+        len = sizeof s_station;
+        if (nvs_get_blob(h, "station", &s_station, &len) != ESP_OK || len != sizeof s_station) memset(&s_station, 0, sizeof s_station);
+        s_station.name[sizeof s_station.name - 1] = s_station.url[sizeof s_station.url - 1] = 0;
         nvs_close(h);
     }
 }

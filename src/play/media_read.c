@@ -162,6 +162,12 @@ static void parse_esds(const uint8_t *p, const uint8_t *end, media_info_t *mi)
     }
 }
 
+static uint16_t kbps_of(uint64_t bytes, uint32_t ms)
+{
+    const uint64_t k = ms ? (bytes * 8 + ms / 2) / ms : 0;
+    return k > UINT16_MAX ? UINT16_MAX : (uint16_t)k;
+}
+
 static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
 {
     const uint8_t *b = m->moov;
@@ -179,6 +185,7 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
             else if (!memcmp(type, "\xA9" "ART", 4)) copy_str(mi->artist, sizeof mi->artist, v, vl);
             else if (!memcmp(type, "aART", 4) && !mi->artist[0]) copy_str(mi->artist, sizeof mi->artist, v, vl);
             else if (!memcmp(type, "\xA9" "alb", 4)) copy_str(mi->album, sizeof mi->album, v, vl);
+            else if (!memcmp(type, "\xA9" "day", 4)) copy_str(mi->date, sizeof mi->date, v, vl);
             else if (!memcmp(type, "\xA9gen", 4)) copy_str(mi->genre, sizeof mi->genre, v, vl);
             else if (!memcmp(type, "\xA9too", 4)) mi->ours = is_ours(v, vl);
             else if (!memcmp(type, "\xA9lyr", 4)) { m->lyr_at = (size_t)d + 8; m->lyr_len = vl; }
@@ -191,6 +198,7 @@ static void parse_ilst(mp4_t *m, size_t start, size_t end, media_info_t *mi)
                 size_t ne;
                 long n = box_find(b, p + 8, p + size, "name", &ne);
                 if (n >= 0 && ne - (size_t)n == 4 + 7 && !memcmp(b + n + 4, "partial", 7)) mi->partial = vl && v[0] == '1';
+                if (n >= 0 && ne - (size_t)n == 4 + 8 && !memcmp(b + n + 4, "recorded", 8)) copy_str(mi->date, sizeof mi->date, v, vl);
                 if (n >= 0 && ne - (size_t)n == 4 + 6 && !memcmp(b + n + 4, "source", 6)) copy_str(mi->source, sizeof mi->source, v, vl);
                 if (n >= 0 && ne - (size_t)n == 4 + 5 && !memcmp(b + n + 4, "place", 5)) copy_str(mi->place, sizeof mi->place, v, vl);
             }
@@ -299,11 +307,14 @@ static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
     mi->frame_count = m->nsamples;
     if (!m->fixed_size && (size_t)stsz + 12 + (size_t)m->nsamples * 4 > e) return -1;
     uint32_t mx = m->fixed_size;
+    uint64_t sum = (uint64_t)m->fixed_size * m->nsamples;
     for (uint32_t i = 0; !m->fixed_size && i < m->nsamples; i++) {
         uint32_t s = be32(b + stsz + 12 + i * 4);
         if (s > mx) mx = s;
+        sum += s;
     }
     mi->max_frame = mx;
+    mi->kbps = kbps_of(sum, mi->duration_ms);
 
     if (want_tables) {
         if (!m->fixed_size) {
@@ -495,6 +506,7 @@ static void parse_comments(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
         else if (KEY("ALBUMARTIST") && !mi->artist[0]) copy_str(mi->artist, sizeof mi->artist, v, val_len);
         else if (KEY("ALBUM")) copy_str(mi->album, sizeof mi->album, v, val_len);
         else if (KEY("GENRE")) copy_str(mi->genre, sizeof mi->genre, v, val_len);
+        else if (KEY("TAPEDECK_RECORDED") || (KEY("DATE") && !mi->date[0])) copy_str(mi->date, sizeof mi->date, v, val_len);
         else if (KEY("LOCATION")) copy_str(mi->place, sizeof mi->place, v, val_len);
         else if (KEY("TAPEDECK_SOURCE")) copy_str(mi->source, sizeof mi->source, v, val_len);
         else if (KEY("TRACKNUMBER") || KEY("TRACKTOTAL") || KEY("TOTALTRACKS")) {
@@ -620,6 +632,7 @@ static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
     if (o->last_granule > mi->pre_skip) {
         mi->total_samples = o->last_granule - mi->pre_skip;
         mi->duration_ms = (uint32_t)(mi->total_samples * 1000 / 48000);
+        mi->kbps = kbps_of(size > o->audio_off ? size - o->audio_off : 0, mi->duration_ms);
     }
     return 0;
 }
@@ -699,6 +712,9 @@ static int pcm_info(const wav_info_t *w, media_info_t *mi)
     mi->channels = w->fmt.channels;
     mi->total_samples = w->frames / div;
     mi->duration_ms = (uint32_t)(w->frames * 1000 / w->fmt.rate);
+    mi->file_rate = w->fmt.rate;
+    mi->bits = w->fmt.bits;
+    mi->kbps = kbps_of(w->frames * wav_frame_bytes(&w->fmt), mi->duration_ms);
     return 0;
 }
 
@@ -712,6 +728,7 @@ static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
     memcpy(mi->album, w->album, sizeof mi->album);
     memcpy(mi->genre, w->genre, sizeof mi->genre);
     memcpy(mi->source, w->source, sizeof mi->source);
+    snprintf(mi->date, sizeof mi->date, "%.23s", w->recorded);
     memcpy(mi->place, w->place, sizeof mi->place);
     mi->ours = w->ours;
     mi->track_no = w->track_no;
@@ -760,6 +777,8 @@ static int flac_info(bf_t *f, flac_info_t *fi, wav_info_t *w, media_info_t *mi)
     w->frames = fi->frames;
     if (!fi->frames || pcm_info(w, mi)) return -1;
     mi->has_cover = fi->art_len != 0;
+    mi->bits = fi->bits;
+    mi->kbps = kbps_of(fi->end > fi->start ? fi->end - fi->start : 0, mi->duration_ms);
     uint8_t *t = fi->tags_len <= TAGS_MAX ? part_of(f, fi->tags_at, fi->tags_len) : NULL;
     cm_default(&mi->map, mi->channels);
     uint32_t mask;

@@ -4,12 +4,19 @@
 #include <stdio.h>
 #include <string.h>
 
-#define NEXT 3
+#define PREV 2                               /* one more than there is room for: it glides out */
+#define NEXT 5                               /* down to the edge, so that they glide in from there */
+#define LINES (PREV + 1 + NEXT)
+#define APART 16
+#define NOW_Y 56
+#define GLIDE_MS 350
 #define C_WAIT lv_color_hex(0x7D5E30)        /* amber, not lit yet */
 #define GAP_MS 5000                          /* a pause this long gets a count-in */
 
 static struct {
-    lv_obj_t *box, *prev, *now, *next[NEXT], *plain_box, *plain;
+    lv_obj_t *box, *at[LINES], *now, *plain_box, *plain;     /* now: at[PREV], always at NOW_Y */
+    int32_t   is[LINES];                     /* which line of the song each shows, -1: none */
+    int32_t   top[LINES], off;               /* where they belong, and how far they still have to glide */
     lyrics_t  l;
     int32_t   shown;                         /* line, or -2: nothing drawn yet */
     int       dots;
@@ -22,24 +29,62 @@ static lv_obj_t *line(const lv_font_t *f, lv_color_t c)
     lv_obj_set_width(l, 452);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 0);
     return l;
+}
+
+/* ---- the lines glide up, when the next one is being sung ---- */
+static void glide_cb(void *var, int32_t off)
+{
+    (void)var;
+    y.off = off;
+    for (int k = 0; k < LINES; k++) lv_obj_set_y(y.at[k], y.top[k] + off);
+}
+
+static int32_t middle(int k) { return y.top[k] + lv_obj_get_height(y.at[k]) / 2; }
+
+/* Which lines are shown has changed. One that was there before starts from where it was; after a long jump there is none. */
+static void arrange(const int32_t is[LINES])
+{
+    int32_t was[LINES], old[LINES];
+    for (int k = 0; k < LINES; k++) { was[k] = y.is[k]; old[k] = middle(k) + y.off; y.is[k] = is[k]; }
+    for (int k = 0; k < LINES; k++) if (k != PREV) ui_label(y.at[k], is[k] < 0 ? "" : y.l.line[is[k]].text);
+    lv_obj_update_layout(y.box);
+    y.top[PREV] = NOW_Y;
+    for (int k = PREV - 1; k >= 0; k--) y.top[k] = y.top[k + 1] - APART - lv_obj_get_height(y.at[k]);
+    for (int k = PREV + 1; k < LINES; k++) y.top[k] = y.top[k - 1] + lv_obj_get_height(y.at[k - 1]) + APART;
+    int32_t from = 0;
+    static const int by[] = { PREV, PREV - 1, PREV + 1 };          /* in a pause the one before or after it leads */
+    for (int n = 0, found = 0; n < 3 && !found; n++)
+        for (int k = 0; k < LINES && !found; k++)
+            if (is[by[n]] >= 0 && was[k] == is[by[n]]) { from = old[k] - middle(by[n]); found = 1; }
+    lv_anim_delete(&y.off, glide_cb);
+    glide_cb(NULL, from);
+    if (!from) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, &y.off);
+    lv_anim_set_exec_cb(&a, glide_cb);
+    lv_anim_set_values(&a, from, 0);
+    lv_anim_set_duration(&a, GLIDE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
 }
 
 lv_obj_t *ui_lyrics_create(lv_obj_t *p)
 {
     y.box = up_box(p, 0, 0, lv_pct(100), lv_pct(100), lv_color_hex(0x0E0D10), 12);
-    lv_obj_set_flex_flow(y.box, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(y.box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_ver(y.box, 16, 0);
-    lv_obj_set_style_pad_row(y.box, 14, 0);
-    y.prev = line(&lv_font_montserrat_20, lv_color_hex(0x6E6A75));
-    lv_label_set_long_mode(y.prev, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_height(y.prev, 24);
-    y.now = line(&lv_font_montserrat_40, C_AMBER);
+    for (int k = 0; k < PREV; k++) {
+        y.at[k] = line(&lv_font_montserrat_20, lv_color_hex(0x6E6A75));
+        lv_label_set_long_mode(y.at[k], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(y.at[k], 24);
+    }
+    y.at[PREV] = y.now = line(&lv_font_montserrat_40, C_AMBER);
     lv_obj_set_style_text_color(y.now, C_AMBER, LV_PART_SELECTED);           /* what has been sung, of a line timed word by word */
     lv_obj_set_style_bg_color(y.now, lv_color_hex(0x0E0D10), LV_PART_SELECTED);
     lv_obj_set_style_max_height(y.now, 138, 0);        /* three lines */
-    for (int i = 0; i < NEXT; i++) y.next[i] = line(&lv_font_montserrat_20, i ? C_MUTED : C_TEXT);
+    for (int i = 0; i < NEXT; i++) y.at[PREV + 1 + i] = line(&lv_font_montserrat_20, i ? C_MUTED : C_TEXT);
+    for (int k = 0; k < LINES; k++) y.is[k] = -1;
     y.plain_box = up_box(p, 0, 0, lv_pct(100), lv_pct(100), lv_color_hex(0x0E0D10), 12);
     lv_obj_set_scrollable(y.plain_box, true);
     lv_obj_set_clickable(y.plain_box, true);
@@ -62,6 +107,7 @@ void ui_lyrics_set(lyrics_t *l)
     if (l) { y.l = *l; memset(l, 0, sizeof *l); }
     y.shown = -2;
     y.dots = 0;
+    for (int k = 0; k < LINES; k++) y.is[k] = -1;                 /* the new words don't glide in from the old ones */
     bool plain = y.l.n && !y.l.timed;
     lv_obj_set_hidden(y.plain_box, !plain);
     if (!plain) { ui_label(y.plain, ""); return; }
@@ -115,10 +161,16 @@ void ui_lyrics_at(uint32_t ms)
     static const char *const d[] = { "", "\xE2\x80\xA2", "\xE2\x80\xA2 \xE2\x80\xA2", "\xE2\x80\xA2 \xE2\x80\xA2 \xE2\x80\xA2" };
     ui_label(y.now, rest ? d[dots] : y.l.line[i].text);
     light(&y.l.line[rest ? 0 : i], sung);
-    ui_label(y.prev, i > 0 ? y.l.line[i - 1].text : "");
-    uint32_t k = (uint32_t)(i + 1);
-    for (int n = 0; n < NEXT; n++, k++) {
-        while (k < y.l.n && !y.l.line[k].text[0]) k++;
-        ui_label(y.next[n], k < y.l.n ? y.l.line[k].text : "");
+    int32_t is[LINES], k = i;
+    is[PREV] = i;
+    for (int n = PREV - 1; n >= 0; n--) {
+        do k--; while (k >= 0 && !y.l.line[k].text[0]);
+        is[n] = k < 0 ? (k = -1) : k;
     }
+    k = i;
+    for (int n = PREV + 1; n < LINES; n++) {
+        do k++; while ((uint32_t)k < y.l.n && !y.l.line[k].text[0]);
+        is[n] = (uint32_t)k < y.l.n ? k : (k = (int32_t)y.l.n, -1);
+    }
+    arrange(is);
 }

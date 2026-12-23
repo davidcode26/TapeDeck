@@ -1,7 +1,10 @@
 /* The song's words on the deck, and looking for timed ones. */
 #include "rig.h"
 
+extern uint32_t s_heard;
+
 static bool says(lv_obj_t *l, const char *want) { return strstr(lv_label_get_text(l), want) != NULL; }
+static int32_t y_of(lv_obj_t *l) { lv_obj_update_layout(l); return lv_obj_get_y(l); }
 static bool off(lv_obj_t *b) { return lv_obj_has_state(b, LV_STATE_DISABLED); }
 static void words(const char *text, ui_find_t find)
 {
@@ -41,12 +44,36 @@ int main(void)
 
     /* timed word by word: they light up one after the other. "é" and "…" are spelled out for the font */
     words("[00:00.00] <00:00.00>Caf\xC3\xA9\xE2\x80\xA6 <00:02.00>lights <00:04.00>go out one by one along the river<00:06.00>\n[00:20.00]By the line\n", FIND_CANT);
-    lv_obj_t *now = lv_obj_get_child(lv_obj_get_child(u.words, 0), 1);
+    lv_obj_t *now = lv_obj_get_child(lv_obj_get_child(u.words, 0), 2);
     ui_lyrics_at(1000); OK(says(now, "Cafe... lights go") && lv_label_get_text_selection_end(now) == 8); shot("words_first");
     ui_lyrics_at(3000); OK(lv_label_get_text_selection_end(now) == 15); shot("words_second");
     ui_lyrics_at(5000); OK(lv_label_get_text_selection_end(now) == strlen(lv_label_get_text(now))); shot("words_all");
     ui_lyrics_at(1000); OK(lv_label_get_text_selection_end(now) == 8);                          /* wound back */
     ui_lyrics_at(21000); OK(says(now, "By the line") && lv_label_get_text_selection_end(now) == LV_LABEL_TEXT_SELECTION_OFF); shot("words_by_line");
+
+    /* the next line glides up into its place; it doesn't jump */
+    words("[00:00.00]Line one\n[00:04.00]Line two\n[00:08.00]Line three is long enough to need more than a single row\n[00:12.00]\n[00:14.00]Line five\n"
+          "[00:18.00]Line six\n[00:22.00]Line seven\n[00:26.00]Line eight\n[00:30.00]Line nine\n[00:34.00]Line ten\n[00:38.00]Line eleven\n", FIND_CANT);
+    lv_obj_t *box = lv_obj_get_child(u.words, 0), *before = lv_obj_get_child(box, 1), *after = lv_obj_get_child(box, 3);
+    s_heard = 1000; run(600);
+    const int32_t home = y_of(now), below = y_of(after);
+    OK(says(now, "Line one") && says(after, "Line two"));
+    s_heard = 4000;
+    for (int i = 0; i < 20 && !says(now, "Line two"); i++) run(10);
+    OK(says(now, "Line two") && says(before, "Line one") && y_of(now) > home + 20 && y_of(now) <= below);
+    shot("words_glide_a");
+    int32_t last = y_of(now); int steps = 0;
+    for (int i = 0; i < 50; i++) { run(10); const int32_t at = y_of(now); OK(at <= last && last - at < 25); steps += at != last; last = at; if (i == 8) shot("words_glide_b"); }
+    OK(last == home && steps >= 5); shot("words_glide_c");
+    s_heard = 8000; run(1000); OK(says(now, "Line three") && y_of(now) == home); shot("words_glide_long");
+    s_heard = 12500; run(60); OK(!says(now, "Line") && says(before, "Line three") && says(after, "Line five")); run(600); OK(y_of(now) == home);     /* a pause */
+    s_heard = 14000; run(600); OK(says(now, "Line five") && says(before, "Line three"));                           /* without the empty line */
+    s_heard = 38000; for (int i = 0; i < 20 && !says(now, "Line eleven"); i++) run(10);
+    OK(says(now, "Line eleven") && y_of(now) > home && !lv_label_get_text(after)[0]); run(600); shot("words_glide_end");
+    s_heard = 1000; for (int i = 0; i < 20 && !says(now, "Line one"); i++) run(10);
+    OK(says(now, "Line one") && y_of(now) == home);                                                  /* a long way back: at once */
+    s_heard = 4000; run(100); words("[00:00.00]Another song\n[00:30.00]Later\n", FIND_CANT); OK(says(now, "Another song") && y_of(now) == home);
+    s_heard = 0;
 
     /* words without times: a page to scroll, and a button that mustn't lie on it */
     char page[2000];

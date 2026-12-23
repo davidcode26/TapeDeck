@@ -36,7 +36,7 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART } cmd_kind_t;
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER } cmd_kind_t;
 /* ids: C_PLAY, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
 typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
@@ -967,7 +967,7 @@ static bool link_ready(void)
 
 static void handle(const cmd_t *c)
 {
-    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART) wind_end();
+    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER) wind_end();
     switch (c->kind) {
     case C_PLAY:
         stop_all();
@@ -1065,6 +1065,13 @@ static void handle(const cmd_t *c)
     case C_ART:
         if (s_art_later && s_cur.net) load_art(&s_cur.t);
         break;
+    case C_COVER: {
+        lib_track_t t;
+        td_cover_art_t a = { 0 };
+        if (has_track() || s_radio || !library_get((uint32_t)c->arg, &t) || cover_find(&t, &a.jpeg, &a.len) != COVER_HERE) break;
+        if (td_post(TD_EVT_PLAYBACK_ART, &a, sizeof a) != ESP_OK) free(a.jpeg);
+        break;
+    }
     }
 }
 
@@ -1189,13 +1196,14 @@ esp_err_t player_init(void)
 static bool send(cmd_t c) { return s_cmds && xQueueSend(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE; }
 static void send_cmd(cmd_kind_t k, int32_t arg) { send((cmd_t){ .kind = k, .arg = arg }); }
 
-esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle)
+esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle, uint32_t start_ms)
 {
     app_settings()->shuffle = shuffle;
-    if (send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .ids = ids, .n = n })) return ESP_OK;
+    if (send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .ids = ids, .n = n, .start_ms = start_ms })) return ESP_OK;
     free(ids);
     return ESP_FAIL;
 }
+esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle) { return player_play_list_at(ids, n, first_id, shuffle, 0); }
 
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms)
 {
@@ -1217,6 +1225,7 @@ uint32_t player_current_id(void) { return s_cur_id; }
 void     player_pause(bool p)        { send_cmd(p ? C_PAUSE : C_RESUME, 0); }
 void     player_toggle(void)         { send_cmd(C_TOGGLE, 0); }
 void     player_stop(void)           { send_cmd(C_STOP, 0); }
+void     player_cover(uint32_t id)    { send_cmd(C_COVER, (int32_t)id); }
 void     player_cover_came(void)     { send_cmd(C_ART, 0); }
 void     player_next(void)           { send_cmd(C_NEXT, 0); }
 void     player_prev(void)           { send_cmd(C_PREV, 0); }

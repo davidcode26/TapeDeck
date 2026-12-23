@@ -155,7 +155,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 
 | State | What the user sees | Bluetooth |
 |-------|--------------------|-----------|
-| STOPPED | Cassette at rest, "Press REC or PLAY" | Idle |
+| STOPPED | Cassette at rest, "Press REC or PLAY". The song that was played last stays on the tape, with its cover and the reels where it stopped, also after a restart; REC takes a new tape | Idle |
 | REC STANDBY | REC blinking, "Waiting for" and the Bluetooth symbol, PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
 | RECORDING | REC lit, reels turning, times running, label fills in as metadata arrives | Sink streaming |
 | REC PAUSED | REC and PAUSE lit, reels stopped, "PAUSE" | Sink connected; audio discarded |
@@ -511,7 +511,7 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 ### 5.15 Names for recordings (as built)
 
 What has no name of its own (microphone clips, tapes, tracks a phone sent no title for) can be given one, and recordings a place too. It is
-always optional: a pencil in History, in the open case and, for 12 s, beside SAVED; no question is ever asked.
+always optional: a pencil in History, NAME IT on a recording's details (`ui/ui_details`), a pencil for the tape in its open case and, for 12 s, one beside SAVED; no question is ever asked.
 
 - **Screen** (`ui/ui_name`): name, place, up to 8 suggestions (`lib/labels`: last used first, then ready-made ones) and LVGL's keyboard. ASCII only. A
   title the deck made up is shown greyed, not to be deleted first.
@@ -657,6 +657,8 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 - **Pulling a tape out** with its **+** tab adds all its songs to the mix, in the order pulled; again puts
   them back. The tray below then shows the count with PLAY, SHUFFLE, SAVE TAPE
   (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts.
+- **Details:** an i in a circle beside each song (SONGS shelf, open cases) and in the deck's display. `ui/ui_details` shows at once what the library knows; `TD_EVT_UI_DETAILS`
+  has the controller read the file (`media_probe`) for the rest: date, bit rate, bits, source, cover. The bit rate is the average of the sound alone, without tags.
 - **Deleting:** the bin beside the turntable turns the **+** tabs into bins, on songs (SONGS shelf, open cases) and on tapes; artists, genres and albums are
   opened to get at their songs. `ui/ui_delete` asks: KEEP IT or DELETE, for a tape also ONLY THE TAPE or TAPE AND SONGS, with the number of its songs that are on other tapes.
 - **Covers** are made in the background as tapes come into view, once per album (§5.9), and wait while
@@ -766,7 +768,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 
 - **Lyrics:** a `.lrc` file with the song's name beside it (`Song.mp3`, `Song.lrc`), or else the song's own tags: ID3
   `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus and FLAC `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
-  the words: the current line large, the next three below, and a count-in after long pauses. Without time stamps it's a
+  the words: the current line large, the one before above it, the next ones below, and a count-in after long pauses. When the next line is sung, all glide up together in 0.35 s; after a jump in the song they are there at once. Without time stamps it's a
   page to scroll. The line follows what is being heard, not what has been decoded.
 - **FIND LYRICS** (`lib/lyrics_find`, `radio/words`) asks lrclib.net, over https and only on a tap: first `/api/get` with title, artist and length, then
   `/api/search` with the title and artist without "(feat. …)" and "Remastered". From the search, title and artist have to agree (small and

@@ -15,6 +15,15 @@ void   snd_drained(snd_t *s, size_t frames, uint32_t ms);                     /*
 void   snd_gain(snd_t *s, float db);
 void   snd_close(snd_t *s);
 
+/* devices.c: which of the Mac's inputs and outputs */
+#define MAC_INPUTS 16
+extern _Atomic uint32_t mac_out_picked;                 /* goes up when another output is */
+bool   mac_device(bool in, char uid[128]);              /* false: none was picked, or it isn't there */
+void   mac_device_dead(bool in);                       /* the one that was picked doesn't start: back to the Mac's */
+int    mac_inputs(const char *name[MAC_INPUTS], int *in_use);
+void   mac_input_pick(int i);
+void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, to connect a speaker or a headset */
+
 /* board.c, for the window */
 #define LCD_W 800
 #define LCD_H 480

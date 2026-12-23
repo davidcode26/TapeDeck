@@ -4,6 +4,7 @@
  * + speakers). All functions lock the display themselves and may be called
  * from any task.
  */
+#include "play/media_read.h"
 #include "app/app_state.h"
 #include "audio/spk_out.h"
 #include "audio/monitor.h"
@@ -34,6 +35,8 @@ void      ui_library_changed(void);
 void      ui_skipped(int by);                       /* the light in REW (-1) or F.FWD (1) blinks */
 void      ui_note(const char *msg);                 /* like ui_flash, and on the library screen too */
 void      ui_set_now_playing(const td_now_playing_t *np);
+void      ui_set_last(uint32_t id, uint32_t pos_ms);    /* at the start: the tape that is in, and where PLAY goes on */
+void ui_set_last_station(const char *name, uint16_t fm);       /* the same, if it was the radio */
 /* radio */
 void      ui_show_radio(void);                      /* the page with the stations */
 void      ui_radio_changed(void);                   /* radio_state() */
@@ -60,6 +63,7 @@ void      ui_set_modes(bool shuffle, uint8_t repeat);
 
 typedef enum { FIND_CANT, FIND_CAN, FIND_BUSY } ui_find_t;                    /* timed lyrics on the internet, for the song that plays */
 void      ui_set_lyrics(lyrics_t *l, ui_find_t find);    /* takes what's in it; NULL: none */
+void      ui_details_read(uint32_t id, const media_info_t *mi);     /* ui_details.c: what TD_EVT_UI_DETAILS asked for. mi NULL: the file can't be read */
 void      ui_set_find(ui_find_t find);
 void      ui_show_lyrics(void);                          /* as if LYRICS had been tapped */
 void      ui_set_sing(sing_t mic);                       /* the microphone being sung into */

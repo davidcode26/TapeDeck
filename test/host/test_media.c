@@ -74,6 +74,8 @@ int main(int argc, char **argv)
     CHECK(mi.fmt == MF_M4A && mi.sample_rate == 44100 && mi.channels == 2 && mi.aac_object == 2);
     CHECK(mi.frame_count == 433 && !strcmp(mi.title, "Midnight Static") && mi.track_no == 3 && mi.track_total == 11);
     CHECK(mi.has_cover && !mi.partial && !strcmp(mi.source, "Pixel 9"));
+    printf("full.m4a: %u kbps, \"%s\"\n", mi.kbps, mi.date);
+    CHECK(mi.kbps > 60 && mi.kbps < 400);
     CHECK(media_cover(p, &img, &il) == 0 && il == cl && !memcmp(img, cover, cl));
     free(img);
     snprintf(q, sizeof q, "%s/in.aus", out);

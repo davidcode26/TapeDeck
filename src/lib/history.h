@@ -26,6 +26,7 @@ typedef struct {
     uint32_t secs;                  /* listened to; how long it is if it wasn't */
     uint8_t  day, kind;
     uint8_t  from;                  /* only while reading */
+    bool     fresh;                 /* heard, and new on the card that day */
     uint32_t songs, list;           /* added together: how many, and where they are in hist_month_t.list; else 1 */
 } hist_entry_t;
 typedef struct {

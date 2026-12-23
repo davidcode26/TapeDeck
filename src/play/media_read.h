@@ -46,6 +46,12 @@ typedef struct {
     uint16_t    track_no, track_total;
     bool        partial;
     bool        has_cover;
+    /* only to be shown */
+    uint32_t    file_rate;       /* wav, flac: in the file, sample_rate is what comes out; else 0 */
+    uint16_t    kbps;            /* of the sound, on average; 0: unknown */
+    bool        vbr;             /* mp3: it varies */
+    uint8_t     bits;            /* wav, flac */
+    char        date[24];        /* as it is in the tags: a year, a day, or when it was recorded */
 } media_info_t;
 
 media_fmt_t media_fmt_from_path(const char *path);

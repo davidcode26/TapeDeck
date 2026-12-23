@@ -377,6 +377,37 @@ static void station_hours(void)
     ui_set_now_playing(&np); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("638 h") && sees("BLUETOOTH"));
 }
 
+/* a stopped deck keeps the tape that is in it; REC takes a new one */
+static void stays_in(void)
+{
+    lib_track_t t; NEED(library_at(0, &t) && !strcmp(t.title, "Hopp\xC3\xADpolla"));
+    s_cfg.rec_source = REC_SRC_PHONE; s_cfg.output = OUT_BOARD; ui_settings_changed();
+    ui_set_speaker("", true);
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); OK(sees("Side A") && sees("PLAY  to a speaker"));
+    ui_set_last(t.id, 78000); run(1200); shot("last_after_start");
+    OK(sees("Hoppipolla") && !sees("Side A") && sees("PLAY  from 1:18"));
+    ui_set_source(NULL); run(200); OK(sees("Hoppipolla"));                          /* a phone that goes doesn't take it out */
+    td_now_playing_t np = { .id = t.id, .duration_ms = 200000, .queue_pos = 1, .queue_len = 7 };
+    snprintf(np.title, sizeof np.title, "%s", t.title);
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING);
+    ui_set_play_pos(65000); run(300); OK(sees("1:05 / 3:20") && !sees("PLAY  from"));
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(600); shot("last_after_stop"); OK(sees("Hoppipolla") && sees("PLAY  from 1:05") && sees("2 / 7") && sees("STOPPED"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(sees("Hoppipolla") && sees("PLAY  from 1:05"));
+    ui_set_play_pos(0); run(200); OK(sees("Hoppipolla") && !sees("PLAY  from"));       /* the end of the tape */
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(300); OK(!sees("Hoppipolla"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("Hoppipolla") && sees("Side A"));
+    /* the radio: the station stays, not its song */
+    td_now_playing_t on = { .id = LIB_NONE, .queue_len = 1, .radio = true, .title = "Roads", .artist = "Portishead", .album = "Radio Paradise" };
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_set_now_playing(&on); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("Roads") && sees("ON AIR"));
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(300); OK(sees("Radio Paradise") && !sees("Roads") && sees("PLAY  the radio") && sees("STOPPED"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); shot("last_station"); OK(sees("Radio Paradise") && sees("PLAY  the radio"));
+    ui_library_changed(); run(200); OK(sees("Radio Paradise"));
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(300); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("Radio Paradise") && sees("Side A"));
+    ui_set_last_station("KFJC", 897); run(300); OK(sees("KFJC") && sees("89.7 FM") && sees("PLAY  the radio"));
+    ui_set_last(t.id, 78000); run(300); OK(sees("Hoppipolla") && !sees("KFJC") && sees("PLAY  from 1:18"));
+    ui_set_last(LIB_NONE - 5, 78000); run(300); OK(sees("Side A") && !sees("PLAY  from"));      /* a song that is gone */
+}
+
 int main(void)
 {
     start();
@@ -396,5 +427,6 @@ int main(void)
     next();
     inputs();
     station_hours();
+    stays_in();
     return done("deck");
 }

@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 
 static uint32_t *ids(uint32_t n, uint32_t base) { uint32_t *q = malloc((n + 1) * 4); for (uint32_t i = 0; i < n; i++) q[i] = base + i; return q; }
@@ -48,6 +49,17 @@ int main(void)
     queue_set(ids(1, 7), 1);
     queue_view(REPEAT_ALL, &v); CHECK(v.next == 7 && !v.ahead);
     queue_set(NULL, 5); CHECK(!queue_len());
+
+    /* the file */
+    const char *const p = "/tmp/td-queue-test", *const t2 = "/tmp/td-queue-test.tmp";
+    uint32_t *a = ids(16600, 5), *b;
+    CHECK(queue_save(p, a, 16600) && queue_load(p, &b) == 16600 && b[0] == 5 && b[16599] == 16604); free(b);
+    CHECK(queue_save(p, a + 1, 3) && queue_load(p, &b) == 3 && b[0] == 6); free(b);        /* over the longer one */
+    CHECK(!rename(p, t2) && queue_load(p, &b) == 3 && b[2] == 8); free(b);                 /* the power went */
+    FILE *f = fopen(t2, "r+b"); fseek(f, 9, SEEK_SET); fputc(99, f); fclose(f); CHECK(!queue_load(p, &b) && !b);
+    CHECK(queue_save(p, a, 3)); CHECK(!truncate(p, 18) && !queue_load(p, &b) && !b);
+    CHECK(queue_save(p, NULL, 0) && !queue_load(p, &b) && access(p, F_OK) && access(t2, F_OK));
+    CHECK(!queue_save("/nowhere/at/all", a, 3)); free(a);
 
     queue_set(ids(20, 1000), 20);
     pthread_t t[2];

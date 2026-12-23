@@ -4,6 +4,7 @@
   <key>CFBundleIdentifier</key><string>local.tapedeck.mac</string>
   <key>CFBundleName</key><string>Tape Deck</string>
   <key>CFBundleExecutable</key><string>Tape Deck</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>

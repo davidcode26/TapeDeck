@@ -1,6 +1,7 @@
 #include "ui/ui_dial.h"
 #include "ui/ui_browse.h"
 #include "ui/ui_delete.h"
+#include "ui/ui_details.h"
 #include "ui/ui.h"
 #include "app/app_state.h"
 #include "ui/ui_name.h"
@@ -44,6 +45,7 @@
 #define PITCH    1.0471976f                  /* 60° */
 #define FACE_DX  255                         /* how far a face moves in one step of the rack */
 #define NFACE    4                           /* faces drawn (three can show) */
+#define INFO_W   36                          /* the i before it, on the shelf of songs */
 #define TAB_W    46                          /* the pull tab at the end of a spine */
 
 #define CASE_ROWS 14                         /* recycled rows of the open case's song list, in two columns: 1 2, 3 4, … */
@@ -57,11 +59,12 @@ typedef struct {
     lv_obj_t *box, *stripe, *img, *letter, *title, *sub, *tab;
     lv_image_dsc_t dsc;
     uint16_t *px;
+    lv_obj_t *info;                          /* on the shelf of songs */
     uint32_t  rep;                           /* the song whose cover it shows */
     bool      waiting;
 } spine_t;
 typedef struct { lv_obj_t *box, *shade; spine_t s[ROWS]; int32_t face; } face_t;
-typedef struct { lv_obj_t *row, *no, *title, *dur, *tab, *pen; uint32_t i; } case_row_t;
+typedef struct { lv_obj_t *row, *no, *title, *dur, *tab, *info; uint32_t i; } case_row_t;
 
 static struct {
     lv_obj_t *scr, *empty, *tab[NTABS], *tower, *letters, *back, *back_l;
@@ -384,6 +387,9 @@ static void spine_fill(spine_t *s, uint32_t i)
     lv_obj_set_style_text_color(s->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
     lv_obj_set_style_bg_color(s->stripe, c, 0);
     lv_obj_set_style_bg_color(s->letter, c, 0);
+    const bool song = b.view != TAB_TAPES && shelf()->by == LIB_BY_SONG;
+    lv_obj_set_hidden(s->info, !song);
+    lv_obj_set_width(s->title, FACE_W - 12 - 58 - TAB_W - 4 - (song ? INFO_W : 0));
     lv_obj_set_hidden(s->tab, !has_tab() || (b.bin && from == 2));      /* the server's aren't ours to delete */
     tab_look(s->tab, in);
     lv_obj_set_x(s->box, in ? 10 : 4);                       /* pulled out of the rack a little */
@@ -505,9 +511,8 @@ static void case_rows(void)
         lv_obj_set_pos(r->row, r->i & 1 ? CASE_W - CASE_CW : 0, (int32_t)(r->i / 2 * CASE_RH));
         uint32_t id = b.cas_ids[r->i];
         lib_track_t t;
-        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); ui_label(r->dur, ""); lv_obj_set_style_bg_color(r->row, C_PAPER, 0); lv_obj_set_hidden(r->pen, true); continue; }
-        lv_obj_set_hidden(r->pen, !t.ours);
-        lv_obj_set_width(r->title, CASE_CW - (t.ours ? 106 : 64));
+        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); ui_label(r->dur, ""); lv_obj_set_style_bg_color(r->row, C_PAPER, 0); lv_obj_set_hidden(r->info, true); continue; }
+        lv_obj_set_hidden(r->info, false);
         char no[8], d[16], title[170];
         snprintf(no, sizeof no, "%u", (unsigned)(r->i + 1));
         snprintf(title, sizeof title, "%s%s", t.title, t.partial ? "  (partial)" : "");
@@ -694,10 +699,10 @@ static void on_case_tab(lv_event_t *e)
 }
 
 static void on_case_pen(lv_event_t *e) { (void)e; if (b.cas_tape[0]) ui_name_tape(b.cas_tape); }
-static void on_row_pen(lv_event_t *e)
+static void on_row_info(lv_event_t *e)
 {
     const case_row_t *r = lv_event_get_user_data(e);
-    if (r->i < b.cas_n) ui_name_song(b.cas_ids[r->i]);
+    if (r->i < b.cas_n) ui_details_open(b.cas_ids[r->i]);
 }
 static void on_case_scroll(lv_event_t *e) { (void)e; case_rows(); }
 static void on_case_play(lv_event_t *e)
@@ -779,6 +784,9 @@ static void rack_tap(int32_t x, int32_t y)
         if (b.bin) { ui_delete_song(ids[0], song_deleted); return; }
         mix_toggle(ids, n);
         rack_refill();
+    } else if (b.view != TAB_TAPES && shelf()->by == LIB_BY_SONG && dx > FACE_W / 2 - TAB_W - 8 - INFO_W && dx <= FACE_W / 2 - TAB_W - 8) {
+        uint32_t n;
+        ui_details_open(*library_shelf_songs(shelf(), i, &n));
     } else {
         open_item(i);
     }
@@ -1239,6 +1247,7 @@ static void build_rack(void)
             lv_image_set_src(s->img, &s->dsc);
             s->title = mk_label(s->box, 58, 2, FACE_W - 12 - 58 - TAB_W - 4, &lv_font_montserrat_20, C_INK, "");
             s->sub = mk_label(s->box, 58, 26, FACE_W - 12 - 58 - TAB_W - 4, &lv_font_montserrat_14, C_PENCIL, "");
+            s->info = ui_details_button(s->box, FACE_W - 12 - TAB_W - INFO_W + 2, 0, INFO_W, ROW_H - 4, C_PENCIL, NULL, NULL);     /* rack_tap() */
             s->tab = mk_tab(s->box, FACE_W - 12 - TAB_W + 2, 4, TAB_W - 6, ROW_H - 12);
         }
         f->shade = mk_box(f->box, -2, 0, FACE_W, TOWER_H, lv_color_black());
@@ -1320,13 +1329,9 @@ static void build_case(void)
         lv_obj_set_style_border_color(r->row, lv_color_hex(0xC9BBA0), 0);
         lv_obj_add_event_cb(r->row, on_case_row, LV_EVENT_CLICKED, r);
         r->no = mk_label(r->row, 12, 27, 40, &lv_font_montserrat_14, C_PENCIL, "");
-        r->title = mk_label(r->row, 12, 4, CASE_CW - 64, &lv_font_montserrat_20, C_INK, "");
+        r->title = mk_label(r->row, 12, 4, CASE_CW - 100, &lv_font_montserrat_20, C_INK, "");
         r->dur = mk_label(r->row, 54, 27, 80, &lv_font_montserrat_14, C_PENCIL, "");
-        r->pen = mk_box(r->row, CASE_CW - 92, 0, 42, CASE_RH - 1, C_PAPER);
-        lv_obj_set_style_bg_color(r->pen, C_MANILA, LV_STATE_PRESSED);
-        lv_obj_set_clickable(r->pen, true);
-        lv_obj_add_event_cb(r->pen, on_row_pen, LV_EVENT_CLICKED, r);
-        lv_obj_center(mk_label(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_SYMBOL_EDIT));
+        r->info = ui_details_button(r->row, CASE_CW - 90, 0, 40, CASE_RH - 1, C_PENCIL, on_row_info, r);
         r->tab = mk_tab(r->row, CASE_CW - 48, 4, 42, CASE_RH - 10);
         lv_obj_set_clickable(r->tab, true);
         lv_obj_set_ext_click_area(r->tab, 6);

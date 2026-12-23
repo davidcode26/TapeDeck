@@ -50,7 +50,8 @@ static struct {
     hist_month_t m, loose;                   /* the month on the wall; the entries without a date */
     int       year, month, day;              /* day 0: showing the loose entries */
     uint32_t  gen;
-} h;
+    uint32_t  playing;                       /* library id */
+} h = { .playing = LIB_NONE };
 
 /* ---- small parts ----------------------------------------------------------------------------- */
 static lv_obj_t *box(lv_obj_t *p, int x, int y, int w, int ht, lv_color_t bg, int radius)
@@ -143,6 +144,8 @@ static uint32_t library_id(const hist_month_t *m, uint32_t i)
     return id != LIB_NONE ? id : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
 }
 
+static uint32_t page_lines(uint32_t n) { return n < 6 ? 6 : n; }          /* rule the page to the bottom */
+
 static void diary_lines(void)
 {
     uint32_t first, n;
@@ -152,8 +155,9 @@ static void diary_lines(void)
     for (uint32_t k = 0; k < ROWS; k++) {
         line_t *r = &h.r[k];
         r->i = top + k;
-        lv_obj_set_y(r->row, (int32_t)(r->i * ROW_H));
-        bool there = r->i < n;
+        const bool there = r->i < n, ruled = r->i < page_lines(n);
+        lv_obj_set_hidden(r->row, !ruled);                  /* below the end it would make the page longer, and so on for ever */
+        lv_obj_set_y(r->row, ruled ? (int32_t)(r->i * ROW_H) : 0);
         lv_obj_set_hidden(r->time, !there);
         lv_obj_set_hidden(r->title, !there);
         lv_obj_set_hidden(r->sub, !there);
@@ -162,13 +166,14 @@ static void diary_lines(void)
         lv_obj_set_hidden(r->pen, !pen);
         lv_obj_set_width(r->title, pen ? 186 : 228);
         lv_obj_set_width(r->sub, pen ? 186 : 228);
-        lv_obj_set_hidden(r->rec, !there || !(m->e[first + r->i].kind & (HIST_RECORDED | HIST_ADDED)));
+        const bool blue = added || (there && m->e[first + r->i].fresh);       /* what came that day, also where it was played */
+        lv_obj_set_hidden(r->rec, !there || !(blue || m->e[first + r->i].kind & HIST_RECORDED));
         if (!there) continue;                               /* an empty ruled line */
         const hist_entry_t *e = &m->e[first + r->i];
-        lv_obj_set_x(r->rec, added ? 12 : 32);
-        lv_obj_set_width(r->rec, added ? 62 : 42);
-        lv_obj_set_style_bg_color(r->rec, added ? C_INK : C_REC, 0);
-        ui_label(r->rec_l, added ? "ADDED" : "REC");
+        lv_obj_set_x(r->rec, blue ? 12 : 32);
+        lv_obj_set_width(r->rec, blue ? 62 : 42);
+        lv_obj_set_style_bg_color(r->rec, blue ? C_INK : C_REC, 0);
+        ui_label(r->rec_l, blue ? "ADDED" : "REC");
         char t[16] = "";
         if (h.day) clock_time(t, sizeof t, e->at);
         ui_label(r->time, t);
@@ -183,7 +188,7 @@ static void diary_lines(void)
         else snprintf(sub, sizeof sub, "%s%s%s", artist, *place ? "  \xE2\x80\xA2  " : "", place);
         ui_label(r->sub, sub);
         /* songs no longer in the library have faded */
-        lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : C_INK, 0);
+        lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : id == h.playing && !added ? C_REC : C_INK, 0);
     }
 }
 
@@ -204,13 +209,12 @@ static void diary_show(void)
     int k = 0;
     b[0] = 0;
     if (songs) k = snprintf(b, sizeof b, "%u song%s, %s", (unsigned)songs, songs == 1 ? "" : "s", d);
-    if (taped) k += snprintf(b + k, sizeof b - (size_t)k, "%s%u %s", k ? "  •  " : "", (unsigned)taped, songs && added ? "rec" : "recorded");
-    if (added) snprintf(b + k, sizeof b - (size_t)k, "%s%u added", k ? "  •  " : "", (unsigned)added);
+    if (taped) k += snprintf(b + k, sizeof b - (size_t)k, "%s%u %s", k ? (songs && taped && added ? " • " : "  •  ") : "", (unsigned)taped, songs && added ? "rec" : "recorded");
+    if (added) snprintf(b + k, sizeof b - (size_t)k, "%s%u added", k ? (songs && taped && added ? " • " : "  •  ") : "", (unsigned)added);
     ui_label(h.sum_l, b);
     lv_obj_set_hidden(h.blank, n > 0);
     lv_obj_set_hidden(h.play, !songs && !taped);
-    uint32_t lines = n < 6 ? 6 : n;                         /* rule the page to the bottom */
-    lv_obj_set_height(h.space, (int32_t)(lines * ROW_H));
+    lv_obj_set_height(h.space, (int32_t)(page_lines(n) * ROW_H));
     lv_obj_update_layout(h.list);
     lv_obj_scroll_to_y(h.list, 0, LV_ANIM_OFF);
     diary_lines();
@@ -402,6 +406,12 @@ static void on_timer(lv_timer_t *t)
     }
     go(h.year, h.month, h.day);
     lv_obj_scroll_to_y(h.list, y, LV_ANIM_OFF);             /* stay on the line being read */
+}
+
+void ui_history_mark_playing(uint32_t id)
+{
+    h.playing = id;
+    if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines();
 }
 
 void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines(); }

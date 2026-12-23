@@ -36,6 +36,38 @@ static void shelves(void)
     tap_text("SAVE TAPE"); OK(posted(TD_EVT_UI_SAVE_LIST) && WITH(td_list_req_t)->n == 2);
 }
 
+/* the i in its circle: on the deck, in an album and on the shelf of songs */
+static void details(uint32_t clip)
+{
+    static media_info_t mi;
+    lib_track_t t;
+    ui_show_browse(); run(400);
+    tap_text("SONGS"); run(500); shot("info_songs");
+    s_last = -1;
+    tap(502, 224); run(200);
+    OK(ui_details_shown() && posted(TD_EVT_UI_DETAILS));
+    const uint32_t id = *WITH(uint32_t);
+    NEED(library_get(id, &t) && sees(t.title)); shot("info_opens");
+    NEED(media_probe(t.path, &mi) == 0);
+    ui_details_read(clip == id ? id + 1 : clip, &mi); OK(!sees("RECORDED") && !sees("DATE"));      /* of another song: too late */
+    ui_details_read(id, &mi); run(100); shot("info_read");
+    OK(sees("RECORDED") || sees("DATE"));
+    ui_details_read(id, NULL); OK(sees("It can't be read"));
+    tap_text("CLOSE"); run(100); OK(!ui_details_shown() && quiet());
+    ui_details_read(id, &mi);                                        /* it has been closed */
+    tap_text("ALBUMS"); run(500);
+    ui_details_open(clip); run(100); NEED(library_get(clip, &t));
+    s_last = -1;
+    snprintf(mi.date, sizeof mi.date, "2026-12-22T20:55:11"); snprintf(mi.source, sizeof mi.source, "KFJC 89.7");
+    mi.kbps = 320; mi.vbr = true; mi.sample_rate = 44100; mi.has_cover = true;
+    ui_details_read(clip, &mi); run(100); shot("info_recording");
+    OK(!t.ours || sees("2026-12-22 20:55"));
+    tap_text("NAME IT"); run(200); OK(!ui_details_shown() && ui_name_open());
+    tap_text("CANCEL"); run(100);
+    ui_details_open(clip); run(100); tap(20, 240); run(100); OK(!ui_details_shown());      /* beside it */
+    s_last = -1;
+}
+
 static void names(uint32_t clip)
 {
     const td_label_t *l = WITH(td_label_t);
@@ -157,6 +189,7 @@ int main(void)
     shelves();
     clips(mic);
     ui_library_changed();
+    details(mic[2]);
     names(mic[2]);
     deleting();
     speakers();

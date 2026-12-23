@@ -98,8 +98,18 @@ static void song(uint32_t id)
 }
 static void plays(void) { says(s_speaker ? TD_PLAY_PLAYING : TD_PLAY_WAITING); }
 esp_err_t player_play_at(uint32_t id, bool sh, uint32_t ms) { (void)sh; note("play %u at %u", id, ms); song(id); plays(); return 0; }
+static char *list(const uint32_t *ids, uint32_t n) { static char s[64]; s[0] = 0; for (uint32_t i = 0; i < n && i < 9; i++) snprintf(s + strlen(s), sizeof s - strlen(s), "%u,", ids[i]); return s; }
+esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first, bool sh, uint32_t ms)
+{
+    (void)sh; if (first == LIB_NONE) first = ids[0];
+    note("play %u at %u of %s", first, ms, list(ids, n)); free(ids); song(first); plays(); return 0;
+}
+esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first, bool sh) { return player_play_list_at(ids, n, first, sh, 0); }
+bool queue_save(const char *p, const uint32_t *ids, uint32_t n) { (void)p; note("tape %s", list(ids, n)); return true; }
+uint32_t queue_load(const char *p, uint32_t **ids) { (void)p; *ids = malloc(12); memcpy(*ids, (uint32_t[]){ 3, 2, 0 }, 12); return 3; }
 esp_err_t player_radio(const station_t *s) { note("radio %s", s->name); s_radio = true; s_id = LIB_NONE; const td_now_playing_t np = { .radio = true, .id = LIB_NONE }; td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np); plays(); return 0; }
 bool player_radio_on(void) { return s_radio; }
+int media_probe(const char *p, media_info_t *mi) { (void)p; memset(mi, 0, sizeof *mi); return 0; }
 bool player_can_start(void) { return s_speaker; }
 uint32_t player_current_id(void) { return s_id; }
 uint32_t player_position_ms(void) { return 5000; }
@@ -110,6 +120,11 @@ void player_prev(void) { note("previous"); song((s_id + SONGS - 1) % SONGS); }
 bool player_can_wind(void) { return s_id < SERVED; }
 void player_wind(int d) { note("wind %d", d); s_winds = d; }
 int player_winding(void) { return s_winds; }
+
+void player_cover(uint32_t id) { note("cover %u", id); }
+void ui_set_last(uint32_t id, uint32_t ms) { note("tape in %u at %u", id, ms); }
+void ui_set_last_station(const char *n, uint16_t fm) { (void)fm; note("station in %s", n); }
+void ui_set_play_pos(uint32_t ms) { note("shows %u", ms); }
 
 /* ---- library, server ---- */
 uint32_t library_count(void) { return SONGS; }
@@ -123,7 +138,7 @@ bool sv_keep(uint32_t id) { note("keep %u", id); return true; }
 
 /* ---- stations ---- */
 static int s_saved; static station_t s_tuned;
-static station_t station(int i) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S%d", i); return s; }
+static station_t station(int i) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S%d", i); snprintf(s.url, sizeof s.url, "http://s%d", i); return s; }
 int saved_count(void) { return s_saved; }
 bool saved_get(int i, station_t *o) { if (i < 0 || i >= s_saved) return false; *o = station(i); return true; }
 int saved_find(const station_t *s) { for (int i = 0; i < s_saved; i++) if (!strcmp(station(i).name, s->name)) return i; return -1; }
@@ -162,7 +177,7 @@ static bool s_deck = true, s_slept;
 bool ui_deck_visible(void) { return s_deck; }
 bool ui_speakers_open(void) { return true; }
 void ui_show_browse(void) { note("library"); s_deck = false; }
-void ui_show_deck_anim(void) { s_deck = true; }
+void ui_show_deck_anim(void) { note("deck shows"); s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
 void ui_show_inputs(void) { note("inputs"); }
@@ -193,6 +208,28 @@ static void eject(void)
     play(1); key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops") && !did("library"));
     key(TD_KEY_STOP); OK(did("library"));                     /* two presses after a song, not three */
     clear(); key(TD_KEY_STOP); IS(DECK_STOPPED); OK(!did("library"));      /* in the library it leaves */
+}
+
+/* what is shown on a stopped deck is what PLAY goes on with */
+static void picks(const uint32_t *ids, uint32_t n, uint32_t first)
+{
+    td_list_req_t r = { .ids = malloc(n * 4), .n = n, .first = first };
+    memcpy(r.ids, ids, n * 4); stop(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); IS(DECK_PLAYING); s_deck = true;
+}
+
+static void left_off(void)
+{
+    OK(did("tape in 2 at 78000") && did("cover 2"));         /* from before it was switched off */
+    clear(); key(TD_KEY_PLAY); OK(did("play 2 at 78000 of 3,2,0,"));      /* the tape as well */
+    clear(); key(TD_KEY_STOP); OK(did("shows 5000")); key(TD_KEY_PLAY); OK(did("play 2 at 5000 of 3,2,0,"));
+    picks((uint32_t[]){ 1, 6, 0 }, 3, 1); OK(did("tape 1,0,") && did("play 1 at 0 of 1,6,0,") && !did("deck shows"));             /* a mix; a server's aren't written down */
+    clear(); key(TD_KEY_STOP); key(TD_KEY_PLAY); OK(did("play 1 at 5000 of 1,6,0,"));
+    picks((uint32_t[]){ 5, 6 }, 2, LIB_NONE); OK(!did("tape ")); clear(); key(TD_KEY_STOP); key(TD_KEY_PLAY); OK(did("play 5 at 5000 of 5,6,"));
+    play(SERVED + 1); key(TD_KEY_STOP); OK(did("shows 5000")); key(TD_KEY_PLAY); OK(did("play 5 at 5000"));      /* a server's too, not the last one on the card */
+    clear(); event(TD_EVT_PLAYBACK_ENDED, NULL, 0); OK(did("shows 0")); player_stop(); run(); IS(DECK_SPEAKER_PICK);
+    clear(); key(TD_KEY_PLAY); OK(did("play 5 at 0"));
+    play(1); event(TD_EVT_PLAYBACK_ENDED, NULL, 0); player_stop(); run(); clear(); key(TD_KEY_PLAY); OK(did("play 1 at 0"));
+    stop();
 }
 
 static void skipping(void)
@@ -237,7 +274,7 @@ static void tapes(void)
     }
     /* PLAY over a recording is STOP, then PLAY: while it runs, while it is paused, and before it began */
     for (int i = 0; i < 3; i++) {
-        stop(); key(TD_KEY_REC); if (i < 2) key(TD_KEY_PAUSE);
+        play(1); stop(); key(TD_KEY_REC); if (i < 2) key(TD_KEY_PAUSE);
         if (i == 1) { key(TD_KEY_PAUSE); IS(DECK_REC_PAUSED); }
         clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("mic off") && strstr(s_log, "play ") && (i == 2 || did("tape ends")) && !did("tape goes on"));
     }
@@ -285,6 +322,13 @@ static void radio(void)
     key(TD_KEY_REC); clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("tape ends") && did("taping 0") && !did("player pauses"));         /* the radio plays on */
     clear(); key(TD_KEY_PAUSE); IS(DECK_PAUSED); OK(did("player pauses"));
     key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops"));
+    /* PLAY goes on with what was on last, from either kind of stop, and after a restart */
+    clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("radio S2") && !strstr(s_log, "play "));
+    stop(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("radio S2")); s_deck = true;
+    key(TD_KEY_FF); stop(); key(TD_KEY_PLAY); OK(did("radio S1"));
+    station_t st; OK(app_station_get(&st) && !strcmp(st.name, "S1"));
+    play(2); OK(!app_station_get(&st)); key(TD_KEY_STOP); clear(); key(TD_KEY_PLAY); OK(did("play 2 at 5000") && !strstr(s_log, "radio"));
+    stop();
 }
 
 /* songs of a music server that are really listened to are copied, if so set */
@@ -373,8 +417,10 @@ static void others(void)
 int main(void)
 {
     app_state_init();
+    app_resume_set(2, 78000);
     app_controller_init();
     for (int i = 0; i < 2000 && !run(); i++) usleep(1000);    /* the card has been looked through */
+    left_off();
     eject();
     skipping();
     winding();

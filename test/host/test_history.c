@@ -102,6 +102,20 @@ static void taped(int y, int mo)
     }
     CHECK(big == 1 && disc == 1 && lone == 2);
     history_month_free(&s_m);
+    /* played on the day it came: that line says so too; another song's, and another day's, don't */
+    char came[400], old[400]; snprintf(came, sizeof came, "%s/Library/S7.mp3", root); snprintf(old, sizeof old, "%s/Library/Old.mp3", root);
+    for (int i = 0; i < 3; i++) {
+        if (i == 2 && y) hist_test_now += 86400;
+        history_play_start(i == 1 ? "Old" : "S7", "A", "Album", i == 1 ? old : came, 40000);
+        for (uint32_t t = 1000; t < 40000; t += 1000) { pass(1); history_play_pos(t); }
+        history_play_end();
+    }
+    look(y, mo);
+    uint32_t fresh = 0, plays = 0;
+    for (uint32_t i = 0; i < s_m.n; i++) if (s_m.e[i].kind == H) { plays++; fresh += s_m.e[i].fresh; if (s_m.e[i].fresh) CHECK(!strcmp(history_text(&s_m, i, HIST_TITLE), "S7") && s_m.e[i].day == d); } else CHECK(!s_m.e[i].fresh);
+    CHECK(plays == 3 && fresh == (y ? 1u : 2u) &&          /* without a date they are all on one page */
+          s_m.added[d] == 204);
+    history_month_free(&s_m);
     CHECK(history_clear());
 }
 

@@ -49,7 +49,7 @@ run() # test_$1.c, $2.c for what is called and not needed, and the objects
   mkdir -p "$OUT/run/$t" && cd "$OUT/run/$t" && COVERS="$HERE/covers" "$OUT/run/test_$t"
 }
 set --
-for f in ui_cassette ui_lyrics ui_next ui_parts ui_stripes ui_text ui_marker_15 ui_marker_17 ui_marker_22 ui_marker_28 ui_marker_40 artwork stripes lyrics; do set -- "$@" "$OUT/o/$f.o"; done
+for f in ui_cassette ui_details ui_lyrics ui_next ui_parts ui_stripes ui_text ui_marker_15 ui_marker_17 ui_marker_22 ui_marker_28 ui_marker_40 artwork stripes lyrics; do set -- "$@" "$OUT/o/$f.o"; done
 TESTS="case words"; PAGES="deck library history settings radio workbench"
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done

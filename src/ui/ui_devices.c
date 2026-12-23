@@ -5,6 +5,12 @@
 #include "ui/ui_text.h"
 #include "app/app_state.h"
 #include "bt/bt_known.h"
+#ifdef TD_ON_A_MAC                       /* the Mac app, see mac/devices.c */
+#include "mac.h"
+#define FIND "BLUETOOTH SETTINGS"
+#else
+#define FIND "FIND ANOTHER"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -179,7 +185,7 @@ void ui_devices_pick(lv_obj_t *screen, const td_peer_t *p, int n, const char *no
         const bool board = !memcmp(p[i].bda, (uint8_t[6]){ 0 }, 6), usb = !memcmp(p[i].bda, (uint8_t[6]){ 0, 0, 0, 0, 0, 1 }, 6);
         drop_row(list, i, board ? NULL : usb ? LV_SYMBOL_USB : LV_SYMBOL_BLUETOOTH, p[i].name, now && !strcmp(p[i].name, now), on_pick);
     }
-    up_button(card, 8, (n > 6 ? 6 : n) * ROW + 10, 286, 44, "FIND ANOTHER", NULL, on_find, NULL);
+    up_button(card, 8, (n > 6 ? 6 : n) * ROW + 10, 286, 44, FIND, NULL, on_find, NULL);
 }
 
 static void set(td_setting_t which, int32_t v)
@@ -187,6 +193,10 @@ static void set(td_setting_t which, int32_t v)
     const td_setting_change_t c = { which, v };
     td_post(TD_EVT_UI_SETTING, &c, sizeof c);
 }
+#ifdef TD_ON_A_MAC
+static void on_input(lv_event_t *e) { mac_input_pick((int)(intptr_t)lv_event_get_user_data(e)); set(TD_SET_REC_SOURCE, REC_SRC_MIC); }
+static void on_bluetooth(lv_event_t *e) { (void)e; pick_away(); mac_bluetooth_settings(); }
+#else
 /* a microphone leaves the list open: how it is recorded comes up under it */
 static void on_source(lv_event_t *e)
 {
@@ -194,6 +204,7 @@ static void on_source(lv_event_t *e)
     if (v == REC_SRC_PHONE) pick_away();
     set(TD_SET_REC_SOURCE, v);
 }
+#endif
 static void on_type(lv_event_t *e)   { set(TD_SET_MIC_WAV, (int)(intptr_t)lv_event_get_user_data(e)); }
 static void on_kbps(lv_event_t *e)   { set(TD_SET_OPUS_KBPS, (int)(intptr_t)lv_event_get_user_data(e)); }
 static void on_khz(lv_event_t *e)    { set(TD_SET_USB_KHZ, (int)(intptr_t)lv_event_get_user_data(e)); }
@@ -214,10 +225,6 @@ static void choices(lv_obj_t *card, int y, const choice_t *c, int n, int now, lv
 /* Everything about a recording is chosen here; below it what that leaves on the card. */
 void ui_devices_source(lv_obj_t *screen)
 {
-    const struct { const char *icon, *name; } src[] = {
-        [REC_SRC_PHONE] = { LV_SYMBOL_BLUETOOTH, "Wait for Bluetooth" }, [REC_SRC_MIC] = { NULL, "Microphones" },
-        [REC_SRC_USB] = { LV_SYMBOL_USB, "USB microphone" }, [REC_SRC_BT] = { LV_SYMBOL_BLUETOOTH, ui_headset() },
-    };
     static const choice_t kbps[] = { { "96", 96 }, { "128", 128 }, { "160", 160 }, { "192", 192 }, { "256", 256 } };
     static const choice_t khz[] = { { "48 kHz", 48 }, { "96 kHz", 96 }, { "192 kHz", 192 } };
     static const choice_t to[] = { { "OPUS", MIC_TO_OPUS }, { "FLAC", MIC_TO_FLAC }, { "WAV", MIC_TO_WAV } };
@@ -233,10 +240,24 @@ void ui_devices_source(lv_obj_t *screen)
         lv_obj_set_height(card, ROW + 10);
         return;
     }
+#ifdef TD_ON_A_MAC                                           /* its microphones, for the board's and those on USB and Bluetooth */
+    const char *input[MAC_INPUTS];
+    int in_use;
+    const int inputs = mac_inputs(input, &in_use), n = inputs > 5 ? 6 : inputs + 1;
+    list = drop(screen, 200, inputs + 1, &card);
+    s_pick.source = true;
+    for (int i = 0; i < inputs; i++) drop_row(list, i, NULL, input[i], c->rec_source == REC_SRC_MIC && i == in_use, on_input);
+    drop_row(list, inputs, LV_SYMBOL_BLUETOOTH, "Bluetooth settings", false, on_bluetooth);      /* no phone can play to it */
+#else
+    const struct { const char *icon, *name; } src[] = {
+        [REC_SRC_PHONE] = { LV_SYMBOL_BLUETOOTH, "Wait for Bluetooth" }, [REC_SRC_MIC] = { NULL, "Microphones" },
+        [REC_SRC_USB] = { LV_SYMBOL_USB, "USB microphone" }, [REC_SRC_BT] = { LV_SYMBOL_BLUETOOTH, ui_headset() },
+    };
     const int n = ui_headset()[0] ? 4 : 3;                   /* the headset is the last */
     list = drop(screen, 200, n, &card);
     s_pick.source = true;
     for (int i = 0; i < n; i++) drop_row(list, i, src[i].icon, src[i].name, c->rec_source == i, on_source);
+#endif
     const bool phone = c->rec_source == REC_SRC_PHONE;
     int y = n * ROW + 10;
     if (phone && !ui_phone_to_opus()) { lv_obj_set_height(card, y); return; }        /* its AAC is kept as it comes */

@@ -249,11 +249,12 @@ headsets, and you can't listen to music while recording. For better sound use th
 ## Try playing
 
 1. Record a few songs first (above), or copy your own music onto the card (next section).
-2. Press **PLAY**: it goes on where you stopped, on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
+2. Press **PLAY**: it goes on where you stopped, with the same tape or mix, or tunes in again if the radio was on last. That holds after a restart too.
+   It plays on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
    The library has the same list at its top right. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
-   then a song. The deck shows it on the cassette. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
+   then a song. The library stays open, with the song that plays in red, so you can try another; **DECK** shows it on the cassette. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
 4. Sort the tapes by **ARTISTS**, **ALBUMS**, **GENRES** or **SONGS**. The **+** on a tape pulls it out
    into your mix (a whole artist or genre, an album, or one song); then **PLAY**, **SHUFFLE** or
    **SAVE TAPE** at the bottom. Saved mixes and recording sessions are under **TAPES**.
@@ -292,8 +293,8 @@ the list by name. Music goes there from then on, unless a song is already playin
 
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it
 plays. Lyrics inside the song's own
-tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung; plain text
-scrolls by hand.
+tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
+the lines glide up as the song goes on; plain text scrolls by hand.
 
 **FIND LYRICS** is there instead when a song has none. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
 account, shows them at once and saves them as a `.lrc` file next to the song, so the next time they are there without Wi-Fi. On words without
@@ -327,13 +328,22 @@ while you record.
   length, and partial ones where a complete one exists, and suggests which to keep. Songs on different albums are listed but
   not ticked. Nothing is deleted until you confirm; playlists and the history then play the copy that stays.
 
+## What a song is
+
+An **i** in a circle opens a page about a song: album, track, genre, date, format, bit rate, sample rate, length, size, whether it has a cover, and where
+its file is. For the deck's own recordings also when it was recorded, from what, and the place. *None* means the file doesn't say.
+
+- On the deck it is at the top right of the display, for the song that plays or was stopped. The radio has none.
+- In the library it is beside every song, in an open case and under **SONGS**.
+- Songs of a music server show only what the server has told.
+
 ## Name a recording
 
 What the deck records itself has no title: a microphone clip is called after its date and time, a tape is just *Tape 07*. You never have to
 name anything, but a **pencil** is there where you might want to:
 
 - on each of the deck's own recordings in **History**. Tapping the rest of the line plays it, as always;
-- in the **library**, beside such a recording in an open tape, and at the top right of the case for the tape or mix itself;
+- in the **library**, on the page behind a recording's **i** (**NAME IT**), and at the top right of the case for the tape or mix itself;
 - on the deck, for 12 seconds beside **SAVED**, if the recording has no real name.
 
 It opens a page with a **name**, a **place** (for recordings) and a keyboard. Tap one of the suggestions, which begin with what you used
@@ -365,13 +375,13 @@ first start after copying thousands of songs takes a while but you can already p
 
 The calendar button on the deck (or **HISTORY** in the library) opens a paper calendar and a diary of every song
 played, recorded or added. Highlighter strokes show how long you listened each day; tap a day to read it, tap a song
-to play on from there, or play the whole day again.
+to play on from there, or play the whole day again. It stays open while you do, and the song that plays is red.
 
 - **Each line is one thing that happened:** something you heard, something you recorded (marked **REC**), or both. A radio song
   you tape is one line, and so is a phone's song you record with **MONITOR** on. The hours count only what you heard; recording
   a microphone never counts as listening.
 - **New songs** get a blue **ADDED** tag and a blue dot on the calendar: those copied from a music server, and those a computer put
-  on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. **PLAY THIS DAY** leaves
+  on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. Its songs have the tag as well where you played them that day. **PLAY THIS DAY** leaves
   them out, since you haven't heard them yet. The first look at a card full of music isn't written down.
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
 - **Streamed music is written down too**, recorded or not. A music server's songs play again from here while the deck is connected to it.
@@ -485,16 +495,20 @@ It needs only the command line tools and no changed security settings: it runs i
 microphone and the local network, after a rebuild perhaps again.
 
 - **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
+  Its title says when the deck's Wi-Fi is on and when the deck sleeps.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
 - **SD card:** `Tape Deck Card.img`, 64 GB exFAT that takes only the room of what's on it, worked on by the firmware's own FAT driver. A new one comes with
   17 made-up songs. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
   into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
-- **Sound** is the Mac's speaker and microphone, whichever are chosen in macOS.
+- **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
+  is for the deck only. The volume keys set the volume of that output, as the Mac's own keys do. An output that doesn't start within 5 seconds is given up, and the
+  deck goes back to the Mac's.
 - **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
   network while its Wi-Fi is off, the app stops with an assertion: on the board that would be a bug.
 - **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
-- **Not in it:** Bluetooth and USB; the deck looks and finds nothing. AAC, MP3 and Opus are done by the Mac's codecs, as Espressif's run only on its
+- **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
+- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, MP3 and Opus are done by the Mac's codecs, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
 
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
@@ -559,7 +573,7 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
-| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `codecs`, `board`, `main.m` (window and menus) |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `icon.m` (draws the icon) |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |

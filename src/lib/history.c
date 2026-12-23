@@ -395,6 +395,38 @@ static bool gather(hist_month_t *m)
     return true;
 }
 
+typedef struct { uint32_t hash, i; } new_t;
+static uint32_t hash_of(const hist_month_t *m, uint32_t i)
+{
+    uint32_t h = 2166136261u ^ m->e[i].day;
+    for (const char *p = history_text(m, i, HIST_PATH); *p; p++) h = (h ^ (uint8_t)*p) * 16777619u;
+    return h;
+}
+static int by_hash(const void *a, const void *b) { const uint32_t x = ((const new_t *)a)->hash, y = ((const new_t *)b)->hash; return (x > y) - (x < y); }
+
+/* The songs played on the day they came. Both can be thousands, so not each with each. false: out of memory */
+static bool find_fresh(hist_month_t *m)
+{
+    uint32_t news = 0, k = 0;
+    for (uint32_t i = 0; i < m->n; i++) news += m->e[i].kind == HIST_ADDED;
+    if (!news) return true;
+    new_t *s = malloc(news * sizeof *s);
+    if (!s) return false;
+    for (uint32_t i = 0; i < m->n; i++) if (m->e[i].kind == HIST_ADDED) s[k++] = (new_t){ hash_of(m, i), i };
+    qsort(s, news, sizeof *s, by_hash);
+    for (uint32_t i = 0; i < m->n; i++) {
+        hist_entry_t *e = &m->e[i];
+        if (e->from != SONG) continue;
+        const uint32_t h = hash_of(m, i);
+        uint32_t lo = 0, hi = news;
+        while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (s[mid].hash < h) lo = mid + 1; else hi = mid; }
+        for (; lo < news && s[lo].hash == h && !e->fresh; lo++)
+            e->fresh = m->e[s[lo].i].day == e->day && !strcmp(history_text(m, s[lo].i, HIST_PATH), history_text(m, i, HIST_PATH));
+    }
+    free(s);
+    return true;
+}
+
 static void tidy(hist_month_t *m)
 {
     uint32_t n = 0;
@@ -426,6 +458,7 @@ static bool parse(hist_month_t *m, char *line, hist_entry_t *e)
     if (new != (line != NULL) || (new && strchr(line, '\t'))) return false;
     e->songs = 1;
     e->list = 0;
+    e->fresh = false;
     e->kind = new ? HIST_ADDED : f[2][0] == 'r' ? HIST_RECORDED : strchr(f[2], '+') ? HIST_HEARD | HIST_RECORDED : HIST_HEARD;
     e->from = new ? NEW : e->kind & HIST_RECORDED ? TAPE : f[7][0] ? SONG : AIR;
     e->secs = (uint32_t)strtoul(f[3], NULL, 10);
@@ -468,7 +501,7 @@ bool history_month(int year, int month, hist_month_t *m)
         }
     }
     pthread_mutex_unlock(&s_lock);
-    if (ok) { join(m); ok = gather(m); }
+    if (ok) { join(m); ok = find_fresh(m) && gather(m); }
     if (!ok) { history_month_free(m); return false; }
     tidy(m);
     for (uint32_t i = 0; i < m->n; i++) {

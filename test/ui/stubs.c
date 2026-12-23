@@ -5,6 +5,9 @@
 #include <stdint.h>
 #define NOTHING(f) intptr_t f(void); intptr_t f(void) { return 0; }
 
+uint32_t s_heard;                                      /* where in the song: test_words sets it */
+uint32_t player_heard_ms(void); uint32_t player_heard_ms(void) { return s_heard; }
+
 NOTHING(air_split_url)
 NOTHING(air_utf8)
 NOTHING(app_inputs)
@@ -18,11 +21,11 @@ NOTHING(board_display_unlock)
 NOTHING(board_has_volume_keys)
 NOTHING(board_panel)
 NOTHING(board_sd_space)
+NOTHING(library_get)
 NOTHING(media_lyrics)
 NOTHING(mic_clipped)
 NOTHING(mic_raw_format)
 NOTHING(player_current_id)
-NOTHING(player_heard_ms)
 NOTHING(player_winding)
 NOTHING(queue_generation)
 NOTHING(radio_state)
@@ -36,6 +39,7 @@ NOTHING(recorder_tape_no)
 NOTHING(recorder_track_ms)
 NOTHING(ui_browse_create)
 NOTHING(ui_browse_mark_playing)
+NOTHING(ui_history_mark_playing)
 NOTHING(ui_browse_note)
 NOTHING(ui_browse_reload)
 NOTHING(ui_browse_scan_done)
@@ -59,6 +63,7 @@ NOTHING(ui_inputs_open)
 NOTHING(ui_inputs_pause)
 NOTHING(ui_inputs_refresh)
 NOTHING(ui_name_song)
+NOTHING(ui_name_can)
 NOTHING(ui_radio_close)
 NOTHING(ui_radio_open)
 NOTHING(ui_radio_refresh)

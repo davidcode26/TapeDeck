@@ -1,5 +1,6 @@
 /* The calendar and the diary beside it, and setting the clock. */
 #include "pages.h"
+#include "ui/ui_history.h"
 
 /* listened to from start to end, or recorded, beginning at t */
 static void heard(time_t t, const lib_track_t *k)
@@ -31,6 +32,8 @@ int main(void)
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n == 3);       /* without the one that is gone */
     tap_text(k[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == k[1].id);
     tap_text("Lost Tape"); OK(quiet());
+    ui_history_mark_playing(k[1].id); run(200); shot("hist_playing"); OK(sees(k[1].title) && sees("December"));
+    ui_history_mark_playing(LIB_NONE);
 
     tap_nth(LV_SYMBOL_LEFT, 1); run(300); shot("hist_november");     /* the first is DECK's */
     OK(sees("November") && !sees("December"));
@@ -109,5 +112,20 @@ int main(void)
     gmtime_r(&set, &t);
     OK(t.tm_year == 126 && t.tm_mon == 1 && t.tm_hour == 12);        /* it began at January 1, 2026 */
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
+    /* a long day ends at its last song, however far it is pulled */
+    s_clock = true;
+    for (int i = 0; i < 30; i++) heard(day + 12 * 3600 + i * 60, &k[i % 4]);
+    snprintf(gone.title, sizeof gone.title, "The Very Last"); heard(day + 13 * 3600, &gone);
+    hist_test_now = day + 14 * 3600;
+    ui_show_history(); run(500);
+    lv_point_t in = { 600, 200 };
+    lv_obj_t *list = lv_indev_search_obj(lv_screen_active(), &in);
+    while (list && !(lv_obj_is_scrollable(list) && lv_obj_get_scroll_bottom(list) > 0)) list = lv_obj_get_parent(list);
+    NEED(list);
+    const int32_t most = lv_obj_get_scroll_bottom(list);
+    for (int i = 0; i < 80; i++) { lv_obj_scroll_by_bounded(list, 0, -90, LV_ANIM_OFF); run(20); }
+    shot("hist_end"); OK(lv_obj_get_scroll_y(list) == most && lv_obj_get_scroll_bottom(list) == 0 && sees("The Very Last"));
+    if (lv_obj_get_scroll_y(list) != most) fprintf(stderr, "at %d of %d\n", (int)lv_obj_get_scroll_y(list), (int)most);
+
     return done("history");
 }

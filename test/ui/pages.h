@@ -27,6 +27,7 @@
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "ui/ui.h"
+#include "ui/ui_details.h"
 #include "ui/ui_devices.h"
 #include "ui/ui_name.h"
 #include "ui/ui_wifi.h"

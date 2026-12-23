@@ -297,6 +297,7 @@ static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, si
         else if (IS("TPE2", "TP2")) strcpy(album_artist, v);
         else if (IS("TALB", "TAL")) strcpy(mi->album, v);
         else if (IS("TCON", "TCO")) set_genre(mi, v);
+        else if (IS("TDRC", "TYE") || !memcmp(fh, "TYER", 4)) snprintf(mi->date, sizeof mi->date, "%.23s", v);
         else if (IS("TRCK", "TRK")) {
             char *sl = strchr(v, '/');
             mi->track_no = (uint16_t)strtoul(v, NULL, 10);
@@ -314,6 +315,7 @@ static void id3v1(const uint8_t *t, media_info_t *mi)          /* fills only wha
     if (!mi->title[0]) text_utf8(mi->title, sizeof mi->title, 0, t + 3, 30);
     if (!mi->artist[0]) text_utf8(mi->artist, sizeof mi->artist, 0, t + 33, 30);
     if (!mi->album[0]) text_utf8(mi->album, sizeof mi->album, 0, t + 63, 30);
+    if (!mi->date[0]) text_utf8(mi->date, sizeof mi->date, 0, t + 93, 4);
     if (!mi->track_no && !t[125]) mi->track_no = t[126];
     if (!mi->genre[0] && t[127] < NGENRES) strcpy(mi->genre, GENRES[t[127]]);
 }
@@ -448,6 +450,8 @@ int mp3_open(mp3_t *m, FILE *f, media_info_t *mi)
         mi->total_samples = samples;
     }
     mi->duration_ms = (uint32_t)(samples * 1000 / m->rate);
+    mi->vbr = m->vbr;
+    mi->kbps = (uint16_t)(m->frames ? ((uint64_t)m->avg_q8 * m->rate / m->spf * 8 / 256 + 500) / 1000 : m->bitrate / 1000);       /* a header may be a frame of another rate */
     return 0;
 }
 

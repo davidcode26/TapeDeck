@@ -112,10 +112,10 @@ int main(void)
     tap(400, 130); run(500);
     OK(ui_case_is_open());
     deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(500);
-    OK(!ui_case_is_open() && !k.pic && !k.art);
+    OK(!ui_case_is_open() && !k.pic && k.art);            /* the tape stays in the deck */
 
     /* nor while recording */
-    ui_set_state(DECK_RECORDING); art("sunset"); run(300);
+    ui_set_state(DECK_RECORDING); OK(!k.art); art("sunset"); run(300);
     tap(400, 130); run(400);
     OK(!ui_case_is_open());
     shot("deck_recording");
