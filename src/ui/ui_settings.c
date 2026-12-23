@@ -8,6 +8,7 @@
 #include "net/net_wifi.h"
 #include "app/clock.h"
 #include "app/app_state.h"
+#include "app/update.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -40,7 +41,7 @@ typedef struct {
 
 /* choices in display order; the value sent is values[i] */
 static const item_t k_items[] = {
-    { "RECORDING", "Microphones start the tape", TD_SET_PREREC, 2, { "When I press PLAY", "5 s before PLAY" }, { 0, 5 } },
+    { "RECORDING", "Microphones start the tape", TD_SET_PREREC, 2, { "When I press PAUSE", "5 s before PAUSE" }, { 0, 5 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Keep partial songs", TD_SET_KEEP_PARTIAL, 2, { "Off", "On" }, { 0, 1 } },
     { "PLAYING", "Shuffle", TD_SET_SHUFFLE, 2, { "Off", "On" }, { 0, 1 } },
@@ -64,6 +65,8 @@ static struct {
     lv_obj_t *val[N_ITEMS];
     lv_obj_t *storage, *about;
     lv_obj_t *ask;                      /* "Erase all history?" */
+    lv_obj_t *up_btn, *up_l, *up_say;
+    lv_obj_t *up, *up_head, *up_text, *up_yes, *up_no;       /* new firmware: install it? */
 } s;
 
 static int32_t current(td_setting_t w)
@@ -166,7 +169,7 @@ static void dymo(lv_obj_t *p, int y, const char *t)
     lv_obj_center(l);
 }
 
-static void answer(lv_obj_t *note, int x, lv_color_t c, const char *t, lv_event_cb_t cb)
+static lv_obj_t *answer(lv_obj_t *note, int x, lv_color_t c, const char *t, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_button_create(note);
     lv_obj_set_pos(b, x, 134);
@@ -175,17 +178,19 @@ static void answer(lv_obj_t *note, int x, lv_color_t c, const char *t, lv_event_
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
     lv_obj_center(txt(b, 0, 0, 0, &lv_font_montserrat_20, C_NOTE, t));
+    return b;
 }
 
-static void build_ask(void)
+/* a paper note over the dimmed page */
+static lv_obj_t *paper(lv_obj_t **over, const char *head, const char *text, lv_obj_t **head_l, lv_obj_t **text_l)
 {
-    s.ask = lv_obj_create(s.scr);
-    lv_obj_remove_style_all(s.ask);
-    lv_obj_set_size(s.ask, 800, 480);
-    lv_obj_set_style_bg_color(s.ask, lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(s.ask, LV_OPA_60, 0);
-    lv_obj_set_clickable(s.ask, true);
-    lv_obj_t *note = lv_obj_create(s.ask);
+    *over = lv_obj_create(s.scr);
+    lv_obj_remove_style_all(*over);
+    lv_obj_set_size(*over, 800, 480);
+    lv_obj_set_style_bg_color(*over, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(*over, LV_OPA_60, 0);
+    lv_obj_set_clickable(*over, true);
+    lv_obj_t *note = lv_obj_create(*over);
     lv_obj_remove_style_all(note);
     lv_obj_set_pos(note, 190, 140);
     lv_obj_set_size(note, 420, 200);
@@ -193,12 +198,81 @@ static void build_ask(void)
     lv_obj_set_style_bg_opa(note, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(note, 4, 0);
     lv_obj_set_scrollable(note, false);
-    lv_obj_set_style_text_align(txt(note, 20, 24, 380, &lv_font_montserrat_28, C_NOTE_INK, "Erase all history?"), LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_align(txt(note, 20, 72, 380, &lv_font_montserrat_14, lv_color_hex(0x5E5747),
-                                    "Every page, for every year. This can't be undone.\nYour songs and tapes stay."), LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *h = txt(note, 20, 24, 380, &lv_font_montserrat_28, C_NOTE_INK, head), *t = txt(note, 20, 68, 380, &lv_font_montserrat_14, lv_color_hex(0x5E5747), text);
+    lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    if (head_l) *head_l = h;
+    if (text_l) *text_l = t;
+    lv_obj_set_hidden(*over, true);
+    return note;
+}
+
+static void build_ask(void)
+{
+    lv_obj_t *note = paper(&s.ask, "Erase all history?", "Every page, for every year. This can't be undone.\nYour songs and tapes stay.", NULL, NULL);
     answer(note, 24, C_NOTE_INK, "KEEP IT", on_keep);
     answer(note, 218, lv_color_hex(0xB3231D), "ERASE", on_erase);
-    lv_obj_set_hidden(s.ask, true);
+}
+
+/* ---- new firmware ---- */
+static void on_update(lv_event_t *e)
+{
+    (void)e;
+    if (!net_on() || !net_known()) { ui_wifi_open(s.scr, true); return; }        /* first things first */
+    td_post(TD_EVT_UI_UPDATE, &(bool){ false }, sizeof(bool));
+}
+static void on_later(lv_event_t *e)   { (void)e; lv_obj_set_hidden(s.up, true); }
+static void on_install(lv_event_t *e) { (void)e; lv_obj_set_hidden(s.up, true); td_post(TD_EVT_UI_UPDATE, &(bool){ true }, sizeof(bool)); }
+
+static void build_update(void)
+{
+    lv_obj_t *note = paper(&s.up, "", "", &s.up_head, &s.up_text);
+    s.up_no = answer(note, 24, C_NOTE_INK, "NOT NOW", on_later);
+    s.up_yes = answer(note, 218, C_NOTE_INK, "INSTALL", on_install);
+}
+
+void ui_settings_update(const char *why_not)
+{
+    static const char *const trouble[] = {
+        [UP_FINE] = "", [UP_NO_WIFI] = "No Wi-Fi connection", [UP_NO_ANSWER] = "Couldn't get it from GitHub. Try again", [UP_NOT_OURS] = "GitHub has nothing for this board",
+        [UP_DAMAGED] = "It arrived damaged. Try again", [UP_FLASH] = "Couldn't store it. The deck stays as it was", [UP_NO_MEMORY] = "Not enough memory. Restart the deck and try again" };
+    if (!s.scr) return;
+    up_info_t i;
+    char b[200];
+    update_info(&i);
+    ui_label(s.up_l, i.state == UP_CHECKING ? "CHECKING…" : LV_SYMBOL_DOWNLOAD "  CHECK FOR UPDATE");
+    lv_obj_set_state(s.up_btn, LV_STATE_DISABLED, i.state == UP_CHECKING);
+    ui_label(s.up_say, why_not ? why_not : i.state == UP_NEWEST ? "This is the newest" : i.state == UP_FAILED ? trouble[i.trouble] : "");
+    const bool ask = i.state == UP_THERE && !why_not, goes = i.state == UP_INSTALLING || i.state == UP_READY;
+    lv_obj_set_hidden(s.up, !ask && !goes);
+    lv_obj_set_hidden(s.up_yes, goes);
+    lv_obj_set_hidden(s.up_no, goes);
+    if (ask) {
+        ui_label(s.up_head, "Install new firmware?");
+        snprintf(b, sizeof b, "New: %s\nNow: %s\n%s", i.version, update_version(), i.again ? "This one didn't start last time." : "The deck restarts. Songs and settings stay.");
+        ui_label(s.up_text, b);
+    } else if (goes) {
+        if (i.state == UP_READY) snprintf(b, sizeof b, "Restarting…");
+        else snprintf(b, sizeof b, "Installing: %u %%", i.permille / 10u);
+        ui_label(s.up_head, b);
+        ui_label(s.up_text, "If the power goes now, nothing is lost:\nthe deck keeps the firmware it has.");
+    }
+}
+
+/* right of a text in the list */
+static lv_obj_t *frame_button(int y, lv_event_cb_t cb, lv_obj_t **label)
+{
+    lv_obj_t *b = lv_button_create(s.list);
+    lv_obj_set_pos(b, 524, y - 2);
+    lv_obj_set_size(b, 260, 56);
+    lv_obj_set_style_bg_color(b, C_FACE, 0);
+    lv_obj_set_style_border_width(b, 1, 0);
+    lv_obj_set_style_border_color(b, C_AMBER3, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    *label = txt(b, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, "");
+    lv_obj_center(*label);
+    return b;
 }
 
 lv_obj_t *ui_settings_create(void)
@@ -263,25 +337,24 @@ lv_obj_t *ui_settings_create(void)
 
     y += 10; dymo(s.list, y, "STORAGE"); y += HEAD;
     s.storage = txt(s.list, 24, y, 480, &lv_font_montserrat_20, C_MUTED, "");
-    lv_obj_t *rb = lv_button_create(s.list);
-    lv_obj_set_pos(rb, 524, y - 2);
-    lv_obj_set_size(rb, 260, 56);
-    lv_obj_set_style_bg_color(rb, C_FACE, 0);
-    lv_obj_set_style_border_width(rb, 1, 0);
-    lv_obj_set_style_border_color(rb, C_AMBER3, 0);
-    lv_obj_set_style_shadow_width(rb, 0, 0);
-    lv_obj_add_event_cb(rb, on_rebuild, LV_EVENT_CLICKED, NULL);
-    lv_obj_center(txt(rb, 0, 0, 0, &lv_font_montserrat_20, C_AMBER, LV_SYMBOL_REFRESH "  REBUILD LIBRARY"));
+    lv_obj_t *rb_l;
+    frame_button(y, on_rebuild, &rb_l);
+    ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
     y += 78;
     dymo(s.list, y, "ABOUT"); y += HEAD;
-    s.about = txt(s.list, 24, y, 760, &lv_font_montserrat_20, C_MUTED, "");
-    y += 120;
+    s.about = txt(s.list, 24, y, 480, &lv_font_montserrat_20, C_MUTED, "");
+    s.up_btn = frame_button(y, on_update, &s.up_l);
+    s.up_say = txt(s.list, 524, y + 62, 260, &lv_font_montserrat_20, C_AMBER, "");
+    lv_obj_set_style_text_align(s.up_say, LV_TEXT_ALIGN_CENTER, 0);
+    y += 150;
     lv_obj_t *pad = lv_obj_create(s.list);          /* scroll room below the last line */
     lv_obj_remove_style_all(pad);
     lv_obj_set_pos(pad, 0, y);
     lv_obj_set_size(pad, 1, 1);
 
     build_ask();
+    build_update();
+    ui_settings_update(NULL);
     ui_settings_refresh();
     return s.scr;
 }

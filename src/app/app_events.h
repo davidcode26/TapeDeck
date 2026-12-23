@@ -108,6 +108,9 @@ typedef enum {
     TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
     TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
 
+    TD_EVT_UI_UPDATE,              /* bool: false: is there new firmware? true: install it */
+    TD_EVT_UPDATE,                 /* update.h: it has moved on                  */
+
     TD_EVT_POWER_LET_GO,           /* left alone on battery: stop, so that it can sleep */
     TD_EVT_POWER_RADIO_OFF,        /* the same, and Bluetooth isn't needed       */
 

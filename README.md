@@ -66,6 +66,10 @@ You need [VS Code](https://code.visualstudio.com/) with one extension, [Git](htt
 
 GitHub builds the newest version for both boards. The files are under [Releases](https://github.com/davidcode26/TapeDeck/releases/tag/latest-build), with a note on which one goes where.
 
+A deck that runs already can fetch it itself: **Settings › ABOUT › CHECK FOR UPDATE**. It looks at GitHub only then, asks before it installs, and restarts at the end; songs,
+settings, networks and paired devices stay. Until the new firmware is complete and checked the old one isn't touched, and if the new one doesn't get going, the next start brings the
+old one back. Let it run for ten seconds after the restart: switched off sooner, it goes back as well.
+
 ### Build
 
 Click the environment name in the bar at the bottom of VS Code and pick your board, then click **✓ (Build)**.

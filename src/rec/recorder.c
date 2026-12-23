@@ -45,7 +45,7 @@
 static const char *TAG = "rec";
 
 #define RB_BYTES         (4096 * 1024) /* in PSRAM: 20 s of 48 kHz stereo, 1.8 s of 8 channels at 96 kHz 24 bit */
-#define PRE_BYTES        (RB_BYTES / 2) /* the most kept from before PLAY: the rest is for a card that takes its time */
+#define PRE_BYTES        (RB_BYTES / 2) /* the most kept from before the start: the rest is for a card that takes its time */
 #define PRE_GAP_MS       500           /* the microphone was away: what came before doesn't belong to what follows */
 #define SYNC_EVERY_MS    5000          /* worst-case loss on power cut */
 #define MIC_MIN_MS       1000          /* a clip you made yourself is only dropped if it is a slip */
@@ -219,7 +219,7 @@ static bool enter_tape(void)
 static void add(item_type_t t, const void *data, size_t len) { if (enter_tape()) leave(rb_push(t, data, len, pdMS_TO_TICKS(10))); }
 static void nobody_in(void) { while (s_busy) vTaskDelay(1); }       /* a push takes 10 ms at most */
 
-/* ---- before PLAY: the microphone's task both fills s_rb and empties it; rec_task doesn't exist yet ---- */
+/* ---- before the tape is started: the microphone's task both fills s_rb and empties it; rec_task doesn't exist yet ---- */
 static void drop_oldest(void)
 {
     size_t sz;

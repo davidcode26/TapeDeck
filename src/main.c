@@ -19,6 +19,7 @@
 #include "lib/history.h"
 #include "app/clock.h"
 #include "app/power.h"
+#include "app/update.h"
 #include "server/server.h"
 #include "net/net_clock.h"
 #include "net/net_wifi.h"
@@ -95,5 +96,6 @@ void app_main(void)
     if (esp_timer_create(&ta, &t) == ESP_OK) esp_timer_start_periodic(t, 10 * 60 * 1000000ull);
     log_memory(NULL);
     power_init();
+    if (update_init()) ui_flash("The new firmware is running");
     ESP_LOGI(TAG, "ready on %s: press REC to record", board_name());
 }

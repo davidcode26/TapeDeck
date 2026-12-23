@@ -37,6 +37,27 @@ static void settings(void)
     tap_text("Erase"); tap_text("ERASE"); OK(posted(TD_EVT_UI_CLEAR_HISTORY));
 }
 
+static void firmware(void)
+{
+    ui_settings_info(NULL, "Tape Deck 2026-12-22 20:15 f36dfe3\nESP-IDF 6.1.1, built Dec 22 2026 20:19:01\nOpen-source codecs: Espressif esp_audio_codec, LVGL. Record off the radio.");
+    OK(row("CHECK FOR UPDATE")); lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 3000, LV_ANIM_OFF); run(200); shot("up_idle");
+    s_last = -1; s_net_saved = false;
+    tap_text("CHECK FOR UPDATE"); run(300); OK(quiet() && sees("WI-FI")); tap_text("BACK"); run(300); s_net_saved = true;                  /* no network yet: there first */
+    s_net = (net_info_t){ .state = NET_IDLE, .on = true, .n = 1, .net = { { "Juniper", -48, NET_LOCKED, 1, true, true } } };
+    tap_text("CHECK FOR UPDATE"); OK(posted(TD_EVT_UI_UPDATE) && !*WITH(bool));
+    s_up.state = UP_CHECKING; ui_update_changed(NULL); run(200); OK(sees("CHECKING")); s_last = -1; tap_text("CHECKING"); OK(quiet());
+    s_up.state = UP_NEWEST; ui_update_changed(NULL); run(200); OK(sees("This is the newest")); shot("up_newest");
+    s_up.state = UP_FAILED; s_up.trouble = UP_FLASH; ui_update_changed(NULL); run(200); OK(sees("Couldn't store it")); shot("up_failed");
+    s_up = (up_info_t){ .state = UP_THERE, .version = "2026-12-24 09:30 ab12cd3" }; ui_update_changed(NULL); run(200); shot("up_there");
+    OK(sees("2026-12-24 09:30") && sees("2026-12-22 20:15")); s_last = -1; tap_text("NOT NOW"); OK(quiet() && !sees("INSTALL"));
+    s_up.again = true; ui_update_changed(NULL); run(200); OK(sees("didn't start last time")); s_last = -1; tap_text("INSTALL"); OK(posted(TD_EVT_UI_UPDATE) && *WITH(bool));
+    ui_update_changed("Stop the deck first, then try again"); run(200); OK(sees("Stop the deck first") && !sees("INSTALL")); shot("up_busy");
+    s_up.state = UP_INSTALLING; s_up.permille = 437; ui_update_changed(NULL); run(200); OK(sees("Installing: 43 %") && !sees("INSTALL") && !sees("NOT NOW")); shot("up_installing");
+    s_last = -1; tap(60, 24); OK(quiet());                          /* there is no way out of it */
+    s_up.state = UP_READY; ui_update_changed(NULL); run(200); OK(sees("Restarting"));
+    s_up = (up_info_t){ 0 }; ui_update_changed(NULL); run(200); OK(!sees("Restarting")); s_net = (net_info_t){ 0 }; s_net_saved = false;
+}
+
 static void devices(void)
 {
     s_known[0] = (known_t){ { 1 }, KNOWN_PHONE, "Living room phone" };
@@ -122,6 +143,7 @@ int main(void)
 {
     start();
     settings();
+    firmware();
     devices();
     networks();
     picked();

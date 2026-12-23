@@ -413,7 +413,7 @@ default).
 Opus encoder and crash recovery as Bluetooth audio. REC arms the microphones, paused, so the level can be set; PAUSE
 starts the tape (PLAY and REC do too).
 
-- **Before PLAY:** while armed, the last 5 s stay in the recorder's ring buffer (4 MB of PSRAM), at most 2 MB of them, the oldest dropped as
+- **Before the start:** while armed, the last 5 s stay in the recorder's ring buffer (4 MB of PSRAM), at most 2 MB of them, the oldest dropped as
   new ones come. PLAY only stops the dropping, so there is no join to get wrong: the test starts tapes while the microphone runs and
   finds every block once, in order. After a gap of 0.5 s, or a change of format or source, it begins again. In memory rather
   than on the card, so waiting in standby doesn't wear the card or use power writing. Settings: 5 s (default) or off.
@@ -858,8 +858,8 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 >
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
 > split on track change, keep partial songs, shuffle, repeat, deck sounds, REC lamp on the board LED,
-> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PLAY or 5 s before, karaoke voice and reverb,
-> storage (free space, songs, **Rebuild library**) and About. Tap a row to step through its
+> history on/off, **Erase all history** (asks first), clock, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
+> storage (free space, songs, **Rebuild library**) and About (version, **Check for update**, §9.3). Tap a row to step through its
 > choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
 > the microphone level is set on the deck, which remembers it. After a minute the screen goes black (the backlight also goes off on the Waveshare board); any
 > tap or key brings it back, and each new song for 10 s. It stays on while recording or playing (the cassette shows the
@@ -917,6 +917,20 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 - **Memory:** buffers in PSRAM where possible, none of the speed options that put code in internal RAM. What it takes is in the log each time it starts.
 - **To check on hardware:** joining at all, internal memory with Bluetooth and Wi-Fi up together (fixed use is 123 KB of data on the Waveshare board), and Bluetooth recording while the clock connects, and while the Wi-Fi page scans. Espressif lists
   classic Bluetooth connections beside a Wi-Fi station as stable on this chip, but says nothing about A2DP in particular.
+
+### 9.3 New firmware from GitHub (as built, not yet run on hardware)
+
+- **Where from:** the `latest-build` release, which `.github/workflows/build.yml` replaces after each push to `main` that builds for both boards. Only when the user taps
+  **CHECK FOR UPDATE** (Settings, ABOUT); there is no login and nothing is sent. Without Wi-Fi the tap leads to the Wi-Fi page.
+- **Is it newer?** Each firmware file says which board it is for and when its commit was made (`tools/version/stamp.py`), 288 bytes from its start, so the deck reads only the first few KB to
+  know. Same or older: "This is the newest". A build of one's own from files not yet committed counts as its last commit.
+- **Installing** (`app/update`) needs a stopped deck and no copying or workbench job; the transport keys are dead meanwhile. The file goes into the OTA slot that isn't running
+  and is started only once all of it has come and ESP-IDF has checked its SHA-256 checksum. A power cut on the way costs nothing.
+- **Fallback:** the bootloader starts the new one on trial (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). If it hasn't run for ten seconds after booting, the next start brings the old one back, and
+  the deck says so when that version is offered again. The bootloader itself and the partition table are never updated this way.
+- **Trust** rests on https and github.com's certificate. The files aren't signed: whoever can write to the repository can change the firmware.
+- **GitHub's addresses** for a download have over 900 characters, so `radio/fetch` follows a redirect of up to 2047.
+- **To check on hardware:** the whole way once, and one that crashes on purpose; whether the picture flickers while the flash is written.
 
 ---
 

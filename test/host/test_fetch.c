@@ -154,6 +154,13 @@ int main(void)
     CHECK(get(open, 4, "https://s.example/", true, false, &t) == FETCH_REFUSED && s_asked == 1);
     CHECK(get(open, 4, "https://c.example/", true, false, &t) == FETCH_OK && s_body == 2);
 
+    /* GitHub sends one on to addresses of 900 characters and more; there is an end to that */
+    static char far[2][4000];
+    for (int i = 0; i < 2; i++) { char u[3000]; const int n = i ? 2500 : 1500; memset(u, 'q', sizeof u); u[n] = 0; snprintf(far[i], sizeof far[i], "HTTP/1.1 302 Found\r\nLocation: https://b.example/x?%s\r\n\r\n", u); }
+    const server_t hop[] = { { "f.example", "93.184.216.34", .head = far[0] }, { "t.example", "93.184.216.34", .head = far[1] }, { "b.example", "93.184.216.34", .head = OK200 "[]" } };
+    CHECK(get(hop, 3, "https://f.example/", true, false, &t) == FETCH_OK && s_body == 2 && s_asked == 2);
+    CHECK(get(hop, 3, "https://t.example/", true, false, &t) != FETCH_OK && s_asked == 1);
+
     static const struct { const char *ip; bool home; } k[] = { { "8.8.8.8", 0 }, { "172.15.0.1", 0 }, { "172.16.0.1", 1 }, { "172.31.255.1", 1 }, { "172.32.0.1", 0 }, { "192.167.1.1", 0 }, { "169.254.1.1", 1 },
         { "100.64.0.1", 1 }, { "100.128.0.1", 0 }, { "0.0.0.0", 1 }, { "255.255.255.255", 1 }, { "224.0.0.1", 1 }, { "::1", 1 }, { "::", 1 }, { "fd00::1", 1 }, { "ff02::1", 1 }, { "2a00::1", 0 }, { "::ffff:8.8.8.8", 0 } };
     for (size_t i = 0; i < sizeof k / sizeof *k; i++) { uint8_t b[16]; const bool six = strchr(k[i].ip, ':'); CHECK(inet_pton(six ? AF_INET6 : AF_INET, k[i].ip, b) == 1 && air_at_home(b, six ? 16 : 4) == k[i].home); }

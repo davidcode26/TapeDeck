@@ -84,6 +84,7 @@ void      ui_show_history(void);
 void      ui_net_changed(void);                          /* Wi-Fi */
 void      ui_server_changed(void);                       /* the music server */
 void      ui_settings_changed(void);                     /* after a setting changed */
+void      ui_update_changed(const char *why_not);        /* update.h; why_not: it can't be done now, else NULL */
 void      ui_settings_info(const char *storage, const char *about);
 void      ui_wake(void);                                 /* a hardware key un-blanks the screen */
 void ui_wake_by_touch(void);       /* likewise; the finger that is still there presses nothing */

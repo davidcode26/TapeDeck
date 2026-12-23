@@ -75,7 +75,8 @@ jobs:
           - **korvo1**: Espressif ESP32-S31-Korvo-1
 
           **full** is for a new board and goes to address 0x0; it erases the deck's settings, saved Wi-Fi networks and paired devices.
-          **update** is the program alone and goes to address 0x20000; it keeps them.
+          **update** is the program alone; it keeps them. The deck fetches it itself: Settings, ABOUT, CHECK FOR UPDATE.
+          Over USB it goes to address 0x20000, and then 0x2000 bytes at 0xF000 have to be erased too, or a deck that has updated itself may go on with what it had.
           END
           if gh release view latest-build > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null

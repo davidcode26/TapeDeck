@@ -13,7 +13,7 @@
 typedef enum {
     DECK_BOOT,
     DECK_STOPPED,
-    DECK_REC_STANDBY,   /* sink discoverable, waiting for audio; or microphones live, waiting for PLAY */
+    DECK_REC_STANDBY,   /* sink discoverable, waiting for audio; or microphones live, waiting for PAUSE */
     DECK_RECORDING,
     DECK_REC_PAUSED,
     DECK_SPEAKER_PICK,  /* inquiry scan for A2DP sinks           */
@@ -43,7 +43,7 @@ typedef struct {
     bool       voice[REC_SRC_BT + 1]; /* voice mode, for each source: noise reduction for speech, 16 kHz mono */
     uint8_t    mic_level;             /* otherwise: 0..MIC_LEVELS-1 */
     uint8_t    mic_to;                /* what microphones are recorded to: MIC_TO_ */
-    uint8_t    prerec_s;              /* microphones: this many seconds from before PLAY go on the tape; 0 = none */
+    uint8_t    prerec_s;              /* microphones: this many seconds from before it was started go on the tape; 0 = none */
     uint8_t    usb_khz;               /* WAV from a USB microphone: the highest rate, 48 / 96 / 192 */
     uint8_t    output;                /* output_t */
     uint8_t    sing_level;            /* karaoke: 0..100, 50 = as it comes */

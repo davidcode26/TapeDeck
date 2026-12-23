@@ -97,7 +97,7 @@ static void mic_task(void *arg)
     int16_t *buf = arg;
     const size_t raw = s_raw.rate / 100 * wav_frame_bytes(&s_raw);
     int bad = 0;
-    dn_t *dn = NULL;                        /* kept running while waiting for PLAY: it knows the room by then */
+    dn_t *dn = NULL;                        /* kept running while waiting to be started: it knows the room by then */
     int16_t voice[FRAMES / 3];
     while (s_run) {
         bool clip = false;

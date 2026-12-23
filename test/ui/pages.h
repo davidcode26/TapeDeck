@@ -8,6 +8,7 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "app/clock.h"
+#include "app/update.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "board/board.h"
@@ -51,6 +52,10 @@ void td_wind(int dir) { const int8_t d = (int8_t)dir; td_post(TD_EVT_WIND, &d, s
 void td_key(td_key_t k, bool held) { const td_key_event_t e = { k, held }; td_post(TD_EVT_KEY, &e, sizeof e); }
 static bool quiet(void) { return s_last == -1; }             /* nothing, since the last posted() */
 static bool posted(int id) { const bool y = s_last == id; s_last = -1; return y; }
+
+static up_info_t s_up;
+void        update_info(up_info_t *o) { *o = s_up; }
+const char *update_version(void)      { return "2026-12-22 20:15 f36dfe3"; }
 
 /* ---- the deck ---- */
 static deck_settings_t s_cfg = { .history = true, .opus_bitrate_kbps = 160, .sounds = 1, .usb_khz = 48 };

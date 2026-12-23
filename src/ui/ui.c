@@ -1472,6 +1472,13 @@ void ui_settings_changed(void)
     board_display_unlock();
 }
 
+void ui_update_changed(const char *why_not)
+{
+    board_display_lock(0);
+    ui_settings_update(why_not);
+    board_display_unlock();
+}
+
 void ui_settings_info(const char *storage, const char *about)
 {
     board_display_lock(0);

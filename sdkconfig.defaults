@@ -4,6 +4,8 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# new firmware that doesn't get going is given up for the one before (src/app/update.h)
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # a write past the end of an array on the stack stops the deck instead of going on
 CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y

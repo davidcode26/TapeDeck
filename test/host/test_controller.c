@@ -5,6 +5,8 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "app/power.h"
+#include "app/update.h"
+#include "work/jobs.h"
 #include "audio/deck_sounds.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
@@ -333,6 +335,31 @@ static void speakers(void)
     event(TD_EVT_UI_SPEAKERS, NULL, 0); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); IS(DECK_REC_STANDBY); OK(!s_log[0]);
 }
 
+/* new firmware: only on a deck that does nothing, which then restarts and in the meantime has dead keys */
+static up_state_t s_up; static bool s_jobs, s_copying;
+void update_check(void) { note("looks for firmware"); }
+void update_install(void) { note("installs"); }
+void update_info(up_info_t *o) { memset(o, 0, sizeof *o); o->state = s_up; }
+bool update_installing(void) { return s_up == UP_INSTALLING || s_up == UP_READY; }
+const char *update_version(void) { return "1"; }
+void ui_update_changed(const char *why) { if (why) note("not now"); }
+bool jobs_busy(void) { return s_jobs; }
+void sv_get_info(get_info_t *o) { memset(o, 0, sizeof *o); o->busy = s_copying; }
+void esp_restart(void) { note("restart"); }
+static void firmware(void)
+{
+    static const bool look = false, install = true;
+    play(1); clear(); event(TD_EVT_UI_UPDATE, &look, 1); IS(DECK_PLAYING); OK(did("looks for firmware") && !did("player stops"));
+    clear(); event(TD_EVT_UI_UPDATE, &install, 1); IS(DECK_PLAYING); OK(did("not now") && !did("installs"));
+    stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs"));
+    stop(); s_jobs = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_jobs = false;
+    s_copying = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_copying = false;
+    clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("installs"));
+    s_up = UP_INSTALLING; clear(); event(TD_EVT_UPDATE, NULL, 0); key(TD_KEY_REC); key(TD_KEY_PLAY); IS(DECK_STOPPED); OK(!did("restart") && !did("mic on") && !strstr(s_log, "play "));
+    s_up = UP_FAILED; clear(); event(TD_EVT_UPDATE, NULL, 0); OK(!did("restart")); key(TD_KEY_REC); IS(DECK_REC_STANDBY); stop();
+    s_up = UP_READY; clear(); event(TD_EVT_UPDATE, NULL, 0); OK(times("restart") == 1); s_up = UP_IDLE;
+}
+
 static void others(void)
 {
     /* the speaker's STOP is a pause; it doesn't eject */
@@ -357,6 +384,7 @@ int main(void)
     keeping();
     speakers();
     others();
+    firmware();
     if (!s_bad) puts("test_controller OK");
     return s_bad != 0;
 }

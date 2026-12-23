@@ -25,6 +25,7 @@ static const char *TAG = "fetch";
 #define BODY_US    (60 * SEC)                /* all of an answer that isn't sound */
 #define BODY_MAX   (1024 * 1024)
 #define BUF        4096
+#define REQ        (AIR_HOP + 400)
 
 typedef struct { bool (*go_on)(void *); void *arg; } asker_t;
 
@@ -56,14 +57,14 @@ static int at_home(esp_tls_t *t)
 static bool would_wait(ssize_t n, bool tls) { return n == ESP_TLS_ERR_SSL_WANT_READ || n == ESP_TLS_ERR_SSL_WANT_WRITE || (!tls && n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)); }
 
 /* *home: may it be a device in the house? Afterwards: is it one */
-static esp_tls_t *connect_to(const char *url, const air_to_t *to, bool titles, uint64_t from, bool *home, const asker_t *q)
+static esp_tls_t *connect_to(char req[REQ], const char *url, const air_to_t *to, bool titles, uint64_t from, bool *home, const asker_t *q)
 {
     bool tls;
-    char host[128], req[AIR_URL + 400];
+    char host[128];
     uint16_t port;
     const char *path;
     if (!air_split_url(url, &tls, host, sizeof host, &port, &path)) return NULL;
-    const int more = to->post ? (int)strlen(to->post) : 0, n = more ? air_post(req, sizeof req, host, port, tls, path, to->action, (size_t)more) : air_request(req, sizeof req, host, port, tls, path, titles, from);
+    const int more = to->post ? (int)strlen(to->post) : 0, n = more ? air_post(req, REQ, host, port, tls, path, to->action, (size_t)more) : air_request(req, REQ, host, port, tls, path, titles, from);
     esp_tls_t *t = n ? esp_tls_init() : NULL;
     if (!t) return NULL;
     const esp_tls_cfg_t cfg = { .crt_bundle_attach = esp_crt_bundle_attach, .is_plain_tcp = !tls, .non_block = true, .timeout_ms = (int)(TCP_US / 1000) };
@@ -109,17 +110,17 @@ static bool too_long(const air_t *a, int64_t began, int64_t heard, size_t got)
 
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
 {
-    uint8_t *buf = heap_caps_malloc(BUF, MALLOC_CAP_SPIRAM);
+    uint8_t *buf = heap_caps_malloc(BUF + AIR_HOP + REQ, MALLOC_CAP_SPIRAM);
     if (!buf) return FETCH_NO_MEMORY;
+    char *const at = (char *)buf + BUF, *const req = at + AIR_HOP;
     const asker_t q = { go_on, arg };
-    char at[AIR_URL];
-    strlcpy(at, url, sizeof at);
+    strlcpy(at, url, AIR_HOP);
     const bool file = to->file || to->song;
     fetch_t res = FETCH_NO_ANSWER;
     for (int hop = 0; hop < HOPS; hop++) {
         air_begin(a, at, to);
         const bool tls = !strncasecmp(at, "https:", 6);
-        esp_tls_t *t = go_on(arg) ? connect_to(at, to, !to->body && !to->song, file ? to->from : 0, &home, &q) : NULL;
+        esp_tls_t *t = go_on(arg) ? connect_to(req, at, to, !to->body && !to->song, file ? to->from : 0, &home, &q) : NULL;
         res = go_on(arg) ? FETCH_NO_ANSWER : FETCH_STOPPED;
         if (!t) break;
         air_result_t rc = AIR_OK;
@@ -148,7 +149,7 @@ fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*g
         if (rc == AIR_REFUSED) { ESP_LOGW(TAG, "refused: %d", a->status); res = FETCH_REFUSED; }
         if (rc == AIR_CANT_PLAY) res = FETCH_CANT_PLAY;
         if (rc != AIR_GO_TO || res == FETCH_STOPPED) break;
-        strlcpy(at, a->url, sizeof at);
+        strlcpy(at, a->url, AIR_HOP);
         res = FETCH_REFUSED;                 /* sent round in circles */
         /* Many stations are at http for the sound. The directory has no reason to be. */
         if (to->body && tls && strncasecmp(at, "https:", 6)) { ESP_LOGW(TAG, "sent to an open connection"); break; }

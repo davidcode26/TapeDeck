@@ -42,6 +42,8 @@
 #include "board/board.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
+#include "esp_system.h"
+#include "app/update.h"
 #include "esp_idf_version.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -396,9 +398,32 @@ static void settings_info(void)
         snprintf(st, sizeof st, "No SD card");
     }
     const esp_app_desc_t *d = esp_app_get_description();
-    snprintf(ab, sizeof ab, "Tape Deck %s  ·  ESP-IDF %s\nBuilt %s %s\nOpen-source codecs: Espressif esp_audio_codec, LVGL. Record off the radio.",
-             d->version, esp_get_idf_version(), d->date, d->time);
+    snprintf(ab, sizeof ab, "Tape Deck %s\nESP-IDF %s, built %s %s\nOpen-source codecs: Espressif esp_audio_codec, LVGL. Record off the radio.",
+             update_version(), esp_get_idf_version(), d->date, d->time);
     ui_settings_info(st, ab);
+}
+
+/* new firmware: the deck restarts at the end, so nothing may be going on */
+static void update_asked(bool install)
+{
+    const deck_state_t st = app_state_get();
+    get_info_t g;
+    sv_get_info(&g);
+    if (!install) { ui_update_changed(NULL); update_check(); }
+    else if (st != DECK_STOPPED && st != DECK_SPEAKER_PICK) ui_update_changed("Stop the deck first, then try again");
+    else if (s_scanning || g.busy || jobs_busy()) ui_update_changed("Songs are still being worked on. Try again later");
+    else update_install();
+}
+
+static void update_moved(void)
+{
+    up_info_t i;
+    update_info(&i);
+    ui_update_changed(NULL);
+    if (i.state != UP_READY) return;
+    app_resume_flush();
+    vTaskDelay(pdMS_TO_TICKS(1500));                /* to be read */
+    esp_restart();
 }
 
 static void apply_setting(const td_setting_change_t *c)
@@ -571,6 +596,7 @@ static void find_speaker(void)
 static void on_key(const td_key_event_t *k)
 {
     ui_wake();
+    if (update_installing()) return;
     deck_state_t st = app_state_get();
     bool play = is_play_state(st);
     const bool radio = play && player_radio_on(), taping = recorder_radio();
@@ -1228,6 +1254,13 @@ static void handle(int32_t id, void *data)
         ui_stations_changed();
         break;
     }
+
+    case TD_EVT_UI_UPDATE:
+        update_asked(*(const bool *)data);
+        break;
+    case TD_EVT_UPDATE:
+        update_moved();
+        break;
 
     case TD_EVT_POWER_LET_GO:                 /* PLAY picks the song up again where it was */
         if (st != DECK_PLAYING && st != DECK_RECORDING && ui_is_dark()) go(DECK_STOPPED);

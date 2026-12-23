@@ -11,7 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define AIR_URL   600
+#define AIR_URL   600                       /* what we ask for */
+#define AIR_HOP   2048                      /* where a server may send us: GitHub's addresses have 900 characters and more */
 #define AIR_FRAME 8192                      /* more than any frame has */
 #define AIR_TEXT  128
 
@@ -39,13 +40,14 @@ typedef enum {
 
 typedef struct {
     air_to_t  to;
-    char      url[AIR_URL];                 /* where we are, then where to go */
+    char      url[AIR_HOP];                 /* where we are, then where to go */
     int       status;
     air_fmt_t fmt;                          /* of the last frame */
     uint32_t  frames;
     /* header */
-    char      line[AIR_URL + 32];
+    char      line[AIR_HOP + 32];
     size_t    line_n;
+    char      to_url[AIR_HOP];              /* while it is put together */
     bool      in_body, first_line, moved, list, chunked;
     uint8_t   chunk_at;
     uint64_t  chunk_left;

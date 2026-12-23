@@ -113,19 +113,19 @@ int air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, c
 /* `to` as seen from a->url, into a->url */
 static bool move_to(air_t *a, const char *to)
 {
-    char u[AIR_URL];
+    char *const u = a->to_url;
     int n;
     const char *slashes = strstr(a->url, "://");
-    if (!strncasecmp(to, "http://", 7) || !strncasecmp(to, "https://", 8)) n = snprintf(u, sizeof u, "%s", to);
+    if (!strncasecmp(to, "http://", 7) || !strncasecmp(to, "https://", 8)) n = snprintf(u, sizeof a->to_url, "%s", to);
     else if (!slashes) return false;
-    else if (!strncmp(to, "//", 2)) n = snprintf(u, sizeof u, "%.*s%s", (int)(slashes + 1 - a->url), a->url, to);
+    else if (!strncmp(to, "//", 2)) n = snprintf(u, sizeof a->to_url, "%.*s%s", (int)(slashes + 1 - a->url), a->url, to);
     else {
         const size_t root = (size_t)(slashes + 3 - a->url) + strcspn(slashes + 3, "/?#");
         size_t keep = root;
         if (*to != '/') for (size_t i = root; a->url[i] && !strchr("?#", a->url[i]); i++) if (a->url[i] == '/') keep = i;
-        n = snprintf(u, sizeof u, "%.*s%s%s", (int)keep, a->url, *to == '/' ? "" : "/", to);
+        n = snprintf(u, sizeof a->to_url, "%.*s%s%s", (int)keep, a->url, *to == '/' ? "" : "/", to);
     }
-    if (n <= 0 || (size_t)n >= sizeof u) return false;
+    if (n <= 0 || (size_t)n >= sizeof a->to_url) return false;
     memcpy(a->url, u, (size_t)n + 1);
     return true;
 }

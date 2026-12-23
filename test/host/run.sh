@@ -318,6 +318,12 @@ cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43
 "$OUT/test_player_$SAN" "$OUT/wind"
 done
 
+echo "== new firmware from GitHub: only a whole, newer one for this board is ever started"
+for s in thread address,undefined; do
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DUP_HOST -DTD_VERSION='"2026-12-22 20:15 aaaaaaa"' -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/update.c" "$HERE/test_update.c" -o "$OUT/test_update"
+  "$OUT/test_update"
+done
+
 echo "== the controller: what each key does in each state, and when a server's song is kept"
 for SAN in address,undefined thread; do
   cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" \
