@@ -268,25 +268,28 @@ static void next(void)
     uint32_t n = library_count(), *ids = malloc(n * sizeof *ids);
     n = library_queue(ids, n, false, 0, LIB_NONE);
     NEED(n == 8);
-    const uint32_t third = ids[3];
+    const uint32_t third = ids[3], fourth = ids[4];
     queue_set(ids, n);
     td_now_playing_t np = { .title = "Low Tide Radio", .artist = "Seafoam Sister", .album = "Saltwater Tapes", .duration_ms = 180000, .route = "AAC", .queue_len = n };
     ui_set_speaker("Kitchen Speaker", true);
     state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(6000); shot("next_deck");
     OK(sees("NEXT"));
     tap_text("NEXT"); run(400); shot("next_list");
-    OK(sees("UP NEXT"));
+    OK(sees("THIS TAPE"));
     tap_text(library_text(third, LIB_TITLE)); run(400);
     OK(s_jump_at == 3 && s_jump_id == third);
+    queue_go(4); run(400); shot("next_middle"); OK(sees("3 to come"));
+    s_jump_at = 99; tap_text(library_text(fourth, LIB_TITLE)); run(200); OK(s_jump_at == 99);        /* the one that plays */
+    tap_text(library_text(third, LIB_TITLE)); run(200); OK(s_jump_at == 3 && s_jump_id == third);     /* back to one before it */
     ui_flash("The workbench has finished a job"); run(300); shot("next_flash");
     OK(sees("The workbench has finished a job"));
     run(6000);
     queue_go(n - 1); run(400); shot("next_last");
-    OK(sees("This is the last song"));
+    OK(sees("The last song") && sees(library_text(third, LIB_TITLE)));            /* those before it are there too */
     tap_text(LV_SYMBOL_CLOSE); run(300);
-    OK(!sees("UP NEXT") && sees("End of the tape"));
-    tap_text("End of the tape"); run(300); OK(sees("UP NEXT"));
-    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("UP NEXT"));
+    OK(!sees("THIS TAPE") && sees("End of the tape"));
+    tap_text("End of the tape"); run(300); OK(sees("THIS TAPE"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("THIS TAPE"));
 }
 
 static void inputs(void)

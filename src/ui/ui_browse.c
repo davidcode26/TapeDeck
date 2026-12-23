@@ -995,7 +995,13 @@ static void side_show(bool on)
     lv_obj_set_state(b.spk_open, LV_STATE_CHECKED, on);
 }
 void ui_browse_speakers_show(void) { if (b.scr) side_show(true); }
-static void on_side(lv_event_t *e) { (void)e; side_show(lv_obj_is_hidden(b.side)); }
+/* the same list as on the deck; while the dial is open, away with that */
+static void on_side(lv_event_t *e)
+{
+    (void)e;
+    if (lv_obj_is_hidden(b.side)) td_post(TD_EVT_UI_SPEAKERS, NULL, 0); else side_show(false);
+}
+void ui_browse_set_output(const char *text) { if (b.scr) ui_label(b.spk_open_l, text); }
 
 /* ---- speakers: an FM tuning dial ------------------------------------------------------------ */
 /* the deck's own speaker and a USB one: no Bluetooth, no station */
@@ -1023,7 +1029,6 @@ static void spk_state_text(void)
     const char *icon = out == OUT_USB ? LV_SYMBOL_USB : out == OUT_BOARD ? LV_SYMBOL_VOLUME_MAX : b.spk_connected ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_REFRESH;
     if (b.spk_name[0]) snprintf(s, sizeof s, "%s %s%s", icon, b.spk_name, b.spk_connected ? "" : out == OUT_USB ? "  unplugged" : "  tuning in…");
     else snprintf(s, sizeof s, "%s", b.say ? b.say : "No speaker yet");
-    ui_label(b.spk_open_l, b.spk_name[0] ? s : LV_SYMBOL_BLUETOOTH "  PICK A SPEAKER");
     const bool busy = b.spk_connected && out == OUT_BT && app_state_get() == DECK_PLAYING;
     snprintf(more, sizeof more, "%s%s", s, busy ? "\nPause the tape to look for others" : "");
     ui_label(b.spk_state, more);
@@ -1072,7 +1077,6 @@ void ui_browse_speakers_clear(bool scanning)
     if (!b.scr) return;
     speakers_wipe();
     if (scanning) ui_browse_scanning();
-    if (scanning && !b.spk_connected) side_show(true);
     spk_state_text();
 }
 
@@ -1341,10 +1345,12 @@ lv_obj_t *ui_browse_create(void)
         { "ARTISTS", 104, 84 }, { "ALBUMS", 190, 80 }, { "GENRES", 272, 80 }, { "SONGS", 354, 74 }, { "TAPES", 430, 72 } };
     for (int i = 0; i < NTABS; i++) b.tab[i] = mk_btn(bar, tabs[i].x, 8, tabs[i].w, 32, tabs[i].t, NULL, on_tab, (void *)(intptr_t)i);
     b.spk_open = mk_btn(bar, 514, 8, 192, 32, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
-    lv_obj_set_width(b.spk_open_l, 172);
+    lv_obj_set_style_pad_all(b.spk_open, 0, 0);
+    lv_obj_set_width(b.spk_open_l, 148);
+    lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 12, 0);
+    lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -10, 0);
     lv_obj_set_height(b.spk_open_l, 17);
     lv_label_set_long_mode(b.spk_open_l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_text_align(b.spk_open_l, LV_TEXT_ALIGN_CENTER, 0);
 
     b.bin_btn = mk_btn(b.scr, 763, 376, 34, 46, LV_SYMBOL_TRASH, NULL, on_bin, NULL);
 

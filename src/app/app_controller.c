@@ -439,7 +439,6 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_KEEP_PARTIAL:   cfg->keep_partial_tracks = v; break;
     case TD_SET_SHUFFLE:        cfg->shuffle = v; player_set_shuffle(v); break;
     case TD_SET_REPEAT:         cfg->repeat = (uint8_t)v; break;
-    case TD_SET_COUNTER_TIME:   cfg->counter_time = v; break;
     case TD_SET_SOUNDS:         cfg->sounds = (uint8_t)v; break;
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
@@ -557,6 +556,14 @@ static void show_library(void)
     enter_play();
     s_from_deck = false;
     ui_show_browse();
+}
+
+static void find_speaker(void)
+{
+    const bool deck = ui_deck_visible();
+    show_library();
+    s_from_deck = deck;                         /* back to it once one is connected */
+    ui_find_speaker();
 }
 
 static void on_key(const td_key_event_t *k)
@@ -1095,9 +1102,7 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_FIND_SPEAKER:
         if (is_rec_state(st)) break;
-        show_library();
-        s_from_deck = true;                     /* and back once it is connected */
-        ui_find_speaker();
+        find_speaker();
         break;
     case TD_EVT_UI_SCAN:
         if (!*(const bool *)data) { bt_source_scan_stop(); break; }
@@ -1141,9 +1146,6 @@ static void handle(int32_t id, void *data)
     case TD_EVT_LIBRARY_PROGRESS:
         ui_library_changed();
         scan_info();
-        break;
-    case TD_EVT_UI_COUNTER_RESET:
-        ui_counter_reset();
         break;
     case TD_EVT_UI_DECK:
         ui_show_deck_anim();

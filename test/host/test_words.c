@@ -74,8 +74,68 @@ static const char *pick(const char *title, const char *artist, uint32_t ms, int 
 #define W(x) "\"[00:01.00] " x "\\n[00:02.50] b\\n\""
 #define EQ(got, want) do { const char *g_ = (got); CHECK(g_ && !strcmp(g_, "[00:01.00] " want "\n[00:02.50] b\n")); } while (0)
 
+/* the same, with the time of each word: a "Lyricsfile" */
+#define TW(title, artist, dur, words, file) "{\"trackName\":\"" title "\",\"artistName\":\"" artist "\",\"duration\":" dur ",\"hasWordSync\":true,\"syncedLyrics\":" words ",\"lyricsfile\":\"" file "\"}"
+#define YAML(w) "version: '1.0'\\nmetadata:\\n  title: x\\nlines:\\n- text: " w " two\\n  start_ms: 1000\\n  end_ms: 2000\\n  words:\\n  - text: '" w " '\\n    start_ms: 1000\\n  - text: two\\n    start_ms: 1500\\nplain: |-\\n  " w " two\\n"
+#define WORDED(w) "[00:01.00] <00:01.00>" w " <00:01.50>two<00:02.00>\n[00:02.00]\n"
+
+static bool yaml(const char *y, const char *want)
+{
+    char out[600];
+    const bool ok = lf_words(out, sizeof out, y);
+    if (ok != (want != NULL) || (ok && strcmp(out, want))) { fprintf(stderr, "%s\n-> %d %s\n", y, ok, out); return false; }
+    return true;
+}
+static void word_files(void)
+{
+    /* lines without words among them, a pause, quotes of each kind, wrapped lines */
+    CHECK(yaml("lines:\n- text: 'It''s a'\n  start_ms: 61230\n  end_ms: 62000\n  words:\n  - text: 'It''s '\n    start_ms: 61230\n  - text: a\n    start_ms: 61900\n    end_ms: 62000\n"
+               "- text: \"only \\\"the\\\" l\\u00EDne\"\n  start_ms: 70000\n", "[01:01.23] <01:01.23>It's <01:01.90>a<01:02.00>\n[01:02.00]\n[01:10.00] only \"the\" l\xC3\xADne\n"));
+    CHECK(yaml("lines:\n  -   start_ms: 1000   \n      words:\n        - start_ms: 1000\n          text: \"one \"\n        - start_ms: 1200\n          text: \"two\"\n      text: >-\n        one\n        two\n",
+               "[00:01.00] <00:01.00>one <00:01.20>two\n"));
+    CHECK(yaml("lines:\n- text: one\n    two\n  start_ms: 1000\n  words:\n  - text: 'one\n\n      two'\n    start_ms: 1000\nplain: x", "[00:01.00] <00:01.00>one two\n"));
+    CHECK(yaml("lines:\n- text: \xE6\x97\xA5\xE6\x9C\xAC\n  start_ms: 1000\n  words:\n  - text: \xE6\x97\xA5\n    start_ms: 1000\n  - text: \xE6\x9C\xAC\n    start_ms: 1400", "[00:01.00] <00:01.00>\xE6\x97\xA5<00:01.40>\xE6\x9C\xAC\n"));
+    /* nothing in it, or nothing to trust */
+    CHECK(yaml("", NULL) && yaml("lines:\n", NULL) && yaml("lines: []\nplain: x", NULL) && yaml("lines:\n- text: a\n  start_ms: 1\n", NULL) && yaml("lines:\n- text: a\n  words:\n  - text: a\n    start_ms: 1\n", NULL));
+#define TWO(a, b, t) "lines:\n- text: " t "\n  start_ms: 1\n  words:\n  - text: 'a '\n    start_ms: " a "\n  - text: b\n    start_ms: " b "\n"
+    CHECK(yaml(TWO("10", "20", "a b"), "[00:00.00] <00:00.01>a <00:00.02>b\n") && yaml(TWO("20", "10", "a b"), NULL) && yaml(TWO("10", "20", "other"), NULL) && yaml(TWO("x", "20", "a b"), NULL));
+    CHECK(yaml("metadata:\n  offset_ms: 0\n" TWO("10", "20", "a b"), "[00:00.00] <00:00.01>a <00:00.02>b\n") && yaml("metadata:\n  offset_ms: 300\n" TWO("10", "20", "a b"), NULL));
+    for (size_t cap = 1; cap < 60; cap++) { char *b = malloc(cap); const bool ok = lf_words(b, cap, TWO("10", "20", "a b")); CHECK(strlen(b) < cap && (!ok || !strcmp(b, "[00:00.00] <00:00.01>a <00:00.02>b\n"))); free(b); }
+    /* long ones */
+    char *big = malloc(300000), *out = malloc(LF_TEXT); size_t n = (size_t)snprintf(big, 300000, "lines:\n- text: ");
+    memset(big + n, 'x', 200000); strcpy(big + n + 200000, "\n  start_ms: 1\n  words:\n  - text: x\n    start_ms: 1\n"); CHECK(!lf_words(out, LF_TEXT, big));
+    for (n = (size_t)snprintf(big, 300000, "lines:\n"); n < 290000;) n += (size_t)snprintf(big + n, 300000 - n, "- text: ab\n  start_ms: 1000\n  words:\n  - text: ab\n    start_ms: 1000\n");
+    CHECK(!lf_words(out, 20000, big)); lf_words(out, LF_TEXT, big); free(big);
+    /* damaged: whatever comes out can be read */
+    const char *all = "metadata:\n  title: x\nlines:\n- text: 'It''s \"a\"'\n  start_ms: 1000\n  end_ms: 1900\n  words:\n  - text: 'It''s '\n    start_ms: 1000\n  - text: \"\\\"a\\u0022\"\n    start_ms: 1500\n- text: >-\n    c d\n  start_ms: 9000\nplain: |\n  z\n";
+    CHECK(lf_words(out, LF_TEXT, all));
+    const size_t len = strlen(all); uint32_t r = 11; int read = 0;
+    for (int i = 0; i < 60000; i++) {
+        char *b = malloc(len + 1); memcpy(b, all, len + 1);
+        for (int k = 0; k < 1 + i % 5; k++) { r = r * 1664525 + 1013904223; const uint32_t at = (r >> 8) % len; b[at] = i & 1 ? b[(r >> 16) % len] : (char)(r >> 24 ? r >> 24 : 1); }
+        if (i % 7 == 0) b[(r >> 4) % len] = 0;
+        if (lf_words(out, LF_TEXT, b)) {
+            lyrics_t w; CHECK(lyrics_parse(strdup(out), &w) && w.timed); read++;
+            for (uint32_t l = 0; l < w.n; l++) for (uint32_t k = 0; k < w.line[l].words; k++) CHECK(w.line[l].word[k].at < strlen(w.line[l].text));
+            lyrics_free(&w);
+        }
+        free(b);
+    }
+    if (read < 5000) { fprintf(stderr, "FAIL only %d of the damaged ones could be read\n", read); exit(1); }
+    free(out);
+
+    /* which one: by the word before by the line, unless its length is more than a second further off */
+#define IS(got, want) do { const char *g_ = (got); CHECK(g_ && !strcmp(g_, want)); } while (0)
+    IS(pick("Song", "Abc", 200000, 1, "[" T("Song", "Abc", "200", W("line")) "," TW("Song", "Abc", "200.9", W("x"), YAML("one")) "]"), WORDED("one")); CHECK(lf_by_word(&s_f));
+    IS(pick("Song", "Abc", 200000, 1, "[" TW("Song", "Abc", "200.9", "null", YAML("one")) "," T("Song", "Abc", "200", W("line")) "]"), WORDED("one"));
+    EQ(pick("Song", "Abc", 200000, 1, "[" T("Song", "Abc", "200", W("line")) "," TW("Song", "Abc", "202", W("x"), YAML("one")) "]"), "line"); CHECK(!lf_by_word(&s_f));
+    CHECK(!pick("Song", "Abc", 200000, 1, "[" TW("Song", "Abc", "204", W("x"), YAML("one")) "]") && !lf_by_word(&s_f));
+    EQ(pick("Song", "Abc", 200000, 0, TW("Song", "Abc", "200", W("line"), "version: 2\\n")), "line");
+}
+
 int main(int argc, char **argv)
 {
+    word_files();
     CHECK(argc == 2);
     /* ---- addresses ---- */
     char u[AIR_URL];
@@ -126,7 +186,7 @@ int main(int argc, char **argv)
     snprintf(s_file, sizeof s_file, "%s/A.Song.opus", argv[1]); snprintf(s_lrc, sizeof s_lrc, "%s/A.Song.lrc", argv[1]);
     remove(s_lrc); fclose(fopen(s_file, "w"));
     s_get = T("Song", "Abc", "200", W("got"));
-    CHECK(!lyrics_beside(s_file) && find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 1);
+    CHECK(!lyrics_beside(s_file) && find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 2);      /* by the line: it looks for better ones */
     lyrics_t w;
     CHECK(lyrics_parse(text, &w) && w.timed && w.n == 2 && w.line[1].ms == 2500 && !strcmp(w.line[0].text, "got")); lyrics_free(&w);
     CHECK(is(s_lrc, "[00:01.00] got\n[00:02.50] b\n") && lyrics_beside(s_file) && lyrics_load(s_file, &w) && w.timed); lyrics_free(&w);
@@ -134,6 +194,13 @@ int main(int argc, char **argv)
     FILE *f = fopen(s_lrc, "w"); fputs("mine", f); fclose(f);                    /* the user's own stays */
     CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NOT_SAVED && is(s_lrc, "mine")); free(text); remove(s_lrc);
     CHECK(find("Song", "Abc", 200000, false, &text) == WORDS_FOUND && is(s_lrc, NULL)); free(text);        /* a server's */
+    s_search = "[" TW("Song", "Abc", "200", W("x"), YAML("one")) "]";
+    CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && is(s_lrc, WORDED("one"))); free(text);
+    CHECK(lyrics_load(s_file, &w) && w.n == 2 && w.line[0].words == 2 && !strcmp(w.line[0].text, "one two") && w.line[0].word[1].ms == 1500 && w.line[0].word[1].at == 4 && !w.line[1].text[0]);
+    CHECK(lyrics_sung(&w.line[0], 999) == 0 && lyrics_sung(&w.line[0], 1000) == 4 && lyrics_sung(&w.line[0], 1499) == 4 && lyrics_sung(&w.line[0], 1500) == 7); lyrics_free(&w); remove(s_lrc);
+    s_search = "[" T("Song", "Abc", "200", W("other")) "]"; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && is(s_lrc, "[00:01.00] got\n[00:02.50] b\n")); free(text); remove(s_lrc);
+    s_search = "<html>"; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && is(s_lrc, "[00:01.00] got\n[00:02.50] b\n")); free(text); remove(s_lrc);       /* the first will do */
+    s_get = TW("Song", "Abc", "200", W("x"), YAML("one")); s_calls = 0; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 1 && is(s_lrc, WORDED("one"))); free(text); remove(s_lrc);
     s_get = NULL; s_search = "[" T("Song", "Abc", "199", W("searched")) "]"; s_calls = 0;
     CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FOUND && s_calls == 2 && is(s_lrc, "[00:01.00] searched\n[00:02.50] b\n")); free(text); remove(s_lrc);
     s_get = T("Song", "Abc", "200", "null");                                    /* it is known, but without times */

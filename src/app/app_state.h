@@ -35,7 +35,6 @@ typedef struct {
     bool       shuffle;
     uint8_t    repeat;                /* 0 off, 1 all, 2 one */
     /* M4 */
-    bool       counter_time;          /* counter shows m:ss instead of 000-999 */
     uint8_t    sounds;                /* deck sounds: 0 off, 1 low, 2 high */
     bool       led_mirror;            /* RGB LED mirrors the REC lamp */
     bool       history;               /* write down what is played and recorded */

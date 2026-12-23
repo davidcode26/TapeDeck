@@ -1,6 +1,6 @@
 #pragma once
-/* What plays next: a line in the deck's display window, and the songs to come on a card in place of
- * the cassette. Tapping the line opens and closes the card; tapping a song goes to it. */
+/* What plays next: a line in the deck's display window, and the whole tape on a card in place of the
+ * cassette, in the order it plays: the songs before this one, this one, and those to come. Tapping the line opens and closes the card; tapping a song goes to it. */
 #include "lvgl.h"
 
 void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay);

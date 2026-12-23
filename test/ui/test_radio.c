@@ -54,9 +54,9 @@ static void finding(void)
     s_nfound = 6;
     s_saved[0] = k[2]; s_nsaved = 1;
     answer(DIR_STATIONS, DIR_IDLE); run(600); shot("radio_found");
-    OK(sees("Classic Vinyl HD") && sees("SAVED"));
+    OK(sees("Classic Vinyl HD") && sees(LV_SYMBOL_OK));
     s_last = -1;
-    tap_text(LV_SYMBOL_PLUS "  SAVE"); OK(posted(TD_EVT_UI_SAVE_STATION) && !strcmp(WITH(station_t)->name, k[0].name));
+    tap_text(LV_SYMBOL_PLUS); OK(posted(TD_EVT_UI_SAVE_STATION) && !strcmp(WITH(station_t)->name, k[0].name));
     s_saved[1] = k[0]; s_nsaved = 2; ui_stations_changed(); run(200);
 
     tap_text("SEARCH"); run(300); shot("radio_words");
@@ -93,7 +93,7 @@ static void mine(void)
     shot("radio_mine");
 
     s_last = -1;
-    tap_nth("REMOVE", 0); OK(quiet());
+    tap_nth(LV_SYMBOL_TRASH, 0); OK(quiet());
     tap_text("SURE?"); OK(posted(TD_EVT_UI_SAVE_STATION) && !strcmp(WITH(station_t)->name, "WNYC-FM 93.9"));
     tap_text("KEXP"); OK(posted(TD_EVT_UI_TUNE) && !strcmp(WITH(station_t)->name, "KEXP 90.3 FM Seattle"));
 }

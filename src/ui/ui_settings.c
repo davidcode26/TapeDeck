@@ -47,8 +47,7 @@ static const item_t k_items[] = {
     { NULL, "Repeat", TD_SET_REPEAT, 3, { "Off", "All", "One" }, { 0, 1, 2 } },
     { NULL, "Karaoke voice", TD_SET_SING_LEVEL, 4, { "Soft", "Normal", "Loud", "Very loud" }, { 35, 50, 70, 100 } },
     { NULL, "Reverb on the voice", TD_SET_SING_ECHO, 2, { "Off", "On" }, { 0, 1 } },
-    { "DECK", "Tape counter", TD_SET_COUNTER_TIME, 2, { "Mechanical 000", "Time m:ss" }, { 0, 1 } },
-    { NULL, "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
+    { "DECK", "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
     { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
     { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
@@ -75,7 +74,6 @@ static int32_t current(td_setting_t w)
     case TD_SET_KEEP_PARTIAL:   return c->keep_partial_tracks;
     case TD_SET_SHUFFLE:        return c->shuffle;
     case TD_SET_REPEAT:         return c->repeat;
-    case TD_SET_COUNTER_TIME:   return c->counter_time;
     case TD_SET_SOUNDS:         return c->sounds;
     case TD_SET_LED_MIRROR:     return c->led_mirror;
     case TD_SET_HISTORY:        return c->history;

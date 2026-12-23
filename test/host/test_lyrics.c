@@ -42,6 +42,12 @@ int main(int argc, char **argv)
     f = fopen(at("both.lrc"), "w"); fputs("[ti:nothing in it]", f); fclose(f);
     is("both.opus", true, LRC); remove(at("both.lrc"));
 
+    /* words with times: spaces and the offset count, a line sung twice has none, and none is on its own at the end */
+    lyrics_t l;
+    CHECK(lyrics_parse(strdup("[offset:100]\n[00:01.00] <00:01.00> Hey <00:01.50>you<00:02.00>\n[00:03.00][00:05.00]<00:03.00>a <00:03.50>b\n[00:07.00]plain"), &l) && l.n == 4 && l.line[0].words == 2);
+    CHECK(!strcmp(l.line[0].text, "Hey you") && l.line[0].word[0].at == 0 && l.line[0].word[1].at == 4 && l.line[0].word[1].ms == 1400 && !l.line[1].words && !strcmp(l.line[2].text, "a b") && !l.line[3].words);
+    CHECK(lyrics_sung(&l.line[0], 899) == 0 && lyrics_sung(&l.line[0], 900) == 4 && lyrics_sung(&l.line[0], 1400) == 7 && lyrics_sung(&l.line[3], 0) == 5); lyrics_free(&l);
+
     static const char *const src[] = { "uslt_lrc.mp3", "sylt_syl.mp3", "sylt_u16.mp3", "uslt_latin.mp3", "lyr.m4a", "both.opus" };
     srand(5);
     for (int k = 0; k < 6; k++) {

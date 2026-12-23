@@ -70,7 +70,6 @@ typedef enum {
     TD_EVT_UI_REBUILD_LIBRARY,
     TD_EVT_LIBRARY_PROGRESS,       /* a scan has added songs                     */
     TD_EVT_LIBRARY_REBUILT,        /* a scan is done                             */
-    TD_EVT_UI_COUNTER_RESET,
     TD_EVT_UI_PLAY_LIST,           /* td_list_req_t                              */
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
     TD_EVT_UI_DELETE,              /* td_delete_t: a song, or a tape             */
@@ -206,7 +205,7 @@ typedef enum { TD_BT_MIC_READY, TD_BT_MIC_FAILED, TD_BT_MIC_LOST } td_bt_mic_t; 
 typedef enum {
     TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_KEEP_PARTIAL,
     TD_SET_SHUFFLE, TD_SET_REPEAT,
-    TD_SET_COUNTER_TIME, TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
+    TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */

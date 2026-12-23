@@ -76,14 +76,13 @@ void      ui_show_workbench(void);
 void      ui_workbench_changed(void);
 void      ui_workbench_say(const char *msg);
 
-/* settings, counter, screen */
+/* settings, screen */
 void      ui_show_settings(void);
 void      ui_show_history(void);
 void      ui_net_changed(void);                          /* Wi-Fi */
 void      ui_server_changed(void);                       /* the music server */
 void      ui_settings_changed(void);                     /* after a setting changed */
 void      ui_settings_info(const char *storage, const char *about);
-void      ui_counter_reset(void);
 void      ui_wake(void);                                 /* a hardware key un-blanks the screen */
 void ui_wake_by_touch(void);       /* likewise; the finger that is still there presses nothing */
 bool ui_is_dark(void);

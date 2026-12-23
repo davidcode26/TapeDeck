@@ -158,6 +158,7 @@ esp_err_t bt_source_connect(const uint8_t bda[6], bool picked) { note("connect %
 /* ---- what is seen and heard ---- */
 static bool s_deck = true, s_slept;
 bool ui_deck_visible(void) { return s_deck; }
+bool ui_speakers_open(void) { return true; }
 void ui_show_browse(void) { note("library"); s_deck = false; }
 void ui_show_deck_anim(void) { s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
@@ -300,7 +301,9 @@ static void speakers(void)
     event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3") && did("This device 0") && did("Boombox 7") && did("Speaker 8"));
     clear(); const td_peer_t p = { .bda = { 7 }, .name = "Boombox" };
     event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); IS(DECK_PLAYING); OK(did("connect 7 1") && !did("player stops"));       /* the song goes on there */
-    clear(); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); OK(did("library")); s_deck = true;
+    /* once a new one is connected it goes back to where one asked for it: the deck, or the library */
+    clear(); s_deck = true; event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); OK(did("library") && !s_deck); event(TD_EVT_SPEAKER_CONNECTED, &p, sizeof p); OK(s_deck);
+    s_deck = false; event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); event(TD_EVT_SPEAKER_CONNECTED, &p, sizeof p); OK(!s_deck); s_deck = true;
     /* PLAY plays, and opens nothing: on the deck itself if no Bluetooth speaker was ever picked, else it waits for that one */
     stop(); app_settings()->output = OUT_BT; s_known = false; clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD && !did("library")); s_known = true;
     stop(); app_settings()->output = OUT_BT; s_speaker = false; clear(); key(TD_KEY_PLAY); IS(DECK_PAUSED); OK(app_settings()->output == OUT_BT && !did("library")); s_speaker = true;

@@ -108,8 +108,16 @@ static void speakers(void)
     ui_set_speaker(NULL, false);
     ui_show_browse(); run(400);
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED);
-    ui_speakers_clear(true); run(300);
-    OK(ui_speakers_open());
+    /* its button has the deck's list; only FIND ANOTHER opens the dial */
+    ui_speakers_clear(true); run(300); OK(!ui_speakers_open() && sees("PICK A SPEAKER"));
+    s_last = -1; tap(600, 24); OK(posted(TD_EVT_UI_SPEAKERS));
+    const td_peer_t some[] = { { .name = "This device" }, { .bda = { 1, 2, 3, 4, 5, 6 }, .name = "Kitchen Speaker" } };
+    ui_pick_speaker(some, 2); run(300); shot("lib_outputs"); OK(sees("FIND ANOTHER"));
+    tap_text("This device"); OK(posted(TD_EVT_UI_CONNECT_SPEAKER) && !strcmp(WITH(td_peer_t)->name, "This device")); run(200); OK(!sees("FIND ANOTHER"));
+    ui_pick_speaker(some, 2); run(200); tap_text("FIND ANOTHER"); OK(posted(TD_EVT_UI_FIND_SPEAKER));
+    ui_find_speaker(); run(300); OK(ui_speakers_open());
+    tap(600, 24); run(300); OK(!ui_speakers_open());                 /* the button puts the dial away */
+    ui_find_speaker(); run(300);
     const td_peer_t kitchen = { .bda = { 1, 2, 3, 4, 5, 6 }, .rssi = -60, .name = "Kitchen Speaker" }, me = { .name = "This device", .rssi = -40 };
     td_peer_t porch = { .bda = { 9, 8, 7, 6, 5, 4 }, .rssi = -70 };
     ui_speaker_found(&me); ui_speaker_found(&kitchen);

@@ -39,6 +39,15 @@ int main(void)
     tap_on(u.words_btn);
     OK(!lv_obj_is_hidden(u.words));
 
+    /* timed word by word: they light up one after the other. "é" and "…" are spelled out for the font */
+    words("[00:00.00] <00:00.00>Caf\xC3\xA9\xE2\x80\xA6 <00:02.00>lights <00:04.00>go out one by one along the river<00:06.00>\n[00:20.00]By the line\n", FIND_CANT);
+    lv_obj_t *now = lv_obj_get_child(lv_obj_get_child(u.words, 0), 1);
+    ui_lyrics_at(1000); OK(says(now, "Cafe... lights go") && lv_label_get_text_selection_end(now) == 8); shot("words_first");
+    ui_lyrics_at(3000); OK(lv_label_get_text_selection_end(now) == 15); shot("words_second");
+    ui_lyrics_at(5000); OK(lv_label_get_text_selection_end(now) == strlen(lv_label_get_text(now))); shot("words_all");
+    ui_lyrics_at(1000); OK(lv_label_get_text_selection_end(now) == 8);                          /* wound back */
+    ui_lyrics_at(21000); OK(says(now, "By the line") && lv_label_get_text_selection_end(now) == LV_LABEL_TEXT_SELECTION_OFF); shot("words_by_line");
+
     /* words without times: a page to scroll, and a button that mustn't lie on it */
     char page[2000];
     int n = 0;

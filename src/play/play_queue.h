@@ -14,7 +14,6 @@ void     queue_set(uint32_t *ids, uint32_t n);    /* takes ids (malloc); starts 
 void     queue_go(uint32_t at);
 uint32_t queue_len(void);
 uint32_t queue_pos(void);
-uint32_t queue_id(uint32_t at);                   /* QUEUE_NONE past the end */
 /* what follows; QUEUE_NONE: the tape ends. user: F.FWD, which goes round and leaves a repeated song */
 uint32_t queue_next(uint8_t repeat, bool user);
 
@@ -26,4 +25,5 @@ typedef struct {
 } queue_view_t;
 void     queue_view(uint8_t repeat, queue_view_t *v);
 bool     queue_ahead(uint32_t k, uint32_t *at, uint32_t *id);   /* the k-th song from here, 0 = the next one */
+uint32_t queue_id(uint32_t at);                   /* QUEUE_NONE past the end */
 uint32_t queue_generation(void);                  /* changes whenever any of this does */

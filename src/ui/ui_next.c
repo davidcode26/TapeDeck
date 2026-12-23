@@ -11,15 +11,17 @@
 #define C_RULE  lv_color_hex(0xC9BBA0)
 #define C_INK   lv_color_hex(0x1F2A5C)
 #define C_PENCIL lv_color_hex(0x5A5040)
+#define C_PAST  lv_color_hex(0x8C8370)             /* before this one */
+#define C_NOW   lv_color_hex(0xF2C879)
 #define F14 &lv_font_montserrat_14
 #define F20 &lv_font_montserrat_20
 
 static struct {
     lv_obj_t *line, *what, *song;
-    lv_obj_t *card, *about, *empty;
+    lv_obj_t *card, *about;
     up_list_t list;
     struct { lv_obj_t *no, *title, *sub; uint32_t at, id; } r[UL_ROWS];
-    uint32_t  gen;                               /* what is drawn */
+    uint32_t  gen, pos;                          /* what is drawn; which one plays */
     uint8_t   repeat;
     bool      shuffle, stale, jumped;
 } x;
@@ -27,17 +29,19 @@ static struct {
 static void fill(int r, uint32_t i)
 {
     char b[16];
-    if (!queue_ahead(i, &x.r[r].at, &x.r[r].id)) x.r[r].id = QUEUE_NONE;
-    const uint32_t id = x.r[r].id;
-    const bool here = library_has(id);
-    snprintf(b, sizeof b, "%u", (unsigned)i + 1);
+    const uint32_t id = x.r[r].id = queue_id(x.r[r].at = i);
+    const bool here = library_has(id), now = i == x.pos, past = i < x.pos;
+    snprintf(b, sizeof b, now ? LV_SYMBOL_PLAY : "%u", (unsigned)i + 1);
     ui_label(x.r[r].no, b);
     ui_label(x.r[r].title, library_text(id, LIB_TITLE));
     const bool served = library_served(id);
     char by[140];
     snprintf(by, sizeof by, "%s%s", served ? LV_SYMBOL_WIFI "  " : "", library_text(id, LIB_ARTIST));
     ui_label(x.r[r].sub, here ? by : served ? "The server isn't connected" : "No longer on the card");
-    lv_obj_set_style_bg_color(x.list.row[r], served ? C_SERVED : C_CARD, 0);
+    lv_obj_set_style_bg_color(x.list.row[r], now ? C_NOW : served ? C_SERVED : C_CARD, 0);
+    lv_obj_set_style_text_color(x.r[r].title, past ? C_PAST : C_INK, 0);
+    lv_obj_set_style_text_color(x.r[r].no, now ? C_INK : past ? C_PAST : C_PENCIL, 0);
+    lv_obj_set_style_text_color(x.r[r].sub, past ? C_PAST : C_PENCIL, 0);
     lv_obj_set_style_text_opa(x.r[r].title, here ? LV_OPA_COVER : LV_OPA_50, 0);
 }
 
@@ -61,12 +65,13 @@ static void draw(void)
     ui_label(x.what, b);
     ui_label(x.song, id == QUEUE_NONE ? "End of the tape" : library_text(id, LIB_TITLE));
     if (lv_obj_is_hidden(x.card)) return;
-    if (!v.ahead) b[0] = 0;
-    else snprintf(b, sizeof b, "%u %s%s%s", (unsigned)v.ahead, v.ahead == 1 ? "song" : "songs", x.shuffle ? "  \xE2\x80\xA2  SHUFFLE" : "", rep);
+    if (!v.ahead) snprintf(b, sizeof b, "The last song");
+    else snprintf(b, sizeof b, "%u to come%s%s", (unsigned)v.ahead, x.shuffle ? "  \xE2\x80\xA2  SHUFFLE" : "", rep);
     ui_label(x.about, b);
-    lv_obj_set_hidden(x.empty, v.ahead != 0);
-    up_list_set(&x.list, v.ahead);
-    if (x.jumped || !v.pos) up_list_to(&x.list, 0);
+    const bool moved = x.jumped || x.pos != v.pos;
+    x.pos = v.pos;
+    up_list_set(&x.list, v.len);
+    if (moved) up_list_to(&x.list, v.pos < 2 ? 0 : v.pos - 2);              /* with the row before it */
     x.jumped = false;
 }
 
@@ -76,15 +81,14 @@ static void on_toggle(lv_event_t *e)
     bool open = lv_obj_is_hidden(x.card);
     lv_obj_set_hidden(x.card, !open);
     if (!open) return;
-    x.jumped = true;                             /* opens at the top */
+    x.jumped = true;                             /* opens at the one that plays */
     draw();
 }
 
 static void on_song(lv_event_t *e)
 {
     int r = (int)(intptr_t)lv_event_get_user_data(e);
-    if (!library_has(x.r[r].id)) return;
-    x.jumped = true;
+    if (!library_has(x.r[r].id) || x.r[r].at == x.pos) return;
     player_jump(x.r[r].at, x.r[r].id);
 }
 
@@ -101,8 +105,8 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
 
     x.card = up_box(bay, 0, 0, 484, 312, C_CARD, 10);
     lv_obj_set_clickable(x.card, true);          /* the cassette below has a tap of its own */
-    up_text(x.card, 14, 11, 0, F20, C_INK, "UP NEXT");
-    x.about = up_text(x.card, 122, 16, 306, F14, C_PENCIL, "");
+    up_text(x.card, 14, 11, 0, F20, C_INK, "THIS TAPE");
+    x.about = up_text(x.card, 136, 16, 292, F14, C_PENCIL, "");
     lv_obj_t *l, *c = up_button(x.card, 432, 2, 48, 38, LV_SYMBOL_CLOSE, &l, on_toggle, NULL);
     lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(c, 0, 0);
@@ -126,8 +130,6 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
         x.r[i].title = up_text(r, 12, 4, 218, F20, C_INK, "");
         x.r[i].sub = up_text(r, 52, 28, 178, F14, C_PENCIL, "");
     }
-    x.empty = up_text(x.card, 0, 150, 484, F20, C_PENCIL, "This is the last song");
-    lv_obj_set_style_text_align(x.empty, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_hidden(x.card, true);
     x.stale = true;
 }

@@ -26,7 +26,8 @@ static const char *stamp(const char *p, char open, char close, uint32_t *ms)
     return e + 1;
 }
 
-typedef struct { lyric_t l; uint32_t at; } row_t;       /* at: keeps lines with the same time in their order */
+typedef struct { lyric_t l; uint32_t at, first; } row_t;    /* at: keeps lines with the same time in their order; first: of its words */
+typedef struct { lyric_word_t *w; uint32_t n, cap; } marks_t;
 static int cmp(const void *a, const void *b)
 {
     const row_t *x = a, *y = b;
@@ -34,18 +35,32 @@ static int cmp(const void *a, const void *b)
     return x->at < y->at ? -1 : x->at > y->at;
 }
 
-/* trims, and takes out <mm:ss.xx> */
-static char *clean(char *s)
+/* trims, and takes out <mm:ss.xx>: they go to m. Out of memory: that word goes with the one before it. */
+static char *clean(char *s, marks_t *m)
 {
     char *d = s;
+    const uint32_t first = m->n;
     for (char *p = s; *p;) {
         uint32_t ms;
         const char *e = stamp(p, '<', '>', &ms);
-        if (e) p = (char *)e; else *d++ = *p++;
+        if (!e) { *d++ = *p++; continue; }
+        p = (char *)e;
+        if (m->n == m->cap) {
+            const uint32_t cap = m->cap ? m->cap * 2 : 256;
+            lyric_word_t *w = realloc(m->w, cap * sizeof *w);
+            if (!w) continue;
+            m->w = w;
+            m->cap = cap;
+        }
+        m->w[m->n++] = (lyric_word_t){ ms, (uint32_t)(d - s) };
     }
     while (d > s && isspace((unsigned char)d[-1])) d--;
     *d = 0;
-    while (*s == ' ' || *s == '\t') s++;
+    uint32_t in = 0;
+    while (*s == ' ' || *s == '\t') { s++; in++; }
+    const uint32_t len = (uint32_t)(d - s);
+    for (uint32_t i = first; i < m->n; i++) m->w[i].at = m->w[i].at > in ? m->w[i].at - in : 0;
+    while (m->n > first && m->w[m->n - 1].at >= len) m->n--;                 /* one at the end says when the line is over */
     return s;
 }
 
@@ -61,6 +76,7 @@ bool lyrics_parse(char *text, lyrics_t *out)
 {
     memset(out, 0, sizeof *out);
     row_t *r = NULL;
+    marks_t m = { 0 };
     uint32_t n = 0, cap = 0;
     long offset = 0;
     for (int timed = 1; timed >= 0 && !n; timed--) {     /* no stamps in it: once more, as plain text */
@@ -81,11 +97,11 @@ bool lyrics_parse(char *text, lyrics_t *out)
                 if (n == cap) {
                     cap = cap ? cap * 2 : 64;
                     row_t *nr = realloc(r, cap * sizeof *r);
-                    if (!nr) { free(r); free(text); return false; }
+                    if (!nr) { free(r); free(m.w); free(text); return false; }
                     r = nr;
                 }
                 if (e) q = (char *)e; else ms = 0;
-                r[n] = (row_t){ { ms, NULL }, n };
+                r[n] = (row_t){ .l = { .ms = ms }, .at = n };
                 n++;
             } while (e);
             if (n == first) continue;
@@ -94,22 +110,29 @@ bool lyrics_parse(char *text, lyrics_t *out)
             p[len] = 0;
             char *t = q;
             if (!timed && *t == '[') { n = first; p[len] = was; continue; }     /* [ar:…] and the like */
-            if (timed || was) t = clean(q);
-            for (uint32_t i = first; i < n; i++) r[i].l.text = t;
+            const uint32_t from = m.n;
+            if (timed || was) t = clean(q, &m);
+            if (!timed || n - first > 1) m.n = from;         /* a line sung more than once: they are of the first time only */
+            for (uint32_t i = first; i < n; i++) { r[i].l.text = t; r[i].first = from; r[i].l.words = m.n - from; }
             if (!timed) continue;
         }
         if (timed && !n) continue;
         out->timed = timed;
     }
-    if (!n) { free(r); free(text); return false; }
+    if (!n) { free(r); free(m.w); free(text); return false; }
+    for (uint32_t i = 0; i < m.n; i++) m.w[i].ms = (long)m.w[i].ms > offset ? (uint32_t)((long)m.w[i].ms - offset) : 0;
     for (uint32_t i = 0; i < n; i++) {                   /* a positive offset: the words come sooner */
         long t = (long)r[i].l.ms - offset;
         r[i].l.ms = t < 0 ? 0 : (uint32_t)t;
     }
     qsort(r, n, sizeof *r, cmp);
     out->line = malloc(n * sizeof *out->line);
-    if (!out->line) { free(r); free(text); return false; }
-    for (uint32_t i = 0; i < n; i++) out->line[i] = r[i].l;
+    if (!out->line) { free(r); free(m.w); free(text); return false; }
+    for (uint32_t i = 0; i < n; i++) {
+        out->line[i] = r[i].l;
+        if (r[i].l.words) out->line[i].word = m.w + r[i].first;
+    }
+    out->word = m.w;
     out->n = n;
     out->mem = text;
     free(r);
@@ -157,6 +180,7 @@ void lyrics_free(lyrics_t *l)
 {
     free(l->line);
     free(l->mem);
+    free(l->word);
     memset(l, 0, sizeof *l);
 }
 
@@ -166,4 +190,10 @@ int32_t lyrics_at(const lyrics_t *l, uint32_t ms)
     uint32_t lo = 0, hi = l->n;                          /* lines before lo have started, from hi on not */
     while (lo < hi) { uint32_t m = (lo + hi) / 2; if (l->line[m].ms <= ms) lo = m + 1; else hi = m; }
     return (int32_t)lo - 1;
+}
+
+uint32_t lyrics_sung(const lyric_t *l, uint32_t ms)
+{
+    for (uint32_t i = 0; i < l->words; i++) if (l->word[i].ms > ms) return l->word[i].at;
+    return (uint32_t)strlen(l->text);
 }

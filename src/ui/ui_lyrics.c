@@ -5,6 +5,7 @@
 #include <string.h>
 
 #define NEXT 3
+#define C_WAIT lv_color_hex(0x7D5E30)        /* amber, not lit yet */
 #define GAP_MS 5000                          /* a pause this long gets a count-in */
 
 static struct {
@@ -12,6 +13,7 @@ static struct {
     lyrics_t  l;
     int32_t   shown;                         /* line, or -2: nothing drawn yet */
     int       dots;
+    uint32_t  sung;                          /* bytes of the line */
 } y;
 
 static lv_obj_t *line(const lv_font_t *f, lv_color_t c)
@@ -34,6 +36,8 @@ lv_obj_t *ui_lyrics_create(lv_obj_t *p)
     lv_label_set_long_mode(y.prev, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(y.prev, 24);
     y.now = line(&lv_font_montserrat_40, C_AMBER);
+    lv_obj_set_style_text_color(y.now, C_AMBER, LV_PART_SELECTED);           /* what has been sung, of a line timed word by word */
+    lv_obj_set_style_bg_color(y.now, lv_color_hex(0x0E0D10), LV_PART_SELECTED);
     lv_obj_set_style_max_height(y.now, 138, 0);        /* three lines */
     for (int i = 0; i < NEXT; i++) y.next[i] = line(&lv_font_montserrat_20, i ? C_MUTED : C_TEXT);
     y.plain_box = up_box(p, 0, 0, lv_pct(100), lv_pct(100), lv_color_hex(0x0E0D10), 12);
@@ -75,6 +79,18 @@ void ui_lyrics_set(lyrics_t *l)
     lv_obj_scroll_to_y(y.plain_box, 0, LV_ANIM_OFF);
 }
 
+/* The first n bytes of the line light up, the rest waits. On the screen some characters are spelled with more or fewer. */
+static void light(const lyric_t *l, uint32_t n)
+{
+    char all[512], b[512];
+    snprintf(all, sizeof all, "%.*s", (int)n, l->text);
+    ui_text(b, sizeof b, all);
+    uint32_t chars = 0;
+    for (const char *p = b; *p; p++) chars += (*p & 0xC0) != 0x80;
+    lv_label_set_text_selection_start(y.now, chars ? 0 : LV_LABEL_TEXT_SELECTION_OFF);
+    lv_label_set_text_selection_end(y.now, chars ? chars : LV_LABEL_TEXT_SELECTION_OFF);
+}
+
 void ui_lyrics_at(uint32_t ms)
 {
     if (!y.l.timed) return;
@@ -86,11 +102,19 @@ void ui_lyrics_at(uint32_t ms)
         if (left <= 3000 && y.l.line[i + 1].ms - from >= GAP_MS) dots = (int)(left / 1000) + 1;
         if (dots > 3) dots = 3;
     }
-    if (i == y.shown && dots == y.dots) return;
+    const bool by_word = !rest && y.l.line[i].words;
+    const uint32_t sung = by_word ? lyrics_sung(&y.l.line[i], ms) : 0;
+    if (i == y.shown && dots == y.dots) {
+        if (sung != y.sung) light(&y.l.line[i], y.sung = sung);
+        return;
+    }
     y.shown = i;
     y.dots = dots;
+    y.sung = sung;
+    lv_obj_set_style_text_color(y.now, by_word ? C_WAIT : C_AMBER, 0);
     static const char *const d[] = { "", "\xE2\x80\xA2", "\xE2\x80\xA2 \xE2\x80\xA2", "\xE2\x80\xA2 \xE2\x80\xA2 \xE2\x80\xA2" };
     ui_label(y.now, rest ? d[dots] : y.l.line[i].text);
+    light(&y.l.line[rest ? 0 : i], sung);
     ui_label(y.prev, i > 0 ? y.l.line[i - 1].text : "");
     uint32_t k = (uint32_t)(i + 1);
     for (int n = 0; n < NEXT; n++, k++) {

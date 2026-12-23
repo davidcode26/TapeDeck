@@ -104,7 +104,7 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
 
 - The only usable button is **BOOT**: short press is PLAY / pause, long press is STOP. Where the steps below
   say **SET**, use **REC** and **SPLIT** on the screen.
-- The REC lamp is mirrored on the red USER LED.
+- The red USER LED lights with the REC key's light.
 - The battery icon appears only when a battery is connected, because the fuel gauge (BQ27220) runs from it.
   The gauge estimates charge from a stored battery capacity that Tape Deck doesn't set, so the percentage
   can be off if your battery's capacity is different.
@@ -243,7 +243,7 @@ headsets, and you can't listen to music while recording. For better sound use th
 1. Record a few songs first (above), or copy your own music onto the card (next section).
 2. Press **PLAY**: it goes on where you stopped, on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
-   To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
+   The library has the same list at its top right. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
    then a song. The deck shows it on the cassette with the route, e.g. `AAC passthrough ✓` or
    `Opus → SBC 44 kHz`. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
@@ -296,7 +296,8 @@ time stamps the button is **FIND TIMED LYRICS**.
 - Only words timed for a recording of the same length (within 3 seconds) are taken. If they are wrong all the same, delete the `.lrc` file on a computer.
 - A `.lrc` file that is there already is never replaced.
 - Words for a song that is still on your music server are shown, but not saved.
-- Songs are timed line by line, not word by word.
+- Many well-known songs are timed word by word: then each word of the large line lights up as it is sung. The others are timed line by line. An `.lrc` file
+  of your own with a time before each word (`<01:23.45>`) does the same. A file that is there already is never replaced: to get the words' times for it, delete it and look again.
 - Not tried on a board yet.
 
 **SING** mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
@@ -385,7 +386,7 @@ If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. On
 - **FIND** asks the free directory at [radio-browser.info](https://www.radio-browser.info/). Pick a country (it remembers) and a state, or
   **SEARCH** for a name, a city or a kind of music. It lists up to 120 stations, those listened to most first. Tap one to play it.
 - **The dial** shows stations whose name says where they are on FM ("WNYC-FM 93.9"). The others are in the list only.
-- **MY STATIONS** are those you **SAVE**, up to 100. While the radio plays, **F.FWD** and **REW** go from one to the next. They are in
+- **MY STATIONS** are those you add with the plus beside them, up to 100; the bin takes one out again. While the radio plays, **F.FWD** and **REW** go from one to the next. They are in
   `TapeDeck/stations.m3u`, which you can edit on a computer to add an address of your own.
 - **REC** records the station while you listen, and the reels turn; while you only listen they stand still. **STOP** ends the recording, once more
   the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file.
@@ -460,7 +461,7 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 ## Settings
 
 Tap the gear on the deck's top bar: splitting rules, shuffle /
-repeat, counter style, deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
+repeat, deck sounds, the REC lamp on the board LED, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## Host tests
@@ -531,7 +532,7 @@ test/host/bigfile.sh fat32
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
-| `src/ui` | LVGL screens: deck (VU meter, counter, lyrics, up next), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget and the tape's case |
+| `src/ui` | LVGL screens: deck (VU meter, lyrics, this tape), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget and the tape's case |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |

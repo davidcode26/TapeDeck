@@ -2,7 +2,8 @@
 /*
  * Timed lyrics from lrclib.net, a free collection anybody can ask: the addresses to ask, and which of its answers is this
  * song. Asked first for exactly this song, then for songs like it; there the names have to agree, and always the
- * length, because words timed for another recording are worse than none. Portable C, host-tested.
+ * length, because words timed for another recording are worse than none. Of two that fit, the one timed word by word.
+ * Portable C, host-tested.
  */
 #include "radio/stations.h"
 
@@ -17,12 +18,15 @@ typedef struct {
     st_json_t j;
     lf_song_t want, now;
     int       ask;
-    bool      timed;
+    bool      timed, by_word;               /* the one being read */
+    bool      found_by_word;
     uint32_t  best;                         /* how far off it is; UINT32_MAX: there is none */
-    char      val[LF_TEXT], text[LF_TEXT], found[LF_TEXT];
+    char      val[LF_TEXT], text[LF_TEXT], words[LF_TEXT], found[LF_TEXT];
 } lf_t;                                     /* large: in PSRAM */
 
 void        lf_begin(lf_t *f, const lf_song_t *s, int ask);
 bool        lf_feed(lf_t *f, const char *p, size_t n);                           /* false: that is no JSON */
 const char *lf_found(const lf_t *f);                                             /* an .lrc file's text, or NULL */
+bool        lf_by_word(const lf_t *f);                                           /* and it has the words' times */
+bool        lf_words(char *out, size_t cap, const char *yaml);                   /* a "Lyricsfile" as .lrc with <mm:ss.xx>; false: it has no words' times */
 bool        lf_path(char *out, size_t cap, const char *song, const char *ext);   /* "Song.opus" -> "Song" ext */
