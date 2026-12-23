@@ -39,6 +39,9 @@ LV_FONT_DECLARE(ui_marker_22)
 #define VOL_PX    22                         /* one step of the volume */
 #define SLIDE_MS  180
 #define ART_MS    1200                       /* how long a new song's case waits for its cover */
+#define SIGN_MS   550                        /* a sign stays, */
+#define FADE_MS   300                        /* and goes */
+#define COLUMN    150                        /* the volume's */
 #define GIVE_UP_MS 2500                      /* no other song came: the same case comes back */
 
 typedef enum { REST, DRAG, OUT, AWAY, IN } move_t;
@@ -62,6 +65,9 @@ static struct {
     uint32_t turn;                           /* degrees */
     char     vol[24];
     uint32_t vol_at, hint_at;
+    lv_obj_t *cue, *vsign, *vfill, *vicon, *vnum;       /* large signs of what a swipe did */
+    int      cue_dir, level;                 /* 1 the next song; the height of the column */
+    bool     held;                           /* a finger is on the volume: its sign stays */
 } k;
 
 /* ---- the picture of the case -------------------------------------------------------- */
@@ -223,6 +229,119 @@ static bool draw_case(void)
     return true;
 }
 
+/* ---- the signs: what a swipe did ------------------------------------------------------ */
+static void sign_opa(void *o, int32_t v) { lv_obj_set_style_opa(o, (lv_opa_t)v, 0); }
+static void sign_gone(lv_anim_t *a) { lv_obj_set_hidden(a->var, true); }
+static void sign_x(void *o, int32_t x) { lv_obj_set_style_translate_x(o, x, 0); }
+
+static void sign_hide(lv_obj_t *o) { lv_anim_delete(o, NULL); lv_obj_set_hidden(o, true); }
+
+static void sign_fade(lv_obj_t *o)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, sign_opa);
+    lv_anim_set_values(&a, LV_OPA_COVER, LV_OPA_TRANSP);
+    lv_anim_set_delay(&a, SIGN_MS);
+    lv_anim_set_duration(&a, FADE_MS);
+    lv_anim_set_completed_cb(&a, sign_gone);
+    lv_anim_start(&a);
+}
+
+static void sign_show(lv_obj_t *o)
+{
+    lv_anim_delete(o, NULL);
+    sign_opa(o, LV_OPA_COVER);
+    lv_obj_set_hidden(o, false);
+}
+
+/* as on the keys: a triangle against a bar */
+static void cue_draw(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    const lv_opa_t opa = lv_obj_get_style_opa_recursive(o, LV_PART_MAIN);
+    lv_area_t in;
+    lv_obj_get_coords(o, &in);
+    const int cx = (in.x1 + in.x2 + 1) / 2, cy = (in.y1 + in.y2 + 1) / 2, d = k.cue_dir;
+    lv_draw_triangle_dsc_t t;
+    lv_draw_triangle_dsc_init(&t);
+    t.p[0].x = t.p[1].x = cx - d * 36;
+    t.p[0].y = cy - 38;
+    t.p[1].y = cy + 38;
+    t.p[2].x = cx + d * 24;
+    t.p[2].y = cy;
+    t.color = C_AMBER;
+    t.opa = opa;
+    lv_draw_triangle(l, &t);
+    lv_draw_rect_dsc_t r;
+    lv_draw_rect_dsc_init(&r);
+    r.bg_color = C_AMBER;
+    r.bg_opa = opa;
+    r.radius = 2;
+    const int bx = d > 0 ? cx + 25 : cx - 36;
+    const lv_area_t bar = { bx, cy - 38, bx + 11, cy + 37 };
+    lv_draw_rect(l, &r, &bar);
+}
+
+static void show_cue(int dir)
+{
+    k.cue_dir = dir;
+    sign_hide(k.vsign);
+    sign_show(k.cue);
+    lv_obj_invalidate(k.cue);
+    lv_anim_t a;                                             /* it comes from where the finger did */
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, k.cue);
+    lv_anim_set_exec_cb(&a, sign_x);
+    lv_anim_set_values(&a, dir * 40, 0);
+    lv_anim_set_duration(&a, SLIDE_MS);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+    sign_fade(k.cue);
+}
+
+static void column_to(void *o, int32_t h)
+{
+    k.level = h;
+    lv_obj_set_height(o, h);
+    lv_obj_set_y(o, COLUMN - h);
+}
+
+static void show_volume(int percent)
+{
+    const bool was = !lv_obj_is_hidden(k.vsign);
+    const int to = LV_CLAMP(0, percent, 100) * COLUMN / 100;
+    char b[8];
+    sign_hide(k.cue);
+    sign_show(k.vsign);
+    snprintf(b, sizeof b, "%d", percent);
+    ui_label(k.vnum, b);
+    ui_label(k.vicon, percent <= 0 ? LV_SYMBOL_MUTE : percent < 50 ? LV_SYMBOL_VOLUME_MID : LV_SYMBOL_VOLUME_MAX);
+    lv_anim_delete(k.vfill, column_to);
+    if (!was) column_to(k.vfill, to);
+    else {                                                   /* from step to step it glides */
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, k.vfill);
+        lv_anim_set_exec_cb(&a, column_to);
+        lv_anim_set_values(&a, k.level, to);
+        lv_anim_set_duration(&a, 120);
+        lv_anim_start(&a);
+    }
+    if (!k.held) sign_fade(k.vsign);
+}
+
+static lv_obj_t *sign(int w, int h)
+{
+    lv_obj_t *o = up_box(k.scr, (800 - w) / 2, CASE_Y + (CASE_H - h) / 2, w, h, lv_color_hex(0x0B0A0C), 18);
+    lv_obj_set_style_bg_opa(o, LV_OPA_80, 0);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_hidden(o, true);
+    return o;
+}
+
 /* ---- moving it ------------------------------------------------------------------------- */
 static void at_x(void *o, int32_t x) { lv_obj_set_x(o, CASE_X + x); }
 static int  where(void) { return lv_obj_get_x(k.img) - CASE_X; }
@@ -342,6 +461,7 @@ void ui_case_volume(int percent)
     snprintf(k.vol, sizeof k.vol, "VOLUME  %d %%", percent);
     k.vol_at = lv_tick_get();
     if (!ui_case_is_open()) return;
+    show_volume(percent);
     ui_label(k.text, k.vol);
     lv_obj_set_style_text_color(k.text, C_AMBER, 0);
 }
@@ -356,6 +476,7 @@ static void touch_cb(lv_event_t *e)
         k.from = p;
         k.down_at = lv_tick_get();
         k.axis = 0;
+        k.held = false;
         return;
     }
     const int dx = p.x - k.from.x, dy = p.y - k.from.y;
@@ -369,15 +490,20 @@ static void touch_cb(lv_event_t *e)
             at_x(k.img, dx < 0 && !k.can_next ? dx / 4 : dx);       /* nothing follows: it holds back */
         }
         if (k.axis == 2) {
+            k.held = true;
             for (; k.vol_y - p.y >= VOL_PX; k.vol_y -= VOL_PX) k.volume(1);
             for (; p.y - k.vol_y >= VOL_PX; k.vol_y += VOL_PX) k.volume(-1);
         }
         return;
     }
     /* let go, or the finger was taken away from us */
+    if (k.held && !lv_obj_is_hidden(k.vsign)) sign_fade(k.vsign);
+    k.held = false;
     if (k.move == DRAG) {
         const bool far = LV_ABS(dx) >= FAR_PX || (LV_ABS(dx) >= FLICK_PX && lv_tick_elaps(k.down_at) < FLICK_MS);
-        if (code == LV_EVENT_RELEASED && far && (dx > 0 || k.can_next) && k.song(dx < 0 ? 1 : -1)) leave(dx < 0 ? -1 : 1);
+        const bool counts = code == LV_EVENT_RELEASED && far && (dx > 0 || k.can_next);
+        if (counts) show_cue(dx < 0 ? 1 : -1);               /* also back to the beginning of this song */
+        if (counts && k.song(dx < 0 ? 1 : -1)) leave(dx < 0 ? -1 : 1);
         else slide(0, IN);
     } else if (code == LV_EVENT_RELEASED && !k.axis) {
         if (k.from.y >= STRIP_Y && k.from.x < 400) k.pause();
@@ -393,6 +519,9 @@ static void gone_cb(lv_event_t *e)
     lv_timer_pause(k.timer);
     lv_anim_delete(k.img, at_x);
     k.move = REST;
+    k.held = false;
+    sign_hide(k.cue);
+    sign_hide(k.vsign);
     lv_image_set_src(k.img, NULL);
     if (k.pic) lv_draw_buf_destroy(k.pic);
     k.pic = NULL;
@@ -429,6 +558,15 @@ lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int), void (*volum
     k.len = up_text(k.scr, 436, STRIP_Y + 19, 76, F20, C_AMBER3, "");
     k.text = up_text(k.scr, 520, STRIP_Y + 13, 260, F14, C_AMBER3, "");
     lv_obj_set_height(k.text, 2 * lv_font_get_line_height(F14));
+    k.cue = sign(150, 130);
+    lv_obj_add_event_cb(k.cue, cue_draw, LV_EVENT_DRAW_MAIN_END, NULL);
+    k.vsign = sign(100, 250);
+    k.vnum = up_text(k.vsign, 0, 12, 100, &lv_font_montserrat_28, C_AMBER, "");
+    lv_obj_set_style_text_align(k.vnum, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *col = up_box(k.vsign, 36, 52, 28, COLUMN, lv_color_hex(0x3A2A10), 6);
+    k.vfill = up_box(col, 0, 0, 28, 0, C_AMBER, 6);
+    k.vicon = up_text(k.vsign, 0, 211, 100, &lv_font_montserrat_28, C_AMBER, "");
+    lv_obj_set_style_text_align(k.vicon, LV_TEXT_ALIGN_CENTER, 0);
     k.timer = lv_timer_create(timer_cb, 50, NULL);
     lv_timer_pause(k.timer);
     return k.scr;

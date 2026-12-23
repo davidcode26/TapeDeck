@@ -229,10 +229,15 @@ static void play_these(td_list_req_t *r)
 }
 
 /* what was added together, which isn't part of the day's music: nobody has heard it yet */
-static void play_added(const hist_month_t *m, uint32_t i)
+static int by_place(const void *a, const void *b)
+{
+    const uint32_t x = library_pos_of(*(const uint32_t *)a), y = library_pos_of(*(const uint32_t *)b);
+    return (x > y) - (x < y);
+}
+static void play_added(const hist_month_t *m, uint32_t i, uint32_t start)        /* start: a library id, or LIB_NONE */
 {
     const uint32_t n = m->e[i].songs;
-    td_list_req_t r = { .ids = malloc(n * sizeof(uint32_t)), .first = LIB_NONE };
+    td_list_req_t r = { .ids = malloc(n * sizeof(uint32_t)), .first = start };
     char p[400];
     if (!r.ids) return;
     for (uint32_t k = 0; k < n; k++) {
@@ -240,7 +245,28 @@ static void play_added(const hist_month_t *m, uint32_t i)
         const uint32_t id = library_find_any(p);
         if (id != LIB_NONE) r.ids[r.n++] = id;
     }
+    /* an album was written down as its files were found; a playlist keeps its order */
+    const char *of = history_added_of(m, i);
+    bool album = *of;
+    for (uint32_t k = 0; k < r.n && album; k++) album = !strcmp(library_text(r.ids[k], LIB_ALBUM), of);
+    if (album) qsort(r.ids, r.n, sizeof *r.ids, by_place);
     play_these(&r);
+}
+
+/* what the song of line i was added with, if it was that day and not alone; else UINT32_MAX */
+static uint32_t came_with(const hist_month_t *m, uint32_t first, uint32_t n, uint32_t i)
+{
+    char p[400];
+    const uint32_t id = library_id(m, first + i);
+    if (!m->e[first + i].fresh || id == LIB_NONE) return UINT32_MAX;
+    for (uint32_t a = first; a < first + n; a++) {
+        if (m->e[a].kind != HIST_ADDED || m->e[a].songs < 2) continue;
+        for (uint32_t k = 0; k < m->e[a].songs; k++) {
+            history_song_path(m, a, k, p, sizeof p);
+            if (library_find_any(p) == id) return a;
+        }
+    }
+    return UINT32_MAX;
 }
 
 /* plays the day in the order it was heard, from the tapped song on; each song once */
@@ -269,7 +295,9 @@ static void on_line(lv_event_t *e)
     uint32_t first, n;
     const hist_month_t *m = page(&first, &n);
     if (r->i >= n) return;
-    if (m->e[first + r->i].kind == HIST_ADDED) play_added(m, first + r->i); else play_from(r->i);
+    if (m->e[first + r->i].kind == HIST_ADDED) { play_added(m, first + r->i, LIB_NONE); return; }
+    const uint32_t with = came_with(m, first, n, r->i);      /* it says ADDED as well: on with its album, not with the day */
+    if (with != UINT32_MAX) play_added(m, with, library_id(m, first + r->i)); else play_from(r->i);
 }
 static void on_pen(lv_event_t *e) { ui_name_song(((const line_t *)lv_event_get_user_data(e))->id); }
 static void on_play(lv_event_t *e) { (void)e; play_from(UINT32_MAX); }

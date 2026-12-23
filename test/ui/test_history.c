@@ -12,6 +12,8 @@ static void heard(time_t t, const lib_track_t *k)
     history_play_end();
 }
 
+static int by_pos(const void *a, const void *b) { return (int)library_pos_of(*(const uint32_t *)a) - (int)library_pos_of(*(const uint32_t *)b); }
+
 int main(void)
 {
     start();
@@ -85,6 +87,22 @@ int main(void)
     tap_text("Road Trip"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->ids[0] == k[0].id && l->ids[2] == k[2].id && l->first == LIB_NONE);
     tap_text(k[3].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == k[3].id);
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
+    OK(history_clear());
+    hist_test_now = NOON;
+    history_added(k[0].title, k[0].artist, k[0].album, k[0].path, k[0].duration_ms, "Road Trip");
+    history_added(k[1].title, k[0].artist, k[1].album, k[1].path, k[1].duration_ms, "Road Trip");
+    /* an album whose files were found in any order plays in its own; a song of it that was played that day goes on with it */
+    uint32_t al[3];
+    static const char *const names[] = { "Side One", "Side Two", "Side Three" };
+    for (int i = 0; i < 3; i++) al[i] = put("Zed/Sides", names[i], "Zed", "Sides", "Rock", 200, false, NULL);
+    ui_library_changed();
+    qsort(al, 3, sizeof *al, by_pos);
+    lib_track_t s[3]; for (int i = 0; i < 3; i++) NEED(library_get(al[i], &s[i]));
+    for (int i = 2; i >= 0; i--) history_added(s[i].title, s[i].artist, s[i].album, s[i].path, s[i].duration_ms, "Sides");
+    heard(NOON + 600, &s[1]); hist_test_now = NOON + 3600;
+    ui_show_history(); run(300); shot("hist_album"); s_last = -1;
+    tap_text("Sides"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->first == LIB_NONE && l->ids[0] == al[0] && l->ids[1] == al[1] && l->ids[2] == al[2]);
+    tap_text(s[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->first == al[1] && l->ids[2] == al[2]);
     OK(history_clear());
     hist_test_now = NOON;
     history_added(k[0].title, k[0].artist, k[0].album, k[0].path, k[0].duration_ms, "Road Trip");

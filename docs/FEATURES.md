@@ -327,7 +327,8 @@ Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS
 
 **The case** (`ui/ui_case`): while a tape plays, a tap on the photo on its label brings up the case, with the cover 388 pixels high. It is
 drawn once into a picture (620 KB of PSRAM while it is open), so following the finger is only copying. Sideways is the next or previous song,
-up and down the volume (a step every 22 pixels), a tap on the reels pauses, and any other tap puts it away. Covers up to 320 pixels, as phones
+up and down the volume (a step every 22 pixels), a tap on the reels pauses, and any other tap puts it away. A sign over it shows the key's symbol when a
+swipe changed the song, and the volume as a column for as long as the finger is there. Both fade after half a second. Covers up to 320 pixels, as phones
 send, are taped on as a photo and not blown up.
 
 **The stripes** (`lib/stripes`): two flat colours from the cover, chosen in OKLab. First the hue with the most weight (area × strength²), then another
@@ -751,6 +752,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 - **Added:** a song copied from a server (`TD_EVT_ADDED`), or one the library's scan didn't know (`library_on_new`; not the deck's own
   recordings, and not while the library was empty). One line each, kind `added`, with a ninth column: the playlist or album it came with.
   Reading makes one entry of those with the same ninth column that follow each other on a day, so a copy that was cut off has what came.
+  An album plays in its track order, a playlist in its own. A song heard on the day it came has the tag too, and a tap on it goes on with what it came with.
   A file renamed or moved by a computer counts as new.
 - **Reading:** one month is in memory at a time (about 0.5 MB for a heavy one), so the size of the whole
   history doesn't matter. `test/host/test_history.c` checks 80 years, 3.5 million entries.

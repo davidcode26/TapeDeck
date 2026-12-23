@@ -41,19 +41,20 @@ int main(void)
     down(500, 200); drag(420, 205, 400);
     shot("case_drag");
     up(); run(400);
-    OK(at_rest() && !s_keys[TD_KEY_FF]);
+    OK(at_rest() && !s_keys[TD_KEY_FF] && lv_obj_is_hidden(k.cue));
 
     /* the next song; its cover comes a little later than its name */
     down(600, 200); drag(300, 210, 200); up();
     OK(s_keys[TD_KEY_FF] == 1);
-    run(150); play(1, false); run(200); art(k_song[1].cover); run(600);
+    OK(!lv_obj_is_hidden(k.cue) && k.cue_dir == 1);
+    run(150); shot("case_sign_next"); play(1, false); run(200); art(k_song[1].cover); run(600);
     OK(at_rest() && !strcmp(k.title, "Midnight Static"));
     shot("case_next");
 
     /* the one before */
     down(200, 200); drag(500, 210, 200); up();
-    OK(s_jumps == 1 && s_jump_to == 0);
-    run(300); play(0, true); run(600);
+    OK(s_jumps == 1 && s_jump_to == 0 && !lv_obj_is_hidden(k.cue) && k.cue_dir == -1);
+    run(300); shot("case_sign_back"); play(0, true); run(600);
     OK(at_rest());
 
     /* before the first there is none: from the beginning */
@@ -69,9 +70,15 @@ int main(void)
     /* up and down: the volume, and that is no tap */
     down(300, 300); drag(302, 180, 300);
     OK(s_keys[TD_KEY_VOL_UP] >= 4 && s_keys[TD_KEY_VOL_UP] <= 5);
-    ui_set_volume(80); run(100);
+    ui_set_volume(80); run(200);
     shot("case_volume");
-    drag(302, 300, 300); up();
+    const int high = k.level;
+    ui_set_volume(20); run(40); OK(k.level < high && k.level > 15 * COLUMN / 100);      /* on its way */
+    run(2000); OK(!lv_obj_is_hidden(k.vsign) && k.level == 16 * COLUMN / 100);         /* as long as the finger is there */
+    shot("case_volume_low");
+    drag(302, 300, 300); up(); run(SIGN_MS / 2); OK(!lv_obj_is_hidden(k.vsign));
+    run(SIGN_MS + FADE_MS); OK(lv_obj_is_hidden(k.vsign) && lv_obj_is_hidden(k.cue));
+    ui_set_volume(0); run(100); OK(!lv_obj_is_hidden(k.vsign)); shot("case_volume_none"); run(1500); OK(lv_obj_is_hidden(k.vsign));
     OK(s_keys[TD_KEY_VOL_DOWN] >= 4 && ui_case_is_open());
 
     tap(60, 450);
@@ -92,7 +99,7 @@ int main(void)
     /* after the last there is none */
     const int ff = s_keys[TD_KEY_FF];
     run(300); down(600, 200); drag(200, 210, 200); up(); run(400);
-    OK(at_rest() && s_keys[TD_KEY_FF] == ff);
+    OK(at_rest() && s_keys[TD_KEY_FF] == ff && lv_obj_is_hidden(k.cue));
     ui_flash("Use the speaker's own volume buttons"); run(300);
     shot("case_message");
 

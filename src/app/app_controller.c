@@ -386,7 +386,7 @@ static void keep_volume(const vol_of_t *of, uint8_t v)
     volume_set(of, v);
     esp_timer_stop(s_vol_timer);                /* the flash is written once it has been left alone */
     esp_timer_start_once(s_vol_timer, 3000000);
-    snprintf(m, sizeof m, "VOLUME %u%%", (unsigned)(v * 100 / 127));
+    snprintf(m, sizeof m, "VOLUME %u%%", (unsigned)((v * 100 + 63) / 127));
     ui_flash(m);
 }
 

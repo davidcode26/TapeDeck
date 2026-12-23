@@ -266,7 +266,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
 7. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
-   and up or down for the volume. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
+   and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
    The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.
 8. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
@@ -381,7 +381,7 @@ to play on from there, or play the whole day again. It stays open while you do, 
   you tape is one line, and so is a phone's song you record with **MONITOR** on. The hours count only what you heard; recording
   a microphone never counts as listening.
 - **New songs** get a blue **ADDED** tag and a blue dot on the calendar: those copied from a music server, and those a computer put
-  on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. Its songs have the tag as well where you played them that day. **PLAY THIS DAY** leaves
+  on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. Its songs have the tag as well where you played them that day; tapping one goes on with its album instead of the day. **PLAY THIS DAY** leaves
   them out, since you haven't heard them yet. The first look at a card full of music isn't written down.
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
 - **Streamed music is written down too**, recorded or not. A music server's songs play again from here while the deck is connected to it.

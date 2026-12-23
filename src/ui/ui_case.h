@@ -1,7 +1,7 @@
 #pragma once
 /*
  * The case of the tape that plays, held up in front of the deck: the cover as large as the screen allows, behind clear
- * plastic, with the spine and the paper insert. It has no buttons:
+ * plastic, with the spine and the paper insert. It has no buttons; a large sign shows what a swipe did:
  *   swipe left / right   the next / previous song: the case goes with the finger
  *   swipe up / down      the volume
  *   tap                  puts it away; on the reels below: pause
