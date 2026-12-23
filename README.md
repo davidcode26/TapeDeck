@@ -12,7 +12,7 @@
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
 
 ## What it does
 
@@ -650,6 +650,7 @@ test/host/bigfile.sh fat32
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/FEATURES.md` | Full feature specification |
+| `docs/comparison.html` | Source of the checklist at the top; `sh docs/comparison.sh` makes the picture, with Chrome |
 | `docs/screens/` | The pictures above, taken with `mac/click.py` and the screen tests. The one that moves is made by `test/ui/film.sh` |
 
 ## License
