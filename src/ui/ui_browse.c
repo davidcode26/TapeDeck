@@ -1346,9 +1346,10 @@ lv_obj_t *ui_browse_create(void)
     for (int i = 0; i < NTABS; i++) b.tab[i] = mk_btn(bar, tabs[i].x, 8, tabs[i].w, 32, tabs[i].t, NULL, on_tab, (void *)(intptr_t)i);
     b.spk_open = mk_btn(bar, 514, 8, 192, 32, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
     lv_obj_set_style_pad_all(b.spk_open, 0, 0);
-    lv_obj_set_width(b.spk_open_l, 148);
-    lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 12, 0);
-    lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_width(b.spk_open_l, 143);
+    lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 28, 0);
+    lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 7, 0);
+    lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     lv_obj_set_height(b.spk_open_l, 17);
     lv_label_set_long_mode(b.spk_open_l, LV_LABEL_LONG_MODE_DOTS);
 

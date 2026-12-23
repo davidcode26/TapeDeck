@@ -222,9 +222,19 @@ void ui_devices_source(lv_obj_t *screen)
     static const choice_t khz[] = { { "48 kHz", 48 }, { "96 kHz", 96 }, { "192 kHz", 192 } };
     static const choice_t to[] = { { "OPUS", MIC_TO_OPUS }, { "FLAC", MIC_TO_FLAC }, { "WAV", MIC_TO_WAV } };
     const deck_settings_t *c = app_settings();
-    const int n = ui_headset()[0] ? 4 : 3;                   /* the headset is the last */
+    lv_obj_t *card, *l, *b, *list;
     pick_away();
-    lv_obj_t *card, *l, *b, *list = drop(screen, 200, n, &card);
+    if (ui_radio_plays()) {                                  /* recorded as it comes */
+        char name[48] = "Record radio";
+        ui_radio_rate(name + strlen(name), sizeof name - strlen(name));
+        list = drop(screen, 200, 1, &card);
+        s_pick.source = true;
+        drop_row(list, 0, LV_SYMBOL_WIFI, name, true, on_beside);
+        lv_obj_set_height(card, ROW + 10);
+        return;
+    }
+    const int n = ui_headset()[0] ? 4 : 3;                   /* the headset is the last */
+    list = drop(screen, 200, n, &card);
     s_pick.source = true;
     for (int i = 0; i < n; i++) drop_row(list, i, src[i].icon, src[i].name, c->rec_source == i, on_source);
     const bool phone = c->rec_source == REC_SRC_PHONE;

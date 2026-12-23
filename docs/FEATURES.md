@@ -68,7 +68,7 @@ key events, so either works.
 | Button | Short press | Long press |
 |--------|-------------|------------|
 | SET | **REC**: become visible as "Tape Deck" and start a new Tape | **SPLIT**: cut the track here |
-| PLAY | Recording: pause / resume · in standby: tell the phone to play. Stopped: enter PLAY (library + speakers). Playing: pause / resume | **STOP** (playing: stop but keep the speaker; again: leave PLAY) |
+| PLAY | Recording: end it, then play · waiting for a phone: tell it to play. Stopped: enter PLAY (library + speakers). Playing: pause / resume | **STOP** (playing: stop but keep the speaker; again: leave PLAY) |
 | VOL+ / VOL− | Playing: speaker volume (AVRCP absolute volume) | Next / previous track: the phone's while recording, ours while playing |
 
 Tapping the cassette (when not recording), or STOP/EJECT once the deck is stopped, opens the browse screen.
@@ -156,9 +156,9 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 | State | What the user sees | Bluetooth |
 |-------|--------------------|-----------|
 | STOPPED | Cassette at rest, "Press REC or PLAY" | Idle |
-| REC STANDBY | REC blinking, "Waiting for your phone", PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
-| RECORDING | REC and PLAY lit, reels turning, times running, label fills in as metadata arrives | Sink streaming |
-| REC PAUSED | REC blinking, PAUSE lit, reels stopped, "PAUSE" | Sink connected; audio discarded |
+| REC STANDBY | REC blinking, "Waiting for" and the Bluetooth symbol, PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
+| RECORDING | REC lit, reels turning, times running, label fills in as metadata arrives | Sink streaming |
+| REC PAUSED | REC and PAUSE lit, reels stopped, "PAUSE" | Sink connected; audio discarded |
 | SPEAKER PICK | Radio tuning dial scanning for speakers | Inquiry scan |
 | PLAYING | Reels turning, VU meter, label shows the recording's own art/info | Source streaming |
 
@@ -500,8 +500,8 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 
 ### 5.14 Monitoring (as built)
 
-- **MONITOR** on the deck plays what is being recorded (`audio/monitor`): off, the USB speaker, or the board's own. VOL sets how loud it is. While a microphone is monitored
-  REW and F.FWD on the screen are VOL− and VOL+, and the Korvo-1's VOL keys do that instead of moving the microphone level.
+- **MONITOR** on the deck plays what is being recorded (`audio/monitor`): off, the USB speaker, or the board's own. The − and + beside it set how loud it is, for a phone and a microphone alike. While a microphone is
+  monitored the Korvo-1's VOL keys do that instead of moving the microphone level.
 - It is fed what the meters are fed and drops sound rather than hold up the recorder. `dsp/drift` reads its queue up to 0.5 % faster or slower,
   because recording and playing run on different clocks.
 - About 200 ms behind a phone, 80 ms behind a microphone (designed, not measured). Microphones are heard before noise reduction, and only over USB: on the deck's own speaker
@@ -612,11 +612,12 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 - Tap a station to connect. The last speaker is remembered and reconnects automatically the next
   time PLAY is pressed. Once one is connected the dial goes away, back to the deck if it was opened from there, else to the tapes.
 - **Changing it later:** the list at the top right of the deck, stopped or playing: this
-  device, a USB speaker, the Bluetooth speakers used before (up to 8), and FIND ANOTHER for the dial. The song goes on at the one picked. The library has the same list at the same place, and goes back to itself.
+  device, a USB speaker, the Bluetooth speakers used before (up to 8), and FIND ANOTHER for the dial. The song goes on at the one picked. The library has the same list at the same place, and goes back to itself. A red dot marks the list of what is recorded, a speaker the one of where it plays.
 - Only devices whose Class of Device includes *Rendering/Audio* are listed.
 
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
-  like any other. The Waveshare's amplifier carries only the left channel, so the music is mixed to mono, on both boards.
+  like any other. It is also used when no Bluetooth speaker ever connected, or the last one is forgotten.
+  The Waveshare's amplifier carries only the left channel, so the music is mixed to mono, on both boards.
 
 - **USB speakers** are listed by name while plugged in (§6.9).
 - **Volume** (`app/volume`) is remembered for the last 16 speakers. A new USB device starts at half, in case it's headphones. Bluetooth uses
@@ -807,7 +808,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 | Cassette | Generic Type I blank with a cream paper label and coloured stripes | Main visual. Label = track info in a handwritten marker font + album art "taped" to the label |
 | Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress |
 | REC light | Red LED in the REC key | Blinks while ready and in a pause, steady while recording; the board's LED does the same |
-| Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. REC blinks while it waits for the music or is paused, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound |
+| Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. PAUSE is lit with the key it pauses; REC and PLAY together only while the radio is recorded. REC blinks while it waits for the music, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound |
 | VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS, top seven red). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing (queued audio + ~150 ms) |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
@@ -828,7 +829,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 1. **Boot:** cassette slides in, reels turn once, tagline "Record off the radio with Tape Deck".
 2. **Deck (stopped):** cassette, amber display, VU meter at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
 3. **Rec standby:** REC blinking, "Tape Deck is ready. Pick it on your phone", source list and what it sends.
-4. **Recording:** label filled with title/artist/album + art, codec badge ("AAC 256k → .m4a, bit-perfect"), times, VU meter, SPLIT and PAUSE.
+4. **Recording:** label filled with title/artist/album + art, times (source and format are in the title bar), VU meter, SPLIT and PAUSE.
 5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), a connected music server's among them on blue paper with a Wi-Fi sign, open case with J-card list, letters on the base, mix tray.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
@@ -848,7 +849,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 > **The deck's top bar** has two drop-downs. Left: what is recorded (WAIT FOR BLUETOOTH, microphones, USB microphone, and the Bluetooth headset by its name, once one is known) and for
 > microphones, for which the list stays open, voice mode, the format (OPUS, FLAC or WAV) and its bitrate (Opus, 96 to 256 kbps) or highest rate (USB to FLAC or WAV); a phone that
-> sends no AAC offers the bitrate too. Nowhere else, and fixed while a file is written. Bluetooth and USB carry their
+> sends no AAC offers the bitrate too. Nowhere else, and fixed while a file is written. While the radio plays, the station is the only source: RECORD RADIO with its bitrate, if the directory has one. Bluetooth and USB carry their
 > symbol in both lists, the deck's own microphones and speaker none. **LEVELS**, there for microphones while stopped or recording, puts a stopped deck
 > in standby so that the meter is live, and drops AUTO and a fader (INPUTS for a USB device with several). Right: the output (§6.1); while recording a phone, its name is there instead.
 > The hours of blank tape stand on the cassette's body and at the foot of the source list, by the free space and the bitrate of the chosen format: for Opus the set one, which is for

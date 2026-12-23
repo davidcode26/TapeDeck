@@ -1,0 +1,86 @@
+# Builds the firmware for both boards on GitHub's own machines, free for a public repository.
+# The newest build of main that worked is always under Releases, as "latest-build". Each run also keeps its own files for 7 days.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "design/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:                      # a newer push replaces a build that is still running
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: Firmware (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false            # one board can fail alone
+      matrix:
+        board: [ws43c, korvo1]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install PlatformIO
+        run: pip install https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.2.1.zip
+      - name: Build
+        run: pio run -e ${{ matrix.board }}
+      - name: Disk space left
+        if: always()
+        run: df -h /
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tapedeck-${{ matrix.board }}
+          path: |
+            .pio/build/${{ matrix.board }}/firmware.bin
+            .pio/build/${{ matrix.board }}/firmware.factory.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  latest:                         # only when both boards could be built: else the ones before stay
+    name: Keep as the latest
+    needs: firmware
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: built
+      - name: Replace the files of the release
+        run: |
+          mkdir out
+          for b in ws43c korvo1; do
+            cp "built/tapedeck-$b/firmware.factory.bin" "out/tapedeck-$b-full.bin"
+            cp "built/tapedeck-$b/firmware.bin" "out/tapedeck-$b-update.bin"
+          done
+          cat > notes.md <<END
+          Built automatically from ${GITHUB_SHA::7} on $(date -u +%F). Not yet tried on a real board.
+
+          - **ws43c**: Waveshare ESP32-S31-Touch-LCD-4.3C
+          - **korvo1**: Espressif ESP32-S31-Korvo-1
+
+          **full** is for a new board and goes to address 0x0; it erases the deck's settings, saved Wi-Fi networks and paired devices.
+          **update** is the program alone and goes to address 0x20000; it keeps them.
+          END
+          if gh release view latest-build > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit latest-build --notes-file notes.md
+          else
+            gh release create latest-build --target "$GITHUB_SHA" --prerelease --title "Latest build" --notes-file notes.md
+          fi
+          gh release upload latest-build out/*.bin --clobber

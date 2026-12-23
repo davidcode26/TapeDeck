@@ -195,11 +195,13 @@ static void last_headset(void)
     ui_settings_changed();
 }
 
-/* no Bluetooth speaker was ever picked, or it was forgotten: the deck plays by itself */
+/* no Bluetooth speaker ever connected, or it was forgotten: the deck plays by itself */
 static void own_speaker(void)
 {
     uint8_t bda[6];
-    if (app_settings()->output == OUT_BT && spk_out_present() && !bt_source_last(bda)) app_settings()->output = OUT_BOARD;
+    if (app_settings()->output != OUT_BT || !spk_out_present() || bt_source_last(bda)) return;
+    if (is_play_state(app_state_get())) play_to(OUT_BOARD);
+    else app_settings()->output = OUT_BOARD;
 }
 
 static void enter_play(void)
@@ -585,6 +587,10 @@ static void on_key(const td_key_event_t *k)
         else if (st == DECK_REC_STANDBY && mic_source()) start_tape();
         break;
     case TD_KEY_PLAY:
+        /* over a recording it is STOP, then PLAY. A phone that is waited for is started instead */
+        if (taping) { end_radio_tape(); if (st == DECK_PAUSED) player_pause(false); break; }
+        if (st == DECK_RECORDING || st == DECK_REC_PAUSED || (st == DECK_REC_STANDBY && mic_source())) { go(DECK_STOPPED); st = app_state_get(); }
+        /* fall through */
     case TD_KEY_PAUSE:
         if (st == DECK_RECORDING) go(DECK_REC_PAUSED);
         else if (st == DECK_REC_PAUSED) go(DECK_RECORDING);
@@ -717,7 +723,8 @@ static void handle(int32_t id, void *data)
         bt_source_forget(data);
         bt_core_forget(data);
         ui_devices_changed();
-        if (!is_play_state(st)) { own_speaker(); app_settings_save(); }
+        own_speaker();
+        app_settings_save();
         last_speaker();
         last_headset();
         ui_settings_changed();
@@ -902,6 +909,8 @@ static void handle(int32_t id, void *data)
         ui_set_speaker(NULL, false);
         if (*(const td_spk_gone_t *)data == TD_SPK_NO_ANSWER) { if (s_picked || st == DECK_PAUSED) ui_flash("The speaker didn't answer. Is it on?"); s_picked = false; }
         else if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
+        last_speaker();                        /* one that never connected isn't it */
+        own_speaker();
         break;
     case TD_EVT_WIND: {                       /* a server, the radio and a phone can't: then holding does nothing */
         const int dir = *(const int8_t *)data;
@@ -1038,9 +1047,6 @@ static void handle(int32_t id, void *data)
         if (app_state_get() == DECK_STOPPED) ui_flash(mic_failed());
         else if (app_inputs()) ui_show_inputs();
         else ui_show_levels();
-        break;
-    case TD_EVT_UI_INPUTS:
-        ui_show_inputs();
         break;
     case TD_EVT_UI_INPUT: {
         const td_input_change_t *c = data;

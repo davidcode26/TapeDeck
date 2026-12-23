@@ -98,13 +98,13 @@ static void key_lights(void)
     s_cfg.rec_source = REC_SRC_PHONE; ui_settings_changed();
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(dark_all());
     state(DECK_REC_STANDBY, TD_PLAY_STOPPED); OK(blinks(red, REC) && !green(PLAY) && !amber(PAUSE));
-    state(DECK_RECORDING, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(green, PLAY) && !amber(PAUSE)); shot("keys_recording");
-    state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(blinks(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused");
+    state(DECK_RECORDING, TD_PLAY_STOPPED); OK(steady(red, REC) && !green(PLAY) && !amber(PAUSE)); shot("keys_recording");
+    state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused");
     state(DECK_PLAYING, TD_PLAY_PLAYING); OK(steady(green, PLAY) && !red(REC) && !amber(PAUSE));
     ui_skipped(1); run(60); OK(amber(FF) && !amber(REW) && green(PLAY)); shot("keys_skip"); run(400); OK(!amber(FF));
     ui_skipped(1); run(60); ui_skipped(-1); run(60); OK(amber(REW) && !amber(FF)); run(400); OK(!amber(REW));
     for (int i = 0; i < 5; i++) { ui_skipped(-1); run(100); } OK(amber(REW)); run(400); OK(!amber(REW));
-    state(DECK_PAUSED, TD_PLAY_PAUSED); OK(steady(amber, PAUSE) && !green(PLAY));
+    state(DECK_PAUSED, TD_PLAY_PAUSED); OK(steady(amber, PAUSE) && steady(green, PLAY)); shot("keys_paused");
     state(DECK_PAUSED, TD_PLAY_WAITING); OK(blinks(green, PLAY) && !amber(PAUSE));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(dark_all());
 }
@@ -187,10 +187,14 @@ static void microphones(void)
     s_cfg.rec_source = REC_SRC_MIC; s_cfg.mic_auto = true; s_cfg.mic_level = 5;
     ui_settings_changed();
     state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(5500); shot("mic_auto");
-    OK(sees("AUTO") && sees("The last 5 s will be on it") && sees("Press PAUSE to start the tape") && blinks(red, REC) && steady(amber, PAUSE));
-    s_last = -1;
-    tap_text("AUTO"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
-    /* the same from the top bar, larger */
+    OK(!sees("AUTO") && sees("MONITOR") && sees("The last 5 s will be on it") && sees("Press PAUSE to start the tape") && steady(red, REC) && steady(amber, PAUSE) && !green(PLAY));
+    s_last = -1; tap_text("MONITOR"); OK(posted(TD_EVT_UI_MONITOR));
+    /* its volume is beside it; the keys below stay what they are */
+    ui_set_monitor(MON_USB); run(300); shot("mic_monitor");
+    OK(sees("MONITOR: USB") && sees(LV_SYMBOL_MINUS) && sees(LV_SYMBOL_PLUS) && sees(LV_SYMBOL_PREV) && sees(LV_SYMBOL_NEXT) && !sees("VOL"));
+    s_last = -1; tap_text(LV_SYMBOL_PLUS); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_VOL_UP);
+    ui_set_monitor(MON_OFF); s_last = -1;
+    /* its level is set from the top bar only */
     s_last = -1; tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS)); ui_show_levels(); run(300); shot("mic_levels");
     tap(530, 78); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
     tap(720, 78); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
@@ -198,8 +202,6 @@ static void microphones(void)
     s_cfg.mic_auto = false; ui_settings_changed(); s_loud = true; run(400); shot("mic_too_loud");
     OK(sees("TOO LOUD: turn it down") && !sees("The last 5 s"));         /* there is room for one of them */
     run(2000); OK(!sees("TOO LOUD") && sees("The last 5 s"));
-    s_last = -1;
-    tap(700, 336); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL);
     state(DECK_RECORDING, TD_PLAY_STOPPED); run(800); shot("mic_recording");
     OK(sees("RECORDING"));
 }
@@ -227,15 +229,15 @@ static void dark(void)
 static void sources(void)
 {
     s_cfg.voice[s_cfg.rec_source] = true; ui_settings_changed(); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(300);
-    OK(sees("Voice filter")); s_cfg.voice[s_cfg.rec_source] = false;
+    OK(sees("OPUS 32") && !sees("Voice filter")); s_cfg.voice[s_cfg.rec_source] = false;
     s_cfg.rec_source = REC_SRC_BT; ui_settings_changed(); state(DECK_RECORDING, TD_PLAY_STOPPED); run(600); shot("mic_headset");
-    OK(sees("BT mic"));
+    OK(!sees("BT mic"));              /* the title bar says it */
     s_cfg.rec_source = REC_SRC_USB; s_cfg.mic_to = MIC_TO_FLAC; s_raw = (wav_fmt_t){ .rate = 96000, .channels = 8, .bits = 24 };
     s_usb = (usb_inputs_t){ .name = "Mono Mic", .channels = 1, .picked = 1 };
     s_cfg.mic_to = MIC_TO_OPUS; s_cfg.output = OUT_BOARD; ui_settings_changed(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); shot("top_bar_usb"); OK(sees("OPUS 160"));
     s_cfg.mic_to = MIC_TO_FLAC; s_cfg.output = OUT_BT;
     ui_settings_changed(); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(5500); shot("mic_usb_flac");
-    OK(sees("8 ch  24 bit  96 kHz"));
+    OK(sees("FLAC") && !sees("24 bit"));
 }
 
 static void phones(void)
@@ -270,7 +272,7 @@ static void next(void)
     NEED(n == 8);
     const uint32_t third = ids[3], fourth = ids[4];
     queue_set(ids, n);
-    td_now_playing_t np = { .title = "Low Tide Radio", .artist = "Seafoam Sister", .album = "Saltwater Tapes", .duration_ms = 180000, .route = "AAC", .queue_len = n };
+    td_now_playing_t np = { .title = "Low Tide Radio", .artist = "Seafoam Sister", .album = "Saltwater Tapes", .duration_ms = 180000, .route = "AAC passthrough", .queue_len = n };
     ui_set_speaker("Kitchen Speaker", true);
     state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(6000); shot("next_deck");
     OK(sees("NEXT"));
@@ -298,8 +300,7 @@ static void inputs(void)
     s_cfg.rec_source = REC_SRC_USB; s_cfg.mic_auto = true;
     s_usb = (usb_inputs_t){ .name = "Scarlett 18i8 USB", .vid = 1, .pid = 2, .channels = 12, .picked = 0x15, .own = 0x0F, .gain = { 12, 24, -6, 0, 0, 50, -20 } };
     ui_settings_changed(); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(5500); shot("in_deck");
-    s_last = -1;
-    tap_text("INPUTS 3/12"); OK(posted(TD_EVT_UI_INPUTS));
+    s_last = -1; OK(!sees("INPUTS")); tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS));
     ui_show_inputs(); run(900); shot("in_opus");
     OK(sees("3 of 12 to Opus in mono"));
     s_cfg.mic_to = MIC_TO_FLAC; s_cfg.usb_khz = 96; s_raw.rate = 96000; ui_inputs_changed(); run(200);
@@ -324,8 +325,13 @@ static void station_hours(void)
     s_cfg.rec_source = REC_SRC_PHONE; s_cfg.output = OUT_BOARD; s_station.kbps = 320;
     td_now_playing_t np = { .title = "News", .radio = true, .id = LIB_NONE };
     ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("638 h of blank tape") && sees("This device")); shot("radio_hours");
+    /* and the station is the one source there is */
+    OK(sees("RADIO • 320 kbps") && !sees("BLUETOOTH")); tap(290, 24); run(200); shot("radio_source");
+    OK(quiet() && sees("Record radio • 320 kbps") && !sees("Microphones") && !sees("Wait for Bluetooth"));
+    s_station.kbps = 0; ui_set_now_playing(&np); run(200); OK(sees("Record radio") && !sees("kbps"));       /* another one, that doesn't say */
+    tap_text("Record radio"); OK(quiet() && !sees("Record radio"));
     np = (td_now_playing_t){ .title = "One", .id = 1 };
-    ui_set_now_playing(&np); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("638 h"));
+    ui_set_now_playing(&np); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("638 h") && sees("BLUETOOTH"));
 }
 
 int main(void)

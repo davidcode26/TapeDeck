@@ -62,6 +62,10 @@ You need [VS Code](https://code.visualstudio.com/) with one extension, [Git](htt
 > thousands of `name 2.c` copies inside `managed_components/` and breaks the build. Move the folder
 > somewhere that doesn't sync (e.g. `~/Projects/TapeDeck`), or delete `managed_components/` before building.
 
+### Without building it yourself
+
+GitHub builds the newest version for both boards. The files are under [Releases](https://github.com/davidcode26/TapeDeck/releases/tag/latest-build), with a note on which one goes where.
+
 ### Build
 
 Click the environment name in the bar at the bottom of VS Code and pick your board, then click **✓ (Build)**.
@@ -102,7 +106,7 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
 
 ### Buttons and battery on the Waveshare board
 
-- The only usable button is **BOOT**: short press is PLAY / pause, long press is STOP. Where the steps below
+- The only usable button is **BOOT**: short press is PLAY (while playing: pause), long press is STOP. Where the steps below
   say **SET**, use **REC** and **SPLIT** on the screen.
 - The red USER LED lights with the REC key's light.
 - The battery icon appears only when a battery is connected, because the fuel gauge (BQ27220) runs from it.
@@ -131,11 +135,11 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
    Pick it there, and tap **ALLOW** on the deck.
 3. Play music. Recording starts by itself when audio arrives. That phone connects by itself from now on.
    For another one, press REC and tap **PAIR A NEW PHONE**: for two minutes phones can see the deck.
-4. **PLAY** pauses and resumes. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
+4. **PAUSE** pauses and resumes; **PLAY** ends the recording and plays, as STOP and then PLAY would. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
    Long-press **PLAY** (or **STOP**) to finish.
 
 The keys on the screen carry symbols only: ● REC, ▶ PLAY, ⏮ REW, ⏭ F.FWD, ■ ⏏ STOP/EJECT and ⏸ PAUSE. They spring back, and their lights
-show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. REC blinks while it waits for the music or is paused, PLAY
+show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. PAUSE lights up together with the key it pauses, and REC and PLAY together only while you record the radio. REC blinks while it waits for the music, PLAY
 while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the library.
 
 **Tap ⏮ or ⏭ to skip, hold them to wind.** Songs on the card are heard while they wind, forwards or backwards: quieter, an octave up, and
@@ -175,10 +179,10 @@ options → Bluetooth audio codec picks AAC or SBC.
 
 1. Pick **Microphones** from the left list in the top bar, then press **REC**. The meter
    moves but nothing is recorded yet.
-2. Leave the level on **AUTO**, where the codec chip adjusts the gain, or tap it for **MANUAL** and set the
+2. Tap **LEVELS** at the top. Leave it on **AUTO**, where the codec chip adjusts the gain, or move the
    fader so that loud moments stay just below the red. *TOO LOUD* means the sound is being clipped. On the
    Korvo-1, VOL± moves the fader too.
-3. The deck waits, paused. Press **PAUSE** (or **PLAY**, or **REC** again) to start the tape, **PAUSE** again to leave something out, **SPLIT** to begin a new
+3. The deck waits, paused. Press **PAUSE** (or **REC** again) to start the tape, **PAUSE** again to leave something out, **SPLIT** to begin a new
    file, **STOP** to finish.
 
 **The last seconds before the start** are on the tape too, so you don't miss a start: in standby the deck keeps the last 5 seconds in
@@ -200,13 +204,13 @@ Deck sounds are silent and the speaker amplifier is off meanwhile, so neither en
 ### USB microphones
 
 Plug it in, and the deck shows its name and offers **USB MIC**. Levels, tape keys, voice mode and files work as
-above; the **MANUAL** fader runs from −6 to +27 dB. The deck uses 48 kHz where the microphone offers it and
-otherwise converts. The speaker button beside the level is the monitor. For microphones it works only over USB: use headphones, or it may howl. While it's on,
-**REW** and **F.FWD** become **VOL−** and **VOL+**. Pulling the microphone out stops the tape and keeps what was recorded.
+above; the **LEVELS** fader runs from −6 to +27 dB. The deck uses 48 kHz where the microphone offers it and
+otherwise converts. **MONITOR** lets you hear it. For microphones it works only over USB: use headphones, or it may howl. The **−** and **+**
+beside it set how loud you hear it. Pulling the microphone out stops the tape and keeps what was recorded.
 
 ### Audio interfaces: gains and inputs
 
-With a USB microphone or interface in standby, **INPUTS** opens a strip for each input, eight at a time:
+With a USB microphone or interface that has several inputs, **LEVELS** opens **INPUTS**, with a strip for each input, eight at a time:
 
 - **REC** on a strip picks what goes on the tape. The meters run for all of them, so you can see which input is which.
 - The **fader** sets the gain, −20 to +50 dB. The device's own gain is used where it has one (*on device*); the deck does the rest. Tap the figure
@@ -245,8 +249,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
    The library has the same list at its top right. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
-   then a song. The deck shows it on the cassette with the route, e.g. `AAC passthrough ✓` or
-   `Opus → SBC 44 kHz`. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
+   then a song. The deck shows it on the cassette. PLAY pauses, VOL± changes the speaker's volume, holding VOL± skips.
 4. Sort the tapes by **ARTISTS**, **ALBUMS**, **GENRES** or **SONGS**. The **+** on a tape pulls it out
    into your mix (a whole artist or genre, an album, or one song); then **PLAY**, **SHUFFLE** or
    **SAVE TAPE** at the bottom. Saved mixes and recording sessions are under **TAPES**.

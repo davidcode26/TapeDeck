@@ -109,7 +109,7 @@ static void speakers(void)
     ui_show_browse(); run(400);
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED);
     /* its button has the deck's list; only FIND ANOTHER opens the dial */
-    ui_speakers_clear(true); run(300); OK(!ui_speakers_open() && sees("PICK A SPEAKER"));
+    ui_speakers_clear(true); run(300); OK(!ui_speakers_open() && sees("NO SPEAKER"));
     s_last = -1; tap(600, 24); OK(posted(TD_EVT_UI_SPEAKERS));
     const td_peer_t some[] = { { .name = "This device" }, { .bda = { 1, 2, 3, 4, 5, 6 }, .name = "Kitchen Speaker" } };
     ui_pick_speaker(some, 2); run(300); shot("lib_outputs"); OK(sees("FIND ANOTHER"));
@@ -138,6 +138,8 @@ static void speakers(void)
     ui_set_speaker("Kitchen Speaker", true); run(300);
     OK(!ui_speakers_open()); shot("spk_connected");
     s_last = -1; run(1500); OK(posted(TD_EVT_UI_SCAN) && !*WITH(bool));
+    /* it drops out: its name stays, for it is waited for */
+    ui_last_speaker("Patio"); ui_set_speaker(NULL, false); run(300); OK(sees("Patio...") && !sees("NO SPEAKER")); shot("spk_waiting");
     ui_speakers_done(); run(5000); OK(quiet());
 }
 

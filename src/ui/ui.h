@@ -48,6 +48,8 @@ void      ui_pick_speaker(const td_peer_t *p, int n);         /* a list on the d
 void      ui_last_speaker(const char *name);                  /* at the start: the one from last time, "" for none */
 void      ui_last_headset(const char *name);                  /* whose microphone can be recorded, "" for none */
 const char *ui_headset(void);
+bool      ui_radio_plays(void);
+const char *ui_radio_rate(char *out, size_t cap);        /* " · 128 kbps", or nothing if the station doesn't say */
 void      ui_find_speaker(void);                              /* the library's tuning dial */
 void      ui_speakers_clear(bool scanning);
 void      ui_speakers_scanning(void);        /* it asks for that itself: TD_EVT_UI_SCAN */

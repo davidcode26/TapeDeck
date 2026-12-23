@@ -84,7 +84,6 @@ typedef enum {
     TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
     TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
     TD_EVT_UI_LEVELS,              /* set the microphone's level, seeing the meter */
-    TD_EVT_UI_INPUTS,              /* open the screen for a USB interface's inputs */
     TD_EVT_UI_INPUT,               /* td_input_change_t                          */
     TD_EVT_UI_WORKBENCH,           /* open the workbench screen                  */
     TD_EVT_UI_FX,                  /* td_fx_req_t: play a song to hear effects on */
@@ -248,7 +247,7 @@ typedef struct {
     uint16_t track_no, track_total;
     uint32_t duration_ms;
     bool     radio;           /* a station: album is its name; title "" if it doesn't say what is on */
-    char     route[48];       /* e.g. "AAC passthrough", "Opus → SBC" */
+    char     route[48];       /* e.g. "AAC passthrough", "Opus → SBC": for the log, not shown */
 } td_now_playing_t;           /* TD_EVT_PLAYBACK_TRACK */
 
 typedef enum {

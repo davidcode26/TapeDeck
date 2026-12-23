@@ -140,7 +140,7 @@ void recorder_new_tape(void) { note("new tape"); }
 esp_err_t mic_start(mic_src_t from, uint32_t raw) { (void)from; (void)raw; note("mic on"); return s_mic_there ? 0 : -1; }
 void mic_stop(void) { note("mic off"); }
 wav_fmt_t mic_raw_format(void) { return (wav_fmt_t){ 0 }; }
-void usb_mic_inputs(usb_inputs_t *o) { memset(o, 0, sizeof *o); }
+static uint8_t s_inputs; void usb_mic_inputs(usb_inputs_t *o) { memset(o, 0, sizeof *o); o->channels = s_inputs; }
 bool bt_sink_remote_next(void) { if (s_phone) note("phone next"); return s_phone; }
 bool bt_sink_remote_prev(void) { if (s_phone) note("phone previous"); return s_phone; }
 void bt_sink_remote_play_pause(void) { note("phone plays"); }
@@ -163,6 +163,8 @@ void ui_show_browse(void) { note("library"); s_deck = false; }
 void ui_show_deck_anim(void) { s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
+void ui_show_inputs(void) { note("inputs"); }
+void ui_show_levels(void) { note("levels"); }
 void ui_notice(const char *m) { if (m) note("says %s", m); }
 void ui_set_taping(bool on, bool paused) { note("taping %d%s", on, paused ? " waits" : ""); }
 void deck_sound(deck_sound_t s) { if (s == SND_WHIRR) note("whirr"); else if (s == SND_AUTOSTOP) note("autostop"); }
@@ -220,9 +222,9 @@ static void winding(void)
 
 static void tapes(void)
 {
-    /* a microphone begins paused; PAUSE, PLAY or REC starts it */
-    static const td_key_t with[] = { TD_KEY_PAUSE, TD_KEY_PLAY, TD_KEY_REC };
-    for (int i = 0; i < 3; i++) {
+    /* a microphone begins paused; PAUSE or REC starts it */
+    static const td_key_t with[] = { TD_KEY_PAUSE, TD_KEY_REC };
+    for (int i = 0; i < 2; i++) {
         stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); clear();
         key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(did("mic on") && did("new tape") && !did("record mic"));
         key(with[i]); IS(DECK_RECORDING); OK(times("record mic") == 1);
@@ -231,9 +233,18 @@ static void tapes(void)
         clear(); s_phone = true; key(TD_KEY_FF); OK(silent() && !did("phone next")); s_phone = false;
         key(TD_KEY_STOP); IS(DECK_STOPPED); OK(did("tape ends") && did("mic off"));
     }
+    /* PLAY over a recording is STOP, then PLAY: while it runs, while it is paused, and before it began */
+    for (int i = 0; i < 3; i++) {
+        stop(); key(TD_KEY_REC); if (i < 2) key(TD_KEY_PAUSE);
+        if (i == 1) { key(TD_KEY_PAUSE); IS(DECK_REC_PAUSED); }
+        clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("mic off") && strstr(s_log, "play ") && (i == 2 || did("tape ends")) && !did("tape goes on"));
+    }
     /* LEVELS gets the microphone ready, and tapes nothing; without one the deck stays stopped. A phone has no level here */
     stop(); clear(); event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); OK(did("mic on") && !did("record mic"));
-    event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); stop();
+    event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); OK(did("levels") && !did("inputs")); stop();
+    /* a USB microphone with several inputs has a fader for each */
+    set(TD_SET_REC_SOURCE, REC_SRC_USB); s_inputs = 4; clear(); event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_REC_STANDBY); OK(did("inputs") && !did("levels")); stop();
+    s_inputs = 1; clear(); event(TD_EVT_UI_LEVELS, NULL, 0); OK(did("levels") && !did("inputs")); stop(); s_inputs = 0; set(TD_SET_REC_SOURCE, REC_SRC_MIC);
     s_mic_there = false; clear(); event(TD_EVT_UI_LEVELS, NULL, 0); IS(DECK_STOPPED); OK(did("says The microphones didn't start")); s_mic_there = true;
     /* voice mode: each microphone its own, a headset from the start */
     OK(!app_mic_voice()); set(TD_SET_REC_SOURCE, REC_SRC_BT); OK(app_mic_voice()); set(TD_SET_REC_SOURCE, REC_SRC_MIC);
@@ -269,6 +280,7 @@ static void radio(void)
     clear(); key(TD_KEY_PAUSE); IS(DECK_PLAYING); OK(did("tape pauses") && did("taping 1 waits") && !did("player pauses"));
     key(TD_KEY_REC); OK(did("tape goes on") && did("taping 1") && !did("record radio"));
     clear(); key(TD_KEY_STOP); IS(DECK_PLAYING); OK(did("tape ends") && did("taping 0") && !did("player stops"));
+    key(TD_KEY_REC); clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("tape ends") && did("taping 0") && !did("player pauses"));         /* the radio plays on */
     clear(); key(TD_KEY_PAUSE); IS(DECK_PAUSED); OK(did("player pauses"));
     key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops"));
 }
@@ -312,6 +324,11 @@ static void speakers(void)
     s_headset = false; clear(); const uint8_t lost[6] = { 9 }; event(TD_EVT_UI_FORGET, lost, 6); OK(did("headset ;") && app_settings()->rec_source == REC_SRC_MIC);
     /* forgotten: the same */
     stop(); s_known = false; const uint8_t gone[6] = { 7 }; event(TD_EVT_UI_FORGET, gone, 6); OK(app_settings()->output == OUT_BOARD); s_known = true;
+    play(1); app_settings()->output = OUT_BT; s_known = false; event(TD_EVT_UI_FORGET, gone, 6); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD); s_known = true;      /* while it plays */
+    /* the first one ever picked doesn't answer: back to the deck itself. One that was there before is waited for */
+    const td_spk_gone_t no = TD_SPK_NO_ANSWER;
+    stop(); s_known = false; event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); OK(app_settings()->output == OUT_BT); event(TD_EVT_SPEAKER_DISCONNECTED, &no, sizeof no); OK(app_settings()->output == OUT_BOARD);
+    s_known = true; event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); event(TD_EVT_SPEAKER_DISCONNECTED, &no, sizeof no); OK(app_settings()->output == OUT_BT); stop(); app_settings()->output = OUT_BOARD;
     stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); clear();
     event(TD_EVT_UI_SPEAKERS, NULL, 0); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); IS(DECK_REC_STANDBY); OK(!s_log[0]);
 }
