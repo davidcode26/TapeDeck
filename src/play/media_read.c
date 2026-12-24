@@ -2,6 +2,7 @@
 #include "mp3_file.h"
 #include "lib/bigfile.h"
 #include "dsp/pcm_conv.h"
+#include "dsp/scape.h"
 #include "rec/flac_file.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +48,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!strcasecmp(dot, ".mp3")) return MF_MP3;
     if (!strcasecmp(dot, ".wav")) return MF_WAV;
     if (!strcasecmp(dot, ".flac")) return MF_FLAC;
+    if (!strcasecmp(dot, ".scape")) return MF_SCAPE;
     return MF_UNKNOWN;
 }
 
@@ -809,6 +811,26 @@ static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt
 
 bool media_playable(const media_info_t *mi) { return mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
 
+/* the text of a soundscape: what to make, and what the library says about it */
+static int scape_info(bf_t *f, scape_t *sc, media_info_t *mi)
+{
+    char *t = malloc(SCAPE_TEXT);
+    const size_t n = t ? bf_read(f, t, SCAPE_TEXT) : 0;
+    const bool ok = n && scape_parse(t, n, sc);
+    free(t);
+    if (!ok) return -1;
+    mi->sample_rate = SCAPE_RATE;
+    mi->channels = 2;
+    mi->duration_ms = sc->seconds * 1000;
+    mi->total_samples = (uint64_t)sc->seconds * SCAPE_RATE;
+    snprintf(mi->title, sizeof mi->title, "%s", sc->title);
+    snprintf(mi->artist, sizeof mi->artist, "Soundscapes");
+    snprintf(mi->album, sizeof mi->album, "Soundscapes");
+    mi->from = FROM_SCAPE;
+    mi->has_cover = true;                               /* painted when it is asked for */
+    return 0;
+}
+
 /* AAC and MP3 have one order for each number of channels; the others have said what theirs is */
 static void default_map(media_info_t *mi) { if (mi->map.n != mi->channels) cm_default(&mi->map, mi->channels); }
 
@@ -836,6 +858,9 @@ int media_probe(const char *path, media_info_t *mi)
         wav_info_t w;
         flac_info_t fi;
         rc = flac_info(f, &fi, &w, mi);
+    } else if (mi->fmt == MF_SCAPE) {
+        scape_t sc;
+        rc = scape_info(f, &sc, mi);
     } else if (mi->fmt == MF_MP3) {
         mp3_t m;
         rc = mp3_open(&m, s, mi);
@@ -906,6 +931,9 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
             rc = *img ? 0 : -1;
         }
         free(o.tags);
+    } else if (mi.fmt == MF_SCAPE) {
+        scape_t sc;
+        rc = !scape_info(f, &sc, &mi) && scape_cover(&sc, img, len) ? 0 : -1;
     } else if (mi.fmt == MF_MP3) {
         rc = mp3_cover(s, img, len);
     } else if (mi.fmt == MF_FLAC) {
@@ -962,6 +990,8 @@ struct media_reader {
     ogg_cursor_t c;
     /* mp3 */
     mp3_t        p;
+    /* soundscape */
+    scape_player_t *scape;
     /* wav, flac */
     flac_info_t  fi;
     flac_reader_t *fl;
@@ -1005,6 +1035,9 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
         r->raw = malloc(WAV_BLOCK * pconv_div(&r->w.fmt) * wav_frame_bytes(&r->w.fmt));
         if (!r->pc || !r->raw) goto fail;
         if (r->mi.fmt == MF_FLAC ? !(r->fl = flac_reader(r->f, &r->fi)) : bf_seek(r->f, r->w.data_off)) goto fail;
+    } else if (r->mi.fmt == MF_SCAPE) {
+        scape_t sc;
+        if (scape_info(r->f, &sc, &r->mi) || !(r->scape = scape_open(&sc))) goto fail;
     } else if (r->mi.fmt == MF_MP3) {
         if (mp3_open(&r->p, r->mp3, &r->mi)) goto fail;
     } else {
@@ -1020,6 +1053,15 @@ fail:
 
 int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples)
 {
+    if (r->scape) {
+        size_t n = cap / (2 * sizeof(int16_t));
+        if (n < SURF_BLOCK) return -1;
+        if (n > WAV_BLOCK && WAV_BLOCK >= SURF_BLOCK) n = WAV_BLOCK;
+        *samples = (uint32_t)scape_read(r->scape, (int16_t *)(void *)buf, n);
+        *len = *samples * 2 * sizeof(int16_t);
+        r->pos_samples = scape_pos(r->scape);
+        return *samples > 0;
+    }
     if (r->mi.fmt == MF_MP3) return mp3_read(&r->p, buf, cap, len, samples);
     if (r->mi.fmt == MF_M4A) {
         if (r->sample >= r->m.nsamples) return 0;
@@ -1090,6 +1132,7 @@ static uint64_t ogg_bisect(media_reader_t *r, uint64_t want)
 
 int mr_seek_ms(media_reader_t *r, uint32_t ms)
 {
+    if (r->scape) { scape_seek(r->scape, ms); r->pos_samples = scape_pos(r->scape); return 0; }
     if (r->mi.fmt == MF_MP3) return mp3_seek(&r->p, (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip);
     if (r->mi.fmt == MF_M4A) {
         uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 / 1024;
@@ -1159,6 +1202,7 @@ void mr_close(media_reader_t *r)
 {
     if (!r) return;
     flac_reader_free(r->fl);
+    scape_close(r->scape);
     if (r->f) bf_close(r->f);
     if (r->mp3) fclose(r->mp3);
     mp3_close(&r->p);

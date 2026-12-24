@@ -244,7 +244,7 @@ static uint32_t take(const lib_track_t *t, take_how_t how)
 {
     entry_t e = { .size = t->size, .mtime = t->mtime, .duration_ms = t->duration_ms, .sample_rate = t->sample_rate,
                   .track_no = t->track_no, .track_total = t->track_total, .channels = t->channels, .format = t->format,
-                  .flags = (uint8_t)((t->has_art ? F_ART : 0) | (t->partial ? F_PARTIAL : 0) | (t->ours ? F_OURS : 0) | (t->served ? F_SERVED : 0)), .seen = t->served ? s_serve_pass : s_pass, .from = t->served ? FROM_SERVER : t->from };
+                  .flags = (uint8_t)((t->has_art ? F_ART : 0) | (t->partial ? F_PARTIAL : 0) | (t->ours ? F_OURS : 0) | (t->served ? F_SERVED : 0)), .seen = t->served ? s_serve_pass : s_pass, .from = t->served ? FROM_SERVER : t->format == MF_SCAPE ? FROM_SCAPE : t->from };      /* older indexes have them as imported */
     _Atomic uint32_t *slots = t->served ? &s_served_slots : &s_slots;
     const uint32_t id = *slots + (t->served ? SERVED_ID : 0);
     entry_t **b = &s_blk[id / BLOCK % (2 * MAX_BLOCKS)];
@@ -1084,7 +1084,7 @@ const char *library_text(uint32_t id, lib_text_t what)
 static uint8_t from_of(uint32_t id) { const uint8_t f = known(id) ? E(id)->from : 0; return f && f < FROM_KINDS ? f : FROM_IMPORTED; }
 static const char *label(lib_by_t by, uint32_t id)
 {
-    static const char *const from[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live" };
+    static const char *const from[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Soundscapes" };
     if (by == LIB_BY_SOURCE) return from[from_of(id)];
     return library_text(id, by == LIB_BY_ARTIST ? LIB_ARTIST : by == LIB_BY_ALBUM ? LIB_ALBUM : by == LIB_BY_GENRE ? LIB_GENRE : LIB_TITLE);
 }

@@ -90,7 +90,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
             for (int i = 1; ok && i < d->streams; i++) ok = opus_open(i < d->coupled ? 2 : 1, &d->more[i]);
             if (!ok) { decoder_close(d); ESP_LOGE(TAG, "no memory for %u streams", mi->streams); return false; }
         }
-    }                                                             /* WAV, FLAC: the reader has done it */
+    }                                                             /* WAV, FLAC, soundscapes: the reader has done it */
     if (!ok) { d->h = NULL; ESP_LOGE(TAG, "can't decode format %d", mi->fmt); return false; }
     d->fmt = mi->fmt;
     return true;
@@ -164,7 +164,7 @@ static int run_streams(decoder_t *d, const uint8_t *data, size_t len, decoder_ou
 
 int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
 {
-    if (d->fmt == MF_WAV || d->fmt == MF_FLAC) {                                       /* PCM already; the buffer may be written to */
+    if (d->fmt == MF_WAV || d->fmt == MF_FLAC || d->fmt == MF_SCAPE) {                                       /* PCM already; the buffer may be written to */
         give(ctx, (int16_t *)(uintptr_t)data, len / (2u * d->ch), d->ch);
         return 0;
     }

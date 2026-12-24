@@ -7,4 +7,5 @@
 #include "lvgl.h"
 
 void ui_text(char *out, size_t n, const char *s);
+const char *ui_clock(char *out, size_t n, uint32_t ms);    /* 3:07, 1:02:03, 12d 1:02:03 */
 void ui_label(lv_obj_t *label, const char *s);        /* lv_label_set_text through ui_text; skips no-ops */

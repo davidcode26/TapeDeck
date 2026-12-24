@@ -23,6 +23,7 @@
 #include "lib/thumbs.h"
 #include "lib/history.h"
 #include "app/clock.h"
+#include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "server/server.h"
 #include "ui/ui.h"
@@ -1202,6 +1203,22 @@ static void handle(int32_t id, void *data)
         else snprintf(msg, sizeof msg, "Couldn't save the mix: is the card full?");
         free(r->ids);
         ui_note(msg);
+        break;
+    }
+    case TD_EVT_UI_SCAPE: {
+        const td_scape_t *s = data;
+        char path[256], text[SCAPE_TEXT / 4];
+        const size_t n = scape_write(&s->sc, text, sizeof text);
+        FILE *f = n && rf_mkdirs(TD_LIB_DIR "/Soundscapes") == 0 && rf_unique_path(path, sizeof path, TD_LIB_DIR "/Soundscapes", s->sc.title, "scape") == 0 ? fopen(path, "wb") : NULL;
+        const bool ok = f && fwrite(text, 1, n, f) == n;
+        if (f && (fclose(f) || !ok)) { remove(path); f = NULL; }
+        const uint32_t lib = f && ok ? library_add(path) : LIB_NONE;
+        if (lib == LIB_NONE) { ui_note("Couldn't save it: is the card full?"); break; }
+        ui_library_changed();
+        if (!s->play) { snprintf(msg, sizeof msg, "Saved: it's under Soundscapes"); ui_note(msg); break; }
+        tape_is(NULL, 0);
+        play_from(lib);
+        ui_show_deck_anim();
         break;
     }
     case TD_EVT_UI_LABEL: {

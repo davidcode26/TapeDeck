@@ -13,6 +13,46 @@ static void view(const char *name)
     for (int i = 0; i < 6; i++) if (!strcmp(name, all[i])) tap(218, 48 + 25 + 48 * i);
 }
 
+/* a soundscape of one's own: a scene, sliders, a length, a name */
+static void kinds(void) { tap(240, 78); run(200); }
+static void maker(void)
+{
+    const td_scape_t *s = WITH(td_scape_t);
+    tap(218, 24); run(200); tap_text("NEW SOUNDSCAPE"); run(300); shot("scape_waves"); OK(sees("BETWEEN WAVES") && sees("Waves, 8 h") && quiet());
+    tap_text("FOLLOW THE TIDE"); run(200); OK(sees("AUTO") && sees("Waves by the tide, 8 h")); shot("scape_tide");
+    tap_text("SAVE & PLAY"); run(300); OK(posted(TD_EVT_UI_SCAPE) && s->play && s->sc.now && s->sc.scene == SCENE_SURF && s->sc.given == (1u << SURF_BOOM | 1u << SURF_FOAM | 1u << SURF_OPEN) && !sees("BETWEEN WAVES"));
+    tap(218, 24); run(200); tap_text("NEW SOUNDSCAPE"); run(300); OK(!sees("Thunderstorm, 24 h")); kinds(); tap_text("THUNDER"); run(200); tap_text("49 DAYS"); run(200); OK(sees("Thunderstorm, 49 days") && sees("LIGHTNING AT")); shot("scape_storm");
+    tap(292, 365); run(200); OK(sees("Thunderstorm, 49 days"));              /* no longer than that */
+    tap(114, 365); run(200); OK(sees("Thunderstorm, 48 days")); tap_text("24 H"); tap(292, 365); run(200); OK(sees("Thunderstorm, 2 days")); tap(114, 365); tap(114, 365); run(200); OK(sees("Thunderstorm, 23 h 30 min"));
+    tap_text("15 MIN"); for (int i = 0; i < 4; i++) { tap(114, 365); run(100); } OK(sees("Thunderstorm, 5 min")); tap(292, 365); run(100); OK(sees("Thunderstorm, 10 min"));
+    s_last = -1; tap_text(LV_SYMBOL_OK "  SAVE"); run(300); OK(posted(TD_EVT_UI_SCAPE) && !s->play && s->sc.seconds == 600 && s->sc.scene == SCENE_RAIN && !strcmp(s->sc.title, "Thunderstorm, 10 min") && s->sc.from[RAIN_THUNDER] == 0.5f);
+    tap(218, 24); run(200); tap_text("NEW SOUNDSCAPE"); run(300); OK(sees("Thunderstorm, 10 min"));        /* as the last one was */
+    tap(500, 365); run(300); OK(sees("NAME THIS SOUNDSCAPE")); shot("scape_name"); tap_text("CANCEL"); run(300);
+    kinds(); shot("scape_kinds"); OK(sees("STEADY RAIN")); tap(700, 440); run(200); OK(!sees("STEADY RAIN") && sees("Thunderstorm, 10 min"));     /* beside it: nothing changes */
+    kinds(); tap_text("LITTLE FALL"); run(200); OK(sees("GURGLING") && !sees("FOLLOW THE TIDE") && sees("Little waterfall, 10 min")); shot("scape_fall");
+    s_last = -1; tap_text("CANCEL"); run(300); OK(quiet() && !sees("GURGLING"));
+}
+
+/* each soundscape shows a cover of its own, made by the deck's own decoder */
+static void scapes(void)
+{
+    static uint16_t s[3][THUMB_S * THUMB_S], l[THUMB_L * THUMB_L]; uint32_t id[3];
+    static const char *const scene[] = { "surf", "rain", "brook" };
+    mkdir(TD_LIB_DIR "/Soundscapes", 0777);
+    for (int i = 0; i < 3; i++) {
+        char p[200]; snprintf(p, sizeof p, TD_LIB_DIR "/Soundscapes/%s.scape", scene[i]);
+        FILE *f = fopen(p, "wb"); OK(f); fprintf(f, "scene = %s\ntitle = My %s\nlength = 49 days\nseed = 5\n", scene[i], scene[i]); fclose(f);
+        id[i] = library_add(p); OK(id[i] != LIB_NONE);
+        while (thumbs_work()) { }                              /* what the shelves still wanted */
+        thumbs_get(id[i], false, s[i]); thumbs_get(id[i], true, l); while (thumbs_work()) { }
+        OK(thumbs_get(id[i], false, s[i]) == 1 && thumbs_get(id[i], true, l) == 1);
+    }
+    OK(memcmp(s[0], s[1], sizeof s[0]) && memcmp(s[1], s[2], sizeof s[0]));
+    ui_library_changed(); view("ALBUMS"); run(500); view("SONGS"); run(500); covers(); shot("scape_songs");
+    view("SOURCES"); run(500); covers(); shot("scape_source"); OK(sees("Soundscapes") && sees("Imported"));
+    for (int i = 2; i >= 0; i--) { char p[200]; snprintf(p, sizeof p, TD_LIB_DIR "/Soundscapes/%s.scape", scene[i]); remove(p); }
+}
+
 static void shelves(void)
 {
     ui_show_browse(); run(900); covers(); shot("lib_first");
@@ -293,7 +333,7 @@ int main(void)
 {
     start();
     uint32_t mic[3];
-    shelves();
+    shelves(); view("ALBUMS"); run(500); maker();
     searching();
     clips(mic);
     ui_library_changed();
@@ -303,5 +343,6 @@ int main(void)
     deleting();
     several();
     speakers();
+    scapes();
     return done("library");
 }

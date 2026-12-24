@@ -15,5 +15,6 @@ void ui_name_search(const char *text, void (*done)(const char *text));     /* fo
 void ui_name_album(const char *text, void (*done)(const char *text));      /* the same, on a music server */
 void ui_name_server(const char *text, void (*done)(const char *text));     /* its address */
 void ui_name_login(const char *server, const char *user, void (*done)(const char *user, const char *pass));
+void ui_name_scape(const char *text, void (*done)(const char *text));      /* a soundscape that is being made */
 bool ui_name_open(void);
 bool ui_name_can(uint32_t id);               /* a recording made here */

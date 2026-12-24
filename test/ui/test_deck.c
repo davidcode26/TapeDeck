@@ -87,8 +87,8 @@ static lv_color_t light(int x) { return pixel(x, 433); }
 static bool red(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green < 100; }
 static bool green(int x) { const lv_color_t c = light(x); return c.green > 200 && c.red < 100; }
 static bool amber(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green > 150; }
-#define KEY(i) (66 + 108 * (i) + (W - 800) / 7 * (i) + (W - 800) / 14)
-enum { REC = KEY(0), PLAY = KEY(1), REW = KEY(2), FF = KEY(3), PAUSE = KEY(5) };
+#define KEY(i) (58 + 93 * (i) + (W - 800) / 8 * (i) + (W - 800) / 16)
+enum { REC = KEY(0), PLAY = KEY(1), REW = KEY(2), FF = KEY(3), PAUSE = KEY(5), REPEAT = KEY(6) };
 static bool dark_all(void) { return !red(REC) && !green(PLAY) && !amber(REW) && !amber(FF) && !amber(PAUSE); }
 /* seen on and off within a second */
 static bool blinks(bool (*f)(int), int x) { int on = 0; for (int i = 0; i < 8; i++) { run(125); on += f(x); } return on > 1 && on < 7; }
@@ -108,6 +108,21 @@ static void key_lights(void)
     state(DECK_PAUSED, TD_PLAY_PAUSED); OK(steady(amber, PAUSE) && steady(green, PLAY)); shot("keys_paused");
     state(DECK_PAUSED, TD_PLAY_WAITING); OK(blinks(green, PLAY) && !amber(PAUSE));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(dark_all());
+}
+
+/* off, all, one: a light, and a 1 beside the arrows. The library's button and the settings show on it, too */
+static void repeat_key(void)
+{
+    s_cfg.repeat = REPEAT_OFF; ui_set_modes(false, REPEAT_OFF); run(100); OK(!green(REPEAT));
+    for (int i = 0; i < 3; i++) {
+        const uint8_t want = (uint8_t)((i + 1) % 3);
+        s_last = -1; tap(REPEAT, 448); OK(posted(TD_EVT_UI_REPEAT) && s_with[0] == want);
+        s_cfg.repeat = want; ui_set_modes(false, want); run(100);
+        OK(green(REPEAT) == (want != REPEAT_OFF) && sees(LV_SYMBOL_LOOP " 1") == (want == REPEAT_ONE));
+        shot(want == REPEAT_ALL ? "keys_repeat" : want ? "keys_repeat_one" : "keys_repeat_off");
+    }
+    s_cfg.repeat = REPEAT_ALL; run(400); OK(green(REPEAT));            /* changed in the settings */
+    s_cfg.repeat = REPEAT_OFF; run(400); OK(!green(REPEAT));
 }
 
 /* How far the first hub that turns gets in 60 ms, in tenths of a degree; it looks the same after 1200. Anticlockwise: less than 0 */
@@ -411,6 +426,8 @@ static void stays_in(void)
     snprintf(np.title, sizeof np.title, "%s", t.title);
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING);
     ui_set_play_pos(65000); run(300); OK(sees("1:05 / 3:20") && !sees("PLAY  from"));
+    np.duration_ms = 49u * 86400000u; ui_set_now_playing(&np); ui_set_play_pos(np.duration_ms - 1000); run(300); OK(sees("48d 23:59:59\n/ 49d 0:00:00")); shot("deck_49_days");
+    np.duration_ms = 200000; ui_set_now_playing(&np); ui_set_play_pos(65000); run(300);
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(600); shot("last_after_stop"); OK(sees("Hoppipolla") && sees("PLAY  from 1:05") && sees("2 / 7") && sees("STOPPED"));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(sees("Hoppipolla") && sees("PLAY  from 1:05"));
     ui_set_play_pos(0); run(200); OK(sees("Hoppipolla") && !sees("PLAY  from"));       /* the end of the tape */
@@ -434,7 +451,7 @@ int main(void)
     keys();
     speaker();
     source();
-    key_lights();
+    key_lights(); repeat_key();
     holding();
     meter();
     eject();

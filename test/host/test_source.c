@@ -89,5 +89,15 @@ int main(int argc, char **argv)
     }
     CHECK(kiis == 1 && alone == 2); library_shelf_free(&sh);
     snprintf(c, sizeof c, "sources: ok"); puts(c);
+
+    /* soundscapes have a shelf of their own, also when the index had them as imported */
+    f = fopen(at("x/y/sea.scape"), "wb"); CHECK(f && fputs("scene = surf\ntitle = Sea\nlength = 7 days\n", f) >= 0 && !fclose(f));
+    CHECK(library_add(at("x/y/sea.scape")) != LIB_NONE && from("x/y/sea.scape") == FROM_SCAPE);
+    CHECK(library_shelf_shown(LIB_BY_SOURCE, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5), "Soundscapes")); library_shelf_free(&sh);
+    CHECK(!library_init_at(s_lib, idx));
+    f = fopen(idx, "rb"); CHECK(f); const size_t m = fread(b, 1, sizeof b, f); fclose(f);
+    int found = 0; for (size_t k = 0; k + 1 < m; k++) if (b[k] == MF_SCAPE && b[k + 2] == FROM_SCAPE) { b[k + 2] = FROM_IMPORTED; found++; break; }
+    CHECK(found == 1); f = fopen(idx, "wb"); CHECK(f && fwrite(b, 1, m, f) == m && !fclose(f));
+    CHECK(!library_init_at(s_lib, idx) && from("x/y/sea.scape") == FROM_SCAPE); all_right();
     return 0;
 }

@@ -431,8 +431,8 @@ static void timer_cb(lv_timer_t *t)
 static const char *clock_of(char *b, size_t n, uint32_t ms)
 {
     const unsigned s = (unsigned)(ms / 1000);
-    if (s >= 3600) snprintf(b, n, "%u:%02u:%02u", s / 3600, s / 60 % 60, s % 60);
-    else snprintf(b, n, "%u:%02u", s / 60, s % 60);
+    if (s < 86400) return ui_clock(b, n, ms);
+    snprintf(b, n, "%ud %u:%02u", s / 86400, s / 3600 % 24, s / 60 % 60);       /* there is little room */
     return b;
 }
 
@@ -442,6 +442,9 @@ void ui_case_now(const case_now_t *n)
     k.can_next = n->can_next && !n->stopped;
     k.stopped = n->stopped;
     k.turning = n->turning;
+    const lv_font_t *f = n->duration_ms >= 86400000u ? &lv_font_montserrat_14 : F20;
+    lv_obj_set_style_text_font(k.time, f, 0);
+    lv_obj_set_style_text_font(k.len, f, 0);
     ui_label(k.time, clock_of(b, sizeof b, n->pos_ms));
     ui_label(k.len, n->duration_ms ? clock_of(b, sizeof b, n->duration_ms) : "");
     const int full = lv_obj_get_width(k.bar);

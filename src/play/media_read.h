@@ -5,6 +5,7 @@
  *   .mp3  MPEG Layer III: ID3v2/v1 tags, frames by header (mp3_file.c)
  *   .opus Ogg Opus: tags from OpusTags (incl. METADATA_BLOCK_PICTURE), packets from pages
  *   .flac up to 8 channels and 24 bit (rec/flac_file.c): comes out as .wav does; tags as in Opus, covers
+ *   .scape a soundscape, made while it is read (dsp/scape.h): 16 bit stereo at 48 kHz
  *   .wav  PCM of any depth and rate (rec/wav_file.c): comes out as 16 bit at 48 kHz or less
  * All channels of a file come out, with the speaker each is for (dsp/chan_mix.h mixes them to whatever
  * there is). Except ambisonics in Opus: only the first stream; and AAC with more than two, which the
@@ -19,16 +20,16 @@
 extern "C" {
 #endif
 
-typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC } media_fmt_t;
+typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE } media_fmt_t;
 
 #define MR_STR 128
 
 /* How a song got here. In a tag of what the deck records and makes; the rest came from somewhere else. The numbers are in the
  * library's index, and in the order the library shows them. */
-typedef enum { FROM_UNKNOWN, FROM_RADIO, FROM_SERVER, FROM_BLUETOOTH, FROM_IMPORTED, FROM_LIVE, FROM_KINDS } media_from_t;
+typedef enum { FROM_UNKNOWN, FROM_RADIO, FROM_SERVER, FROM_BLUETOOTH, FROM_IMPORTED, FROM_LIVE, FROM_SCAPE, FROM_KINDS } media_from_t;
 static inline const char *media_from_word(int f)     /* as in the tag: "radio". "" if unknown */
 {
-    static const char *const w[FROM_KINDS] = { "", "radio", "server", "bluetooth", "imported", "live" };
+    static const char *const w[FROM_KINDS] = { "", "radio", "server", "bluetooth", "imported", "live", "soundscape" };
     return f > 0 && f < FROM_KINDS ? w[f] : "";
 }
 

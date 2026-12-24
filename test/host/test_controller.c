@@ -435,6 +435,23 @@ static void others(void)
     clear(); s_slept = true; key(TD_KEY_STOP); s_slept = false; IS(DECK_PLAYING); OK(!s_log[0]);
 }
 
+/* a soundscape is saved as a file with the settings in it, and played if that was asked; a second one doesn't replace the first */
+static char s_added[256];
+uint32_t library_add(const char *p) { snprintf(s_added, sizeof s_added, "%s", p); return 4; }
+static void soundscapes(void)
+{
+    stop(); clear();
+    td_scape_t s = { .play = true, .sc = { .scene = SCENE_RAIN, .title = "Rain: 49 days", .seconds = SCAPE_LONGEST, .given = 1u << RAIN_RAIN } };
+    s.sc.from[RAIN_RAIN] = s.sc.to[RAIN_RAIN] = 0.25f;
+    event(TD_EVT_UI_SCAPE, &s, sizeof s); IS(DECK_PLAYING); OK(s_id == 4);
+    char first[256], t[600]; snprintf(first, sizeof first, "%s", s_added);
+    FILE *f = fopen(first, "rb"); OK(f); if (!f) return;
+    const size_t n = fread(t, 1, sizeof t, f); fclose(f);
+    scape_t b; OK(scape_parse(t, n, &b) && b.scene == SCENE_RAIN && b.seconds == SCAPE_LONGEST && !strcmp(b.title, "Rain: 49 days") && b.from[RAIN_RAIN] == 0.25f);
+    s.play = false; stop(); clear(); event(TD_EVT_UI_SCAPE, &s, sizeof s); OK(strcmp(first, s_added) && !did("play ")); IS(DECK_STOPPED);
+    remove(first); remove(s_added);
+}
+
 int main(void)
 {
     app_state_init();
@@ -453,6 +470,7 @@ int main(void)
     speakers();
     others();
     firmware();
+    soundscapes();
     if (!s_bad) puts("test_controller OK");
     return s_bad != 0;
 }

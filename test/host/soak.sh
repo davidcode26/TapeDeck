@@ -10,9 +10,9 @@ ASAN="-fsanitize=address,undefined -ftrivial-auto-var-init=pattern"
 TSAN="-fsanitize=thread"
 export ASAN_OPTIONS=max_malloc_fill_size=1073741824:malloc_fill_byte=183 TSAN_OPTIONS=halt_on_error=0:exitcode=66
 FILES="src/lib/bigfile.c src/rec/rec_files.c src/rec/wav_file.c src/rec/flac_file.c src/rec/ogg_opus_writer.c src/rec/resample.c src/dsp/pcm_conv.c src/dsp/chan_mix.c"
-JOBS="src/app/awake.c src/rec/tag_edit.c src/rec/mp3_writer.c src/work/jobs.c src/work/render.c src/audio/denoise.c src/play/decoder.c src/play/media_read.c src/play/mp3_file.c src/lib/library.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
-SPK="src/audio/spk_out.c src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_spk.c"
-MIC="-DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 src/rec/recorder.c src/rec/mp3_writer.c src/play/media_read.c src/play/mp3_file.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
+JOBS="src/app/awake.c src/rec/tag_edit.c src/rec/mp3_writer.c src/work/jobs.c src/work/render.c src/audio/denoise.c src/play/decoder.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/play/mp3_file.c src/lib/library.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
+SPK="src/audio/spk_out.c src/dsp/chan_mix.c src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_spk.c"
+MIC="-DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 src/rec/recorder.c src/rec/mp3_writer.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/play/mp3_file.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
 USO="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_spk.c src/dsp/chan_mix.c test/host/test_usb_spk.c"
 USB="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_pcm.c src/audio/usb_mic.c src/dsp/in_strip.c src/rec/resample.c test/host/test_usb_mic.c"
 MON="src/audio/monitor.c src/dsp/drift.c src/dsp/chan_mix.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_monitor.c"
@@ -31,7 +31,7 @@ cc $W $TSAN $MON -o "$OUT/t/mon" -lm
 cc $W $TSAN src/net/net_brain.c src/net/net_hold.c test/host/test_net.c -o "$OUT/t/net"
 cc $W $TSAN -DPL_HOST src/app/awake.c src/app/power_rule.c src/app/power_log.c test/host/test_power.c -o "$OUT/t/awake"
 cc $W $ASAN src/dsp/effects.c test/host/test_effects.c -o "$OUT/a/effects" -lm
-cc $W $ASAN src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/dsp/chan_mix.c src/rec/resample.c src/lib/lyrics.c src/play/media_read.c src/rec/flac_file.c src/play/mp3_file.c src/lib/bigfile.c src/rec/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
+cc $W $ASAN src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/dsp/chan_mix.c src/rec/resample.c src/lib/lyrics.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/rec/flac_file.c src/play/mp3_file.c src/lib/bigfile.c src/rec/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
 mkdir -p "$OUT/t/card2"
 
 # together, so they also get in each other's way

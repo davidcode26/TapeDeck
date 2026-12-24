@@ -49,7 +49,7 @@ static const char *TAG = "ui";
 #define VU_SEGS (47 + UI_MORE / VU_STEP)                 /* the meter: a long one, right across the deck */
 #define VU_TOP  (VU_SEGS * 40 / 47)
 enum { VU_STEP = 16, VU_MOST = 47 + 240 / VU_STEP };
-enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
+enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_REPEAT, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
 
 static struct {
     lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
@@ -130,14 +130,6 @@ static lv_obj_t *label(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_
     return l;
 }
 
-static const char *fmt_ms(char *b, size_t n, uint32_t ms)
-{
-    uint32_t s = ms / 1000;
-    if (s >= 3600) snprintf(b, n, "%lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
-    else snprintf(b, n, "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
-    return b;
-}
-
 static bool mic_source(void) { return app_settings()->rec_source != REC_SRC_PHONE; }
 /* microphones by where they are: the type box, the cassette, and the stopped display */
 typedef struct { const char *type, *tape, *hint, *sign; } src_text_t;
@@ -208,6 +200,9 @@ static void key_cb(lv_event_t *e)
     td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false);
 }
 
+/* off, all, one */
+static void repeat_cb(lv_event_t *e) { (void)e; const uint8_t v = (uint8_t)((app_settings()->repeat + 1) % 3); td_post(TD_EVT_UI_REPEAT, &v, sizeof v); }
+
 /* REW and F.FWD: a short press skips as it is let go; held, they wind until then */
 static void wind_cb(lv_event_t *e)
 {
@@ -246,7 +241,7 @@ static lv_obj_t *key(lv_obj_t *p, int x, int w, const char *sym, const char *tex
     lv_obj_set_style_border_width(b, 1, LV_STATE_PRESSED);
     if (k == TD_KEY_REW || k == TD_KEY_FF) lv_obj_add_event_cb(b, wind_cb, LV_EVENT_ALL, (void *)(intptr_t)k);
     else lv_obj_add_event_cb(b, key_cb, LV_EVENT_CLICKED, (void *)(intptr_t)k);
-    const bool narrow = w < 90;                          /* the word below the symbol, else beside it */
+    const bool narrow = text && w < 90;                          /* the word below the symbol, else beside it */
     lv_obj_t *s = sym ? label(b, 0, 0, 0, narrow ? &lv_font_montserrat_14 : &lv_font_montserrat_20, C_FACE, sym)
                       : panel(b, 0, 0, 18, 18, lv_color_hex(0xE5322B), LV_RADIUS_CIRCLE);
     lv_obj_set_clickable(s, false);                      /* the dot would keep the tap */
@@ -258,6 +253,7 @@ static lv_obj_t *key(lv_obj_t *p, int x, int w, const char *sym, const char *tex
 /* ---- the lights in the keys ---- */
 static const struct { uint8_t key; uint32_t on, off; } k_light[] = {
     { K_REC, 0xFF3B30, 0x5A2A28 }, { K_PLAY, 0x3DDC6A, 0x24492F }, { K_PAUSE, 0xFFB547, 0x57431F }, { K_REW, 0xFFB547, 0x57431F }, { K_FF, 0xFFB547, 0x57431F },
+    { K_REPEAT, 0x3DDC6A, 0x24492F },
 };
 enum { LIGHTS = sizeof k_light / sizeof *k_light, SKIP_MS = 200 };
 static lv_obj_t *s_light[LIGHTS];
@@ -310,6 +306,9 @@ static void lights(void)
     set_light(K_REC, recording_lit());
     set_light(K_PLAY, u.state == DECK_PLAYING || (u.state == DECK_PAUSED && (!waits || u.blink)));
     set_light(K_PAUSE, u.state == DECK_REC_PAUSED || (u.state == DECK_REC_STANDBY && mic_source()) || (u.state == DECK_PAUSED && !waits) || (u.taping && u.tape_waits));
+    const uint8_t repeat = app_settings()->repeat;             /* the library's button and the settings change it, too */
+    set_light(K_REPEAT, repeat != REPEAT_OFF);
+    ui_label(lv_obj_get_child(u.keys[K_REPEAT], 0), repeat == REPEAT_ONE ? LV_SYMBOL_LOOP " 1" : LV_SYMBOL_LOOP);
 }
 
 /* three times as fast is all: beyond that the spokes seem to go the other way */
@@ -493,7 +492,7 @@ static const char *song_type(void)
 {
     lib_track_t t;
     if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
-    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : "TYPE I";
+    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : "TYPE I";
 }
 
 static void refresh_type(void)
@@ -722,7 +721,7 @@ static void refresh_state(void)
     char from[24] = "PLAY  to a speaker", t[16], hint[80];
     const bool goes_on = rests_radio() || (rests() && u.play_pos >= 1000);
     if (rests_radio()) strcpy(from, "PLAY  the radio");
-    else if (goes_on) snprintf(from, sizeof from, "PLAY  from %s", fmt_ms(t, sizeof t, u.play_pos));
+    else if (goes_on) snprintf(from, sizeof from, "PLAY  from %s", ui_clock(t, sizeof t, u.play_pos));
     if (u.state == DECK_SPEAKER_PICK) {
         ui_label(u.vfd_time, u.speaker_connected && goes_on ? from : u.speaker_connected ? "Tap the cassette for the library" : "Tap the top right corner to pick a speaker");
     } else if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING && !u.radio) {
@@ -775,7 +774,7 @@ static void tick_cb(lv_timer_t *t)
         ui_label(u.vfd_time, rs == RADIO_JOINING || (rs == RADIO_AGAIN && radio_trouble() == RADIO_NO_WIFI) ? "Waiting for the Wi-Fi…" : rs == RADIO_AGAIN ? "The connection broke: trying again…"
                            : rs != RADIO_ON && rs != RADIO_DONE ? (served ? "Asking the server for the song…" : "Looking for the station…") : !u.speaker_connected ? "Waiting for the speaker…" : "Nearly there…");
     } else if (u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || (u.taping && u.state == DECK_PLAYING)) {
-        snprintf(b, sizeof b, "TRACK  %s\nTOTAL  %s", fmt_ms(t1, sizeof t1, track), fmt_ms(t2, sizeof t2, total));
+        snprintf(b, sizeof b, "TRACK  %s\nTOTAL  %s", ui_clock(t1, sizeof t1, track), ui_clock(t2, sizeof t2, total));
         ui_label(u.vfd_time, b);
         /* the radio's song may have been on before REC, and a file may hold many */
         float p = u.meta.duration_ms ? (float)(u.radio ? now - u.song_at : track) / (float)u.meta.duration_ms : (float)(total % 2700000) / 2700000.0f;
@@ -786,11 +785,11 @@ static void tick_cb(lv_timer_t *t)
         snprintf(b, sizeof b, kept && room ? "Press PAUSE to start the tape\nThe last %u s will be on it" : "Press PAUSE to start the tape", kept);
         ui_label(u.vfd_time, b);
     } else if (radio_on()) {
-        snprintf(b, sizeof b, u.state == DECK_PLAYING ? "LISTENING  %s" : "PLAY goes on with what is on then", fmt_ms(t1, sizeof t1, u.play_pos));
+        snprintf(b, sizeof b, u.state == DECK_PLAYING ? "LISTENING  %s" : "PLAY goes on with what is on then", ui_clock(t1, sizeof t1, u.play_pos));
         ui_label(u.vfd_time, b);
         ui_cassette_set_progress(u.cassette, 0);
     } else if ((play || rests()) && u.meta.title[0]) {
-        snprintf(b, sizeof b, "%s / %s", fmt_ms(t1, sizeof t1, u.play_pos), fmt_ms(t2, sizeof t2, u.meta.duration_ms));
+        snprintf(b, sizeof b, u.meta.duration_ms < 86400000u ? "%s / %s" : "%s\n/ %s", ui_clock(t1, sizeof t1, u.play_pos), ui_clock(t2, sizeof t2, u.meta.duration_ms));
         if (u.state == DECK_PLAYING || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING)) ui_label(u.vfd_time, b);
         ui_cassette_set_progress(u.cassette, u.meta.duration_ms ? (float)u.play_pos / (float)u.meta.duration_ms : 0);
     }
@@ -1030,13 +1029,16 @@ static void build_deck(void)
     for (int i = 0; i < VU_SEGS; i++) u.vu_seg[i] = panel(u.vu, 9 + UI_MORE % VU_STEP / 2 + i * VU_STEP, 5, 12, 16, i >= VU_TOP ? C_VU_REC_OFF : C_VU_PLAY_OFF, 1);
     u.vu_db = -60.0f;
 
-    const int wider = UI_MORE / 7, split = 672 + 6 * wider;             /* what each key gets of a longer screen */
-    u.keys[K_REC]   = key(u.scr_deck, 16, 100 + wider, NULL, NULL, TD_KEY_REC);
-    u.keys[K_PLAY]  = key(u.scr_deck, 124 + wider, 100 + wider, LV_SYMBOL_PLAY, NULL, TD_KEY_PLAY);
-    u.keys[K_REW]   = key(u.scr_deck, 232 + 2 * wider, 100 + wider, LV_SYMBOL_PREV, NULL, TD_KEY_REW);
-    u.keys[K_FF]    = key(u.scr_deck, 340 + 3 * wider, 100 + wider, LV_SYMBOL_NEXT, NULL, TD_KEY_FF);
-    u.keys[K_STOP]  = key(u.scr_deck, 448 + 4 * wider, 100 + wider, LV_SYMBOL_STOP "  " LV_SYMBOL_EJECT, NULL, TD_KEY_STOP);
-    u.keys[K_PAUSE] = key(u.scr_deck, 556 + 5 * wider, 100 + wider, LV_SYMBOL_PAUSE, NULL, TD_KEY_PAUSE);
+    const int wider = UI_MORE / 8, split = 672 + 7 * wider, step = 93 + wider, wide = 85 + wider;      /* what each key gets of a longer screen */
+    u.keys[K_REC]      = key(u.scr_deck, 16 + 0 * step, wide, NULL, NULL, TD_KEY_REC);
+    u.keys[K_PLAY]     = key(u.scr_deck, 16 + 1 * step, wide, LV_SYMBOL_PLAY, NULL, TD_KEY_PLAY);
+    u.keys[K_REW]      = key(u.scr_deck, 16 + 2 * step, wide, LV_SYMBOL_PREV, NULL, TD_KEY_REW);
+    u.keys[K_FF]       = key(u.scr_deck, 16 + 3 * step, wide, LV_SYMBOL_NEXT, NULL, TD_KEY_FF);
+    u.keys[K_STOP]     = key(u.scr_deck, 16 + 4 * step, wide, LV_SYMBOL_STOP "  " LV_SYMBOL_EJECT, NULL, TD_KEY_STOP);
+    u.keys[K_PAUSE]    = key(u.scr_deck, 16 + 5 * step, wide, LV_SYMBOL_PAUSE, NULL, TD_KEY_PAUSE);
+    u.keys[K_REPEAT]   = key(u.scr_deck, 16 + 6 * step, wide, LV_SYMBOL_LOOP, NULL, TD_KEY_PLAY);
+    lv_obj_remove_event_cb(u.keys[K_REPEAT], key_cb);     /* a setting, not the transport */
+    lv_obj_add_event_cb(u.keys[K_REPEAT], repeat_cb, LV_EVENT_CLICKED, NULL);
     u.keys[K_SPLIT] = key(u.scr_deck, split, UI_W - 16 - split, LV_SYMBOL_CUT, "SPLIT", TD_KEY_SPLIT);
     if (!board_has_volume_keys()) {     /* share the SPLIT key's place */
         u.keys[K_VOL_DN] = key(u.scr_deck, split, 53 + wider / 2, LV_SYMBOL_VOLUME_MID, "VOL-", TD_KEY_VOL_DOWN);
@@ -1608,6 +1610,7 @@ void ui_set_modes(bool shuffle, uint8_t repeat)
 {
     board_display_lock(0);
     ui_browse_set_modes(shuffle, repeat);
+    lights();
     board_display_unlock();
 }
 

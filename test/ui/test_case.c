@@ -36,6 +36,11 @@ int main(void)
     run(6500);
     OK(lv_obj_is_hidden(u.batt));
     shot("case");
+    {   /* a soundscape of many days */
+        const uint32_t was = u.meta.duration_ms, at = u.play_pos;
+        u.meta.duration_ms = 49u * 86400000u; u.play_pos = u.meta.duration_ms - 60000; run(500); OK(!strcmp(lv_label_get_text(k.time), "48d 23:59") && !strcmp(lv_label_get_text(k.len), "49d 0:00")); shot("case_49_days");
+        u.meta.duration_ms = was; u.play_pos = at; run(500);
+    }
 
     /* a little way, and let go: it comes back */
     down(500, 200); drag(420, 205, 400);

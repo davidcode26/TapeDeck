@@ -141,7 +141,7 @@ static void fill(const media_info_t *mi, bool failed)
         snprintf(b, sizeof b, "%s", mi->date);
         if (strlen(b) > 10) { if (t->ours && b[10] == 'T') { b[10] = ' '; b[16] = 0; } else b[10] = 0; }     /* 2026-12-22T20:55:11 */
         row(t->ours ? "RECORDED" : "DATE", b, false);
-        static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live" };
+        static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Made by the deck" };
         char from[90];
         const uint8_t k = t->from < FROM_KINDS ? t->from : 0;
         if (k || mi->source[0]) { snprintf(from, sizeof from, "%s%s%s", how[k], k && mi->source[0] ? ": " : "", mi->source); row("FROM", from, false); }
@@ -150,8 +150,7 @@ static void fill(const media_info_t *mi, bool failed)
     if (t->partial) row("NOTE", "Only a part of the song", false);
     sound(b, sizeof b, mi);
     row("FORMAT", b, false);
-    const unsigned sec = (unsigned)(t->duration_ms / 1000);
-    int k = sec >= 3600 ? snprintf(b, sizeof b, "%u:%02u:%02u", sec / 3600, sec / 60 % 60, sec % 60) : snprintf(b, sizeof b, "%u:%02u", sec / 60, sec % 60);
+    const int k = (int)strlen(ui_clock(b, sizeof b, t->duration_ms));
     if (t->size && t->size < 1000000) snprintf(b + k, sizeof b - (size_t)k, "  •  %u KB", (unsigned)(t->size / 1000));
     else if (t->size) snprintf(b + k, sizeof b - (size_t)k, "  •  %u.%u MB", (unsigned)(t->size / 1000000), (unsigned)(t->size / 100000 % 10));
     row("LENGTH", b, false);

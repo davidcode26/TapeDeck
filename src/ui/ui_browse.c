@@ -7,6 +7,7 @@
 #include "app/app_controller.h"
 #include "app/app_state.h"
 #include "ui/ui_name.h"
+#include "ui/ui_scape.h"
 #include "ui/ui_text.h"
 #include "ui/ui_width.h"
 #include "lib/library.h"
@@ -173,12 +174,6 @@ static lv_obj_t *mk_btn(lv_obj_t *p, int x, int y, int w, int h, const char *tex
     lv_obj_center(l);
     if (lbl) *lbl = l;
     return bt;
-}
-
-static void fmt_dur(char *o, size_t n, uint32_t ms)
-{
-    uint32_t s = (ms + 500) / 1000;
-    snprintf(o, n, "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
 }
 
 /* ink colours of cassette brands, picked by name so a tape always looks the same */
@@ -554,7 +549,7 @@ static void case_rows(void)
         char no[8], d[16], title[170];
         snprintf(no, sizeof no, "%u", (unsigned)(r->i + 1));
         snprintf(title, sizeof title, "%s%s", t.title, t.partial ? "  (partial)" : "");
-        fmt_dur(d, sizeof d, t.duration_ms);
+        ui_clock(d, sizeof d, t.duration_ms + 500);
         bool now = id == b.playing_id;
         char line[sizeof d + sizeof t.artist + 24];
         snprintf(line, sizeof line, "%s%s%s%s", t.served ? LV_SYMBOL_WIFI "  " : "", d, b.cas_mixed ? "  ·  " : "", b.cas_mixed ? t.artist : "");
@@ -1085,6 +1080,7 @@ static void on_history(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_HISTORY, NULL
 static void on_step(lv_event_t *e)    { (void)e; if (!lv_obj_is_hidden(b.cas)) case_close(); else if (b.drilled) rack_back(); }
 static void on_deck(lv_event_t *e)    { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
 static void on_views(lv_event_t *e) { (void)e; lv_obj_set_hidden(b.views, !lv_obj_is_hidden(b.views)); }     /* the button, and beside the list */
+static void on_scape(lv_event_t *e) { on_views(e); ui_scape_make(); }
 static void on_tab(lv_event_t *e)
 {
     show_view((int)(intptr_t)lv_event_get_user_data(e));
@@ -1515,12 +1511,13 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_set_style_bg_opa(b.views, LV_OPA_TRANSP, 0);
     lv_obj_set_clickable(b.views, true);
     lv_obj_add_event_cb(b.views, on_views, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *l = mk_box(b.views, 176, 0, 228, NTABS * 48 + 4, C_BAR);
+    lv_obj_t *l = mk_box(b.views, 176, 0, 228, (NTABS + 1) * 48 + 8, C_BAR);
     lv_obj_set_style_radius(l, 6, 0);
     lv_obj_set_style_border_width(l, 1, 0);
     lv_obj_set_style_border_color(l, C_AMBER3, 0);
     lv_obj_set_clickable(l, true);
     for (int i = 0; i < NTABS; i++) b.tab[i] = mk_btn(l, 3, 3 + 48 * i, 220, 44, s_views[i], NULL, on_tab, (void *)(intptr_t)i);
+    mk_btn(l, 3, 7 + 48 * NTABS, 220, 44, LV_SYMBOL_PLUS "  NEW SOUNDSCAPE", NULL, on_scape, NULL);
     lv_obj_set_hidden(b.views, true);
 
     ui_browse_set_modes(s_shuffle, s_repeat);

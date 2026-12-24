@@ -6,7 +6,7 @@
 
 | | |
 |:---:|:---:|
-| ![The deck: a cassette with the song's title and cover on its label, turning, beside an amber display that says PLAYING, over a level meter and seven keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
+| ![The deck: a cassette with the song's title and cover on its label, turning, beside an amber display that says PLAYING, over a level meter and a row of keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
 | ![The library: a rack of cassettes with their covers on the spines, sorted by song, that turns like a carousel](docs/screens/library.png)<br>The library, a rack of tapes that turns | ![The history: a wall calendar with highlighter strokes for the time listened each day, beside a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
 | ![Lyrics in place of the cassette, lit up word by word](docs/screens/lyrics.png)<br>Lyrics, word by word | ![A radio song on the cassette's label, with the lights on REC and PLAY both on](docs/screens/radio.png)<br>Internet radio, recorded while you listen |
 
@@ -290,7 +290,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    then a song. The library stays open, with the song that plays in red, so you can try another; **BACK** at the top goes one step back, **DECK** beside it straight to the cassette. The three keys at the bottom go back, play or pause, and go on to the next song.
 4. **SEARCH** finds artists, albums and songs while you type. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
    Tap a song to play it, an artist or an album to open it, or a **+** for your mix. The words are still there the next time; the cross clears them.
-5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS** or **SOURCES**: radio, music server, Bluetooth, imported, and live from a microphone. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
+5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS** or **SOURCES**: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
    into your mix (an album or one song; with an artist or genre open, **ADD ALL** takes all its albums); then the **play** key, **SHUFFLE** or
    **SAVE TAPE** at the bottom. While your mix plays, it changes with you: a song you add comes at its end, one you put back is gone. Saved mixes and recording sessions are under **TAPES** in the same list.
 6. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
@@ -300,6 +300,7 @@ headsets, and you can't listen to music while recording. For better sound use th
 7. The deck's display shows what plays **NEXT**. Tap it for the whole tape and tap a song to jump to it. A song you picked from an album keeps its place there: those before it stand above it, and it plays on to the album's end.
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
+   The key with the two circling arrows is **repeat**: press it for the whole tape, again for this one song (a **1** beside the arrows), and again for off. Its green light is on while something repeats.
 8. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
    and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
    With the tape stopped the case opens too: it stays on its song, and the reels play it.
@@ -530,6 +531,45 @@ Tap the gear on the deck's top bar: splitting rules, shuffle /
 repeat, deck sounds, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
+## Soundscapes
+
+A `.scape` file is a few lines of text that the deck turns into the sound of the sea, of rain or of a brook while it plays, for as long as you ask. It goes into the library like
+any song, plays, winds and mixes with others, and gets a cover painted from its own settings: the hour, moon, tide, waves and wind, what the rain falls on, or how the brook runs.
+
+To make one, open the library, tap the button at the top that says what it is sorted by, and pick **NEW SOUNDSCAPE**: a scene to begin with (waves, a stormy sea, a brook, a little waterfall,
+light or steady rain, a tin roof, a thunderstorm), sliders for what is in it, and a length from 5 minutes to 49 days. **SAVE & PLAY** starts it at once. **FOLLOW THE TIDE** lets
+the sea at Stinson Beach decide, from the moment it plays. Or write the file yourself:
+
+```
+scene  = surf
+title  = Stinson at high tide
+length = 45 min
+time   = 2025-10-03 09:20
+size   = 0.4 > 0.9
+```
+
+For every scene:
+
+- **length:** `90 s`, `45 min`, `8 h` or `7 days`, at most 49 days. The file stays tiny: the sound is made while it plays.
+- **seed:** a number makes the same waves or drops every time. **fade** is in seconds, **level** in dB.
+
+`scene = surf`:
+
+- **time:** the tide of that moment at Stinson Beach, California, and a typical breeze and swell for the hour. `now` is the moment it begins to play. Without it nothing follows the clock.
+- **size, straight, foam, wind, far** (0 to 1; foam to 2) and **period** (seconds between waves), **rumble**, **highs**, **splash:** one value, or `from > to` over the whole length.
+
+`scene = rain`, each likewise one value or `from > to`:
+
+- **rain** (0 to 1): from a drizzle to a cloudburst. **changes** (0 to 1): how much it comes and goes by itself. **wind** (0 to 1): gusts.
+- **leaves**, **ground**, **roof** (0 to 1): what it falls on, mixed as you like. The roof is sheet metal, and rings. **puddles** (0 to 1): how many drops plink in water. **drops** (0 to 2): how much one hears the near ones.
+- **thunder** (0 to 1): none, to every 20 seconds or so. **distance** (0.3 to 20): km to the lightning. `distance = 12 > 1` is a storm on its way.
+- **highs** (0 to 1). Here **time** is only for the cover.
+
+`scene = brook`, likewise:
+
+- **flow** (0 to 1): from a trickle to rushing. **deep** (0 to 1): thin water over gravel, with small high bubbles, to pools between boulders. **changes** (0 to 1): how much it swells and ebbs.
+- **bubbles** (0 to 2): how much the single ones stand out. **gurgle** (0 to 1): air that is caught and breaks up into a cluster of them. **fall** (0 to 1): a small waterfall in it. **highs** (0 to 1).
+
 ## The deck on a Mac
 
 The firmware also builds as a Mac app, *Tape Deck Sim*: the real screens and the real code behind them, with the mouse
@@ -594,7 +634,7 @@ microphone and the local network, after a rebuild perhaps again.
 *Taken in the simulator, an iPhone 16 Pro, but for the lock screen: that is a screenshot from a real iPhone, with the turning reels put in afterwards. The songs are the made-up ones that come with the app.*
 
 The same code as an iPhone app, held sideways. The deck is as high as the phone's screen and uses the extra width of a long one: more room for the display, more lights
-in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new:** tried mostly in the simulator, and recording with the phone's microphone isn't tested yet.
+in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new,** but in daily use on a real iPhone: playing to Bluetooth headphones and speakers, their buttons, the lock screen and recording with the phone's microphone all work.
 
 1. Open Xcode, then *Settings › Accounts*, and add your Apple account. A free one will do.
 2. Plug in the iPhone, unlock it, and tap *Trust*. Switch on *Settings › Privacy & Security › Developer Mode* on the phone; it restarts.
@@ -697,7 +737,7 @@ test/host/bigfile.sh fat32
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
-| `src/dsp` | `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
+| `src/dsp` | `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
 | `src/ui` | LVGL screens: deck (VU meter, lyrics, this tape), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget and the tape's case |
 | `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |

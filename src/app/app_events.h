@@ -6,6 +6,7 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
+#include "dsp/scape.h"
 #include "esp_event.h"
 
 ESP_EVENT_DECLARE_BASE(TAPEDECK_EVENT);
@@ -74,6 +75,7 @@ typedef enum {
     TD_EVT_UI_MIX,                 /* td_list_req_t: the mix has changed. n = 0: put back */
     TD_EVT_UI_SAVE_LIST,           /* td_list_req_t: as a mix in Tapes/          */
     TD_EVT_UI_DELETE,              /* td_delete_t: a song, or a tape             */
+    TD_EVT_UI_SCAPE,               /* td_scape_t: a new soundscape               */
     TD_EVT_UI_LABEL,               /* td_label_t: a name for a recording or a tape */
     TD_EVT_UI_DETAILS,             /* uint32_t, a library id: read what its file says, for ui_details_read() */
     TD_EVT_UI_HISTORY,             /* open the history calendar                  */
@@ -240,6 +242,7 @@ typedef struct {
     bool new_name;                      /* false: only the place changed */
     char path[256], name[TD_LABEL_NAME], place[64];
 } td_label_t;                 /* TD_EVT_UI_LABEL */
+typedef struct { scape_t sc; bool play; } td_scape_t;
 
 typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */

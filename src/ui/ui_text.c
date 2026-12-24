@@ -1,4 +1,5 @@
 #include "ui/ui_text.h"
+#include <stdio.h>
 #include <string.h>
 
 /* U+00C0–U+017F, two characters each; a space means "just the first one" */
@@ -65,6 +66,15 @@ void ui_text(char *out, size_t n, const char *s)
         s += len;
     }
     out[o] = 0;
+}
+
+const char *ui_clock(char *b, size_t n, uint32_t ms)
+{
+    const unsigned s = (unsigned)(ms / 1000);
+    if (s >= 86400) snprintf(b, n, "%ud %u:%02u:%02u", s / 86400, s / 3600 % 24, s / 60 % 60, s % 60);
+    else if (s >= 3600) snprintf(b, n, "%u:%02u:%02u", s / 3600, s / 60 % 60, s % 60);
+    else snprintf(b, n, "%u:%02u", s / 60, s % 60);
+    return b;
 }
 
 void ui_label(lv_obj_t *label, const char *s)

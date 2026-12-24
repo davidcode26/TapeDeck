@@ -277,6 +277,13 @@ void ui_name_album(const char *text, void (*done)(const char *))
     ui_label(n.save_l, LV_SYMBOL_OK "  SEARCH");
 }
 
+void ui_name_scape(const char *text, void (*done)(const char *))
+{
+    if (n.over) return;
+    s_search = done;
+    build("NAME THIS SOUNDSCAPE", "Left empty, it is named after what it is", text, "Name", TD_LABEL_NAME - 1, NULL);
+}
+
 void ui_name_server(const char *text, void (*done)(const char *))
 {
     if (n.over) return;

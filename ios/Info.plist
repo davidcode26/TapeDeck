@@ -30,7 +30,17 @@
       <string>public.mp3</string><string>public.mpeg-4-audio</string><string>com.apple.m4a-audio</string>
       <string>com.microsoft.waveform-audio</string><string>org.xiph.flac</string><string>org.xiph.opus</string><string>org.xiph.ogg-audio</string>
     </array>
+  </dict><dict>
+    <key>CFBundleTypeName</key><string>Soundscape</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>local.tapedeck.scape</string></array>
   </dict></array>
+  <key>UTExportedTypeDeclarations</key><array>
+    <dict><key>UTTypeIdentifier</key><string>local.tapedeck.scape</string><key>UTTypeDescription</key><string>Tape Deck soundscape</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>scape</string></array></dict></dict>
+  </array>
   <key>UTImportedTypeDeclarations</key><array>
     <dict><key>UTTypeIdentifier</key><string>org.xiph.opus</string><key>UTTypeDescription</key><string>Opus audio</string>
       <key>UTTypeConformsTo</key><array><string>public.audio</string></array>

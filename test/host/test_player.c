@@ -25,16 +25,18 @@
 #define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
 
 /* ---- songs ---- */
-enum { WAV, OPUS, MP3, AAC, SERVED, SONGS };
+enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, SONGS };
+static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3 };
+static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE };
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
 static void make(const char *dir)
 {
-    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3" };
+    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape" };
     for (int i = 0; i < SONGS; i++) snprintf(s_path[i], sizeof s_path[i], "%s/%d.%s", dir, i, ext[i]);
+    FILE *t = fopen(s_path[SCAPE], "w"); CHECK(t && fputs("scene = surf\nlength = 60 s\nseed = 3\nfade = 0\n", t) >= 0 && !fclose(t));
     const wav_fmt_t f = { 48000, 2, 16, false };
     wav_writer_t *w = wav_open(s_path[WAV], &f); CHECK(w);
     static int16_t b[LONG_MS * 48 * 2];
@@ -100,7 +102,7 @@ bool spk_out_running(void) { return s_run; }
 bool spk_out_write(const int16_t *p, size_t n)
 {
     pthread_mutex_lock(&s_m);
-    for (size_t i = 0; i < n && s_n < sizeof s_out / 2; i++) { CHECK(p[2 * i] == p[2 * i + 1]); s_out[s_n++] = p[2 * i]; }
+    for (size_t i = 0; i < n && s_n < sizeof s_out / 2; i++) { CHECK(s_two || p[2 * i] == p[2 * i + 1]); s_out[s_n++] = p[2 * i]; }
     pthread_mutex_unlock(&s_m);
     return true;
 }
@@ -349,6 +351,20 @@ int main(int argc, char **argv)
     player_wind(1); for (int i = 0; i < 20000 && !s_ended; i++) usleep(1000);
     CHECK(s_ended == 1 && s_state == TD_PLAY_STOPPED && !player_winding() && !player_can_wind());
     player_wind(0);
+
+    /* a soundscape, made while it plays: at its start and from the middle, wound both ways, then a song after it, and one that ends by itself */
+    s_two = true; s_ended = 0;
+    play(SCAPE, 0); forget(); SOON(enough(48000)); CHECK(s_state == TD_PLAY_PLAYING);
+    pthread_mutex_lock(&s_m); { double e = 0; for (size_t i = 0; i < s_n; i++) e += (double)s_out[i] * s_out[i]; CHECK(e / s_n > 100.0 * 100.0); } pthread_mutex_unlock(&s_m);
+    CHECK(player_can_wind()); player_wind(1); SOON(player_winding() == 1); usleep(700000); player_wind(-1); SOON(player_winding() == -1); usleep(400000);
+    player_wind(0); SOON(!player_winding()); CHECK(s_state == TD_PLAY_PLAYING && s_song == SCAPE);
+    player_next(); SOON(s_song == WAV);
+    uint32_t *late = malloc(2 * sizeof *late); late[0] = SCAPE; late[1] = WAV;
+    CHECK(player_play_list_at(late, 2, LIB_NONE, false, 54500) == ESP_OK); SOON(s_song == SCAPE); SOON(player_position_ms() >= 54000);
+    for (int i = 0; i < 12000 && s_song != WAV; i++) usleep(1000);
+    CHECK(s_song == WAV);
+    player_stop(); SOON(s_state == TD_PLAY_STOPPED); usleep(200000); s_two = false; forget();
+    puts("  soundscape ok");
 
     /* a music server's song: nothing at all */
     play(SERVED, 0);
