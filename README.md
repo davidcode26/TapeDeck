@@ -363,7 +363,7 @@ with **This device** as the speaker, because Bluetooth is too late to sing to. I
 ## The workbench
 
 **Settings › WORKBENCH** does slow jobs in the background. They continue after a power cut, make way for playback and stop
-while you record.
+while you record. A phone or a Mac has power to spare: in the apps they hardly ever have to wait for playback.
 
 - **Convert:** pick WAV or FLAC recordings, choose FLAC or an Opus bitrate, and whether the originals are deleted once the new files are safely
   stored. Playlists follow. Nothing is converted unless you ask.
@@ -567,6 +567,7 @@ microphone and the local network, after a rebuild perhaps again.
 - **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
   is for the deck only. The volume keys set the volume of that output, as the Mac's own keys do. An output that doesn't start within 5 seconds is given up, and the
   deck goes back to the Mac's.
+- **Now Playing:** the Control Center and the lock screen show the song and its cover. Their buttons, the media keys on the keyboard and those on headphones play, pause and skip.
 - **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
   network while its Wi-Fi is off, the app stops with an assertion: on the board that would be a bug.
 - **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
@@ -608,8 +609,12 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music in:** connect the phone, pick it in the Finder, open *Files* and drag a folder of songs onto *Tape Deck*. The Files app on the phone can do it too. The songs stay ordinary files where you put
   them; the deck finds them once all have arrived. The Finder replaces a folder of the same name, so give each one its own.
   *Error -3234* means that songs are only in the cloud (OneDrive, iCloud) and not on the Mac: download the folder first, or copy it on the phone from the cloud's folder in the Files app.
+- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
+  library from then on, and is played, or only added while the deck records.
+- **To other apps:** hold a finger on a song in an open case, in the search or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
+- **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same. The deck's own screen is off while the app isn't in front.
 - **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
 - **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
 
@@ -677,8 +682,8 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
-| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
-| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
+| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / source, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |

@@ -9,6 +9,7 @@
 #include "lvgl.h"
 #include "src/misc/lv_event_private.h"
 #include <math.h>
+#include <stdatomic.h>
 
 const char *board_name(void) { return MAC_NAME; }
 
@@ -21,7 +22,7 @@ static SemaphoreHandle_t s_lock;
 static _Atomic bool s_light, s_panel = true, s_tick = true, s_touch_off;
 static _Atomic uint32_t s_ms;                           /* LVGL's time: stands still in sleep */
 static _Atomic int s_x, s_y;
-static _Atomic bool s_down;
+static _Atomic bool s_down, s_tap, s_lost;              /* a tap may be over before LVGL looks; lost: it wasn't meant for the deck */
 static struct { void (*f)(void *); void *arg; _Atomic bool on; } s_int;
 
 #define TOUCH_PIN 2
@@ -37,15 +38,18 @@ void mac_touch(bool down, int x, int y)
     if (s_touch_off) return;
     s_x = x < 0 ? 0 : x >= LCD_W ? LCD_W - 1 : x;
     s_y = y < 0 ? 0 : y >= LCD_H ? LCD_H - 1 : y;
+    if (down) s_tap = true;
     s_down = down;
     if (down && s_int.on && s_int.f) s_int.f(s_int.arg);
 }
+void mac_touch_lost(void) { s_lost = true; s_tap = s_down = false; }
 static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
 {
-    (void)i;
     d->point.x = s_x;
     d->point.y = s_y;
-    d->state = s_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    const bool tap = atomic_exchange(&s_tap, false), down = s_down;
+    if (atomic_exchange(&s_lost, false)) lv_indev_wait_release(i);     /* whatever is under it isn't pressed */
+    d->state = down || tap ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 /* ---- two fingers on the trackpad, or a wheel ----
@@ -237,7 +241,7 @@ static void lvgl_task(void *arg)
         typed();
         const uint32_t ms = s_tick ? lv_timer_handler() : 100;
         board_display_unlock();
-        vTaskDelay(ms < 2 ? 2 : ms > 10 ? 10 : ms);     /* the mouse is asked as often */
+        vTaskDelay(ms < 2 ? 2 : ms > 10 ? (s_panel ? 10 : 30) : ms);     /* the mouse is asked as often */
     }
 }
 esp_err_t board_display_start(void)

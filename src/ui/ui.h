@@ -97,5 +97,6 @@ void      ui_settings_changed(void);                     /* after a setting chan
 void      ui_update_changed(const char *why_not);        /* update.h; why_not: it can't be done now, else NULL */
 void      ui_settings_info(const char *storage, const char *about);
 void      ui_wake(void);                                 /* a hardware key un-blanks the screen */
+void ui_away(bool away);          /* dark at once, whatever happens, until it is back: the iPhone app in the background */
 void ui_wake_by_touch(void);       /* likewise; the finger that is still there presses nothing */
 bool ui_is_dark(void);

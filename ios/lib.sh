@@ -17,7 +17,7 @@ S := $ROOT/src
 LV := $LVGL
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := chip.c board.c sound.c codecs.c net.c no_bluetooth.c zone.m
+MAC := chip.c board.c sound.c codecs.c net.c no_bluetooth.c zone.m remote.m
 IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
@@ -36,6 +36,8 @@ o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get
 o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
+o/src/ui/ui_browse.o o/src/ui/ui_search.o o/src/ui/ui_next.o: C += -DTD_SEND=ios_send
+o/src/work/jobs.o o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 o/lv/%.o: \$(LV)/src/%.c

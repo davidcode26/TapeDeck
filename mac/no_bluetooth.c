@@ -60,7 +60,6 @@ void bt_avrc_play_enable(void) {}
 void bt_avrc_play_disable(void) {}
 void bt_avrc_play_set_track(const td_now_playing_t *np) { (void)np; }
 void bt_avrc_play_set_status(td_play_state_t st, uint32_t ms) { (void)st; (void)ms; }
-void bt_avrc_play_set_art(const uint8_t *j, size_t n, uint32_t id) { (void)j; (void)n; (void)id; }
 void bt_avrc_play_set_art_path(const char *p) { (void)p; }
 void bt_avrc_play_volume(uint8_t v) { (void)v; }
 bool bt_avrc_play_has_volume(void) { return false; }

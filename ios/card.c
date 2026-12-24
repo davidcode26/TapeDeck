@@ -37,6 +37,8 @@ static const char *at(char o[LONG], const char *p)
     return o;
 }
 
+void ios_real_path(char *o, const char *path) { at(o, path); }
+
 esp_err_t board_sd_mount(void)
 {
     char p[LONG];
@@ -81,7 +83,7 @@ struct dirent *card_readdir(DIR *dir)
 {
     struct dir *d = (struct dir *)(void *)dir;
     for (struct dirent *e; (e = readdir(d->d));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (d->top && !strcmp(e->d_name, "Tapes"))) continue;
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || (d->top && (!strcmp(e->d_name, "Tapes") || !strcmp(e->d_name, "Inbox")))) continue;      /* Inbox: iOS puts there what other apps send */
         d->e = *e;
         /* the Finder may write an é as two characters, which the screens can't show; iOS finds the file by either */
         CFMutableStringRef s = CFStringCreateMutable(NULL, 0);

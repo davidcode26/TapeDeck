@@ -22,7 +22,7 @@ void app_main(void);
 @end
 static DeckView *s_view;
 
-@implementation DeckView { CALayer *_mid, *_left, *_right; bool _started; UITouch *_finger; }
+@implementation DeckView { CALayer *_mid, *_left, *_right; bool _started; UITouch *_finger; CGPoint _from; }
 - (instancetype)initWithFrame:(CGRect)r
 {
     self = [super initWithFrame:r];
@@ -90,26 +90,36 @@ static DeckView *s_view;
     const CGFloat k = ui_width / _mid.frame.size.width;
     mac_touch(down, (int)((p.x - _mid.frame.origin.x) * k), (int)((p.y - _mid.frame.origin.y) * k));
 }
-- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if (!_finger) { _finger = t.anyObject; [self touch:YES]; } }
-- (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if ([t containsObject:_finger]) [self touch:YES]; }
+- (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if (!_finger) { _finger = t.anyObject; _from = [_finger locationInView:self]; [self touch:YES]; } }
+/* Swipes from an edge are iOS's, to go home or to another app. The keys are there, too: a finger that slides away from the edge presses none. */
+- (void)touchesMoved:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e
+{
+    if (![t containsObject:_finger]) return;
+    const CGPoint p = [_finger locationInView:self];
+    const CGSize s = self.bounds.size;
+    const bool edge = _from.x < 24 || _from.x > s.width - 24 || _from.y > s.height - 24;
+    if (edge && hypot(p.x - _from.x, p.y - _from.y) > 12) { mac_touch_lost(); _finger = nil; }
+    else [self touch:YES];
+}
 - (void)touchesEnded:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if ([t containsObject:_finger]) { [self touch:NO]; _finger = nil; } }
-- (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self touchesEnded:t withEvent:e]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if ([t containsObject:_finger]) { mac_touch_lost(); _finger = nil; } }      /* iOS took it over */
 @end
 
 @implementation Deck
 - (void)loadView { self.view = s_view = [[DeckView alloc] initWithFrame:UIScreen.mainScreen.bounds]; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
-- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }           /* the keys are at the very bottom */
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeTop; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
 @end
 
 /* ---- what the deck asks of the app ---- */
+static _Atomic bool s_away;                             /* in the background: iOS ends apps that go on drawing there */
 void mac_redraw(void)
 {
     static _Atomic bool asked;
-    if (atomic_exchange(&asked, true)) return;
-    dispatch_async(dispatch_get_main_queue(), ^{ asked = false; [s_view show]; });
+    if (s_away || atomic_exchange(&asked, true)) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ asked = false; if (!s_away) [s_view show]; });
 }
 void mac_says(bool asleep, bool on);
 void mac_says(bool asleep, bool on) { (void)asleep; (void)on; }
@@ -163,7 +173,11 @@ bool board_battery_read(board_battery_t *o)
     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)s];
     self.window.rootViewController = [Deck new];
     [self.window makeKeyAndVisible];
+    if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
 }
+- (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)c { ios_open([c.allObjects valueForKey:@"URL"]); }
+- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) ui_away(true); }
+- (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) ui_away(false); }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
 @end
 
@@ -193,6 +207,7 @@ int main(int argc, char **argv)
         setvbuf(stderr, NULL, _IOLBF, 0);
         ios_files_start();
         ios_devices_start();
+        mac_remote_start();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));
     }
 }

@@ -1248,7 +1248,8 @@ static void player_task(void *arg)
             }
             const int64_t ahead = ahead_us();
             wait = ahead > lead ? pdMS_TO_TICKS((ahead - lead) / 1000 + 1) : 0;
-            s_lead_ms = (int32_t)(ahead / 1000) + (int32_t)((LEAD_US - lead) / 1000);
+            /* a larger store than usual counts by how full it is */
+            s_lead_ms = lead > LEAD_US ? (int32_t)(ahead * (LEAD_US / 1000) / lead) : (int32_t)(ahead / 1000) + (int32_t)((LEAD_US - lead) / 1000);
         } else if (playing) {
             wait = pdMS_TO_TICKS(50);                         /* waiting for the speaker */
         }

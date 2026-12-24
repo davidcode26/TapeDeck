@@ -333,8 +333,11 @@ static void msg_rest(void)
 
 static _Atomic bool s_dark;                /* the power task asks */
 
+static bool s_away;                        /* the iPhone app isn't in front: nothing lights the screen */
+
 static void set_blank(bool on)
 {
+    if (!on && s_away) return;
     if (on) board_backlight(false);
     lv_obj_set_hidden(u.blank, !on);
     if (on) lv_obj_move_foreground(u.blank);
@@ -760,7 +763,7 @@ static void tick_cb(lv_timer_t *t)
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
-    bool idle = !busy && quiet > SCREEN_OFF_MS && (int32_t)(now - u.peek_until) >= 0;
+    bool idle = s_away || (!busy && quiet > SCREEN_OFF_MS && (int32_t)(now - u.peek_until) >= 0);
     if (idle != !lv_obj_is_hidden(u.blank)) set_blank(idle);
     if (mic_clipped() && mic_source() && is_rec_role() && !u.flash_until) {
         ui_label(u.vfd_msg, app_settings()->mic_auto ? "TOO LOUD" : "TOO LOUD: turn it down");
@@ -1682,5 +1685,14 @@ void ui_wake(void)
     board_display_lock(0);
     lv_display_trigger_activity(NULL);
     if (u.blank && !lv_obj_is_hidden(u.blank)) set_blank(false);
+    board_display_unlock();
+}
+
+void ui_away(bool away)
+{
+    board_display_lock(0);
+    s_away = away;
+    lv_display_trigger_activity(NULL);
+    if (u.blank && lv_obj_is_hidden(u.blank) == away) set_blank(away);
     board_display_unlock();
 }

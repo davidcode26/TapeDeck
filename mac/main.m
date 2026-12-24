@@ -205,6 +205,8 @@ static void *script(void *arg)
         else if (sscanf(l, "type %299[^\n]", f) == 1) { for (char *c = f; *c; c++) mac_key(*c); usleep(300000); }
         else if (sscanf(l, "key %d", &x) == 1) { mac_key((char)x); usleep(300000); }
         else if (!strncmp(l, "title", 5)) dispatch_sync(dispatch_get_main_queue(), ^{ fprintf(stderr, "title: %s\n", s_view.window.title.UTF8String); });
+        else if (!strncmp(l, "remote", 6)) mac_remote_start();
+        else if (sscanf(l, "press %d", &x) == 1) { mac_remote_press(x); usleep(500000); }
         else if (sscanf(l, "wait %d", &ms) == 1) usleep((useconds_t)ms * 1000);
         else if (sscanf(l, "picture %299[^\n]", f) == 1) {
             NSData *d = mac_lit ? [NSData dataWithBytes:mac_screen length:sizeof mac_screen] : [NSMutableData dataWithLength:sizeof mac_screen];
@@ -396,7 +398,7 @@ int main(int argc, const char **argv)
         pthread_attr_init(&a);
         pthread_attr_setstacksize(&a, 1 << 20);
         pthread_create(&id, &a, deck, NULL);
-        if (scripted) pthread_create(&id, &a, script, NULL);
+        if (scripted) pthread_create(&id, &a, script, NULL); else mac_remote_start();
         [NSApp run];
     }
     return 0;

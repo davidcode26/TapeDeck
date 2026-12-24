@@ -54,8 +54,10 @@ static const char *TAG = "server";
 #endif
 #define TRIES     5                          /* in a row, without getting any further */
 #define TRIES_ALL 40
+#ifndef LEAD_LOW                             /* the Mac and iPhone apps wait only when the sound is about to run out */
 #define LEAD_LOW  60                         /* ms: playback is being held up, perhaps by us (as in work/jobs.c) */
 #define LEAD_OK   95
+#endif
 #ifndef CALM_US
 #define CALM_US   (3 * SEC)                  /* this long in good order before going on */
 #endif

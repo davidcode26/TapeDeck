@@ -42,6 +42,9 @@ long   mac_deck_zone(long otherwise);
 bool   mac_zone_id(char id[40]);                       /* zone.m: the Mac's time zone, if the deck knows it or one like it */
 void   mac_zone_start(void);                           /* first of all */
 
+void   mac_remote_start(void);                         /* remote.m: Now Playing, media keys, buttons on headphones */
+void   mac_remote_press(int key);                      /* a td_key_t, for scripts */
+
 /* board.c, for the window */
 #include "ui/ui_width.h"
 #define LCD_W UI_W
@@ -55,6 +58,7 @@ typedef struct { bool on_battery; int percent; } mac_battery_t;
 extern uint32_t        mac_screen[LCD_MOST * LCD_H];       /* as shown last */
 extern _Atomic bool    mac_lit, mac_led;
 void mac_touch(bool down, int x, int y);
+void mac_touch_lost(void);                              /* the finger was the phone's: nothing is pressed */
 typedef enum { TWO_DOWN, TWO_MOVE, TWO_UP, TWO_COAST, TWO_WHEEL } mac_two_t;      /* COAST: the Mac lets it run on */
 void mac_key(char c);                                    /* typed on the Mac: a letter, or one of these */
 enum { KEY_BACK = 8, KEY_TAB = 9, KEY_ENTER = 13, KEY_LEFT = 14, KEY_RIGHT = 15, KEY_DEL = 16, KEY_ESC = 27 };

@@ -100,6 +100,17 @@ static void on_row(lv_event_t *e)
     s.does->open(SEARCH_SONG, all, k, *ids);
     free(all);
 }
+#ifdef TD_SEND                              /* the iPhone app: a long press on a song hands its file to other apps */
+void TD_SEND(uint32_t id);
+static void on_held(lv_event_t *e)
+{
+    const uint32_t i = s.list.at[(int)(intptr_t)lv_event_get_user_data(e)];
+    uint32_t n;
+    if (i >= s.n || s.hit[i].kind != SEARCH_SONG) return;
+    lv_indev_wait_release(lv_indev_active());       /* and doesn't play it */
+    TD_SEND(*songs(i, &n));
+}
+#endif
 static void on_tab(lv_event_t *e)
 {
     const uint32_t i = s.list.at[(int)(intptr_t)lv_event_get_user_data(e)];
@@ -150,6 +161,9 @@ void ui_search_open(lv_obj_t *screen, const search_does_t *does, uint32_t playin
         lv_obj_set_clickable(p, true);
         lv_obj_set_style_bg_color(p, C_LINE, LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
+#ifdef TD_SEND
+        lv_obj_add_event_cb(p, on_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)r);
+#endif
         s.title[r] = up_text(p, 12, 3, 312 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
         s.sub[r] = up_text(p, 12, 28, 312 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
         s.tab[r] = up_button(p, 337 + UI_MORE / 2, 4, 46, 42, "", &s.tab_l[r], on_tab, (void *)(intptr_t)r);

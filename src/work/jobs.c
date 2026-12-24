@@ -32,8 +32,10 @@ static const char *TAG = "jobs";
 #endif
 #define DELETE_AT_ONCE 20                   /* songs of a tape, before looking at the messages again */
 #define DELETE_TRIES   60                   /* the file was busy, and nobody plays it */
+#ifndef LEAD_LOW                             /* the Mac and iPhone apps wait only when the sound is about to run out */
 #define LEAD_LOW  60                        /* ms: playback is being held up, perhaps by us */
 #define LEAD_OK   95
+#endif
 #define CALM_MS   3000                      /* this long in good order before going on */
 #define STACK     (32 * 1024)               /* libopus */
 

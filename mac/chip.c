@@ -102,7 +102,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 1 << 20);
-    pthread_attr_set_qos_class_np(&a, prio >= 10 ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_USER_INITIATED, 0);
+    pthread_attr_set_qos_class_np(&a, prio >= 10 ? QOS_CLASS_USER_INTERACTIVE : prio ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
     pthread_t id;
     const int e = pthread_create(&id, &a, task_main, t);
     pthread_attr_destroy(&a);

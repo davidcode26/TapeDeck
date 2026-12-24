@@ -747,6 +747,16 @@ static void on_row_info(lv_event_t *e)
     const case_row_t *r = lv_event_get_user_data(e);
     if (r->i < b.cas_n) ui_details_open(b.cas_ids[r->i]);
 }
+#ifdef TD_SEND                              /* the iPhone app: a long press on a song hands its file to other apps */
+void TD_SEND(uint32_t id);
+static void on_held(lv_event_t *e)
+{
+    const case_row_t *r = lv_event_get_user_data(e);
+    if (r->i >= b.cas_n) return;
+    lv_indev_wait_release(lv_indev_active());       /* and doesn't play it */
+    TD_SEND(b.cas_ids[r->i]);
+}
+#endif
 static void on_case_scroll(lv_event_t *e) { (void)e; case_rows(); }
 static void on_case_shuffle(lv_event_t *e)          /* in its order: a tap on its first song */
 {
@@ -1427,6 +1437,9 @@ static void build_case(void)
         lv_obj_set_style_border_side(r->row, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_color(r->row, lv_color_hex(0xC9BBA0), 0);
         lv_obj_add_event_cb(r->row, on_case_row, LV_EVENT_CLICKED, r);
+#ifdef TD_SEND
+        lv_obj_add_event_cb(r->row, on_held, LV_EVENT_LONG_PRESSED, r);
+#endif
         r->no = mk_label(r->row, 12, 27, 40, &lv_font_montserrat_14, C_PENCIL, "");
         r->title = mk_label(r->row, 12, 4, CASE_CW - 100, &lv_font_montserrat_20, C_INK, "");
         r->dur = mk_label(r->row, 54, 27, CASE_CW - 54 - 90, &lv_font_montserrat_14, C_PENCIL, "");

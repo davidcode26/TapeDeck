@@ -92,6 +92,17 @@ static void on_song(lv_event_t *e)
     player_jump(x.r[r].at, x.r[r].id);
 }
 
+#ifdef TD_SEND                              /* the iPhone app: a long press on a song hands its file to other apps */
+void TD_SEND(uint32_t id);
+static void on_held(lv_event_t *e)
+{
+    const int r = (int)(intptr_t)lv_event_get_user_data(e);
+    if (!library_has(x.r[r].id)) return;
+    lv_indev_wait_release(lv_indev_active());       /* and doesn't play it */
+    TD_SEND(x.r[r].id);
+}
+#endif
+
 void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
 {
     x.line = up_box(window, 0, y, 262 + UI_MORE, 50, lv_color_hex(0x0B0A0C), 0);
@@ -126,6 +137,9 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
         lv_obj_set_style_border_color(r, C_RULE, 0);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_song, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+#ifdef TD_SEND
+        lv_obj_add_event_cb(r, on_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
+#endif
         x.r[i].no = up_text(r, 12, 28, 40, F14, C_PENCIL, "");
         x.r[i].title = up_text(r, 12, 4, 218, F20, C_INK, "");
         x.r[i].sub = up_text(r, 52, 28, 178, F14, C_PENCIL, "");
