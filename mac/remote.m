@@ -5,6 +5,7 @@
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
 typedef UIImage picture_t;
+void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool turns);      /* ios/tape.m */
 #else
 #import <Cocoa/Cocoa.h>
 typedef NSImage picture_t;
@@ -20,6 +21,7 @@ typedef NSImage picture_t;
 static NSMutableDictionary *s_info;
 static uint32_t s_art_id = 0xFFFFFFFFu, s_id = 0xFFFFFFFFu;
 static MPMediaItemArtwork *s_art;
+static picture_t *s_cover;
 static bool s_plays;
 static double s_pos;                                    /* seconds, at s_at */
 static CFTimeInterval s_at;
@@ -32,6 +34,12 @@ static void show(void)
 #endif
     if (!s_info) { c.nowPlayingInfo = nil; return; }
     s_info[MPMediaItemPropertyArtwork] = s_art_id == s_id ? s_art : nil;
+#if TARGET_OS_IPHONE
+    if (s_art_id == s_id) {
+        NSString *t = s_info[MPMediaItemPropertyTitle], *a = s_info[MPMediaItemPropertyArtist];
+        ios_tape(s_info, [NSString stringWithFormat:@"%u %p %@ %@", s_id, s_cover, t, a], s_cover, t, a, s_plays);
+    }
+#endif
     s_info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(s_pos);
     s_info[MPNowPlayingInfoPropertyPlaybackRate] = @(s_plays ? 1.0 : 0.0);
     c.nowPlayingInfo = s_info;
@@ -74,6 +82,7 @@ void bt_avrc_play_set_art(const uint8_t *img, size_t len, uint32_t id)       /* 
     NSData *d = img ? [NSData dataWithBytes:img length:len] : nil;
     dispatch_async(dispatch_get_main_queue(), ^{
         picture_t *i = d ? [[picture_t alloc] initWithData:d] : nil;
+        s_cover = i;
         s_art = i ? [[MPMediaItemArtwork alloc] initWithBoundsSize:i.size requestHandler:^(CGSize s) { return i; }] : nil;
         s_art_id = id;
         if (s_info) show();

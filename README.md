@@ -586,7 +586,12 @@ microphone and the local network, after a rebuild perhaps again.
 |:---:|:---:|
 | ![The tape's case on an iPhone: the cover large, with the title, artist and album beside it in marker](docs/screens/iphone-cover.png)<br>The cover, a tap away | ![An album in the iPhone's library: its cover beside its four songs in two columns](docs/screens/iphone-album.png)<br>An album in the library |
 
-*Taken in the simulator, an iPhone 16 Pro. The songs are the made-up ones that come with the app.*
+<p align="center">
+  <img src="docs/screens/iphone-lock.png" width="300" alt="An iPhone's lock screen: an album's cover, before it a cassette with the song's title and artist written on its label by hand, its reels turning, and iOS's player below"><br>
+  On the lock screen, the reels turn while a song plays
+</p>
+
+*Taken in the simulator, an iPhone 16 Pro, but for the lock screen: that is a screenshot from a real iPhone, with the turning reels put in afterwards. The songs are the made-up ones that come with the app.*
 
 The same code as an iPhone app, held sideways. The deck is as high as the phone's screen and uses the extra width of a long one: more room for the display, more lights
 in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new:** tried mostly in the simulator, and recording with the phone's microphone isn't tested yet.
@@ -614,7 +619,8 @@ The cable is only for the first time. After that the command finds the phone ove
 - **To other apps:** hold a finger on a song in an open case, in the search or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
-- **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same. The deck's own screen is off while the app isn't in front.
+- **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
+  With iOS 26 the lock screen's large picture is the cover with the cassette before it, its reels turning: a loop of 4 seconds that iOS plays by itself. While paused they stand still. The deck's own screen is off while the app isn't in front.
 - **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
 - **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
 
@@ -683,7 +689,7 @@ test/host/bigfile.sh fat32
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
-| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
+| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / source, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
