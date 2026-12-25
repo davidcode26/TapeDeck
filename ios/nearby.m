@@ -8,9 +8,10 @@
 #include "audio/ear.h"
 #include "lib/cover.h"
 #include "lib/library.h"
+#include "server/own.h"
 #include "esp_timer.h"
 
-bool ios_nearby_show(const char *title, const char *artist, const void *cover, long n, double begin, double length);
+bool ios_nearby_show(const char *title, const char *artist, const void *cover, long n, double begin, double length, bool lending);
 void ios_nearby_end(void);
 bool ios_nearby_there(void);
 static const char *TAG = "nearby";
@@ -121,9 +122,11 @@ static void look(void)
     idle = 0;
     if (there && !ios_nearby_there()) { there = false; ESP_LOGI(TAG, "taken away"); }     /* back when the app is opened again */
     if (!there && !front) return;
+    static bool lending;
+    if (lending != own_lending()) { lending = !lending; s_new = true; }
     if (there && !s_new) return;
-    const bool ok = ios_nearby_show(s_title.UTF8String, s_artist.UTF8String, s_cover.bytes, (long)s_cover.length, s_begin, s_length);
-    if (ok != there || s_new) ESP_LOGI(TAG, "%s: %s%s, cover %u bytes", ok ? "shown" : "iOS doesn't show it", s_song == LIB_NONE ? "listening" : "a song", s_begin > 0 ? " and where in it" : "", (unsigned)s_cover.length);
+    const bool ok = ios_nearby_show(s_title.UTF8String, s_artist.UTF8String, s_cover.bytes, (long)s_cover.length, s_begin, s_length, lending);
+    if (ok != there || s_new) ESP_LOGI(TAG, "%s: %s%s%s, cover %u bytes", ok ? "shown" : "iOS doesn't show it", s_song == LIB_NONE ? "listening" : "a song", s_begin > 0 ? " and where in it" : "", lending ? ", lending" : "", (unsigned)s_cover.length);
     there = ok;
     s_new = false;
 }

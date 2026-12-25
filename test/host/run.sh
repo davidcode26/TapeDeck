@@ -231,6 +231,11 @@ cc $SHARE -Wno-unused-function -Dshare_answer=old_answer -Dshare_ask=old_ask -Ds
 cc $SHARE "$HERE/test_share.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$OUT/old_share.o" -lpthread -o "$OUT/test_share"
 rm -rf "$OUT/share"; mkdir -p "$OUT/share"; "$OUT/test_share" "$OUT/share"
 
+echo "== the tapes of three devices: changed on two at once, deleted, damaged, broken off, and in any order"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -Dtime=test_time \
+   "$HERE/test_tapes.c" "$ROOT/src/lib/tapes.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" -lpthread -o "$OUT/test_tapes"
+rm -rf "$OUT/tapes"; mkdir -p "$OUT/tapes"; "$OUT/test_tapes" "$OUT/tapes"
+
 echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
 for v in "1000 -O1 -g -fsanitize=address,undefined" "50000 -O2"; do
   n=${v%% *}; rm -rf "$OUT/flow"; mkdir -p "$OUT/flow"
@@ -402,6 +407,15 @@ for s in address,undefined thread; do
      "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" \
      "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_server.c" -o "$OUT/test_server_$s" -lm
   "$OUT/test_server_$s"
+done
+
+echo "== another Tape Deck's songs: what it says, its songs in the library, one fetched to play; broken off, slow, wrong and gone"
+for s in address,undefined thread; do
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DFRESH_MS=2000 -DTD_ROOT="\"deck\"" -I"$HERE/fake" -I"$ROOT/src" \
+     "$ROOT/src/server/own.c" "$ROOT/src/server/decks.c" "$ROOT/src/lib/prints.c" "$ROOT/src/lib/print.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/cover.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" \
+     "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_decks.c" -o "$OUT/test_decks_$s" -lm
+  rm -rf "$OUT/decks_$s"; mkdir -p "$OUT/decks_$s"
+  "$OUT/test_decks_$s" "$OUT/decks_$s"
 done
 
 echo "== any number of channels to any other"

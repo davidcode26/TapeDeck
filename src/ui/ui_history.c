@@ -5,6 +5,7 @@
 #include "app/app_state.h"
 #include "app/clock.h"
 #include "lib/history.h"
+#include "server/decks.h"
 #include "lib/library.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +17,7 @@
 #define C_TEXT   lv_color_hex(0xE9E4DA)
 #define C_AMBER  lv_color_hex(0xFFB547)
 #define C_AMBER3 lv_color_hex(0xB98535)
+#define C_SERVED lv_color_hex(0xCFE0EE)      /* as in ui_browse.c */
 #define C_PAPER  lv_color_hex(0xF7F1E1)
 #define C_EDGE   lv_color_hex(0xD8CDB4)      /* the pages underneath */
 #define C_RULE   lv_color_hex(0xBFD0DE)      /* ruled lines */
@@ -135,19 +137,22 @@ static const hist_month_t *page(uint32_t *first, uint32_t *n)
     return m;
 }
 
-static uint32_t library_id(const hist_month_t *m, uint32_t i)
+/* song k of what came together: its file, or else another copy of it, which may be on another Tape Deck */
+static uint32_t song_of(const hist_month_t *m, uint32_t i, uint32_t k)
 {
     char p[400];
-    for (uint32_t k = 1; k < m->e[i].songs; k++) {           /* any of those that came together */
-        history_song_path(m, i, k, p, sizeof p);
-        const uint32_t id = library_find_any(p);
+    history_song_path(m, i, k, p, sizeof p);
+    const uint32_t id = library_find_any(p);
+    return id != LIB_NONE ? id : library_find_track(history_song_text(m, i, k, HIST_TRACK));
+}
+
+static uint32_t library_id(const hist_month_t *m, uint32_t i)
+{
+    for (uint32_t k = 0; k < m->e[i].songs; k++) {           /* any of those that came together */
+        const uint32_t id = song_of(m, i, k);
         if (id != LIB_NONE) return id;
     }
-    history_full_path(m, i, p, sizeof p);
-    const uint32_t id = library_find_any(p);                 /* gone: another copy of the song will do */
-    if (id != LIB_NONE) return id;
-    const uint32_t same = library_find_track(history_text(m, i, HIST_TRACK));
-    return same != LIB_NONE ? same : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
+    return library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
 }
 
 /* It came that day, and was played here. Not when it was only heard nearby: that would look as if hearing it had added it */
@@ -177,6 +182,15 @@ static void now_line(line_t *r)
 
 static uint32_t page_lines(uint32_t n) { return n < 6 ? 6 : n; }          /* rule the page to the bottom */
 
+/* On blue paper, as in the library: it is on another Tape Deck or a music server. Paler: and that isn't here now */
+static void paper(line_t *r, uint32_t id)
+{
+    const bool served = id != LIB_NONE && library_served(id), pale = served && library_lent(id) && !decks_reach(id);
+    lv_obj_set_style_bg_color(r->row, served ? C_SERVED : C_PAPER, 0);
+    lv_obj_set_style_opa(r->title, pale ? LV_OPA_50 : LV_OPA_COVER, 0);
+    lv_obj_set_style_opa(r->sub, pale ? LV_OPA_50 : LV_OPA_COVER, 0);
+}
+
 static void diary_lines(void)
 {
     uint32_t first, n;
@@ -195,8 +209,9 @@ static void diary_lines(void)
         lv_obj_set_hidden(r->time, !there);
         lv_obj_set_hidden(r->title, !there);
         lv_obj_set_hidden(r->sub, !there);
-        if (there && r->i == written) { r->id = LIB_NONE; now_line(r); continue; }
+        if (there && r->i == written) { r->id = LIB_NONE; paper(r, h.now.id); now_line(r); continue; }
         const uint32_t id = r->id = there ? library_id(m, first + r->i) : LIB_NONE;
+        paper(r, id);
         const bool added = there && m->e[first + r->i].kind == HIST_ADDED, pen = there && !added && ui_name_can(id);
         lv_obj_set_hidden(r->pen, !pen);
         lv_obj_set_width(r->title, UI_MORE + (pen ? 186 : 228));
@@ -278,33 +293,35 @@ static void play_added(const hist_month_t *m, uint32_t i, uint32_t start)       
 {
     const uint32_t n = m->e[i].songs;
     td_list_req_t r = { .ids = malloc(n * sizeof(uint32_t)), .first = start };
-    char p[400];
     if (!r.ids) return;
     for (uint32_t k = 0; k < n; k++) {
-        history_song_path(m, i, k, p, sizeof p);
-        const uint32_t id = library_find_any(p);
+        uint32_t id = song_of(m, i, k);
+        if (id == LIB_NONE && !*history_song_text(m, i, k, HIST_TRACK))          /* written before there were IDs: by its name */
+            id = library_find_song(history_song_text(m, i, k, HIST_ARTIST), history_song_text(m, i, k, HIST_TITLE));
         if (id != LIB_NONE) r.ids[r.n++] = id;
     }
+    if (!r.n && (r.ids[0] = library_id(m, i)) != LIB_NONE) r.n = 1;               /* what its line shows as here can be played */
     /* an album was written down as its files were found; a playlist keeps its order */
     const char *of = history_added_of(m, i);
     bool album = *of;
     for (uint32_t k = 0; k < r.n && album; k++) album = !strcmp(library_text(r.ids[k], LIB_ALBUM), of);
-    if (album) qsort(r.ids, r.n, sizeof *r.ids, by_place);
+    if (album && r.n) {
+        qsort(r.ids, r.n, sizeof *r.ids, by_place);
+        uint32_t w = 1;                                      /* two copies there may be one song here */
+        for (uint32_t k = 1; k < r.n; k++) if (r.ids[k] != r.ids[w - 1]) r.ids[w++] = r.ids[k];
+        r.n = w;
+    }
     play_these(&r);
 }
 
 /* what the song of line i was added with, if it was that day and not alone; else UINT32_MAX */
 static uint32_t came_with(const hist_month_t *m, uint32_t first, uint32_t n, uint32_t i)
 {
-    char p[400];
     const uint32_t id = library_id(m, first + i);
     if (!is_new(&m->e[first + i]) || id == LIB_NONE) return UINT32_MAX;
     for (uint32_t a = first; a < first + n; a++) {
         if (m->e[a].kind != HIST_ADDED || m->e[a].songs < 2) continue;
-        for (uint32_t k = 0; k < m->e[a].songs; k++) {
-            history_song_path(m, a, k, p, sizeof p);
-            if (library_find_any(p) == id) return a;
-        }
+        for (uint32_t k = 0; k < m->e[a].songs; k++) if (song_of(m, a, k) == id) return a;
     }
     return UINT32_MAX;
 }

@@ -6,6 +6,7 @@
 #include "lib/library.h"
 #include "lib/lyrics.h"
 #include "lib/lyrics_find.h"
+#include "rec/rec_files.h"
 #include "play/media_read.h"
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,8 @@ static bool known(char p[PATH], const char *track, const char *ext, bool make)
     snprintf(p, PATH, "%s/Known/%.2s/%s%s", s_root, t, t, ext);
     return true;
 }
+/* the best file here of this song; what a server or another deck has isn't here */
+static uint32_t here(const char *track) { const uint32_t id = library_find_track(track); return id != LIB_NONE && library_served(id) ? LIB_NONE : id; }
 static bool there(const char *p) { struct stat st; return stat(p, &st) == 0; }
 static uint8_t *whole(const char *p, size_t most, size_t *len)           /* a 0 after it */
 {
@@ -112,7 +115,7 @@ uint8_t *extras_give(const extras_want_t *w, size_t *len)
     uint8_t *b = NULL;
     uint32_t *ids = NULL;
     lib_track_t *t = malloc(sizeof *t);
-    const uint32_t best = t ? library_find_track(w->track) : LIB_NONE, n = best == LIB_NONE ? 0 : library_files(best, &ids);
+    const uint32_t best = t ? here(w->track) : LIB_NONE, n = best == LIB_NONE ? 0 : library_files(best, &ids);
     for (uint32_t i = 0; i < (n ? n : best != LIB_NONE) && !b; i++) {
         if (!library_get(n ? ids[i] : best, t) || t->served) continue;
         if (!w->words) { uint8_t *img; if (cover_load(t, &img, len)) b = small_cover(img, len); continue; }
@@ -198,7 +201,7 @@ static void lacks(const char *track, uint32_t *ms, bool *cover, bool *words, boo
 {
     char p[PATH];
     lib_track_t *t = malloc(sizeof *t);
-    const uint32_t id = library_find_track(track);
+    const uint32_t id = here(track);
     *cover = *words = *timed = false;
     *ms = 0;
     if (t && id == LIB_NONE) {
@@ -275,7 +278,7 @@ FILE *extras_part(void) { char p[PATH]; part_name(p); return fopen(p, "wb"); }
 static bool place(const extras_want_t *w, char to[PATH])
 {
     lib_track_t *t = malloc(sizeof *t);
-    const uint32_t id = library_find_track(w->track);
+    const uint32_t id = here(w->track);
     bool ok = t != NULL, artists = false;
     if (ok && id == LIB_NONE) ok = known(to, w->track, w->words ? ".lrc" : ".jpg", true);
     else if (ok) {
@@ -327,6 +330,26 @@ bool extras_took(const extras_want_t *w, uint64_t sum, bool all)
 
 /* ---- found online here ---- */
 uint32_t extras_own(void) { return s_own; }
+bool extras_place(uint32_t id, bool words, char to[PATH])
+{
+    char track[SONG_ID_TEXT];
+    return library_track(id, track) && known(to, track, words ? ".lrc" : ".jpg", true);
+}
+bool extras_keep_words(uint32_t id, const char *text)
+{
+    char to[PATH], tmp[PATH + 4];
+    lib_track_t *t = malloc(sizeof *t);
+    char *mine = t && library_look(id, t) && extras_place(id, true, to) ? strdup(text) : NULL;
+    if (mine) mine = (char *)with_length(mine, t->duration_ms);
+    free(t);
+    if (!mine) return false;
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
+    bool ok = rf_write_file(tmp, mine, strlen(mine)) == 0;
+    free(mine);
+    if (ok) { remove(to); ok = rename(tmp, to) == 0; }
+    if (!ok) remove(tmp);
+    return ok;
+}
 void extras_found(uint32_t id, bool words)
 {
     char dir[240], p[PATH], track[SONG_ID_TEXT] = "", file[FILE_ID_TEXT];

@@ -172,7 +172,7 @@ static void drop(NSArray<NSURL *> *urls)
     }
     if (!t.all) { note(t.cant ? @"The deck can't play files of that kind" : @"No songs in there"); return; }
     if (need + (100 << 20) > room) { note(@"The card hasn't enough room for all that"); return; }
-    if (!mac_card_live() && need + (1ull << 30) > mac_room()) { note(@"The Mac's disk hasn't enough room for all that"); return; }
+    if (!mac_card_live() && !mac_card_folder() && need + (1ull << 30) > mac_room()) { note(@"The Mac's disk hasn't enough room for all that"); return; }
 
     clear();
     if (rf_mkdirs(TMP)) { note(@"The card can't be written on"); return; }

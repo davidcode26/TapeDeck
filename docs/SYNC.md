@@ -1,8 +1,8 @@
 # Syncing Tape Decks: a plan
 
-*Step 1 (§8) is built, in the apps and the firmware. The rest is a proposal.*
+*Steps 1 to 4 (§8) are built. The Mac and iPhone apps use them; the same code is in the firmware, but hasn't run on a board. The rest is a proposal.*
 
-**Where step 1 differs from what is written below:** IDs are kept only in `Sync/<device>/songs.tsv`, not in the tags of the deck's own recordings. Tapes still name files. Songs of a single device are all there are, but the histories of others would be shown if their files were there.
+**Where step 1 differs from what is written below:** IDs are kept only in `Sync/<device>/songs.tsv`, not in the tags of the deck's own recordings. Songs of a single device are all there are, but the histories of others would be shown if their files were there.
 
 Several Tape Decks (boards, iPhones, iPads, Macs) form a **group**. Everything they know about the music is the same on all of them. The music itself is not: each has the songs it has room for. A song that isn't here is streamed from a board that has it, or skipped.
 
@@ -342,6 +342,14 @@ Sync/
 - **Syncing (built, `net/share` and `net/group`: history and play counts between the apps) is asking "what do you have after byte 41200?"** for each file. A device asks once a minute, and tells the others at once when it has written something. It takes 4 KB of memory. iOS stops an app some seconds after it has left the screen, unless it plays, records or listens: the iPhone app then leaves the network, so that nobody waits for it, and asks at once when it is back.  Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
 - **News travels through others.** A board that was off for a month gets it all from whichever device it meets first. No device is in charge.
 - **History** shows all files together, by time. An entry can say where it was played.
+- **Tapes and mixes (built: `lib/tapes`, only in a group; not tried on a board).** The `.m3u8` file stays what plays. Two kinds of comments in it say which tape it is, in which version, and which song (track ID) each line is, so nothing else has to report a change: about once a minute, and at once after a change on the screen, the files are compared with that. What is new is written whole to `Sync/<device>/tapes.tsv`, with the version it was made from.
+  - From everyone's files each device works out the same tapes. A version that nothing was made from counts. If there are several, the latest wins, and the others become tapes of their own with an ID made from theirs, so two devices that settle it at once make the same one.
+  - A new name on one device and new songs on another go together. Of two new names the later one stays, without a second tape. A change beats a deletion.
+  - A line plays its file, else the best file of that song, found by its ID or by artist, title and length. A song that isn't here stays on the tape without a file.
+  - Deleting a song's file takes it off no tape of the group. *CLEAN UP* in the workbench does.
+  - Tapes with the same name and songs, made before the devices met, are one tape. Others of one name are told apart by the device. Recorded tapes carry their number and device, so no recorder adds to another's.
+  - A tape is left alone while something is being recorded on it, and so is whatever the lines don't explain: if a device's lines are missing for a while, nothing is deleted.
+  - Not yet: naming one particular file on a tape.
 - **Things that change** (a tape, a name, a station) are lines too: *this tape is now these songs*. The latest line wins. If a tape is changed on two devices before they meet, the later one stays, and the other is kept as "Road Trip (iPhone)" so that no work is lost.
 - **Erasing the history (built)** gives the device's folder a new *edition*. Whoever has copies of an older one throws them away, so a device that was off doesn't bring them back.
 - **Deleting** is a line as well, or a device that was away would bring the thing back.
@@ -515,16 +523,29 @@ Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple acc
 
 ## 7. Playing songs that are elsewhere
 
+*Built, but for waking a board and the house's music server as a second source.*
+
 - Each board runs a small **Subsonic server** for its card. The apps already speak Subsonic, so most of their side exists. Other Subsonic players can use it too, with a login of their own.
 - A song is looked for in this order: on this device; on a board whose Wi-Fi is on; on the house's music server; on a board that has to be woken; else it is **skipped**, with a short note.
 - The next song is looked for while the current one plays, so that waking a board makes no gap.
 - Songs that aren't here stand in the library on blue paper, as a server's do now, and faded when nobody can be reached.
 
+**As built** (`server/own`, `server/decks`):
+
+- **Who can use it:** only the group's devices, unless *Only my group can play my songs* is turned off. They are known by their addresses: those found on the network, and those that have synced with the group's key, for 3 minutes after each time. For an
+  unknown one it looks once more who is there before it hangs up. That keeps songs from being shared by accident; it isn't strong security. Callers from internet addresses are always refused; those of VPNs such as Tailscale (100.64.0.0/10) count as local.
+- **The login:** only members of a group run the server. The login is *tapedeck* with a password made from the group's key, shown under *Settings › Tape Deck group* if others may play, too. It answers in XML, on port 4540 if that is free. Songs, song lists and prints cross the network unencrypted, as in any Subsonic server without https.
+- **The list of the songs** of each other deck is kept in `Tables/lent-<device>.tsv`, and fetched again only if it has changed. So its songs are there at once after a start, and stay when that deck is away. They go when this one leaves the group. A list that breaks off on the way changes nothing.
+- **Away** is a deck that wasn't found twice in a row, which takes up to two minutes, or at once without a network.
+- **Its songs count once:** one that is here already, by its track ID, isn't shown a second time. If several decks have it, one that is here now is asked.
+- **Playing:** the song's file is fetched while it plays, and the next one ahead. The last three are kept in `.lent`, and nothing is added to the library's folders.
+- **Prints** come along, 16 files at a time, so a song of another deck is recognized in the room and counted as *nearby*. Copies are looked for only among a deck's own songs.
+
 **In the car none of the boards can be reached.** What should play there has to be on the phone. *DOWNLOAD* on a tape does that today, and would work for a group's songs too.
 
 ### Songs that are known, but not here
 
-*Not built.* With the prints of all devices a deck recognizes songs it has no file of. Today it names only songs whose files are on it. To show such a song like any other it needs:
+*Built for the songs that another deck of the group has (above). For songs that no deck has any more, not built.* With the prints of all devices a deck recognizes songs it has no file of. Today it names only songs whose files are on it. To show such a song like any other it needs:
 
 - **Its name and length,** from the synced song list: title, artist, album, by track ID.
 - **Its cover and lyrics,** in a place that needs no file: `Known/<track ID>.jpg` and `.lrc`. Files on the card keep theirs beside them, as other programs look for them there. If a song has neither beside it, this is the second place to look. **Built,** in 256 folders by the ID's first two characters. Nothing shows them yet for a song without a file: that comes with the prints of other devices' songs. A song whose file comes later finds them. Each takes at least one block of the card, up to 128 KB on large exFAT cards, so 10,000 of them can take over 1 GB there.
@@ -541,7 +562,7 @@ A cover for the screen has some 10 to 40 KB and lyrics have 2 to 4 KB (estimated
 | 1. Track and file IDs, songs shown once, a file for each device, origin, play counts | *Most played* in the library; better history | No |
 | 2. Prints: the same song by its sound (built, not tried on a board) | Copies with other tags, or none, become one song | No |
 | 3. Groups and syncing between the apps, covers and lyrics included, and *nearby* songs that a deck of the group played left out | The iPhone, the iPad and the Macs agree | No |
-| 4. The Subsonic server in the deck, which also gives out its prints | Songs from one Mac or board on the phone | To be tried on one |
+| 4. The Subsonic server in the deck, which also gives out its prints (built, not tried on a board) | Songs from one Mac or board on the phone | To be tried on one |
 | 5. Bluetooth LE pairing and waking | The boards join in | Yes |
 | 6. A board's own Wi-Fi, with DHCP (§5) | Syncing in the field, without a router or the internet | Yes |
 

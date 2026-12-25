@@ -12,7 +12,7 @@
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing. It identifies songs of your library that play in the room without the internet, which only some phones can, and shows their lyrics in time with the room, which none of the others usually do. It keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing. It identifies songs of your library that play in the room without the internet, which only some phones can, and shows their lyrics in time with the room, which none of the others usually do. It streams songs from your other paired devices nearby. It makes soundscapes such as rain, surf and a brook, as phones do with an app. It keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac or iOS device first. It hasn't been tested on a real board yet. A column of its own shows the planned App Store version for Mac and iPhone: it does the same, but can't record a phone or internet radio, and doesn't look for lyrics online.](docs/comparison.png)
 
 ## What it does
 
@@ -20,7 +20,7 @@ Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
 Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16.
 
-**The same firmware also builds as a Mac app**, *Tape Deck Sim*, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
+**Tape Deck is a Mac app, too**, no board needed: the same screens and the same code in a window, with the Mac's
 microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
 Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac). There is an [iPhone version](#the-deck-on-an-iphone), too.
 
@@ -42,7 +42,7 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 | Internet radio, from all over the world | MP3, AAC |
 | A music server at home (Subsonic, Navidrome, DLNA) | MP3; a Subsonic server turns everything else into it |
 
-**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. **SING** mixes your voice into the music through a live
+**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. The **SING** button mixes your voice into the music through a live
 microphone, with reverb if you like.
 
 **The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. Pull out a few to make a mix, and
@@ -65,20 +65,19 @@ None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
 | · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
 | · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
-| · Planned: **Guition ESP32-S31 4.3" IPS touch display board** and **ESP32-S31-NRV16** (Wi-Fi 6 and Bluetooth LE development board) | Both are ordered. The firmware doesn't support them yet. |
+| · Planned: [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) and an **ESP32-S31-NRV16** development board, named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31) | Both are ordered. The firmware doesn't support them yet. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
 | Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
 
-> ### ⚠️ Not yet tested on hardware
-> I don't have either board yet, so **none of this firmware has run on a real board.**
-> It compiles cleanly against ESP-IDF v6.1.1, and the portable parts (file writers and readers,
-> resampler, library, cover-art parsing) pass host tests on a Mac against Apple's own encoders.
-> Everything that touches the radio, display, touch, buttons or SD card is untested. That
-> includes the patched Bluetooth stack that sends track info and cover art to speakers.
-> The code that runs in parallel is checked with ThreadSanitizer on a Mac, but timing on the chip isn't measured.
-> Expect bring-up bugs; reports and fixes are welcome.
+> ### Tested on the Mac, the iPhone and in an emulator; real boards are next
+> Tape Deck is in daily use as a [Mac](#the-deck-on-a-mac) and an iPhone app. Both run the deck's own code, so nearly all of it is tried
+> there every day: the screens, playing, recording, the library, sharing between Tape Decks and recognizing music.
+> The firmware for the boards builds for both of them and runs in an ESP32-S31 emulator, and the automatic tests go over the code with every change.
+>
+> **It hasn't run on a real board yet**; the first ones have been ordered. Display, touch, sound, Bluetooth and speed
+> on the real chip still have to prove themselves there, so expect a few bugs at first. Reports and fixes are welcome.
 
 ## Build and flash
 
@@ -362,7 +361,7 @@ which kind. What is missing can be looked for there, with **FIND LYRICS** and **
   of your own with a time before each word (`<01:23.45>`) does the same. A file that is there already is never replaced: to get the words' times for it, delete it and look again.
 - Not tried on a board yet.
 
-**SING** mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
+The **SING** button mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
 with **This device** as the speaker, because Bluetooth is too late to sing to. If it howls, lower
 **Settings › Voice** or move the microphone away from the speaker.
 
@@ -485,19 +484,26 @@ service; the board itself does it, and so do the apps.
 
 ## Sharing between your Tape Decks
 
-Your Macs and iPhones with Tape Deck can form a **group** and keep the same history. Go to **Settings › Tape Deck group** and start one; the others
+Your Macs and iPhones with Tape Deck can form a **group** and keep the same history and tapes. Go to **Settings › Tape Deck group** and start one; the others
 join with its code of 16 letters and digits, or by scanning the QR code beside it.
 
 - **What is shared:** the history, how often each song was played, and the covers and lyrics one of them found. So a cover you look for on
-  the phone is on the Mac as well. The songs themselves are never sent, and neither are recordings.
+  the phone is on the Mac as well.
+- **Play each other's songs:** what only another one has is in the library too, on blue paper, and plays from there like any other song. It is streamed, not copied; only the last few songs are kept for a moment.
+  The display then says **BORROWED TAPE**. While the device that has it isn't there the song stays in the library, faded, and is skipped. Such songs are also recognized when they [play in the room](#what-is-playing-here).
+- **Only the group can play your songs,** and nobody from the internet. Turn off *Settings › Only my group can play my songs*, and other music players on your network that speak Subsonic can play them, too. Their address
+  and login are then on the page *Settings › Tape Deck group*.
+- **Tapes and mixes:** make, rename or delete one on any device, and the others follow. Songs that a device doesn't have stay on its tape, are skipped, and play as soon as they
+  are there. If a tape was changed on two devices before they met, the later one stays, and the other is kept as *Road Trip (iPhone)*. Recorded tapes keep their number: the phone's *Tape 07* is
+  *iPhone Tape 07* on the Mac. Deleting a song on one device doesn't take it off the others' tapes.
 - **By itself:** they find each other on the same Wi-Fi and exchange what is new, at once or within a minute. Tape Deck has to be running on both. The phone's is
   there while it is open, or plays, records or listens in the background.
-- **Without a server:** they talk only to each other, never to the internet, and everything is encrypted with a key made from the code. Whoever has the code can read along, so treat it
-  like a password. It is kept on the device, not encrypted.
+- **Without a server:** they talk only to each other, never over the internet. History, tapes, covers and lyrics are encrypted with a key made from the code. Whoever has the code can read along, so treat it
+  like a password. It is kept on the device, not encrypted. The songs, the list of them and the prints they are recognized by need a login made from the code, but aren't encrypted: others on your network could read along.
 - Every device writes only its own file, so nothing gets lost when two change something at once. A song that one of them plays and another hears nearby counts once.
-- **Not yet:** tapes, and the boards. They will join over Bluetooth.
+- **Not yet:** the boards. They will join over Bluetooth.
 
-How it works, and what is planned: [docs/SYNC.md](docs/SYNC.md).
+How it works, and what is planned: [docs/SYNC.md](docs/SYNC.md). What Tape Deck sends anywhere at all: [PRIVACY.md](PRIVACY.md).
 
 ## Internet radio
 
@@ -627,7 +633,7 @@ For every scene:
 
 ## The deck on a Mac
 
-The firmware also builds as a Mac app, *Tape Deck Sim*: the real screens and the real code behind them, with the mouse
+Tape Deck as a Mac app has the same screens and the same code as on a board, with the mouse
 as the finger. Build the firmware once first (its libraries come with it), then:
 
 ```bash
@@ -636,19 +642,23 @@ sh mac/build.sh
 
 That builds the app, signs it for this Mac, and starts it. It lands in `~/Library/Caches/tapedeck-mac/build`; from there it can go into the Dock.
 It needs only the command line tools and no changed security settings: it runs in the App Sandbox, and macOS asks once for the
-microphone and the local network, after a rebuild perhaps again.
+microphone and the local network, after a rebuild perhaps again. Of your files it sees only the folder you pick for the music, and the Music folder.
 
 - **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
   Its title says when the deck's Wi-Fi is on and when the deck sleeps.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
-- **About:** *Settings › ABOUT* and the app's menu say what the app is. The boards don't have that page.
+- **About:** *Settings › ABOUT* and the app's menu say what the app is, and show the licenses of the parts by others that are in it. The boards don't have that page.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
 - **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
 - **SD card:** `Tape Deck Card.img`, 64 GB exFAT at first, that takes only the room of what's on it, worked on by the firmware's own FAT driver. The first one comes with
-  17 made-up songs. *SD Card › Format as* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
+  17 made-up songs. *Music › Format as* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
   into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
-- **A drive or card instead of the file:** *SD Card › Use a Drive or Card…* lets the deck play from and record to one that is connected to the Mac, directly. *Use the Card File on This Mac* goes
+- **A folder of the Mac instead of a card:** *Music › Use a Folder on This Mac…* works with ordinary files, as the iPhone app does. All music in the folder you pick is in the library, whatever its
+  folders are called, and what you add or take away in the Finder is noticed after a few seconds. Recordings go into it, and tapes into its folder `Tapes`. History, covers and the library's index stay
+  in the app's private folder. The first time, the app offers to copy everything from the card into it. A song you delete in Tape Deck is deleted from the folder, too, not put in the Trash.
+  *Use the Card File on This Mac* goes back to the card, which stays as it was. The boards themselves always use cards; formatting, export and import are for those.
+- **A drive or card instead of the file:** *Music › Use a Drive or Card…* lets the deck play from and record to one that is connected to the Mac, directly. *Use the Card File on This Mac* goes
   back. It must be FAT32 or exFAT. The deck uses the folder `TapeDeck` on it and leaves the rest alone; music has to be in `TapeDeck/Library`, where songs dropped on the window go too. While the deck has the drive
   it isn't in the Finder. The choice is kept, and the app says so if the drive isn't there.
   *Format as FAT32* and *Format as exFAT* take the place of the sizes in the menu meanwhile; they erase the whole drive, up to 2 TB, and ask first.
@@ -670,6 +680,8 @@ microphone and the local network, after a rebuild perhaps again.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
 - **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3, Opus and Vorbis are done by the Mac's codecs, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
+
+`sh mac/build.sh store` leaves out what isn't meant for the App Store: recording internet radio, looking for lyrics online, keeping the server songs you play, and letting music players outside your group play your songs. `sh ios/build.sh store` does the same for the iPhone. **Neither app is in the store yet.**
 
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
 
@@ -715,7 +727,7 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
-- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
+- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the While another of your devices plays songs from the phone, it has a small icon for that, too.
   lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover, a progress bar and the time left; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
   after 8 hours: opening Tape Deck brings it back. Music that another app plays aloud on the phone may be recognized, too.
 - **In the car:** CarPlay's *Now Playing* shows the song, with play, pause and skip. To start the music without touching the phone, say to Siri *Start Tape Deck*, which goes on with what you
@@ -789,7 +801,7 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
-| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `folder` (a folder of the Mac in its place), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
 | `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `nearby.m` and `nearby` (the Live Activity: what is playing here), `voice.m` (Siri and Shortcuts), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.ogg/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
@@ -812,6 +824,16 @@ test/host/bigfile.sh fat32
 ## License
 
 Tape Deck is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+### Music and copyright
+
+Tape Deck can record and copy music. What you may do with music that isn't yours depends on where you live and what you do with it. To read more, all of it about the law in the United States:
+
+- Electronic Frontier Foundation: [Fair Use](https://www.eff.org/issues/intellectual-property), [File Sharing](https://www.eff.org/issues/file-sharing) and
+  [Teaching Copyright](https://www.eff.org/teachingcopyright), whose [handouts](https://www.eff.org/teachingcopyright/handouts) include questions and answers on fair use
+- U.S. Copyright Office: [Fair Use Index](https://www.copyright.gov/fair-use/), court decisions that can be searched, on music and on changing formats among others
+
+None of this is legal advice.
 
 ## Credits
 

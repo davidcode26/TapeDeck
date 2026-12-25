@@ -235,17 +235,22 @@ bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap)
     return there;
 }
 
-bool art_save(int i, const char *song, bool alone)
+bool art_put(int i, const char *to)
 {
-    char to[300], tmp[304];
-    const char *slash = strrchr(song, '/');
-    if (!s_lock || !slash || !rf_exists(song)) return false;
-    const int n = alone ? lf_path(to, sizeof to, song, ".jpg") : snprintf(to, sizeof to, "%.*s/cover.jpg", (int)(slash - song), song);
-    if (n <= 0 || (size_t)n >= sizeof to || rf_exists(to)) return false;
+    char tmp[304];
+    if (!s_lock || rf_exists(to)) return false;
     snprintf(tmp, sizeof tmp, "%s.tmp", to);
     lock();                                 /* whole or not at all, also when the power goes */
     const bool ok = i >= 0 && i < s_n && rf_write_file(tmp, s_pic[i].jpeg, s_pic[i].len) == 0 && rename(tmp, to) == 0;
     unlock();
     if (!ok) remove(tmp);
     return ok;
+}
+bool art_save(int i, const char *song, bool alone)
+{
+    char to[300];
+    const char *slash = strrchr(song, '/');
+    if (!s_lock || !slash || !rf_exists(song)) return false;
+    const int n = alone ? lf_path(to, sizeof to, song, ".jpg") : snprintf(to, sizeof to, "%.*s/cover.jpg", (int)(slash - song), song);
+    return n > 0 && (size_t)n < sizeof to && art_put(i, to);
 }

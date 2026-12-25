@@ -59,7 +59,10 @@ static const item_t k_items[] = {
     { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { NULL, "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
+#ifndef TD_STORE                            /* there the first is always on, the second always off */
+    { NULL, "Only my group can play my songs", TD_SET_GROUP_ONLY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
+#endif
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Count music I hear nearby", TD_SET_NEARBY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
@@ -93,6 +96,7 @@ static int32_t current(td_setting_t w)
     case TD_SET_SING_LEVEL:     return c->sing_level;
     case TD_SET_SING_ECHO:      return c->sing_echo;
     case TD_SET_KEEP_SERVED:    return c->keep_served;
+    case TD_SET_GROUP_ONLY:     return !c->others_play;
     default:                    break;
     }
     return 0;

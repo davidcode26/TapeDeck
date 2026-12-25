@@ -99,8 +99,8 @@ so the percentage may be off until it matches the battery.
 Ordered in December 2026, to be supported besides the two above. No code for them yet: their pins, displays and sound chips
 have to be looked up first.
 
-- **Guition ESP32-S31 4.3" IPS touch display board.**
-- **ESP32-S31-NRV16**, a Wi-Fi 6 and Bluetooth LE development board (DM Electronic Factory Store). To find out: what display
+- [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module), 800 × 480.
+- **ESP32-S31-NRV16**, named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), a Wi-Fi 6 and Bluetooth LE development board (DM Electronic Factory Store). To find out: what display
   and sound it has or needs.
 
 What differs between boards is in `src/board`, with a definition in `boards/`, an environment in `platformio.ini` and an sdkconfig file each.
@@ -808,7 +808,7 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 
 ### 6.8 Songs and files (as built)
 
-The first step of `docs/SYNC.md`; everything else in that plan is still to come.
+The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape Decks, are described there.
 
 - **Two IDs:** a *track ID* for the song and a random *file ID* for each file (`lib/song_id`). The track ID is a hash (UUID version 5) of artist, title, album and the length to 10 seconds, without capitals, accents and punctuation; for the deck's own recordings also of their date.
   Without names it is made by chance. File names and folders play no part in it. Lengths within 3 seconds count as the same, also across a rounding step.

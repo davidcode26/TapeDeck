@@ -101,6 +101,20 @@ uint32_t library_served_by(uint32_t id);     /* which server that was, also when
 bool     library_served(uint32_t id);        /* whether it still is there or not */
 uint32_t library_served_ids(uint32_t **ids);         /* all of them, in browse order, malloc'd. Returns how many */
 uint32_t library_served_count(void);         /* library_count has them as well */
+/* ---- songs that another Tape Deck of the group has (server/decks.h) ----
+ * They are served ones, too, but apart from the music server's: both can be there at once, and what is said of served songs above
+ * (begin to served_count) is only about the server's, but for library_serve and library_served, which are about both. Their path is LIB_LENT and the track ID, which
+ * is the one they have on that deck, and their mtime which deck's they are, from 1 to LIB_DECKS. */
+#define LIB_LENT  LIB_SERVED "~deck/"
+#define LIB_DECKS 16                         /* library_served_by: up to here it is a deck; a music server's are larger */
+void     library_lend_begin(void);
+void     library_lend_end(void);             /* those not served since begin are gone */
+bool     library_lent(uint32_t id);
+void     library_lend_file(uint32_t id, uint64_t file);                         /* the ID its file has there, by which its print is found */
+uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms);        /* the first one from this id on, LIB_NONE: that was all. from: 0 at first */
+/* The songs that are on this card, each once, in browse order; malloc'd. Returns how many */
+uint32_t library_card_songs(uint32_t **ids);
+bool     library_track(uint32_t id, char *track);      /* its song's ID: SONG_ID_TEXT */
 /* Which of them the browser and the queue of "everything" have. With both, a served song that is on the card too is left out.
  * Set at first: both. */
 typedef enum { LIB_CARD = 1, LIB_SERVER, LIB_BOTH } lib_from_t;

@@ -231,7 +231,7 @@ static bool held(DADiskRef d)
     pthread_mutex_unlock(&s_lock);
     return y;
 }
-static DADissenterRef may_mount(DADiskRef d, void *ctx) { (void)ctx; return held(d) ? DADissenterCreate(NULL, kDAReturnExclusiveAccess, CFSTR("Tape Deck Sim is using it")) : NULL; }
+static DADissenterRef may_mount(DADiskRef d, void *ctx) { (void)ctx; return held(d) ? DADissenterCreate(NULL, kDAReturnExclusiveAccess, CFSTR("Tape Deck is using it")) : NULL; }
 static void went(DADiskRef d, void *ctx)
 {
     (void)ctx;

@@ -589,7 +589,7 @@ static uint32_t tag_of(const sub_server_t *s)
     sub_md5(both, strlen(both), h);
     h[8] = 0;
     const uint32_t n = (uint32_t)strtoul(h, NULL, 16);
-    return n ? n : 1;
+    return n > LIB_DECKS ? n : LIB_DECKS + 1;
 }
 
 static void drop_strays(stray_t *t, int n)
@@ -1027,7 +1027,7 @@ static char *moved_to(const char *text)
         snprintf(artist, sizeof artist, "%.*s", (int)(d - text), text);
         const uint32_t id = library_find_song(artist, d + 3);
         if (id == LIB_NONE) continue;
-        if (library_served(id)) snprintf(p, sizeof p, "%s#%08lx", library_path(id, at), (unsigned long)library_served_by(id));
+        if (library_served(id) && !library_lent(id)) snprintf(p, sizeof p, "%s#%08lx", library_path(id, at), (unsigned long)library_served_by(id));
         else { if (!*library_path(id, at)) return NULL; snprintf(p, sizeof p, "%s", at); }
         return strdup(p);
     }
@@ -2038,7 +2038,7 @@ bool sv_get(const sub_album_t *a, const sub_song_t *s)
 
 bool sv_keep(uint32_t id)
 {
-    if (!s_on || !library_served(id)) return false;
+    if (!s_on || !library_served(id) || library_lent(id)) return false;
     sub_album_t a = { .list = true };        /* so its own words say whose it is; they are asked for */
     sub_song_t s = { 0 };
     char at[LIB_PATH_MAX];

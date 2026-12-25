@@ -1,0 +1,388 @@
+/* Two Tape Decks of a group: one gives out its songs (server/own.c), the other has them in its library and fetches one to play
+ * (server/decks.c). Each is a process of its own with a card of its own; the connection breaks off, lies, is slow, and goes away. */
+#include "app/app_events.h"
+#include "app/app_state.h"
+#include "esp_timer.h"
+#include "esp_tls.h"
+#include "lib/cover.h"
+#include "lib/library.h"
+#include "lib/playlist.h"
+#include "lib/prints.h"
+#include "lib/song_id.h"
+#include "net/net_hold.h"
+#include "net/net_wifi.h"
+#include "rec/rec_files.h"
+#include "rec/recorder.h"
+#include "server/decks.h"
+#include "server/own.h"
+#include "server/server.h"
+#include "server/subsonic.h"
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); if (v) kill(0, SIGTERM); _exit(1); } } while (0)
+#define PASS "abcdefgh23456789"
+
+/* what both processes see */
+static struct {
+    atomic_int  port, cut, cuts, slow, asked, streams, ranges, rescan, quit, no_file, bend, printed, lends;      /* cut: answers break off after so many bytes, cuts: so many times */
+} *v;
+
+/* ================ the platform ================ */
+typedef struct { pthread_mutex_t m; pthread_cond_t c; int n; } note_t;
+/* both tasks share one bell: they look for themselves what it was about */
+static note_t s_note = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0 };
+void xTaskNotifyGive(TaskHandle_t t) { (void)t; pthread_mutex_lock(&s_note.m); s_note.n++; pthread_cond_broadcast(&s_note.c); pthread_mutex_unlock(&s_note.m); }
+uint32_t ulTaskNotifyTake(int clear, TickType_t w)
+{
+    (void)clear;
+    static __thread int seen;
+    struct timespec t; clock_gettime(CLOCK_REALTIME, &t);
+    const TickType_t ms = w > 20 ? 20 : w;                 /* time runs faster than on the deck */
+    t.tv_nsec += (long)ms * 1000000; t.tv_sec += t.tv_nsec / 1000000000; t.tv_nsec %= 1000000000;
+    pthread_mutex_lock(&s_note.m);
+    while (seen == s_note.n) if (pthread_cond_timedwait(&s_note.c, &s_note.m, &t)) break;
+    const uint32_t got = (uint32_t)(s_note.n - seen);
+    seen = s_note.n;
+    pthread_mutex_unlock(&s_note.m);
+    return got;
+}
+int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+esp_err_t esp_crt_bundle_attach(void *c) { (void)c; return 0; }
+deck_state_t app_state_get(void) { return DECK_STOPPED; }
+static _Atomic uint64_t s_room = 64000000000ull; bool board_sd_space(uint64_t *a, uint64_t *f) { *a = 64000000000ull; *f = s_room; return true; }
+static atomic_bool s_wifi = true;
+bool net_on(void) { return s_wifi; }
+static atomic_int s_news;
+void net_holds_changed(void) { s_news++; }
+static void *wifi(void *a) { (void)a; for (int seen = -1;; usleep(500)) { const int n = s_news; if (n != seen) { seen = n; const net_wanted_t w = net_wanted(); if (w.need) net_tell(w, s_wifi ? NET_YES : NET_NO); } } return NULL; }
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)id; (void)d; (void)n; return 0; }
+int sv_cover(const char *id, char *p, size_t cap) { (void)id; (void)p; (void)cap; return -1; }
+static atomic_int s_now;
+void group_now(void) { s_now++; }
+
+/* ESP-TLS without the TLS, on real sockets */
+typedef struct { esp_tls_t t; int fd; } conn_t;
+esp_tls_t *esp_tls_init(void) { conn_t *c = calloc(1, sizeof *c); c->fd = -1; return &c->t; }
+int esp_tls_conn_destroy(esp_tls_t *t) { conn_t *c = (conn_t *)t; if (c->fd >= 0) close(c->fd); free(c); return 0; }
+int esp_tls_conn_new_async(const char *h, int n, int port, const esp_tls_cfg_t *cfg, esp_tls_t *t)
+{
+    conn_t *c = (conn_t *)t; char host[256], p[8]; struct addrinfo hint = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *a = NULL;
+    CHECK(cfg->is_plain_tcp);
+    snprintf(host, sizeof host, "%.*s", n, h); snprintf(p, sizeof p, "%d", port);
+    if (getaddrinfo(host, p, &hint, &a) || !a) return -1;
+    c->fd = socket(AF_INET, SOCK_STREAM, 0);
+    const bool ok = connect(c->fd, a->ai_addr, a->ai_addrlen) == 0;
+    freeaddrinfo(a);
+    fcntl(c->fd, F_SETFL, fcntl(c->fd, F_GETFL) | O_NONBLOCK);
+    return ok ? 1 : -1;
+}
+ssize_t esp_tls_conn_write(esp_tls_t *t, const void *p, size_t n) { return send(((conn_t *)t)->fd, p, n, MSG_NOSIGNAL); }
+ssize_t esp_tls_conn_read(esp_tls_t *t, void *p, size_t n) { return recv(((conn_t *)t)->fd, p, n, 0); }
+ssize_t esp_tls_get_bytes_avail(esp_tls_t *t) { (void)t; return 0; }
+esp_err_t esp_tls_get_conn_sockfd(esp_tls_t *t, int *fd) { *fd = ((conn_t *)t)->fd; return 0; }
+
+/* ================ the deck that has the songs ================ */
+typedef struct { int fd; long left; } wire_t;
+static int some(void *arg, void *b, size_t n) { const ssize_t k = recv(((wire_t *)arg)->fd, b, n < 7 ? n : 7, 0); return k > 0 ? (int)k : 0; }     /* in small pieces */
+static bool out(void *arg, const void *b, size_t n)
+{
+    wire_t *w = arg;
+    if (v->slow) usleep((useconds_t)v->slow);
+    const size_t m = w->left >= 0 && (size_t)w->left < n ? (size_t)w->left : n;
+    if (w->left >= 0) w->left -= (long)m;
+    return (!m || send(w->fd, b, m, 0) == (ssize_t)m) && m == n;
+}
+static void calm(void *arg) { (void)arg; }
+static void *one(void *arg)
+{
+    wire_t w = { .fd = (int)(intptr_t)arg, .left = -1 };
+    char peek[600] = "";
+    usleep(1000);
+    const ssize_t k = recv(w.fd, peek, sizeof peek - 1, MSG_PEEK);
+    if (k > 0) peek[k] = 0;
+    v->asked++;
+    const bool stream = strstr(peek, "/stream") != NULL;
+    if (stream) v->streams++;
+    if (strstr(peek, "Range:")) v->ranges++;
+    if (stream && v->no_file) { close(w.fd); return NULL; }
+    if (v->cuts > 0 && v->cut) { v->cuts--; w.left = v->cut; }
+    if (v->bend) { v->bend = 0; const char bad[] = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n<subsonic-response status=\"ok\"><scanStatus count=\"9\" stamp=\"zz\"/><searchResult3><song id=\"../../x\" title=\"&#0;&bad;\" suffix=\"mp3\"/><song id=\"\""; send(w.fd, bad, sizeof bad - 1, 0); shutdown(w.fd, SHUT_WR); while (recv(w.fd, peek, sizeof peek, 0) > 0) { } close(w.fd); return NULL; }
+    own_answer(&(own_io_t){ some, out, calm, &w }, PASS, "deck-a");
+    v->lends = own_lending();
+    shutdown(w.fd, SHUT_WR);
+    close(w.fd);
+    return NULL;
+}
+
+static void wav(const char *path, const char *title, const char *artist, const char *album, uint32_t secs)
+{
+    uint8_t h[44], info[400];
+    const uint32_t n = secs * 8000 * 2;
+    size_t k = 12;
+    const char *const id[] = { "INAM", "IART", "IPRD" }, *const text[] = { title, artist, album };
+    memcpy(info, "LIST", 4); memcpy(info + 8, "INFO", 4);
+    for (int i = 0; i < 3; i++) { const uint32_t l = (uint32_t)strlen(text[i]) + 1; memcpy(info + k, id[i], 4); memcpy(info + k + 4, &l, 4); memcpy(info + k + 8, text[i], l); k += 8 + l; if (k & 1) info[k++] = 0; }
+    const uint32_t l = (uint32_t)k - 8, all = 36 + n + (uint32_t)k, sixteen = 16, rate = 8000, bytes = 16000;
+    memcpy(info + 4, &l, 4);
+    memcpy(h, "RIFF", 4); memcpy(h + 4, &all, 4); memcpy(h + 8, "WAVEfmt ", 8); memcpy(h + 16, &sixteen, 4);
+    memcpy(h + 20, (uint8_t[]){ 1, 0, 1, 0 }, 4); memcpy(h + 24, &rate, 4); memcpy(h + 28, &bytes, 4); memcpy(h + 32, (uint8_t[]){ 2, 0, 16, 0 }, 4);
+    memcpy(h + 36, "data", 4); memcpy(h + 40, &n, 4);
+    char dir[300]; snprintf(dir, sizeof dir, "%s", path); *strrchr(dir, '/') = 0;
+    CHECK(rf_mkdirs(dir) == 0);
+    FILE *f = fopen(path, "wb"); CHECK(f);
+    fwrite(h, 1, 44, f);
+    for (uint32_t i = 0; i < n; i++) fputc((int)((i * 31 + secs + (i >> 9)) & 255), f);
+    fwrite(info, 1, k, f);
+    CHECK(fclose(f) == 0);
+}
+static void song_file(const char *artist, const char *album, const char *title, uint32_t secs)
+{
+    char p[300]; snprintf(p, sizeof p, TD_LIB_DIR "/%s/%s/%s.wav", artist, album, title); wav(p, title, artist, album, secs);
+}
+static void open_library(void) { CHECK(rf_mkdirs(TD_LIB_DIR) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0 && library_init_at(TD_LIB_DIR, NULL) == 0 && library_scan(NULL) == 0); }
+
+#define MANY 420
+static void deck_a(void)
+{
+    CHECK(mkdir("a", 0775) == 0 && chdir("a") == 0);
+    song_file("Ann & \"Bob\"", "Tea < Time", "Kettle > Cup", 20);
+    song_file("Both", "Shared", "On both", 11);
+    song_file("Zed", "Long", "Big one", 200);
+    for (int i = 0; i < MANY; i++) { char t[20], al[20]; snprintf(t, sizeof t, "Song %03d", i); snprintf(al, sizeof al, "Set %d", i / 20); song_file("Many", al, t, 1); }
+    FILE *c = fopen(TD_LIB_DIR "/Zed/Long/cover.jpg", "wb"); fwrite("\xFF\xD8picture", 1, 9, c); fclose(c);
+    open_library();
+    uint32_t *ids; const uint32_t n = library_card_songs(&ids);
+    CHECK(n == MANY + 3);
+    playlist_t made; CHECK(playlist_save_mix(TD_TAPE_DIR, ids, 2, &made) == 0);
+    /* prints of all but every tenth; made up, each its own */
+    CHECK(prints_open(TD_ROOT));
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t file; uint32_t ms; static uint8_t st[PRINTS_LONG * PRINT_STEP];
+        CHECK(library_next_file(ids[i], &file, &ms) == ids[i]);
+        const uint16_t k = (uint16_t)(ids[i] == 5 ? PRINTS_LONG : 1 + file % 60);
+        for (size_t b = 0; b < k * (size_t)PRINT_STEP; b++) st[b] = (uint8_t)(file >> b % 57);
+        if (i % 10) { CHECK(prints_add(file, ms, 0, st, k)); v->printed++; }
+    }
+    CHECK(prints_keep());
+    free(ids);
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK) }; socklen_t len = sizeof a;
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(bind(fd, (struct sockaddr *)&a, sizeof a) == 0 && listen(fd, 8) == 0 && getsockname(fd, (struct sockaddr *)&a, &len) == 0);
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    v->port = ntohs(a.sin_port);
+    while (!v->quit) {
+        const int s = accept(fd, NULL, NULL);
+        if (v->rescan == 1) { song_file("New", "Later", "Came later", 3); CHECK(library_scan(NULL) == 0); v->rescan = 0; }
+        if (s < 0) { usleep(2000); continue; }
+        fcntl(s, F_SETFL, 0);
+        setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+        pthread_t t; pthread_create(&t, NULL, one, (void *)(intptr_t)s); pthread_detach(t);
+    }
+    usleep(200000);
+    _exit(0);
+}
+
+/* ================ the one that plays them ================ */
+static char s_got[300000];
+static size_t ask(const char *head)           /* the whole answer, as text */
+{
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)v->port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(connect(fd, (struct sockaddr *)&a, sizeof a) == 0);
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+    send(fd, head, strlen(head), 0);
+    size_t n = 0; ssize_t k;
+    while (n < sizeof s_got - 1 && (k = recv(fd, s_got + n, sizeof s_got - 1 - n, 0)) > 0) n += (size_t)k;
+    s_got[n] = 0; close(fd);
+    return n;
+}
+static size_t get(const char *method, const char *more, const char *extra)
+{
+    char b[900]; snprintf(b, sizeof b, "GET /rest/%s?u=tapedeck&p=enc:61626364656667683233343536373839&v=1.16.1&c=x%s HTTP/1.1\r\nHost: x\r\n%s\r\n", method, more, extra);
+    return ask(b);
+}
+static bool said(const char *s) { return strstr(s_got, s) != NULL; }
+static char *between(const char *a, char *o, size_t cap) { const char *p = strstr(s_got, a); CHECK(p); p += strlen(a); snprintf(o, cap, "%.*s", (int)strcspn(p, "\""), p); return o; }
+static bool on(void) { return true; }
+static group_peer_t peer(void) { return (group_peer_t){ .name = "deck-a", .ip = { 127, 0, 0, 1 }, .port = 1, .music = (uint16_t)v->port }; }
+static bool look(void) { const group_peer_t p = peer(); return decks_look(&p, 1, PASS, false, on); }
+#define EACH(i) for (uint32_t i = 0; i < 131072 + 5000; i += i == 5000 ? 131072 - 5000 : 1)
+static uint32_t by_title(const char *t) { EACH(i) if (library_has(i) && !strcmp(library_text(i, LIB_TITLE), t)) return i; return LIB_NONE; }
+static uint32_t lent(void) { uint32_t n = 0; EACH(i) n += library_has(i) && library_lent(i); return n; }
+static uint32_t reach(void) { uint32_t n = 0; EACH(i) n += library_has(i) && decks_reach(i); return n; }
+/* its list as it was, but for the stamp: it is asked for again */
+static void stale(void) { FILE *f = fopen(TD_ROOT "/Tables/lent-deck-a.tsv", "r+b"); CHECK(f); CHECK(fseek(f, 32, SEEK_SET) == 0); fputc('x', f); fclose(f); }
+static decks_song_t wait_for(uint32_t id, char *path)
+{
+    decks_song_t s;
+    for (int i = 0; (s = decks_song(id, path)) == DECKS_COMING; i++) { CHECK(i < 8000); usleep(2000); if (s_now) { s_now = 0; look(); } }
+    return s;
+}
+static bool same(const char *a, const char *b)
+{
+    FILE *f = fopen(a, "rb"), *g = fopen(b, "rb"); CHECK(f && g);
+    int c, d; do { c = fgetc(f); d = fgetc(g); } while (c == d && c != EOF);
+    fclose(f); fclose(g); return c == d;
+}
+static int files(void) { DIR *d = opendir(TD_ROOT "/.lent"); int n = 0; for (struct dirent *e; d && (e = readdir(d));) n += e->d_name[0] != '.'; if (d) closedir(d); return n; }
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2 && chdir(argv[1]) == 0);
+    setpgid(0, 0);
+    v = mmap(NULL, sizeof *v, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+    const pid_t child = fork();
+    if (!child) deck_a();
+    while (!v->port) { CHECK(waitpid(child, NULL, WNOHANG) == 0); usleep(5000); }
+    CHECK(mkdir("b", 0775) == 0 && chdir("b") == 0);
+    song_file("Both", "Shared", "On both", 11);
+    CHECK(rf_mkdirs(TD_ROOT "/.lent") == 0);
+    fclose(fopen(TD_ROOT "/.lent/old.mp3", "wb"));
+    open_library();
+    pthread_t t; pthread_create(&t, NULL, wifi, NULL);
+
+    /* what it says, to any player */
+    ask("GET / HTTP/1.1\r\n\r\n"); CHECK(said("404"));
+    ask("GET /rest/ping HTTP/1.1\r\n\r\n"); CHECK(said("code=\"40\""));
+    ask("GET /rest/ping.view?u=tapedeck&p=wrong HTTP/1.1\r\n\r\n"); CHECK(said("code=\"40\""));
+    ask("GET /rest/stream?u=admin&p=" PASS " HTTP/1.1\r\n\r\n"); CHECK(said("code=\"40\""));
+    ask("GET /rest/ping.view?p=" PASS "&u=tapedeck HTTP/1.1\r\n\r\n"); CHECK(said("status=\"ok\"") && said("deck-a"));
+    { char h[33], b[300]; sub_md5(PASS "salt", 20, h); snprintf(b, sizeof b, "GET /rest/ping?u=tapedeck&t=%s&s=salt HTTP/1.1\r\n\r\n", h); ask(b); CHECK(said("status=\"ok\"")); }
+    { char *b = malloc(5000); memset(b, 'a', 4999); b[4999] = 0; memcpy(b, "GET /", 5); ask(b); free(b); CHECK(!said("200 OK")); }       /* a request without an end */
+    { char b[200]; strcpy(b, "GET /rest/ping?%"); ask(strcat(b, " HTTP/1.1\r\n\r\n")); CHECK(said("code=\"40\"")); }
+    get("nonsense", "", ""); CHECK(said("status=\"failed\""));
+    char id[80], al[80], ar[80];
+    get("search3", "&query=big+ONE", ""); CHECK(said("title=\"Big one\"") && !said("Kettle")); between("<song id=\"", id, sizeof id);
+    get("search3", "&query=kettle", ""); CHECK(said("Kettle &gt; Cup") && said("Ann &amp; &quot;Bob&quot;") && said("Tea &lt; Time") && said("suffix=\"wav\"") && said("duration=\"20\""));
+    get("search3", "&query=&songCount=5&songOffset=421&albumCount=0", ""); CHECK(said("<song ") && !said("<album"));
+    get("getScanStatus", "", ""); CHECK(said("count=\"423\""));
+    get("getAlbumList2", "&type=alphabeticalByName&size=500", ""); CHECK(said("Set 20") && said("name=\"Long\""));
+    get("search3", "&query=Long&songCount=0", ""); between("id=\"al-", al, sizeof al);
+    { char m[120]; snprintf(m, sizeof m, "&id=al-%s", al); get("getAlbum", m, ""); CHECK(said("Big one") && !said("Song 0")); get("getCoverArt", m, ""); CHECK(said("image/jpeg")); }
+    get("getAlbum", "&id=al-0000000000000001", ""); CHECK(said("code=\"70\""));
+    get("getArtists", "", ""); CHECK(said("<index name=\"A\">") && said("name=\"Zed\"") && said("</artists>"));
+    get("getArtists", "", ""); { const char *p = strstr(s_got, "name=\"Zed\""); CHECK(p); while (strncmp(p, "ar-", 3)) p--; snprintf(ar, sizeof ar, "&id=%.19s", p); }
+    get("getArtist", ar, ""); CHECK(said("name=\"Long\"") && !said("Set 1"));
+    get("getPlaylists", "", ""); CHECK(said("songCount=\"2\"")); between("id=\"pl-", al, sizeof al);
+    { char m[120]; snprintf(m, sizeof m, "&id=pl-%s", al); get("getPlaylist", m, ""); CHECK(said("<entry id=")); }
+    { char m[120]; snprintf(m, sizeof m, "&id=%s", id);
+      get("getSong", m, ""); CHECK(said("Big one"));
+      get("getCoverArt", m, ""); CHECK(said("image/jpeg") && said("Content-Length: 9"));
+      get("stream", m, "Range: bytes=99999999-\r\n"); CHECK(said("416") && !v->lends);                /* nobody has got a song yet */
+      size_t n = get("stream", m, "Range: bytes=10-19\r\n"); CHECK(said("206 Partial") && said("Content-Range: bytes 10-19/") && n > 14 && !memcmp(s_got + n - 14, "\r\n\r\nVEfmt ", 10));
+      get("stream", m, "Range: bytes=99999999-\r\n"); CHECK(said("416"));
+      get("stream", m, "Range: bytes=19-10\r\n"); CHECK(!said("200 OK") || said("Content-Length: "));
+      char h[700]; snprintf(h, sizeof h, "HEAD /rest/stream?u=tapedeck&p=" PASS "%s HTTP/1.1\r\n\r\n", m); n = ask(h); CHECK(said("200 OK") && n < 400); }
+    get("stream", "&id=..%2f..%2fetc%2fpasswd", ""); CHECK(said("404"));
+    static const struct { uint8_t ip[4]; bool near; } k_ip[] = { { { 192, 168, 1, 23 }, true }, { { 10, 0, 0, 1 }, true }, { { 172, 16, 0, 1 }, true }, { { 172, 31, 255, 1 }, true }, { { 172, 32, 0, 1 }, false }, { { 172, 15, 0, 1 }, false }, { { 169, 254, 3, 4 }, true },
+        { { 127, 0, 0, 1 }, true }, { { 100, 64, 0, 1 }, true }, { { 100, 127, 9, 9 }, true }, { { 100, 128, 0, 1 }, false }, { { 100, 63, 0, 1 }, false }, { { 8, 8, 8, 8 }, false }, { { 192, 169, 1, 1 }, false }, { { 0, 0, 0, 0 }, false } };
+    for (size_t i = 0; i < sizeof k_ip / sizeof *k_ip; i++) CHECK(own_local(k_ip[i].ip) == k_ip[i].near);
+    CHECK(v->lends);
+    puts("what it says: ok");
+
+    /* its songs in the other's library */
+    char path[DECKS_PATH];
+    decks_want(3, 4);                         /* before there is a group */
+    CHECK(prints_open(TD_ROOT) && decks_ready()); decks_expect(); CHECK(!decks_ready());
+    CHECK(library_count() == 1 && look() && decks_ready());
+    const uint32_t n = library_count();
+    printf("lent: %u of %u\n", (unsigned)lent(), (unsigned)n);
+    CHECK(n == MANY + 3 && lent() == MANY + 2 && library_served_count() == 0);
+    uint32_t *ids; CHECK(library_served_ids(&ids) == 0); free(ids);
+    CHECK(library_card_songs(&ids) == 1); free(ids);
+    CHECK(!look() && library_count() == n && reach() == MANY + 2);
+    /* and their prints */
+    int prints = 0;
+    for (uint32_t i = 0; i < prints_count(); i++) {
+        print_info_t p; static uint8_t st[PRINTS_LONG * PRINT_STEP];
+        CHECK(prints_get(i, &p) && library_lent(library_of_file(p.file)) && prints_read(i, 0, p.steps, st, true) == p.steps);
+        for (size_t b = 0; b < p.steps * (size_t)PRINT_STEP; b++) CHECK(st[b] == (uint8_t)(p.file >> b % 57));
+        prints++;
+    }
+    printf("prints: %d of %d\n", prints, (int)v->printed); CHECK(prints >= v->printed - 1 && prints > 370);
+    const uint32_t big = by_title("Big one"), kettle = by_title("Kettle > Cup"), both = by_title("On both");
+    CHECK(library_lent(big) && library_lent(kettle) && both != LIB_NONE && !library_served(both));
+    { char tr[SONG_ID_TEXT]; CHECK(library_track(big, tr) && !strcmp(tr, id) && library_find_track(id) == big); }
+    CHECK(!strcmp(library_text(kettle, LIB_ARTIST), "Ann & \"Bob\""));
+    /* a music server that comes and goes leaves them alone, and the other way round */
+    lib_track_t *l = calloc(1, sizeof *l);
+    snprintf(l->path, sizeof l->path, "sub:/x/1"); strcpy(l->title, "Served"); strcpy(l->artist, "S"); l->mtime = 77; l->format = 3;
+    library_serve_begin(); library_serve(l, 1); library_serve_end();
+    CHECK(library_count() == n + 1 && library_served_count() == 1 && lent() == MANY + 2);
+    v->rescan = 1; while (v->rescan) usleep(2000);
+    CHECK(look() && lent() == MANY + 3 && library_served_count() == 1 && by_title("Came later") != LIB_NONE);
+    library_unserve(); CHECK(lent() == MANY + 3 && library_served_count() == 0);
+    /* a mix of them names the songs, no files */
+    const uint32_t mix[2] = { both, big };
+    playlist_t made; CHECK(playlist_save_mix(TD_TAPE_DIR, mix, 2, &made) == 0 && playlist_load(TD_TAPE_DIR, made.name, &ids) == 2 && ids[1] == big); free(ids);
+    { char m[200]; snprintf(m, sizeof m, TD_TAPE_DIR "/%s.m3u8", made.name); FILE *f = fopen(m, "rb"); CHECK(f); char b[2000]; b[fread(b, 1, sizeof b - 1, f)] = 0; fclose(f); CHECK(strstr(b, id) && !strstr(b, "sub:")); }
+    puts("in the library: ok");
+
+    /* one to play, and the next */
+    decks_want(big, kettle);
+    CHECK(wait_for(big, path) == DECKS_HERE && same(path, "../a/" TD_LIB_DIR "/Zed/Long/Big one.wav") && strstr(path, ".wav"));
+    CHECK(wait_for(kettle, path) == DECKS_HERE && files() == 2);          /* and what was left from the last time is gone */
+    const int before = v->streams;
+    decks_want(big, kettle); usleep(50000); CHECK(v->streams == before && decks_song(big, path) == DECKS_HERE);
+    for (int i = 0; i < 6; i++) { char s[20]; snprintf(s, sizeof s, "Song %03d", i); const uint32_t x = by_title(s); decks_want(x, LIB_NONE); CHECK(wait_for(x, path) == DECKS_HERE); }
+    CHECK(files() == 3);
+    /* the connection breaks three times: it goes on from there */
+    v->cut = 700000; v->cuts = 3; v->ranges = 0;
+    decks_want(big, LIB_NONE); CHECK(wait_for(big, path) == DECKS_HERE && v->ranges == 3 && same(path, "../a/" TD_LIB_DIR "/Zed/Long/Big one.wav"));
+    v->cuts = 0;
+    /* another one is wanted meanwhile */
+    for (int i = 0; i < 4; i++) { char s[20]; snprintf(s, sizeof s, "Song %03d", 20 + i); const uint32_t x = by_title(s); decks_want(x, LIB_NONE); CHECK(wait_for(x, path) == DECKS_HERE); }
+    v->slow = 20000; decks_want(big, LIB_NONE); usleep(100000); v->slow = 0;
+    const uint32_t other = by_title("Song 099"); decks_want(other, big); CHECK(wait_for(other, path) == DECKS_HERE && wait_for(big, path) == DECKS_HERE);
+    /* no room, nobody gives it out, and then again */
+    s_room = 1000; const uint32_t s1 = by_title("Song 101"); decks_want(s1, LIB_NONE); CHECK(wait_for(s1, path) == DECKS_GONE); s_room = 64000000000ull;
+    decks_want(s1, LIB_NONE); CHECK(wait_for(s1, path) == DECKS_HERE);
+    v->no_file = 1; const uint32_t s2 = by_title("Song 102"); decks_want(s2, LIB_NONE); CHECK(wait_for(s2, path) == DECKS_GONE);
+    v->no_file = 0; decks_want(s2, LIB_NONE); CHECK(wait_for(s2, path) == DECKS_HERE);
+    puts("songs to play: ok");
+
+    /* answers that break off anywhere, or are nonsense, take nothing away */
+    const uint32_t all = lent();
+    { const group_peer_t p = peer();
+      for (int c = 1; c < 60000; c += 1 + c / 3) {
+          stale(); v->cut = c; v->cuts = 1; decks_look(&p, 1, PASS, false, on); v->cuts = 0; CHECK(lent() == all && reach() == all);
+          stale(); v->bend = 1; decks_look(&p, 1, PASS, false, on); v->bend = 0; CHECK(lent() == all); }
+      decks_look(&p, 1, PASS, false, on);
+      decks_look(&p, 1, "wrong password", false, on); CHECK(lent() == all);
+      const group_peer_t bad = { .name = "../../x", .ip = { 127, 0, 0, 1 }, .music = p.music }; const group_peer_t two[2] = { p, bad }; decks_look(two, 2, PASS, false, on); CHECK(lent() == all); }
+    /* missed once is still there; missed twice is away: its songs stay, but can't be had. sure is away at once */
+    CHECK(!decks_look(NULL, 0, PASS, false, on) && reach() == all);
+    look(); CHECK(!decks_look(NULL, 0, PASS, false, on) && reach() == all && decks_look(NULL, 0, PASS, false, on) && !reach() && lent() == all);
+    CHECK(!decks_look(NULL, 0, "", true, on));
+    { const int64_t t0 = esp_timer_get_time(); const uint32_t s3 = by_title("Song 200"); decks_want(s3, LIB_NONE); CHECK(wait_for(s3, path) == DECKS_GONE && esp_timer_get_time() - t0 < 1000000); }
+    CHECK(look() && reach() == all && by_title("Big one") == big);
+    { const uint32_t s3 = by_title("Song 200"); decks_want(s3, LIB_NONE); CHECK(wait_for(s3, path) == DECKS_HERE); }
+    CHECK(decks_look(NULL, 0, "", true, on) && !reach() && lent() == all);
+    /* its list damaged, in any way: what can be read is there, and once the other is back all of it */
+    for (int k = 0; k < 40; k++) {
+        FILE *f = fopen(TD_ROOT "/Tables/lent-deck-a.tsv", "r+b"); CHECK(f); fseek(f, 0, SEEK_END); const long n1 = ftell(f);
+        for (int i = 0; i < 1 + k * 5; i++) { fseek(f, rand() % n1, SEEK_SET); fputc(rand() & 255, f); }
+        fclose(f);
+        if (k % 8 == 0) CHECK(truncate(TD_ROOT "/Tables/lent-deck-a.tsv", rand() % n1) == 0);
+        CHECK(look()); CHECK(decks_look(NULL, 0, "", true, on));
+        stale(); look(); CHECK(lent() == all); CHECK(decks_look(NULL, 0, "", true, on));
+    }
+    /* it leaves the group */
+    CHECK(decks_forget() && !lent() && library_count() == 1 && access(TD_ROOT "/Tables/lent-deck-a.tsv", F_OK) && !decks_forget());
+    decks_want(big, LIB_NONE); CHECK(decks_song(big, path) == DECKS_GONE || !library_has(big));
+    free(l);
+    v->quit = 1;
+    int st; waitpid(child, &st, 0); CHECK(WIFEXITED(st) && !WEXITSTATUS(st));
+    puts("damage and going away: ok");
+    _exit(0);
+}

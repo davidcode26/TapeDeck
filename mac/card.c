@@ -1,7 +1,8 @@
 /* The SD card: one big file, "Tape Deck Card.img", that takes only as much room on the disk as is on the card. The firmware's
  * own FatFs works on it, with FAT32 up to 32 GB and exFAT above, as cards are sold; macOS isn't asked to mount anything. It has a partition table like any card, so while the
  * app is closed a double click in the Finder mounts it. Both at once would ruin it: whoever has it open keeps the other out.
- * In place of the file it can be a real drive or card, which drive/service.c opens. The same FatFs works on that, too. */
+ * In place of the file it can be a real drive or card, which drive/service.c opens. The same FatFs works on that, too.
+ * Or an ordinary folder of the Mac, without any card: folder.c. */
 #define CARD_C
 #include "chip.h"
 #include "card.h"
@@ -9,10 +10,12 @@
 #include "board/board.h"
 #include "diskio.h"
 #include "ff.h"
+#include "folder.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
 #include <sys/file.h>
+#include <sys/mount.h>
 #include "app/app_events.h"
 
 #define IMAGE  "Tape Deck Card.img"
@@ -25,6 +28,7 @@
  * the firmware's FatFs knows only the older table, which it reads itself. */
 static struct disk { int fd; uint64_t size; uint32_t ss; uint64_t base; bool real; } s_d[2] = { { .fd = -1 }, { .fd = -1 } };
 static pthread_rwlock_t s_io = PTHREAD_RWLOCK_INITIALIZER;
+static _Atomic bool s_folder;                           /* no disk at all */
 static _Atomic bool s_gone, s_live;                     /* pulled out, or the app quits: nothing gets through any more */
 PARTITION VolToPart[FF_VOLUMES] = { { 0, 0 }, { 1, 0 } };
 static bool io(int d, bool put, void *b, uint64_t at, uint32_t n)             /* from the start of the disk */
@@ -92,6 +96,7 @@ static void take_out(int d)
     if (s_d[d].real) mac_drive_close();
 }
 bool mac_card_live(void) { return s_live; }
+bool mac_card_folder(void) { return s_folder; }
 void mac_card_gone(void)
 {
     if (atomic_exchange(&s_gone, true)) return;
@@ -132,7 +137,7 @@ static bool s_in;
 /* A "64 GB" card holds a few percent more or less, by its maker. 5 % less here, and the file can be written to any of them.
  * Files from before that were as large as their name. */
 static uint64_t bytes_of(int gb) { return gb * (GB / 100 * 95) / (BLOCK_SECTORS * SECTOR) * (BLOCK_SECTORS * SECTOR); }
-int mac_card_gb(void) { const uint64_t n = s_d[0].size; return s_live ? 0 : (int)(n % GB ? (n + GB / 2) / (GB / 100 * 95) : n / GB); }
+int mac_card_gb(void) { const uint64_t n = s_d[0].size; return s_live || s_folder ? 0 : (int)(n % GB ? (n + GB / 2) / (GB / 100 * 95) : n / GB); }
 static bool format(int gb)
 {
     static BYTE work[65536];
@@ -205,7 +210,7 @@ static void card_out(void)                              /* the deck's card onto 
         if (ss != SECTOR) mac_tell("That drive can't take the copy", "Its blocks have another size than the card's. Nothing was changed on it.");
         else if (size < s_d[0].size) {
             char t[300];
-            snprintf(t, sizeof t, "The deck's card has %.2f GB, this one %.2f GB. Nothing was changed on it. You can copy the folder TapeDeck to it in the Finder: quit Tape Deck Sim and open the card's file.", (double)s_d[0].size / GB, (double)size / GB);
+            snprintf(t, sizeof t, "The deck's card has %.2f GB, this one %.2f GB. Nothing was changed on it. You can copy the folder TapeDeck to it in the Finder: quit Tape Deck and open the card's file.", (double)s_d[0].size / GB, (double)size / GB);
             mac_tell("That card is too small", t);
         } else {
             copy_t c = { .from = 0, .to = 1, .all = used(&a, f1), .what = "Copying the deck's card. Leave the other one in." };
@@ -299,7 +304,7 @@ static bool drive_in(int gb)                            /* gb: erased first, 0: 
 {
     uint64_t size;
     uint32_t ss;
-    if (take_after("drive.lock", true)) { ESP_LOGE("card", "another Tape Deck Sim has the drive"); mac_card_in_use(); return false; }       /* stays open: ours until the app quits */
+    if (take_after("drive.lock", true)) { ESP_LOGE("card", "another Tape Deck has the drive"); mac_card_in_use(); return false; }       /* stays open: ours until the app quits */
     int fd = gb ? mac_card_drive(CARD_ERASE, &size, &ss) : -1;
     if (fd < 0) { gb = 0; fd = mac_card_drive(CARD_LIVE, &size, &ss); }      /* not erased after all: used as it is */
     s_d[0].fd = -1;
@@ -313,13 +318,62 @@ static bool drive_in(int gb)                            /* gb: erased first, 0: 
     why_not(r);
     return false;
 }
+/* ---- a folder in its place ---- */
+#define OWN "folder"                                    /* in the app's private one */
+static void filling(double part) { mac_progress("Copying the card's songs into the folder", part); }
+static void fill_folder(void)                           /* the card's file is ours and mounted when this starts */
+{
+    char dir[1024];
+    FATFS *p;
+    DWORD n;
+    uint64_t room;
+    int kept;
+    if (!mac_folder_path(dir, sizeof dir, true)) return;
+    if (f_getfree("0:", &n, &p) != FR_OK) { mac_tell("The card can't be read", "Nothing was copied. The deck goes on with the card."); return; }
+    const uint64_t bytes = used(&s_fs, n);
+    struct statfs st;
+    room = statfs(dir, &st) ? 0 : (uint64_t)st.f_bavail * st.f_bsize;
+    if (bytes + GB > room) {
+        char t[200];
+        snprintf(t, sizeof t, "The songs and the rest need %.1f GB. Nothing was copied, and the deck goes on with the card.", (double)(bytes + GB) / GB);
+        mac_tell("There isn't enough room for the folder", t);
+        return;
+    }
+    mkdir(OWN ".new", 0700);
+    bool ok = folder_fill(dir, OWN ".new", bytes, &kept, filling);
+    mac_progress(NULL, -1);
+    if (ok) ok = !rename(OWN ".new", OWN) && mac_folder_keep();
+    fprintf(stderr, "cards: into the folder, %s, %d left out\n", ok ? "ok" : "FAILED", kept);
+    if (!ok) { mac_tell("Not all of the card could be copied", "The deck goes on with the card, where everything still is. What has been copied stays in the folder; choose it again to go on from there."); return; }
+    if (kept) {
+        char t[200];
+        snprintf(t, sizeof t, "%d files weren't copied, as the folder had others with the same names. They are still on the card.", kept);
+        mac_tell("The folder is ready", t);
+    }
+}
+static bool folder_in(void)
+{
+    char dir[1024];
+    if (take_after("drive.lock", true)) { ESP_LOGE("card", "another Tape Deck has the folder"); mac_card_in_use(); return false; }      /* stays open, as for a drive */
+    s_d[0].fd = -1;
+    while (mac_folder_path(dir, sizeof dir, false)) {
+        if (folder_use(dir, OWN)) { s_folder = true; fprintf(stderr, "cards: in a folder of the Mac\n"); mac_folder_watch(dir); return true; }
+        if (!mac_folder_again(dir)) break;
+    }
+    return false;
+}
 esp_err_t board_sd_mount(void)
 {
     if (s_in) return ESP_OK;
-    bool fresh = false, asked = false;
+    bool fresh = false, asked = false, fill = false;
     int gb = 0;
     if (s_d[0].fd < 0) {
         mac_job_t job = mac_card_job(&gb);
+        if (job == CARD_FOLDER) {
+            if (folder_in()) { s_in = true; return ESP_OK; }
+            mac_card_no_drive();
+            job = CARD_FILE;
+        }
         if (job == CARD_LIVE || job == CARD_ERASE) {
             if (drive_in(job == CARD_ERASE ? gb : 0)) { s_in = true; return ESP_OK; }
             mac_card_no_drive();
@@ -327,6 +381,7 @@ esp_err_t board_sd_mount(void)
             gb = 0;
         }
         asked = job == CARD_FORMAT;
+        fill = job == CARD_FILL;
         int e = take_after(IMAGE, job != CARD_FILE);
         struct stat st;
         if (!e && asked && !fstat(s_d[0].fd, &st) && st.st_size) {
@@ -348,11 +403,22 @@ esp_err_t board_sd_mount(void)
     const FRESULT r = f_mount(&s_fs, "0:", 1);
     if (r != FR_OK) { ESP_LOGE("card", "FatFs can't read it: %d", r); f_mount(NULL, "0:", 0); return ESP_FAIL; }
     s_in = true;
+    if (fill) {
+        fill_folder();
+        if (mac_folder_kept()) {                        /* on in the folder: the card's file is closed */
+            f_mount(NULL, "0:", 0);
+            close(s_d[0].fd);
+            s_d[0].fd = -1;
+            s_in = false;
+            return board_sd_mount();
+        }
+    }
     if (fresh) { f_setlabel("0:TAPE DECK"); if (!asked) mac_first_songs(); }
     return ESP_OK;
 }
 bool board_sd_sleep(bool on)                            /* the file stays ours */
 {
+    if (s_folder) { s_in = !on; return true; }
     if (!on) return board_sd_mount() == ESP_OK;
     if (s_in && f_mount(NULL, "0:", 0) != FR_OK) return false;
     s_in = false;
@@ -362,6 +428,7 @@ bool board_sd_space(uint64_t *total, uint64_t *free_bytes)
 {
     FATFS *fs;
     DWORD n;
+    if (s_in && s_folder) return folder_space(total, free_bytes);
     if (!s_in || f_getfree("0:", &n, &fs) != FR_OK) return false;
     *total = (uint64_t)(fs->n_fatent - 2) * fs->csize * fs->ssize;
     *free_bytes = (uint64_t)n * fs->csize * fs->ssize;
@@ -390,13 +457,13 @@ static const char *at(char *o, const char *p)           /* o: 300 */
     return o;
 }
 
-static int on_read(void *a, char *b, int n) { UINT k; return no(f_read(&((struct file *)a)->f, b, (UINT)n, &k)) ? -1 : (int)k; }
+static int on_read(void *a, char *b, int n) { UINT k; return no(dk_read(&((struct file *)a)->f, b, (UINT)n, &k)) ? -1 : (int)k; }
 static int on_write(void *a, const char *b, int n)
 {
     struct file *f = a;
     UINT k;
-    if (f->append && no(f_lseek(&f->f, f_size(&f->f)))) return -1;
-    if (no(f_write(&f->f, b, (UINT)n, &k))) return -1;
+    if (f->append && no(dk_lseek(&f->f, f_size(&f->f)))) return -1;
+    if (no(dk_write(&f->f, b, (UINT)n, &k))) return -1;
     if (!k && n) { errno = ENOSPC; return -1; }
     return (int)k;
 }
@@ -405,12 +472,12 @@ static fpos_t on_seek(void *a, fpos_t to, int from)
     FIL *f = &((struct file *)a)->f;
     to += from == SEEK_CUR ? (fpos_t)f_tell(f) : from == SEEK_END ? (fpos_t)f_size(f) : 0;
     if (to < 0) { errno = EINVAL; return -1; }
-    return no(f_lseek(f, (FSIZE_t)to)) ? -1 : (fpos_t)f_tell(f);
+    return no(dk_lseek(f, (FSIZE_t)to)) ? -1 : (fpos_t)f_tell(f);
 }
 static int on_close(void *a)
 {
     struct file *f = a;
-    const int r = no(f_close(&f->f));
+    const int r = no(dk_close(&f->f));
     pthread_mutex_lock(&s_files);
     f->used = false;
     pthread_mutex_unlock(&s_files);
@@ -429,8 +496,8 @@ FILE *card_fopen(const char *path, const char *mode)
     if (!f) { ESP_LOGE("card", "open: no free file descriptors"); errno = ENFILE; return NULL; }
     memset(&f->f, 0, sizeof f->f);
     f->append = mode[0] == 'a';
-    FRESULT r = f_open(&f->f, at(p, path), how);
-    if (r == FR_OK && f->append) r = f_lseek(&f->f, f_size(&f->f));
+    FRESULT r = dk_open(&f->f, at(p, path), how);
+    if (r == FR_OK && f->append) r = dk_lseek(&f->f, f_size(&f->f));
     if (no(r)) { pthread_mutex_lock(&s_files); f->used = false; pthread_mutex_unlock(&s_files); return NULL; }
     FILE *c = funopen(f, how & FA_READ ? on_read : NULL, how & FA_WRITE ? on_write : NULL, on_seek, on_close);
     setvbuf(c, NULL, _IOFBF, 4096);                     /* CONFIG_FATFS_VFS_FSTAT_BLKSIZE */
@@ -448,7 +515,7 @@ int card_fileno(FILE *c)
     return fd;
 }
 static FIL *of(int fd) { if (fd >= FD0 && fd < FD0 + BOARD_SD_FILES) return &s_file[fd - FD0].f; errno = EBADF; return NULL; }
-int card_fsync(int fd) { FIL *f = of(fd); return f ? no(f_sync(f)) : -1; }
+int card_fsync(int fd) { FIL *f = of(fd); return f ? no(dk_sync(f)) : -1; }
 int card_fstat(int fd, struct stat *st)
 {
     FIL *f = of(fd);
@@ -462,9 +529,9 @@ static int cut(FIL *f, off_t n)                         /* only shorter: the dec
 {
     if (n < 0 || (FSIZE_t)n > f_size(f)) { errno = EINVAL; return -1; }
     const FSIZE_t was = f_tell(f);
-    FRESULT r = f_lseek(f, (FSIZE_t)n);
-    if (r == FR_OK) r = f_truncate(f);
-    if (r == FR_OK && was < (FSIZE_t)n) r = f_lseek(f, was);
+    FRESULT r = dk_lseek(f, (FSIZE_t)n);
+    if (r == FR_OK) r = dk_truncate(f);
+    if (r == FR_OK && was < (FSIZE_t)n) r = dk_lseek(f, was);
     return no(r);
 }
 int card_ftruncate(int fd, off_t n) { FIL *f = of(fd); return f ? cut(f, n) : -1; }
@@ -472,8 +539,8 @@ int card_truncate(const char *path, off_t n)
 {
     char p[300];
     FIL *f = calloc(1, sizeof *f);
-    int r = no(f_open(f, at(p, path), FA_READ | FA_WRITE));
-    if (!r) { r = cut(f, n); if (no(f_close(f))) r = -1; }
+    int r = no(dk_open(f, at(p, path), FA_READ | FA_WRITE));
+    if (!r) { r = cut(f, n); if (no(dk_close(f))) r = -1; }
     free(f);
     return r;
 }
@@ -482,7 +549,7 @@ int card_stat(const char *path, struct stat *st)
     char p[300];
     FILINFO i = { .fattrib = AM_DIR };
     at(p, path);
-    if (p[2] && strcmp(p, "0:/") && no(f_stat(p, &i))) return -1;
+    if (p[2] && strcmp(p, "0:/") && no(dk_stat(p, &i))) return -1;
     memset(st, 0, sizeof *st);
     st->st_size = (off_t)i.fsize;
     st->st_mode = (i.fattrib & AM_DIR ? S_IFDIR : S_IFREG) | 0777;
@@ -491,28 +558,28 @@ int card_stat(const char *path, struct stat *st)
     return 0;
 }
 int card_access(const char *path, int how) { (void)how; struct stat st; return card_stat(path, &st); }
-int card_mkdir(const char *path, mode_t mode) { (void)mode; char p[300]; return no(f_mkdir(at(p, path))); }
-int card_remove(const char *path) { char p[300]; return no(f_unlink(at(p, path))); }
-int card_rename(const char *from, const char *to) { char p[300], q[300]; return no(f_rename(at(p, from), at(q, to))); }
+int card_mkdir(const char *path, mode_t mode) { (void)mode; char p[300]; return no(dk_mkdir(at(p, path))); }
+int card_remove(const char *path) { char p[300]; return no(dk_unlink(at(p, path))); }
+int card_rename(const char *from, const char *to) { char p[300], q[300]; return no(dk_rename(at(p, from), at(q, to))); }
 
 struct dir { FF_DIR d; struct dirent e; };
 DIR *card_opendir(const char *path)
 {
     char p[300];
     struct dir *d = calloc(1, sizeof *d);
-    if (no(f_opendir(&d->d, at(p, path)))) { free(d); return NULL; }
+    if (no(dk_opendir(&d->d, at(p, path)))) { free(d); return NULL; }
     return (DIR *)(void *)d;
 }
 struct dirent *card_readdir(DIR *dir)
 {
     struct dir *d = (struct dir *)(void *)dir;
     FILINFO i;
-    if (no(f_readdir(&d->d, &i)) || !i.fname[0]) return NULL;
+    if (no(dk_readdir(&d->d, &i)) || !i.fname[0]) return NULL;
     snprintf(d->e.d_name, sizeof d->e.d_name, "%s", i.fname);
     d->e.d_type = i.fattrib & AM_DIR ? DT_DIR : DT_REG;
     return &d->e;
 }
-int card_closedir(DIR *dir) { struct dir *d = (struct dir *)(void *)dir; const int r = no(f_closedir(&d->d)); free(d); return r; }
+int card_closedir(DIR *dir) { struct dir *d = (struct dir *)(void *)dir; const int r = no(dk_closedir(&d->d)); free(d); return r; }
 
 /* ---- from the Mac onto it ---- */
 _Atomic bool mac_card_stop;

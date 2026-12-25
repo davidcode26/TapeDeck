@@ -19,6 +19,7 @@ typedef struct snd snd_t;
 #define SND_AHEAD_MS 40
 #define SND_KEEP_MS 10
 #endif
+#define SND_STAY_MS 30                                  /* so much isn't taken back when another song comes */
 snd_t *snd_out(uint32_t rate, uint8_t ch, uint32_t queue_ms, const char *uid);
 snd_t *snd_in(uint32_t rate, const char *uid);                                /* mono */
 size_t snd_write(snd_t *s, const int16_t *pcm, size_t frames, uint32_t ms);   /* waits so long for room; frames taken */
@@ -74,9 +75,15 @@ void mac_card_in_use(void);                             /* macOS has it mounted 
 void mac_first_songs(void);                             /* the card is new and empty */
 bool mac_card_trash(const char *file);
 /* what the menu has asked for before the app started itself anew. FORMAT, OUT and IN are done once; LIVE stays */
-typedef enum { CARD_FILE, CARD_FORMAT, CARD_OUT, CARD_IN, CARD_LIVE, CARD_ERASE } mac_job_t;
+typedef enum { CARD_FILE, CARD_FORMAT, CARD_OUT, CARD_IN, CARD_LIVE, CARD_ERASE, CARD_FOLDER, CARD_FILL } mac_job_t;
 mac_job_t mac_card_job(int *gb);                        /* gb, to erase a drive: up to 32 means FAT32, over that exFAT */
 int  mac_card_drive(mac_job_t j, uint64_t *size, uint32_t *sector);           /* the drive it is about, open; asks the user what it must. -1: not to be had */
+/* folder.m */
+bool mac_folder_path(char *o, size_t cap, bool next);   /* the folder in use; next: the one a card is to be copied into */
+bool mac_folder_keep(void);                             /* that one is in use from now on */
+bool mac_folder_kept(void);
+bool mac_folder_again(const char *dir);                 /* it can't be opened: true, try once more, maybe with another one */
+void mac_folder_watch(const char *dir);                 /* the library looks again when files have come or gone */
 void mac_card_erased(void);                             /* the drive in use: its marks are others now */
 void mac_card_no_drive(void);                           /* from now on the file again */
 void mac_tell(const char *what, const char *more);      /* and waits until it is read */
@@ -92,6 +99,7 @@ void mac_drive_gone(void);                              /* main.m: it was pulled
 /* card.c */
 int  mac_card_gb(void);
 bool mac_card_put(const char *from, const char *to);
+bool mac_card_folder(void);                             /* it works in a folder of the Mac, see folder.c */
 bool mac_card_live(void);                               /* the deck works on a real drive */
 void mac_card_gone(void);
 void mac_card_end(void);                                /* the app quits */

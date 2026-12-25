@@ -35,4 +35,19 @@ int   card_closedir(DIR *d);
 #define opendir(p)      card_opendir(p)
 #define readdir(d)      card_readdir(d)
 #define closedir(d)     card_closedir(d)
+/* and what goes to FatFs directly, to folder.c: a folder of the Mac can be in the card's place */
+#define f_open      dk_open
+#define f_close     dk_close
+#define f_read      dk_read
+#define f_write     dk_write
+#define f_lseek     dk_lseek
+#define f_truncate  dk_truncate
+#define f_sync      dk_sync
+#define f_opendir   dk_opendir
+#define f_closedir  dk_closedir
+#define f_readdir   dk_readdir
+#define f_mkdir     dk_mkdir
+#define f_unlink    dk_unlink
+#define f_rename    dk_rename
+#define f_stat      dk_stat
 #endif

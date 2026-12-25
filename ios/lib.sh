@@ -22,9 +22,9 @@ IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
-APP := -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DMAC_SSID='"This iPhone"' \
+APP := ${TD_STORE:+-DTD_STORE }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DMAC_SSID='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
-       -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500
+       -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -isystem \$(LV) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)

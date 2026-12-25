@@ -3,6 +3,8 @@
  * The Tape Decks that belong together (docs/SYNC.md, 5). Whoever has the group's code is in it. While the network is there, each
  * finds the others on it, asks them now and then what is new (net/share.h), and answers when it is asked. No device is in charge.
  *
+ * While it is in a group a deck also gives out its songs, by its own music server, and plays those of the others (server/decks.h).
+ *
  * Changes are announced as TD_EVT_GROUP; it says what has come. The code is in the deck's flash, not encrypted.
  */
 #include "net/share.h"
@@ -16,6 +18,8 @@ typedef struct {
     char     me[40];
     int      n;                              /* how many others were there last time */
     char     name[GROUP_MOST][40];
+    uint16_t music;                          /* the port of this deck's own music server (server/own.h); 0: not now */
+    char     pass[17];                       /* and its password, for other players. It doesn't give the code away */
     uint32_t ago_s;                          /* since everything was fetched from one of them; UINT32_MAX: not yet */
 } group_info_t;
 
@@ -33,6 +37,6 @@ bool group_can_scan(void);
 void group_scan(void);                       /* joins, as TD_EVT_UI_GROUP */
 
 /* ---- finding each other: Bonjour, by mac/bonjour.c in the apps ---- */
-typedef struct { char name[40]; uint8_t ip[4]; uint16_t port; } group_peer_t;
-void group_show(const char *name, const char *tag, uint16_t port);       /* port 0: no longer */
+typedef struct { char name[40]; uint8_t ip[4]; uint16_t port, music; } group_peer_t;     /* music: where its music server is; 0: it has none */
+void group_show(const char *name, const char *tag, uint16_t port, uint16_t music);       /* port 0: no longer */
 int  group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bool (*go_on)(void));      /* waits a few seconds */

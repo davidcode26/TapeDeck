@@ -1,15 +1,22 @@
 #include "net/group.h"
 #include "app/app_events.h"
+#include "app/app_state.h"
 #include "lib/device.h"
 #include "lib/extras.h"
 #include "lib/history.h"
+#include "lib/playlist.h"
+#include "lib/tapes.h"
 #include "net/net_hold.h"
 #include "net/net_wifi.h"
+#include "play/player.h"
+#include "server/decks.h"
+#include "server/own.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -26,8 +33,14 @@
 
 static const char *TAG = "group";
 #define STACK    (10 * 1024)
+#ifndef LEAD_LOW
+#define LEAD_LOW 60                         /* ms: the sound that plays here is running short (as in work/jobs.c) */
+#endif
 #define EVERY_S  60
 #define CALL_S   4                           /* whoever doesn't pick up by then isn't there: a phone that sleeps, say */
+#define MUSIC_PORT 4540                      /* if nobody else on this device has it */
+#define MET_S    180                         /* whoever wasn't seen for so long may have another address now */
+#define PLAYERS  3                           /* connections to the music server at the same time; more wait */
 #define QUIET_S  15                          /* a connection that says nothing for so long is over */
 
 static SemaphoreHandle_t s_lock;             /* everything down to s_fetched */
@@ -40,7 +53,9 @@ static int64_t       s_fetched;              /* us; 0: not yet */
 static _Atomic bool  s_in, s_net, s_rest, s_busy;
 static bool there(void) { return s_in && s_net && !s_rest; }
 static _Atomic uint32_t s_asked;             /* goes up with every change of the group */
-static TaskHandle_t  s_asks, s_answers;
+static TaskHandle_t  s_asks, s_answers, s_music;
+static _Atomic uint16_t s_music_port;
+static QueueHandle_t s_calls;
 static net_hold_t   *s_hold;                 /* the asking task's */
 
 static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -48,7 +63,7 @@ static void unlock(void) { xSemaphoreGive(s_lock); }
 static void tell(uint8_t news) { td_post(TD_EVT_GROUP, &news, sizeof news); }
 
 /* ---- a connection ---- */
-typedef struct { int fd; uint32_t asked; int quiet_s; } wire_t;
+typedef struct { int fd; uint32_t asked; int quiet_s; uint8_t ip[4]; } wire_t;       /* ip: who called */
 static bool ready(const wire_t *w, bool out)                               /* a second at a time, so that leaving doesn't have to wait */
 {
     for (int i = 0; i < w->quiet_s; i++) {
@@ -89,14 +104,143 @@ static void by_chance(void *b, size_t n) { esp_fill_random(b, n); }
 static void no_waiting(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
 static share_t *new_share(void) { return heap_caps_malloc(sizeof(share_t), MALLOC_CAP_SPIRAM); }
 
+/* ---- the music server's connections ---- */
+/* The password of the group's music servers: made of the key, which can't be found out from it */
+static void music_pass(const uint8_t *key, char out[OWN_PASS])
+{
+    uint8_t k[SEAL_KEY];
+    seal_derive(k, key, (const uint8_t *)"tape deck music.");
+    for (int i = 0; i < OWN_PASS - 1; i++) out[i] = "abcdefghijkmnpqrstuvwxyz23456789"[k[i] & 31];
+    out[OWN_PASS - 1] = 0;
+}
+/* a socket that takes calls, and its port. -1: not now */
+static int open_port(uint16_t want, int most, uint16_t *port)
+{
+    struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons(want) };
+    socklen_t n = sizeof a;
+    const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) return -1;
+    if (want) setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &(int){ 1 }, sizeof(int));
+    if (bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, most) || getsockname(fd, (struct sockaddr *)&a, &n)) { close(fd); return -1; }
+    no_waiting(fd);
+    *port = ntohs(a.sin_port);
+    return fd;
+}
+/* The next call, -1: none within a second. *lost: iOS takes the socket away from an app that sleeps: a new one is needed */
+static int take_call(int fd, bool *lost, uint8_t ip[4])
+{
+    fd_set f;
+    FD_ZERO(&f);
+    FD_SET(fd, &f);
+    struct timeval t = { .tv_sec = 1 };
+    const int r = select(fd + 1, &f, NULL, NULL, &t);
+    struct sockaddr_in from = { 0 };
+    socklen_t fn = sizeof from;
+    *lost = false;
+    if (r == 0) return -1;
+    const int c = r > 0 ? accept(fd, (struct sockaddr *)&from, &fn) : -1;
+    if (c < 0) { *lost = r < 0 || (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED); return -1; }
+#ifdef SO_NOSIGPIPE
+    setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+#endif
+    memcpy(ip, &from.sin_addr, 4);
+    no_waiting(c);
+    return c;
+}
+static int wire_some(void *arg, void *buf, size_t n)
+{
+    const wire_t *w = arg;
+    while (ready(w, false)) {
+        const ssize_t k = recv(w->fd, buf, n, 0);
+        if (k > 0) return (int)k;
+        if (k == 0 || (errno != EAGAIN && errno != EINTR)) break;
+    }
+    return 0;
+}
+static void calm(void *arg) { (void)arg; for (int i = 0; i < 50 && player_lead_ms() < LEAD_LOW; i++) vTaskDelay(pdMS_TO_TICKS(20)); }
+
+/* ---- who is in the group: by their addresses, as they were found, and of those that have synced (they know the key) ---- */
+static struct { uint8_t ip[4]; int64_t when; } s_met[2 * GROUP_MOST];      /* with the lock; when: 0: none */
+static _Atomic uint32_t s_seen;              /* how often it was looked who is there */
+static _Atomic int64_t s_seen_at;
+static void met(const uint8_t ip[4])
+{
+    int at = 0;
+    lock();
+    for (int i = 0; i < 2 * GROUP_MOST; i++) {
+        if (s_met[i].when && !memcmp(s_met[i].ip, ip, 4)) { at = i; break; }
+        if (s_met[i].when < s_met[at].when) at = i;
+    }
+    memcpy(s_met[at].ip, ip, 4);
+    s_met[at].when = esp_timer_get_time();
+    unlock();
+}
+static bool have_met(const uint8_t ip[4])
+{
+    bool yes = false;
+    lock();
+    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= s_met[i].when && !memcmp(s_met[i].ip, ip, 4) && esp_timer_get_time() - s_met[i].when < MET_S * 1000000ll;
+    unlock();
+    return yes;
+}
+static bool member(const uint8_t ip[4])
+{
+    if (have_met(ip)) return true;
+    if (esp_timer_get_time() - s_seen_at < 10 * 1000000ll) return false;       /* strangers don't keep it busy */
+    const uint32_t seen = s_seen;                                              /* perhaps it has just come */
+    group_now();
+    for (int i = 0; i < 80 && s_seen == seen && there(); i++) vTaskDelay(pdMS_TO_TICKS(100));
+    return have_met(ip);
+}
+static void player_in_task(void *arg)
+{
+    (void)arg;
+    for (wire_t w;;) {
+        if (xQueueReceive(s_calls, &w, portMAX_DELAY) != pdTRUE) continue;
+        if (!app_settings()->others_play && !member(w.ip)) { ESP_LOGI(TAG, "a player that isn't in the group asked"); close(w.fd); continue; }
+        char me[40], pass[OWN_PASS];
+        lock();
+        snprintf(me, sizeof me, "%s", s_info.me);
+        music_pass(s_key, pass);
+        unlock();
+        own_answer(&(own_io_t){ wire_some, wire_write, calm, &w }, pass, me);
+        shutdown(w.fd, SHUT_WR);
+        close(w.fd);
+    }
+}
+static void music_task(void *arg)
+{
+    (void)arg;
+    int fd = -1;
+    uint32_t asked = 0;
+    for (;;) {
+        if (fd >= 0 && (!there() || asked != s_asked)) { close(fd); fd = -1; s_music_port = 0; }
+        if (!there()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (fd < 0) {
+            uint16_t port;
+            asked = s_asked;
+            if ((fd = open_port(MUSIC_PORT, 4, &port)) < 0 && (fd = open_port(0, 4, &port)) < 0) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
+            s_music_port = port;
+            ESP_LOGI(TAG, "its songs at port %u", port);
+        }
+        bool lost;
+        wire_t w = { .asked = asked, .quiet_s = QUIET_S };
+        w.fd = take_call(fd, &lost, w.ip);
+        if (w.fd >= 0 && !own_local(w.ip)) close(w.fd);              /* from the internet: never */
+        else if (w.fd >= 0 && xQueueSend(s_calls, &w, pdMS_TO_TICKS(2000)) != pdTRUE) close(w.fd);
+        if (lost) { close(fd); fd = -1; s_music_port = 0; vTaskDelay(pdMS_TO_TICKS(500)); }
+    }
+}
+
 /* ---- answering ---- */
 static void answer_task(void *arg)
 {
     (void)arg;
     int fd = -1;
     uint32_t asked = 0;
+    uint16_t port = 0, music = 0;
     for (;;) {
-        if (fd >= 0 && (!there() || asked != s_asked)) { close(fd); fd = -1; group_show("", "", 0); }
+        if (fd >= 0 && (!there() || asked != s_asked)) { close(fd); fd = -1; group_show("", "", 0, 0); }
         if (!there()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
         char me[40], tag[SHARE_TAG], root[128];
         uint8_t key[SEAL_KEY];
@@ -108,40 +252,23 @@ static void answer_task(void *arg)
         unlock();
         share_tag(key, tag);
         if (fd < 0) {
-            struct sockaddr_in a = { .sin_family = AF_INET };
-            socklen_t n = sizeof a;
-            fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-            if (fd < 0 || bind(fd, (struct sockaddr *)&a, sizeof a) || listen(fd, 2) || getsockname(fd, (struct sockaddr *)&a, &n)) {
-                if (fd >= 0) close(fd);
-                fd = -1;
-                vTaskDelay(pdMS_TO_TICKS(3000));
-                continue;
-            }
-            no_waiting(fd);
-            group_show(me, tag, ntohs(a.sin_port));
-            ESP_LOGI(TAG, "%s answers at port %d", me, ntohs(a.sin_port));
-        }
-        fd_set f;
-        FD_ZERO(&f);
-        FD_SET(fd, &f);
-        struct timeval t = { .tv_sec = 1 };
-        const int r = select(fd + 1, &f, NULL, NULL, &t);
-        if (r == 0) continue;
-        wire_t w = { .fd = r > 0 ? accept(fd, NULL, NULL) : -1, .asked = asked, .quiet_s = QUIET_S };
-        if (w.fd < 0) {                      /* iOS takes the socket away from an app that sleeps: a new one */
-            if (r < 0 || (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED)) { close(fd); fd = -1; group_show("", "", 0); vTaskDelay(pdMS_TO_TICKS(500)); }
-            continue;
-        }
-#ifdef SO_NOSIGPIPE
-        setsockopt(w.fd, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
-#endif
-        no_waiting(w.fd);
+            for (int i = 0; i < 20 && !s_music_port && there(); i++) vTaskDelay(pdMS_TO_TICKS(100));       /* so that it is said only once */
+            if ((fd = open_port(0, 2, &port)) < 0) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
+            group_show(me, tag, port, music = s_music_port);
+            ESP_LOGI(TAG, "%s answers at port %d", me, port);
+        } else if (music != s_music_port) group_show(me, tag, port, music = s_music_port);
+        bool lost;
+        wire_t w = { .asked = asked, .quiet_s = QUIET_S };
+        w.fd = take_call(fd, &lost, w.ip);
+        if (lost) { close(fd); fd = -1; group_show("", "", 0, 0); vTaskDelay(pdMS_TO_TICKS(500)); }
+        if (w.fd < 0) continue;
         share_t *s = new_share();
         if (s) {
             bool news;
             const share_end_t e = share_answer(s, &(share_io_t){ wire_read, wire_write, by_chance, &w }, key, root, me, &news);
             if (e == SHARE_STRANGER) ESP_LOGW(TAG, "a stranger asked");
-            else if (news) group_now();
+            else if (e == SHARE_OK) met(w.ip);
+            if (news) group_now();
         }
         heap_caps_free(s);
         close(w.fd);
@@ -149,7 +276,12 @@ static void answer_task(void *arg)
 }
 
 /* ---- asking ---- */
-static uint32_t own_news(void) { return history_own() + extras_own(); }
+static uint32_t own_news(void) { return history_own() + extras_own() + tapes_own() + playlist_changes(); }
+static uint8_t tapes(void)                    /* 4: other tapes are here now */
+{
+    const deck_state_t st = app_state_get();
+    return tapes_look(st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY) ? 4 : 0;
+}
 static uint32_t s_look_asked;
 static bool look_on(void) { return there() && s_look_asked == s_asked; }
 
@@ -189,7 +321,13 @@ static void ask_task(void *arg)
     for (;;) {
         if (s_in && !s_hold) s_hold = net_acquire(on_net, NULL);
         if (!s_in && s_hold) { net_release(s_hold); s_hold = NULL; s_net = false; }
-        if (!there()) { tell(0); ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
+        if (!there()) {                      /* without a network, what changes is still written down when it does */
+            const bool alone = s_in && !s_rest;
+            const bool less = !s_in ? decks_forget() : !s_rest && decks_look(NULL, 0, "", true, there);
+            tell((uint8_t)((alone ? tapes() : 0) | (less ? 4 : 0)));
+            ulTaskNotifyTake(pdTRUE, alone ? pdMS_TO_TICKS(EVERY_S * 1000) : portMAX_DELAY);
+            continue;
+        }
         char me[40], tag[SHARE_TAG], root[128];
         uint8_t key[SEAL_KEY];
         lock();
@@ -202,8 +340,14 @@ static void ask_task(void *arg)
         s_busy = true;
         const int n = group_look(me, tag, peer, look_on);
         ESP_LOGI(TAG, "%d others here", n);
+        for (int i = 0; i < n; i++) met(peer[i].ip);
+        s_seen_at = esp_timer_get_time();
+        s_seen++;
+        char pass[OWN_PASS];
+        music_pass(key, pass);
+        uint8_t news = tapes();
+        if (look_on() && decks_look(peer, n, pass, false, look_on)) { news |= 4; tell(4); }
         const uint32_t own = own_news();
-        uint8_t news = 0;
         bool bad = false, good = false, more = false;
         for (int i = 0; i < n && look_on(); i++) {
             share_got_t got;
@@ -214,6 +358,7 @@ static void ask_task(void *arg)
             if (e == SHARE_OK) good = true; else bad = true;
         }
         if (good && !bad) told = own;
+        if (news & 1) news |= tapes();
         s_busy = false;
         lock();
         if (asked == s_asked) {
@@ -249,9 +394,14 @@ static bool enter(const char *code)
     s_fetched = 0;
     s_trouble = false;
     s_asked++;
+    memset(s_met, 0, sizeof s_met);
     s_in = true;
     unlock();
+    decks_expect();
     if (!s_asks && xTaskCreatePinnedToCoreWithCaps(ask_task, "group", STACK, NULL, 2, &s_asks, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) s_asks = NULL;
+    if (!s_calls && (s_calls = xQueueCreateWithCaps(2, sizeof(wire_t), MALLOC_CAP_SPIRAM)))
+        for (int i = 0; i < PLAYERS; i++) xTaskCreatePinnedToCoreWithCaps(player_in_task, "music_out", STACK, NULL, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_calls && !s_music && xTaskCreatePinnedToCoreWithCaps(music_task, "music_in", 4096, NULL, 2, &s_music, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) s_music = NULL;
     if (!s_answers && xTaskCreatePinnedToCoreWithCaps(answer_task, "group_in", STACK, NULL, 2, &s_answers, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) s_answers = NULL;
     group_now();
     return true;
@@ -286,6 +436,7 @@ void group_leave(void)
     lock();
     s_in = false;
     s_asked++;
+    memset(s_met, 0, sizeof s_met);
     memset(s_key, 0, sizeof s_key);
     s_info.code[0] = 0;
     s_info.n = 0;
@@ -301,6 +452,7 @@ void group_info(group_info_t *out)
     if (!s_lock) return;
     lock();
     *out = s_info;
+    if (s_in && s_music_port) { out->music = s_music_port; if (app_settings()->others_play) music_pass(s_key, out->pass); }
     out->ago_s = s_fetched ? (uint32_t)((esp_timer_get_time() - s_fetched) / 1000000) : UINT32_MAX;
     out->state = !s_in ? GROUP_NONE : !s_net ? GROUP_NO_WIFI : s_busy ? GROUP_BUSY : s_trouble ? GROUP_TROUBLE : s_info.n ? GROUP_FINE : GROUP_ALONE;
     unlock();
@@ -310,6 +462,6 @@ void group_info(group_info_t *out)
 bool group_can_scan(void) { return false; }
 void group_scan(void) {}
 /* the boards find each other once they have Bluetooth pairing (docs/SYNC.md, 8) */
-void group_show(const char *name, const char *tag, uint16_t port) { (void)name; (void)tag; (void)port; }
+void group_show(const char *name, const char *tag, uint16_t port, uint16_t music) { (void)name; (void)tag; (void)port; (void)music; }
 int  group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bool (*go_on)(void)) { (void)me; (void)tag; (void)out; (void)go_on; return 0; }
 #endif

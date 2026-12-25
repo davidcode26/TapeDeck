@@ -20,6 +20,8 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 int sv_cover(const char *id, char *path, size_t cap) { (void)id; (void)path; (void)cap; return 0; }
 
+#include "server/decks.h"
+decks_song_t decks_song(uint32_t id, char path[DECKS_PATH]) { (void)id; (void)path; return DECKS_GONE; }
 static char s_top[300], s_root[340], s_lib[360];
 static const char *at(const char *rel) { static char p[4][700]; static int k; char *o = p[k++ & 3]; snprintf(o, 700, "%s/%s", s_lib, rel); return o; }
 static bool there(const char *p) { struct stat st; return stat(p, &st) == 0; }
@@ -213,6 +215,25 @@ int main(int argc, char **argv)
     CHECK(lyrics_load(t.path, &l) && l.timed && l.n == 2 && l.line[0].ms == 1000); lyrics_free(&l);
     put_text(known(in, ".lrc"), "[length:0:14.00]\n" TIMED);
     CHECK(!lyrics_load(t.path, &l));
+
+    /* a song that only another device has: what is found for it here is kept without a file, with its length, and goes on to the others */
+    {
+        lib_track_t *k = calloc(1, sizeof *k);
+        snprintf(k->path, sizeof k->path, LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"); strcpy(k->title, "Far"); strcpy(k->artist, "Away"); k->duration_ms = 61000; k->mtime = 1; k->served = true; k->format = MF_FLAC;
+        library_lend_begin(); CHECK(library_serve(k, 1) == 1); library_lend_end();
+        const uint32_t far = library_find(k->path); char to[300];
+        CHECK(library_lent(far) && !lyrics_load(k->path, &l) && extras_keep_words(far, TIMED) && lyrics_load(k->path, &l) && l.timed); lyrics_free(&l);
+        CHECK(same(known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".lrc"), "[length:1:01.00]\n" TIMED));
+        put_text(known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".lrc"), "[length:0:14.00]\n" TIMED);          /* for another length: replaced */
+        CHECK(!lyrics_load(k->path, &l) && extras_keep_words(far, TIMED) && lyrics_load(k->path, &l)); lyrics_free(&l);
+        CHECK(extras_place(far, false, to) && !strcmp(to, known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".jpg")));
+        put_file(to, s_big, s_nbig); CHECK(library_get(far, k) && cover_load(k, &img, &len)); free(img);
+        const uint32_t was = extras_own(); extras_found(far, true); CHECK(extras_own() != was);
+        extras_want_t w = { .track = "3f5fc00f-76c8-5b15-b434-eab50058e178", .words = true, .timed = true };
+        uint8_t *b = extras_give(&w, &len); CHECK(b && lyrics_stamped((char *)b)); free(b);
+        CHECK(!extras_keep_words(LIB_NONE, TIMED));
+        free(k);
+    }
 
     /* names from outside can't lead anywhere */
     extras_want_t bad = { .track = "../../../device.txt" };

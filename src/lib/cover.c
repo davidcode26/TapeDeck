@@ -1,6 +1,7 @@
 #include "lib/cover.h"
 #include "lib/lyrics_find.h"
 #include "play/media_read.h"
+#include "server/decks.h"
 #include "server/server.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,17 +24,22 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
     return false;
 }
 
+static uint8_t *(*s_elsewhere)(const char *song, size_t *len);
+
 cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len)
 {
     if (!t->served) return cover_load(t, img, len) ? COVER_HERE : COVER_NONE;
     char p[128];
     *img = NULL;
     *len = 0;
+    if (library_lent(t->id)) {               /* in its file, once that is here, or among those the group shares */
+        if (decks_song(t->id, p) == DECKS_HERE && media_cover(p, img, len) == 0 && *img) return COVER_HERE;
+        return s_elsewhere && (*img = s_elsewhere(t->path, len)) ? COVER_HERE : COVER_NONE;
+    }
     const int there = sv_cover(library_text(t->id, LIB_COVER), p, sizeof p);
     return there > 0 && from_file(p, img, len) ? COVER_HERE : there ? COVER_NONE : COVER_LATER;
 }
 
-static uint8_t *(*s_elsewhere)(const char *song, size_t *len);
 void cover_elsewhere(uint8_t *(*find)(const char *song, size_t *len)) { s_elsewhere = find; }
 
 bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)

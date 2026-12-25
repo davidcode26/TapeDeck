@@ -278,6 +278,8 @@ void sub_tag(void *ctx, const char *name, const char *key, const char *v)
         else if (!strcmp(key, "discNumber")) s->disc = small(v);
         else if (!strcmp(key, "duration")) s->seconds = (uint32_t)strtoul(v, NULL, 10);
         else if (!strcmp(key, "size")) s->size = strtoull(v, NULL, 10);
+        else if (!strcmp(key, "ms")) s->ms = (uint32_t)strtoul(v, NULL, 10);
+        else if (!strcmp(key, "file")) s->file = strtoull(v, NULL, 16);
         else if (!strcmp(key, "isDir")) r->dir = !strcmp(v, "true");
     }
 }

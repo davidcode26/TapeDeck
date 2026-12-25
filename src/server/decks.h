@@ -1,0 +1,29 @@
+#pragma once
+/*
+ * Songs that are on another Tape Deck of the group (docs/SYNC.md, 7). Each deck has a music server of its own (server/own.h). What the
+ * others have that isn't on this card stands in the library as "lent" songs (lib/library.h), under the track ID it has there. So
+ * history, tapes and search find them like any other. The lists are kept (Tables/lent-<deck>.tsv), so the songs of a deck that isn't
+ * here now stay, only paler; they go when this one leaves the group.
+ *
+ * Their prints are fetched, too, a few songs at a time: then such a song is recognized when it is on in the room (audio/ear).
+ *
+ * To be played, a song's file is fetched as it is, all of it, into TapeDeck/.lent, and then it is a file like any other: every format,
+ * winding, cross-fades. The next one is fetched while one plays. Only the last few stay, until the deck restarts: nothing is
+ * copied into the library.
+ */
+#include "lib/library.h"
+#include "net/group.h"
+
+/* For the group's asking task: who is there now, and their login. Asks them what they have, if that has changed. sure: nobody can be
+ * there, as there is no network; else whoever is missed only once is still counted. true: the library has changed */
+bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*go_on)(void));
+bool decks_forget(void);                     /* it has left the group: their songs go, and the lists. true: there were some */
+void decks_expect(void);                     /* it is in a group: there may be lists, which decks_look is going to read */
+bool decks_ready(void);                      /* they have been read, or there are none. Until then a print may be of a song that isn't known yet */
+bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there? */
+
+typedef enum { DECKS_COMING, DECKS_HERE, DECKS_GONE } decks_song_t;      /* GONE: nobody who has it answered */
+#define DECKS_PATH 128
+/* The player's: these two are wanted, the first one first; LIB_NONE: none. One that was GONE is tried again. Ones that aren't lent are left out */
+void         decks_want(uint32_t now, uint32_t next);
+decks_song_t decks_song(uint32_t id, char path[DECKS_PATH]);              /* path: only if it is HERE */

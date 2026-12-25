@@ -17,6 +17,7 @@
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "lib/extras.h"
+#include "lib/tapes.h"
 #include "lib/history.h"
 #include "lib/plays.h"
 #include "app/clock.h"
@@ -80,6 +81,7 @@ void app_main(void)
         labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
         extras_init(TD_ROOT);
+        tapes_init(TD_ROOT, TD_TAPE_DIR);
         plays_init(TD_ROOT);
         history_ids(library_ids);
         history_on_played(library_heard);

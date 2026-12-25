@@ -41,7 +41,7 @@ typedef struct {
     int           year, month;      /* 0, 0: the entries without a date, all under day 1 */
     char         *text;
     hist_entry_t *e;                /* in time order */
-    uint32_t     *list;
+    uint32_t     *list;             /* per song: where its text is, times 2, plus 1 if the line has IDs */
     uint32_t      n;
     uint32_t      first[33];        /* day d is e[first[d]] up to e[first[d + 1]] */
     uint32_t      heard[32];        /* seconds per day */
@@ -72,6 +72,7 @@ void        history_full_path(const hist_month_t *m, uint32_t i, char *out, size
 const char *history_added_of(const hist_month_t *m, uint32_t i);                /* what the songs of entry i came with; "" */
 bool        history_same_artist(const hist_month_t *m, uint32_t i);             /* all of them */
 void        history_song_path(const hist_month_t *m, uint32_t i, uint32_t song, char *out, size_t n);    /* song < e[i].songs */
+const char *history_song_text(const hist_month_t *m, uint32_t i, uint32_t song, hist_field_t f);
 bool        history_range(int *y0, int *m0, int *y1, int *m1);        /* first and last month; false: none */
 bool        history_has_undated(void);
 uint32_t    history_own(void);                           /* the same, for what this device wrote or erased */

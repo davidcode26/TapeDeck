@@ -2,13 +2,16 @@
 # Puts Tape Deck on your iPhone: sh ios/build.sh. The first time it has to be plugged in; later the same Wi-Fi will do.
 # With a free Apple account it runs for 7 days; the same command again gives it 7 more and keeps the music on it. Needs Xcode
 # with your Apple account in its settings, and the firmware built once. sh ios/build.sh sim [ID]: in the simulator that is running.
+# sh ios/build.sh store, or store sim: as for the App Store, without recording the radio and without looking for lyrics on the
+# internet. It takes the place of the other one on the iPhone, with the same music.
 set -eu
+STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
 IOS=$(cd "$(dirname "$0")" && pwd)
 CACHE=$HOME/Library/Caches/tapedeck-ios
 stop() { echo "$1" >&2; exit 1; }
 mkdir -p "$CACHE"
 build() {
-  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" "$@" build > "$CACHE/build.log" 2>&1 && return
+  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" "$@" build > "$CACHE/build.log" 2>&1 && return
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }

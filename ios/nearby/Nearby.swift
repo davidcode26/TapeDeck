@@ -9,6 +9,7 @@ struct NearbyAttributes: ActivityAttributes {
         var cover: Data?                            // small: iOS takes 4 KB for all of it
         var begin: Date?                            // when it began in the room, once that is known
         var length: TimeInterval = 0
+        var lending = false                         // another device plays songs from this phone
         var span: ClosedRange<Date>? { begin.flatMap { length > 0 ? $0...$0.addingTimeInterval(length) : nil } }
     }
 }
@@ -84,6 +85,11 @@ private struct Words: View {
     }
 }
 
+/* Another device plays songs from this phone: no more than that */
+private struct Lending: View {
+    var body: some View { Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(amber).accessibilityLabel("Another device plays from this iPhone") }
+}
+
 /* How far the song is, and how much of it is left. iOS moves both by itself, so nothing has to be sent while it plays */
 private struct Progress: View {
     let span: ClosedRange<Date>
@@ -112,6 +118,7 @@ struct NearbyWidget: Widget {
                 VStack(spacing: 8) {
                     if c.state.cover != nil { Tape(width: 32) }
                     Image(systemName: "mic.fill").font(.title3).foregroundStyle(amber)
+                    if c.state.lending { Lending().font(.footnote) }
                 }
             }
             .padding(16)
@@ -123,7 +130,12 @@ struct NearbyWidget: Widget {
         } dynamicIsland: { c in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Cover(state: c.state, size: 52).unredacted() }
-                DynamicIslandExpandedRegion(.trailing) { Image(systemName: "mic.fill").font(.title2).foregroundStyle(amber) }
+                DynamicIslandExpandedRegion(.trailing) {
+                    VStack(spacing: 6) {
+                        Image(systemName: "mic.fill").font(.title2).foregroundStyle(amber)
+                        if c.state.lending { Lending().font(.footnote) }
+                    }
+                }
                 DynamicIslandExpandedRegion(.center) { Words(state: c.state).unredacted() }
                 DynamicIslandExpandedRegion(.bottom) { if let s = c.state.span { Progress(span: s).unredacted() } }
             } compactLeading: {
@@ -149,9 +161,9 @@ private func then(_ what: @escaping () async -> Void) {
 
 /* Main thread. begin: seconds since 1970, 0: not known. false: iOS doesn't allow it, or not now: a new one can only be begun with the app on the screen */
 @_cdecl("ios_nearby_show")
-func nearbyShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ cover: UnsafeRawPointer?, _ n: Int, _ begin: Double, _ length: Double) -> Bool {
+func nearbyShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ cover: UnsafeRawPointer?, _ n: Int, _ begin: Double, _ length: Double, _ lending: Bool) -> Bool {
     let state = NearbyAttributes.ContentState(title: String(cString: title), artist: String(cString: artist), cover: cover.map { Data(bytes: $0, count: n) },
-                                                begin: begin > 0 ? Date(timeIntervalSince1970: begin) : nil, length: length)
+                                                begin: begin > 0 ? Date(timeIntervalSince1970: begin) : nil, length: length, lending: lending)
     if let a = shown, a.activityState == .active {
         then { await a.update(ActivityContent(state: state, staleDate: nil)) }
         return true

@@ -1,3 +1,4 @@
+#include "server/decks.h"
 #include "ui/ui_next.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -30,14 +31,14 @@ static void fill(int r, uint32_t i)
 {
     char b[16];
     const uint32_t id = x.r[r].id = queue_id(x.r[r].at = i);
-    const bool here = library_has(id), now = i == x.pos, past = i < x.pos;
+    const bool here = library_has(id) && (!library_lent(id) || decks_reach(id)), now = i == x.pos, past = i < x.pos;
     snprintf(b, sizeof b, now ? LV_SYMBOL_PLAY : "%u", (unsigned)i + 1);
     ui_label(x.r[r].no, b);
     ui_label(x.r[r].title, library_text(id, LIB_TITLE));
     const bool served = library_served(id);
     char by[140];
     snprintf(by, sizeof by, "%s%s", served ? LV_SYMBOL_WIFI "  " : "", library_text(id, LIB_ARTIST));
-    ui_label(x.r[r].sub, here ? by : served ? "The server isn't connected" : "No longer on the card");
+    ui_label(x.r[r].sub, here ? by : served ? "It can't be reached now" : "No longer on the card");
     lv_obj_set_style_bg_color(x.list.row[r], now ? C_NOW : served ? C_SERVED : C_CARD, 0);
     lv_obj_set_style_text_color(x.r[r].title, past ? C_PAST : C_INK, 0);
     lv_obj_set_style_text_color(x.r[r].no, now ? C_INK : past ? C_PAST : C_PENCIL, 0);

@@ -128,7 +128,7 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, "%s/%d/Sync", s_at, i); mkdir(p, 0775);
         name(p, sizeof p, i, i, NULL); mkdir(p, 0775);
     }
-    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv" };
+    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv", "tapes.tsv" };
     share_got_t got;
     write_to(0, 0, "2026-12.tsv", 300, false);
     write_to(0, 0, "undated.tsv", 3, false);

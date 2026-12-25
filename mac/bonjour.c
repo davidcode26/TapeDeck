@@ -12,7 +12,7 @@
 
 static DNSServiceRef s_shown;                /* the answering task's */
 
-void group_show(const char *name, const char *tag, uint16_t port)
+void group_show(const char *name, const char *tag, uint16_t port, uint16_t music)
 {
     if (s_shown) { DNSServiceRefDeallocate(s_shown); s_shown = NULL; }
     if (!port) return;
@@ -20,6 +20,9 @@ void group_show(const char *name, const char *tag, uint16_t port)
     TXTRecordCreate(&t, 0, NULL);
     TXTRecordSetValue(&t, "group", (uint8_t)strlen(tag), tag);
     TXTRecordSetValue(&t, "name", (uint8_t)strlen(name), name);
+    char m[8];
+    snprintf(m, sizeof m, "%u", music);
+    TXTRecordSetValue(&t, "music", (uint8_t)strlen(m), m);
     if (DNSServiceRegister(&s_shown, 0, 0, name, TYPE, NULL, NULL, htons(port), TXTRecordGetLength(&t), TXTRecordGetBytesPtr(&t), NULL, NULL) != kDNSServiceErr_NoError) s_shown = NULL;
     TXTRecordDeallocate(&t);
 }
@@ -53,6 +56,10 @@ static void DNSSD_API on_known(DNSServiceRef r, DNSServiceFlags f, uint32_t itf,
     if (!strcmp(o->p.name, o->me)) return;
     snprintf(o->host, sizeof o->host, "%s", host);
     o->p.port = ntohs(port);
+    uint8_t mn = 0;
+    const char *m = TXTRecordGetValuePtr(len, txt, "music", &mn);
+    o->p.music = 0;
+    for (uint8_t i = 0; m && i < mn && i < 5 && m[i] >= '0' && m[i] <= '9'; i++) o->p.music = (uint16_t)(o->p.music * 10 + m[i] - '0');
     o->ours = true;
 }
 static void DNSSD_API on_address(DNSServiceRef r, DNSServiceFlags f, uint32_t itf, DNSServiceErrorType e, const char *host, const struct sockaddr *a, uint32_t ttl, void *arg)

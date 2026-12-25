@@ -2,6 +2,9 @@
 #include <stdint.h>
 #define NOTHING(f) intptr_t f(void); intptr_t f(void) { return 0; }
 
+_Bool s_reach = 1;                                     /* the other Tape Decks are here */
+_Bool decks_reach(uint32_t id); _Bool decks_reach(uint32_t id) { (void)id; return s_reach; }
+NOTHING(decks_song)
 NOTHING(board_backlight)
 NOTHING(board_display_lock)
 NOTHING(board_display_unlock)

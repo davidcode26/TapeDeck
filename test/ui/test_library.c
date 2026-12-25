@@ -358,6 +358,20 @@ static void several(void)
     tap_text("Saltwater Tapes"); run(600); OK(sees("Harbour Lights") && !sees("\xC2\xB7  Seafoam Sister")); tap_text("BACK TO RACK"); run(500);
 }
 
+/* an album of another Tape Deck: paler while that one isn't here */
+extern _Bool s_reach;
+static void lent(void)
+{
+    lib_track_t *l = calloc(1, sizeof *l);
+    snprintf(l->path, sizeof l->path, LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"); strcpy(l->title, "Far away"); strcpy(l->artist, "Aaa Other"); strcpy(l->album, "Aaa Lent"); l->duration_ms = 61000; l->mtime = 1; l->format = 3; l->served = true;
+    library_lend_begin(); OK(library_serve(l, 1) == 1); library_lend_end();
+    view("ALBUMS"); run(500); shot("lent"); OK(sees("Aaa Lent") && sees("Aaa Other"));
+    s_reach = false; ui_library_changed(); run(300); shot("lent_away"); OK(sees("Aaa Lent"));
+    tap_text("Aaa Lent"); run(400); shot("lent_case"); OK(sees("Far away") && !sees("DOWNLOAD"));
+    s_reach = true; library_lend_begin(); library_lend_end(); ui_library_changed(); run(300); view("ALBUMS"); run(300); OK(!sees("Aaa Lent"));
+    free(l);
+}
+
 int main(void)
 {
     start();
@@ -374,5 +388,6 @@ int main(void)
     several();
     speakers();
     scapes();
+    lent();
     return done("library");
 }

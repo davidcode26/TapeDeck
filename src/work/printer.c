@@ -2,6 +2,7 @@
 #include "lib/library.h"
 #include "lib/prints.h"
 #include "rec/recorder.h"
+#include "server/decks.h"
 #include "work/render.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -86,7 +87,7 @@ bool printer_work(bool (*on_fn)(void *), void *ctx)
     if (id == LIB_NONE) {
         count();
         close_up();
-        if (!p.tidied) { prints_tidy(wanted, on_fn, ctx); p.tidied = true; }
+        if (!p.tidied && decks_ready()) { prints_tidy(wanted, on_fn, ctx); p.tidied = true; }
         return false;
     }
 

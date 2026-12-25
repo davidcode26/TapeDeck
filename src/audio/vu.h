@@ -15,5 +15,6 @@ void vu_feed(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate, uint3
 typedef struct { const int16_t *pcm; size_t frames; uint8_t ch; uint32_t rate; } vu_pcm_t;
 void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms, vu_pcm_t *pcm);
 void vu_reset(void);                                 /* pause / stop / seek: drop what's queued */
+void vu_sooner(uint32_t ms);                /* what was fed is heard earlier than said */
 /* peak level since the last call, in dBFS×10 (−600 = silence); false if nothing new */
 bool vu_take(int16_t *db10);

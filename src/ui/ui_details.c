@@ -178,7 +178,7 @@ static void copies(void)
         if (f[i] == s.id || !library_look(f[i], t)) continue;
         char b[320];
         const bool other = strcmp(t->title, s.t.title) != 0;                  /* it is called something else there */
-        int k = snprintf(b, sizeof b, "%s%s%s  •  %s  •  ", other ? t->title : "", other ? "  •  " : "", t->album[0] ? t->album : "No album", t->served ? "Music server" : format_name(t->format));
+        int k = snprintf(b, sizeof b, "%s%s%s  •  %s  •  ", other ? t->title : "", other ? "  •  " : "", t->album[0] ? t->album : "No album", t->served ? library_lent(f[i]) ? "Another Tape Deck" : "Music server" : format_name(t->format));
         if (k < (int)sizeof b - 40) length(b + k, sizeof b - (size_t)k, t);
         const int w = s.y < THUMB_L ? PIC_X - 24 - 8 : NOTE_W - 48;            /* beside the cover */
         lv_obj_t *r = up_box(s.rows, 0, s.y, w, COPY_H, C_PENCIL, 4);
@@ -226,7 +226,7 @@ static void fill(const media_info_t *mi, const lib_origin_t *origin, bool failed
         s.text[UI_ART] = row("COVER", mi->has_cover ? "In the file" : "", false);
         s.text[UI_WORDS] = row("LYRICS", "", false);
     }
-    if (t->served) row("FILE", "On the music server", false);
+    if (t->served) row("FILE", library_lent(s.id) ? "On another Tape Deck of the group" : "On the music server", false);
     else if (failed) row("FILE", "It can't be read", false);
     else if (t->path[0]) {                                   /* it comes with the rest, from the card */
         const char *p = strstr(t->path, "/Library/");

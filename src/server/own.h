@@ -1,0 +1,39 @@
+#pragma once
+/*
+ * The deck's own music server: Subsonic, like the ones it plays from (server/subsonic.h), for the songs on its card. The other Tape
+ * Decks of the group play from it (server/decks.h), and any player that speaks Subsonic can, with the login on the group's page.
+ *
+ * It only reads. A song's id is its track ID, the same on every deck; what is given out is the best file of it, as it is, from any
+ * byte on. Nothing is made smaller or another format. Answers are in XML, not in JSON.
+ *
+ * Beside Subsonic's own requests there is one for the other decks: tapeDeckPrints?f=<file ID>&f=... gives the prints of up to OWN_PRINTS
+ * files (lib/prints.h), those it has: OWN_MAGIC, then of each an own_print_t and its steps. Songs also say their file ID and exact length.
+ *
+ * One request for each connection. Portable C; the connection comes from outside (net/group.c). About 6 KB of stack.
+ */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    int  (*some)(void *arg, void *buf, size_t n);              /* what has come, at least a byte; 0: it is over, or takes too long */
+    bool (*write)(void *arg, const void *buf, size_t n);       /* all n, or false */
+    void (*calm)(void *arg);                                   /* before each piece of a file: may wait, so that what plays here isn't disturbed */
+    void *arg;
+} own_io_t;
+
+#define OWN_PRINTS 16
+#define OWN_MAGIC  "TDprint1"
+typedef struct { uint64_t file; uint32_t ms; uint16_t steps, none; } own_print_t;
+
+#define OWN_USER "tapedeck"
+#define OWN_PASS 17                                            /* with the 0 at its end */
+
+/* false: it broke off, or whoever it was isn't let in */
+bool own_answer(const own_io_t *io, const char *pass, const char *name);
+/* Someone is probably playing songs from here: for as long as the last two it got take, as the next one is fetched ahead */
+bool own_lending(void);
+/* An address of a home's network, or a private one (VPN), and not one of the internet */
+bool own_local(const uint8_t ip[4]);
+/* Changes whenever the songs on the card do */
+unsigned own_stamp(unsigned *songs);

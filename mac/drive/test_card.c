@@ -30,6 +30,11 @@ bool mac_drive_flush(void) { return true; }
 void mac_drive_close(void) { s_closed++; }
 void mac_drive_gone(void) { s_was_gone = true; }
 void mac_card_in_use(void) { }
+bool mac_folder_path(char *o, size_t n, bool next) { (void)o; (void)n; (void)next; return false; }      /* mac/folder_test has that */
+bool mac_folder_keep(void) { return false; }
+bool mac_folder_kept(void) { return false; }
+bool mac_folder_again(const char *d) { (void)d; return false; }
+void mac_folder_watch(const char *d) { (void)d; }
 void mac_first_songs(void) { }
 bool mac_card_trash(const char *f) { return !rename(f, "trash.img"); }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)id; (void)d; (void)n; return ESP_OK; }

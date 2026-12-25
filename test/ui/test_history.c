@@ -23,6 +23,15 @@ static bool first_of(const char *a, const char *b)
     return p.y1 < q.y1;
 }
 
+/* songs of another Tape Deck: their files are there, only their IDs say what they are here */
+static const char *const FAR[] = { "3f5fc00f-76c8-5b15-b434-eab50058e170", "3f5fc00f-76c8-5b15-b434-eab50058e171", "3f5fc00f-76c8-5b15-b434-eab50058e172" };
+static void far_ids(const char *path, char *track, char *file)
+{
+    const char *n = strstr(path, "far");
+    *file = 0;
+    if (n && n[3] >= '0' && n[3] < '3') strcpy(track, FAR[n[3] - '0']); else *track = 0;
+}
+
 int main(void)
 {
     start();
@@ -87,7 +96,7 @@ int main(void)
     /* streamed and not recorded: the radio's songs are written down but can't be played again; a server's can, while it is connected */
     OK(history_clear());
     const lib_track_t radio = { .title = "Off the Air", .artist = "WNYC-FM 93.9", .duration_ms = 200000 };
-    const lib_track_t served = { .path = LIB_SERVED "7/42", .title = "From the Cellar", .artist = "The House Server", .album = "Shelf", .duration_ms = 200000, .served = true, .mtime = 1 };
+    const lib_track_t served = { .path = LIB_SERVED "7/42", .title = "From the Cellar", .artist = "The House Server", .album = "Shelf", .duration_ms = 200000, .served = true, .mtime = 77 };
     library_serve_begin(); OK(library_serve(&served, 1) == 1); library_serve_end();
     const uint32_t id = library_find(served.path);
     heard(day + 9 * 3600, &radio); heard(day + 10 * 3600, &served);
@@ -98,7 +107,14 @@ int main(void)
     tap_text("Off the Air"); OK(quiet());
     ui_show_history(); run(300);
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == id && id != LIB_NONE);
-    library_unserve(); ui_library_changed(); ui_show_history(); run(300);
+    /* one of another Tape Deck, which goes away meanwhile */
+    extern _Bool s_reach;
+    const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "From the Phone", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
+    library_lend_begin(); OK(library_serve(&lent, 1) == 1); library_lend_end();
+    heard(day + 11 * 3600, &lent); ui_library_changed(); ui_show_history(); run(300); shot("hist_lent"); OK(sees("From the Phone"));
+    s_reach = false; ui_library_changed(); run(300); shot("hist_lent_away"); s_reach = true;
+    library_lend_begin(); library_lend_end();
+    library_unserve(); ui_library_changed(); ui_show_history(); run(300); shot("hist_unserved");
     OK(sees("From the Cellar"));
     tap_text("PLAY THIS DAY"); shot("hist_not_here"); OK(quiet() && sees("None of them are in the library now"));
 
@@ -110,7 +126,7 @@ int main(void)
     history_recorded(live.title, live.artist, live.album, library_path(taped, (char[LIB_PATH_MAX]){ 0 }), 200000, 200000);
     hist_test_now = NOON;
     ui_show_history(); run(300); shot("hist_radio_taped");
-    OK(sees("On the Tape") && !seen("On the Tape", 1, true) && sees("REC") && sees("3 songs, 10 min") && sees("1 recorded"));
+    OK(sees("On the Tape") && !seen("On the Tape", 1, true) && sees("REC") && sees("4 songs, 13 min") && sees("1 recorded"));
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
 
     /* new on the card: a playlist on one line, a song alone on its own; not part of the day's music, but a tap plays them */
@@ -120,7 +136,7 @@ int main(void)
     hist_test_now += 60;
     history_added(k[3].title, k[3].artist, k[3].album, k[3].path, k[3].duration_ms, "");
     ui_show_history(); run(300); shot("hist_added");
-    OK(sees("Road Trip") && sees("4 songs") && sees("ADDED") && sees("1 rec") && sees("5 added") && sees(k[3].title) && sees("3 songs, 10 min"));
+    OK(sees("Road Trip") && sees("4 songs") && sees("ADDED") && sees("1 rec") && sees("5 added") && sees(k[3].title) && sees("4 songs, 13 min"));
     s_last = -1;
     tap_text("Road Trip"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->ids[0] == k[0].id && l->ids[2] == k[2].id && l->first == LIB_NONE);
     tap_text(k[3].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == k[3].id);
@@ -141,6 +157,33 @@ int main(void)
     ui_show_history(); run(300); shot("hist_album"); s_last = -1;
     tap_text("Sides"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->first == LIB_NONE && l->ids[0] == al[0] && l->ids[1] == al[1] && l->ids[2] == al[2]);
     tap_text(s[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->first == al[1] && l->ids[2] == al[2]);
+    /* an album and a playlist that were added on another Tape Deck play from there; the album once each, though there are two copies there */
+    OK(history_clear());
+    hist_test_now = NOON;
+    lib_track_t f[3] = { 0 };
+    for (int i = 0; i < 3; i++) {
+        snprintf(f[i].path, sizeof f[i].path, LIB_LENT "%s", FAR[i]); snprintf(f[i].title, sizeof f[i].title, "Far %d", i); strcpy(f[i].artist, "Away"); strcpy(f[i].album, "Distance");
+        f[i].track_no = (uint16_t)(i + 1); f[i].duration_ms = 200000; f[i].served = true; f[i].mtime = 1; f[i].format = MF_FLAC;
+    }
+    library_lend_begin(); OK(library_serve(f, 3) == 3); library_lend_end(); ui_library_changed();
+    uint32_t at[3]; for (int i = 0; i < 3; i++) at[i] = library_find(f[i].path);
+    qsort(at, 3, sizeof *at, by_pos);
+    history_ids(far_ids);
+    static const char *const there[] = { "Music/far2.flac", "Music/far0.flac", "Copy/far2.flac", "Music/far1.flac" };
+    for (int i = 0; i < 4; i++) history_added("Far", "Away", "Distance", there[i], 200000, "Distance");
+    hist_test_now += 60;
+    history_added("Not anywhere", "Away", "", "Music/none.flac", 200000, "Their Tape"); history_added("Far", "Away", "", "Music/far1.flac", 200000, "Their Tape"); history_added("Far", "Away", "", "Music/far0.flac", 200000, "Their Tape");
+    lib_track_t played = f[1]; strcpy(played.path, "Music/far1.flac");
+    heard(NOON + 600, &played); hist_test_now = NOON + 3600;
+    ui_show_history(); run(300); shot("hist_far_album"); s_last = -1;
+    tap_text("Distance"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->ids[0] == at[0] && l->ids[1] == at[1] && l->ids[2] == at[2]);
+    s_last = -1;
+    tap_text("Their Tape"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 2 && l->ids[0] == library_find(f[1].path) && l->ids[1] == library_find(f[0].path));
+    s_last = -1;
+    tap_text("Far 1"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n >= 2 && l->first == library_find(f[1].path));       /* on with what it came with */
+    library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); ui_show_history(); run(300); s_last = -1;
+    tap_text("Distance"); OK(quiet() && sees("None of them are in the library now"));
+    history_ids(NULL);
     OK(history_clear());
     hist_test_now = NOON;
     history_added(k[0].title, k[0].artist, k[0].album, k[0].path, k[0].duration_ms, "Road Trip");

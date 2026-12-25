@@ -88,6 +88,13 @@ void vu_reset(void)
     s_acc_n = 0;
 }
 
+void vu_sooner(uint32_t ms)
+{
+    portENTER_CRITICAL(&s_mux);
+    for (unsigned i = s_tail; i != s_head; i++) s_ring[i % RING].due_ms -= ms;
+    portEXIT_CRITICAL(&s_mux);
+}
+
 static int16_t to_db10(uint16_t pk)
 {
     if (pk < 33) return -600;                                    /* below −60 dBFS */

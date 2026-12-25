@@ -12,6 +12,7 @@
 #include "play/player.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include <stddef.h>
 #include <string.h>
 
 static const char *TAG = "deck";
@@ -97,8 +98,8 @@ static void settings_load(void)
     nvs_handle_t h;
     size_t len = sizeof(s_settings);
     if (nvs_open("deck", NVS_READONLY, &h) == ESP_OK) {
-        deck_settings_t tmp;
-        if (nvs_get_blob(h, "settings", &tmp, &len) == ESP_OK && len == sizeof(tmp)) {
+        deck_settings_t tmp = { 0 };                 /* saved by an older version: shorter */
+        if (nvs_get_blob(h, "settings", &tmp, &len) == ESP_OK && len >= offsetof(deck_settings_t, others_play) && len <= sizeof(tmp)) {
             s_settings = tmp;
         }
         len = sizeof s_resume;
@@ -112,6 +113,9 @@ static void settings_load(void)
         s_station.name[sizeof s_station.name - 1] = s_station.url[sizeof s_station.url - 1] = 0;
         nvs_close(h);
     }
+#ifdef TD_STORE                             /* the apps for the App Store don't have these two, whatever was saved by another version */
+    s_settings.keep_served = s_settings.others_play = false;
+#endif
 }
 
 void app_state_init(void)

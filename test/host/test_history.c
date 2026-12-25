@@ -95,7 +95,7 @@ static void taped(int y, int mo)
     for (uint32_t i = 0; i < s_m.n; i++) {
         const hist_entry_t *e = &s_m.e[i];
         if (e->songs == 200) { big++; CHECK(e->kind == HIST_ADDED && e->secs == 40000 && !strcmp(history_added_of(&s_m, i), "Road Trip") && !history_same_artist(&s_m, i));
-            char f[400], w[400]; for (uint32_t k = 0; k < 200; k++) { history_song_path(&s_m, i, k, f, sizeof f); snprintf(w, sizeof w, "%s/Library/S%u.mp3", root, k); CHECK(!strcmp(f, w)); } }
+            char f[400], w[400]; for (uint32_t k = 0; k < 200; k++) { history_song_path(&s_m, i, k, f, sizeof f); snprintf(w, sizeof w, "%s/Library/S%u.mp3", root, k); CHECK(!strcmp(f, w) && !strcmp(history_song_text(&s_m, i, k, HIST_PATH), w + strlen(root) + 1)); } }
         else if (e->songs == 2) { disc++; CHECK(!strcmp(history_added_of(&s_m, i), "Disc") && history_same_artist(&s_m, i)); }
         else if (e->kind == HIST_ADDED) lone++;
         else CHECK(e->kind == (H | R) && e->secs == 2060 && !*history_added_of(&s_m, i));

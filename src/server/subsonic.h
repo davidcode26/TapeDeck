@@ -20,8 +20,8 @@ typedef struct {
     char     id[SUB_ID], title[96], artist[64], cover[SUB_ID], suffix[8];
     char     album[96], album_artist[64], album_id[SUB_ID], genre[32];      /* "": it doesn't say */
     uint16_t track, disc;
-    uint32_t seconds;
-    uint64_t size;
+    uint32_t seconds, ms;                    /* ms and file: only a Tape Deck says those (server/own.h) */
+    uint64_t size, file;
 } sub_song_t;
 
 /* What was typed: "192.168.1.5:4533", "music.example.com/rest/". false: no address */

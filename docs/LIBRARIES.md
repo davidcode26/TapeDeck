@@ -58,6 +58,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
 | **Sealed messages** | ChaCha20-Poly1305 (RFC 8439), and keys made from keys | `net/seal` | `test_seal` | **Ready** |
+| **Playlists shared by several devices** | Finds what was changed by comparing the files with what they say about themselves; two versions made apart are both kept, a new name and new songs go together, a deletion never beats a change | `lib/tapes` | `test_tapes` | **Nearly:** asks the library which file a song is |
 | **Files that only grow, alike everywhere** | Two devices tell each other what they have and fetch only what is new, over any connection; broken off or tampered with, nothing is lost or made up | `net/share` | `test_share` | **Nearly:** knows Tape Deck's file names, and asks for covers and lyrics (`lib/extras`) |
 | **Radio stream** | Takes a station's stream apart: MP3 or AAC frames, titles, playlists, and where one song ends | `radio/air` | `test_radio` | **Nearly:** needs `play/mp3_file` |
 | **Station finder** | Asks radio-browser.info | `radio/stations` | `test_radio` | **Nearly:** see *Lyrics and covers* |

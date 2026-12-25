@@ -50,6 +50,10 @@ void usb_mic_stop(void) { CHECK(s_usb); s_usb = 0; }
 esp_err_t usb_mic_read_raw(void *p) { if (!s_plugged) { usleep(3000); return -1; } CHECK(s_usb); usleep(1000); memset(p, 0x11, 441 * 6); return 0; }
 
 static _Atomic bool s_go = true;
+static int16_t s_old[480], s_new[2880 * 2];
+static _Atomic int s_swaps;
+static int s_v;
+static void cross(size_t got) { int v = got ? s_old[0] : s_v; for (int i = 0; i < 2880; i++) { if (i || !got) v = v % 20000 + 1; s_new[2 * i] = s_new[2 * i + 1] = (int16_t)v; } s_v = v; }
 static void *player(void *a)
 {
     (void)a; int v = 0; int16_t b[960];
@@ -57,6 +61,7 @@ static void *player(void *a)
         if (!spk_out_running() && !spk_out_start()) { usleep(500); v = 0; continue; }
         for (int i = 0; i < 480; i++) { v = v % 20000 + 1; b[2 * i] = b[2 * i + 1] = (int16_t)v; }
         if (!spk_out_write(b, 480)) v = 0;
+        if (rand() % 20 == 0 && (s_v = v, spk_out_swap(s_old, 240, cross, s_new, 2880) >= 0)) { v = s_v; s_swaps++; }     /* it goes on from where it was taken back */
         if (rand() % 400 == 0) { spk_out_stop(); v = 0; }
     }
     spk_out_stop();
@@ -89,6 +94,6 @@ int main(void)
     /* a microphone with frames bigger than there is room for isn't sung into */
     s_big = (wav_fmt_t){ 192000, 32, 32, false }; s_plugged = true; spk_out_select(true); spk_out_sing(SING_USB, 50, false); usleep(300000); CHECK(!spk_out_singing()); spk_out_select(false);
     s_go = false; pthread_join(t, NULL);
-    printf("test_spk OK: %ld blocks\n", (long)s_out);
+    CHECK(s_swaps > 5); printf("test_spk OK: %ld blocks, %d times taken back\n", (long)s_out, (int)s_swaps);
     return 0;
 }

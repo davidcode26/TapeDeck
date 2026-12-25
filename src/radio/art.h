@@ -20,4 +20,5 @@ void art_find(uint32_t id, const char *album, const char *artist);              
 void art_stop(void);                        /* gives up, and forgets the pictures */
 void art_status(art_status_t *out);
 bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap);     /* THUMB_L squared; "1973  •  Album". px may be NULL */
+bool art_put(int i, const char *to);                    /* as this file, unless there is one */
 bool art_save(int i, const char *song, bool alone);      /* as cover.jpg beside that song, or for it alone: Song.jpg. One that is there already is never touched */

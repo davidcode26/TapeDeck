@@ -176,7 +176,7 @@ typedef struct {
     bool     is_thumbnail;  /* 200x200 BIP thumbnail vs. larger native image */
 } td_cover_art_t;
 
-typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served, over; } td_cant_play_t;    /* served: from a music server, and why (radio_trouble_t); over: the player has stopped */
+typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served, over, deck; } td_cant_play_t;    /* deck: another Tape Deck's; served: from a music server, and why (radio_trouble_t); over: the player has stopped */
                                                  /* TD_EVT_PLAYBACK_CANT */
 
 typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */
@@ -222,7 +222,7 @@ typedef enum {
     TD_SET_SHUFFLE, TD_SET_REPEAT,
     TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
-    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY,
+    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY, TD_SET_GROUP_ONLY,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
     TD_SET_GROUP,                  /* has a page of its own: TD_EVT_UI_GROUP */
     TD_SET_ZONE,                   /* likewise: TD_EVT_UI_ZONE */

@@ -249,6 +249,9 @@ static void card_full(void)
 
 static void start_radio_tape(void)
 {
+#ifdef TD_STORE                             /* the apps for the App Store don't save what others send */
+    ui_flash("This version doesn't record the radio");
+#else
     if (recorder_radio()) { if (recorder_is_paused()) { recorder_pause(false); ui_set_taping(true, false); } return; }
     if (recorder_full()) { card_full(); return; }
     station_t s;
@@ -259,6 +262,7 @@ static void start_radio_tape(void)
     app_state_request(app_state_get());
     ui_set_taping(true, false);
     if (app_state_get() == DECK_PAUSED) player_pause(false);        /* nothing comes from a paused radio */
+#endif
 }
 
 static void say_if_waiting(void)
@@ -461,7 +465,7 @@ static void settings_info(void)
         snprintf(st, sizeof st, "No SD card");
     }
     const esp_app_desc_t *d = esp_app_get_description();
-    snprintf(ab, sizeof ab, "Tape Deck %s\nESP-IDF %s, built %s %s\nOpen-source codecs: Espressif esp_audio_codec, LVGL. Record off the radio.",
+    snprintf(ab, sizeof ab, "Tape Deck %s\nESP-IDF %s, built %s %s\nRecord off the radio.",
              update_version(), esp_get_idf_version(), d->date, d->time);
     ui_settings_info(st, ab);
 }
@@ -533,7 +537,12 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
     case TD_SET_NEARBY:         cfg->nearby = v; break;                  /* audio/ear looks once a second */
+#ifdef TD_STORE
+    case TD_SET_KEEP_SERVED: case TD_SET_GROUP_ONLY: return;             /* always off, always on: app_state.c */
+#else
     case TD_SET_KEEP_SERVED:    cfg->keep_served = v; break;
+    case TD_SET_GROUP_ONLY:     cfg->others_play = !v; break;            /* net/group looks at each connection */
+#endif
     case TD_SET_CLOCK: case TD_SET_ZONE: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: case TD_SET_GROUP: return;       /* have a page of their own */
     }
     app_settings_save();
@@ -637,10 +646,16 @@ static void start_tape(void)
 /* The user's own .lrc file is never replaced, so with one there is nothing to look for */
 static ui_find_t words_find_state(uint32_t id, bool timed)
 {
+#ifdef TD_STORE                             /* nor look for lyrics on the internet: those come from the songs, files beside them, and the group */
+    (void)id;
+    (void)timed;
+    return FIND_CANT;
+#else
     char song[LIB_PATH_MAX];
     library_path(id, song);
     if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
     return words_busy(song) ? FIND_BUSY : FIND_CAN;
+#endif
 }
 
 /* the song a stopped deck shows, unless that is one from the room */
@@ -657,7 +672,7 @@ static void find_words(uint32_t id)
 {
     static lib_track_t t;                                   /* this task's */
     const uint32_t now = player_current_id();
-    if (id == LIB_NONE || !library_get(id, &t) || (t.served && id != now) || words_find_state(id, false) != FIND_CAN) return;
+    if (id == LIB_NONE || !library_get(id, &t) || (t.served && !library_lent(id) && id != now) || words_find_state(id, false) != FIND_CAN) return;
     if (offline()) {
         ui_details_find(id, UI_WORDS, FIND_CAN, offline());
         ui_flash(net_on() ? "Lyrics need Wi-Fi: see Settings" : "Lyrics need Wi-Fi: it is off in Settings");
@@ -701,7 +716,7 @@ static void words_came(void)
 {
     static char path[300];                                  /* this task's */
     char *text;
-    const words_state_t st = words_take(path, sizeof path, &text);
+    words_state_t st = words_take(path, sizeof path, &text);
     if (st == WORDS_IDLE) return;
     const uint32_t now = player_current_id();
     const bool plays = now != LIB_NONE && library_is_at(now, path);
@@ -709,6 +724,7 @@ static void words_came(void)
     const bool rests = resting() != LIB_NONE && library_is_at(resting(), path);
     const uint32_t id = plays ? now : near ? s_near : rests ? resting() : library_find(path);
     lyrics_t words;
+    if (text && st == WORDS_FOUND && library_lent(id) && !extras_keep_words(id, text)) st = WORDS_NOT_SAVED;       /* it has no file here to be beside of */
     if (text && lyrics_parse(text, &words)) {
         if (st == WORDS_FOUND) extras_found(id, true);
         const char *bad = st == WORDS_NOT_SAVED ? "These lyrics couldn't be saved on the card" : NULL;
@@ -716,7 +732,7 @@ static void words_came(void)
         else if (near) { ui_set_heard_words(&words, FIND_CANT, near_ms()); ui_show_lyrics(); }
         else lyrics_free(&words);                           /* its file is there for when it plays */
         if (rests) { ui_show_lyrics(); ui_set_find(bad ? FIND_CAN : FIND_CANT); ui_flash("Timed lyrics found: they come with PLAY"); }
-        ui_details_find(id, UI_WORDS, FIND_CANT, bad ? "Found, but not saved" : "Timed, beside the song");
+        ui_details_find(id, UI_WORDS, FIND_CANT, bad ? "Found, but not saved" : library_lent(id) ? "Timed" : "Timed, beside the song");
         if (bad) ui_flash(bad);
         return;
     }
@@ -738,13 +754,13 @@ static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
     art_status_t a;
     *text = NULL;
     *artists = false;
-    if (!library_get(id, &t) || t.served) return FIND_CANT;
+    if (!library_get(id, &t) || (t.served && !library_lent(id))) return FIND_CANT;
     const cover_t c = t.has_art ? COVER_HERE : cover_find(&t, &img, &len);
     free(img);
-    if (c == COVER_HERE) { *text = t.has_art ? "In the file" : "Beside the song"; return FIND_CANT; }
+    if (c == COVER_HERE) { *text = t.has_art ? "In the file" : t.served ? NULL : "Beside the song"; return FIND_CANT; }
     if (t.from == FROM_RADIO && (!t.artist[0] || !strcmp(t.artist, t.album))) { *text = "None. The station didn't say which song it is"; return FIND_CANT; }
     if (t.from != FROM_RADIO && (!t.album[0] || !strcasecmp(t.album, "Unknown Album"))) { *text = "None. It can be looked for if the album has a name"; return FIND_CANT; }
-    if (t.from != FROM_RADIO && !library_own_folder(id, artists)) { *text = "None. Its folder has songs of several albums"; return FIND_CANT; }
+    if (!t.served && t.from != FROM_RADIO && !library_own_folder(id, artists)) { *text = "None. Its folder has songs of several albums"; return FIND_CANT; }
     art_status(&a);
     return a.state == ART_BUSY && a.id == id ? FIND_BUSY : FIND_CAN;
 }
@@ -770,7 +786,7 @@ static void rest_finds(void)
     const char *text;
     bool artists, timed = false;
     lyrics_t words;
-    const bool here = library_has(id) && !library_served(id);
+    const bool here = library_has(id) && (!library_served(id) || library_lent(id));
     if (here && lyrics_load(library_path(id, song), &words)) { timed = words.timed; lyrics_free(&words); }
     ui_set_find(here ? words_find_state(id, timed) : FIND_CANT);
     ui_set_find_art(art_find_state(id, &text, &artists));
@@ -801,10 +817,10 @@ static void take_art(int i)
     art_status_t a;
     art_status(&a);
     if (a.state == ART_IDLE) return;
-    char path[LIB_PATH_MAX];
-    const bool ok = i >= 0 && library_has(a.id) && *library_path(a.id, path) && art_save(i, path, from_radio(a.id));
+    char path[LIB_PATH_MAX], to[300];
+    const bool ok = i >= 0 && library_has(a.id) && (library_lent(a.id) ? extras_place(a.id, false, to) && art_put(i, to) : *library_path(a.id, path) && art_save(i, path, from_radio(a.id)));
     art_stop();
-    art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
+    art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? library_lent(a.id) ? "Found" : "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
     if (!ok) return;
     covers_came();
     extras_found(a.id, false);
@@ -819,7 +835,7 @@ static void extras_came(void)
     if (now == LIB_NONE) { if (s_near != LIB_NONE && s_near_placed) near_words(s_near); return; }
     char song[LIB_PATH_MAX];
     lyrics_t words;
-    if (s_timed || library_served(now) || !lyrics_load(library_path(now, song), &words)) return;
+    if (s_timed || (library_served(now) && !library_lent(now)) || !lyrics_load(library_path(now, song), &words)) return;
     if (!words.timed) { lyrics_free(&words); return; }
     s_timed = true;
     ui_set_lyrics(&words, FIND_CANT);
@@ -967,7 +983,7 @@ static void keep_served(uint32_t pos_ms)
 {
     if (s_kept || pos_ms < KEEP_AFTER_MS || !app_settings()->keep_served) return;
     s_kept = true;                         /* s_last_id: the one this position is from; the player may be at the next already */
-    if (!library_served(s_last_id) || recorder_full()) return;
+    if (!library_served(s_last_id) || library_lent(s_last_id) || recorder_full()) return;
     if (!sv_keep(s_last_id)) ESP_LOGW(TAG, "can't copy the song that plays");
 }
 
@@ -1155,6 +1171,11 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_PLAYBACK_CANT: {
         const td_cant_play_t *c = data;
+        if (c->deck) {
+            snprintf(msg, sizeof msg, "The deck this tape is borrowed from isn't here: %.60s", c->title);
+            ui_flash(msg);
+            break;
+        }
         if (c->served) {
             static const char *const say[] = { [RADIO_NO_WIFI] = "No Wi-Fi: can't reach the music server", [RADIO_NO_ANSWER] = "The music server stopped answering", [RADIO_REFUSED] = "Gone from the server: %.60s",
                                                [RADIO_CANT_PLAY] = "Must be copied to play: %.60s", [RADIO_NO_MEMORY] = "Not enough memory to stream" };
@@ -1608,6 +1629,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_GROUP:
         if (*(const uint8_t *)data & 1) { history_came(); recount(); }
         if (*(const uint8_t *)data & 2) extras_came();
+        if (*(const uint8_t *)data & 4) ui_library_changed();
         ui_group_news();
         break;
     case TD_EVT_UI_GROUP: {
@@ -1622,7 +1644,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_SERVER: {
         const td_server_ev_t *e = data;
         if (e->save) sv_save();
-        if (e->off && library_served(player_current_id())) player_stop();
+        if (e->off && library_served(player_current_id()) && !library_lent(player_current_id())) player_stop();
         if (e->cover) { thumbs_again(); player_cover_came(); }
         if (e->library) ui_library_changed();
         ui_server_changed();

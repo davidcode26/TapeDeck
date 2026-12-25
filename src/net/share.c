@@ -75,7 +75,7 @@ static share_end_t hear(share_t *s, uint64_t way)                      /* into b
 static bool good_device(const char *n) { const size_t l = strlen(n); return l > 0 && l < NAME && strspn(n, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == l; }
 static bool good_file(const char *n)
 {
-    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv")) return true;
+    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv") || !strcmp(n, "tapes.tsv")) return true;
     if (strlen(n) != 11 || strcmp(n + 7, ".tsv") || n[4] != '-') return false;                  /* 2026-12.tsv */
     for (int i = 0; i < 7; i++) if (i != 4 && (n[i] < '0' || n[i] > '9')) return false;
     return true;

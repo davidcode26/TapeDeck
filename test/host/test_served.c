@@ -29,7 +29,7 @@ static void wav(const char *path, uint32_t seconds)          /* its title is its
 
 static lib_track_t song(const char *album_id, unsigned no, const char *artist, const char *album, const char *title, uint32_t s)
 {
-    lib_track_t t = { .track_no = (uint16_t)no, .duration_ms = s * 1000, .size = s * 40000, .format = MF_MP3 };
+    lib_track_t t = { .track_no = (uint16_t)no, .duration_ms = s * 1000, .size = s * 40000, .format = MF_MP3, .mtime = 99 };       /* up to LIB_DECKS it would be another Tape Deck's */
     snprintf(t.path, sizeof t.path, LIB_SERVED "%s/%s-%u", album_id, album_id, no);
     snprintf(t.artist, sizeof t.artist, "%s", artist);
     snprintf(t.album, sizeof t.album, "%s", album);

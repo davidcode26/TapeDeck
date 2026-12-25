@@ -1,5 +1,14 @@
 #include "ui/ui_about.h"
 #include "ui/ui_parts.h"
+#include <string.h>
+
+#if __has_include("td_notice.h")                /* the apps' builds make it of NOTICE (mac/headers.sh) */
+static const char k_notice[] =
+#include "td_notice.h"
+;
+#else
+static const char k_notice[] = "";
+#endif
 
 static lv_obj_t *s_over;
 static void (*s_github)(void);
@@ -18,6 +27,32 @@ static int para(lv_obj_t *p, int y, const char *head, const char *text)
     return y + 20 + lv_obj_get_height(l) + 16;
 }
 
+/* Each paragraph is a label, so that only those in view are drawn; its lines are joined, but for lists */
+static int notice(lv_obj_t *p, int y)
+{
+    static char b[2048];
+    for (const char *s = k_notice; *s;) {
+        const char *e = strstr(s, "\n\n");
+        const size_t n = e ? (size_t)(e - s) : strlen(s);
+        size_t k = 0;
+        for (size_t i = 0; i < n && k < sizeof b - 1; i++) {
+            if (s[i] == ' ' && k && b[k - 1] == ' ') continue;
+            b[k++] = s[i] == '\n' && i + 1 < n && s[i + 1] != '-' && s[i + 1] != '\n' && s[i + 1] >= ' ' ? ' ' : s[i];
+        }
+        while (k && b[k - 1] == '\n') k--;
+        b[k] = 0;
+        s += n;
+        while (*s == '\n') s++;
+        lv_obj_t *l = up_text(p, (UI_W - 640) / 2, y, 0, &lv_font_montserrat_14, C_MUTED, "");
+        lv_label_set_text(l, b);                /* up_text cuts what is this long */
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(l, 640);
+        lv_obj_update_layout(l);
+        y += lv_obj_get_height(l) + 10;
+    }
+    return y;
+}
+
 void ui_about_open(lv_obj_t *screen, void (*github)(void))
 {
     if (s_over) return;
@@ -31,11 +66,18 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
     lv_obj_set_scrollable(page, true);
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     int y = 18;
-    y = para(page, y, "WHAT THIS IS", "This app tests the firmware of Tape Deck, a pocket cassette deck you can put together yourself from a small "
-                                      "touch-screen board. The screens and the code behind them are the deck's own.");
-    y = para(page, y, "HOW FAR IT IS", "It hasn't run on a real board yet. The app plays, records from a microphone and tunes in to internet radio; "
-                                       "recording from a phone over Bluetooth needs the real deck.");
-    y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub: the code, the parts you need and how to build it. There is a Mac version and an iPhone version of the app.");
+    y = para(page, y, "WHAT IT DOES", "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
+#ifndef TD_STORE
+                                      "and from internet radio, "
+#endif
+                                      "shows lyrics in time, and tells you which song of your library is on in the room.");
+    y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub, for the Mac and the iPhone. The same code is made for a pocket cassette deck, too, that you can put "
+                                             "together yourself from a small touch-screen board. That one hasn't run on a real board yet.");
     up_button(page, (UI_W - 640) / 2, y + 4, 640, 48, "OPEN  " ABOUT_PAGE, NULL, on_github, NULL);
-    up_box(page, 0, y + 52, 1, 20, C_FACE, 0);          /* room below it */
+    y += 72;
+    if (k_notice[0]) {
+        up_text(page, (UI_W - 640) / 2, y, 0, &lv_font_montserrat_14, C_AMBER3, "LICENSES");
+        y = notice(page, y + 24);
+    }
+    up_box(page, 0, y, 1, 20, C_FACE, 0);               /* room below it */
 }

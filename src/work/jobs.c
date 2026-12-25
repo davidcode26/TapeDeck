@@ -152,6 +152,7 @@ static void bring_back(const job_t *j)
     rf_playlists_lock(true);
     if (!rf_exists(to) && rename(j->src, to) != 0) ESP_LOGE(TAG, "%s couldn't be put back", j->dst);
     rf_playlists_lock(false);
+    playlist_touched();
 }
 
 /* ---- messages ---- */
@@ -614,6 +615,7 @@ bool jobs_delete_tape(const char *name)
     }
     rf_playlists_lock(false);
     if (ok && !jobs_add(&j)) { rename(j.src, from); ok = false; }
+    playlist_touched();
     return ok;
 }
 void jobs_cancel(uint32_t id)  { send((msg_t){ .kind = M_CANCEL, .id = id }); }

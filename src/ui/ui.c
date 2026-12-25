@@ -733,7 +733,7 @@ static void refresh_sign(void)
     if (radio_on() && u.state == DECK_PLAYING && u.taping) now = u.tape_waits ? "REC PAUSED" : "RECORDING";
     const bool red = u.state == DECK_RECORDING || (radio_on() && u.state == DECK_PLAYING && u.taping && !u.tape_waits);
     ui_label(u.vfd_src, u.state == DECK_BOOT ? "" : radio ? "RADIO" : is_rec_role() ? (mic_source() ? src_text()->sign : "BLUETOOTH")
-                      : u.song_id != LIB_NONE && library_served(u.song_id) ? "MUSIC SERVER" : u.near ? "NEARBY" : "TAPE");
+                      : u.song_id != LIB_NONE && library_served(u.song_id) ? library_lent(u.song_id) ? "BORROWED TAPE" : "MUSIC SERVER" : u.near ? "NEARBY" : "TAPE");
     ui_label(u.vfd_big, now);
     lv_obj_set_hidden(u.vfd_dot, !red);
     lv_obj_set_x(u.vfd_big, red ? 35 : 14);
@@ -805,11 +805,13 @@ static void tick_cb(lv_timer_t *t)
         ui_label(u.vfd_msg, app_settings()->mic_auto ? "TOO LOUD" : "TOO LOUD: turn it down");
         u.flash_until = now + 1500;
     }
-    const bool served = !radio_on() && library_served(player_current_id());
+    const bool lent = !radio_on() && library_lent(player_current_id()), served = !lent && !radio_on() && library_served(player_current_id());
     if ((radio_on() || served) && u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) {
         const radio_state_t rs = radio_state();
         ui_label(u.vfd_time, rs == RADIO_JOINING || (rs == RADIO_AGAIN && radio_trouble() == RADIO_NO_WIFI) ? "Waiting for the Wi-Fi…" : rs == RADIO_AGAIN ? "The connection broke: trying again…"
                            : rs != RADIO_ON && rs != RADIO_DONE ? (served ? "Asking the server for the song…" : "Looking for the station…") : !u.speaker_connected ? "Waiting for the speaker…" : "Nearly there…");
+    } else if (lent && u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) {
+        ui_label(u.vfd_time, "Getting it from the other Tape Deck…");
     } else if (u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || (u.taping && u.state == DECK_PLAYING)) {
         snprintf(b, sizeof b, "TRACK  %s\nTOTAL  %s", ui_clock(t1, sizeof t1, track), ui_clock(t2, sizeof t2, total));
         ui_label(u.vfd_time, b);

@@ -28,6 +28,7 @@ static int ask(NSString *what, NSString *more, NSArray<NSString *> *buttons, NSV
     });
     return n;
 }
+int mac_ask(NSString *what, NSString *more, NSArray<NSString *> *buttons) { mac_progress(NULL, -1); return ask(what, more, buttons, nil, false); }
 void mac_tell(const char *what, const char *more) { mac_progress(NULL, -1); ask(@(what), @(more), @[@"OK"], nil, false); }
 
 void mac_progress(const char *what, double part)
@@ -43,7 +44,7 @@ void mac_progress(const char *what, double part)
         if (!p) {
             p = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 420, 84) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
             p.releasedWhenClosed = NO;
-            p.title = @"Tape Deck Sim";
+            p.title = @"Tape Deck";
             NSTextField *l = [NSTextField labelWithString:t];
             l.frame = NSMakeRect(20, 48, 380, 18);
             bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20, 18, 380, 20)];
@@ -76,6 +77,8 @@ mac_job_t mac_card_job(int *gb)
     if (!s_job) s_job = lines(KEPT);
     NSString *k = s_job.firstObject;
     if ([k isEqual:@"format"] && s_job.count > 1) { *gb = s_job[1].intValue; return *gb > 0 ? CARD_FORMAT : CARD_FILE; }
+    if ([k isEqual:@"folder"] && s_job.count > 1) return CARD_FOLDER;
+    if ([k isEqual:@"fill"] && s_job.count > 1) return mac_folder_next(s_job[1]) ? CARD_FILL : CARD_FILE;
     if (s_job.count < 5) return CARD_FILE;
     if ([k isEqual:@"erase"] && s_job.count > 5) { *gb = s_job[5].intValue; return CARD_ERASE; }
     return [k isEqual:@"out"] ? CARD_OUT : [k isEqual:@"in"] ? CARD_IN : [k isEqual:@"live"] ? CARD_LIVE : CARD_FILE;
@@ -132,16 +135,16 @@ int mac_card_drive(mac_job_t j, uint64_t *size, uint32_t *sector)
             }
             fprintf(stderr, "drives: %s doesn't open: %s\n", it->bsd, e);
             if (!strcmp(e, "blocked")) {
-                const int a = ask([NSString stringWithFormat:@"macOS keeps Tape Deck Sim from %@", name],
-                    @"Turn on Tape Deck Sim in System Settings › Privacy & Security › Full Disk Access. If it isn't in the list, drag it there from the Finder window that opens. macOS then asks to quit and reopen it, and it carries on here.",
+                const int a = ask([NSString stringWithFormat:@"macOS keeps Tape Deck from %@", name],
+                    @"Turn on Tape Deck in System Settings › Privacy & Security › Full Disk Access. If it isn't in the list, drag it there from the Finder window that opens. macOS then asks to quit and reopen it, and it carries on here.",
                     @[@"Open Settings", @"Try Again", leave], nil, false);
-                if (a == 0) { settings(); if (ask(@"Turned it on?", @"If macOS hasn't reopened Tape Deck Sim itself, try again here.", @[@"Try Again", leave], nil, false) == 0) continue; return -1; }
+                if (a == 0) { settings(); if (ask(@"Turned it on?", @"If macOS hasn't reopened Tape Deck itself, try again here.", @[@"Try Again", leave], nil, false) == 0) continue; return -1; }
                 if (a == 1) continue;
                 return -1;
             }
             const bool busy = !strcmp(e, "busy");
             what = [NSString stringWithFormat:busy ? @"%@ is in use" : @"%@ wasn't opened", name];
-            more = busy ? @"Another app has files open on it. Close them and try again." : @"macOS needs your password to open a drive directly. Tape Deck Sim doesn't see the password.";
+            more = busy ? @"Another app has files open on it. Close them and try again." : @"macOS needs your password to open a drive directly. Tape Deck doesn't see the password.";
         }
         if (ask(what, more, @[@"Try Again", leave], nil, false)) return -1;
     }
@@ -150,7 +153,7 @@ int mac_card_drive(mac_job_t j, uint64_t *size, uint32_t *sector)
 void mac_drive_gone(void)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
-        ask(@"The drive was disconnected", @"The deck was using it. What was being written may be incomplete. Connect it again, then start Tape Deck Sim again.", @[@"Start Again"], nil, false);
+        ask(@"The drive was disconnected", @"The deck was using it. What was being written may be incomplete. Connect it again, then start Tape Deck again.", @[@"Start Again"], nil, false);
         if (!mac_scripted) mac_again();
     });
 }
@@ -181,7 +184,7 @@ void mac_pick_drive(mac_job_t j)
     NSString *what, *more, *go;
     if (j == CARD_LIVE) {
         what = @"Which drive or card should the deck use?";
-        more = @"It plays from and records to the folder TapeDeck on it, and leaves everything else alone. Music in TapeDeck/Library shows up in the library. The drive isn't in the Finder meanwhile.\n\nmacOS asks for your password each time Tape Deck Sim opens the drive. The app starts again now.";
+        more = @"It plays from and records to the folder TapeDeck on it, and leaves everything else alone. Music in TapeDeck/Library shows up in the library. The drive isn't in the Finder meanwhile.\n\nmacOS asks for your password each time Tape Deck opens the drive. The app starts again now.";
         go = @"Use It";
     } else if (j == CARD_OUT) {
         what = @"Copy the deck's card onto which card?";

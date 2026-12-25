@@ -29,6 +29,9 @@ static void settings(void)
     s_last = -1;
     tap_text("Keep the server songs I play"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_KEEP_SERVED && c->value == 1);
 
+    OK(row("Only my group can play my songs")); s_last = -1;                 /* it is at first, so a tap turns it off */
+    tap_text("Only my group can play my songs"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_GROUP_ONLY && c->value == 0);
+
     /* the history isn't gone by one tap */
     ui_settings_info("58 GB free of 64 GB\n1,204 songs", "Tape Deck 0.1 on the Waveshare board\nMade with ESP-IDF 6.1.1"); OK(row("REBUILD")); shot("set_end");
     OK(row("Erase")); shot("set_history");
@@ -161,8 +164,18 @@ static void about(void)
     OK(!sees("ABOUT"));
     for (int i = 0; i < 2; i++) ui_about_open(lv_screen_active(), opened);         /* asked for twice, there once */
     run(300); shot("about");
-    OK(sees("pocket cassette deck") && sees("open source") && sees("real board"));
+    OK(sees("cassette deck does") && sees("open source") && !sees("tests the firmware"));
     tap_text(ABOUT_PAGE); OK(s_opened == 1);
+    lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));                 /* the licenses, further down */
+    while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);
+    bool lvgl = false, qr = false, font = false, ofl = false, whole = false, end = false, board = false;
+    for (int i = 0; i < 40 && lv_obj_get_scroll_bottom(page) > 0; i++) {
+        lv_obj_scroll_by_bounded(page, 0, -300, LV_ANIM_OFF); run(50);
+        if (i == 1) shot("licenses");
+        lvgl |= sees("LVGL Kft"); qr |= sees("Nayuki"); font |= sees("Montserrat Project Authors"); ofl |= sees("SIL OPEN FONT LICENSE"); board |= sees("Bluedroid");
+        whole |= sees("to do so, subject to the following conditions:"); end |= sees("OTHER DEALINGS IN THE FONT SOFTWARE");
+    }
+    OK(lvgl && qr && font && ofl && whole && end && !board && lv_obj_get_scroll_bottom(page) <= 0);
     tap_text("BACK"); run(300); OK(!sees("open source"));
     ui_about_open(lv_screen_active(), opened); run(300); OK(sees("open source")); tap_text("BACK"); run(300); OK(!sees("open source"));
 }
@@ -179,11 +192,13 @@ static void group(void)
     s_group = (group_info_t){ .state = GROUP_ALONE, .code = "K7QM-2XFP-9DTR-HW4C", .me = "mac-07de", .ago_s = UINT32_MAX };
     ui_group_news(); run(200); shot("group_alone"); OK(sees("K7QM-2XFP-9DTR-HW4C") && !sees("START A GROUP") && sees("None of the others"));
     s_group.state = GROUP_FINE; s_group.n = 2; s_group.ago_s = 20; strcpy(s_group.name[0], "iphone-91bc"); strcpy(s_group.name[1], "mac-1111");
-    ui_group_news(); run(200); shot("group"); OK(sees("iphone-91bc, mac-1111") && sees("Up to date"));
+    s_group.music = 4540; s_net = (net_info_t){ .state = NET_ONLINE, .on = true, .ip = "192.168.1.23" };
+    ui_group_news(); run(200); shot("group"); OK(sees("Only this group can play its songs") && !sees("password"));
+    strcpy(s_group.pass, "abcdefgh23456789"); ui_group_news(); run(200); shot("group_open"); OK(sees("http://192.168.1.23:4540, user tapedeck, password abcdefgh23456789") && sees("iphone-91bc, mac-1111") && sees("Up to date"));
     s_last = -1; tap_text("SYNC NOW"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "!"));
     s_last = -1; tap_text("LEAVE THE GROUP"); run(100); OK(quiet() && sees("REALLY LEAVE?"));
     tap_text("REALLY LEAVE?"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "-"));
-    s_group = (group_info_t){ 0 };
+    s_group = (group_info_t){ 0 }; s_net = (net_info_t){ 0 };
     ui_group_news(); run(100); OK(sees("START A GROUP")); tap_text("BACK"); run(300); OK(!sees("START A GROUP"));
 }
 

@@ -21,6 +21,13 @@ bool spk_out_start(void);
 void spk_out_stop(void);
 bool spk_out_running(void);
 bool spk_out_write(const int16_t *stereo, size_t frames);   /* waits for room; 100 ms fit. false: not running */
+/* Other sound in the place of what is still waiting to be heard, except for the next few milliseconds. old: gets the first `want` frames of
+ * that; cross is told how many there were, and mixes them into fresh; then fresh is what comes next. Quick, and nobody hears a gap if fresh
+ * is SPK_SWAP_MS long. Returns how many frames were taken back, -1: not running */
+#ifndef SPK_SWAP_MS                         /* the iPhone app keeps more, see ios/lib.sh */
+#define SPK_SWAP_MS 60
+#endif
+int32_t spk_out_swap(int16_t *old, size_t want, void (*cross)(size_t got), const int16_t *fresh, size_t frames);
 void spk_out_volume(uint8_t v);             /* 0..127 as for Bluetooth */
 
 typedef enum { SING_OFF, SING_BOARD, SING_USB } sing_t;

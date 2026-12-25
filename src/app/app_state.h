@@ -51,6 +51,8 @@ typedef struct {
     bool       sing_echo;
     bool       keep_served;           /* copy what is played from a music server to the card */
     bool       nearby;                /* audio/ear: listen to the room, and count its songs */
+    bool       others_play;           /* server/own: music players that aren't in the group may play the songs here, too */
+    /* new ones go here, at the end, with 0 as what they are at first: settings saved before there were some are read, too */
 } deck_settings_t;
 
 /* where playback stopped, saved in NVS so it survives a reboot */

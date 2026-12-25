@@ -140,6 +140,9 @@ const char *library_path(uint32_t id, char *out) { (void)id; return strcpy(out, 
 bool library_at(uint32_t pos, lib_track_t *t) { return library_get(pos, t); }
 uint32_t library_pos_of(uint32_t id) { return id < SONGS ? id : LIB_NONE; }
 bool library_served(uint32_t id) { return id >= SERVED && id < SONGS; }
+static uint32_t s_far = LIB_NONE;                         /* only another Tape Deck has it */
+bool library_lent(uint32_t id) { return id == s_far && id != LIB_NONE; }
+bool extras_keep_words(uint32_t id, const char *t) { (void)t; note("keeps words %u", (unsigned)id); return true; }
 const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return "/a/song.mp3"; }
 void library_status(lib_status_t *o) { memset(o, 0, sizeof *o); }
 bool sv_keep(uint32_t id) { note("keep %u", id); return true; }
@@ -367,6 +370,7 @@ static void keeping(void)
 {
     set(TD_SET_KEEP_SERVED, 0); play(5); at(29000); at(31000); at(60000); OK(!strstr(s_log, "keep"));
     set(TD_SET_KEEP_SERVED, 1); OK(app_settings()->keep_served);
+    OK(!app_settings()->others_play); set(TD_SET_GROUP_ONLY, 0); OK(app_settings()->others_play); set(TD_SET_GROUP_ONLY, 1); OK(!app_settings()->others_play);
     play(5); at(1000); at(29999); OK(!strstr(s_log, "keep"));
     at(30000); OK(times("keep 5") == 1); at(31000); at(90000); OK(times("keep 5") == 1);
     /* the next one: only after its own 30 s; one skipped over never */
@@ -475,6 +479,17 @@ static void resting_tape(void)
     /* a song from the room takes its place for a while */
     id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(!did("words 1"));
     id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words 1") && did("art 1"));
+    /* one from the room that only another Tape Deck has: found, and kept without a file */
+    td_nearby_at_t at = { .id = 5, .ms = 41000 };
+    for (s_far = LIB_NONE;; s_far = 5) {
+        id = 5; event(TD_EVT_NEARBY, &id, sizeof id); event(TD_EVT_NEARBY_AT, &at, sizeof at);
+        clear(); event(TD_EVT_UI_FIND_WORDS, &id, sizeof id); OK(did("looks for words") == (s_far == 5));
+        clear(); event(TD_EVT_UI_FIND_ART, &id, sizeof id); OK(did("looks for art 5") == (s_far == 5));
+        s_wpath = "/a/song.mp3"; s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("keeps words 5") == (s_far == 5)); s_words = WORDS_IDLE;
+        id = LIB_NONE; event(TD_EVT_NEARBY, &id, sizeof id);
+        if (s_far == 5) break;
+    }
+    s_far = LIB_NONE;
     /* one on a server, and a new tape: nothing */
     play(SERVED); comes_to_rest(); OK(did("words 0") && did("art 0"));
     play(1); stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); key(TD_KEY_PAUSE); IS(DECK_RECORDING); comes_to_rest(); OK(!strstr(s_log, "words ") && !strstr(s_log, "art "));

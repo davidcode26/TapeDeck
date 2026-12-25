@@ -521,7 +521,7 @@ static bool gather(hist_month_t *m)
     for (uint32_t i = 0; i < m->n; i++) {
         hist_entry_t *e = &m->e[i];
         if (e->kind != HIST_ADDED) continue;
-        m->list[k++] = e->text;
+        m->list[k++] = e->text * 2 + e->ids;
         const char *of = history_added_of(m, i);
         if (of[0] && lead != UINT32_MAX && m->e[lead].day == e->day && !strcmp(of, history_added_of(m, lead))) {
             m->e[lead].songs++;
@@ -927,14 +927,21 @@ const char *history_text(const hist_month_t *m, uint32_t i, hist_field_t f) { re
 
 void history_song_path(const hist_month_t *m, uint32_t i, uint32_t song, char *out, size_t n)
 {
+    snprintf(out, n, "%s/%s", s_root, history_song_text(m, i, song, HIST_PATH));
+}
+
+const char *history_song_text(const hist_month_t *m, uint32_t i, uint32_t song, hist_field_t f)
+{
     const hist_entry_t *e = &m->e[i];
-    snprintf(out, n, "%s/%s", s_root, field(m, e->kind == HIST_ADDED ? m->list[e->list + song] : e->text, HIST_PATH));
+    if (e->kind != HIST_ADDED) return history_text(m, i, f);
+    const uint32_t at = m->list[e->list + song];
+    return f > HIST_PATH && !(at & 1) ? "" : field(m, at / 2, f);
 }
 
 bool history_same_artist(const hist_month_t *m, uint32_t i)
 {
     const hist_entry_t *e = &m->e[i];
-    for (uint32_t k = 1; k < e->songs; k++) if (strcmp(field(m, m->list[e->list + k], HIST_ARTIST), history_text(m, i, HIST_ARTIST))) return false;
+    for (uint32_t k = 1; k < e->songs; k++) if (strcmp(history_song_text(m, i, k, HIST_ARTIST), history_text(m, i, HIST_ARTIST))) return false;
     return true;
 }
 

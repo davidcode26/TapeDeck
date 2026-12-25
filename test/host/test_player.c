@@ -13,6 +13,7 @@
 #include "lib/library.h"
 #include "play/play_queue.h"
 #include "play/player.h"
+#include "server/decks.h"
 #include "play/wind.h"
 #include "radio/radio.h"
 #include "rec/m4a_writer.h"
@@ -25,11 +26,11 @@
 #define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
 
 /* ---- songs ---- */
-enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, SONGS };
+enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, SONGS };          /* LENT: another Tape Deck's; GONE: one that nobody gives out */
 static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE };
+static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS };
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
 static void make(const char *dir)
@@ -106,6 +107,20 @@ bool spk_out_write(const int16_t *p, size_t n)
     pthread_mutex_unlock(&s_m);
     return true;
 }
+static _Atomic int s_swaps;
+/* up to 90 ms of it hadn't been heard yet */
+int32_t spk_out_swap(int16_t *old, size_t want, void (*cross)(size_t), const int16_t *fresh, size_t n)
+{
+    pthread_mutex_lock(&s_m);
+    const size_t back = s_n < 4320 ? s_n : 4320, got = back < want ? back : want;
+    s_n -= back;
+    for (size_t i = 0; i < got; i++) old[2 * i] = old[2 * i + 1] = s_out[s_n + i];
+    pthread_mutex_unlock(&s_m);
+    cross(got);
+    spk_out_write(fresh, n);
+    s_swaps++;
+    return (int32_t)back;
+}
 static const bt_src_link_t k_link = { .codec = TD_CODEC_AAC, .sample_rate = 44100, .channels = 2, .mtu = 1000 };
 static const td_codec_info_t k_codec;
 const bt_src_link_t *bt_source_link(void) { return &k_link; }
@@ -135,6 +150,8 @@ uint32_t usb_spk_queued_us(void) { return 0; }
 /* ---- the rest of the deck ---- */
 static deck_settings_t s_cfg; deck_settings_t *app_settings(void) { return &s_cfg; }
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
+bool library_served(uint32_t id);
+static _Atomic int s_cant, s_cant_over;
 static _Atomic int s_state = -1, s_ended; static _Atomic uint32_t s_song = LIB_NONE;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
@@ -142,16 +159,28 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
     if (id == TD_EVT_PLAYBACK_STATE) s_state = *(const td_play_state_t *)d;
     if (id == TD_EVT_PLAYBACK_TRACK) s_song = ((const td_now_playing_t *)d)->id;
     if (id == TD_EVT_PLAYBACK_ENDED) s_ended++;
+    if (id == TD_EVT_PLAYBACK_CANT) { const td_cant_play_t *c = d; CHECK(c->deck && c->served); s_cant++; s_cant_over = c->over; }
     return 0;
 }
 bool library_get(uint32_t id, lib_track_t *t)
 {
     if (id >= SONGS) return false;
-    *t = (lib_track_t){ .id = id, .format = k_fmt[id], .duration_ms = LONG_MS, .sample_rate = 48000, .channels = 2, .served = id == SERVED, .size = 1000000 };
+    *t = (lib_track_t){ .id = id, .format = k_fmt[id], .duration_ms = LONG_MS, .sample_rate = 48000, .channels = 2, .served = library_served(id), .size = 1000000 };
     snprintf(t->path, sizeof t->path, "%.255s", s_path[id]);
     return true;
 }
-bool library_served(uint32_t id) { return id == SERVED; }
+static _Atomic bool s_here, s_off; static _Atomic uint32_t s_want[2];
+bool library_lent(uint32_t id) { return id == LENT || id == GONE; }
+bool library_served(uint32_t id) { return id == SERVED || library_lent(id); }
+void decks_want(uint32_t now, uint32_t next) { s_want[0] = now; s_want[1] = next; }
+bool decks_reach(uint32_t id) { return !s_off && library_lent(id); }
+decks_song_t decks_song(uint32_t id, char path[DECKS_PATH])
+{
+    if (id == GONE) return DECKS_GONE;
+    if (id != LENT || !s_here) return DECKS_COMING;
+    CHECK(snprintf(path, DECKS_PATH, "%s", s_path[OPUS]) < DECKS_PATH);
+    return DECKS_HERE;
+}
 bool library_has(uint32_t id) { return id < SONGS; }
 uint32_t library_count(void) { return SONGS; }
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)cap; (void)sh; (void)seed; (void)first; CHECK(0); return 0; }
@@ -164,6 +193,7 @@ void bt_avrc_play_set_art_path(const char *p) { (void)p; }
 void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t rate, uint32_t in) { (void)p; (void)n; (void)ch; (void)rate; (void)in; }
 void vu_feed_aac(const uint8_t *a, size_t n, uint32_t rate, uint8_t ch, uint32_t in, vu_pcm_t *p) { (void)a; (void)n; (void)rate; (void)ch; (void)in; if (p) memset(p, 0, sizeof *p); }
 void vu_reset(void) { }
+void vu_sooner(uint32_t ms) { (void)ms; }
 void radio_tune(const station_t *s) { (void)s; }
 void radio_play(const radio_file_t *f) { (void)f; }
 bool radio_follow(const radio_file_t *f) { (void)f; return false; }
@@ -280,7 +310,7 @@ static void winds(uint32_t song)
     CHECK(fabs(now_sound() * 2.0 - back) < 1800);
 }
 
-/* With a cue key while it plays: no jump in the sound, no hole, and the old song is gone after a tenth of a second */
+/* With a cue key while it plays: no jump in the sound, no hole, and the old song is gone after 30 ms, though 90 were waiting at the speaker */
 static void changes(uint32_t song, bool back)
 {
     media_info_t mi;
@@ -290,6 +320,7 @@ static void changes(uint32_t song, bool back)
     CHECK(player_play_list_at(ids, 2, LIB_NONE, false, 20000) == ESP_OK);
     SOON(now_sound() > 9000 && now_sound() < 12000);
     forget(); SOON(enough(4800));
+    const int swaps = s_swaps;
     if (back) player_prev(); else player_next();
     SOON(now_sound() < 1000);
     usleep(200000);
@@ -304,8 +335,8 @@ static void changes(uint32_t song, bool back)
     }
     pthread_mutex_unlock(&s_m);
     printf("  song %u, %s: steps up to %d, %zu ms\n", song, back ? "from the start" : "to the next", jump, (there - left) / 48);
-    CHECK(left && there > left && jump < 60 && there - left < 48 * 110 && there - left > 48 * 40);
-    CHECK(s_state == TD_PLAY_PLAYING && s_song == (back ? song : WAV));
+    CHECK(left && there > left && jump < 60 && there - left < 48 * 40 && there - left > 48 * 10);
+    CHECK(s_swaps == swaps + 1 && s_state == TD_PLAY_PLAYING && s_song == (back ? song : WAV));
 }
 
 int main(int argc, char **argv)
@@ -371,6 +402,35 @@ int main(int argc, char **argv)
     CHECK(!player_can_wind());
     player_wind(1); usleep(300000); CHECK(!player_winding()); player_wind(0);
 
+    /* a song of another Tape Deck: it waits until its file is here, then it is a file like any other */
+    player_stop(); SOON(s_state == TD_PLAY_STOPPED);
+    uint32_t *far = malloc(3 * sizeof *far); far[0] = LENT; far[1] = GONE; far[2] = WAV;
+    s_song = LIB_NONE; CHECK(player_play_list_at(far, 3, LIB_NONE, false, 20000) == ESP_OK);
+    SOON(s_song == LENT); SOON(s_state == TD_PLAY_WAITING); CHECK(!player_can_wind() && s_want[0] == LENT);
+    player_wind(1); usleep(100000); CHECK(!player_winding()); player_wind(0);
+    forget(); usleep(100000); CHECK(!s_n);
+    { media_info_t o; mr_close(mr_open(s_path[OPUS], &o)); s_skip = o.pre_skip; }
+    s_here = true; SOON(s_state == TD_PLAY_PLAYING); SOON(enough(20000)); CHECK(player_can_wind() && player_position_ms() >= 20000 && player_position_ms() < 23000 && now_sound() > 9000);
+    SOON(s_want[1] == GONE);                                 /* the next one is asked for already */
+    player_wind(1); SOON(player_winding() == 1); usleep(300000); player_wind(0); SOON(!player_winding());
+    s_skip = 0;
+    player_next(); SOON(s_song == WAV); CHECK(s_cant == 1 && !s_cant_over); SOON(s_state == TD_PLAY_PLAYING);         /* past the one nobody has */
+    /* none of them is there: it stops, once */
+    uint32_t *none = malloc(9 * sizeof *none); for (int i = 0; i < 9; i++) none[i] = GONE;
+    s_cant = 0; CHECK(player_play_list(none, 9, LIB_NONE, false) == ESP_OK); SOON(s_cant_over); CHECK(s_cant == 5); SOON(s_state == TD_PLAY_STOPPED);
+    /* stopped and changed while it waits */
+    s_here = false; play(LENT, 0); player_pause(true); usleep(50000); player_pause(false); player_next(); SOON(s_song == WAV); play(LENT, 0); player_stop(); SOON(s_state == TD_PLAY_STOPPED);
+    /* that Tape Deck isn't here: its songs are left out, but for the one that was asked for; if there are only such, they are tried */
+    s_off = true; s_cant = 0;
+    uint32_t *some = malloc(4 * sizeof *some); some[0] = WAV; some[1] = LENT; some[2] = GONE; some[3] = MP3;
+    CHECK(player_play_list(some, 4, LIB_NONE, false) == ESP_OK); SOON(s_song == WAV); SOON(s_state == TD_PLAY_PLAYING); player_next(); SOON(s_song == MP3); CHECK(!s_cant);
+    some = malloc(2 * sizeof *some); some[0] = GONE; some[1] = WAV;
+    CHECK(player_play_list(some, 2, GONE, false) == ESP_OK); SOON(s_song == WAV); SOON(s_cant == 1);
+    some = malloc(2 * sizeof *some); some[0] = some[1] = GONE;
+    s_cant = 0; s_cant_over = false; CHECK(player_play_list(some, 2, LIB_NONE, false) == ESP_OK); SOON(s_cant_over); SOON(s_state == TD_PLAY_STOPPED);
+    s_off = false;
+    puts("  another deck's song ok");
+
     /* AAC goes to a Bluetooth speaker as it is; winding it has to be made anew, and afterwards it goes as it is again */
     player_stop(); SOON(s_state == TD_PLAY_STOPPED);
     s_bt = true;
@@ -386,7 +446,7 @@ int main(int argc, char **argv)
     player_next(); SOON(s_song == WAV); SOON(s_coded > c0 + 20);
     const int c1 = s_coded, w1 = s_whole;
     player_prev(); SOON(s_song == AAC); SOON(s_whole > w1 + 20);     /* WAV fades out by itself, then the file's own frames */
-    CHECK(s_coded > c1 + 3);
+    CHECK(s_coded > c1 + 1);                                 /* 30 ms */
     puts("winding ok");
     fflush(stdout);
     _exit(0);                                                 /* the player's task has no end */

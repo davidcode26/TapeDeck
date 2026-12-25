@@ -4,10 +4,12 @@
 #include "ui/ui_text.h"
 #include "app/app_events.h"
 #include "net/group.h"
+#include "net/net_wifi.h"
+#include "server/own.h"
 #include <stdio.h>
 #include <string.h>
 
-static struct { lv_obj_t *over, *say, *code_l, *code, *hint, *who, *start, *join, *scan, *qr, *now, *leave, *leave_l; lv_timer_t *t; bool sure; } g;
+static struct { lv_obj_t *over, *say, *code_l, *code, *hint, *who, *other, *start, *join, *scan, *qr, *now, *leave, *leave_l; lv_timer_t *t; bool sure; } g;
 
 static void on_back(lv_event_t *e)
 {
@@ -57,8 +59,8 @@ void ui_group_changed(void)
     char b[420], t[60];
     group_info(&i);
     const bool in = i.state != GROUP_NONE;
-    ui_label(g.say, in ? "The Tape Decks with this code share history, play counts, covers and lyrics whenever they are on the same Wi-Fi."
-                       : "Your Tape Decks can share history, play counts, covers and lyrics. Start a group on one of them, then type its code on the others.");
+    ui_label(g.say, in ? "The Tape Decks with this code share tapes, history, play counts, covers and lyrics, and play each other's songs, whenever they are on the same Wi-Fi."
+                       : "Your Tape Decks can share tapes, history, play counts, covers and lyrics, and play each other's songs. Start a group on one of them, then type its code on the others.");
     lv_obj_set_hidden(g.start, in);
     lv_obj_set_hidden(g.join, in);
     lv_obj_set_hidden(g.scan, in || !group_can_scan());
@@ -67,6 +69,7 @@ void ui_group_changed(void)
     lv_obj_set_hidden(g.code, !in);
     lv_obj_set_hidden(g.hint, !in);
     lv_obj_set_hidden(g.who, !in);
+    lv_obj_set_hidden(g.other, !in || !i.music);
     lv_obj_set_hidden(g.now, !in);
     lv_obj_set_hidden(g.leave, !in);
     if (!in) { g.sure = false; return; }
@@ -85,6 +88,15 @@ void ui_group_changed(void)
     }
     if (n < sizeof b) snprintf(b + n, sizeof b - n, "\n%s", i.state == GROUP_TROUBLE ? "They don't answer properly. It is tried again" : i.state == GROUP_BUSY && i.n ? "Asking what is new" : ago(t, sizeof t, i.ago_s));
     ui_label(g.who, b);
+    static net_info_t net;
+    net_info(&net);
+    if (!i.pass[0]) snprintf(b, sizeof b, "Only this group can play its songs."
+#ifndef TD_STORE
+        " Settings can let other music players in, too."
+#endif
+        );
+    else snprintf(b, sizeof b, "Other music players that speak Subsonic can play its songs, too:\nhttp://%s:%u, user " OWN_USER ", password %s", net.ip, i.music, i.pass);
+    ui_label(g.other, b);
     ui_label(g.leave_l, g.sure ? "REALLY LEAVE?" : "LEAVE THE GROUP");
 }
 static void tick(lv_timer_t *t) { (void)t; ui_group_changed(); }
@@ -113,6 +125,9 @@ void ui_group_open(lv_obj_t *screen)
     g.who = up_text(g.over, 24, 262, 530 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
     lv_label_set_long_mode(g.who, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(g.who, LV_SIZE_CONTENT);
+    g.other = up_text(g.over, 24, 372, 530 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+    lv_label_set_long_mode(g.other, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(g.other, LV_SIZE_CONTENT);
     g.now = up_button(g.over, 24, 412, 200, 48, LV_SYMBOL_REFRESH "  SYNC NOW", NULL, on_now, NULL);
     g.leave = up_button(g.over, 240, 412, 240, 48, "LEAVE THE GROUP", &g.leave_l, on_leave, NULL);
     g.t = lv_timer_create(tick, 5000, NULL);

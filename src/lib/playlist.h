@@ -2,14 +2,20 @@
 /* Tapes: .m3u8 playlists in a folder, both recording sessions ("Tape 07") and mixes made on the
  * carousel ("Mix 03"). Paths inside are relative, so other players read them too. Portable C. */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct { char name[64]; } playlist_t;                 /* file name without .m3u8 */
 
 /* Names A–Z, malloc'd into *out. Returns how many. */
 uint32_t playlist_list(const char *dir, playlist_t **out);
-/* Library ids of the songs that still exist, malloc'd into *ids. Returns how many. */
+/* In front of a file's name on a tape that is shared with other devices (lib/tapes): the song's track ID. If that file isn't here, the
+ * best one of this song plays; a line may also have no file at all. */
+#define PLAYLIST_SONG "#TAPEDECK-SONG:"
+/* Library ids of the songs that are here, malloc'd into *ids. Returns how many. */
 uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids);
+/* How many more it has that only other devices have */
+uint32_t playlist_elsewhere(const char *dir, const char *name);
 /* Songs of a music server on it, each once (LIB_SERVED paths, sorted), whether they are in the library now or not. Free with playlist_paths_free. */
 uint32_t playlist_served(const char *dir, const char *name, char ***paths);
 /* Everywhere a song is listed under `from`, list it as `to`. Returns the number of playlists changed, -1 on an error. */
@@ -21,7 +27,7 @@ void     playlist_of_server(const char *dir, const char *name, uint32_t server, 
  * Returns the number of playlists changed, -1 on an error. */
 typedef struct { char *line, *to; } playlist_edit_t;
 int      playlist_edit(const char *dir, const playlist_edit_t *e, uint32_t n);
-/* Takes songs off every playlist. paths: sorted, as playlist_paths gives them. Returns the number of playlists changed, -1 on an error. */
+/* The files are gone. The songs go off every playlist, except where it says which song it is: that stays, without a file. paths: sorted, as playlist_paths gives them. Returns the number of playlists changed, -1 on an error. */
 int      playlist_drop(const char *dir, char *const *paths, uint32_t n);
 /* The files a playlist names, there or not, each once and sorted; relative ones are looked up from dir. file: its whole path.
  * Free with playlist_paths_free. */
@@ -38,3 +44,10 @@ int      playlist_rename(const char *dir, const char *old, const char *name, pla
 const char *playlist_title(const char *name);
 /* Saves as the next free "Mix NN" and gives its name. A server's songs are saved also while it isn't connected. 0 on success. */
 int      playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made);
+/* dir + "/" + a path as a playlist has it, with "." and ".." worked out. false: too long */
+bool     playlist_resolve(char *out, size_t cap, const char *dir, const char *p);
+/* length of "Tape 07" at the start of a name, 0 = it isn't a recorded tape */
+size_t   playlist_number(const char *name);
+/* Goes up when one was made, renamed, changed or deleted here */
+uint32_t playlist_changes(void);
+void     playlist_touched(void);

@@ -28,6 +28,7 @@ static const char *TAG = "speaker";
 
 static SemaphoreHandle_t s_lock;            /* start, stop, select: player and controller */
 static SemaphoreHandle_t s_done;
+static SemaphoreHandle_t s_turn;            /* whoever takes music out of the queue */
 static vm_t *s_vm;                          /* these once and for all: nothing to run out of later */
 static int16_t *s_in, *s_out, *s_one;
 static cm_t *s_cm;                          /* only where the output isn't stereo */
@@ -94,6 +95,7 @@ static void mix_task(void *arg)
         s_singing = mic == SING_BOARD || (mic == SING_USB && vm_usb_wanted(vm));
         /* reading sets the pace: the speaker and the microphones share a clock */
         if (esp_codec_dev_read(dev, in, BYTES) != ESP_CODEC_DEV_OK) { memset(in, 0, BYTES); vTaskDelay(pdMS_TO_TICKS(10)); }
+        xSemaphoreTake(s_turn, portMAX_DELAY);
         size_t got = xStreamBufferReceive(s_music, out, BYTES, 0);
         memset((uint8_t *)out + got, 0, BYTES - got);
         vm_mix(vm, out, mic == SING_BOARD ? in : NULL, s_level, s_echo);
@@ -102,6 +104,7 @@ static void mix_task(void *arg)
             for (int i = 0; i < STEP; i++) out[2 * i] = out[2 * i + 1] = s_one[i];
         }
         esp_codec_dev_write(dev, out, BYTES);
+        xSemaphoreGive(s_turn);
     }
     if (mic == SING_USB) { vm_usb_close(vm); usb_mic_stop(); }
     s_singing = false;
@@ -122,6 +125,7 @@ static bool ready(void)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_done) s_done = xSemaphoreCreateBinary();
+    if (!s_turn) s_turn = xSemaphoreCreateMutex();
     if (!s_music) s_music = xStreamBufferCreateWithCaps(QUEUE, 1, MALLOC_CAP_SPIRAM);
     if (!s_vm) s_vm = vm_create();
     if (!s_in) s_in = heap_caps_malloc(BYTES, MALLOC_CAP_INTERNAL);
@@ -137,7 +141,7 @@ static bool ready(void)
         cm_setup(c, &in, &to, SPK_RATE);
         s_cm = c;
     }
-    return s_lock && s_done && s_music && s_vm && s_in && s_out && s_raw;
+    return s_lock && s_done && s_turn && s_music && s_vm && s_in && s_out && s_raw;
 }
 
 void spk_out_select(bool on)
@@ -194,6 +198,33 @@ bool spk_out_write(const int16_t *b, size_t frames)
         n -= k;
     }
     return true;
+}
+
+#ifdef TD_ON_A_MAC
+size_t mac_out_back(int16_t *old, size_t want, size_t *got);              /* mac/sound.c has a store of its own */
+#endif
+int32_t spk_out_swap(int16_t *old, size_t want, void (*cross)(size_t got), const int16_t *fresh, size_t frames)
+{
+    if (!s_lock) return -1;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (!s_running) { xSemaphoreGive(s_lock); return -1; }
+    xSemaphoreTake(s_turn, portMAX_DELAY);
+    size_t got = 0, back = 0, k;
+#ifdef TD_ON_A_MAC
+    if (!s_singing) back = mac_out_back(old, want, &got);                  /* a voice in it can't be sung again */
+#endif
+    if (got < want) {
+        k = xStreamBufferReceive(s_music, old + got * 2, (want - got) * 4, 0) / 4;
+        got += k;
+        back += k;
+    }
+    back += (QUEUE - xStreamBufferSpacesAvailable(s_music)) / 4;
+    xStreamBufferReset(s_music);
+    cross(got);
+    xStreamBufferSend(s_music, fresh, (frames * 4 < QUEUE ? frames * 4 : QUEUE), 0);
+    xSemaphoreGive(s_turn);
+    xSemaphoreGive(s_lock);
+    return (int32_t)back;
 }
 
 void spk_out_volume(uint8_t v) { s_vol = v > 127 ? 127 : v; }

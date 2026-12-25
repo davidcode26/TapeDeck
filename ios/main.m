@@ -1,4 +1,4 @@
-/* Tape Deck Sim for the iPhone: the display, the finger, the phone's battery. The deck runs in threads of its own, app_main() as on
+/* Tape Deck for the iPhone: the display, the finger, the phone's battery. The deck runs in threads of its own, app_main() as on
  * the board. What the phone's screen is longer than the board's, the deck's pages use. */
 #import <AVKit/AVKit.h>
 #import <MediaPlayer/MediaPlayer.h>

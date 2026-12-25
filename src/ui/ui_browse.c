@@ -14,6 +14,7 @@
 #include "lib/playlist.h"
 #include "lib/thumbs.h"
 #include "rec/recorder.h"      /* TD_TAPE_DIR */
+#include "server/decks.h"
 #include "server/server.h"
 #include <math.h>
 #include <stdio.h>
@@ -100,6 +101,7 @@ static struct {
     lv_obj_t *cas, *cas_img, *cas_letter, *cas_title, *cas_sub, *cas_list, *cas_space, *cas_add_l, *cas_pen, *cas_get, *cas_get_l;
     sub_album_t cas_what;                    /* what the button to download is about; no id and no name: nothing */
     bool      cas_mixed;                     /* songs of several artists: each says whose it is */
+    uint32_t  cas_else;                      /* that only other devices have */
     uint32_t  cas_away;                      /* songs of this tape on a server that isn't connected */
     char      cas_tape[64];                  /* the open case is this tape; "" = an album */
     case_row_t cr[CASE_ROWS];
@@ -311,6 +313,14 @@ static bool singles(void) { return b.view != TAB_TAPES && (shelf()->by == LIB_BY
 static uint32_t n_items(void) { return b.view == TAB_TAPES ? b.nlists + b.nserved : shelf()->ng; }
 static bool served_tape(uint32_t i) { return b.view == TAB_TAPES && i >= b.nlists; }
 
+/* all of them are on another Tape Deck that isn't here now */
+static bool out_of_reach(const uint32_t *ids, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++) if (!library_lent(ids[i]) || decks_reach(ids[i])) return false;
+    return n != 0;
+}
+static void fade(lv_obj_t *o, bool pale) { lv_obj_set_style_opa(o, pale ? LV_OPA_50 : LV_OPA_COVER, 0); }
+
 /* 0: all of them are on the card, 1: some, 2: none */
 static int served_of(const uint32_t *ids, uint32_t n)
 {
@@ -373,7 +383,7 @@ static void spine_fill(spine_t *s, uint32_t i)
         const char *label = playlist_title(name);
         snprintf(title, sizeof title, "%s", label);
         if (label != name) snprintf(sub, sizeof sub, "%.*s", (int)(label - name - 1), name);       /* "Tape 07" */
-        else snprintf(sub, sizeof sub, "%s", strncmp(name, "Tape ", 5) ? "Your mix" : "Recorded");
+        else snprintf(sub, sizeof sub, "%s", !strstr(name, "Tape ") ? "Your mix" : "Recorded");
         name = label;
     } else {
         const lib_shelf_t *sh = shelf();
@@ -402,6 +412,10 @@ static void spine_fill(spine_t *s, uint32_t i)
         memcpy(sub, t, sizeof sub);
     }
     lv_obj_set_style_bg_color(s->box, from == 2 ? C_SERVED : C_PAPER, 0);
+    const bool far = ids && out_of_reach(ids, n);
+    fade(s->title, far);
+    fade(s->sub, far);
+    fade(s->img, far);
     initial(ini, name);
     lv_color_t c = tape_color(name);
     ui_label(s->title, title);
@@ -563,6 +577,8 @@ static void case_rows(void)
         ui_label(r->title, title);
         ui_label(r->dur, line);
         lv_obj_set_style_bg_color(r->row, t.served ? C_SERVED : C_PAPER, 0);
+        fade(r->title, out_of_reach(&id, 1));
+        fade(r->dur, out_of_reach(&id, 1));
         lv_obj_set_hidden(r->tab, b.bin && t.served);
         lv_obj_set_style_text_color(r->title, now ? lv_color_hex(0xB3231D) : C_INK, 0);
         bool in = mix_has(id);
@@ -580,10 +596,16 @@ static void case_cover(void)
     if (r == 1) lv_obj_invalidate(b.cas_img);
 }
 
+static bool on_server(void)                 /* any song of the open case */
+{
+    for (uint32_t i = 0; i < b.cas_n; i++) if (library_served(b.cas_ids[i]) && !library_lent(b.cas_ids[i])) return true;
+    return false;
+}
+
 /* the button that copies what is on the server to the card */
 static void case_get(void)
 {
-    const bool can = (b.cas_what.id[0] || b.cas_what.name[0]) && (b.cas_away || served_of(b.cas_ids, b.cas_n));
+    const bool can = (b.cas_what.id[0] || b.cas_what.name[0]) && (b.cas_away || on_server());
     lv_obj_set_hidden(b.cas_get, !can);
     lv_obj_set_width(b.cas_title, CASE_W - (can ? 224 : 84));
     lv_obj_set_width(b.cas_sub, CASE_W - (can ? 224 : 84));
@@ -611,9 +633,10 @@ static void on_case_get(lv_event_t *e)
 
 static void case_count(void)
 {
-    char s[200], away[60] = "";
+    char s[240], away[60] = "", other[60] = "";
     if (b.cas_away) snprintf(away, sizeof away, sv_connected() && sv_state(SV_LIBRARY) == SV_FINE ? "  ·  %u not on this server" : "  ·  %u more on a server", (unsigned)b.cas_away);
-    snprintf(s, sizeof s, "%s%s%s%u song%s%s", served_of(b.cas_ids, b.cas_n) ? LV_SYMBOL_WIFI "  " : "", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s", away);
+    if (b.cas_else) snprintf(other, sizeof other, "  ·  %u on another Tape Deck", (unsigned)b.cas_else);
+    snprintf(s, sizeof s, "%s%s%s%u song%s%s%s", served_of(b.cas_ids, b.cas_n) ? LV_SYMBOL_WIFI "  " : "", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s", away, other);
     ui_label(b.cas_sub, s);
     case_get();
     lv_obj_set_height(b.cas_space, (int32_t)((b.cas_n + 1) / 2 * CASE_RH));
@@ -631,7 +654,7 @@ static void case_open(const uint32_t *ids, uint32_t n, const char *title, const 
     b.cas_tape[0] = 0;                                      /* open_item says so if it is one */
     b.cas_mixed = false;
     for (uint32_t i = 1; i < k && !b.cas_mixed; i++) b.cas_mixed = strcmp(library_text(t[i], LIB_ARTIST), library_text(t[0], LIB_ARTIST)) != 0;
-    b.cas_away = 0;
+    b.cas_away = b.cas_else = 0;
     memset(&b.cas_what, 0, sizeof b.cas_what);
     lv_obj_set_hidden(b.cas_pen, true);
     char ini[8];
@@ -670,6 +693,7 @@ static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
     memcpy(b.cas_tape, tape, sizeof tape);
     lv_obj_set_hidden(b.cas_pen, false);
     b.cas_away = tape_away(tape);
+    b.cas_else = playlist_elsewhere(TD_TAPE_DIR, tape);
     b.cas_what.list = true;                                 /* without an id: a tape of the card */
     memcpy(b.cas_what.name, tape, sizeof tape);
     case_count();
@@ -678,7 +702,7 @@ static void tape_open(const uint32_t *ids, uint32_t n, const char *name)
 /* its songs may be on the card by now */
 static void tape_again(void)
 {
-    if (!b.cas_tape[0] || (!b.cas_away && !served_of(b.cas_ids, b.cas_n))) return;
+    if (!b.cas_tape[0] || (!b.cas_away && !b.cas_else && !served_of(b.cas_ids, b.cas_n))) return;
     uint32_t *ids;
     const uint32_t n = playlist_load(TD_TAPE_DIR, b.cas_tape, &ids);
     if (!n) { free(ids); return; }
@@ -689,6 +713,7 @@ static void tape_again(void)
         case_cover();
     } else free(ids);
     b.cas_away = tape_away(b.cas_tape);
+    b.cas_else = playlist_elsewhere(TD_TAPE_DIR, b.cas_tape);
     case_count();
 }
 
@@ -699,7 +724,7 @@ static void case_open_album(const uint32_t *ids, uint32_t n)
     bool mixed = library_text(ids[n - 1], LIB_ARTIST) != ar || library_text(ids[n / 2], LIB_ARTIST) != ar;
     case_open(ids, n, *al ? al : "Loose songs", mixed ? "Various artists" : ar);
     for (uint32_t i = 0; i < b.cas_n && *al; i++) {
-        if (!library_served(b.cas_ids[i])) continue;
+        if (!library_served(b.cas_ids[i]) || library_lent(b.cas_ids[i])) continue;
         char path[LIB_PATH_MAX];
         const char *p = library_path(b.cas_ids[i], path) + sizeof LIB_SERVED - 1;      /* "<album>/<song>" */
         const size_t k = strcspn(p, "/");
@@ -793,7 +818,7 @@ static void open_item(uint32_t i)
         uint32_t *ids;
         n = playlist_load(TD_TAPE_DIR, b.lists[i].name, &ids);
         if (n) tape_open(ids, n, b.lists[i].name);
-        else ui_browse_note(!tape_away(b.lists[i].name) ? "Nothing on this tape is in the library any more" : sv_connected() ? "The music server doesn't have these songs" : "These songs are on a music server: connect to play them");
+        else ui_browse_note(!tape_away(b.lists[i].name) ? playlist_elsewhere(TD_TAPE_DIR, b.lists[i].name) ? "Its songs are on another Tape Deck" : "Nothing on this tape is in the library any more" : sv_connected() ? "The music server doesn't have these songs" : "These songs are on a music server: connect to play them");
         free(ids);
         return;
     }

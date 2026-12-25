@@ -46,11 +46,10 @@ static void on_out(void *arg, AudioQueueRef q, AudioQueueBufferRef b)
     pthread_cond_broadcast(&s->c);
     pthread_mutex_unlock(&s->m);
     louder(out, n, s->gain);
-#if TARGET_OS_SIMULATOR                                 /* silent: it comes out of the Mac, whatever is on there. TD_LOUD=1 to hear it */
+    /* silent in the simulator and worked by a script (click.py): it comes out of the Mac, whatever is on there. TD_LOUD=1 to hear it */
     static int loud = -1;
-    if (loud < 0) loud = getenv("TD_LOUD") != NULL;
+    if (loud < 0) loud = getenv("TD_LOUD") || !(TARGET_OS_SIMULATOR || getenv("TD_QUIET"));
     if (!loud) memset(out, 0, n * 2);
-#endif
     memset(out + n, 0, (want - n) * 2);
     b->mAudioDataByteSize = b->mAudioDataBytesCapacity;
     if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
@@ -242,6 +241,23 @@ int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v)
     s_vol = (float)v;
     if (d->out) snd_gain(d->out, v ? -50 + s_vol / 2 : -120);
     return 0;
+}
+/* What waits here, except the next SND_STAY_MS: how many frames; the first of them go to old (stereo). Whoever writes to it waits meanwhile */
+size_t mac_out_back(int16_t *old, size_t want, size_t *got);
+size_t mac_out_back(int16_t *old, size_t want, size_t *got)
+{
+    esp_codec_dev_handle_t d = board_codec();
+    snd_t *s = d->out;
+    *got = 0;
+    if (!s || s->ch != 2) return 0;
+    pthread_mutex_lock(&s->m);
+    const size_t stay = d->f.sample_rate / 1000 * SND_STAY_MS * 2, back = s->n > stay ? (s->n - stay) / 2 : 0;
+    *got = back < want ? back : want;
+    for (size_t i = 0; i < *got * 2; i++) old[i] = s->d[(s->first + stay + i) % s->cap];
+    s->n -= back * 2;
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+    return back;
 }
 int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
 {

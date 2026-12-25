@@ -10,6 +10,10 @@
 
 #define EXT ".m3u8"
 
+static _Atomic uint32_t s_changes;
+uint32_t playlist_changes(void) { return s_changes; }
+void playlist_touched(void) { s_changes++; }
+
 static int cmp(const void *a, const void *b) { return strcasecmp(((const playlist_t *)a)->name, ((const playlist_t *)b)->name); }
 
 uint32_t playlist_list(const char *dir, playlist_t **out)
@@ -44,7 +48,7 @@ static const char *server_of(const char *line)
 }
 
 /* dir + "/" + a path from the playlist, with "." and ".." worked out */
-static bool resolve(char *out, size_t cap, const char *dir, const char *p)
+bool playlist_resolve(char *out, size_t cap, const char *dir, const char *p)
 {
     if (!strncmp(p, LIB_SERVED, sizeof LIB_SERVED - 1)) {      /* not a file */
         const char *h = server_of(p);
@@ -71,21 +75,31 @@ static bool resolve(char *out, size_t cap, const char *dir, const char *p)
     return true;
 }
 
-uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
+/* the songs that are here, and how many aren't. A line whose file isn't here may still say which song it is */
+static uint32_t load(const char *dir, const char *name, uint32_t **ids, uint32_t *elsewhere)
 {
-    *ids = NULL;
-    char path[300], line[512];
+    if (ids) *ids = NULL;
+    char path[300], line[512], track[64] = "";
     snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
     rf_playlists_lock(true);                                   /* nobody can add to a file that is open here */
     FILE *f = fopen(path, "rb");
     uint32_t n = 0, cap = 0;
-    while (f && fgets(line, sizeof line, f)) {
-        char *s = line;
+    for (bool more = f != NULL; more;) {
+        more = fgets(line, sizeof line, f) != NULL;
+        char *s = more ? line : "";
         if (!strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
-        s[strcspn(s, "\r\n")] = 0;
-        if (!*s || *s == '#' || !resolve(path, sizeof path, dir, s)) continue;
-        uint32_t id = library_find(path);
-        if (id == LIB_NONE) continue;
+        if (more) s[strcspn(s, "\r\n")] = 0;
+        const bool mark = !strncmp(s, PLAYLIST_SONG, sizeof PLAYLIST_SONG - 1), file = more && *s && *s != '#';
+        uint32_t id = LIB_NONE;
+        if (file && playlist_resolve(path, sizeof path, dir, s)) id = library_find(path);
+        else if (!file && (!track[0] || (more && !mark && strncmp(s, "#EXTINF", 7)))) { if (mark) snprintf(track, sizeof track, "%s", s + sizeof PLAYLIST_SONG - 1); continue; }
+        if (id == LIB_NONE && track[0]) {
+            id = library_find_track(track);
+            if (id == LIB_NONE && elsewhere && strncmp(s, LIB_SERVED, sizeof LIB_SERVED - 1)) ++*elsewhere;
+        }
+        track[0] = 0;
+        if (mark) snprintf(track, sizeof track, "%s", s + sizeof PLAYLIST_SONG - 1);
+        if (id == LIB_NONE || !ids) continue;
         if (n == cap) {
             uint32_t *t = realloc(*ids, (cap = cap ? cap * 2 : 64) * sizeof *t);
             if (!t) break;
@@ -97,6 +111,8 @@ uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids)
     rf_playlists_lock(false);
     return n;
 }
+uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids) { return load(dir, name, ids, NULL); }
+uint32_t playlist_elsewhere(const char *dir, const char *name) { uint32_t n = 0; load(dir, name, NULL, &n); return n; }
 
 static int cmp_path(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
@@ -105,7 +121,7 @@ static bool names_one(const char *dir, const char *line, char *const *from, uint
 {
     char full[300];
     const char *key = full;
-    return *line && *line != '#' && resolve(full, sizeof full, dir, line) && bsearch(&key, from, n, sizeof *from, cmp_path);
+    return *line && *line != '#' && playlist_resolve(full, sizeof full, dir, line) && bsearch(&key, from, n, sizeof *from, cmp_path);
 }
 
 static int cmp_edit(const void *a, const void *b) { return strcmp(((const playlist_edit_t *)a)->line, ((const playlist_edit_t *)b)->line); }
@@ -126,7 +142,7 @@ static bool changes(const char *dir, const char *line, const change_t *c, const 
 static int replace_in(const char *dir, const char *name, const change_t *c)
 {
     const char *to;
-    char path[300], tmp[310], line[512], info[512] = "";
+    char path[300], tmp[310], line[512], info[640] = "";       /* #EXTINF, and which song it is */
     snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(path, "rb"), *o = NULL;
@@ -147,11 +163,18 @@ static int replace_in(const char *dir, const char *name, const change_t *c)
             line[l] = 0;
             const bool hit = changes(dir, line, c, &to), rel = hit && to && !strncmp(to, dir, up) && to[up] == '/';
             line[l] = end;
-            if (hit && !to) { info[0] = 0; continue; }           /* and the title before it */
-            if (info[0]) ok = fputs(info, o) >= 0;
+            char *song = strstr(info, "\n" PLAYLIST_SONG);
+            if (hit && !to) {                                    /* and the title before it. Only the file is gone: another device may have the song */
+                if (song && !c->e) ok = ok && fputs(info, o) >= 0;
+                info[0] = 0;
+                continue;
+            }
+            if (hit && c->e && song) song[1] = 0;                /* it is another one now */
+            if (info[0] && !song && !strncmp(line, PLAYLIST_SONG, sizeof PLAYLIST_SONG - 1) && strlen(info) + strlen(line) < sizeof info) { strcat(info, line); continue; }
+            if (info[0]) ok = ok && fputs(info, o) >= 0;
             info[0] = 0;
             if (hit) ok = ok && fprintf(o, "%s%s\n", rel ? ".." : "", rel ? to + up : to) > 0;
-            else if (!strncmp(line, "#EXTINF", 7) && end) memcpy(info, line, sizeof info);
+            else if (!strncmp(line, "#EXTINF", 7) && end) strcpy(info, line);
             else ok = ok && fputs(line, o) >= 0;
         }
         if (ok && info[0]) ok = fputs(info, o) >= 0;
@@ -178,6 +201,7 @@ static int replace_all(const char *dir, const change_t *c)
         if (r < 0) ok = false; else changed += r;
     }
     free(l);
+    if (changed) playlist_touched();
     return ok ? changed : -1;
 }
 
@@ -196,7 +220,7 @@ void playlist_of_server(const char *dir, const char *name, uint32_t server, void
         line[strcspn(line, "\r\n")] = 0;
         const char *comma = strchr(line, ','), *h = server_of(line);
         if (!strncmp(line, "#EXTINF", 7)) { snprintf(text, sizeof text, "%s", comma ? comma + 1 : ""); continue; }
-        if (h && !strcmp(h + 1, want) && resolve(full, sizeof full, dir, line)) one(ctx, line, full, text);
+        if (h && !strcmp(h + 1, want) && playlist_resolve(full, sizeof full, dir, line)) one(ctx, line, full, text);
         if (line[0] != '#') text[0] = 0;
     }
     if (f) fclose(f);
@@ -218,7 +242,7 @@ uint32_t playlist_paths(const char *dir, const char *file, char ***out)
         char *s = line;
         if (!strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
         s[strcspn(s, "\r\n")] = 0;
-        if (!*s || *s == '#' || !resolve(full, sizeof full, dir, s)) continue;
+        if (!*s || *s == '#' || !playlist_resolve(full, sizeof full, dir, s)) continue;
         if (n == cap) {
             char **t = realloc(p, (cap = cap ? cap * 2 : 64) * sizeof *t);
             if (!t) break;
@@ -256,6 +280,7 @@ int playlist_delete(const char *dir, const char *name)
     rf_playlists_lock(true);
     int rc = remove(path);
     rf_playlists_lock(false);
+    playlist_touched();
     return rc;
 }
 
@@ -287,8 +312,7 @@ uint32_t playlist_shared(const char *dir, const char *except, const uint32_t *id
     return tapes;
 }
 
-/* length of "Tape 07" at the start of a name, 0 = it isn't a recorded tape */
-static size_t number_of(const char *name)
+size_t playlist_number(const char *name)
 {
     size_t n = strncmp(name, "Tape ", 5) ? 0 : strspn(name + 5, "0123456789");
     return n && (!name[5 + n] || name[5 + n] == ' ') ? 5 + n : 0;
@@ -296,18 +320,18 @@ static size_t number_of(const char *name)
 
 const char *playlist_title(const char *name)
 {
-    const size_t n = number_of(name);
+    const size_t n = playlist_number(name);
     return n && name[n] && name[n + 1] ? name + n + 1 : name;
 }
 
 int playlist_rename(const char *dir, const char *old, const char *name, playlist_t *made)
 {
     char label[sizeof made->name], from[300], to[300];
-    const size_t n = number_of(old);
+    const size_t n = playlist_number(old);
     const size_t skip = strspn(name, " .");
     rf_sanitize(label, sizeof label - n - 6, name, "");                /* room for the number and " (12)" */
     if (!name[skip] || !label[0]) { if (!n) return -1; label[0] = 0; }
-    if (!n && number_of(label)) return -1;                             /* the recorder would take it for its own */
+    if (!n && playlist_number(label)) return -1;                             /* the recorder would take it for its own */
     snprintf(from, sizeof from, "%s/%s" EXT, dir, old);
     rf_playlists_lock(true);
     int rc = -1;
@@ -323,6 +347,7 @@ int playlist_rename(const char *dir, const char *old, const char *name, playlist
         break;
     }
     rf_playlists_lock(false);
+    playlist_touched();
     return rc;
 }
 
@@ -345,7 +370,9 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
     for (uint32_t i = 0; ok && i < n; i++) {
         lib_track_t *t = malloc(sizeof *t);
         /* a served one also while its server isn't connected; how long it is nobody knows then */
-        if (library_served(ids[i])) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(ids[i], t) ? (int)(t->duration_ms / 1000) : -1, library_text(ids[i], LIB_ARTIST),
+        char track[64];
+        if (library_lent(ids[i])) ok = !library_track(ids[i], track) || !t || !library_look(ids[i], t) || fprintf(f, "#EXTINF:%u,%s - %s\n" PLAYLIST_SONG "%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title, track) > 0;
+        else if (library_served(ids[i])) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(ids[i], t) ? (int)(t->duration_ms / 1000) : -1, library_text(ids[i], LIB_ARTIST),
                                                  library_text(ids[i], LIB_TITLE), library_path(ids[i], at), (unsigned long)library_served_by(ids[i])) > 0;
         else if (t && library_get(ids[i], t)) {
             bool rel = !strncmp(t->path, dir, up) && t->path[up] == '/';
@@ -357,5 +384,6 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
     if (fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
     if (fclose(f) != 0) ok = false;
     if (!ok) remove(path);
+    playlist_touched();
     return ok ? 0 : -1;
 }
