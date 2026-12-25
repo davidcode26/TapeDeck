@@ -88,7 +88,7 @@ microphones close, and leave it off for music. A recording made with it can't be
 
 Without it, files are 48 kHz stereo Opus at the bitrate picked in the source list. Either way they are named after the time they started and filed under
 `Library/Microphones/Tape NN/`. Without the clock set they are called *Track NN*. Clips under a second are dropped.
-Deck sounds are silent and the speaker amplifier is off meanwhile, so neither ends up on the tape.
+The speaker amplifier is off meanwhile, so it doesn't end up on the tape.
 
 ### USB microphones
 
@@ -414,7 +414,7 @@ such as [MiniDLNA](https://sourceforge.net/projects/minidlna/) or the one built 
 
 ## When the card is full
 
-A recording ends by itself while there is still room to finish its files properly, with 32 MB left. REC comes back up with a clunk, and the deck says that the
+A recording ends by itself while there is still room to finish its files properly, with 32 MB left. REC comes back up, and the deck says that the
 card is full until you press a key. It says so beforehand too, when less than 10 minutes are left. Pressing REC on a full card does the same: it comes right back up.
 PLAY still works. If the card fails in the middle of a recording, the deck says that, and what was written is repaired at the next start.
 
@@ -438,7 +438,7 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 ## Settings
 
 Tap the gear on the deck's top bar: splitting rules, shuffle /
-repeat, deck sounds, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
+repeat, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
 **Erase all history**, and **Rebuild library** to check the card again without restarting.
 
 ## Soundscapes

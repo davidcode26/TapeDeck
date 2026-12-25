@@ -7,7 +7,7 @@
 #include "ui/ui_wifi.h"
 #include "ui/ui.h"
 #include "app/app_events.h"
-#include "net/net_hold.h"
+#include "netkit/net_hold.h"
 #include "net/net_wifi.h"
 #include "radio/directory.h"
 #include "radio/radio.h"
@@ -289,7 +289,7 @@ void ui_radio_open(lv_obj_t *screen)
     r.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
     lv_obj_set_clickable(r.over, true);
     up_box(r.over, 0, 0, UI_W, 48, C_BAR, 0);
-    up_button(r.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
+    { lv_obj_t *l; up_tape_icon(up_button(r.over, 8, 8, 98, 32, "DECK", &l, on_back, NULL), l); }
     up_text(r.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "RADIO");
     up_button(r.over, 300 + UI_MORE, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
     r.tab[0] = up_button(r.over, 490 + UI_MORE, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);

@@ -4,7 +4,7 @@
  * card (stations.m3u). What it is told is the words searched for and which station is being listened to, as it asks all
  * its users to. Results are announced as TD_EVT_STATIONS.
  */
-#include "radio/stations.h"
+#include "musicweb/stations.h"
 
 typedef enum { DIR_STATIONS, DIR_COUNTRIES, DIR_STATES, DIR_KINDS } dir_list_t;
 typedef enum { DIR_IDLE, DIR_BUSY, DIR_NO_WIFI, DIR_FAILED } dir_state_t;

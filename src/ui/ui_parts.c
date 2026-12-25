@@ -236,3 +236,36 @@ lv_obj_t *up_keys(lv_obj_t *p, int y, int h)
     lv_keyboard_set_popovers(k, false);
     return k;
 }
+
+/* ---- a little cassette, flat: drawn here once as how much of each dot is covered, and coloured where it is shown ---- */
+#define TAPE_W 24
+#define TAPE_H 16
+static const lv_image_dsc_t *tape_pic(void)
+{
+    static uint8_t px[TAPE_W * TAPE_H];
+    static lv_image_dsc_t d;
+    if (d.data) return &d;
+    for (int y = 0; y < TAPE_H; y++) for (int x = 0; x < TAPE_W; x++) {
+        const bool corner = (x == 0 || x == TAPE_W - 1) && (y == 0 || y == TAPE_H - 1);
+        const bool window = x >= 4 && x <= 19 && y >= 3 && y <= 9;                 /* the label's window, with the two reels in it */
+        const int dl = (x - 8) * (x - 8) + (y - 6) * (y - 6), dr = (x - 15) * (x - 15) + (y - 6) * (y - 6);
+        const bool reel = dl <= 5 || dr <= 5, hub = dl == 0 || dr == 0;
+        const bool foot = y >= 12 && x >= 6 + (15 - y) && x <= 17 - (15 - y);        /* where the heads reach in */
+        px[y * TAPE_W + x] = corner ? 0 : window ? (reel && !hub ? 255 : 0) : foot ? 90 : 255;
+    }
+    d = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = TAPE_W, .h = TAPE_H, .stride = TAPE_W }, .data_size = sizeof px, .data = px };
+    return &d;
+}
+
+lv_obj_t *up_tape_icon(lv_obj_t *button, lv_obj_t *label)
+{
+    lv_obj_t *i = lv_image_create(button);
+    lv_image_set_src(i, tape_pic());
+    lv_obj_set_style_image_recolor(i, C_AMBER, 0);
+    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(i, false);
+    int32_t w = 0;                                          /* the two as one, in the middle, whatever the button's edges are */
+    if (label) { lv_obj_update_layout(label); w = lv_obj_get_width(label); lv_obj_set_style_translate_x(label, (TAPE_W + 6) / 2, 0); }
+    if (label) lv_obj_align(i, LV_ALIGN_CENTER, -(w + 6) / 2, 0); else lv_obj_center(i);
+    return i;
+}

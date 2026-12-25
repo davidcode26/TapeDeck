@@ -8,8 +8,8 @@
  *
  * Changes are announced as TD_EVT_RADIO.
  */
-#include "radio/air.h"
-#include "radio/stations.h"
+#include "musicweb/air.h"
+#include "musicweb/stations.h"
 
 typedef enum { RADIO_OFF, RADIO_JOINING, RADIO_TUNING, RADIO_ON, RADIO_AGAIN, RADIO_DONE } radio_state_t;     /* waits for Wi-Fi; for the station; plays; lost it; all of the song is here */
 typedef enum { RADIO_FINE, RADIO_NO_WIFI, RADIO_NO_ANSWER, RADIO_REFUSED, RADIO_CANT_PLAY, RADIO_NO_MEMORY } radio_trouble_t;

@@ -24,6 +24,8 @@ const lv_font_t *up_font_14(void);
 const char *up_sign(uint32_t id);             /* one of the two and a space, "" for a song of the card */
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s);   /* w 0: as wide as it is; else one line, "…" */
 lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_obj_t **label, lv_event_cb_t cb, void *arg);
+/* A little cassette, amber, at the left of a button that leads to the deck; its label moves over. Returns the picture */
+lv_obj_t *up_tape_icon(lv_obj_t *button, lv_obj_t *label);
 void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched-on button is filled */
 lv_obj_t *up_fader(lv_obj_t *p, int x, int y, int w, int lo, int hi, lv_event_cb_t cb, void *arg);
 

@@ -5,7 +5,7 @@
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "lib/prints.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include "audiofiles/media_read.h"
 #include "rec/recorder.h"
 #include "server/subsonic.h"

@@ -3,7 +3,7 @@
 #include "radio/fetch.h"
 #include "lib/lyrics.h"
 #include "app/app_events.h"
-#include "net/net_hold.h"
+#include "netkit/net_hold.h"
 #include "net/net_wifi.h"
 #include <stdatomic.h>
 #include <sys/stat.h>

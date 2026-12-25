@@ -2,7 +2,8 @@
 #include "lib/history.h"
 #include "lib/plays.h"
 #include "lib/library.h"
-#include "lib/song_id.h"
+#include "songs_files.h"
+#include "songid/song_id.h"
 #include "audiofiles/media_read.h"
 #include "audiofiles/flac_file.h"
 #include "audiofiles/wav_file.h"
@@ -57,9 +58,11 @@ static void all_plays(void)
     lib_track_t t;
     library_unheard();
     history_played_all(library_heard, NULL);
+    library_heard_done();
     for (uint32_t i = 0; i < 1000; i++) n[i] = library_get(i, &t) ? t.plays : 0;
     for (int k = 0; k < 2; k++) {
         CHECK(plays_all(library_unheard, library_played));
+        library_heard_done();
         for (uint32_t i = 0; i < 1000; i++) CHECK((library_get(i, &t) ? t.plays : 0) == n[i]);
     }
 }
@@ -100,7 +103,8 @@ int main(int argc, char **argv)
     char t0[SONG_ID_TEXT], f0[FILE_ID_TEXT], f1[FILE_ID_TEXT], f2[FILE_ID_TEXT], t2[SONG_ID_TEXT];
     strcpy(t0, track("a/Blue.flac")); strcpy(f0, file("a/Blue.flac")); strcpy(f1, file("e/Track 01.wav")); strcpy(f2, file("m/one.wav")); strcpy(t2, track("e/Track 01.wav"));
     CHECK(library_init_at(lib, idx) == 0 && !library_probe_count() && !strcmp(f0, file("a/Blue.flac")) && !strcmp(t0, track("a/Blue.flac")) && lines() == 9);
-    CHECK(!remove(idx) && library_init_at(lib, idx) == 0 && library_probe_count() == 8 && !strcmp(f0, file("a/Blue.flac")) && !strcmp(f1, file("e/Track 01.wav")) && !strcmp(t2, track("e/Track 01.wav")) && lines() == 9);
+    songs_forget(idx);
+    CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 8 && !strcmp(f0, file("a/Blue.flac")) && !strcmp(f1, file("e/Track 01.wav")) && !strcmp(t2, track("e/Track 01.wav")) && lines() == 9);
     mkdir(at("z"), 0755); CHECK(!rename(at("e/Track 01.wav"), at("z/other.wav")) && !rename(at("a/Blue.flac"), at("z/b.flac")) && library_scan(NULL) == 0 && library_count() == 8);
     CHECK(!strcmp(f1, file("z/other.wav")) && !strcmp(t2, track("z/other.wav")) && !strcmp(f0, file("z/b.flac")) && lines() == 11);
     /* a copy is another file of the same song */
@@ -119,7 +123,8 @@ int main(int argc, char **argv)
     CHECK(strcmp(track("m/one (edited).wav"), track("m/one.wav")));
     char t3[SONG_ID_TEXT]; strcpy(t3, track("m/one (edited).wav"));
     CHECK(library_init_at(lib, idx) == 0 && !library_probe_count() && !strcmp(t3, track("m/one (edited).wav")) && !strcmp(track("m/one.flac"), track("m/one.wav")));
-    CHECK(!remove(idx) && library_init_at(lib, idx) == 0 && !strcmp(t3, track("m/one (edited).wav")) && !strcmp(track("m/one.flac"), track("m/one.wav")));
+    songs_forget(idx);
+    CHECK(library_init_at(lib, idx) == 0 && !strcmp(t3, track("m/one (edited).wav")) && !strcmp(track("m/one.flac"), track("m/one.wav")));
 
     /* how it came: of the song, written once, whatever is made of it, also when the first file is gone */
     lib_origin_t o;

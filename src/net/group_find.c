@@ -1,8 +1,8 @@
 /* How a board finds the others of its group and is found, as mac/bonjour.c does it for the apps. */
 #if !defined(__APPLE__) || defined(GROUP_FIND)
 #include "net/group.h"
-#include "net/mdns_ask.h"
-#include "net/mdns_say.h"
+#include "minimdns/mdns_ask.h"
+#include "minimdns/mdns_say.h"
 #include "net/net_wifi.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"

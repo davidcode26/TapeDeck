@@ -4,6 +4,7 @@
  * player, library, UI) talks through these events so that the UI never calls
  * into the Bluetooth stack directly and vice-versa.
  */
+#include "lib/pick.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "soundkit/scape.h"
@@ -224,7 +225,7 @@ typedef enum { TD_BT_MIC_READY, TD_BT_MIC_FAILED, TD_BT_MIC_LOST } td_bt_mic_t; 
 typedef enum {
     TD_SET_OPUS_KBPS, TD_SET_AUTO_SPLIT, TD_SET_KEEP_PARTIAL,
     TD_SET_SHUFFLE, TD_SET_REPEAT,
-    TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
+    TD_SET_SOUNDS /* not used any more: the others keep their numbers */, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY, TD_SET_GROUP_ONLY,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
@@ -257,7 +258,9 @@ typedef struct { scape_t sc; bool play; } td_scape_t;
 typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
-typedef struct { uint32_t *ids, n, first; bool shuffle, mix; } td_list_req_t;       /* mix: it is the one on the shelves */
+/* mix: it is the one on the shelves. tape: the songs are those of this tape in Tapes/, which is played by its name then; "": none */
+/* picks: with the mix: what is on it by a name, such as all of an artist (lib/pick.h); the receiver's, as ids */
+typedef struct { uint32_t *ids, n, first; bool shuffle, mix; char tape[64]; pick_t *picks; uint32_t npicks; } td_list_req_t;
 
 typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
 

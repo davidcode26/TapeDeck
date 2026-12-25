@@ -23,7 +23,6 @@ static deck_settings_t s_settings = {
     .auto_split_tracks = true,
     .keep_partial_tracks = true,
     .split_delay_ms = 150,
-    .sounds = 1,
     .led_mirror = true,
     .history = true,
     .mic_auto = true,

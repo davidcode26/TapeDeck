@@ -36,6 +36,8 @@ uint32_t    queue_id(uint32_t p) { return p < SONGS ? p : QUEUE_NONE; }
 uint32_t    queue_next(uint8_t repeat, bool user) { (void)repeat; (void)user; return s_song + 1 < SONGS ? s_song + 1 : QUEUE_NONE; }
 bool        queue_ahead(uint32_t n, uint32_t *at, uint32_t *id) { *at = *id = s_song + 1 + n; return *at < SONGS; }
 void        queue_view(uint8_t repeat, queue_view_t *v) { v->len = SONGS; v->pos = s_song; v->ahead = SONGS - 1 - s_song; v->next = queue_next(repeat, false); }
+void        player_look(uint32_t at, uint32_t rows) { (void)at; (void)rows; }
+bool        queue_whole(void) { return true; }
 void        player_jump(uint32_t at, uint32_t id) { (void)id; s_jumps++; s_jump_to = at; }
 void        td_wind(int dir) { (void)dir; }
 void        td_key(td_key_t k, bool held) { (void)held; s_keys[k]++; }

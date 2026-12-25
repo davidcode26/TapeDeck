@@ -50,7 +50,7 @@ static const char *TAG = "ui";
 #define VU_SEGS (47 + UI_MORE / VU_STEP)                 /* the meter: a long one, right across the deck */
 #define VU_TOP  (VU_SEGS * 40 / 47)
 enum { VU_STEP = 16, VU_MOST = 47 + 240 / VU_STEP };
-enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_REPEAT, K_SPLIT, K_VOL_DN, K_VOL_UP, K_COUNT };
+enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_REPEAT, K_SPLIT, K_SHUFFLE, K_COUNT };
 
 static struct {
     lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
@@ -206,6 +206,7 @@ static void key_cb(lv_event_t *e)
 }
 
 /* off, all, one */
+static void shuffle_cb(lv_event_t *e) { (void)e; const bool v = !app_settings()->shuffle; td_post(TD_EVT_UI_SHUFFLE, &v, sizeof v); }
 static void repeat_cb(lv_event_t *e) { (void)e; const uint8_t v = (uint8_t)((app_settings()->repeat + 1) % 3); td_post(TD_EVT_UI_REPEAT, &v, sizeof v); }
 
 /* REW and F.FWD: a short press skips as it is let go; held, they wind until then */
@@ -258,7 +259,7 @@ static lv_obj_t *key(lv_obj_t *p, int x, int w, const char *sym, const char *tex
 /* ---- the lights in the keys ---- */
 static const struct { uint8_t key; uint32_t on, off; } k_light[] = {
     { K_REC, 0xFF3B30, 0x5A2A28 }, { K_PLAY, 0x3DDC6A, 0x24492F }, { K_PAUSE, 0xFFB547, 0x57431F }, { K_REW, 0xFFB547, 0x57431F }, { K_FF, 0xFFB547, 0x57431F },
-    { K_REPEAT, 0x3DDC6A, 0x24492F },
+    { K_REPEAT, 0x3DDC6A, 0x24492F }, { K_SHUFFLE, 0x3DDC6A, 0x24492F },
 };
 enum { LIGHTS = sizeof k_light / sizeof *k_light, SKIP_MS = 200 };
 static lv_obj_t *s_light[LIGHTS];
@@ -314,6 +315,7 @@ static void lights(void)
     set_light(K_PAUSE, u.state == DECK_REC_PAUSED || (u.state == DECK_REC_STANDBY && mic_source()) || (u.state == DECK_PAUSED && !waits) || (u.taping && u.tape_waits));
     const uint8_t repeat = app_settings()->repeat;             /* the library's button and the settings change it, too */
     set_light(K_REPEAT, repeat != REPEAT_OFF);
+    set_light(K_SHUFFLE, app_settings()->shuffle);
     ui_label(lv_obj_get_child(u.keys[K_REPEAT], 0), repeat == REPEAT_ONE ? LV_SYMBOL_LOOP " 1" : LV_SYMBOL_LOOP);
 }
 
@@ -445,10 +447,50 @@ static void set_art(artwork_t *a)               /* takes ownership */
     refresh_stripes();
 }
 
+/* ---- where the screens are --------------------------------------------------------------------
+ * One map, and every change of screen slides by it: the new one comes in from the side it lies on, the old one leaves the
+ * other way. Across a corner both move at once.
+ *
+ *      levels        the cover
+ *      workbench  settings  THE DECK  history
+ *                          the library
+ *                          (its filter: below it, see ui_search.c)
+ */
+static bool placed(const lv_obj_t *s, int *x, int *y)
+{
+    const struct { const lv_obj_t *s; int x, y; } at[] = {
+        { u.scr_deck, 0, 0 }, { u.scr_case, 0, -1 }, { u.scr_browse, 0, 1 }, { u.scr_history, 1, 0 },
+        { u.scr_settings, -1, 0 }, { u.scr_bench, -2, 0 }, { u.scr_inputs, -1, -1 },
+    };
+    for (size_t i = 0; i < sizeof at / sizeof *at; i++) if (s && at[i].s == s) { *x = at[i].x; *y = at[i].y; return true; }
+    return false;
+}
+static void go_y(void *o, int32_t v) { lv_obj_set_y(o, v); }
+static void go(lv_obj_t *to)
+{
+    lv_obj_t *from = lv_screen_active();
+    int fx, fy, tx, ty;
+    if (!to || from == to) return;
+    if (!placed(from, &fx, &fy) || !placed(to, &tx, &ty)) { lv_screen_load(to); return; }
+    const int dx = (tx > fx) - (tx < fx), dy = (ty > fy) - (ty < fy);
+    if (!dx && !dy) { lv_screen_load(to); return; }
+    /* "move left": both go to the left, so the new one comes from the right. And so on */
+    lv_screen_load_anim(to, dx > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_LEFT : dx < 0 ? LV_SCREEN_LOAD_ANIM_MOVE_RIGHT
+                          : dy > 0 ? LV_SCREEN_LOAD_ANIM_MOVE_TOP : LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 200, 0, false);
+    if (!dx || !dy) return;
+    const int32_t h = lv_display_get_vertical_resolution(NULL);        /* across a corner: up or down as well */
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_exec_cb(&a, go_y);
+    lv_anim_set_duration(&a, 200);
+    lv_anim_set_var(&a, to);   lv_anim_set_values(&a, dy * h, 0);  lv_anim_start(&a);
+    lv_anim_set_var(&a, from); lv_anim_set_values(&a, 0, -dy * h); lv_anim_start(&a);
+}
+
 static void case_away(void)
 {
     if (!ui_case_is_open()) return;
-    lv_screen_load_anim(u.scr_deck, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, 200, 0, false);
+    go(u.scr_deck);
 }
 
 static bool case_song(int step)
@@ -497,7 +539,7 @@ static void photo_cb(lv_event_t *e)
 {
     if (!case_fits() && !(case_rests() && ui_case_ready())) { cassette_cb(e); return; }
     if (!ui_case_ready() || !ui_case_open()) return;
-    lv_screen_load_anim(u.scr_case, LV_SCREEN_LOAD_ANIM_MOVE_TOP, 200, 0, false);
+    go(u.scr_case);
     refresh_case();
 }
 
@@ -603,7 +645,7 @@ static void refresh_label(void)
     if (radio_on() && u.taping) snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
     else if ((radio_on() || rests_radio()) && u.fm) snprintf(foot, sizeof foot, "%u.%u FM", u.fm / 10, u.fm % 10);
     else if (radio_on() || rests_radio()) foot[0] = 0;
-    else if ((is_play_role() || rests()) && u.queue_len) snprintf(foot, sizeof foot, "%u / %u", (unsigned)u.queue_pos + 1, (unsigned)u.queue_len);
+    else if ((is_play_role() || rests()) && u.queue_len) snprintf(foot, sizeof foot, queue_whole() ? "%u / %u" : "%u", (unsigned)u.queue_pos + 1, (unsigned)u.queue_len);     /* of how many: only where that is known without counting */
     else if (u.meta.track_no && u.meta.track_total) snprintf(foot, sizeof foot, "%u / %u", u.meta.track_no, u.meta.track_total);
     else if (rests()) foot[0] = 0;
     else snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
@@ -737,12 +779,11 @@ static void refresh_sign(void)
 static void refresh_state(void)
 {
     refresh_sign();
-    if (u.keys[K_VOL_UP]) {             /* SPLIT only matters while recording, volume only while playing. The radio does both */
-        const bool split = !is_play_role() || u.taping;
+    {                                   /* one place for both: SHUFFLE, and SPLIT while a tape is recorded or its recording is paused */
+        const bool split = u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.taping;
         lv_obj_set_hidden(u.keys[K_SPLIT], !split);
-        lv_obj_set_hidden(u.keys[K_VOL_DN], split);
-        lv_obj_set_hidden(u.keys[K_VOL_UP], split);
-        lv_obj_set_hidden(u.vol_row, !is_play_role() || !u.taping);
+        lv_obj_set_hidden(u.keys[K_SHUFFLE], split);
+        lv_obj_set_hidden(u.vol_row, board_has_volume_keys() || !is_play_role());      /* the volume: in the window, not among the keys */
     }
     lv_obj_set_hidden(u.info_btn, u.song_id == LIB_NONE || !(is_play_role() || rests()));
     lights();
@@ -1088,10 +1129,9 @@ static void build_deck(void)
     lv_obj_remove_event_cb(u.keys[K_REPEAT], key_cb);     /* a setting, not the transport */
     lv_obj_add_event_cb(u.keys[K_REPEAT], repeat_cb, LV_EVENT_CLICKED, NULL);
     u.keys[K_SPLIT] = key(u.scr_deck, split, UI_W - 16 - split, LV_SYMBOL_CUT, "SPLIT", TD_KEY_SPLIT);
-    if (!board_has_volume_keys()) {     /* share the SPLIT key's place */
-        u.keys[K_VOL_DN] = key(u.scr_deck, split, 53 + wider / 2, LV_SYMBOL_VOLUME_MID, "VOL-", TD_KEY_VOL_DOWN);
-        u.keys[K_VOL_UP] = key(u.scr_deck, split + 59 + wider / 2, 53 + wider / 2, LV_SYMBOL_VOLUME_MAX, "VOL+", TD_KEY_VOL_UP);
-    }
+    u.keys[K_SHUFFLE] = key(u.scr_deck, split, UI_W - 16 - split, LV_SYMBOL_SHUFFLE, NULL, TD_KEY_PLAY);       /* shares the SPLIT key's place */
+    lv_obj_remove_event_cb(u.keys[K_SHUFFLE], key_cb);
+    lv_obj_add_event_cb(u.keys[K_SHUFFLE], shuffle_cb, LV_EVENT_CLICKED, NULL);
 
     build_lights();
 
@@ -1182,7 +1222,7 @@ void ui_set_state(deck_state_t s)
     }
     refresh_state();
     /* its meters only move while the microphone is listened to */
-    if (s != DECK_REC_STANDBY && s != DECK_RECORDING && s != DECK_REC_PAUSED && lv_screen_active() == u.scr_inputs) lv_screen_load(u.scr_deck);
+    if (s != DECK_REC_STANDBY && s != DECK_RECORDING && s != DECK_REC_PAUSED && lv_screen_active() == u.scr_inputs) go(u.scr_deck);
     ui_inputs_refresh();
     board_display_unlock();
 }
@@ -1369,7 +1409,7 @@ void ui_show_browse(void)
 {
     board_display_lock(0);
     ui_browse_reload();
-    lv_screen_load_anim(u.scr_browse, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    go(u.scr_browse);
     board_display_unlock();
 }
 
@@ -1377,7 +1417,7 @@ void ui_show_deck_anim(void)
 {
     board_display_lock(0);
     ui_radio_close();
-    if (lv_screen_active() != u.scr_deck) lv_screen_load_anim(u.scr_deck, LV_SCREEN_LOAD_ANIM_MOVE_RIGHT, 200, 0, false);
+    go(u.scr_deck);
     refresh_state();
     board_display_unlock();
 }
@@ -1574,7 +1614,7 @@ void ui_show_inputs(void)
 {
     board_display_lock(0);
     ui_inputs_open();
-    lv_screen_load_anim(u.scr_inputs, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    go(u.scr_inputs);
     ui_inputs_refresh();
     board_display_unlock();
 }
@@ -1591,7 +1631,7 @@ void ui_show_workbench(void)
 {
     board_display_lock(0);
     ui_workbench_open();
-    lv_screen_load_anim(u.scr_bench, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    go(u.scr_bench);
     board_display_unlock();
 }
 
@@ -1716,7 +1756,7 @@ void ui_show_settings(void)
 {
     board_display_lock(0);
     ui_settings_refresh();
-    lv_screen_load_anim(u.scr_settings, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    go(u.scr_settings);
     board_display_unlock();
 }
 
@@ -1760,7 +1800,7 @@ void ui_show_history(void)
     board_display_lock(0);
     ui_history_refresh();
     ui_history_open(lv_screen_active() == u.scr_browse);
-    lv_screen_load_anim(u.scr_history, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    go(u.scr_history);
     board_display_unlock();
 }
 

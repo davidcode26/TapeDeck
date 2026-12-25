@@ -2,7 +2,7 @@
 #include "lib/device.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include "rec/rec_files.h"
 #include <dirent.h>
 #include <stdio.h>

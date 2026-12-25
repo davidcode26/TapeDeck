@@ -607,7 +607,7 @@ static void on_open_fx(lv_event_t *e)
 {
     uint32_t id = player_current_id();                       /* what's playing, or the last one worked on */
     if (id != LIB_NONE) w.song = id;
-    if (w.song == LIB_NONE || library_pos_of(w.song) == LIB_NONE) on_pick_song(e);
+    if (w.song == LIB_NONE || !library_in(w.song)) on_pick_song(e);
     else fx_show();
 }
 

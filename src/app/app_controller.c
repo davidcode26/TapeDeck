@@ -30,7 +30,6 @@
 #include "server/server.h"
 #include "ui/ui.h"
 #include "audio/ear.h"
-#include "audio/deck_sounds.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/spk_out.h"
@@ -58,6 +57,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <sys/stat.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -244,7 +244,6 @@ static void end_radio_tape(void)           /* the radio itself plays on */
 
 static void card_full(void)
 {
-    deck_sound(SND_AUTOSTOP);              /* REC comes back up, as at the end of a tape */
     ui_notice("The SD card is full: no room to record");
 }
 
@@ -318,38 +317,57 @@ static bool s_scanning;                    /* a library scan is running */
 /* The tape that is in: the songs picked last, whether an album, a mix or three tapes, in their own order. NULL: the whole library.
  * The card has it too, for after a restart; without a server's songs, which are other ones by then. */
 #define TAPE_FILE TD_ROOT "/.tape"
-static uint32_t *s_tape, s_ntape;
+static pick_t *s_tape;                      /* said, not listed (lib/pick.h) */
+static uint32_t s_ntape;
+static uint32_t s_nbase;                   /* so many of the picks were put in; the one after them is what was added from the shelves while it played */
 static _Atomic bool s_tape_mix;                    /* it is the mix from the library, and changes with it */
 static bool s_tape_on;                     /* it is what the player has */
 bool app_mix_in(void) { return s_tape_mix; }
-static void tape_is(const uint32_t *ids, uint32_t n)
+/* What a request from the screen says, as picks: its songs or its tape, then what it has by a name. Takes what the request holds */
+static pick_t *req_picks(const td_list_req_t *r, uint32_t *n)
+{
+    const bool tape = r->tape[0] != 0, list = tape || r->n;
+    const uint32_t m = (list ? 1 : 0) + r->npicks;
+    pick_t *p = m ? calloc(m, sizeof *p) : NULL;
+    *n = 0;
+    if (!p) { free(r->ids); pick_free(r->picks, r->npicks); return NULL; }
+    if (tape) { pick_named(&p[0], PICK_TAPE, r->tape, NULL); free(r->ids); }
+    else if (r->n) { p[0].by = PICK_SONGS; p[0].ids = r->ids; p[0].n = r->n; }
+    else free(r->ids);
+    if (r->npicks) memcpy(p + (list ? 1 : 0), r->picks, r->npicks * sizeof *p);      /* and what they hold */
+    free(r->picks);
+    *n = m;
+    return p;
+}
+static void tape_is(pick_t *p, uint32_t n)        /* takes them */
 {
     s_tape_mix = s_tape_on = false;
-    free(s_tape);
-    s_tape = n ? malloc(n * sizeof *s_tape) : NULL;
-    s_ntape = s_tape ? n : 0;
-    if (!s_tape) { queue_save(TAPE_FILE, NULL, 0); return; }
-    memcpy(s_tape, ids, n * sizeof *ids);
-    uint32_t *card = malloc(n * sizeof *card), k = 0;
-    for (uint32_t i = 0; card && i < n; i++) if (!library_served(ids[i])) card[k++] = ids[i];
-    if (k && !queue_save(TAPE_FILE, card, k)) ESP_LOGW(TAG, "can't write down which tape is in");   /* k = 0: the last one of the card stays, as its song does */
-    free(card);
+    pick_free(s_tape, s_ntape);
+    s_tape = p;
+    s_nbase = s_ntape = p ? n : 0;
+    if (!pick_save(TAPE_FILE, s_tape, s_ntape)) ESP_LOGW(TAG, "can't write down which tape is in");
 }
 static bool on_tape(uint32_t id)
 {
-    for (uint32_t i = 0; i < s_ntape; i++) if (s_tape[i] == id) return true;
-    return false;
+    return picks_take(s_tape, s_ntape, id);
+}
+static uint32_t tape_first(void)                  /* its first song that is there */
+{
+    uint32_t id = LIB_NONE, x;
+    picks_view_t *v = s_ntape ? picks_view(s_tape, s_ntape, false) : NULL;
+    while (v && id == LIB_NONE && picks_view_next(v, &x)) if (library_in(x)) id = x;
+    picks_view_free(v);
+    return id;
 }
 static bool play_tape(uint32_t id, uint32_t start_ms)
 {
-    if (!on_tape(id) || library_pos_of(id) == LIB_NONE) return false;      /* not from it, as after listening in the workbench */
-    uint32_t *ids = malloc(s_ntape * sizeof *ids);          /* the player's to keep */
-    if (!ids) return false;
-    memcpy(ids, s_tape, s_ntape * sizeof *ids);
+    if (!on_tape(id) || !library_in(id)) return false;      /* not from it, as after listening in the workbench */
+    pick_t *mine = pick_copy(s_tape, s_ntape);               /* the player's to keep */
+    if (!mine) return false;
     enter_play();
     end_radio_tape();
     say_if_waiting();
-    player_play_list_at(ids, s_ntape, id, app_settings()->shuffle, start_ms);
+    player_play_picks_at(mine, s_ntape, id, app_settings()->shuffle, start_ms);
     s_tape_on = true;
     return true;
 }
@@ -371,8 +389,8 @@ static void play_resume(void)
     app_resume_get(&r);
     uint32_t id = s_last_id, ms = 0;
     if (id != LIB_NONE && library_served(id)) ms = s_last_ms;
-    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { id = r.id; ms = r.pos_ms; }
-    for (uint32_t i = 0; i < s_ntape && (id == LIB_NONE || library_pos_of(id) == LIB_NONE); i++) id = s_tape[i], ms = 0;     /* its first song that is there */
+    else if (r.id != LIB_NONE && library_in(r.id)) { id = r.id; ms = r.pos_ms; }
+    if (s_ntape && (id == LIB_NONE || !library_in(id) || (s_tape_mix && !on_tape(id)))) {      /* a mix that was just made: from its first song */ const uint32_t x = tape_first(); if (x != LIB_NONE) id = x, ms = 0; }
     if (!play_tape(id, ms)) play_from_at(id, ms);
 }
 
@@ -381,7 +399,7 @@ static void play_from_at(uint32_t id, uint32_t start_ms)
     enter_play();
     end_radio_tape();
     if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); ui_show_browse(); return; }
-    if (id == LIB_NONE || library_pos_of(id) == LIB_NONE) {
+    if (id == LIB_NONE || !library_in(id)) {
         lib_track_t t;
         id = library_at(0, &t) ? t.id : 0;
     }
@@ -534,7 +552,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_KEEP_PARTIAL:   cfg->keep_partial_tracks = v; break;
     case TD_SET_SHUFFLE:        cfg->shuffle = v; player_set_shuffle(v); break;
     case TD_SET_REPEAT:         cfg->repeat = (uint8_t)v; break;
-    case TD_SET_SOUNDS:         cfg->sounds = (uint8_t)v; break;
+    case TD_SET_SOUNDS:         break;                    /* not used any more */
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
     case TD_SET_NEARBY:         cfg->nearby = v; break;                  /* audio/ear looks once a second */
@@ -569,6 +587,7 @@ static pthread_mutex_t s_count = PTHREAD_MUTEX_INITIALIZER;
 static void count_plays_now(void)
 {
     if (plays_all(library_unheard, library_played)) {
+        library_heard_done();
         plays_info_t i;
         plays_last(&i);
         ESP_LOGI(TAG, "plays of %u songs, %u new lines in %u files%s%s", (unsigned)i.rows, (unsigned)i.lines, (unsigned)i.files, i.anew ? ", counted anew" : "", i.written ? ", kept" : "");
@@ -577,6 +596,7 @@ static void count_plays_now(void)
     ESP_LOGW(TAG, "no table of plays: reading the whole history");
     library_unheard();
     history_played_all(library_heard, scan_tick);
+    library_heard_done();
 }
 static void count_plays(void) { pthread_mutex_lock(&s_count); count_plays_now(); pthread_mutex_unlock(&s_count); }
 
@@ -997,14 +1017,8 @@ static void handle(int32_t id, void *data)
     switch ((td_event_id_t)id) {
     case TD_EVT_KEY: {
         const td_key_event_t *k = data;
-        switch (k->key) {          /* the deck's own keys clunk; the speaker's buttons don't */
-        case TD_KEY_REC: case TD_KEY_PLAY: case TD_KEY_STOP: case TD_KEY_PAUSE: deck_sound(SND_CLUNK); break;
-        case TD_KEY_SPLIT: case TD_KEY_MODE: deck_sound(SND_CLICK); break;
-        default: break;
-        }
         s_skipped = false;
         on_key(k);
-        if (s_skipped) deck_sound(SND_WHIRR);
         break;
     }
 
@@ -1090,7 +1104,7 @@ static void handle(int32_t id, void *data)
             const bool full = *(const td_rec_error_t *)data == TD_REC_ERR_SD_FULL;
             if (recorder_radio()) end_radio_tape(); else if (is_rec_state(st)) go(DECK_STOPPED);
             ui_wake();
-            if (full) { deck_sound(SND_AUTOSTOP); ui_notice("The SD card is full: the tape has ended"); }
+            if (full) { ui_notice("The SD card is full: the tape has ended"); }
             else ui_notice("SD card trouble: recording has ended");
             break;
         }
@@ -1301,7 +1315,6 @@ static void handle(int32_t id, void *data)
         break;
     }
     case TD_EVT_PLAYBACK_ENDED:
-        deck_sound(SND_AUTOSTOP);
         app_resume_set(LIB_NONE, 0);          /* side B finished: start over next time */
         s_last_ms = 0;
         ui_set_play_pos(0);
@@ -1318,15 +1331,19 @@ static void handle(int32_t id, void *data)
         const td_list_req_t *r = data;
         if (r->mix && !r->shuffle && s_tape_mix && s_tape_on && (st == DECK_PLAYING || st == DECK_PAUSED)) {      /* it is in already, with every change */
             free(r->ids);
+            pick_free(r->picks, r->npicks);
             if (st == DECK_PAUSED) player_pause(false); else ui_note("Your mix is playing");
             break;
         }
-        tape_is(r->ids, r->n);
+        uint32_t np;
+        pick_t *p = req_picks(r, &np);                               /* a tape by its name: what it has when a song is needed, not what it had */
+        if (!p) break;
+        tape_is(p, np);
         s_tape_mix = r->mix;
         enter_play();
         end_radio_tape();
         say_if_waiting();
-        player_play_list(r->ids, r->n, r->first, r->shuffle);        /* takes the list */
+        player_play_picks_at(pick_copy(p, np), np, r->first, r->shuffle, 0);
         s_tape_on = true;
         ui_set_modes(r->shuffle, app_settings()->repeat);            /* the library or the calendar stays open, for another one */
         break;
@@ -1334,12 +1351,49 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_MIX: {
         const td_list_req_t *r = data;
         const bool on = s_tape_on;
-        if (!s_tape_mix) { free(r->ids); break; }
-        if (!r->n) { s_tape_mix = false; free(r->ids); break; }      /* back on the shelves: what plays goes on, as a tape by itself */
-        tape_is(r->ids, r->n);
+        const deck_state_t now = app_state_get();
+        if (!s_tape_mix && s_ntape && (now == DECK_PLAYING || now == DECK_PAUSED)) {      /* another tape plays: what is pulled out comes after its songs, and leaves with them */
+            const uint32_t nb = s_nbase;
+            td_list_req_t q = *r;
+            q.n = 0;
+            q.tape[0] = 0;
+            for (uint32_t i = 0; i < r->n; i++) {            /* without those it has */
+                bool in = false;
+                for (uint32_t j = 0; j < nb && !in; j++) in = pick_takes(&s_tape[j], r->ids[i]);
+                if (!in) q.ids[q.n++] = r->ids[i];
+            }
+            uint32_t m;
+            pick_t *more = req_picks(&q, &m), *all = calloc(nb + m + 1, sizeof *all), *base = pick_copy(s_tape, nb);
+            if (all && base) {
+                memcpy(all, base, nb * sizeof *all);
+                if (m) memcpy(all + nb, more, m * sizeof *all);
+                free(base); free(more);                      /* what they hold is all's now */
+                bool same = nb + m == s_ntape;
+                for (uint32_t i = nb; same && i < nb + m; i++) same = pick_same(&all[i], &s_tape[i]);
+                if (!same) {
+                    tape_is(all, nb + m);
+                    s_nbase = nb;
+                    s_tape_on = on;
+                    if (on) player_change_picks(pick_copy(all, nb + m), nb + m);
+                } else pick_free(all, nb + m);
+            } else { free(all); pick_free(base, nb); pick_free(more, m); }
+            break;
+        }
+        /* Else the mix is the tape that is in, from its first song on: the library has no PLAY of its own, the deck's key plays it */
+        if (!r->n && !r->npicks) {                           /* nothing on it: back on the shelves, and what plays goes on, as a tape by itself */
+            if (s_tape_mix) s_tape_mix = false;
+            free(r->ids);
+            pick_free(r->picks, r->npicks);
+            break;
+        }
+        uint32_t np;
+        pick_t *p = req_picks(r, &np);
+        if (!p) break;
+        const bool live = on || now == DECK_PLAYING || now == DECK_PAUSED;      /* something plays: the mix goes on after it */
+        tape_is(p, np);
         s_tape_mix = true;
-        s_tape_on = on;
-        if (on) player_change_list(r->ids, r->n); else free(r->ids);
+        s_tape_on = live;
+        if (live) player_change_picks(pick_copy(p, np), np);
         break;
     }
     case TD_EVT_UI_SAVE_LIST: {
@@ -1492,6 +1546,7 @@ static void handle(int32_t id, void *data)
         ui_flash(history_clear() ? "History erased" : "Couldn't erase all of the history");
         plays_forget();
         library_unheard();
+        library_heard_done();
         break;
     case TD_EVT_UI_SET_CLOCK:
         clock_set((time_t)*(const int64_t *)data);
@@ -1570,6 +1625,7 @@ static void handle(int32_t id, void *data)
         /* fall through */
     case TD_EVT_LIBRARY_PROGRESS:
         ui_library_changed();
+        player_library_changed();
         scan_info();
         break;
     case TD_EVT_UI_DECK:
@@ -1738,18 +1794,28 @@ void app_controller_init(void)
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);
     board_buttons_init();
     rec_lamp_init();
-    deck_sounds_init();
     own_speaker();
     last_speaker();
     last_headset();
     ui_set_modes(app_settings()->shuffle, app_settings()->repeat);
     ui_library_changed();
     ui_set_state(app_state_get());
-    s_ntape = queue_load(TAPE_FILE, &s_tape);
+    mkdir(TD_ROOT "/Tables", 0777);
+    pick_tapes(TD_TAPE_DIR);
+    pick_server(sv_tape_named);
+    remove(TD_ROOT "/Tables/now.tbl");          /* of a version that wrote the tape down */
+    s_tape = pick_load(TAPE_FILE, &s_ntape);
+    if (!s_tape) {                                      /* written by a version that listed the songs */
+        uint32_t *ids;
+        const uint32_t n = queue_load(TAPE_FILE, &ids);
+        const td_list_req_t old = { .ids = ids, .n = n };
+        if (n) s_tape = req_picks(&old, &s_ntape); else free(ids);
+    }
+    s_nbase = s_ntape;
     deck_resume_t r;                                    /* the tape from last time is still in */
     app_resume_get(&r);
     static station_t st;
     if (app_station_get(&st)) ui_set_last_station(st.name, st.fm);
-    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { s_rest = r.id; ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
+    else if (r.id != LIB_NONE && library_in(r.id)) { s_rest = r.id; ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
     start_scan();
 }

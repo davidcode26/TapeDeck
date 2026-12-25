@@ -42,9 +42,11 @@ static const char *TAG = "player";
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE } cmd_kind_t;
-/* ids: C_PLAY and C_CHANGE, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
-typedef struct { cmd_kind_t kind; int32_t arg; uint32_t *ids, n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
+#include <stdatomic.h>
+static _Atomic uint32_t s_looks = QUEUE_NONE;     /* the row asked for with player_look and not read yet */
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE, C_AGAIN, C_LOOK } cmd_kind_t;
+/* picks: C_PLAY and C_CHANGE, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
+typedef struct { cmd_kind_t kind; int32_t arg; pick_t *picks; uint32_t n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
 /* everything about the track being read (which, in transcode mode, is what is heard
  * give or take one encoder frame) */
@@ -66,6 +68,8 @@ static TaskHandle_t  s_task;
 
 static bool      s_leaves;                    /* the song that plays is off the list: gone once another one plays */
 static bool      s_shuffle;                   /* how the queue (play_queue.c) was made */
+static uint32_t  s_seed;                      /* of that shuffle: songs that come later find their places by it */
+static bool change_queue(void);
 
 /* state, written only by the player task */
 static _Atomic td_play_state_t s_state = TD_PLAY_STOPPED;
@@ -73,7 +77,8 @@ static track_t   s_cur;
 static _Atomic uint32_t s_pos_ms;
 
 static _Atomic uint32_t s_cur_id = 0xFFFFFFFFu;
-static uint32_t *s_list, s_nlist;             /* what is being played, in its own order; NULL = the library */
+static pick_t  *s_list;                       /* what is being played: said, not listed (lib/pick.h); NULL = the library */
+static uint32_t s_nlist;
 static uint32_t  s_last_pos_post;
 
 /* decode */
@@ -323,7 +328,7 @@ static bool net_tune(uint32_t from_ms, uint64_t at)
 static void net_ahead(void)
 {
     if (s_radio || s_net_next != LIB_NONE || (s_cur.net ? radio_state() != RADIO_DONE : !s_cur.mi.duration_ms || s_pos_ms + NET_AHEAD_MS < s_cur.mi.duration_ms)) return;
-    const uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_id(p);
+    const uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
     static lib_track_t t;
     static radio_file_t f;
     if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, 0, 0, &f)) return;
@@ -349,7 +354,7 @@ static void lent_ahead(void)
     if (s_radio || s_lent_for == mark || s_pos_ms < 2000) return;
     s_lent_for = mark;
     const uint32_t p = queue_next(app_settings()->repeat, false);
-    decks_want(s_cur.t.id, p == QUEUE_NONE ? LIB_NONE : queue_id(p));
+    decks_want(s_cur.t.id, p == QUEUE_NONE ? LIB_NONE : queue_fetch(p));
 }
 
 static void tail_out(void);
@@ -358,7 +363,7 @@ static void tail_out(void);
 static bool open_track(uint32_t qpos, bool announce)
 {
     close_track();
-    uint32_t id = queue_id(qpos), qlen = queue_len();
+    uint32_t id = queue_fetch(qpos), qlen = queue_len();
     if (id == QUEUE_NONE) return false;
     if (library_lent(id) && !decks_reach(id)) {               /* the music server's, perhaps; else a deck may have to be woken */
         const uint32_t other = library_elsewhere(id);
@@ -415,7 +420,7 @@ static bool open_track(uint32_t qpos, bool announce)
     if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
     if (s_mix_n && (s_cur.net || s_cur.wait || s_cur.pass)) tail_out();      /* nothing to mix it with */
     queue_go(qpos);
-    if (s_leaves && s_list) { s_leaves = !queue_change(s_list, s_nlist); qpos = queue_pos(); qlen = queue_len(); }
+    if (s_leaves && s_list) { s_leaves = !change_queue(); qpos = queue_pos(); qlen = queue_len(); }
     s_pos_ms = 0;
     s_last_pos_post = 0;
     if (announce) {
@@ -439,7 +444,7 @@ static bool open_track(uint32_t qpos, bool announce)
 /* advance to the following playable track; false at the end of the queue */
 static bool advance(bool user)
 {
-    for (uint32_t tries = 0, n = queue_len(); tries < n; tries++) {
+    for (uint32_t tries = 0; tries < queue_len(); tries++) {      /* as far as the tape is known, which grows with going on */
         uint32_t p = queue_next(app_settings()->repeat, user);
         if (p == QUEUE_NONE) return false;
         queue_go(p);
@@ -894,27 +899,56 @@ static bool pump(void)
 }
 
 /* ---- queue ------------------------------------------------------------------------------- */
+/* The songs of the tape as the queue reads them, from the first to the last, whenever it needs some: nobody lists them. The
+ * library's, or those of s_list */
+typedef struct { lib_all_t *all; picked_t *picked; } tape_src_t;
+static bool           s_any;                   /* also those of a Tape Deck that isn't here now */
+static uint32_t       s_asked = LIB_NONE;      /* the file that was asked for: it plays, not a better one of the same song */
+static lib_shuffle_t *s_sh;                    /* while they are read */
+static void *tape_open(void *arg)
+{
+    (void)arg;
+    tape_src_t *t = calloc(1, sizeof *t);
+    if (!t) return NULL;
+    if (s_list) t->picked = picked_open(s_list, s_nlist); else t->all = library_all(s_shuffle, s_asked);
+    if (!t->picked && !t->all) { free(t); return NULL; }
+    if (s_shuffle) s_sh = library_shuffle(s_seed);
+    return t;
+}
+static bool tape_next(void *arg, uint32_t *id)
+{
+    tape_src_t *t = arg;
+    while (t->all ? library_all_next(t->all, id) : picked_next(t->picked, id))
+        if (s_any || *id == s_asked || !library_lent(*id) || decks_reach(*id) || library_elsewhere(*id) != LIB_NONE) return true;
+    return false;
+}
+static void tape_close(void *arg)
+{
+    tape_src_t *t = arg;
+    library_all_free(t->all);
+    picked_close(t->picked);
+    free(t);
+    library_shuffle_free(s_sh);
+    s_sh = NULL;
+}
+static uint32_t tape_pos(void *arg, uint32_t id) { (void)arg; return s_sh ? library_shuffle_pos(s_sh, id) : id * 2654435761u; }
+static const queue_src_t s_tape_src = { tape_open, tape_next, tape_close, NULL };
+
 static bool build_queue(uint32_t first, bool shuffle)
 {
-    uint32_t n = s_list ? s_nlist : library_count();
-    if (!n) return false;
-    uint32_t *q = ps_malloc(n * sizeof *q);
-    if (!q) return false;
-    uint32_t len;
-    if (s_list) {
-        memcpy(q, s_list, n * sizeof *q);
-        len = library_arrange(q, n, shuffle, esp_random(), first);
-    } else {
-        len = library_queue(q, n, shuffle, esp_random(), first);
-    }
-    uint32_t k = 0;                                       /* without those of a Tape Deck that isn't here now */
-    for (uint32_t i = 0; i < len; i++) if (q[i] == first || !library_lent(q[i]) || decks_reach(q[i]) || library_elsewhere(q[i]) != LIB_NONE) q[k++] = q[i];
-    if (k) len = k;                                       /* none can be had: it says so */
-    queue_set(q, len, first);
-    s_leaves = false;
+    if (!(s_list ? s_nlist : library_count())) return false;
     s_shuffle = shuffle;
-    return len > 0;
+    s_seed = esp_random() | 1;
+    s_asked = first;
+    s_any = false;
+    bool ok = queue_make(&s_tape_src, shuffle ? tape_pos : NULL, NULL, first);
+    if (ok && !queue_len()) { s_any = true; ok = queue_make(&s_tape_src, shuffle ? tape_pos : NULL, NULL, first); }       /* none can be had: it says so */
+    s_leaves = false;
+    return ok && queue_len() > 0;
 }
+
+/* The tape has other songs now, or the library has: the queue reads them again. The others stay where they are */
+static bool change_queue(void) { return queue_again(); }
 
 static void reset_output(void)
 {
@@ -1145,13 +1179,13 @@ static bool link_ready(void)
 
 static void handle(const cmd_t *c)
 {
-    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER && c->kind != C_CHANGE) wind_end();
+    if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER && c->kind != C_CHANGE && c->kind != C_AGAIN && c->kind != C_LOOK) wind_end();
     switch (c->kind) {
     case C_PLAY: {
         stop_all();
-        free(s_list);
-        s_list = c->ids;
-        s_nlist = c->n;
+        pick_free(s_list, s_nlist);
+        s_list = c->picks;
+        s_nlist = c->picks ? c->n : 0;
         if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
         const uint32_t from = queue_pos();                       /* those before it stay on the tape, before it */
         if (!open_track(from, true) && !advance(true)) { stop_all(); break; }
@@ -1227,7 +1261,7 @@ static void handle(const cmd_t *c)
         break;
     case C_JUMP:
         /* the queue may have changed since it was on the screen: then the tap means nothing */
-        if (!has_track() || queue_id((uint32_t)c->arg) != c->n) break;
+        if (!has_track() || queue_fetch((uint32_t)c->arg) != c->n) break;
         leave_song();
         queue_go((uint32_t)c->arg);
         if (!open_track((uint32_t)c->arg, true) && !advance(true)) { stop_all(); break; }
@@ -1242,16 +1276,27 @@ static void handle(const cmd_t *c)
         break;
     case C_SHUFFLE:
         if (has_track() && (bool)c->arg != s_shuffle) {
-            build_queue(s_cur.t.id, c->arg);                 /* current track stays put, rest re-ordered */
+            /* the same songs in another order, with the song that plays at the top */
+            s_shuffle = c->arg;
+            s_seed = esp_random() | 1;
+            s_asked = s_cur.t.id;
+            if (!queue_order(s_shuffle ? tape_pos : NULL, NULL)) build_queue(s_cur.t.id, c->arg);
         }
         s_shuffle = c->arg;
         break;
+    case C_LOOK:                                  /* a screen was scrolled to rows that aren't kept */
+        s_looks = QUEUE_NONE;
+        queue_look((uint32_t)c->arg, c->n);
+        break;
+    case C_AGAIN:                                 /* the library has other songs: those the tape takes come in, those that are gone leave */
+        if (has_track()) s_leaves = !change_queue();
+        break;
     case C_CHANGE:
-        if (!has_track() || !s_list) { free(c->ids); break; }
-        free(s_list);
-        s_list = c->ids;
-        s_nlist = c->n;
-        s_leaves = !queue_change(s_list, s_nlist);
+        if (!has_track() || !s_list) { pick_free(c->picks, c->n); break; }
+        pick_free(s_list, s_nlist);
+        s_list = c->picks;
+        s_nlist = c->picks ? c->n : 0;
+        s_leaves = !change_queue();
         break;
     case C_ART:
         if (s_art_later && s_cur_id == s_cur.t.id) load_art(&s_cur.t);
@@ -1431,12 +1476,25 @@ esp_err_t player_init(void)
 static bool send(cmd_t c) { return s_cmds && xQueueSend(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE; }
 static void send_cmd(cmd_kind_t k, int32_t arg) { send((cmd_t){ .kind = k, .arg = arg }); }
 
-esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle, uint32_t start_ms)
+esp_err_t player_play_picks_at(pick_t *picks, uint32_t n, uint32_t first_id, bool shuffle, uint32_t start_ms)
 {
     app_settings()->shuffle = shuffle;
-    if (send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .ids = ids, .n = n, .start_ms = start_ms })) return ESP_OK;
-    free(ids);
+    if (picks && send((cmd_t){ .kind = C_PLAY, .arg = (int32_t)first_id, .picks = picks, .n = n, .start_ms = start_ms })) return ESP_OK;
+    pick_free(picks, n);
     return ESP_FAIL;
+}
+static pick_t *of_list(uint32_t *ids, uint32_t n)             /* takes ids */
+{
+    pick_t *p = calloc(1, sizeof *p);
+    if (!p) { free(ids); return NULL; }
+    p->by = PICK_SONGS;
+    p->ids = ids;
+    p->n = n;
+    return p;
+}
+esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle, uint32_t start_ms)
+{
+    return player_play_picks_at(of_list(ids, n), 1, first_id, shuffle, start_ms);
 }
 esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first_id, bool shuffle) { return player_play_list_at(ids, n, first_id, shuffle, 0); }
 
@@ -1458,7 +1516,13 @@ esp_err_t player_radio(const station_t *s)
 bool     player_radio_on(void)   { return s_radio; }
 void player_change_list(uint32_t *ids, uint32_t n)
 {
-    if (!send((cmd_t){ .kind = C_CHANGE, .ids = ids, .n = n })) free(ids);
+    player_change_picks(of_list(ids, n), 1);
+}
+void player_library_changed(void) { send_cmd(C_AGAIN, 0); }
+void player_look(uint32_t at, uint32_t rows) { if (atomic_exchange(&s_looks, at) != at && at != QUEUE_NONE) send((cmd_t){ .kind = C_LOOK, .arg = (int32_t)at, .n = rows }); }
+void player_change_picks(pick_t *picks, uint32_t n)
+{
+    if (!picks || !send((cmd_t){ .kind = C_CHANGE, .picks = picks, .n = n })) pick_free(picks, n);
 }
 
 uint32_t player_current_id(void) { return s_cur_id; }

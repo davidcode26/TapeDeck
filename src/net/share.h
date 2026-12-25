@@ -13,7 +13,7 @@
  * or play it again. Memory: a share_t, SHARE_PIECE and a bit. What the other has is kept on the card while it is gone through.
  * Portable C; the connection comes from outside.
  */
-#include "net/seal.h"
+#include "netkit/seal.h"
 
 #define SHARE_PIECE 4096
 #define SHARE_CODE  20                       /* "K7QM-2XFP-9DTR-HW4C" and the 0 */

@@ -1,5 +1,5 @@
 #include "lib/cover.h"
-#include "lib/lyrics_find.h"
+#include "musicweb/lyrics_find.h"
 #include "audiofiles/media_read.h"
 #include "server/decks.h"
 #include "server/server.h"

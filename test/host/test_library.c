@@ -1,5 +1,6 @@
 /* Host test for src/lib/library.c:  test_library OUT_DIR */
 #include "lib/library.h"
+#include "songs_files.h"
 #include "lib/playlist.h"
 #include "rec/rec_files.h"
 #include <fcntl.h>
@@ -70,12 +71,13 @@ int main(int argc, char **argv)
     CHECK(library_at(0, &t) && !strcmp(t.album, "FM Summer") && t.has_art && t.track_total == 11);
     CHECK(library_at(1, &t) && t.partial && strstr(t.path, "Recovered"));   /* same tags: ordered by path */
 
-    /* the power went between removing the old index and renaming the new one */
-    snprintf(a, sizeof a, "%s.tmp", idx);
-    CHECK(rename(idx, a) == 0);
+    /* the power went between removing the old table and renaming the new one */
+    songs_file(idx, "songs.tbl", b, sizeof b);
+    snprintf(a, sizeof a, "%s.tmp", b);
+    CHECK(rename(b, a) == 0);
     CHECK(library_init_at(lib, idx) == 0);
     CHECK(library_count() == 4 && library_probe_count() == 0);
-    CHECK(access(idx, F_OK) == 0 && access(a, F_OK) != 0);
+    CHECK(access(b, F_OK) == 0 && access(a, F_OK) != 0);
 
     /* a new recording arrives */
     snprintf(a, sizeof a, "%s/full.m4a", out); snprintf(b, sizeof b, "%s/Blondie/Parallel/01 Hanging.m4a", lib); cp(a, b);
@@ -127,14 +129,15 @@ int main(int argc, char **argv)
     CHECK(library_get(keep, &t) && !strcmp(t.title, title));
     CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && library_get(keep, &t) && !strcmp(t.title, title));
 
-    /* an index cut off by a power failure: what is whole is used, the rest is read again */
+    /* the note of a new song is cut off by a power failure: what is whole is used, the rest is read again */
     struct stat st;
-    CHECK(library_init_at(lib, idx) == 0 && stat(idx, &st) == 0);
+    char notes[600];
+    CHECK(library_init_at(lib, idx) == 0);
     snprintf(b, sizeof b, "%s/Blondie/Parallel/02 New.m4a", lib);
     snprintf(a, sizeof a, "%s/full.m4a", out);
     cp(a, b);
     CHECK(library_add(b) != LIB_NONE && library_count() == 5);
-    CHECK(truncate(idx, st.st_size + 30) == 0);
+    CHECK(stat(songs_file(idx, "songs.notes", notes, sizeof notes), &st) == 0 && truncate(notes, st.st_size - 30) == 0);
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 1);
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 5 && library_probe_count() == 0);
 
@@ -153,7 +156,8 @@ int main(int argc, char **argv)
     s_told = 0;
     struct timespec back[2] = { { .tv_sec = 1000000000 }, { .tv_sec = 1000000000 } };
     CHECK(utimensat(AT_FDCWD, fresh, back, 0) == 0 && library_scan(NULL) == 0 && !s_told);
-    CHECK(remove(idx) == 0 && library_init_at(lib, idx) == 0 && library_count() == 6 && !s_told);
+    songs_forget(idx);
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == 6 && !s_told);
     CHECK(remove(fresh) == 0 && library_scan(NULL) == 0 && library_count() == 5);
     library_on_new(NULL);
 

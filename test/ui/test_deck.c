@@ -15,7 +15,7 @@ static void keys(void)
     tap(66, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
     s_last = -1; tap(66, 433); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);        /* on its light */
     s_last = -1; tap(174, 421); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);      /* a finger just above it */
-    OK(!sees("F.FWD") && !sees("PAUSE") && !sees("EJECT") && sees("SPLIT"));
+    OK(!sees("F.FWD") && !sees("PAUSE") && !sees("EJECT") && !sees("SPLIT") && sees(LV_SYMBOL_SHUFFLE));       /* SPLIT only while recording */
     ui_set_speaker("Kitchen Speaker", true); run(200);
     tap_text("RADIO"); OK(posted(TD_EVT_UI_RADIO));
 }
@@ -110,8 +110,8 @@ static void key_lights(void)
     s_cfg.rec_source = REC_SRC_PHONE; ui_settings_changed();
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(dark_all());
     state(DECK_REC_STANDBY, TD_PLAY_STOPPED); OK(blinks(red, REC) && !green(PLAY) && !amber(PAUSE));
-    state(DECK_RECORDING, TD_PLAY_STOPPED); OK(steady(red, REC) && !green(PLAY) && !amber(PAUSE)); shot("keys_recording");
-    state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused");
+    state(DECK_RECORDING, TD_PLAY_STOPPED); OK(steady(red, REC) && !green(PLAY) && !amber(PAUSE)); shot("keys_recording"); OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE));
+    state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused"); OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE));
     state(DECK_PLAYING, TD_PLAY_PLAYING); OK(steady(green, PLAY) && !red(REC) && !amber(PAUSE));
     ui_skipped(1); run(60); OK(amber(FF) && !amber(REW) && green(PLAY)); shot("keys_skip"); run(400); OK(!amber(FF));
     ui_skipped(1); run(60); ui_skipped(-1); run(60); OK(amber(REW) && !amber(FF)); run(400); OK(!amber(REW));
@@ -369,7 +369,7 @@ static void next(void)
     OK(sees("THIS TAPE"));
     tap_text(library_title(third, LIB_ROOM)); run(400);
     OK(s_jump_at == 3 && s_jump_id == third);
-    queue_go(4); run(400); shot("next_middle"); OK(sees("3 to come"));
+    queue_go(4); run(400); shot("next_middle"); OK(!sees("to come"));                 /* not how many: nobody counts the tape */
     s_jump_at = 99; tap_text(library_title(fourth, LIB_ROOM)); run(200); OK(s_jump_at == 99);        /* the one that plays */
     tap_text(library_title(third, LIB_ROOM)); run(200); OK(s_jump_at == 3 && s_jump_id == third);     /* back to one before it */
     ui_flash("The workbench has finished a job"); run(300); shot("next_flash");
@@ -517,6 +517,37 @@ static void picture(void)
     tap_text("LYRICS"); ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); run(300); OK(!sees("NEARBY"));
 }
 
+/* The screens lie around the deck, and each change slides by that: the new one comes in from its side. Halfway through,
+ * where it is says where it came from: sx, sy are -1, 0, 1 for left or above, in place, right or below */
+static bool from_side(int sx, int sy)
+{
+    run(100);
+    const lv_obj_t *n = lv_screen_active();
+    const int32_t x = lv_obj_get_x(n), y = lv_obj_get_y(n);
+    const bool ok = (sx < 0 ? x < 0 : sx > 0 ? x > 0 : !x) && (sy < 0 ? y < 0 : sy > 0 ? y > 0 : !y);
+    run(500);
+    return ok && !lv_obj_get_x(lv_screen_active()) && !lv_obj_get_y(lv_screen_active());
+}
+static void the_map(void)
+{
+    state(DECK_STOPPED, TD_PLAY_STOPPED);
+    ui_show_deck_anim(); run(500);
+    ui_show_browse();    OK(from_side(0, 1));       /* the library: below */
+    ui_show_history();   OK(from_side(1, -1));      /* history, right of the deck: across the corner */
+    ui_show_browse();    OK(from_side(-1, 1));      /* and back the same way */
+    ui_show_deck_anim(); OK(from_side(0, -1));
+    ui_show_history();   OK(from_side(1, 0));
+    ui_show_deck_anim(); OK(from_side(-1, 0));
+    ui_show_settings();  OK(from_side(-1, 0));      /* settings: left */
+    ui_show_history();   OK(from_side(1, 0));       /* past the deck */
+    ui_show_settings();  OK(from_side(-1, 0));
+    ui_show_workbench(); OK(from_side(-1, 0));      /* the workbench: left of settings */
+    ui_show_deck_anim(); OK(from_side(1, 0));
+    ui_show_inputs();    OK(from_side(-1, -1));     /* the levels: above and left */
+    ui_show_browse();    OK(from_side(1, 1));
+    ui_show_deck_anim(); OK(from_side(0, -1));
+}
+
 int main(void)
 {
     start();
@@ -540,5 +571,6 @@ int main(void)
     stays_in();
     in_the_room();
     picture();
+    the_map();
     return done("deck");
 }

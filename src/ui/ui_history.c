@@ -46,7 +46,7 @@ typedef struct { lv_obj_t *box, *num, *mark, *hours, *dot; } cell_t;
 typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *rec_l, *pen; uint32_t i, id; } line_t;     /* pen: names the recording; i: of the day's entries */
 
 static struct {
-    lv_obj_t *scr, *onoff, *onoff_l, *back_l;
+    lv_obj_t *scr, *onoff, *onoff_l, *back_tape, *back_l;
     bool      library;                       /* opened from there */
     lv_obj_t *month_l, *year_l, *total, *extra, *extra_l, *circle;
     cell_t    c[42];
@@ -287,8 +287,7 @@ static void play_these(td_list_req_t *r)
 /* what was added together, which isn't part of the day's music: nobody has heard it yet */
 static int by_place(const void *a, const void *b)
 {
-    const uint32_t x = library_pos_of(*(const uint32_t *)a), y = library_pos_of(*(const uint32_t *)b);
-    return (x > y) - (x < y);
+    return library_order(*(const uint32_t *)a, *(const uint32_t *)b);
 }
 static void play_added(const hist_month_t *m, uint32_t i, uint32_t start)        /* start: a library id, or LIB_NONE */
 {
@@ -549,7 +548,9 @@ void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() 
 void ui_history_open(bool library)
 {
     h.library = library;
-    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  LIBRARY" : LV_SYMBOL_LEFT "  DECK");
+    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  LIBRARY" : "DECK");
+    lv_obj_set_hidden(h.back_tape, library);
+    lv_obj_set_style_translate_x(h.back_l, library ? 0 : 15, 0);
     struct tm t;
     int y0, m0, y = 2026, m = 1;
     if (today(&t)) { y = t.tm_year + 1900; m = t.tm_mon + 1; }
@@ -665,7 +666,7 @@ lv_obj_t *ui_history_create(void)
     lv_obj_set_style_bg_color(h.scr, C_FACE, 0);
     lv_obj_set_scrollable(h.scr, false);
     lv_obj_t *bar = box(h.scr, 0, 0, UI_W, 48, C_BAR, 0);
-    deck_button(bar, 8, 8, 104, 32, LV_SYMBOL_LEFT "  DECK", &h.back_l, on_back, NULL);
+    h.back_tape = up_tape_icon(deck_button(bar, 8, 8, 104, 32, "DECK", &h.back_l, on_back, NULL), h.back_l);
     text(bar, 128, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
     h.onoff = deck_button(bar, 590 + UI_MORE, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();

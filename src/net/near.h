@@ -4,7 +4,7 @@
  * boards' half is bt/bt_near.c, the apps' mac/near.m; what they say to each other is net/wake.h.
  */
 #include "net/share.h"
-#include "net/wake.h"
+#include "netkit/wake.h"
 
 #define BOARD_QR "tapedeck:board/"           /* what a board shows that wants to join, with the key for that after it */
 

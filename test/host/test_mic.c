@@ -65,8 +65,8 @@ esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { (void)
 void esp_opus_enc_close(void *h) { s_enc_open--; free(h); }
 
 /* the codec chip: 100x faster than life; block n carries n on the left, -n on the right */
-static int s_reg[256], s_opened, s_held; static float s_gain; static _Atomic int s_block; static _Atomic bool s_go = true, s_loud, s_dead;
-int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *fs) { (void)d; CHECK(s_held); CHECK(fs->sample_rate == 48000 && fs->channel == 2 && fs->bits_per_sample == 16); s_opened++; return 0; }
+static int s_reg[256], s_opened; static float s_gain; static _Atomic int s_block; static _Atomic bool s_go = true, s_loud, s_dead;
+int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *fs) { (void)d; CHECK(fs->sample_rate == 48000 && fs->channel == 2 && fs->bits_per_sample == 16); s_opened++; return 0; }
 int esp_codec_dev_close(esp_codec_dev_handle_t d) { (void)d; s_opened--; return 0; }
 int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
 {
@@ -83,7 +83,6 @@ int esp_codec_dev_write_reg(esp_codec_dev_handle_t d, int r, int v) { (void)d; C
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db) { (void)d; s_gain = db; return 0; }
 esp_codec_dev_handle_t board_codec(void) { static int x; return &x; }
 static int s_amp_off; void board_amp_off(void) { s_amp_off++; }
-bool deck_sounds_hold(bool h) { s_held = h; return true; }
 static _Atomic unsigned s_vu; void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t r, uint32_t in) { (void)p; (void)n; (void)ch; (void)r; (void)in; s_vu++; }
 void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i, vu_pcm_t *p) { (void)a; (void)l; (void)r; (void)c; (void)i; static int16_t pcm[2048]; if (p) *p = s_phone ? (vu_pcm_t){ pcm, 1024, 2, 48000 } : (vu_pcm_t){ 0 }; }
 void monitor_feed(const int16_t *p, size_t n, uint8_t c, uint32_t r) { (void)p; (void)n; (void)c; (void)r; }
@@ -150,15 +149,15 @@ static void tap(const int16_t *pcm, size_t frames) { (void)pcm; CHECK(frames == 
 static void ear(void)
 {
     const int off = s_amp_off;
-    CHECK(mic_ear(tap) == 0 && mic_ear_on() && s_opened == 1 && s_held && s_amp_off == off + 1 && mic_ear(tap) != 0);
+    CHECK(mic_ear(tap) == 0 && mic_ear_on() && s_opened == 1 && s_amp_off == off + 1 && mic_ear(tap) != 0);
     s_loud = true; blocks(20); s_loud = false;
     CHECK(s_taps >= 19 && !s_vu && !mic_clipped());
     s_go = true; mic_stop(); CHECK(mic_ear_on());                             /* whoever stops recording doesn't mean the ear */
-    mic_ear(NULL); mic_ear(NULL); CHECK(!mic_ear_on() && !s_opened && !s_held);
+    mic_ear(NULL); mic_ear(NULL); CHECK(!mic_ear_on() && !s_opened);
     CHECK(mic_ear(tap) == 0 && mic_start(MIC_BOARD, 0) == 0 && !mic_ear_on() && s_opened == 1);
     const int n = s_taps; s_go = false; usleep(3000); blocks(20); CHECK(s_taps == n && mic_ear(tap) != 0 && !mic_ear_on());
     mic_ear(NULL); CHECK(s_opened == 1);
-    s_go = true; mic_stop(); CHECK(!s_opened && !s_held);
+    s_go = true; mic_stop(); CHECK(!s_opened);
     s_go = false; s_amp_off = 0; s_vu = 0;
 }
 
@@ -230,19 +229,19 @@ int main(void)
     s_dead = true; s_go = true;
     CHECK(one_error() && s_lasterr == TD_REC_ERR_MIC);
     mic_stop();
-    CHECK(s_opened == 0 && !s_held);
+    CHECK(s_opened == 0);
 
     /* a USB microphone: same path, the codec chip stays closed; a headset that can't start leaves nothing held */
     s_dead = false; s_go = false; s_nerr = 0;
     mic_set_level(false, 7);
     int regs = s_reg[0x2b];
-    CHECK(mic_start(MIC_USB, 0) == 0 && s_usb_on == 1 && s_opened == 0 && s_usb_level == 7 && s_held && s_reg[0x2b] == regs);
+    CHECK(mic_start(MIC_USB, 0) == 0 && s_usb_on == 1 && s_opened == 0 && s_usb_level == 7 && s_reg[0x2b] == regs);
     CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(100); recorder_stop();
     CHECK(s_nsaved == 5 && s_saved[4].duration_ms >= 1960 && s_saved[4].duration_ms <= 2040);
     s_loud = true; blocks(3); s_loud = false; CHECK(mic_clipped());
     s_usb_gone = true; s_go = true; CHECK(one_error());
-    mic_stop(); CHECK(s_usb_on == 0 && !s_held);
-    CHECK(mic_start(MIC_HEADSET, 0) != 0 && !s_held);
+    mic_stop(); CHECK(s_usb_on == 0);
+    CHECK(mic_start(MIC_HEADSET, 0) != 0);
     int opus = s_nsaved;
 
     /* to WAV: the same 48 kHz stereo or 16 kHz mono; clips split without a gap; nothing encoded */

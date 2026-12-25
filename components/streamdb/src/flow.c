@@ -203,6 +203,8 @@ static void table_end(flow_t *f)
     if (t->scratch) remove(t->path);
 }
 
+static FILE *table_open(const char *path);
+
 flow_t *flow_table(const char *path, void *head, size_t head_len)
 {
     flow_t *f = step(table_next, table_end, sizeof(table_t), NULL, NULL, 0);
@@ -210,7 +212,7 @@ flow_t *flow_table(const char *path, void *head, size_t head_len)
     table_t *t = f->own;
     top_t top;
     snprintf(t->path, sizeof t->path, "%s", path);
-    if ((t->f = fopen(path, "rb"))) setvbuf(t->f, NULL, _IOFBF, BUFFER);
+    if ((t->f = table_open(path))) setvbuf(t->f, NULL, _IOFBF, BUFFER);
     if (!t->f || fread(&top, 1, sizeof top, t->f) != sizeof top || top.magic != MAGIC || top.head != head_len ||
         fread(head, 1, head_len, t->f) != head_len) { flow_free(f); return NULL; }
     t->sum = check(check(~0u, &top, sizeof top), head, head_len);
@@ -224,6 +226,21 @@ flow_t *flow_table(const char *path, void *head, size_t head_len)
 #define INDEX  0x31584454u                  /* "TDX1" */
 typedef struct { uint64_t key; uint32_t at, sum; } mark_t;
 typedef struct { uint32_t marks, apart, rows, end, sum, check, magic; } foot_t;     /* end: where the rows end */
+
+/* A table to read. flow_done takes the old one away before the new one gets its name, since FAT can't do both at once. If the power went
+ * between the two, the new one is whole and still has its other name: it gets its name now. One that isn't whole is left alone. */
+static FILE *table_open(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    char tmp[PATH + 4];
+    if (f || (size_t)snprintf(tmp, sizeof tmp, "%s.tmp", path) >= sizeof tmp || !(f = fopen(tmp, "rb"))) return f;
+    uint32_t last = 0;
+    uint16_t end = 0;
+    const bool whole = !fseek(f, -(long)sizeof last, SEEK_END) && fread(&last, 1, sizeof last, f) == sizeof last &&
+                       (last == INDEX || (!fseek(f, -(long)sizeof(tail_t), SEEK_END) && fread(&end, 1, sizeof end, f) == sizeof end && end == END));
+    fclose(f);
+    return whole && rename(tmp, path) == 0 ? fopen(path, "rb") : NULL;
+}
 
 struct flow_out { FILE *f; bool ok; uint32_t rows, sum, at, apart; int n; mark_t *marks; char path[PATH], tmp[PATH + 4]; };
 
@@ -302,7 +319,7 @@ struct flow_list {
     char     path[PATH];
 };
 
-static bool file(flow_list_t *l) { return l->f || (l->f = fopen(l->path, "rb")); }
+static bool file(flow_list_t *l) { return l->f || (l->f = table_open(l->path)); }
 
 flow_list_t *flow_list(const char *path)
 {

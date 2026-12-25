@@ -18,10 +18,9 @@ int xStreamBufferReset(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); s->n
 /* codec: ten times faster than life. The music is a count, so what comes out can be checked. */
 #include "audio/mic.h"
 esp_err_t mic_ear(mic_tap_t t) { (void)t; return 0; }
-static _Atomic int s_opened, s_held, s_vol = -1; static _Atomic long s_out, s_steps_bad; static _Atomic bool s_check = true, s_restart; static int s_last;
+static _Atomic int s_opened, s_vol = -1; static _Atomic long s_out, s_steps_bad; static _Atomic bool s_check = true, s_restart; static int s_last;
 static int x_dev; esp_codec_dev_handle_t board_codec(void) { return &x_dev; }
-bool deck_sounds_hold(bool h) { CHECK(s_held != h); s_held = h; return true; }
-int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f) { (void)d; CHECK(s_held && !s_opened && f->channel == 2 && f->sample_rate == 48000); s_opened = 1; s_restart = true; return 0; }
+int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f) { (void)d; CHECK(!s_opened && f->channel == 2 && f->sample_rate == 48000); s_opened = 1; s_restart = true; return 0; }
 int esp_codec_dev_close(esp_codec_dev_handle_t d) { (void)d; CHECK(s_opened); s_opened = 0; return 0; }
 int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v) { (void)d; CHECK(s_opened && v >= 0 && v <= 100); s_vol = v; return 0; }
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float g) { (void)d; (void)g; CHECK(s_opened); return 0; }
@@ -79,7 +78,7 @@ int main(void)
     s_check = false;                                         /* with a voice on top it isn't a count any more */
     for (int i = 0; i < 300; i++) {
         switch (rand() % 6) {
-        case 0: spk_out_select(false); CHECK(!s_opened && !s_held && !s_usb); spk_out_select(true); break;
+        case 0: spk_out_select(false); CHECK(!s_opened && !s_usb); spk_out_select(true); break;
         case 1: spk_out_sing(SING_USB, (uint8_t)(rand() % 101), rand() & 1); break;
         case 2: spk_out_sing(SING_BOARD, 50, rand() & 1); break;
         case 3: spk_out_sing(SING_OFF, 0, false); break;
@@ -90,7 +89,7 @@ int main(void)
     }
     s_plugged = true; spk_out_sing(SING_OFF, 0, false); usleep(200000); spk_out_sing(SING_USB, 50, true); SOON(spk_out_singing() && s_usb);
     s_plugged = false; SOON(!spk_out_singing() && spk_out_running() && !s_usb);      /* the music goes on */
-    spk_out_select(false); CHECK(!s_opened && !s_held && !spk_out_write((int16_t[2]){ 0 }, 1));
+    spk_out_select(false); CHECK(!s_opened && !spk_out_write((int16_t[2]){ 0 }, 1));
     /* a microphone with frames bigger than there is room for isn't sung into */
     s_big = (wav_fmt_t){ 192000, 32, 32, false }; s_plugged = true; spk_out_select(true); spk_out_sing(SING_USB, 50, false); usleep(300000); CHECK(!spk_out_singing()); spk_out_select(false);
     s_go = false; pthread_join(t, NULL);

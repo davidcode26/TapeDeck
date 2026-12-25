@@ -1,5 +1,4 @@
 #include "audio/mic.h"
-#include "audio/deck_sounds.h"
 #include "soundkit/denoise.h"
 #include "audio/usb_mic.h"
 #include "bt/bt_mic.h"
@@ -147,7 +146,6 @@ static esp_err_t begin(mic_src_t src, uint32_t raw_max_rate, mic_tap_t tap)     
     s_src = src;
     s_raw = (wav_fmt_t){ 0 };
     if (!s_done && !(s_done = xSemaphoreCreateBinary())) return ESP_ERR_NO_MEM;
-    if (!deck_sounds_hold(true)) return ESP_FAIL;
     int16_t *buf = NULL;
     if (src == MIC_USB && raw_max_rate) {
         if (usb_mic_start_raw(raw_max_rate, &s_raw) != ESP_OK) goto fail;
@@ -175,7 +173,6 @@ fail:
     if (src == MIC_USB) usb_mic_stop();
     else if (src == MIC_HEADSET) bt_mic_stop();
     else if (s_dev) esp_codec_dev_close(s_dev);
-    deck_sounds_hold(false);
     return ESP_FAIL;
 }
 
@@ -189,7 +186,6 @@ static void end(void)                        /* s_lock held */
     else esp_codec_dev_close(s_dev);
     if (!s_tap) vu_reset();
     s_tap = NULL;
-    deck_sounds_hold(false);
 }
 
 esp_err_t mic_start(mic_src_t src, uint32_t raw_max_rate)

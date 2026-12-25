@@ -1,8 +1,9 @@
 /* Songs on a card, some of them there more than once: the real library, printer and file of prints:  test_printer  (its folder is TD_ROOT) */
 #include "lib/history.h"
 #include "lib/library.h"
+#include "songs_files.h"
 #include "lib/prints.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include "audioprints/tones.h"
 #include "rec/recorder.h"
 #include "audiofiles/wav_file.h"
@@ -12,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static bool s_ready;                        /* the lists of the other decks are read */
@@ -138,7 +140,9 @@ int main(void)
 
     /* after a start; with the index gone; */
     start(); CHECK(library_scan(NULL) == 0); as_wanted();
-    snprintf(c, sizeof c, "%s/index.bin", TD_ROOT); CHECK(!remove(c)); start(); CHECK(library_scan(NULL) == 0); as_wanted();
+    /* that two are one is a pair in a file of its own, and no file's row was written anew for it */
+    { char sp[700]; struct stat st; snprintf(c, sizeof c, "%s/index.bin", TD_ROOT); CHECK(!stat(songs_file(c, "same.notes", sp, sizeof sp), &st) && st.st_size >= 56 && st.st_size % 56 == 0); }
+    snprintf(c, sizeof c, "%s/index.bin", TD_ROOT); songs_forget(c); start(); CHECK(library_scan(NULL) == 0); as_wanted();
 
     /* prints of songs that aren't there are thrown away, but not before everybody has been asked: the start of an app emptied the file */
     static uint8_t steps[20 * PRINT_STEP];
@@ -146,7 +150,7 @@ int main(void)
     for (uint64_t i = 1; i <= 60; i++) CHECK(prints_add(i, 9600, 0, steps, 20));
     work(); CHECK(prints_count() == ours + 60);                                           /* another deck may have them */
     char away[600]; snprintf(away, sizeof away, "%s.away", TD_LIB_DIR);
-    CHECK(!remove(c) && !rename(TD_LIB_DIR, away)); { char i[600]; snprintf(i, sizeof i, "%s/index.bin", TD_ROOT); library_init_at(TD_LIB_DIR, i); }
+    songs_forget(c); CHECK(!rename(TD_LIB_DIR, away)); { char i[600]; snprintf(i, sizeof i, "%s/index.bin", TD_ROOT); library_init_at(TD_LIB_DIR, i); }
     s_ready = true; CHECK(!library_count()); work(); CHECK(prints_count() == ours + 60);  /* the card wasn't read */
     rmdir(TD_LIB_DIR); CHECK(!rename(away, TD_LIB_DIR) && library_scan(NULL) == 0);
     work(); CHECK(prints_count() == 13 && prints_find(1, 9600) == PRINTS_NONE);

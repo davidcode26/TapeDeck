@@ -16,7 +16,8 @@
  * album, time and cover art the way it would for a phone.
  */
 #include "soundkit/effects.h"
-#include "radio/stations.h"
+#include "musicweb/stations.h"
+#include "lib/pick.h"
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -29,6 +30,11 @@ esp_err_t player_play(uint32_t first_id, bool shuffle);
 esp_err_t player_play_at(uint32_t first_id, bool shuffle, uint32_t start_ms);
 /* The list that plays has changed: new songs come at its end, one that left and plays now does so to its end. Takes ids. */
 void      player_change_list(uint32_t *ids, uint32_t n);
+/* The same, with the tape said and not listed (lib/pick.h): its songs are read from the library's tables as they are needed. Takes the picks */
+esp_err_t player_play_picks_at(pick_t *picks, uint32_t n, uint32_t first_id, bool shuffle, uint32_t start_ms);
+void      player_change_picks(pick_t *picks, uint32_t n);
+void      player_look(uint32_t at, uint32_t rows);           /* a screen shows this row of the tape and queue_id() has no song for it: it is read, and the queue's generation moves */
+void      player_library_changed(void);       /* songs came or went: the tape that plays takes those that are its, in their places */
 uint32_t  player_current_id(void);          /* library id of the open track, LIB_NONE if none */
 /* Plays a list of songs in its order, starting at first_id (LIB_NONE = the top), or shuffled.
  * Takes ownership of ids (malloc). */

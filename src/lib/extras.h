@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 
 typedef struct { char track[SONG_ID_TEXT]; bool words, timed; uint32_t ms; } extras_want_t;     /* else a cover. timed: only such; ms: of the file here, 0: none */
 

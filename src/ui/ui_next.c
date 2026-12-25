@@ -31,6 +31,12 @@ static void fill(int r, uint32_t i)
 {
     char b[16];
     const uint32_t id = x.r[r].id = queue_id(x.r[r].at = i);
+    if (id == QUEUE_NONE && i < queue_len()) {              /* not kept: the rows that show are read, no others, and this is drawn again */
+        const int32_t y = lv_obj_get_scroll_y(x.list.box);
+        uint32_t top = y > 0 && x.list.rh ? (uint32_t)(y / x.list.rh) * (uint32_t)(x.list.cols > 0 ? x.list.cols : 1) : 0;
+        if (i < top || i >= top + UL_ROWS) top = i;
+        player_look(top, UL_ROWS);
+    }
     const bool here = library_has(id) && (!library_lent(id) || decks_reach(id)), now = i == x.pos, past = i < x.pos;
     snprintf(b, sizeof b, now ? LV_SYMBOL_PLAY : "%u", (unsigned)i + 1);
     ui_label(x.r[r].no, b);
@@ -38,7 +44,7 @@ static void fill(int r, uint32_t i)
     const bool served = library_served(id);
     char by[140];
     snprintf(by, sizeof by, "%s%s", up_sign(id), library_text(id, LIB_ARTIST));
-    ui_label(x.r[r].sub, here ? by : served ? "It can't be reached now" : "No longer on the card");
+    ui_label(x.r[r].sub, here ? by : served ? "It can't be reached now" : id == QUEUE_NONE ? "" : "No longer on the card");
     lv_obj_set_style_bg_color(x.list.row[r], now ? C_NOW : served ? C_SERVED : C_CARD, 0);
     lv_obj_set_style_text_color(x.r[r].title, past ? C_PAST : C_INK, 0);
     lv_obj_set_style_text_color(x.r[r].no, now ? C_INK : past ? C_PAST : C_PENCIL, 0);
@@ -67,7 +73,7 @@ static void draw(void)
     ui_label(x.song, id == QUEUE_NONE ? "End of the tape" : library_title(id, LIB_ROOM));
     if (lv_obj_is_hidden(x.card)) return;
     if (!v.ahead) snprintf(b, sizeof b, "The last song");
-    else snprintf(b, sizeof b, "%u to come%s%s", (unsigned)v.ahead, x.shuffle ? "  \xE2\x80\xA2  SHUFFLE" : "", rep);
+    else snprintf(b, sizeof b, "%s%s", x.shuffle ? "SHUFFLE" : "", x.shuffle || !rep[0] ? rep : rep + 7);        /* not how many: nobody counts the tape */
     ui_label(x.about, b);
     const bool moved = x.jumped || x.pos != v.pos;
     x.pos = v.pos;
@@ -125,6 +131,13 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
     lv_obj_set_style_text_color(l, C_INK, 0);
     up_box(x.card, 0, 42, 484, 3, lv_color_hex(0xE0533D), 0);
     up_list_init(&x.list, x.card, 0, 46, 484, 258, 50, fill);
+    /* where in the tape this is: a bar at the right edge, as long as the part that shows is of the whole, there while it is scrolled */
+    lv_obj_set_scrollbar_mode(x.list.box, LV_SCROLLBAR_MODE_ACTIVE);
+    lv_obj_set_style_bg_color(x.list.box, C_AMBER, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(x.list.box, LV_OPA_80, LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(x.list.box, 5, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(x.list.box, 3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(x.list.box, 1, LV_PART_SCROLLBAR);
     up_list_two(&x.list);
     lv_obj_set_style_bg_color(x.list.box, C_CARD, 0);
     for (int i = 0; i < UL_ROWS; i++) {

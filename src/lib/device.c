@@ -1,5 +1,5 @@
 #include "lib/device.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>

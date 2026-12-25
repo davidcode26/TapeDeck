@@ -4,7 +4,7 @@
  * song as an .lrc file. One that is there already is never touched. A task of its own does it; what the server is told is the
  * song's title, artist and length. TD_EVT_WORDS says when it is over.
  */
-#include "lib/lyrics_find.h"
+#include "musicweb/lyrics_find.h"
 
 typedef enum { WORDS_IDLE, WORDS_BUSY, WORDS_FOUND, WORDS_NOT_SAVED, WORDS_NONE, WORDS_NO_WIFI, WORDS_FAILED } words_state_t;   /* NOT_SAVED: found, though */
 

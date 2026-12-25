@@ -10,7 +10,6 @@
 #include "app/power.h"
 #include "app/update.h"
 #include "work/jobs.h"
-#include "audio/deck_sounds.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "bt/bt_known.h"
@@ -108,7 +107,41 @@ esp_err_t player_play_list_at(uint32_t *ids, uint32_t n, uint32_t first, bool sh
     note("play %u at %u of %s", first, ms, list(ids, n)); free(ids); song(first); plays(); return 0;
 }
 esp_err_t player_play_list(uint32_t *ids, uint32_t n, uint32_t first, bool sh) { return player_play_list_at(ids, n, first, sh, 0); }
-bool queue_save(const char *p, const uint32_t *ids, uint32_t n) { (void)p; note("tape %s", list(ids, n)); return true; }
+/* what plays is said (lib/pick.h): here always by lists */
+static char *T(const char *t) { return t ? (char *)t : ""; }
+static char *said(const pick_t *p, uint32_t n, bool card)
+{
+    static char s[96]; s[0] = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (p[i].by == PICK_TAPE) snprintf(s + strlen(s), sizeof s - strlen(s), "tape:%s,", T(p[i].text));
+        if (p[i].by == PICK_ARTIST) snprintf(s + strlen(s), sizeof s - strlen(s), "artist:%s,", T(p[i].text));
+        for (uint32_t j = 0; j < p[i].n; j++) if (!card || !library_served(p[i].ids[j])) snprintf(s + strlen(s), sizeof s - strlen(s), "%u,", p[i].ids[j]);
+    }
+    return s;
+}
+void pick_free(pick_t *p, uint32_t n) { for (uint32_t i = 0; p && i < n; i++) { free(p[i].ids); free(p[i].text); } free(p); }
+bool pick_named(pick_t *p, pick_by_t by, const char *text, const char *dir) { (void)dir; memset(p, 0, sizeof *p); p->by = by; p->text = strdup(text); return true; }
+pick_t *pick_copy(const pick_t *p, uint32_t n)
+{
+    pick_t *c = n ? calloc(n, sizeof *c) : NULL;
+    for (uint32_t i = 0; c && i < n; i++) { c[i] = p[i]; if (p[i].text) c[i].text = strdup(p[i].text); if (p[i].n) { c[i].ids = malloc(p[i].n * 4); memcpy(c[i].ids, p[i].ids, p[i].n * 4); } }
+    return c;
+}
+bool pick_same(const pick_t *a, const pick_t *b) { return a->by == b->by && !strcmp(T(a->text), T(b->text)) && a->n == b->n && (!a->n || !memcmp(a->ids, b->ids, a->n * 4)); }
+bool picks_take(const pick_t *p, uint32_t n, uint32_t id) { for (uint32_t k = 0; k < n; k++) for (uint32_t j = 0; j < p[k].n; j++) if (p[k].ids[j] == id) return true; return false; }
+bool pick_takes(const pick_t *p, uint32_t id) { for (uint32_t j = 0; j < p->n; j++) if (p->ids[j] == id) return true; return false; }
+bool pick_save(const char *f, const pick_t *p, uint32_t n) { (void)f; const char *s = said(p, n, true); if (*s) note("tape %s", s); return true; }
+pick_t *pick_load(const char *f, uint32_t *n) { (void)f; *n = 0; return NULL; }
+struct picks_view { const pick_t *p; uint32_t n, k, j; };
+picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse) { (void)reverse; picks_view_t *v = calloc(1, sizeof *v); v->p = p; v->n = n; return v; }
+bool picks_view_next(picks_view_t *v, uint32_t *id) { for (; v->k < v->n; v->k++, v->j = 0) if (v->j < v->p[v->k].n) { *id = v->p[v->k].ids[v->j++]; return true; } return false; }
+void picks_view_free(picks_view_t *v) { free(v); }
+esp_err_t player_play_picks_at(pick_t *p, uint32_t n, uint32_t first, bool sh, uint32_t ms)
+{
+    (void)sh; if (first == LIB_NONE && p[0].n) first = p[0].ids[0];
+    note("play %u at %u of %s", first, ms, said(p, n, false)); pick_free(p, n); song(first); plays(); return 0;
+}
+void player_change_picks(pick_t *p, uint32_t n) { note("change %s", said(p, n, false)); pick_free(p, n); }
 uint32_t queue_load(const char *p, uint32_t **ids) { (void)p; *ids = malloc(12); memcpy(*ids, (uint32_t[]){ 3, 2, 0 }, 12); return 3; }
 void player_change_list(uint32_t *ids, uint32_t n) { note("change %s", list(ids, n)); free(ids); }
 esp_err_t player_radio(const station_t *s) { note("radio %s", s->name); s_radio = true; s_id = LIB_NONE; const td_now_playing_t np = { .radio = true, .id = LIB_NONE }; td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np); plays(); return 0; }
@@ -138,6 +171,8 @@ bool library_is_at(uint32_t id, const char *path) { return id < SONGS && !strcmp
 const char *library_path(uint32_t id, char *out) { (void)id; return strcpy(out, "/a/song.mp3"); }
 bool library_at(uint32_t pos, lib_track_t *t) { return library_get(pos, t); }
 uint32_t library_pos_of(uint32_t id) { return id < SONGS ? id : LIB_NONE; }
+bool library_in(uint32_t id) { return id < SONGS; }
+int library_order(uint32_t a, uint32_t b) { return (a > b) - (a < b); }
 bool library_served(uint32_t id) { return id >= SERVED && id < SONGS; }
 static uint32_t s_far = LIB_NONE;                         /* only another Tape Deck has it */
 bool library_lent(uint32_t id) { return id == s_far && id != LIB_NONE; }
@@ -198,7 +233,6 @@ void ui_show_inputs(void) { note("inputs"); }
 void ui_show_levels(void) { note("levels"); }
 void ui_notice(const char *m) { if (m) note("says %s", m); }
 void ui_set_taping(bool on, bool paused) { note("taping %d%s", on, paused ? " waits" : ""); }
-void deck_sound(deck_sound_t s) { if (s == SND_WHIRR) note("whirr"); else if (s == SND_AUTOSTOP) note("autostop"); }
 bool power_enter(void) { return s_slept; }
 int nvs_get_blob(nvs_handle_t h, const char *k, void *v, size_t *n) { (void)h; (void)k; (void)v; (void)n; return -1; }
 int nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { (void)h; (void)k; (void)v; (void)n; return 0; }
@@ -213,7 +247,7 @@ static void stop(void)
     IS(DECK_STOPPED); s_deck = true; clear();
 }
 static void play(uint32_t id) { stop(); const uint32_t i = id; event(TD_EVT_UI_PLAY_TRACK, &i, sizeof i); IS(DECK_PLAYING); OK(s_id == id); s_deck = true; clear(); }
-static bool silent(void) { return !did("whirr") && !did("skip light 1") && !did("skip light -1"); }
+static bool silent(void) { return !did("skip light 1") && !did("skip light -1"); }
 
 static void eject(void)
 {
@@ -247,8 +281,25 @@ static void live_mix(void)
     mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2, 3 }, 3); OK(!did("play ")); IS(DECK_PLAYING);     /* it does already */
     key(TD_KEY_STOP); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 1, 3 }, 2); clear(); key(TD_KEY_PLAY); OK(did("play 1 at 5000 of 1,3,"));
     mixes(TD_EVT_UI_MIX, NULL, 0); OK(!did("change") && !did("tape")); IS(DECK_PLAYING);        /* all put back: the tape goes on */
-    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(!did("change"));                             /* a new mix */
-    picks((uint32_t[]){ 1, 6 }, 2, 1); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 2 }, 2); OK(!did("change"));
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change 1,3,0,") && did("tape 1,3,0,"));     /* pulled out while a tape plays: it comes after that one's songs */
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 1 }, 2); OK(!did("change"));                          /* one it has already: once */
+    mixes(TD_EVT_UI_MIX, NULL, 0); OK(did("change 1,3,"));                                     /* and leaves with it */
+    picks((uint32_t[]){ 1, 6 }, 2, 1); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 2 }, 2); OK(did("change 1,6,0,2,"));          /* an album plays, a tape is added: it is on what plays */
+    /* a tape from Tapes/ is played by its name, so that it is what the tape has then; what is pulled out comes after it */
+    { td_list_req_t r = { .ids = malloc(8), .n = 2, .first = 1 }; r.ids[0] = 1; r.ids[1] = 2; snprintf(r.tape, sizeof r.tape, "Summer");
+      stop(); clear(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); OK(did("play 1 at 0 of tape:Summer,") && did("tape tape:Summer,")); s_deck = true; }
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change tape:Summer,0,") && did("tape tape:Summer,0,"));
+    mixes(TD_EVT_UI_MIX, NULL, 0); OK(did("change tape:Summer,"));
+    /* all of an artist on the mix: it goes as that, after the songs, and is heard while the mix plays */
+    { td_list_req_t r = { .ids = malloc(8), .n = 1, .first = LIB_NONE, .mix = true, .picks = calloc(1, sizeof(pick_t)), .npicks = 1 }; r.ids[0] = 1;
+      r.picks[0].by = PICK_ARTIST; r.picks[0].text = strdup("Adele");
+      clear(); event(TD_EVT_UI_MIX, &r, sizeof r); OK(did("change tape:Summer,1,artist:Adele,")); }
+    { td_list_req_t r = { .ids = malloc(8), .n = 0, .first = LIB_NONE, .mix = true, .picks = calloc(1, sizeof(pick_t)), .npicks = 1 };
+      r.picks[0].by = PICK_ARTIST; r.picks[0].text = strdup("Adele");
+      stop(); clear(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); OK(did("of artist:Adele,") && did("tape artist:Adele,")); s_deck = true;
+      td_list_req_t q = { .ids = malloc(8), .n = 1, .first = LIB_NONE, .mix = true, .picks = calloc(1, sizeof(pick_t)), .npicks = 1 }; q.ids[0] = 2;
+      q.picks[0].by = PICK_ARTIST; q.picks[0].text = strdup("Adele");
+      clear(); event(TD_EVT_UI_MIX, &q, sizeof q); OK(did("change 2,artist:Adele,")); }
 }
 
 static void left_off(void)
@@ -270,16 +321,16 @@ static void skipping(void)
 {
     stop();
     key(TD_KEY_FF); key(TD_KEY_REW); OK(silent() && !did("next") && !did("previous"));
-    play(1); key(TD_KEY_FF);  OK(did("next") && did("skip light 1") && did("whirr"));
-    clear(); key(TD_KEY_REW); OK(did("previous") && did("skip light -1") && did("whirr"));
-    key(TD_KEY_PAUSE); IS(DECK_PAUSED); clear(); key(TD_KEY_FF); OK(did("next") && did("whirr"));
+    play(1); key(TD_KEY_FF);  OK(did("next") && did("skip light 1"));
+    clear(); key(TD_KEY_REW); OK(did("previous") && did("skip light -1"));
+    key(TD_KEY_PAUSE); IS(DECK_PAUSED); clear(); key(TD_KEY_FF); OK(did("next"));
     /* a phone: only if there is one */
     stop(); set(TD_SET_REC_SOURCE, REC_SRC_PHONE); key(TD_KEY_REC); IS(DECK_REC_STANDBY); clear();
     key(TD_KEY_FF); OK(silent());
-    s_phone = true; key(TD_KEY_FF); OK(did("phone next") && did("skip light 1") && did("whirr"));
+    s_phone = true; key(TD_KEY_FF); OK(did("phone next") && did("skip light 1"));
     clear(); key(TD_KEY_REW); OK(did("phone previous") && did("skip light -1")); s_phone = false;
     /* the speaker's own buttons skip as well, without the noise of a key */
-    play(2); remote(TD_KEY_FF); OK(did("next") && did("skip light 1") && !did("whirr"));
+    play(2); remote(TD_KEY_FF); OK(did("next") && did("skip light 1"));
 }
 
 static void winding(void)
@@ -338,7 +389,7 @@ static void rec_in_play(void)
     stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC);
     for (uint32_t id = 1; id <= SERVED; id += SERVED - 1) {
         play(id); key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(did("player stops") && did("mic on") && !did("record mic"));
-        s_full = true; play(id); key(TD_KEY_REC); IS(DECK_PLAYING); OK(!did("player stops") && did("autostop")); s_full = false;      /* no room: the song plays on */
+        s_full = true; play(id); key(TD_KEY_REC); IS(DECK_PLAYING); OK(!did("player stops")); s_full = false;      /* no room: the song plays on */
     }
 }
 
@@ -346,7 +397,7 @@ static void radio(void)
 {
     stop(); s_saved = 0; tune(0); IS(DECK_PLAYING); OK(did("radio S0") && !did("record radio")); clear();
     key(TD_KEY_FF); OK(silent() && !did("radio S0"));         /* no other one is saved */
-    s_saved = 3; key(TD_KEY_FF); OK(did("radio S1") && did("skip light 1") && did("whirr"));
+    s_saved = 3; key(TD_KEY_FF); OK(did("radio S1") && did("skip light 1"));
     s_tuned = station(0); clear(); key(TD_KEY_REW); OK(did("radio S2") && did("skip light -1"));
     /* one press of REC tapes it, and it is heard on */
     clear(); key(TD_KEY_REC); IS(DECK_PLAYING); OK(did("record radio") && did("taping 1") && !did("player stops"));

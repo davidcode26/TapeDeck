@@ -21,9 +21,7 @@ static void settings(void)
     ui_show_settings(); run(400); shot("set_top");
     s_last = -1;
     tap_text("WORKBENCH"); OK(posted(TD_EVT_UI_WORKBENCH));
-    OK(row("Deck sounds"));
-    s_last = -1;
-    tap_text("Deck sounds"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_SOUNDS && c->value == 2);
+    OK(!sees("Deck sounds"));
 
     OK(row("Keep the server songs I play")); shot("set_keep");
     s_last = -1;

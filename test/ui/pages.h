@@ -62,7 +62,7 @@ void        update_info(up_info_t *o) { *o = s_up; }
 const char *update_version(void)      { return "2026-12-22 20:15 f36dfe3"; }
 
 /* ---- the deck ---- */
-static deck_settings_t s_cfg = { .history = true, .opus_bitrate_kbps = 160, .sounds = 1, .usb_khz = 48 };
+static deck_settings_t s_cfg = { .history = true, .opus_bitrate_kbps = 160, .usb_khz = 48 };
 static deck_state_t s_state = DECK_STOPPED;
 static bool s_clock = true, s_zone, s_on_battery;
 static wav_fmt_t s_raw;
@@ -121,6 +121,7 @@ uint32_t player_heard_ms(void)      { return s_heard; }
 uint32_t player_current_id(void)    { return LIB_NONE; }
 __attribute__((unused)) static int s_wind;
 int      player_winding(void)       { return s_wind; }
+void     player_look(uint32_t at, uint32_t rows) { queue_look(at, rows); }
 void     player_jump(uint32_t at, uint32_t id) { s_jump_at = at; s_jump_id = id; queue_go(at); }
 void     player_set_fx(const fx_params_t *f) { s_fx_on = f != NULL; if (f) s_fx = *f; }
 

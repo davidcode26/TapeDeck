@@ -1,5 +1,6 @@
 #include "bt/bt_avrc_play.h"
 #include "bt/bip_xml.h"
+#include "play/play_queue.h"
 #include "esp_avrc_api.h"
 #if __has_include("esp_avrc_tg_media.h")
 #include "esp_avrc_tg_media.h"           /* from the patched Bluedroid (tools/bt_patch) */
@@ -195,7 +196,7 @@ void bt_avrc_play_set_track(const td_now_playing_t *np)
     esp_avrc_tg_media_info_t mi = { .title = np->title, .artist = np->artist, .album = np->album,
                                     .genre = np->genre, .track_no = np->track_no,
                                     .track_total = np->track_total, .duration_ms = np->duration_ms };
-    if (!mi.track_no) { mi.track_no = np->queue_pos + 1; mi.track_total = np->queue_len; }
+    if (!mi.track_no) { mi.track_no = np->queue_pos + 1; mi.track_total = queue_whole() ? np->queue_len : 0; }
     esp_avrc_tg_set_media_info(&mi);
 #endif
     s_pos_ms = 0;

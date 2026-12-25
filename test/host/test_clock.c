@@ -1,6 +1,7 @@
 /* The time zones, against the computer's own time zone database; and the clock: at boot, from the internet, by hand, and when summer time comes. */
 #include "app/app_events.h"
 #include "app/clock.h"
+#include "app/clock_zone.h"
 #include "board/board.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -122,6 +123,15 @@ int main(void)
     test_clock_new(); clock_init(); CHECK(!clock_group(now, "Europe/Berlin") || !strcmp(tz, "Asia/Tokyo"));
     test_clock_new(); by = INT32_MIN; zone = 120; tz[0] = 0; clock_init(); CHECK(clock_group(now, "America/New_York") && !tz[0] && shows("Thu Jul 01 2027, 2:00 PM"));      /* set by hand before there were groups: the time, not the place */
 
+    {
+        /* the zone, from a clock set by hand a few minutes wrong */
+        const int64_t utc = 1798000000;
+        int z = 1;
+        CHECK(clock_zone(utc - 8 * 3600 + 200, utc, &z) && z == -480);
+        CHECK(clock_zone(utc + 5 * 3600 + 45 * 60 - 390, utc, &z) && z == 345);
+        CHECK(clock_zone(utc + 14 * 3600, utc, &z) && z == 840 && clock_zone(utc - 12 * 3600 - 60, utc, &z) && z == -720 && clock_zone(utc + 20, utc, &z) && z == 0);
+        CHECK(!clock_zone(utc + 86400, utc, &z) && !clock_zone(utc - 13 * 3600, utc, &z) && !clock_zone(utc + 7 * 60 + 20, utc, &z) && z == 0);
+    }
     puts("clock OK");
     return 0;
 }

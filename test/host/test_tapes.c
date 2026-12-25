@@ -1,7 +1,7 @@
 /* The tapes of a group (lib/tapes): devices as folders, each with its own few songs, that copy each other's files as net/share does. */
 #include "lib/library.h"
 #include "lib/playlist.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include "lib/tapes.h"
 #include "rec/rec_files.h"
 #include <dirent.h>

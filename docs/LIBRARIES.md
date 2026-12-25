@@ -24,10 +24,10 @@ All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and ru
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
 | **Timed lyrics** | Reads `.lrc` files and lyrics in tags, by line or by word, and says which line and word is due at a moment | `lib/lyrics` | `test_lyrics` | **Nearly:** the reading of tags (AudioFiles' `media_read`) should come in from outside. It is asked for the time; one that calls back when the next line is due would be a small addition |
-| **Lyrics finder** | What to ask [lrclib.net](https://lrclib.net), and which answer is this song: names have to agree, and the length always | `lib/lyrics_find` | `test_words` | **Nearly:** its JSON reader and web addresses are now the component WebText. It doesn't fetch, whoever uses it does: here `radio/words` |
+| **Lyrics finder** | What to ask [lrclib.net](https://lrclib.net), and which answer is this song: names have to agree, and the length always | `components/musicweb` | `test_words` | **Done,** in the component [MusicWeb](../components/musicweb/README.md). It doesn't fetch, whoever uses it does: here `radio/words` |
 | **Lyrics display** | Lines that glide, words that light up | `ui/ui_lyrics` | `test/ui/test_words` | **Tied in:** LVGL, and the deck's fonts and colors (`ui_parts`, `ui_text`). A widget of its own is possible |
-| **Cover finder** | What to ask MusicBrainz and the Cover Art Archive, and which albums can be the one | `lib/art_find` | `test_art` | **Nearly:** the same ties as the lyrics finder, and its comparing of names. The fetching is `radio/art` |
-| **Cover shrinker** | A JPEG of any size made small, in little memory, and two colors that suit it | `lib/artwork`, `lib/stripes` | `test_stripes` | `stripes` **ready**; `artwork` **nearly**, it uses the JPEG decoder in LVGL |
+| **Cover finder** | What to ask MusicBrainz and the Cover Art Archive, and which albums can be the one | `components/musicweb` | `test_art` | **Done,** in MusicWeb. The fetching is `radio/art` |
+| **Cover shrinker** | A JPEG of any size made small, in little memory, and two colors that suit it | `lib/artwork`, `lib/stripes` | `test_stripes` | `stripes` stands alone, and stays here: too small for a part of its own; `artwork` **nearly**, it uses the JPEG decoder in LVGL |
 
 The two finders, the station finder and the JSON reader belong together. One library, *finds things about music on the web*, may be better than four.
 
@@ -51,30 +51,30 @@ The two finders, the station finder and the JSON reader belong together. One lib
 | **Effects** | Equalizer, compressor, reverb and limiter | `components/soundkit`: `effects` | `test_effects` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet |
 | **Voice filter** | Takes steady noise out of speech, 48 kHz in and 16 kHz out | `components/soundkit`: `denoise` | `test_denoise` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet |
 | **Channel mixer** | Many channels to two, two to many, and sample formats | `components/audiofiles`: `chan_mix`, `pcm_conv` | `test_chan_mix` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet, because the media reader needs it |
-| **USB sound descriptors** | Which formats a USB microphone or speaker can do, Audio Class 1 and 2 | `audio/usb_audio` | `test_usb_mic`, `test_usb_spk` | **Ready**; the drivers themselves (`usb_mic`, `usb_spk`) are for ESP-IDF |
+| **USB sound descriptors** | Which formats a USB microphone or speaker can do, Audio Class 1 and 2 | `audio/usb_audio` | `test_usb_mic`, `test_usb_spk` | **Stands alone, and stays here:** it is only of use to the drivers beside it (`usb_mic`, `usb_spk`), which are for ESP-IDF and the deck |
 
 ## Network
 
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
-| **Sealed messages** | ChaCha20-Poly1305 (RFC 8439), and keys made from keys | `net/seal` | `test_seal` | **Ready** |
+| **Sealed messages** | ChaCha20-Poly1305 (RFC 8439), and keys made from keys | `components/netkit` | `test_seal` | **Done,** in the component [NetKit](../components/netkit/README.md) |
 | **Playlists shared by several devices** | Finds what was changed by comparing the files with what they say about themselves; two versions made apart are both kept, a new name and new songs go together, a deletion never beats a change | `lib/tapes` | `test_tapes` | **Nearly:** asks the library which file a song is |
 | **Files that only grow, alike everywhere** | Two devices tell each other what they have and fetch only what is new, over any connection; broken off or tampered with, nothing is lost or made up | `net/share` | `test_share` | **Nearly:** knows Tape Deck's file names, and asks for covers and lyrics (`lib/extras`) |
-| **Bonjour without Bonjour** | Announces a service in the house and answers those who look for it (mDNS and DNS-SD, RFC 6762 and 6763), says goodbye, and finds what others announce, with their TXT entries. One task and one socket, a fixed amount of memory | `net/mdns_say`, `net/mdns_ask` | `test_mdns` | **Nearly:** needs FreeRTOS or a stand-in, and BSD sockets. Tried on a Mac with Apple's Bonjour, both ways; not on a board |
-| **Waking a device over Bluetooth LE** | Eight bytes in the air that only the group knows, and a sealed request that can't be made by a stranger or sent twice | `net/wake` | `test_wake` | **Ready.** The radio is in `bt/bt_near` and `mac/near.m`, neither tried with the other yet |
-| **Radio stream** | Takes a station's stream apart: MP3 or AAC frames, titles, playlists, and where one song ends | `radio/air` | `test_radio` | **Nearly:** needs `mp3_file` from the AudioFiles component |
-| **Station finder** | Asks radio-browser.info | `radio/stations` | `test_radio` | **Nearly:** see *Lyrics and covers* |
-| **Music servers** | Subsonic (Navidrome and others) and DLNA: what to ask, and reading the answers | `server/subsonic`, `server/dlna`, `net/mdns_ask` | `test_server`, `test_tuner` | `dlna` and `mdns_ask` **nearly** (a clock from ESP-IDF), `subsonic` **nearly** (`radio/air`). `server/server` is **tied in** |
-| **Wi-Fi only while needed** | Parts of a program hold the Wi-Fi while they need it; it goes off after the last. And which saved network to join when | `net/net_hold`, `net/net_brain` | `test_net` | **Ready.** The radio itself is in `net/net_wifi` |
+| **Bonjour without Bonjour** | Announces a service in the house and answers those who look for it (mDNS and DNS-SD, RFC 6762 and 6763), says goodbye, and finds what others announce, with their TXT entries. One task and one socket, a fixed amount of memory | `components/minimdns` | its own | **Done,** as the component [MiniMDNS](../components/minimdns/README.md). Tried on a Mac with Apple's Bonjour, both ways; not on a board |
+| **Waking a device over Bluetooth LE** | Eight bytes in the air that only the group knows, and a sealed request that can't be made by a stranger or sent twice | `components/netkit` | `test_wake` | **Done,** in NetKit. The radio is in `bt/bt_near` and `mac/near.m`, neither tried with the other yet |
+| **Radio stream** | Takes a station's stream apart: MP3 or AAC frames, titles, playlists, and where one song ends | `components/musicweb` | `test_radio` | **Done,** in MusicWeb. It needs `mp3_file` from the AudioFiles component |
+| **Station finder** | Asks radio-browser.info | `components/musicweb` | `test_radio` | **Done,** in MusicWeb |
+| **Music servers** | Subsonic (Navidrome and others) and DLNA: what to ask, and reading the answers | `server/subsonic`, `server/dlna` | `test_server`, `test_tuner` | `dlna` **nearly** (a clock from ESP-IDF), `subsonic` **nearly** (MusicWeb's stream reader). `server/server` is **tied in** |
+| **Wi-Fi only while needed** | Parts of a program hold the Wi-Fi while they need it; it goes off after the last. And which saved network to join when | `components/netkit` | `test_net` | **Done,** in NetKit. The radio itself is in `net/net_wifi` |
 
 ## Library and history
 
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
-| **Song IDs** | The same ID for the same song on every device, from its names | `lib/song_id` | `test_song_id` | **Ready** |
-| **Song search** | Finds songs while typing, whatever the accents | `lib/search` | `test_search` | **Nearly:** needs `lib/song_id` for the letters |
+| **Song IDs** | The same ID for the same song on every device, from its names | `components/songid` | its own | **Done,** as the component [SongID](../components/songid/README.md) |
+| **Song search** | Finds songs while typing, whatever the accents | `lib/search` | `test_search` | **Nearly:** needs SongID for the letters, and the library |
 | **Library** | Reads a card, and keeps songs by artist, album, genre and plays | `lib/library` | `test_library`, `test_big`, `test_paths` | **Tied in.** Is to be rebuilt on StreamDB, and may then be worth another look |
-| **History** | A line for each song played, in text files that several devices can share | `lib/history`, `lib/plays`, `lib/device` | `test_history`, `test_plays` | **Nearly:** needs `lib/song_id` and StreamDB |
+| **History** | A line for each song played, in text files that several devices can share | `lib/history`, `lib/plays`, `lib/device` | `test_history`, `test_plays` | **Nearly:** needs SongID and StreamDB |
 
 ## Screen
 
@@ -91,5 +91,9 @@ The two finders, the station finder and the JSON reader belong together. One lib
 3. **Big files**, the **recording writers**, the **media reader** and the **tag editor:** done, as one component, AudioFiles.
 4. **The sound parts** that were ready: done, as one component, SoundKit.
 5. **One small JSON and web address reader:** done, as the component [WebText](../components/webtext/README.md). It unties the lyrics, the covers, the stations and Subsonic at once.
+6. **What a player asks the web:** done, as the component [MusicWeb](../components/musicweb/README.md): the lyrics finder, the cover finder, the station finder and the radio stream reader.
+7. **The network parts that were ready:** done, as the component [NetKit](../components/netkit/README.md): sealed messages, waking a board over Bluetooth LE, and Wi-Fi only while needed.
+8. **Song IDs:** done, as the component [SongID](../components/songid/README.md). Search, history and the prints' files wait for the library, which is being rebuilt on StreamDB.
+9. **Bonjour without Bonjour:** done, as the component [MiniMDNS](../components/minimdns/README.md).
 
 **How:** each piece becomes a folder in `components/` first, with its own header, README, tests and an example, and the deck uses it from there. That shows whether it really stands alone. A repository of its own can follow, and the [ESP component registry](https://components.espressif.com) then lists it for others.

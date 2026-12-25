@@ -8,7 +8,7 @@
  *
  * Record and play are mutually exclusive (one A2DP role at a time).
  */
-#include "radio/stations.h"
+#include "musicweb/stations.h"
 #include "app/app_events.h"
 
 typedef enum {
@@ -36,7 +36,7 @@ typedef struct {
     bool       shuffle;
     uint8_t    repeat;                /* 0 off, 1 all, 2 one */
     /* M4 */
-    uint8_t    sounds;                /* deck sounds: 0 off, 1 low, 2 high */
+    uint8_t    was_sounds;            /* not used any more: the saved settings keep their shape */
     bool       led_mirror;            /* RGB LED mirrors the REC lamp */
     bool       history;               /* write down what is played and recorded */
     uint8_t    rec_source;            /* rec_source_t */

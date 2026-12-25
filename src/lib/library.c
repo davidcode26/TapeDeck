@@ -2,7 +2,7 @@
 #include "lib/device.h"
 #include "audiofiles/bigfile.h"
 #include "streamdb/flow.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 static const char *TAG = "lib";
-/* s_lock: the tables; held only briefly, so the UI never waits. s_file: writing index.bin and titles.tbl. s_read: reading from them.
+/* s_lock: the tables; held only briefly, so the UI never waits. s_file: writing songs.tbl, its notes and titles.tbl. s_read: reading from them.
  * Taken in this order: s_file, s_lock, s_read. */
 static SemaphoreHandle_t s_lock, s_file, s_read;
 #define BIG(n)   heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
@@ -47,7 +47,10 @@ static pthread_mutex_t s_lock, s_file, s_read;       /* real ones here too: the 
 #define LOCK()   TAKE(s_lock)
 #define UNLOCK() GIVE(s_lock)
 
-#define INDEX_MAGIC   0x584C4454u   /* "TDLX" */
+#define SONGS_HEAD    0x31535444u   /* "TDS1": Tables/songs.tbl */
+#define NOTES_MOST(n) (128 + (n) / 64)    /* so many changes are noted beside it before it is written anew */
+#define SORT_ROOM      (64 * 1024)   /* to put the notes in order */
+#define INDEX_MAGIC   0x584C4454u   /* "TDLX": index.bin, which was there before the table. Read once more, then gone */
 #define INDEX_VERSION 5
 #define INDEX_NO_IDS  4             /* without the IDs: they are made of what it has */
 #define INDEX_NO_FROM 3             /* the one before didn't have where a song is from: the next scan looks into each file */
@@ -61,7 +64,7 @@ static pthread_mutex_t s_lock, s_file, s_read;       /* real ones here too: the 
 
 #define SERVED_ID     (BLOCK * MAX_BLOCKS)      /* a server's songs have ids from here: the index is numbered without them */
 
-enum { F_ART = 1, F_PARTIAL = 2, F_DEAD = 4, F_OURS = 8, F_SERVED = 16, F_TWIN = 32, F_HERE = 64, F_CARD = 128 };      /* TWIN: there is a better file of the same song; HERE: and on the same album. CARD: its path is in index.bin */
+enum { F_ART = 1, F_PARTIAL = 2, F_DEAD = 4, F_OURS = 8, F_SERVED = 16, F_TWIN = 32, F_HERE = 64, F_CARD = 128 };      /* TWIN: there is a better file of the same song; HERE: and on the same album. CARD: its path is in songs.tbl */
 
 /* What the songs of an album have in common, once for all of them. Never changed: a song that differs gets another one */
 typedef struct {
@@ -71,7 +74,7 @@ typedef struct {
     uint8_t  channels, format, from;
 } shared_t;
 
-/* What is rarely asked for. It is in index.bin, with the path and the title; in memory only until it is there. Served: always in memory */
+/* What is rarely asked for. It is in songs.tbl, with the path and the title; in memory only until it is there. Served: always in memory */
 typedef struct {
     song_id_t track;               /* the song: the same for all its files */
     uint64_t  size;
@@ -81,19 +84,17 @@ typedef struct {
 } rest_t;
 typedef struct { song_id_t track; uint64_t size; int64_t mtime; uint32_t origin; char path[LIB_PATH_MAX], title[LIB_TITLE_MAX]; } more_t;      /* the same, brought here */
 
-/* A song. Changed only with s_lock, and what index.bin has of it with s_file, too. With 50,000 of them each byte in here is 50 KB */
+/* A song. Changed only with s_lock, and what songs.tbl has of it with s_file, too. With 50,000 of them each byte in here is 50 KB */
 typedef struct {
     uint64_t hash;                 /* of the path: it stands for it wherever two are compared. Among 50,000 the chance that two are the same is one in 10^10 */
     uint64_t file;                 /* this file, by chance; served: 0 */
     uint64_t song;                 /* made of all of the track ID: by this songs are compared. Two that are the same by chance are as rare as with hash */
-    union { rest_t *rest; uint32_t at; };      /* F_CARD: where its path is in index.bin, 0: nowhere */
+    union { rest_t *rest; uint32_t at; };      /* F_CARD: its row in songs.tbl, from 1; 0: nowhere */
     const shared_t *of;
     uint32_t name;                 /* its row in titles.tbl, from 1; 0: it has none yet */
     uint32_t mark;                 /* of size and mtime: has the file changed? Served: its mtime, whose it is */
-    uint32_t heard;                /* see library_heard; 0 = never */
     uint32_t duration_ms;
-    uint16_t plays;                /* of the song. Like heard, the same in all its files */
-    uint16_t kbps, track_no;
+    uint16_t kbps, track_no;       /* how often it was heard isn't here: see heard_of */
     uint8_t  flags, seen;
 } entry_t;
 #ifdef ESP_PLATFORM
@@ -104,11 +105,12 @@ _Static_assert(sizeof(entry_t) == 56, "docs/SYNC.md counts on it");
 
 static entry_t  *s_blk[2 * MAX_BLOCKS];
 static _Atomic uint32_t s_slots, s_served_slots;   /* ids given out */
-static uint32_t *s_sorted, *s_titles, s_sorted_cap;   /* living songs in browse order; by title */
+static uint32_t *s_sorted, *s_titles, s_sorted_cap;   /* in browse order; by title: the living songs that the lists on the card do not have: new or changed ones, and the served */
 static uint32_t *s_tracks, s_ntracks;          /* by track ID, the best file first: as of the last find_twins */
-static _Atomic uint32_t s_count, s_n_served;   /* of s_sorted; and how many of them are served */
+static _Atomic uint32_t s_nx, s_n_served;   /* of s_sorted; and how many of them are served */
+static _Atomic uint32_t s_listed;              /* living songs that the lists on the card have: they are in none of the three above */
+#define COUNT() (s_nx + s_listed)
 static _Atomic lib_from_t s_from = LIB_BOTH;
-static bool      s_twins_old;                  /* F_TWIN and s_tracks have to be looked at again */
 typedef struct chunk { struct chunk *next; size_t used; _Alignas(8) char mem[]; } chunk_t;
 static chunk_t  *s_chunk;
 typedef struct { void *slot; uint32_t cap, n; } hash_t;
@@ -117,11 +119,14 @@ static hash_t    s_names;                      /* const char * */
 static hash_t    s_shared;                     /* const shared_t * */
 static char      s_dir[200], s_index[200];
 static uint32_t  s_probes;
-static uint32_t  s_saved;                      /* slots already in index.bin */
-static bool      s_rewrite;                    /* index.bin is missing, damaged or has removed songs */
+static uint32_t  s_saved;                      /* slots that are on the card: in songs.tbl or in its notes */
+static bool      s_rewrite;                    /* songs.tbl is missing or of another kind: it is to be written now */
+static uint32_t *s_dirty, s_ndirty, s_dirty_cap;       /* songs that changed or went since their row or note was written */
+static bool      s_note_all;                   /* nobody knows which any more, or they come from index.bin: a note for every song */
+static uint32_t  s_ver;                        /* so many notes there are: each has its number, and of two of a song the later one wins */
+static bool      s_was_index;                  /* index.bin is still there */
 static uint8_t   s_pass, s_serve_pass, s_lend_pass;         /* scan number, for entry_t.seen; and of the server's catalogue */
 static lib_status_t s_st;
-static uint32_t  s_unlisted;                   /* so many songs on the card aren't in titles.tbl, at most */
 
 static entry_t *E(uint32_t id) { return &s_blk[id / BLOCK][id % BLOCK]; }
 static uint32_t mark_of(uint64_t size, int64_t mtime) { const uint64_t h = (size ^ (uint64_t)mtime * 0x9E3779B97F4A7C15ull) * 0xD6E8FEB86659FD93ull; return (uint32_t)(h >> 32); }
@@ -237,13 +242,41 @@ static const shared_t *share(const shared_t *s)
     s_shared.n++;
     return t[j] = n;
 }
-/* it came here another way. Lock held */
-static void now_from(entry_t *e, uint8_t from)
+/* What the card has of it is no longer so: it gets a note with the next writing. Lock held */
+static void touch(uint32_t id)
 {
+    if (id >= SERVED_ID) return;
+    if (s_ndirty == s_dirty_cap) {
+        uint32_t *d = realloc(s_dirty, (s_dirty_cap + 256) * sizeof *d);
+        if (!d) { s_note_all = true; return; }
+        s_dirty = d;
+        s_dirty_cap += 256;
+    }
+    s_dirty[s_ndirty++] = id;
+}
+/* The last changes, for those that count songs (library_changes). Lock held */
+static lib_change_t s_chg[64];
+static uint32_t     s_nchg;
+static void changed(uint32_t id, bool came) { s_chg[s_nchg++ % 64] = (lib_change_t){ id, came }; }
+
+static bool s_twins_old;
+static void gone(uint32_t id)
+{
+    entry_t *e = E(id);
+    if (!(e->flags & F_DEAD)) changed(id, false);
+    if (id < SERVED_ID && e->name && !(e->flags & F_DEAD)) { s_listed--; s_twins_old = true; }
+    e->flags |= F_DEAD;
+    touch(id);
+}
+
+/* it came here another way. Lock held */
+static void now_from(uint32_t id, uint8_t from)
+{
+    entry_t *e = E(id);
     shared_t s = *e->of;
     s.from = from;
     const shared_t *n = share(&s);
-    if (n) e->of = n;
+    if (n) { e->of = n; touch(id); }
 }
 
 static uint32_t find_path(const char *path)
@@ -256,63 +289,159 @@ static uint32_t find_path(const char *path)
     return LIB_NONE;
 }
 
-/* ---- the paths: in index.bin ------------------------------------------------------- */
+/* ---- songs that turned out to be one: Tables/same.notes, a row for each pair, only added to ----
+ * Two files that sound the same were given two track IDs before anybody knew. Nothing of them is written anew for that: the pair says
+ * that the one song is the other from now on, and whoever reads a track ID is told the one that counts. */
+typedef struct { uint64_t from; song_id_t was, to; uint32_t origin; bool noted; } same_t;      /* from: song_of(was). origin: of `to` */
+static same_t  *s_same;                           /* in the order of from. Lock held */
+static uint32_t s_nsame, s_same_cap;
+
+static same_t *same_of(uint64_t song)
+{
+    uint32_t lo = 0, hi = s_nsame;
+    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (s_same[mid].from < song) lo = mid + 1; else hi = mid; }
+    return lo < s_nsame && s_same[lo].from == song ? &s_same[lo] : NULL;
+}
+/* The track ID that counts for this one, and where its song's first line is. Lock held */
+static void now_is(song_id_t *t, uint32_t *origin)
+{
+    for (int i = 0; i < 8 && s_nsame; i++) {      /* a song that became another may become a third */
+        const same_t *x = same_of(song_of(t));
+        if (!x) return;
+        *t = x->to;
+        if (origin) *origin = x->origin;
+    }
+}
+static bool same_put(const same_t *x)
+{
+    same_t *at = same_of(x->from);
+    if (at) { const bool noted = at->noted && !memcmp(&at->to, &x->to, sizeof x->to); *at = *x; at->noted = noted && x->noted; return true; }
+    if (!memcmp(&x->was, &x->to, sizeof x->to)) return true;
+    if (s_nsame == s_same_cap) {
+        same_t *t = realloc(s_same, (s_same_cap + 64) * sizeof *t);
+        if (!t) return false;
+        s_same = t;
+        s_same_cap += 64;
+    }
+    uint32_t i = s_nsame++;
+    for (; i && s_same[i - 1].from > x->from; i--) s_same[i] = s_same[i - 1];
+    s_same[i] = *x;
+    return true;
+}
+
+/* ---- the songs: in Tables/songs.tbl, a list of streamdb/flow.h, with what changed since noted beside it ---- */
 #define PATH_ROOM sizeof ((lib_track_t *)0)->path
 _Static_assert(PATH_ROOM == LIB_PATH_MAX, "library.h");
-#define WINDOW 4096                               /* read at once: the songs of an album are beside each other */
-static struct { uint8_t *b; uint32_t at, n; bf_t *f; int stay; } s_win;      /* s_read held for this. stay: many will be asked for */
+static flow_list_t *s_tbl;                       /* songs.tbl: a row for each id, in their order. s_read held for it */
+static int s_stay;                               /* many will be asked for: the files stay open */
 
-static void win_close(void) { if (s_win.f) bf_close(s_win.f); s_win.f = NULL; s_win.n = 0; }
-static bool win_read(uint32_t at, void *out, size_t n)
+static bool table_name(char *p, size_t cap, const char *name)
 {
-    for (uint8_t *o = out; n;) {
-        if (at - s_win.at >= s_win.n) {           /* also when it is before it */
-            if (!s_win.b && !(s_win.b = malloc(WINDOW))) return false;
-            if (!s_win.f && !(s_win.f = bf_open(s_index, BF_READ))) return false;
-            s_win.at = at & ~511u;
-            s_win.n = bf_seek(s_win.f, s_win.at) == 0 ? (uint32_t)bf_read(s_win.f, s_win.b, WINDOW) : 0;
-            if (at - s_win.at >= s_win.n) { win_close(); return false; }
-        }
-        const uint32_t from = at - s_win.at;
-        const size_t k = n < s_win.n - from ? n : s_win.n - from;
-        memcpy(o, s_win.b + from, k);
-        o += k;
-        at += (uint32_t)k;
-        n -= k;
-    }
+    const char *slash = strrchr(s_index, '/');
+    return snprintf(p, cap, "%.*sTables/%s", slash ? (int)(slash + 1 - s_index) : 0, s_index, name) < (int)cap;
+}
+static void tbl_close(void) { flow_list_free(s_tbl); s_tbl = NULL; }
+
+typedef struct { song_id_t track; uint64_t file; uint32_t origin; } ids_t;
+/* A song's row: its id is the key. First what is asked for most often. A song that is gone has an empty one, so its id stays taken.
+ * False: it doesn't fit */
+static bool put_row(flow_new_t *to, uint32_t id, uint32_t at, const entry_t *e, const more_t *m)
+{
+    flow_new(to, id, 1, at);
+    if (e->flags & F_DEAD) return true;
+    uint64_t t[2];
+    memcpy(t, m->track.b, sizeof t);
+    flow_add_text(to, m->path);
+    flow_add_text(to, m->title);
+    flow_add_num(to, m->size);
+    flow_add_num(to, (uint64_t)m->mtime);
+    flow_add_num(to, t[0]);
+    flow_add_num(to, t[1]);
+    flow_add_num(to, m->origin);
+    flow_add_num(to, e->file);
+    flow_add_num(to, e->duration_ms);
+    flow_add_num(to, e->of->sample_rate);
+    flow_add_num(to, e->track_no);
+    flow_add_num(to, e->of->track_total);
+    flow_add_num(to, e->of->channels);
+    flow_add_num(to, e->of->format);
+    flow_add_num(to, e->flags & (F_ART | F_PARTIAL | F_OURS));
+    flow_add_num(to, e->of->from);
+    flow_add_text(to, e->of->artist);
+    flow_add_text(to, e->of->album);
+    flow_add_text(to, e->of->genre);
+    flow_add_text(to, e->of->place);
+    return !to->full;
+}
+/* The beginning of a row. then: where it goes on */
+static bool row_more(const flow_row_t *r, more_t *m, flow_cols_t *then)
+{
+    flow_cols_t c = flow_cols(r);
+    const char *path = flow_text(&c), *title = flow_text(&c);
+    if (c.bad || strlen(path) >= sizeof m->path || strlen(title) >= sizeof m->title) return false;
+    strcpy(m->path, path);
+    strcpy(m->title, title);
+    uint64_t t[2];
+    m->size = flow_num(&c);
+    m->mtime = (int64_t)flow_num(&c);
+    t[0] = flow_num(&c);
+    t[1] = flow_num(&c);
+    memcpy(m->track.b, t, sizeof t);
+    m->origin = (uint32_t)flow_num(&c);
+    if (then) *then = c;
+    return !c.bad;
+}
+/* The rest of it, into t and ids */
+static bool row_rest(flow_cols_t *c, lib_track_t *t, ids_t *ids)
+{
+    ids->file = flow_num(c);
+    t->duration_ms = (uint32_t)flow_num(c);
+    t->sample_rate = (uint32_t)flow_num(c);
+    t->track_no = (uint16_t)flow_num(c);
+    t->track_total = (uint16_t)flow_num(c);
+    t->channels = (uint8_t)flow_num(c);
+    t->format = (uint8_t)flow_num(c);
+    const uint8_t flags = (uint8_t)flow_num(c);
+    t->from = (uint8_t)flow_num(c);
+    t->has_art = flags & F_ART;
+    t->partial = flags & F_PARTIAL;
+    t->ours = flags & F_OURS;
+    const char *s[4];
+    for (int i = 0; i < 4; i++) s[i] = flow_text(c);
+    if (c->bad || strlen(s[0]) >= sizeof t->artist || strlen(s[1]) >= sizeof t->album || strlen(s[2]) >= sizeof t->genre || strlen(s[3]) >= sizeof t->place) return false;
+    strcpy(t->artist, s[0]);
+    strcpy(t->album, s[1]);
+    strcpy(t->genre, s[2]);
+    strcpy(t->place, s[3]);
     return true;
 }
 
-#define BEFORE 60                                 /* what a record has from its size to its path */
-/* What the record has whose path is there. s_read held */
-static bool read_more(uint32_t at, uint64_t hash, more_t *m)
+/* What the table has of the song in that row. s_read held */
+static bool read_more(uint32_t id, uint32_t row, uint64_t hash, more_t *m)
 {
-    uint8_t b[BEFORE], n = 0, k = 0;
-    if (!win_read(at - BEFORE, b, BEFORE) || !win_read(at, &n, 1) || !win_read(at + 1, m->path, n) || !win_read(at + 1 + n, &k, 1) || k >= LIB_TITLE_MAX || !win_read(at + 2 + n, m->title, k)) return false;
-    m->path[n] = m->title[k] = 0;
-    if (hash_path(m->path) != hash) return false;
-    memcpy(&m->size, b, 8);
-    memcpy(&m->mtime, b + 8, 8);
-    memcpy(&m->track, b + 32, sizeof m->track);
-    memcpy(&m->origin, b + 56, 4);
-    return true;
+    char p[240];
+    flow_row_t r;
+    if (!s_tbl && !(table_name(p, sizeof p, "songs.tbl") && (s_tbl = flow_list(p)))) return false;
+    return flow_list_at(s_tbl, row - 1, &r) && r.key == id && r.len && row_more(&r, m, NULL) && hash_path(m->path) == hash;
 }
 
-static flow_list_t *s_list;                      /* titles.tbl: the titles in their order, n: whose. s_read held for this */
-static void names_close(void) { flow_list_free(s_list); s_list = NULL; }
+/* The lists on the card: the songs in browse order, by title, and by song. n: whose row it is. s_read held for them */
+enum { BY_ORDER, BY_TITLE, BY_TRACK, BY_ALBUM, BY_GENRE, BY_FROM, LISTS };       /* the last three: what the ALBUMS, GENRES and ORIGINS shelves go by */
+static flow_list_t *s_lists[LISTS];
+static void lists_close(void) { for (int k = 0; k < LISTS; k++) { flow_list_free(s_lists[k]); s_lists[k] = NULL; } }
 static void rest_files(void)                      /* no file stays open between two looks, unless there will be many */
 {
-    if (s_win.stay) return;
-    if (s_win.f) { bf_close(s_win.f); s_win.f = NULL; }
-    flow_list_rest(s_list);
+    if (s_stay) return;
+    flow_list_rest(s_tbl);
+    for (int k = 0; k < LISTS; k++) flow_list_rest(s_lists[k]);
 }
-static void many_reads(bool on) { TAKE(s_read); s_win.stay += on ? 1 : -1; rest_files(); GIVE(s_read); }
+static void many_reads(bool on) { TAKE(s_read); s_stay += on ? 1 : -1; rest_files(); GIVE(s_read); }
 
 /* All of a song that isn't in its entry. Any of the locks may be held, but it is better if none is: this waits for the card.
  * False: nobody knows, and there are no names in it */
 static bool more_of(uint32_t id, more_t *m)
 {
-    for (int again = 0; again < 3; again++) {     /* the index may be replaced by a new one meanwhile */
+    for (int again = 0; again < 3; again++) {     /* the table may be replaced by a new one meanwhile */
         m->path[0] = m->title[0] = 0;
         LOCK();
         const bool ok = known(id), card = ok && E(id)->flags & F_CARD;
@@ -326,16 +455,16 @@ static bool more_of(uint32_t id, more_t *m)
             m->origin = r->origin;
             snprintf(m->path, sizeof m->path, "%s", r->text);
             snprintf(m->title, sizeof m->title, "%s", r->text + strlen(r->text) + 1);
+            now_is(&m->track, &m->origin);
         }
         UNLOCK();
         if (!card) { if (!ok) memset(m, 0, sizeof *m); return ok; }
         if (!at) break;
         TAKE(s_read);
-        if (again) s_win.n = 0;
-        const bool got = read_more(at, hash, m);
+        const bool got = read_more(id, at, hash, m);
         rest_files();
         GIVE(s_read);
-        if (got) return true;
+        if (got) { LOCK(); now_is(&m->track, &m->origin); UNLOCK(); return true; }
     }
     memset(m, 0, sizeof *m);
     return false;
@@ -361,8 +490,14 @@ static const char *title_of(uint32_t id, char *out)
     if (row) {
         flow_row_t r;
         TAKE(s_read);
-        const bool got = s_list && flow_list_at(s_list, row - 1, &r) && r.n == id && r.len < LIB_TITLE_MAX;
-        if (got) { memcpy(out, r.text, r.len); out[r.len] = 0; }
+        bool got = s_lists[BY_TITLE] && flow_list_at(s_lists[BY_TITLE], row - 1, &r) && r.n == id;
+        if (got) {                                /* the last column */
+            flow_cols_t c = flow_cols(&r);
+            flow_text(&c); flow_text(&c); flow_text(&c); flow_num(&c); flow_text(&c); flow_num(&c);
+            const char *t = flow_text(&c);
+            got = !c.bad && strlen(t) < LIB_TITLE_MAX;
+            if (got) strcpy(out, t);
+        }
         rest_files();
         GIVE(s_read);
         if (got) return out;
@@ -373,7 +508,98 @@ static const char *title_of(uint32_t id, char *out)
     return out;
 }
 
-/* Brings back into memory what index.bin has of a song, changed: until it is written anew. Both locks held; served: s_lock */
+/* ---- how often each song was heard, and when last ----
+ * Tables/heard.tbl has a row for each song that was played: key: the song, n: how often, at: when last, as library_played's order.
+ * It is made anew from the history at each start: library_unheard, then all of the history through library_played, then
+ * library_heard_done. What is played after that is in memory until the next start: s_hot. */
+#define HEARD_HEAD 0x31484454u                    /* "TDH1" */
+typedef struct { uint64_t song; uint32_t plays, heard; } hot_t;
+static hot_t      *s_hot;                         /* by song; s_lock */
+static uint32_t    s_nhot, s_hot_cap, s_heard_last;
+static flow_list_t *s_heard_tbl;                      /* s_read held for it */
+static flow_out_t *s_heard_in;                    /* while the history is read: its plays as they come */
+
+static uint32_t hot_at(uint64_t song)
+{
+    uint32_t lo = 0, hi = s_nhot;
+    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (s_hot[mid].song < song) lo = mid + 1; else hi = mid; }
+    return lo;
+}
+static void heard_put(uint64_t song, uint32_t plays, uint32_t heard)         /* lock held */
+{
+    const uint32_t at = hot_at(song);
+    if (at == s_nhot || s_hot[at].song != song) {
+        if (s_nhot == s_hot_cap) {
+            hot_t *more = realloc(s_hot, (s_hot_cap + 64) * sizeof *more);
+            if (!more) return;
+            s_hot = more;
+            s_hot_cap += 64;
+        }
+        memmove(s_hot + at + 1, s_hot + at, (s_nhot - at) * sizeof *s_hot);
+        s_nhot++;
+    }
+    s_hot[at] = (hot_t){ song, plays, heard };
+}
+/* all: the table, if it was brought into memory for many of them (heard_table); else it is asked */
+static hot_t heard_in(const hot_t *all, uint32_t n, uint64_t song)
+{
+    hot_t h = { song, 0, 0 };
+    LOCK();
+    const uint32_t at = hot_at(song);
+    const bool hot = at < s_nhot && s_hot[at].song == song;
+    if (hot) h = s_hot[at];
+    UNLOCK();
+    if (hot || !song) return h;
+    if (all) {
+        uint32_t lo = 0, hi = n;
+        while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (all[mid].song < song) lo = mid + 1; else hi = mid; }
+        return lo < n && all[lo].song == song ? all[lo] : h;
+    }
+    flow_row_t r;
+    uint32_t row = 0;
+    TAKE(s_read);
+    if (s_heard_tbl && flow_list_find(s_heard_tbl, song, "", 0, &row) && flow_list_at(s_heard_tbl, row, &r) && r.key == song) { h.plays = r.n; h.heard = r.at; }
+    if (!s_stay) flow_list_rest(s_heard_tbl);
+    GIVE(s_read);
+    return h;
+}
+static hot_t heard_of(uint64_t song) { return heard_in(NULL, 0, song); }
+static hot_t *heard_table(uint32_t *n)            /* all of it, in its order; malloc'd, NULL: there is none */
+{
+    char p[240];
+    uint32_t head = 0;
+    flow_row_t r;
+    *n = 0;
+    TAKE(s_read);
+    const uint32_t rows = s_heard_tbl ? flow_list_rows(s_heard_tbl) : 0;
+    GIVE(s_read);
+    hot_t *a = rows ? BIG(rows * sizeof *a) : NULL;
+    flow_t *f = a && table_name(p, sizeof p, "heard.tbl") ? flow_table(p, &head, sizeof head) : NULL;
+    while (f && *n < rows && flow_next(f, &r)) a[(*n)++] = (hot_t){ r.key, r.n, r.at };
+    flow_free(f);
+    return a;
+}
+static void heard_open(void)
+{
+    char p[240];
+    TAKE(s_read);
+    flow_list_free(s_heard_tbl);
+    s_heard_tbl = s_index[0] && table_name(p, sizeof p, "heard.tbl") ? flow_list(p) : NULL;
+    GIVE(s_read);
+}
+static void heard_close(void)
+{
+    if (s_heard_in) flow_done(s_heard_in, false);
+    s_heard_in = NULL;
+    flow_list_free(s_heard_tbl);
+    s_heard_tbl = NULL;
+    free(s_hot);
+    s_hot = NULL;
+    s_nhot = s_hot_cap = s_heard_last = 0;
+}
+
+static void unlist(uint32_t id);
+/* Brings back into memory what songs.tbl has of a song, changed: until it is written anew. Both locks held; served: s_lock */
 static bool put_more(uint32_t id, const more_t *m)
 {
     entry_t *e = E(id);
@@ -392,10 +618,12 @@ static bool put_more(uint32_t id, const more_t *m)
         if (!(e->flags & F_CARD)) free(e->rest);
         e->rest = r;
         e->flags &= (uint8_t)~F_CARD;
-        e->name = 0;
-        s_rewrite = true;
     }
-    e->song = song_of(&m->track);
+    touch(id);
+    song_id_t now = m->track;
+    now_is(&now, NULL);
+    e->song = song_of(&now);
+    unlist(id);
     return true;
 }
 
@@ -409,11 +637,11 @@ static void free_all(void)
 {
     for (uint32_t i = 0; i < s_slots; i++) if (!(E(i)->flags & F_CARD)) free(E(i)->rest);
     TAKE(s_read);
-    win_close();
-    names_close();
-    free(s_win.b);
-    s_win.b = NULL;
+    tbl_close();
+    lists_close();
+    heard_close();
     GIVE(s_read);
+    s_listed = 0;
     for (uint32_t i = 0; i < 2 * MAX_BLOCKS; i++) { free(s_blk[i]); s_blk[i] = NULL; }
     while (s_chunk) { chunk_t *n = s_chunk->next; free(s_chunk); s_chunk = n; }
     free(s_paths.slot);
@@ -425,12 +653,18 @@ static void free_all(void)
     memset(&s_names, 0, sizeof s_names);
     memset(&s_shared, 0, sizeof s_shared);
     free(s_tracks);
+    free(s_dirty);
+    free(s_same);
+    s_same = NULL;
+    s_nsame = s_same_cap = 0;
+    s_dirty = NULL;
+    s_ndirty = s_dirty_cap = 0;
     s_sorted = NULL;
     s_titles = NULL;
     s_tracks = NULL;
     s_ntracks = 0;
     s_twins_old = true;
-    s_slots = s_served_slots = s_count = s_n_served = s_sorted_cap = 0;
+    s_slots = s_served_slots = s_nx = s_n_served = s_sorted_cap = 0;
 }
 
 /* ---- browse order ------------------------------------------------------------------ */
@@ -445,7 +679,7 @@ static void rank_begin(void)
 {
     if (s_rank || !(s_rank = BIG((s_slots + s_served_slots + 1) * sizeof *s_rank))) return;
     memset(s_rank, 0, (s_slots + s_served_slots + 1) * sizeof *s_rank);
-    for (uint32_t i = 0; i < s_count; i++) s_rank[slot_of(s_titles[i])] = i + 1;
+    for (uint32_t i = 0; i < s_nx; i++) s_rank[slot_of(s_titles[i])] = i + 1;
 }
 static void rank_end(void) { free(s_rank); s_rank = NULL; }
 
@@ -482,9 +716,9 @@ static int cmp_sort(const void *a, const void *b) { return cmp_ids(*(const uint3
 
 static bool sorted_room(uint32_t more)
 {
-    if (s_count + more <= s_sorted_cap) return true;
+    if (s_nx + more <= s_sorted_cap) return true;
     uint32_t cap = s_sorted_cap ? s_sorted_cap : 512;
-    do cap += cap / 4; while (cap < s_count + more);
+    do cap += cap / 4; while (cap < s_nx + more);
     uint32_t *t = realloc(s_sorted, cap * sizeof *t);
     if (!t) return false;
     s_sorted = t;
@@ -556,7 +790,7 @@ static uint32_t place_in(const uint32_t *list, uint32_t n, uint32_t id, int (*cm
     many_reads(false);
     return lo;
 }
-static uint32_t place(const uint32_t *list, uint32_t id, int (*cmp)(uint32_t, uint32_t)) { return place_in(list, s_count, id, cmp); }
+static uint32_t place(const uint32_t *list, uint32_t id, int (*cmp)(uint32_t, uint32_t)) { return place_in(list, s_nx, id, cmp); }
 
 /* n more, in order, go into a list of `have`. Each finds its place by halving: a title is a look at the card */
 static void merge(uint32_t *list, uint32_t have, const uint32_t *in, uint32_t n, int (*cmp)(uint32_t, uint32_t))
@@ -575,18 +809,387 @@ static void merge(uint32_t *list, uint32_t have, const uint32_t *in, uint32_t n,
 static void sorted_insert(uint32_t id)
 {
     uint32_t p = place(s_sorted, id, cmp_ids), t = place(s_titles, id, cmp_titles);
-    memmove(s_sorted + p + 1, s_sorted + p, (s_count - p) * sizeof *s_sorted);
-    memmove(s_titles + t + 1, s_titles + t, (s_count - t) * sizeof *s_titles);
+    memmove(s_sorted + p + 1, s_sorted + p, (s_nx - p) * sizeof *s_sorted);
+    memmove(s_titles + t + 1, s_titles + t, (s_nx - t) * sizeof *s_titles);
     s_sorted[p] = s_titles[t] = id;
-    s_count++;
-    s_unlisted += id < SERVED_ID;
+    s_nx++;
     s_twins_old = true;
 }
 
+/* ---- the lists on the card ------------------------------------------------------------
+ * order.tbl, titles.tbl and tracks.tbl have the songs of the card in browse order, by title and by song: what s_sorted, s_titles
+ * and s_tracks had of them. A row is made of what the songs are sorted by, so two rows compare as the songs do, and the tables can be
+ * searched and merged without a look at the songs. Songs that came or changed since the tables were written are in the three lists
+ * in memory, and their rows in the tables, if they have any, are passed over: a song is in the tables if it has a name (entry_t.name,
+ * its row in titles.tbl). All three are written together, and say so with the same number at their head. */
+#define LISTS_HEAD 0x334C4454u                    /* "TDL3" */
+#define LISTS_MOST(n) (32 + (n) / 64)             /* so many songs wait in memory before the lists are written anew */
+#define RUN_MAX 32                                /* files of one song that are looked at */
+static const char *const s_list_file[LISTS] = { "order.tbl", "titles.tbl", "tracks.tbl", "albums.tbl", "genres.tbl", "origins.tbl" };
+static uint8_t from_of(uint32_t id);
+static void find_twins(void);
+static bool in_batch(uint32_t id);
+static bool s_lists_bad;                          /* a table couldn't be read: see mend */
+
+static bool listed(uint32_t id) { return id < s_slots && E(id)->name && !(E(id)->flags & F_DEAD); }
+static bool lossless(const entry_t *e) { return e->of->format == MF_FLAC || e->of->format == MF_WAV || e->of->format == MF_ALAC; }
+
+static void add_name(flow_new_t *x, const char *s)           /* as cmp_str reads it */
+{
+    char b[LIB_TITLE_MAX];
+    size_t n = 0;
+    for (s = file_under(s); *s && n + 1 < sizeof b; s++) b[n++] = (char)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s);
+    b[n] = 0;
+    flow_add_text(x, b);
+}
+
+/* of all that the three rows of a song are made of: a row with another one is of the song as it was */
+static uint32_t chk_of(const entry_t *e, uint32_t id, uint32_t title_sum)
+{
+    uint32_t h = title_sum;
+#define MIX(v) h = (h ^ (uint32_t)(v)) * 16777619u, h ^= h >> 15
+    MIX(hash_str(e->of->artist)); MIX(hash_str(e->of->album)); MIX(hash_str(e->of->dir)); MIX(e->track_no); MIX(e->song); MIX(e->song >> 32);
+    MIX(e->flags & F_PARTIAL); MIX(e->of->format); MIX(e->kbps); MIX(id); MIX(hash_str(e->of->genre)); MIX(from_of(id));
+#undef MIX
+    return h;
+}
+
+static void list_row(int kind, uint32_t id, const char *title, flow_new_t *x)
+{
+    const entry_t *e = E(id);
+    flow_new(x, 0, id, 0);
+    if (kind == BY_TRACK) {                       /* cmp_tracks */
+        flow_add_num(x, (e->flags & F_SERVED) != 0);
+        flow_add_num(x, (e->flags & F_PARTIAL) != 0);
+        flow_add_num(x, !lossless(e));
+        flow_add_num(x, (uint64_t)UINT16_MAX - e->kbps);
+        flow_add_num(x, id);
+        x->r.key = e->song;
+        return;
+    }
+    if (kind == BY_ALBUM) {                       /* cmp_item of albums: its name, those without one last; a station's is one, else its folder */
+        const bool radio = from_of(id) == FROM_RADIO;
+        flow_add_num(x, !*e->of->album);
+        add_name(x, e->of->album);
+        flow_add_num(x, !radio);
+        flow_add_text(x, radio ? "" : e->of->dir);
+        flow_add_num(x, e->track_no);
+        flow_add_num(x, id);
+        flow_by_text(x);
+        return;
+    }
+    if (kind == BY_GENRE || kind == BY_FROM) {    /* then as on the shelf of artists */
+        if (kind == BY_FROM) flow_add_num(x, from_of(id));
+        else { flow_add_num(x, !*e->of->genre); add_name(x, e->of->genre); }
+        add_name(x, e->of->artist);
+        add_name(x, e->of->album);
+        flow_add_num(x, e->track_no);
+        flow_add_text(x, e->of->dir);
+        flow_add_num(x, id);
+        flow_by_text(x);
+        return;
+    }
+    if (kind == BY_TITLE) { add_name(x, title); x->r.at = chk_of(e, id, hash_str(title)); }
+    add_name(x, e->of->artist);
+    add_name(x, e->of->album);
+    flow_add_num(x, e->track_no);
+    if (kind == BY_ORDER) add_name(x, title);
+    flow_add_text(x, e->of->dir);
+    flow_add_num(x, id);
+    if (kind == BY_TITLE) flow_add_text(x, title);
+    flow_by_text(x);
+}
+
+/* The songs of a list in their order: those of the table and those in memory (x, nx of them, in that order), as one. The lock is
+ * held from the first to the last look if x is one of the living lists. */
+typedef struct {
+    int kind;
+    const uint32_t *x;
+    uint32_t nx, j, i, rows;
+    uint32_t ei, ej;                              /* so many of each are before the one given last */
+    bool card, hr, hx, bad;                       /* card: only the songs on the card. bad: the table can't be read */
+    flow_new_t r, e;                              /* the table's next row, and the next of those in memory */
+} cur_t;
+
+static cur_t *cur_new(int kind, const uint32_t *x, uint32_t nx, bool card)
+{
+    cur_t *c = malloc(sizeof *c);
+    if (!c) return NULL;
+    memset(c, 0, offsetof(cur_t, r));
+    c->kind = kind;
+    c->x = x;
+    c->nx = nx;
+    c->card = card;
+    many_reads(true);
+    TAKE(s_read);
+    c->rows = s_lists[kind] ? flow_list_rows(s_lists[kind]) : 0;
+    GIVE(s_read);
+    return c;
+}
+static void cur_free(cur_t *c) { if (c) many_reads(false); free(c); }
+static bool cur_next(cur_t *c, uint32_t *id, const flow_row_t **row);
+
+/* The one before where it stands, and it stands before that one then: cur_next gives it again. A list that is looked at goes both ways */
+static bool cur_prev(cur_t *c, uint32_t *id)
+{
+    uint32_t i = c->ei, j = c->ej;
+    c->hr = c->hx = false;
+    {
+        bool hr = false, hx = false;
+        uint32_t ti = i, tj = j;
+        while (!hr && ti) {
+            flow_row_t r;
+            TAKE(s_read);
+            const bool got = s_lists[c->kind] && ti <= c->rows && flow_list_at(s_lists[c->kind], ti - 1, &r) && r.len <= FLOW_TEXT;
+            if (got) { c->r.r = r; memcpy(c->r.text, r.text, r.len); c->r.r.text = c->r.text; }
+            GIVE(s_read);
+            if (!got) { c->bad = s_lists_bad = true; ti = 0; break; }
+            hr = listed(c->r.r.n) && (c->kind != BY_TITLE || E(c->r.r.n)->name == ti);
+            if (!hr) ti--;
+        }
+        while (!hx && tj) {
+            char t[LIB_TITLE_MAX];
+            const uint32_t x = c->x[tj - 1];
+            if (E(x)->flags & F_DEAD || (c->card && x >= SERVED_ID)) { tj--; continue; }
+            list_row(c->kind, x, c->kind > BY_TITLE ? "" : title_of(x, t), &c->e);
+            hx = true;
+        }
+        if (!hr && !hx) { c->i = c->ei = 0; c->j = c->ej = 0; return false; }
+        const bool tbl = hr && (!hx || flow_order(&c->r.r, &c->e.r) > 0);          /* the later one */
+        if (tbl) { i = ti - 1; j = tj; } else { i = ti; j = tj - 1; }
+        *id = tbl ? c->r.r.n : c->e.r.n;
+    }
+    c->i = c->ei = i;
+    c->j = c->ej = j;
+    return true;
+}
+
+static bool cur_next(cur_t *c, uint32_t *id, const flow_row_t **row)
+{
+    while (!c->hr && c->i < c->rows) {
+        flow_row_t r;
+        TAKE(s_read);
+        const bool got = s_lists[c->kind] && flow_list_at(s_lists[c->kind], c->i, &r) && r.len <= FLOW_TEXT;
+        if (got) { c->r.r = r; memcpy(c->r.text, r.text, r.len); c->r.r.text = c->r.text; }
+        GIVE(s_read);
+        if (!got) { c->bad = s_lists_bad = true; c->rows = c->i; break; }
+        c->i++;
+        c->hr = listed(c->r.r.n) && (c->kind != BY_TITLE || E(c->r.r.n)->name == c->i);
+    }
+    while (!c->hx && c->j < c->nx) {
+        char t[LIB_TITLE_MAX];
+        const uint32_t x = c->x[c->j++];
+        if (E(x)->flags & F_DEAD || (c->card && x >= SERVED_ID)) continue;
+        list_row(c->kind, x, c->kind > BY_TITLE ? "" : title_of(x, t), &c->e);
+        c->hx = true;
+    }
+    if (!c->hr && !c->hx) return false;
+    const bool tbl = c->hr && (!c->hx || flow_order(&c->r.r, &c->e.r) <= 0);
+    const flow_new_t *o = tbl ? &c->r : &c->e;
+    if (tbl) { c->hr = false; c->ei = c->i; } else { c->hx = false; c->ej = c->j; }
+    *id = o->r.n;
+    if (row) *row = &o->r;
+    return true;
+}
+
+/* The songs that wait in memory, in the order of one of the later lists: nobody keeps them so, they are sorted when they are needed.
+ * Lock held; none of them is dead */
+static int s_kind_cmp;
+static int cmp_kind(const void *a, const void *b)
+{
+    static flow_new_t x, y;
+    list_row(s_kind_cmp, *(const uint32_t *)a, "", &x);
+    list_row(s_kind_cmp, *(const uint32_t *)b, "", &y);
+    return flow_order(&x.r, &y.r);
+}
+static void sort_kind(int kind, uint32_t *x, uint32_t n) { if (kind >= BY_ALBUM && n > 1) { s_kind_cmp = kind; qsort(x, n, sizeof *x, cmp_kind); } }
+
+/* Every living song of the card goes into s_sorted and s_titles, which have none of them. Lock held, or nobody else is there yet */
+static void fill_extras(void)
+{
+    uint32_t n = 0, k = 0;
+    for (uint32_t i = 0; i < s_slots; i++) n += !(E(i)->flags & F_DEAD) && !E(i)->name && !in_batch(i);
+    if (!n) return;
+    if (!sorted_room(n)) { s_st.full = true; return; }
+    const uint32_t was = s_nx;
+    for (uint32_t i = 0; i < s_slots; i++) if (!(E(i)->flags & F_DEAD) && !E(i)->name && !in_batch(i)) s_sorted[was + k] = s_titles[was + k] = i, k++;
+    s_nx = was + k;
+    sort_titles(s_titles, s_nx);
+    rank_begin();
+    qsort(s_sorted, s_nx, sizeof *s_sorted, cmp_sort);
+    rank_end();
+    s_twins_old = true;
+}
+
+/* The tables are of no use any more: all their songs come into memory, as at first. Lock held; the lists in memory have none of the card's */
+static void lists_drop(void)
+{
+    char p[240];
+    TAKE(s_read);
+    lists_close();
+    GIVE(s_read);
+    for (int k = 0; k < LISTS; k++) if (table_name(p, sizeof p, s_list_file[k])) remove(p);
+    for (uint32_t i = 0; i < s_slots; i++) E(i)->name = 0;
+    s_listed = 0;
+}
+
+/* A table couldn't be read. The songs are still known: they all come into memory and are put in order again, and the tables are
+ * written anew from there. Until then a list may have been short. Lock held */
+static void mend(void)
+{
+    if (!s_lists_bad) return;
+    s_lists_bad = false;
+    uint32_t a = 0, b = 0;
+    for (uint32_t i = 0; i < s_nx; i++) {
+        if (s_sorted[i] >= SERVED_ID) s_sorted[a++] = s_sorted[i];
+        if (s_titles[i] >= SERVED_ID) s_titles[b++] = s_titles[i];
+    }
+    s_nx = a;
+    lists_drop();
+    fill_extras();
+}
+
+/* A song that the tables have is no longer what its rows say. Lock held */
+static void unlist(uint32_t id)
+{
+    if (id >= SERVED_ID || !listed(id)) return;
+    E(id)->name = 0;
+    s_listed--;
+    if (sorted_room(1)) sorted_insert(id); else { gone(id); s_st.full = true; }
+}
+
+/* Which songs the tables have, when the songs are loaded. sums: hash_str of each title, by id */
+static void lists_load(const uint32_t *sums)
+{
+    char p[240];
+    uint32_t head[LISTS][2] = { { 0 } }, rows[LISTS] = { 0 };
+    bool ok = sums != NULL;
+    for (int k = 0; ok && k < LISTS; k++) {
+        flow_t *f = table_name(p, sizeof p, s_list_file[k]) ? flow_table(p, head[k], sizeof head[k]) : NULL;
+        flow_row_t r;
+        ok = f && head[k][0] == LISTS_HEAD && head[k][1] == head[0][1];
+        while (ok && flow_next(f, &r)) {
+            rows[k]++;
+            if (k != BY_TITLE || r.n >= s_slots || E(r.n)->flags & F_DEAD || E(r.n)->name || r.at != chk_of(E(r.n), r.n, sums[r.n])) continue;
+            E(r.n)->name = rows[k];
+            s_listed++;
+        }
+        ok = ok && flow_ok(f) && rows[k] == rows[0];
+        flow_free(f);
+        TAKE(s_read);
+        ok = ok && (s_lists[k] = flow_list(p)) != NULL;
+        GIVE(s_read);
+    }
+    if (!ok) lists_drop();
+}
+
+/* Writes the three tables anew, with the songs that waited in memory in their places and without those that are gone: each table is
+ * read once from first to last on the way. s_file held. False: they stay as they were */
+static bool relist(void)
+{
+    char p[LISTS][240], dir[240];
+    const uint32_t head[2] = { LISTS_HEAD, (uint32_t)file_id_random() };
+    uint32_t *x[LISTS] = { 0 }, n[LISTS] = { 0 }, rows[LISTS] = { 0 }, id;
+    flow_out_t *o[LISTS] = { 0 };
+    const flow_row_t *r;
+    bool ok = s_index[0] != 0, bad = false;
+    LOCK();
+    find_twins();
+    const uint32_t *const src[LISTS] = { s_sorted, s_titles, s_tracks, s_sorted, s_sorted, s_sorted };
+    for (int k = 0; k < LISTS; k++) {
+        if (!(x[k] = BIG((s_nx + 1) * sizeof **x))) { ok = false; continue; }
+        for (uint32_t i = 0; i < s_nx; i++) if (src[k][i] < SERVED_ID && !(E(src[k][i])->flags & F_DEAD)) x[k][n[k]++] = src[k][i];
+        sort_kind(k, x[k], n[k]);
+    }
+    UNLOCK();
+    if (ok && table_name(dir, sizeof dir, "x")) { *strrchr(dir, '/') = 0; mkdir(dir, 0777); }
+    for (int k = 0; ok && k < LISTS; k++) {
+        ok = table_name(p[k], sizeof p[k], s_list_file[k]) && (o[k] = flow_out_list(p[k], head, sizeof head)) != NULL;
+        cur_t *c = ok ? cur_new(k, x[k], n[k], true) : NULL;
+        ok = c != NULL;
+        while (ok && cur_next(c, &id, &r)) { ok = flow_put(o[k], r); rows[k]++; }
+        if (c && c->bad) ok = false, bad = true;
+        cur_free(c);
+        ok = ok && rows[k] == rows[0];
+    }
+    LOCK();
+    TAKE(s_read);
+    if (ok) {
+        lists_close();
+        for (int k = 0; k < LISTS; k++) { ok = flow_done(o[k], ok) && ok; o[k] = NULL; }
+        for (int k = 0; ok && k < LISTS; k++) ok = (s_lists[k] = flow_list(p[k])) != NULL;
+        GIVE(s_read);
+        for (uint32_t i = 0; i < s_slots; i++) E(i)->name = 0;
+        s_listed = 0;
+        many_reads(true);
+        for (uint32_t i = 0; ok && i < rows[BY_TITLE]; i++) {
+            flow_row_t t;
+            TAKE(s_read);
+            ok = flow_list_at(s_lists[BY_TITLE], i, &t);
+            GIVE(s_read);
+            if (ok && t.n < s_slots && !(E(t.n)->flags & F_DEAD)) { E(t.n)->name = i + 1; s_listed++; }
+        }
+        many_reads(false);
+        if (ok) {                                 /* they are in the tables now */
+            uint32_t a = 0, b = 0;
+            for (uint32_t i = 0; i < s_nx; i++) {
+                if (s_sorted[i] >= SERVED_ID || !(listed(s_sorted[i]) || E(s_sorted[i])->flags & F_DEAD)) s_sorted[a++] = s_sorted[i];
+                if (s_titles[i] >= SERVED_ID || !(listed(s_titles[i]) || E(s_titles[i])->flags & F_DEAD)) s_titles[b++] = s_titles[i];
+            }
+            s_nx = a;
+            s_twins_old = true;
+        } else bad = true;
+    } else {
+        for (int k = 0; k < LISTS; k++) if (o[k]) flow_done(o[k], false);
+        GIVE(s_read);
+    }
+    if (bad) { s_lists_bad = true; mend(); }
+    UNLOCK();
+    for (int k = 0; k < LISTS; k++) free(x[k]);
+    return ok;
+}
+
+/* The songs that are called so, any case, and by this artist if one is given: each is shown to fn until it says false. Lock held */
+static void called_so(const char *title, const char *artist, bool (*fn)(uint32_t id, void *arg), void *arg)
+{
+    flow_new_t *x = malloc(sizeof *x);
+    char t[LIB_TITLE_MAX];
+    if (!x) return;
+    mend();
+    flow_new(x, 0, 0, 0);
+    add_name(x, title);
+    if (artist) add_name(x, artist);
+    flow_by_text(x);
+    many_reads(true);
+    uint32_t lo = 0, hi = s_nx, at = 0;
+    bool more = true;
+    while (lo < hi) {
+        const uint32_t mid = (lo + hi) / 2;
+        const int c = cmp_str(title_of(s_titles[mid], t), title);
+        if (c < 0 || (!c && artist && cmp_str(E(s_titles[mid])->of->artist, artist) < 0)) lo = mid + 1; else hi = mid;
+    }
+    for (; more && lo < s_nx && !cmp_str(title_of(s_titles[lo], t), title) && (!artist || !cmp_str(E(s_titles[lo])->of->artist, artist)); lo++)
+        if (!(E(s_titles[lo])->flags & F_DEAD)) more = fn(s_titles[lo], arg);
+    TAKE(s_read);
+    const bool has = more && s_lists[BY_TITLE] && flow_list_find(s_lists[BY_TITLE], x->r.key, x->text, x->r.len, &at);
+    GIVE(s_read);
+    for (; has && more; at++) {
+        flow_row_t r;
+        TAKE(s_read);
+        const bool same = flow_list_at(s_lists[BY_TITLE], at, &r) && r.len >= x->r.len && !memcmp(r.text, x->text, x->r.len);
+        const uint32_t id = same ? r.n : LIB_NONE;
+        GIVE(s_read);
+        if (!same) break;
+        if (listed(id) && E(id)->name == at + 1) more = fn(id, arg);
+    }
+    many_reads(false);
+    free(x);
+}
+
 /* Takes a new song into the tables and returns its id. Call with the lock held.
- * LATER: it is in neither order yet, and there is room for it. at: where index.bin has its path, or 0. */
+ * LATER: it is in neither order yet, and there is room for it. at: its row in songs.tbl, or 0. */
 typedef enum { AT_END, IN_ORDER, LATER } take_how_t;
-static uint32_t take(const lib_track_t *t, take_how_t how, uint32_t at)
+static uint32_t take_as(const lib_track_t *t, take_how_t how, uint32_t at, uint32_t as)       /* as: the id it has, which nothing else took */
 {
     char dir[LIB_PATH_MAX];
     const size_t p = strlen(t->path) + 1, n = strlen(t->title) + 1;
@@ -597,7 +1200,7 @@ static uint32_t take(const lib_track_t *t, take_how_t how, uint32_t at)
     shared_t of = { .sample_rate = t->sample_rate, .track_total = t->track_total, .channels = t->channels, .format = t->format,
                     .from = t->served ? FROM_SERVER : t->format == MF_SCAPE ? FROM_SCAPE : t->from };      /* older indexes have them as imported */
     _Atomic uint32_t *slots = t->served ? &s_served_slots : &s_slots;
-    const uint32_t id = *slots + (t->served ? SERVED_ID : 0);
+    const uint32_t id = as != LIB_NONE ? as : *slots + (t->served ? SERVED_ID : 0);
     entry_t **b = &s_blk[id / BLOCK % (2 * MAX_BLOCKS)];
     if (!room(*slots) || !sorted_room(1) || !hash_grow(&s_paths, sizeof(uint32_t), path_hash) ||
         (!*b && !(*b = malloc(BLOCK * sizeof **b))) || !(of.dir = intern(dir)) ||
@@ -613,25 +1216,38 @@ static uint32_t take(const lib_track_t *t, take_how_t how, uint32_t at)
         memcpy(e.rest->text + p, t->title, n);
     }
     uint32_t *h = s_paths.slot, j = (uint32_t)e.hash & (s_paths.cap - 1);
+    if (as != LIB_NONE && !(E(id)->flags & (F_CARD | F_SERVED))) free(E(id)->rest);      /* the place of a song that is gone: what that one had kept */
     *E(id) = e;
-    ++*slots;
+    if (as == LIB_NONE) ++*slots;
     while (h[j]) j = (j + 1) & (s_paths.cap - 1);
     h[j] = id + 1;
     s_paths.n++;
     if (how == IN_ORDER) sorted_insert(id);
-    else if (how == AT_END) s_sorted[s_count++] = id;
+    else if (how == AT_END) s_sorted[s_nx++] = id;
+    changed(id, true);
     return id;
+}
+static uint32_t take(const lib_track_t *t, take_how_t how, uint32_t at) { return take_as(t, how, at, LIB_NONE); }
+
+/* The next id is taken by nothing: of a song that is gone */
+static bool hole(void)
+{
+    static const shared_t nothing = { .artist = "", .album = "", .genre = "", .place = "", .dir = "" };
+    entry_t **b = &s_blk[s_slots / BLOCK % MAX_BLOCKS];
+    if (!room(s_slots) || (!*b && !(*b = malloc(BLOCK * sizeof **b)))) return false;
+    *E(s_slots++) = (entry_t){ .of = &nothing, .flags = F_DEAD | F_CARD };
+    return true;
 }
 
 static void drop_dead(void)                      /* lock held */
 {
     uint32_t n = 0, m = 0, served = 0;
-    for (uint32_t i = 0; i < s_count; i++) {
+    for (uint32_t i = 0; i < s_nx; i++) {
         const uint8_t f = E(s_sorted[i])->flags;
         if (!(f & F_DEAD)) { s_sorted[n++] = s_sorted[i]; served += (f & F_SERVED) != 0; }
         if (!(E(s_titles[i])->flags & F_DEAD)) s_titles[m++] = s_titles[i];
     }
-    s_count = n;
+    s_nx = n;
     s_n_served = served;
     s_twins_old = true;
 }
@@ -648,16 +1264,13 @@ static bool as_long(const entry_t *a, const entry_t *b) { return a->duration_ms 
 static bool no_track(const entry_t *e) { return !e->song; }
 
 /* Its song is that of another file */
-static bool join_song(uint32_t id, const more_t *with, uint32_t heard, uint16_t plays)
+static bool join_song(uint32_t id, const more_t *with)
 {
     more_t m;
     if (!more_of(id, &m)) return false;
     m.track = with->track;
     m.origin = with->origin;
-    if (!put_more(id, &m)) return false;
-    E(id)->heard = heard;
-    E(id)->plays = plays;
-    return true;
+    return put_more(id, &m);
 }
 static void set_track(uint32_t id, const song_id_t *track, uint32_t origin)
 {
@@ -668,8 +1281,22 @@ static void set_track(uint32_t id, const song_id_t *track, uint32_t origin)
     put_more(id, &m);
 }
 
-/* Which song it is. It has to be in s_titles, where those of the same names stand beside it: at that place, or LIB_NONE. when: as in its tags */
-static void give_track(uint32_t id, const char *when, uint32_t at)
+/* one of the same names that is the same song: the first such */
+typedef struct { uint32_t id; } twin_t;
+static bool twin_of(uint32_t other, void *arg)
+{
+    const twin_t *w = arg;
+    const entry_t *e = E(w->id), *b = E(other);
+    more_t m;
+    if (other == w->id || cmp_str(b->of->album, e->of->album)) return true;
+    if (no_track(b) || b->of->format == MF_SCAPE || (b->flags & F_OURS && b->of->from == FROM_LIVE)) return true;
+    if (!(b->song == e->song || (as_long(b, e) && !((b->flags | e->flags) & F_PARTIAL)))) return true;
+    if (more_of(other, &m)) join_song(w->id, &m);
+    return false;
+}
+
+/* Which song it is. Those of the same names are looked at. when: as in its tags */
+static void give_track(uint32_t id, const char *when)
 {
     const entry_t *e = E(id);
     more_t m;
@@ -681,16 +1308,8 @@ static void give_track(uint32_t id, const char *when, uint32_t at)
     else song_id_of(&m.track, m.title, name || !(e->flags & F_SERVED) ? e->of->artist : m.path, e->of->album, when, e->duration_ms);
     if (!put_more(id, &m) || chance || !name || when[0]) return;
     /* the length may just have been rounded the other way */
-    many_reads(true);
-    if (at == LIB_NONE) at = place(s_titles, id, cmp_titles);
-    bool done = false;
-    for (int step = -1; step <= 1 && !done; step += 2)
-        for (uint32_t i = at + (uint32_t)step; i < s_count && !done && same_names(s_titles[i], id); i += (uint32_t)step) {
-            const entry_t *b = E(s_titles[i]);
-            if (no_track(b) || b->of->format == MF_SCAPE || (b->flags & F_OURS && b->of->from == FROM_LIVE)) continue;
-            if (b->song == e->song || (as_long(b, e) && !((b->flags | e->flags) & F_PARTIAL))) { done = true; if (more_of(s_titles[i], &m)) join_song(id, &m, b->heard, b->plays); }
-        }
-    many_reads(false);
+    twin_t w = { .id = id };
+    called_so(m.title, e->of->artist, twin_of, &w);
 }
 
 static int cmp_tracks(const void *pa, const void *pb)
@@ -708,266 +1327,239 @@ static int cmp_tracks(const void *pa, const void *pb)
 
 static void find_twins(void)                      /* lock held */
 {
+    mend();
     if (!s_twins_old) return;
-    uint32_t *t = realloc(s_tracks, (s_count + 1) * sizeof *t);
+    uint32_t *t = realloc(s_tracks, (s_nx + 1) * sizeof *t);
     if (!t) return;
     s_tracks = t;
-    s_ntracks = s_count;
-    memcpy(t, s_sorted, s_count * sizeof *t);
-    qsort(t, s_count, sizeof *t, cmp_tracks);
-    for (uint32_t i = 0; i < s_ntracks; i++) {
-        entry_t *e = E(t[i]);
-        const bool twin = i && e->song == E(t[i - 1])->song;
-        e->flags = (uint8_t)((e->flags & (uint8_t)~(F_TWIN | F_HERE)) | (twin ? F_TWIN : 0));
-        for (uint32_t k = i; k-- && e->song == E(t[k])->song; )
-            if (!cmp_str(e->of->album, E(t[k])->of->album)) { e->flags |= F_HERE; break; }
+    s_ntracks = s_nx;
+    memcpy(t, s_sorted, s_nx * sizeof *t);
+    qsort(t, s_nx, sizeof *t, cmp_tracks);
+    s_twins_old = false;                          /* the table is read with what it says now */
+    cur_t *c = cur_new(BY_TRACK, s_tracks, s_ntracks, false);
+    uint32_t run[RUN_MAX], nr = 0, id;
+    uint64_t song = 0;
+    while (c && cur_next(c, &id, NULL)) {
+        entry_t *e = E(id);
+        if (!nr || e->song != song) { nr = 0; song = e->song; }
+        uint8_t f = nr ? F_TWIN : 0;
+        for (uint32_t k = 0; k < nr; k++) if (!cmp_str(e->of->album, E(run[k])->of->album)) { f |= F_HERE; break; }
+        e->flags = (uint8_t)((e->flags & (uint8_t)~(F_TWIN | F_HERE)) | f);
+        if (nr < RUN_MAX) run[nr++] = id;
     }
-    s_twins_old = false;
+    if (!c) s_twins_old = true;
+    cur_free(c);
 }
 
-/* The files of a song: where they begin in s_tracks. Returns how many; lock held */
-static uint32_t run_of(uint64_t song, uint32_t *first)
+/* The files of a song, the best first: into ids, which has room for RUN_MAX. Returns how many; lock held */
+static uint32_t run_of(uint64_t song, uint32_t *ids)
 {
     find_twins();
-    uint32_t lo = 0, hi = s_ntracks, n = 0;
+    uint32_t lo = 0, hi = s_ntracks, n = 0, at = 0;
     while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (E(s_tracks[mid])->song < song) lo = mid + 1; else hi = mid; }
-    while (lo + n < s_ntracks && E(s_tracks[lo + n])->song == song) n++;
-    *first = lo;
+    for (; lo < s_ntracks && E(s_tracks[lo])->song == song && n < RUN_MAX; lo++) if (!(E(s_tracks[lo])->flags & F_DEAD)) ids[n++] = s_tracks[lo];
+    many_reads(true);
+    TAKE(s_read);
+    flow_row_t r;
+    if (s_lists[BY_TRACK] && flow_list_find(s_lists[BY_TRACK], song, "", 0, &at))
+        for (; n < RUN_MAX && flow_list_at(s_lists[BY_TRACK], at, &r) && r.key == song; at++) if (listed(r.n)) ids[n++] = r.n;
+    GIVE(s_read);
+    many_reads(false);
+    if (n > 1) qsort(ids, n, sizeof *ids, cmp_tracks);
     return n;
 }
 
-/* ---- index.bin: a header, then one record per id, in order. New songs are appended. ---- */
-#define REC_MAX (1 + 6 * 256 + 72)
-
-static size_t put_str(uint8_t *p, const char *s)
-{
-    size_t n = strlen(s);
-    if (n > 255) n = 255;
-    p[0] = (uint8_t)n;
-    memcpy(p + 1, s, n);
-    return n + 1;
-}
-
-/* path_at: where in there its path is; 0: it has none, the song is gone */
-static size_t put_rec(uint8_t *p, const entry_t *e, const more_t *m, uint32_t *path_at)
-{
-    const uint8_t flags = e->flags & (uint8_t)~F_CARD;
-    *path_at = 0;
-    if (flags & F_DEAD) { p[0] = 0; return 1; }
-    size_t n = 0;
-#define PUT(v) do { memcpy(p + n, &(v), sizeof(v)); n += sizeof(v); } while (0)
-    p[n++] = 1;
-    PUT(m->size); PUT(m->mtime); PUT(e->duration_ms); PUT(e->of->sample_rate); PUT(e->track_no); PUT(e->of->track_total);
-    PUT(e->of->channels); PUT(e->of->format); PUT(flags); PUT(e->of->from);
-    PUT(m->track); PUT(e->file); PUT(m->origin);
-#undef PUT
-    *path_at = (uint32_t)n;
-    n += put_str(p + n, m->path);
-    n += put_str(p + n, m->title);
-    n += put_str(p + n, e->of->artist);
-    n += put_str(p + n, e->of->album);
-    n += put_str(p + n, e->of->genre);
-    n += put_str(p + n, e->of->place);
-    return n;
-}
-
+/* ---- writing songs.tbl: new songs and changes are noted beside it at once, and now and then it is written anew, of itself and the notes ---- */
 static void songs_flush(void);
-static void write_names(void);
 static void settle(void);
-/* Brings index.bin up to date: usually by appending, by a new file when it must be rewritten.
- * Entries don't change once made, so the tables needn't be locked for the slow part. */
+
+#define NOTE_ROWS 32                              /* written and brought to the card together */
+/* A note for each of these songs: what it is now, or that it is gone. s_file held */
+static bool note_songs(const char *notes, const uint32_t *ids, uint32_t n)
+{
+    flow_new_t *row = BIG(NOTE_ROWS * sizeof *row);
+    flow_row_t *r = malloc(NOTE_ROWS * sizeof *r);
+    more_t *m = calloc(1, sizeof *m);
+    bool ok = row && r && m;
+    int k = 0;
+    for (uint32_t i = 0; ok && i < n; i++) {
+        const uint32_t id = ids[i];
+        if (!(E(id)->flags & F_DEAD) && !more_of(id, m) && !(E(id)->flags & F_DEAD)) continue;      /* its row can't be read: it stays as it is */
+        if (!put_row(&row[k], id, ++s_ver, E(id), m)) { ok = false; break; }
+        r[k] = row[k].r;
+        if (++k == NOTE_ROWS || i + 1 == n) { ok = flow_note(notes, r, k); k = 0; }
+    }
+    if (ok && k) ok = flow_note(notes, r, k);
+    free(m);
+    free(r);
+    free(row);
+    return ok;
+}
+
+/* The table anew: of each song the row that was written last, in the table or in a note.
+ *
+ *     songs.tbl ─────────────┐
+ *     songs.notes ── sort ── merge ── latest ── the new songs.tbl
+ *
+ * Both are read once from first to last, and no song has to be in memory for it. If the power goes before the notes are gone, they are
+ * merged in once more, which changes nothing. s_file held; n: so many ids there are */
+static void compact(const char *tbl, const char *notes, uint32_t n)
+{
+    char tmp[250];
+    uint32_t head = 0, rows = 0;
+    const uint32_t mine = SONGS_HEAD;
+    snprintf(tmp, sizeof tmp, "%.*s.sort", (int)strlen(tbl) - 4, tbl);
+    uint32_t *at = BIG((n + 1) * sizeof *at);
+    flow_t *old = flow_table(tbl, &head, sizeof head);
+    if (old && head != SONGS_HEAD) { flow_free(old); old = NULL; }
+    if (!old && !access(tbl, F_OK)) { free(at); return; }      /* it can't be read: the next start sees to that */
+    flow_t *f = flow_sort(flow_notes(notes), SORT_ROOM, tmp);
+    if (old) f = flow_merge(old, f);
+    f = flow_latest(f);
+    flow_out_t *o = f && at ? flow_out_list(tbl, &mine, sizeof mine) : NULL;
+    bool ok = o != NULL;
+    flow_row_t r;
+    if (at) memset(at, 0, (n + 1) * sizeof *at);
+    while (ok && flow_next(f, &r)) {
+        if (r.key >= n) continue;
+        r.n = ++rows;                             /* where it is: by that a row is known to be the table's, and found again */
+        r.at = 0;
+        at[r.key] = r.len ? rows : 0;
+        ok = flow_put(o, &r);
+    }
+    ok = ok && flow_ok(f);
+    flow_free(f);
+    LOCK();
+    TAKE(s_read);
+    if (ok) {                                     /* it takes the place of the one that is open */
+        tbl_close();
+        ok = flow_done(o, true);
+        o = NULL;
+    }
+    if (ok) {
+        if (!remove(notes) || access(notes, F_OK)) s_ver = 0;      /* if they are still there, the next ones must count on */
+        s_rewrite = false;
+        for (uint32_t i = 0; i < n; i++) {
+            entry_t *e = E(i);
+            if (e->flags & F_DEAD) {                    /* gone before it was ever written: nothing of it is kept, here or there */
+                if (!(e->flags & (F_CARD | F_SERVED))) { free(e->rest); e->at = 0; e->flags |= F_CARD; }
+                continue;
+            }
+            if (!at[i]) continue;
+            if (!(e->flags & F_CARD)) free(e->rest);
+            e->at = at[i];
+            e->flags |= F_CARD;
+        }
+        if (s_was_index) {                              /* what was there before the table */
+            snprintf(tmp, sizeof tmp, "%s.tmp", s_index);
+            remove(tmp);
+            remove(s_index);
+            s_was_index = false;
+        }
+    } else if (o) flow_done(o, false);
+    GIVE(s_read);
+    UNLOCK();
+    free(at);
+}
+
+static void same_load(void)                       /* lock held */
+{
+    char p[240];
+    flow_row_t r;
+    s_nsame = 0;
+    flow_t *f = table_name(p, sizeof p, "same.notes") ? flow_notes(p) : NULL;
+    while (f && flow_next(f, &r)) {
+        same_t x = { .from = r.key, .origin = r.at, .noted = true };
+        if (r.len != 2 * sizeof x.was) continue;
+        memcpy(&x.was, r.text, sizeof x.was);
+        memcpy(&x.to, r.text + sizeof x.was, sizeof x.to);
+        if (song_of(&x.was) == x.from) same_put(&x);
+    }
+    flow_free(f);
+}
+/* The pairs that aren't on the card yet. s_file held */
+static void same_flush(void)
+{
+    typedef struct { song_id_t was, to; } both_t;
+    char p[240], dir[240];
+    LOCK();
+    uint32_t n = 0, k = 0;
+    for (uint32_t i = 0; i < s_nsame; i++) n += !s_same[i].noted;
+    flow_row_t *r = n ? malloc(n * sizeof *r) : NULL;
+    both_t *b = n ? malloc(n * sizeof *b) : NULL;
+    for (uint32_t i = 0; r && b && i < s_nsame; i++) {
+        if (s_same[i].noted) continue;
+        b[k] = (both_t){ s_same[i].was, s_same[i].to };
+        r[k] = (flow_row_t){ .key = s_same[i].from, .n = 1, .at = s_same[i].origin, .len = sizeof *b, .text = (const char *)&b[k] };
+        k++;
+    }
+    UNLOCK();
+    if (k && table_name(p, sizeof p, "same.notes")) {
+        snprintf(dir, sizeof dir, "%s", p);
+        *strrchr(dir, '/') = 0;
+        mkdir(dir, 0777);
+        if (flow_note(p, r, (int)k)) {
+            LOCK();
+            for (uint32_t i = 0; i < k; i++) { same_t *x = same_of(r[i].key); if (x && !memcmp(&x->to, &b[i].to, sizeof x->to)) x->noted = true; }
+            UNLOCK();
+        }
+    }
+    free(r);
+    free(b);
+}
+
+/* Brings the card up to date with the songs: a note for each new one and each that changed, which is short. The table itself is
+ * written when there are many notes. Entries don't change once made, so the tables needn't be locked for the slow part. */
 static void flush_index(void)
 {
-    if (!s_index[0]) return;
+    char tbl[240], notes[240], dir[240];
+    if (!s_index[0] || !table_name(tbl, sizeof tbl, "songs.tbl") || !table_name(notes, sizeof notes, "songs.notes")) return;
     TAKE(s_file);
     settle();
     songs_flush();
+    same_flush();
     LOCK();
-    uint32_t n = s_slots;
-    bool all = s_rewrite;
-    s_rewrite = false;
+    const uint32_t n = s_slots, first = s_note_all ? 0 : s_saved, changed = s_note_all ? 0 : s_ndirty;
+    uint32_t *ids = BIG((n - first + changed + 1) * sizeof *ids), k = 0;
+    if (ids) {
+        for (uint32_t i = 0; i < changed; i++) if (s_dirty[i] < first) ids[k++] = s_dirty[i];
+        s_ndirty = 0;
+        s_note_all = false;
+    }
     UNLOCK();
-    const uint32_t first = all ? 0 : s_saved;
-    uint8_t *buf = first < n || all ? malloc(16384) : NULL;
-    uint32_t *at = buf ? BIG((n - first + 1) * sizeof *at) : NULL;      /* where their paths are */
-    if (at) {
-        char tmp[210];
-        more_t *m = calloc(1, sizeof *m);
-        snprintf(tmp, sizeof tmp, "%s.tmp", s_index);
-        FILE *f = fopen(all ? tmp : s_index, all ? "wb" : "ab");
-        bool ok = f && m;
-        size_t used = 0;
-        uint32_t pos = 0;                         /* what is in the file already */
-        if (ok && all) {
-            uint32_t hdr[2] = { INDEX_MAGIC, INDEX_VERSION };
-            memcpy(buf, hdr, used = sizeof hdr);
-        } else if (ok) {
-            const long end = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
-            ok = end >= (long)(2 * sizeof(uint32_t));
-            pos = (uint32_t)end;
-        }
-        if (all) many_reads(true);
-        for (uint32_t i = first; ok && i < n; i++) {
-            if (used + REC_MAX > 16384) { ok = fwrite(buf, 1, used, f) == used; pos += (uint32_t)used; used = 0; }
-            if (!(E(i)->flags & F_DEAD) && !more_of(i, m) && !(E(i)->flags & F_DEAD)) ok = false;      /* the old index can't be read: it stays */
-            const size_t len = put_rec(buf + used, E(i), m, &at[i - first]);
-            if (at[i - first]) at[i - first] += pos + (uint32_t)used;
-            used += len;
-        }
-        if (ok && used) ok = fwrite(buf, 1, used, f) == used;
-        if (f) {
-            if (fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
-            if (fclose(f) != 0) ok = false;
-        }
-        free(m);
+    bool ok = ids != NULL;
+    if (ok) {
+        qsort(ids, k, sizeof *ids, cmp_id);       /* each once */
+        uint32_t w = 0;
+        for (uint32_t i = 0; i < k; i++) if (!i || ids[i] != ids[i - 1]) ids[w++] = ids[i];
+        k = w;
+        for (uint32_t i = first; i < n; i++) ids[k++] = i;
+    }
+    if (ok && k) {
+        snprintf(dir, sizeof dir, "%s", tbl);
+        *strrchr(dir, '/') = 0;
+        mkdir(dir, 0777);
+        ok = note_songs(notes, ids, k);
         LOCK();
-        TAKE(s_read);
-        if (all) { s_win.stay--; rest_files(); }
-        win_close();
-        if (ok && all) { remove(s_index); ok = rename(tmp, s_index) == 0; }
-        else if (all) remove(tmp);
-        s_win.n = 0;                              /* it has grown, or is another one */
-        for (uint32_t i = first; ok && i < n; i++) {
-            entry_t *e = E(i);
-            if (!at[i - first]) { if (all && e->flags & F_CARD) e->at = 0; continue; }
-            if (!(e->flags & F_CARD)) free(e->rest);
-            e->at = at[i - first];
-            e->flags |= F_CARD;
-        }
-        GIVE(s_read);
+        if (ok) s_saved = n; else s_note_all = true;      /* the card is full or can't be written to: they stay in memory, and all of it is tried again */
         UNLOCK();
-        if (ok) s_saved = n;
-        if (!ok) s_rewrite = true;                /* a failed append may have left half a record */
-    } else if (all) {
-        s_rewrite = true;
     }
-    free(at);
-    free(buf);
-    write_names();
+    free(ids);
+    LOCK();                                       /* while the card is read, songs come by the thousand: the table isn't written for every few of them */
+    const bool due = ok && (n || s_was_index) && (s_st.scanning ? s_ver > 1024 + COUNT() / 8 : s_rewrite || s_ver > NOTES_MOST(COUNT()));
+    UNLOCK();
+    if (due) {
+        snprintf(dir, sizeof dir, "%s", tbl);
+        *strrchr(dir, '/') = 0;
+        mkdir(dir, 0777);
+        compact(tbl, notes, n);
+    }
+    LOCK();
+    const uint32_t wait = s_nx - s_n_served;
+    const bool lists = s_index[0] && wait && (s_st.scanning ? wait > BATCH_MAX : wait > LISTS_MOST(COUNT()));
+    UNLOCK();
+    if (lists) relist();
     GIVE(s_file);
-}
-
-/* ---- titles.tbl: the titles in their order, with the song's id. Made of index.bin, and again whenever it is missing or doesn't fit ---- */
-#define NAMES_HEAD 0x314E4454u                    /* "TDN1" */
-static bool names_name(char *p, size_t cap)
-{
-    const char *slash = strrchr(s_index, '/');
-    return slash && snprintf(p, cap, "%.*s/Tables/titles.tbl", (int)(slash - s_index), s_index) < (int)cap;
-}
-
-/* The order by title of all songs on the card, with n more that are in none yet: those in their order, their titles in memory. The others
- * stand in the table already in the order they are wanted in, so it is read once from first to last, and written anew on the way.
- * s_file held. Returns the ids, *k of them; NULL: it can't be done */
-static uint32_t *order_names(const uint32_t *in, uint32_t n, uint32_t *k)
-{
-    typedef struct { char p[240], a[LIB_TITLE_MAX], b[LIB_TITLE_MAX], gone[LIB_PATH_MAX]; } text_t;
-    text_t *t = malloc(sizeof *t);
-    LOCK();
-    const uint32_t most = s_count;
-    uint32_t *old = BIG((most + 1) * sizeof *old), *to = BIG((most + n + 1) * sizeof *to), olds = 0, row = 0, left = 0;
-    for (uint32_t i = 0; old && i < most; i++) if (s_titles[i] < SERVED_ID) old[olds++] = s_titles[i];
-    UNLOCK();
-    bool ok = t && old && to, put = ok && s_index[0] && names_name(t->p, sizeof t->p);
-    flow_out_t *o = NULL;
-    if (put) {
-        const uint32_t head = NAMES_HEAD;
-        *strrchr(t->p, '/') = 0;
-        mkdir(t->p, 0777);
-        names_name(t->p, sizeof t->p);
-        o = flow_out_list(t->p, &head, sizeof head);
-        put = o != NULL;
-    }
-    many_reads(true);
-    bool ha = false, hb = false;
-    *k = 0;
-    for (uint32_t i = 0, j = 0; ok && (i < olds || j < n); ) {
-        if (i < olds && !ha) { title_of(old[i], t->a); ha = true; ok = *t->a || E(old[i])->flags & F_DEAD || path_of(old[i], t->gone); }     /* no title because the card can't be read: no table */
-        if (j < n && !hb) { title_of(in[j], t->b); hb = true; }
-        bool first = j == n;
-        if (i < olds && j < n) {
-            const titled_t x = { old[i], t->a }, y = { in[j], t->b };
-            first = cmp_titled(&x, &y) < 0;
-        }
-        const uint32_t id = first ? old[i++] : in[j++];
-        const char *title = first ? t->a : t->b;
-        if (first) ha = false; else hb = false;
-        to[(*k)++] = id;
-        if (first && !(E(id)->flags & F_CARD)) { left++; continue; }        /* renamed: the index doesn't have that yet */
-        const flow_row_t r = { .key = row++, .n = id, .len = (uint16_t)strlen(title), .text = title };
-        if (put && !flow_put(o, &r)) put = false;
-    }
-    LOCK();
-    TAKE(s_read);
-    s_win.stay--;
-    rest_files();
-    if (o && ok && put) {                         /* it takes the place of the one that is open */
-        names_close();
-        for (uint32_t i = 0; i < s_slots; i++) E(i)->name = 0;
-        put = flow_done(o, true) && (s_list = flow_list(t->p)) != NULL;
-        row = 0;
-        for (uint32_t i = 0, j = 0; put && i < *k; i++) {
-            const bool new = j < n && to[i] == in[j];
-            if (new) j++; else if (!(E(to[i])->flags & F_CARD)) continue;
-            E(to[i])->name = ++row;
-        }
-    } else {
-        if (o) flow_done(o, false);
-        put = false;
-    }
-    s_unlisted = put ? left : s_unlisted + n;
-    GIVE(s_read);
-    UNLOCK();
-    free(t);
-    free(old);
-    if (!ok) { free(to); return NULL; }
-    return to;
-}
-
-static void write_names(void)                     /* s_file held */
-{
-    LOCK();
-    const bool now = s_index[0] && !s_st.scanning && !s_rewrite && s_unlisted > (s_list ? s_count / 16 + 20 : 0);      /* a few are read from the index: that is no more work than this */
-    UNLOCK();
-    uint32_t k;
-    if (now) free(order_names(NULL, 0, &k));
-}
-
-/* After index.bin: puts s_titles in order, from the table if it has them. sums: hash_str of each title, by id; NULL: no memory */
-static void read_names(const uint32_t *sums)
-{
-    char p[240];
-    uint32_t head = 0, n = 0, row = 0, more = 0;
-    flow_row_t r;
-    uint32_t *late = BIG((s_count + 1) * sizeof *late);
-    flow_t *f = sums && late && names_name(p, sizeof p) ? flow_table(p, &head, sizeof head) : NULL;
-    if (f && head == NAMES_HEAD)
-        while (flow_next(f, &r)) {
-            row++;
-            if (r.n >= s_slots || r.len >= LIB_TITLE_MAX || E(r.n)->flags & F_DEAD || E(r.n)->name) continue;
-            uint32_t h = 2166136261u;
-            for (uint16_t i = 0; i < r.len; i++) h = (h ^ (uint8_t)r.text[i]) * 16777619u;
-            if (h != sums[r.n]) continue;         /* it has another title now */
-            s_titles[n++] = r.n;
-            E(r.n)->name = row;
-        }
-    TAKE(s_read);
-    if (f && (!flow_ok(f) || !(s_list = flow_list(p)))) {      /* damaged: as if there were none */
-        for (uint32_t i = 0; i < s_slots; i++) E(i)->name = 0;
-        n = 0;
-    }
-    GIVE(s_read);
-    flow_free(f);
-    if (late) {
-        for (uint32_t i = 0; i < s_count; i++) if (!E(s_sorted[i])->name) late[more++] = s_sorted[i];
-        sort_titles(late, more);
-        if (n) merge(s_titles, n, late, more, cmp_titles); else memcpy(s_titles, late, more * sizeof *late);
-    } else {
-        memcpy(s_titles, s_sorted, s_count * sizeof *s_titles);
-        sort_titles(s_titles, s_count);
-        more = s_count;
-    }
-    s_unlisted = more;
-    free(late);
 }
 
 typedef struct { FILE *f; uint8_t *b; size_t n, p; uint32_t at; } rd_t;      /* at: where b begins in the file */
@@ -995,71 +1587,196 @@ static bool rd_str(rd_t *r, char *s, size_t cap)
     return true;
 }
 
-static void load_index(void)
+static uint32_t *s_sums, s_sums_room;             /* while the songs are loaded: hash_str of each title, by id */
+static void sum_of(uint32_t id, const char *title)
 {
-    static const shared_t nothing = { .artist = "", .album = "", .genre = "", .place = "", .dir = "" };
+    if (id >= s_sums_room && s_sums_room != UINT32_MAX) {
+        uint32_t *more = realloc(s_sums, (s_sums_room = id + id / 4 + 1024) * sizeof *more);
+        if (!more) { free(s_sums); s_sums_room = UINT32_MAX; }
+        s_sums = more;
+    }
+    if (s_sums) s_sums[id] = hash_str(title);
+}
+
+/* index.bin, which held the songs before there was a table: a header, then a record for each id. All of it comes into memory, and
+ * goes from there into the table. */
+static void load_old(lib_track_t *t)
+{
     bool no_ids = false;
-    s_saved = 0;
-    s_rewrite = true;                             /* until the whole file has proved good */
-    if (!s_index[0]) return;
     rd_t r = { .f = fopen(s_index, "rb"), .b = malloc(32768) };
     if (!r.f) {                                   /* the power went between remove and rename: the new one is complete */
         char tmp[210];
         snprintf(tmp, sizeof tmp, "%s.tmp", s_index);
         if (rename(tmp, s_index) == 0) r.f = fopen(s_index, "rb");
     }
-    lib_track_t *t = calloc(1, sizeof *t);
-    uint32_t hdr[2], *sums = NULL, room_for = 0;      /* of the titles */
-    if (r.f && r.b && t && rd(&r, hdr, sizeof hdr) && hdr[0] == INDEX_MAGIC && hdr[1] >= INDEX_NO_FROM && hdr[1] <= INDEX_VERSION) {
+    uint32_t hdr[2];
+    if (r.f && r.b && rd(&r, hdr, sizeof hdr) && hdr[0] == INDEX_MAGIC && hdr[1] >= INDEX_NO_FROM && hdr[1] <= INDEX_VERSION) {
         const bool old = hdr[1] == INDEX_NO_FROM;
         no_ids = hdr[1] < INDEX_VERSION;
-        struct { song_id_t track; uint64_t file; uint32_t origin; } ids = { 0 };
+        ids_t ids = { 0 };
         const size_t dl = strlen(s_dir);
         for (;;) {
             uint8_t type, flags;
-            uint32_t path_at = 0;
-            if (!rd(&r, &type, 1)) { s_rewrite = no_ids; break; }            /* a clean end */
-            if (type == 0) {                                              /* a removed song: keep its id taken */
-                entry_t **b = &s_blk[s_slots / BLOCK % MAX_BLOCKS];
-                if (!room(s_slots) || (!*b && !(*b = malloc(BLOCK * sizeof **b)))) break;
-                *E(s_slots++) = (entry_t){ .of = &nothing, .flags = F_DEAD | F_CARD };
-                continue;
-            }
+            if (!rd(&r, &type, 1)) break;
+            if (type == 0) { if (!hole()) break; continue; }             /* a removed song: its id stays taken */
             if (type != 1 || !rd(&r, &t->size, 8) || !rd(&r, &t->mtime, 8) || !rd(&r, &t->duration_ms, 4) ||
                 !rd(&r, &t->sample_rate, 4) || !rd(&r, &t->track_no, 2) || !rd(&r, &t->track_total, 2) ||
                 !rd(&r, &t->channels, 1) || !rd(&r, &t->format, 1) || !rd(&r, &flags, 1) || (!old && !rd(&r, &t->from, 1)) ||
                 (!no_ids && (!rd(&r, &ids.track, 16) || !rd(&r, &ids.file, 8) || !rd(&r, &ids.origin, 4))) ||
-                !(path_at = r.at + (uint32_t)r.p) || !rd_str(&r, t->path, sizeof t->path) || !rd_str(&r, t->title, sizeof t->title) ||
+                !rd_str(&r, t->path, sizeof t->path) || !rd_str(&r, t->title, sizeof t->title) ||
                 !rd_str(&r, t->artist, sizeof t->artist) || !rd_str(&r, t->album, sizeof t->album) ||
                 !rd_str(&r, t->genre, sizeof t->genre) || !rd_str(&r, t->place, sizeof t->place) || strncmp(t->path, s_dir, dl))
                 break;
             t->has_art = flags & F_ART;
             t->partial = flags & F_PARTIAL;
             t->ours = flags & F_OURS;
-            const uint32_t id = take(t, AT_END, no_ids ? 0 : path_at);      /* an older record looks different: until it is written anew, in memory */
+            const uint32_t id = take(t, LATER, 0);
             if (id == LIB_NONE) break;
+            E(id)->rest->track = ids.track;
+            now_is(&ids.track, NULL);
             E(id)->song = song_of(&ids.track);
             E(id)->file = ids.file;
-            if (id >= room_for) {
-                uint32_t *more = realloc(sums, (room_for = id + id / 4 + 1024) * sizeof *more);
-                if (!more) { free(sums); room_for = UINT32_MAX; }
-                sums = more;
-            }
-            if (sums) sums[id] = hash_str(t->title);
+            E(id)->rest->origin = ids.origin;
+            sum_of(id, t->title);
         }
     }
     if (r.f) fclose(r.f);
     free(r.b);
+    s_note_all = true;
+    LOCK();
+    lists_drop();                                 /* whatever tables there are, they aren't of these */
+    fill_extras();
+    for (uint32_t i = 0; no_ids && i < s_nx; i++) { E(s_titles[i])->file = file_id_random(); give_track(s_titles[i], ""); }
+    UNLOCK();
+}
+
+/* A row of the table or a note becomes a song. row: where the table has it, 0: it is a note, and stays in memory. as: the id it has,
+ * if that is taken already. 0: done, 1: it isn't one of this library, 2: no room */
+static int load_row(const flow_row_t *r, uint32_t as, uint32_t row, lib_track_t *t)
+{
+    more_t m;
+    ids_t ids;
+    flow_cols_t c;
+    if (!row_more(r, &m, &c) || !row_rest(&c, t, &ids) || strncmp(m.path, s_dir, strlen(s_dir))) return 1;
+    strcpy(t->path, m.path);
+    strcpy(t->title, m.title);
+    t->size = m.size;
+    t->mtime = m.mtime;
+    const uint32_t id = take_as(t, LATER, row, as);
+    if (id == LIB_NONE) return 2;
+    entry_t *e = E(id);
+    if (!row) { e->rest->track = m.track; e->rest->origin = m.origin; }
+    now_is(&m.track, NULL);
+    e->song = song_of(&m.track);
+    e->file = ids.file;
+    sum_of(id, t->title);
+    return 0;
+}
+
+typedef struct { uint32_t id, at; } noted_t;
+static int cmp_note_id(const void *a, const void *b) { const noted_t *x = a, *y = b; return x->id < y->id ? -1 : x->id > y->id; }
+static int cmp_noted(const void *a, const void *b)
+{
+    const noted_t *x = a, *y = b;
+    return x->id != y->id ? (x->id < y->id ? -1 : 1) : x->at < y->at ? -1 : x->at > y->at;
+}
+
+/* The songs as the card has them: the table from first to last, and of each song that has notes the last one instead of its row.
+ * Those are few, and stay in memory until the table is written anew. */
+static void load_index(void)
+{
+    char tbl[240], notes[240], tmp[250];
+    s_saved = s_ver = s_ndirty = 0;
+    s_note_all = s_was_index = false;
+    s_rewrite = true;                             /* until there is a table that proved good */
+    if (!s_index[0]) return;
+    if (!table_name(tbl, sizeof tbl, "songs.tbl") || !table_name(notes, sizeof notes, "songs.notes")) { s_index[0] = 0; return; }
+    snprintf(tmp, sizeof tmp, "%s.tmp", s_index);
+    s_was_index = !access(s_index, F_OK) || !access(tmp, F_OK);
+    same_load();
+    lib_track_t *t = calloc(1, sizeof *t);
+    noted_t *late = NULL;
+    uint32_t nl = 0, cap = 0, head = 0, rows = 0;
+    flow_row_t r;
+    bool bad = false, full = !t;
+    s_sums = NULL;
+    s_sums_room = 0;
+
+    flow_t *f = flow_notes(notes);                /* which notes count */
+    while (!full && f && flow_next(f, &r)) {
+        if (nl == cap) {
+            noted_t *more = realloc(late, (cap += 512) * sizeof *more);
+            if (!more) { full = true; break; }
+            late = more;
+        }
+        late[nl++] = (noted_t){ (uint32_t)r.key, r.at };
+        if (r.at > s_ver) s_ver = r.at;
+    }
+    flow_free(f);
+    if (nl) qsort(late, nl, sizeof *late, cmp_noted);
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < nl; i++) if (i + 1 == nl || late[i + 1].id != late[i].id) late[w++] = late[i];
+    nl = w;
+
+    f = flow_table(tbl, &head, sizeof head);
+    const bool has = f != NULL;
+    if (f && head != SONGS_HEAD) bad = true;      /* of a kind that isn't known here */
+    else if (!f && !access(tbl, F_OK)) bad = true;
+    if (!has && !bad && s_was_index) {            /* taking index.bin over was broken off: once more, from the beginning */
+        remove(notes);
+        nl = s_ver = 0;
+    }
+    for (uint32_t j = 0; f && !bad && !full && flow_next(f, &r); ) {
+        const uint32_t id = (uint32_t)r.key;
+        if (r.key < s_slots || r.key >= BLOCK * MAX_BLOCKS || r.n != ++rows) { bad = true; break; }
+        while (s_slots < id && !full) full = !hole();
+        while (j < nl && late[j].id < id) j++;
+        if (full) break;
+        if (!r.len || (j < nl && late[j].id == id)) { full = !hole(); continue; }
+        const int how = load_row(&r, LIB_NONE, rows, t);
+        bad = how == 1;
+        full = how == 2;
+    }
+    if (f && !full && !flow_ok(f)) bad = true;
+    flow_free(f);
+
+    if (bad) {                                    /* damaged, which power cuts don't do to it: the card is read again, as if for the first time */
+        free_all();
+        remove(tbl);
+        remove(notes);
+        nl = s_ver = 0;
+        LOGI("songs.tbl can't be read: the songs are looked for again");
+    }
+    f = nl && !full ? flow_notes(notes) : NULL;
+    while (f && !full && flow_next(f, &r)) {
+        const noted_t want = { (uint32_t)r.key, 0 };
+        noted_t *x = bsearch(&want, late, nl, sizeof *late, cmp_note_id);
+        if (!x || x->at != r.at || r.key >= BLOCK * MAX_BLOCKS) continue;
+        x->at = 0;                                /* once */
+        while (s_slots < want.id && !full) full = !hole();
+        if (full) break;
+        if (!r.len) { if (want.id == s_slots) full = !hole(); continue; }
+        full = load_row(&r, want.id < s_slots ? want.id : LIB_NONE, 0, t) == 2;
+    }
+    flow_free(f);
+    free(late);
+
+    if (full) {                                   /* not all of them are here: nothing is written, or the others would be gone */
+        LOGI("no room for all songs of songs.tbl: it stays as it is");
+        s_index[0] = 0;
+    } else if ((!has || bad) && !s_slots && s_was_index) load_old(t);
+    else s_rewrite = !has || bad;
     free(t);
     s_saved = s_slots;
-    if (s_count) {
-        read_names(sums);
-        rank_begin();
-        qsort(s_sorted, s_count, sizeof *s_sorted, cmp_sort);
-        rank_end();
+    heard_open();
+    if (!s_nx) {
+        LOCK();
+        lists_load(s_sums);
+        fill_extras();
+        UNLOCK();
     }
-    free(sums);
-    for (uint32_t i = 0; no_ids && i < s_count; i++) { E(s_titles[i])->file = file_id_random(); give_track(s_titles[i], "", i); }
+    free(s_sums);
+    s_sums = NULL;
 }
 
 /* ---- reading the card ---------------------------------------------------------------- */
@@ -1267,10 +1984,12 @@ static void write_song(uint32_t id, const char *from, const char *when)
     song_id_text(&m.track, t);
     fprintf(s_songs, "%08x%08x\t%s\t%u\t%llu\t%s", (unsigned)(e->file >> 32), (unsigned)e->file, t, (unsigned)e->duration_ms, (unsigned long long)m.size, media_from_word(e->of->from));
     put_text(from); put_text(when); put_text(m.title); put_text(e->of->artist); put_text(e->of->album); put_text(m.path + strlen(s_dir) + 1);
-    if (fputc('\n', s_songs) != EOF && !m.origin && at > 0) { m.origin = (uint32_t)at; put_more(id, &m); }
+    if (fputc('\n', s_songs) == EOF || at <= 0) return;
+    if (!m.origin) { m.origin = (uint32_t)at; put_more(id, &m); }
+    else if (!(e->flags & F_CARD) && !e->rest->origin) { e->rest->origin = m.origin; touch(id); }       /* its song's line is that of the one it became */
 }
 
-static bool s_joined;                             /* the index doesn't have the songs yet that library_same made one */
+static bool s_joined;                             /* the card doesn't have the pairs yet that library_same made */
 static void songs_flush_file(void)
 {
     if (!s_songs) return;
@@ -1283,7 +2002,7 @@ static void songs_flush_file(void)
 static void songs_flush(void)
 {
     LOCK();                                       /* what an older index had is written down now */
-    for (uint32_t i = s_rewrite ? 0 : s_saved; i < s_slots; i++) if (!(E(i)->flags & (F_DEAD | F_CARD)) && !E(i)->rest->origin) write_song(i, "", "");
+    for (uint32_t i = s_rewrite || s_note_all ? 0 : s_saved; i < s_slots; i++) if (!(E(i)->flags & (F_DEAD | F_CARD)) && !E(i)->rest->origin) write_song(i, "", "");
     UNLOCK();
     songs_flush_file();
 }
@@ -1373,7 +2092,7 @@ static uint32_t find_gone(const char *path)
 
 /* Gives a file that was just taken in its IDs, and writes them down. was: the entry it had before, or LIB_NONE. Both locks held.
  * Returns whether it was in the library until now, here or somewhere else on the card. One that was deleted and is back is new. */
-static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *source, const char *path, uint32_t at)
+static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *source, const char *path)
 {
     entry_t *e = E(id);
     const bool ours = e->flags & F_OURS;
@@ -1381,12 +2100,12 @@ static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *s
         const entry_t *o = E(was);
         more_t m;
         e->file = o->file;
-        if ((ours || (same_names(was, id) && as_long(o, e))) && more_of(was, &m)) { join_song(id, &m, o->heard, o->plays); return !(o->flags & F_DEAD); }
-        give_track(id, date, at);
+        if ((ours || (same_names(was, id) && as_long(o, e))) && more_of(was, &m)) { join_song(id, &m); return !(o->flags & F_DEAD); }
+        give_track(id, date);
         write_song(id, source, "");
         return !(o->flags & F_DEAD);
     }
-    give_track(id, date, at);
+    give_track(id, date);
     const old_t *o = NULL;
     bool still = false;
     if (s_st.scanning) {
@@ -1423,11 +2142,11 @@ static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *s
 
 uint32_t library_files(uint32_t id, uint32_t **ids)
 {
-    uint32_t at, n = 0;
+    uint32_t run[RUN_MAX], n = 0;
     LOCK();
     *ids = NULL;
-    if (alive(id) && (n = run_of(E(id)->song, &at))) {
-        if ((*ids = malloc(n * sizeof **ids))) memcpy(*ids, s_tracks + at, n * sizeof **ids);
+    if (alive(id) && (n = run_of(E(id)->song, run))) {
+        if ((*ids = malloc(n * sizeof **ids))) memcpy(*ids, run, n * sizeof **ids);
         else n = 0;
     }
     UNLOCK();
@@ -1436,12 +2155,12 @@ uint32_t library_files(uint32_t id, uint32_t **ids)
 
 uint32_t library_elsewhere(uint32_t id)
 {
-    uint32_t at, n, is = LIB_NONE;
+    uint32_t run[RUN_MAX], n, is = LIB_NONE;
     LOCK();
-    if (alive(id) && (n = run_of(E(id)->song, &at)))
+    if (alive(id) && (n = run_of(E(id)->song, run)))
         for (uint32_t i = 0; i < n; i++) {
-            const entry_t *e = E(s_tracks[at + i]);
-            if (!lent(e) && (is == LIB_NONE || !(e->flags & F_SERVED))) is = s_tracks[at + i];
+            const entry_t *e = E(run[i]);
+            if (!lent(e) && (is == LIB_NONE || !(e->flags & F_SERVED))) is = run[i];
         }
     UNLOCK();
     return is;
@@ -1464,10 +2183,10 @@ void library_ids(const char *path, char *track, char *file)
 uint32_t library_find_track(const char *track)
 {
     song_id_t t;
-    uint32_t at, id = LIB_NONE;
+    uint32_t run[RUN_MAX], id = LIB_NONE;
     if (!song_id_read(&t, track)) return LIB_NONE;
     LOCK();
-    if (run_of(song_of(&t), &at)) id = s_tracks[at];
+    if (run_of(song_of(&t), run)) id = run[0];
     UNLOCK();
     return id;
 }
@@ -1482,14 +2201,13 @@ void library_made_from(const char *dst, const char *src, bool same)
     if (s == LIB_NONE) s = find_gone(src);
     if (d != LIB_NONE && s != LIB_NONE && d != s && same == (E(d)->song != E(s)->song)) {
         more_t m;
-        if (same) { if (more_of(s, &m)) join_song(d, &m, E(s)->heard, E(s)->plays); }
+        if (same) { if (more_of(s, &m)) join_song(d, &m); }
         else {
             song_id_random(&m.track);
             set_track(d, &m.track, 0);
-            E(d)->heard = E(d)->plays = 0;
         }
         write_song(d, "", "");
-        s_twins_old = s_rewrite = true;
+        s_twins_old = true;
     }
     const bool scanning = s_st.scanning;
     UNLOCK();
@@ -1528,6 +2246,17 @@ static uint32_t find_file(uint64_t file)                      /* lock held */
     for (uint32_t i = 0; i < s_served_slots; i++) if (E(SERVED_ID + i)->file == file && !(E(SERVED_ID + i)->flags & F_DEAD)) return SERVED_ID + i;
     return LIB_NONE;
 }
+uint64_t library_song_key(uint32_t id) { LOCK(); const uint64_t k = alive(id) ? E(id)->song : 0; UNLOCK(); return k; }
+uint64_t library_file_key(uint32_t id) { LOCK(); const uint64_t k = alive(id) ? E(id)->file : 0; UNLOCK(); return k; }
+uint32_t library_of_song(uint64_t key)
+{
+    uint32_t run[RUN_MAX], id = LIB_NONE;
+    if (!key) return LIB_NONE;
+    LOCK();
+    if (run_of(key, run)) id = run[0];
+    UNLOCK();
+    return id;
+}
 uint32_t library_of_file(uint64_t file) { LOCK(); const uint32_t id = file ? find_file(file) : LIB_NONE; UNLOCK(); return id; }
 bool library_one_song(uint64_t fa, uint64_t fb)
 {
@@ -1558,19 +2287,24 @@ bool library_same(uint64_t fa, uint64_t fb)
     if (ok && E(a)->song != E(b)->song && (ok = !own_song(a) && !own_song(b) && more_of(a, &ma) && more_of(b, &mb))) {
         /* the one whose first line in songs.tsv is further up was here first */
         const bool a_first = ma.origin && (!mb.origin || ma.origin < mb.origin);
-        const more_t *with = a_first ? &ma : &mb;
+        const more_t *with = a_first ? &ma : &mb, *other = a_first ? &mb : &ma;
         const uint64_t songs[2] = { E(a_first ? a : b)->song, E(a_first ? b : a)->song };
-        const uint32_t plays = (uint32_t)E(a)->plays + E(b)->plays, heard = E(a)->heard > E(b)->heard ? E(a)->heard : E(b)->heard;
-        for (int k = 0; k < 2; k++) {
-            uint32_t at;
-            const uint32_t n = run_of(songs[k], &at);
-            for (uint32_t i = at; i < at + n; i++) {
-                if (k) join_song(s_tracks[i], with, heard, plays < UINT16_MAX ? (uint16_t)plays : UINT16_MAX);
-                else { E(s_tracks[i])->heard = heard; E(s_tracks[i])->plays = plays < UINT16_MAX ? (uint16_t)plays : UINT16_MAX; }
-                if (k && !(E(s_tracks[i])->flags & F_SERVED)) write_song(s_tracks[i], "", "");
+        const hot_t ha = heard_of(E(a)->song), hb = heard_of(E(b)->song);
+        const same_t pair = { .from = songs[1], .was = other->track, .to = with->track, .origin = with->origin };
+        ok = same_put(&pair);                     /* that is all that is kept of it: the files' rows stay as they are */
+        for (int k = 0; ok && k < 2; k++) {
+            uint32_t run[RUN_MAX];
+            const uint32_t n = run_of(songs[k], run);
+            for (uint32_t i = 0; i < n; i++) {
+                entry_t *e = E(run[i]);
+                if (!k) continue;
+                e->song = songs[0];
+                unlist(run[i]);
+                if (!(e->flags & F_SERVED)) write_song(run[i], "", "");
             }
         }
-        s_twins_old = s_rewrite = true;
+        if (ok) heard_put(songs[0], ha.plays + hb.plays, ha.heard > hb.heard ? ha.heard : hb.heard);
+        s_twins_old = true;
         s_joined = true;
     }
     UNLOCK();
@@ -1617,6 +2351,12 @@ static uint32_t  s_nbatch, s_batch_cap;
 static uint32_t *s_told, s_ntold;                 /* those of them that s_new is to hear of */
 static time_t    s_settled;
 
+static bool in_batch(uint32_t id)
+{
+    for (uint32_t i = 0; i < s_nbatch; i++) if (s_batch[i].id == id) return true;
+    return false;
+}
+
 static bool batch_add(uint32_t id, uint32_t was, bool fresh, const media_info_t *mi)
 {
     if (s_nbatch == s_batch_cap) {
@@ -1633,7 +2373,7 @@ static bool batch_add(uint32_t id, uint32_t was, bool fresh, const media_info_t 
 }
 static bool batch_due(void)
 {
-    return s_nbatch >= BATCH_MAX || (s_nbatch >= s_count / 4 && s_nbatch && (s_nbatch >= BATCH_MIN || llabs((long long)(time(NULL) - s_settled)) >= BATCH_S));
+    return s_nbatch >= BATCH_MAX || (s_nbatch >= COUNT() / 4 && s_nbatch && (s_nbatch >= BATCH_MIN || llabs((long long)(time(NULL) - s_settled)) >= BATCH_S));
 }
 
 /* Puts the batch in its places. Sorting it reads nothing from the card, and then the table of titles is read and written once:
@@ -1646,55 +2386,42 @@ static void settle(void)
     batch_t *b = s_batch;
     s_batch = NULL;
     s_nbatch = s_batch_cap = 0;
-    uint32_t *ids = malloc(n * sizeof *ids), *at = malloc(n * sizeof *at), *told = realloc(s_told, (s_ntold + n) * sizeof *told), k = 0, all = 0;
+    uint32_t *ids = malloc(n * sizeof *ids), *told = realloc(s_told, (s_ntold + n) * sizeof *told), k = 0;
     if (told) s_told = told;
     LOCK();
-    const bool ok = ids && at && sorted_room(n);
+    const bool ok = ids && sorted_room(n);
     for (uint32_t i = 0; i < n; i++) {
         if (E(b[i].id)->flags & F_DEAD) continue;                     /* removed meanwhile */
-        if (ok) ids[k++] = b[i].id; else { E(b[i].id)->flags |= F_DEAD; s_rewrite = s_st.full = true; }
+        if (ok) ids[k++] = b[i].id; else { gone(b[i].id); s_st.full = true; }
     }
     UNLOCK();
     if (k) {
         sort_titles(ids, k);
-        uint32_t *order = order_names(ids, k, &all);
         LOCK();
         uint32_t w = 0;
         for (uint32_t i = 0; i < k; i++) if (!(E(ids[i])->flags & F_DEAD)) ids[w++] = ids[i];
         k = w;
-        if (order && (s_rank = BIG((s_slots + s_served_slots + 1) * sizeof *s_rank))) {
-            memset(s_rank, 0, (s_slots + s_served_slots + 1) * sizeof *s_rank);
-            for (uint32_t i = 0; i < all; i++) s_rank[slot_of(order[i])] = i + 1;
-        }
         sorted_room(k);                           /* a server's songs may have come; what was there stays, whatever this says */
-        if (s_count + k <= s_sorted_cap) {
-            merge(s_titles, s_count, ids, k, cmp_titles);
+        if (s_nx + k <= s_sorted_cap) {
+            merge(s_titles, s_nx, ids, k, cmp_titles);
             qsort(ids, k, sizeof *ids, cmp_sort);
-            merge(s_sorted, s_count, ids, k, cmp_ids);
-            s_count += k;
-        } else for (uint32_t i = 0; i < k; i++) { E(ids[i])->flags |= F_DEAD; s_rewrite = s_st.full = true; }
-        rank_end();
+            merge(s_sorted, s_nx, ids, k, cmp_ids);
+            s_nx += k;
+        } else for (uint32_t i = 0; i < k; i++) { gone(ids[i]); s_st.full = true; }
         s_twins_old = true;
-        /* where each is by title, for its neighbours; then one after another as they were found */
-        rank_begin();
-        for (uint32_t i = 0; i < n; i++) at[i] = s_rank ? s_rank[slot_of(b[i].id)] - 1 : LIB_NONE;      /* 0: LIB_NONE */
-        rank_end();
         UNLOCK();
-        free(order);
         char *path = malloc(LIB_PATH_MAX);
         for (uint32_t i = 0; path && i < n; i++) {
             LOCK();
             if (!(E(b[i].id)->flags & F_DEAD)) {
                 path_of(b[i].id, path);
-                const uint32_t here = at[i] < s_count && s_titles[at[i]] == b[i].id ? at[i] : LIB_NONE;
-                if (!who_is_it(b[i].id, b[i].was, b[i].date, b[i].source, path, here) && b[i].fresh && told) s_told[s_ntold++] = b[i].id;
+                if (!who_is_it(b[i].id, b[i].was, b[i].date, b[i].source, path) && b[i].fresh && told) s_told[s_ntold++] = b[i].id;
             }
             UNLOCK();
         }
         free(path);
     }
     free(ids);
-    free(at);
     free(b);
     s_settled = time(NULL);
     GIVE(s_file);
@@ -1740,18 +2467,18 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         id = find_path(path);                     /* the recorder may have added it meanwhile */
         if (id != LIB_NONE && E(id)->mark == mark_of(size, mtime)) {
             E(id)->seen = s_pass;
-            if (!E(id)->of->from) { now_from(E(id), t->from); s_rewrite = true; }
+            if (!E(id)->of->from) now_from(id, t->from);
             got = id;
         } else {
             const uint32_t was = id != LIB_NONE ? id : find_gone(path);
             fresh = id == LIB_NONE;
-            if (id != LIB_NONE) { E(id)->flags |= F_DEAD; drop_dead(); s_rewrite = true; }
+            if (id != LIB_NONE) { gone(id); drop_dead(); }
             got = take(t, later ? LATER : IN_ORDER, 0);
             if (got != LIB_NONE) {
                 s_st.added++;
-                if (!later) fresh = !who_is_it(got, was, mi->date, mi->source, path, LIB_NONE) && fresh;
+                if (!later) fresh = !who_is_it(got, was, mi->date, mi->source, path) && fresh;
                 else {
-                    if (!batch_add(got, was, fresh && s_tell_new && !t->ours, mi)) { E(got)->flags |= F_DEAD; s_rewrite = s_st.full = true; got = LIB_NONE; }
+                    if (!batch_add(got, was, fresh && s_tell_new && !t->ours, mi)) { gone(got); s_st.full = true; got = LIB_NONE; }
                     fresh = false;
                 }
             }
@@ -1814,7 +2541,7 @@ int library_scan(void (*tick)(void))
     if (s_st.scanning) { UNLOCK(); return -1; }
     s_st = (lib_status_t){ .scanning = true };
     s_pass++;
-    s_tell_new = s_count > 0;
+    s_tell_new = COUNT() > 0;
     UNLOCK();
     TAKE(s_file);
     s_settled = time(NULL);
@@ -1828,9 +2555,9 @@ int library_scan(void (*tick)(void))
     if (ok) {                                     /* only a complete look can tell what is gone */
         for (uint32_t i = 0; i < s_slots; i++) {
             entry_t *e = E(i);
-            if (!(e->flags & F_DEAD) && e->seen != s_pass) { e->flags |= F_DEAD; s_st.removed++; }
+            if (!(e->flags & F_DEAD) && e->seen != s_pass) { gone(i); s_st.removed++; }
         }
-        if (s_st.removed) { drop_dead(); s_rewrite = true; }
+        if (s_st.removed) drop_dead();
     }
     s_st.whole = ok;
     s_st.scanning = false;
@@ -1841,7 +2568,7 @@ int library_scan(void (*tick)(void))
     GIVE(s_file);
     flush_index();
     tell_new();
-    LOGI("%u songs (%u read, %u removed, %u unreadable, %u paths too long)%s", (unsigned)s_count, (unsigned)s_st.added,
+    LOGI("%u songs (%u read, %u removed, %u unreadable, %u paths too long)%s", (unsigned)COUNT(), (unsigned)s_st.added,
          (unsigned)s_st.removed, (unsigned)s_st.unreadable, (unsigned)s_st.too_long,
          s_st.full ? ": library full" : ok ? "" : ": card not read to the end");
     return ok ? 0 : -1;
@@ -1887,13 +2614,13 @@ int library_init_at(const char *lib_dir, const char *index_path)
 int library_init(void)
 {
     init_tables(TD_LIB_DIR, TD_ROOT "/index.bin");
-    LOGI("%u songs in the index", (unsigned)s_count);
+    LOGI("%u songs in the index", (unsigned)COUNT());
     return 0;
 }
 #endif
 
 void library_status(lib_status_t *out) { LOCK(); *out = s_st; UNLOCK(); }
-uint32_t library_count(void) { return s_count; }
+uint32_t library_count(void) { return COUNT(); }
 uint32_t library_probe_count(void) { return s_probes; }
 
 /* ---- reading the tables ------------------------------------------------------------------ */
@@ -1917,7 +2644,6 @@ static void copy_out(uint32_t id, lib_track_t *o)
     o->from = e->of->from;
     o->served = e->flags & F_SERVED;
     snprintf(o->place, sizeof o->place, "%s", e->of->place);
-    o->plays = e->plays;
     o->size = 0;
     o->mtime = e->flags & F_SERVED ? (int64_t)e->mark : 0;
 }
@@ -1930,13 +2656,33 @@ static void copy_more(lib_track_t *o)             /* no lock held: this waits fo
     snprintf(o->title, sizeof o->title, "%s", m.title);
     o->size = m.size;
     if (!o->served) o->mtime = m.mtime;
+    LOCK();
+    const uint64_t song = known(o->id) ? E(o->id)->song : 0;
+    UNLOCK();
+    o->plays = song ? heard_of(song).plays : 0;
+}
+
+/* All of the songs in browse order, into ids (room for cap); lock held. Returns how many */
+static uint32_t all_in(int kind, uint32_t *ids, uint32_t cap)
+{
+    uint32_t n = 0, id;
+    mend();
+    cur_t *c = cur_new(kind, kind == BY_TITLE ? s_titles : s_sorted, s_nx, false);
+    while (c && n < cap && cur_next(c, &id, NULL)) ids[n++] = id;
+    cur_free(c);
+    return n;
 }
 
 bool library_at(uint32_t pos, lib_track_t *out)
 {
     LOCK();
-    bool ok = pos < s_count;
-    if (ok) copy_out(s_sorted[pos], out);
+    uint32_t id = LIB_NONE;
+    mend();
+    cur_t *c = pos < COUNT() ? cur_new(BY_ORDER, s_sorted, s_nx, false) : NULL;
+    bool ok = c != NULL;
+    for (uint32_t k = 0; ok && k <= pos; k++) ok = cur_next(c, &id, NULL);
+    cur_free(c);
+    if (ok) copy_out(id, out);
     UNLOCK();
     if (ok) copy_more(out);
     return ok;
@@ -1952,16 +2698,41 @@ bool library_get(uint32_t id, lib_track_t *out)
     return ok;
 }
 
+static bool in_lists(uint32_t id)             /* lock held */
+{
+    if (!alive(id)) return false;
+    if (listed(id)) return true;
+    const uint32_t p = place(s_sorted, id, cmp_ids);
+    return p < s_nx && s_sorted[p] == id;
+}
+
+bool library_in(uint32_t id) { LOCK(); const bool in = in_lists(id); UNLOCK(); return in; }
+
 uint32_t library_pos_of(uint32_t id)
 {
     LOCK();
-    uint32_t r = LIB_NONE;
-    if (alive(id)) {
-        uint32_t p = place(s_sorted, id, cmp_ids);
-        if (p < s_count && s_sorted[p] == id) r = p;
-    }
+    uint32_t r = LIB_NONE, k = 0, x;
+    cur_t *c = in_lists(id) ? cur_new(BY_ORDER, s_sorted, s_nx, false) : NULL;
+    for (; c && r == LIB_NONE && cur_next(c, &x, NULL); k++) if (x == id) r = k;
+    cur_free(c);
     UNLOCK();
     return r;
+}
+
+int library_order(uint32_t a, uint32_t b)
+{
+    char t[LIB_TITLE_MAX];
+    flow_new_t *x = malloc(2 * sizeof *x);
+    int c = a < b ? -1 : a > b;
+    LOCK();
+    if (x && alive(a) && alive(b)) {
+        list_row(BY_ORDER, a, title_of(a, t), &x[0]);
+        list_row(BY_ORDER, b, title_of(b, t), &x[1]);
+        c = flow_order(&x[0].r, &x[1].r);
+    }
+    UNLOCK();
+    free(x);
+    return c;
 }
 
 uint32_t library_add(const char *path)
@@ -1986,7 +2757,7 @@ uint32_t library_add_copied(const char *path)
     }
     const uint32_t id = library_add(path);
     LOCK();
-    if (alive(id) && E(id)->of->from != FROM_SERVER) { now_from(E(id), FROM_SERVER); s_rewrite = true; }
+    if (alive(id) && E(id)->of->from != FROM_SERVER) now_from(id, FROM_SERVER);
     UNLOCK();
     if (id != LIB_NONE && !s_st.scanning) flush_index();
     return id;
@@ -1999,9 +2770,9 @@ uint32_t library_remove_all(char *const *paths, uint32_t n)
     LOCK();
     for (uint32_t i = 0; i < n; i++) {
         const uint32_t id = find_path(paths[i]);
-        if (id != LIB_NONE) { E(id)->flags |= F_DEAD; known++; }
+        if (id != LIB_NONE) { gone(id); known++; }
     }
-    if (known) { drop_dead(); s_rewrite = true; }
+    if (known) drop_dead();
     bool scanning = s_st.scanning;
     UNLOCK();
     if (known && !scanning) flush_index();
@@ -2030,16 +2801,15 @@ bool library_label(const char *path, const char *title, const char *place, bool 
     const bool ok = now && put_more(id, &m);
     if (ok) {
         uint32_t a = 0, b = 0;                    /* out of its place in both orders, and back in by its new name */
-        for (uint32_t i = 0; i < s_count; i++) {
+        for (uint32_t i = 0; i < s_nx; i++) {
             if (s_sorted[i] != id) s_sorted[a++] = s_sorted[i];
             if (s_titles[i] != id) s_titles[b++] = s_titles[i];
         }
-        s_count = a;
+        s_nx = a;
         E(id)->of = now;
         if (written) { E(id)->mark = mark_of(size, mtime); E(id)->kbps = kbps_of(size, E(id)->duration_ms); }
         sorted_insert(id);
-        s_rewrite = true;
-        s_unlisted++;
+        changed(id, false);                       /* it is another song to whoever asked what it is */
     }
     const bool scanning = s_st.scanning;
     UNLOCK();
@@ -2052,8 +2822,12 @@ uint32_t library_of_format(uint8_t format, uint32_t **ids)
 {
     LOCK();
     uint32_t n = 0;
-    *ids = malloc((s_count ? s_count : 1) * sizeof **ids);
-    for (uint32_t i = 0; *ids && i < s_count; i++) if (E(s_sorted[i])->of->format == format && !(E(s_sorted[i])->flags & F_SERVED)) (*ids)[n++] = s_sorted[i];
+    uint32_t id;
+    mend();
+    cur_t *c = cur_new(BY_ORDER, s_sorted, s_nx, true);
+    *ids = malloc((COUNT() + 1) * sizeof **ids);
+    while (*ids && c && cur_next(c, &id, NULL)) if (E(id)->of->format == format) (*ids)[n++] = id;
+    cur_free(c);
     UNLOCK();
     return n;
 }
@@ -2063,7 +2837,7 @@ uint32_t library_served_ids(uint32_t **ids)
     LOCK();
     uint32_t n = 0;
     *ids = malloc((s_n_served ? s_n_served : 1) * sizeof **ids);
-    for (uint32_t i = 0; *ids && i < s_count && n < s_n_served; i++) if (E(s_sorted[i])->flags & F_SERVED && !lent(E(s_sorted[i]))) (*ids)[n++] = s_sorted[i];
+    for (uint32_t i = 0; *ids && i < s_nx && n < s_n_served; i++) if (E(s_sorted[i])->flags & F_SERVED && !lent(E(s_sorted[i]))) (*ids)[n++] = s_sorted[i];
     UNLOCK();
     return n;
 }
@@ -2082,32 +2856,24 @@ uint32_t library_find_any(const char *path)
     return id;
 }
 
-/* the first in s_titles that isn't before this title. lock held */
-static uint32_t first_titled(const char *title, const char *artist)
+typedef struct { const char *artist, *title; uint32_t id; } named_t;
+static bool song_named(uint32_t i, void *arg)
 {
+    named_t *w = arg;
     char t[LIB_TITLE_MAX];
-    uint32_t lo = 0, hi = s_count;
-    many_reads(true);
-    while (lo < hi) {
-        const uint32_t mid = (lo + hi) / 2;
-        const int c = cmp_str(title_of(s_titles[mid], t), title);
-        if (c < 0 || (!c && artist && cmp_str(E(s_titles[mid])->of->artist, artist) < 0)) lo = mid + 1; else hi = mid;
-    }
-    many_reads(false);
-    return lo;
+    const entry_t *e = E(i);
+    if (!strcmp(e->of->artist, w->artist) && !strcasecmp(title_of(i, t), w->title) && (w->id == LIB_NONE || !(e->flags & F_SERVED))) w->id = i;
+    return w->id == LIB_NONE || w->id >= SERVED_ID;       /* rather the one on the card */
 }
+static bool first_named(uint32_t i, void *arg) { *(uint32_t *)arg = i; return false; }
 
 uint32_t library_find_song(const char *artist, const char *title)
 {
-    char t[LIB_TITLE_MAX];
+    named_t w = { artist, title, LIB_NONE };
     LOCK();
-    uint32_t id = LIB_NONE;
-    for (uint32_t i = first_titled(title, NULL); i < s_count && (id == LIB_NONE || id >= SERVED_ID) && !cmp_str(title_of(s_titles[i], t), title); i++) {      /* rather the one on the card */
-        const entry_t *e = E(s_titles[i]);
-        if (!strcmp(e->of->artist, artist) && !strcasecmp(t, title) && (id == LIB_NONE || !(e->flags & F_SERVED))) id = s_titles[i];
-    }
+    called_so(title, NULL, song_named, &w);
     UNLOCK();
-    return id;
+    return w.id;
 }
 
 /* ---- the same recording twice ---- */
@@ -2141,17 +2907,20 @@ uint32_t library_doubles(lib_double_t **out)
 {
     LOCK();
     uint32_t n = 0, k = 0, cap = 0;
-    lib_double_t *d = malloc((s_count ? s_count : 1) * sizeof *d);
+    lib_double_t *d = malloc((COUNT() + 1) * sizeof *d);
+    mend();
+    cur_t *c = cur_new(BY_TITLE, s_titles, s_nx, false);
+    uint32_t sid = LIB_NONE;
     typedef struct { uint32_t id; uint64_t size; char title[LIB_TITLE_MAX]; } same_t;
     more_t m;
     same_t *g = NULL;                             /* those with one title, but for "The", and by one artist */
     many_reads(true);
-    for (uint32_t i = 0; d && i <= s_count; i++) {
+    while (d && c) {
         char t[LIB_TITLE_MAX] = "";
         const entry_t *e = NULL;
-        if (i < s_count) {
-            e = E(s_titles[i]);
-            if ((e->of->format != MF_M4A && e->of->format != MF_OPUS) || e->flags & F_SERVED || !named(e, title_of(s_titles[i], t))) continue;
+        if (cur_next(c, &sid, NULL)) {
+            e = E(sid);
+            if ((e->of->format != MF_M4A && e->of->format != MF_OPUS) || e->flags & F_SERVED || !named(e, title_of(sid, t))) continue;
         }
         if (k && (!e || cmp_str(g[0].title, t) || cmp_str(E(g[0].id)->of->artist, e->of->artist))) {
             for (uint32_t a = 0; a < k && k > 1; a++) g[a].size = more_of(g[a].id, &m) ? m.size : 0;
@@ -2177,9 +2946,10 @@ uint32_t library_doubles(lib_double_t **out)
             if (!more) break;
             g = more;
         }
-        g[k].id = s_titles[i];
+        g[k].id = sid;
         memcpy(g[k++].title, t, sizeof t);
     }
+    cur_free(c);
     many_reads(false);
     UNLOCK();
     free(g);
@@ -2233,14 +3003,14 @@ uint32_t library_serve(const lib_track_t *t, uint32_t n)
     }
     if (k) {                                      /* one by one would move thousands of others each time */
         qsort(in, k, sizeof *in, cmp_sort);
-        merge(s_sorted, s_count, in, k, cmp_ids);
+        merge(s_sorted, s_nx, in, k, cmp_ids);
         qsort(in, k, sizeof *in, cmp_sort_titles);
-        merge(s_titles, s_count, in, k, cmp_titles);
-        s_count += k;
+        merge(s_titles, s_nx, in, k, cmp_titles);
+        s_nx += k;
         s_n_served += k;
         for (uint32_t i = 0; i < k; i++) {
             entry_t *e = E(in[i]);
-            if (lent(e) && song_id_read(&e->rest->track, e->rest->text + sizeof LIB_LENT - 1)) e->song = song_of(&e->rest->track); else give_track(in[i], "", LIB_NONE);
+            if (lent(e) && song_id_read(&e->rest->track, e->rest->text + sizeof LIB_LENT - 1)) e->song = song_of(&e->rest->track); else give_track(in[i], "");
         }
         s_twins_old = true;
     }
@@ -2295,8 +3065,12 @@ uint32_t library_card_songs(uint32_t **ids)
     LOCK();
     find_twins();
     uint32_t n = 0;
-    *ids = malloc((s_count ? s_count : 1) * sizeof **ids);
-    for (uint32_t i = 0; *ids && i < s_count; i++) if (!(E(s_sorted[i])->flags & (F_SERVED | F_TWIN))) (*ids)[n++] = s_sorted[i];
+    uint32_t id;
+    mend();
+    cur_t *c = cur_new(BY_ORDER, s_sorted, s_nx, true);
+    *ids = malloc((COUNT() + 1) * sizeof **ids);
+    while (*ids && c && cur_next(c, &id, NULL)) if (!(E(id)->flags & F_TWIN)) (*ids)[n++] = id;
+    cur_free(c);
     UNLOCK();
     return n;
 }
@@ -2344,6 +3118,7 @@ static const char *label(lib_by_t by, uint32_t id)          /* not of songs */
     if (by == LIB_BY_ORIGIN) return from[from_of(id)];
     return library_text(id, by == LIB_BY_ARTIST ? LIB_ARTIST : by == LIB_BY_ALBUM ? LIB_ALBUM : LIB_GENRE);
 }
+const char *library_from_name(uint32_t id) { return label(LIB_BY_ORIGIN, id); }
 
 bool library_own_folder(uint32_t id, bool *artists)
 {
@@ -2405,13 +3180,13 @@ static uint32_t only(uint32_t *ids, const uint32_t *from, uint32_t n, lib_from_t
     return k;
 }
 
+typedef struct { uint32_t id, plays, heard; } played_t;
 static int cmp_plays(const void *pa, const void *pb)
 {
-    const uint32_t ia = *(const uint32_t *)pa, ib = *(const uint32_t *)pb;
-    const entry_t *a = E(ia), *b = E(ib);
+    const played_t *a = pa, *b = pb;
     if (a->plays != b->plays) return a->plays > b->plays ? -1 : 1;
     if (a->heard != b->heard) return a->heard > b->heard ? -1 : 1;      /* the one played last */
-    return cmp_titles(ia, ib);
+    return cmp_titles(a->id, b->id);
 }
 
 static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_from_t want, lib_shelf_t *out)
@@ -2420,19 +3195,27 @@ static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_fro
     out->by = by;
     LOCK();
     if (by == LIB_BY_ALBUM || by == LIB_BY_PLAYS) rank_begin();
-    const uint32_t *src = within ? within : by == LIB_BY_SONG || by == LIB_BY_PLAYS ? s_titles : s_sorted;
-    uint32_t total = within ? n_in : s_count, n = 0, nr = 0, cap = 0;
+    uint32_t total = within ? n_in : COUNT(), n = 0, nr = 0, cap = 0;
     uint32_t *in = malloc((total + 1) * sizeof *in), *ids = NULL;
     lib_group_t *run = NULL;
     bool ok = in != NULL;
-    for (uint32_t i = 0; ok && i < total; i++) if (alive(src[i])) in[n++] = src[i];
+    for (uint32_t i = 0; ok && within && i < total; i++) if (alive(within[i])) in[n++] = within[i];
+    if (ok && !within) n = all_in(by == LIB_BY_SONG || by == LIB_BY_PLAYS ? BY_TITLE : BY_ORDER, in, total);
     if (!ok) goto done;
     if (!within) n = only(in, in, n, want, by == LIB_BY_SONG || by == LIB_BY_PLAYS ? F_TWIN : F_HERE);
     if (by == LIB_BY_PLAYS) {
-        uint32_t k = 0;
-        for (uint32_t i = 0; i < n; i++) if (E(in[i])->plays) in[k++] = in[i];
+        uint32_t k = 0, nt = 0;
+        hot_t *all = n > 64 ? heard_table(&nt) : NULL;
+        played_t *pl = malloc((n + 1) * sizeof *pl);
+        for (uint32_t i = 0; pl && i < n; i++) {
+            const hot_t h = heard_in(all, nt, E(in[i])->song);
+            if (h.plays) pl[k++] = (played_t){ in[i], h.plays, h.heard };
+        }
+        if (k > 1) qsort(pl, k, sizeof *pl, cmp_plays);
+        for (uint32_t i = 0; i < k; i++) in[i] = pl[i].id;
         n = k;
-        if (n > 1) qsort(in, n, sizeof *in, cmp_plays);
+        free(pl);
+        free(all);
     }
     out->n = n;
     if (by == LIB_BY_SONG || by == LIB_BY_PLAYS) { out->ids = in; out->ng = n; in = NULL; goto done; }
@@ -2527,14 +3310,13 @@ uint32_t library_shelf_letter(const lib_shelf_t *s, char letter)
 /* xorshift32: deterministic for a seed, so a shuffle can be reproduced */
 static uint32_t rnd(uint32_t *s) { *s ^= *s << 13; *s ^= *s >> 17; *s ^= *s << 5; return *s; }
 
-static uint32_t s_heard_last;
 
 /* by its names, when that is all that is known; any case. lock held */
 static uint32_t find_names(const char *artist, const char *title)
 {
-    char t[LIB_TITLE_MAX];
-    const uint32_t at = first_titled(title, artist);
-    return at < s_count && !cmp_str(title_of(s_titles[at], t), title) && !cmp_str(E(s_titles[at])->of->artist, artist) ? s_titles[at] : LIB_NONE;
+    uint32_t id = LIB_NONE;
+    called_so(title, artist, first_named, &id);
+    return id;
 }
 
 void library_played(const char *path, const char *track, const char *artist, const char *title, uint32_t order, uint32_t times)
@@ -2544,15 +3326,19 @@ void library_played(const char *path, const char *track, const char *artist, con
     if (!order) order = s_heard_last + 1;
     if (order > s_heard_last) s_heard_last = order;
     song_id_t t;
-    uint32_t id = find_path(path), at = 0, n = 0;
-    if (id != LIB_NONE) n = run_of(E(id)->song, &at);
-    else if (song_id_read(&t, track)) n = run_of(song_of(&t), &at);
-    if (!n && *title && (id = find_names(artist, title)) != LIB_NONE && named(E(id), title)) n = run_of(E(id)->song, &at);
-    for (uint32_t i = 0; i < n; i++) {
-        entry_t *e = E(s_tracks[at + i]);
-        const uint32_t now = e->plays + times - (order > 1 && order == e->heard);     /* 1: without a date. A song that ends while the history is read comes twice */
-        e->plays = now < UINT16_MAX ? (uint16_t)now : UINT16_MAX;
-        if (order > e->heard) e->heard = order;
+    uint64_t song = 0;
+    uint32_t id = find_path(path);
+    if (id != LIB_NONE) song = E(id)->song;
+    else if (song_id_read(&t, track)) { now_is(&t, NULL); song = song_of(&t); }
+    else if (*title && (id = find_names(artist, title)) != LIB_NONE && named(E(id), title)) song = E(id)->song;
+    if (song) {
+        if (s_heard_in) {                         /* all of the history comes by: summed up when that is over */
+            const flow_row_t r = { .key = song, .n = times, .at = order };
+            if (!flow_put(s_heard_in, &r)) { flow_done(s_heard_in, false); s_heard_in = NULL; }
+        } else {
+            const hot_t h = heard_of(song);
+            heard_put(song, h.plays + times - (order > 1 && order == h.heard), order > h.heard ? order : h.heard);     /* 1: without a date. A song that ends while the history is read comes twice */
+        }
     }
     UNLOCK();
 }
@@ -2561,11 +3347,57 @@ void library_heard(const char *path, const char *track, const char *artist, cons
 
 void library_unheard(void)
 {
+    char p[240];
+    const uint32_t head = HEARD_HEAD;
     LOCK();
-    for (uint32_t i = 0; i < s_slots; i++) E(i)->heard = E(i)->plays = 0;
-    for (uint32_t i = 0; i < s_served_slots; i++) E(SERVED_ID + i)->heard = E(SERVED_ID + i)->plays = 0;
+    if (s_heard_in) flow_done(s_heard_in, false);
+    s_heard_in = s_index[0] && table_name(p, sizeof p, "heard.in") ? flow_out(p, &head, sizeof head) : NULL;
+    if (!s_heard_in) {                            /* no card to put it on: all of it is kept in memory */
+        TAKE(s_read);
+        flow_list_free(s_heard_tbl);
+        s_heard_tbl = NULL;
+        GIVE(s_read);
+        s_nhot = 0;
+    }
     s_heard_last = 0;
     UNLOCK();
+}
+
+void library_heard_done(void)
+{
+    char in[240], tbl[240], tmp[240];
+    uint32_t head = HEARD_HEAD;
+    LOCK();
+    flow_out_t *was = s_heard_in;
+    s_heard_in = NULL;
+    UNLOCK();
+    if (!was || !table_name(in, sizeof in, "heard.in") || !table_name(tbl, sizeof tbl, "heard.tbl") || !table_name(tmp, sizeof tmp, "heard.sort")) return;
+    bool ok = flow_done(was, true);
+    flow_t *f = ok ? flow_sort(flow_table(in, &head, sizeof head), SORT_ROOM, tmp) : NULL;
+    head = HEARD_HEAD;
+    flow_out_t *o = f ? flow_out_list(tbl, &head, sizeof head) : NULL;
+    flow_row_t r, sum = { 0 };
+    ok = o != NULL;
+    while (ok && flow_next(f, &r)) {
+        if (sum.n && r.key != sum.key) { ok = flow_put(o, &sum); sum = (flow_row_t){ 0 }; }
+        sum.n += r.n - (r.at > 1 && r.at == sum.at && sum.n);
+        sum.key = r.key;
+        if (r.at > sum.at) sum.at = r.at;
+    }
+    if (ok && sum.n) ok = flow_put(o, &sum);
+    ok = ok && flow_ok(f);
+    flow_free(f);
+    LOCK();
+    TAKE(s_read);
+    flow_list_free(s_heard_tbl);
+    s_heard_tbl = NULL;
+    if (o) ok = flow_done(o, ok) && ok;
+    if (!ok) remove(tbl);                         /* nobody knows: better than what was */
+    else s_heard_tbl = flow_list(tbl);
+    GIVE(s_read);
+    s_nhot = 0;
+    UNLOCK();
+    remove(in);
 }
 
 /* Already mixed: puts the never heard first and then the longest ago, and loosens that up again.
@@ -2574,10 +3406,11 @@ static void by_heard(uint32_t *ids, uint32_t n, uint32_t *seed)
 {
     typedef struct { uint32_t id, heard; } it_t;
     it_t *a = malloc(n * sizeof *a), *b = malloc(n * sizeof *b);
-    uint32_t m = 0, k = 0;
+    uint32_t m = 0, k = 0, nt = 0;
+    hot_t *all = n > 64 ? heard_table(&nt) : NULL;
     if (a && b) {
         for (uint32_t i = 0; i < n; i++) {
-            uint32_t h = E(ids[i])->heard;
+            uint32_t h = heard_in(all, nt, E(ids[i])->song).heard;
             if (h) a[m++] = (it_t){ ids[i], h };
             else ids[k++] = ids[i];
         }
@@ -2597,14 +3430,217 @@ static void by_heard(uint32_t *ids, uint32_t n, uint32_t *seed)
     }
     free(a);
     free(b);
+    free(all);
 }
+
+/* ---- for the tape that plays (play/play_queue.h): the songs one after another, and a place for each when they are shuffled ---- */
+struct lib_all { cur_t *c; uint32_t *x, first; lib_from_t from; uint8_t twin; bool swap, shuffle; };
+
+lib_all_t *library_all(bool shuffle, uint32_t first)
+{
+    lib_all_t *a = calloc(1, sizeof *a);
+    if (!a) return NULL;
+    LOCK();
+    mend();
+    find_twins();
+    const uint32_t n = s_nx;
+    a->twin = shuffle ? F_TWIN : F_HERE;          /* in order: one album after another, and all of each */
+    a->shuffle = shuffle;
+    a->from = s_from;
+    a->first = first;
+    a->swap = first != LIB_NONE && alive(first) && E(first)->flags & a->twin;      /* this very file was asked for: it plays instead of the best */
+    if ((a->x = malloc((n + 1) * sizeof *a->x))) { memcpy(a->x, s_sorted, n * sizeof *a->x); a->c = cur_new(BY_ORDER, a->x, n, false); }
+    UNLOCK();
+    if (!a->c) { free(a->x); free(a); return NULL; }
+    return a;
+}
+
+/* The songs that are shown, in the order of a shelf: for a list that is gone through, forwards and backwards (lib/pick.h) */
+lib_all_t *library_by(lib_by_t by)
+{
+    static const int kinds[] = { [LIB_BY_ARTIST] = BY_ORDER, [LIB_BY_ALBUM] = BY_ALBUM, [LIB_BY_GENRE] = BY_GENRE, [LIB_BY_SONG] = BY_TITLE, [LIB_BY_PLAYS] = BY_TITLE, [LIB_BY_ORIGIN] = BY_FROM };
+    lib_all_t *a = calloc(1, sizeof *a);
+    if (!a) return NULL;
+    const int kind = kinds[by <= LIB_BY_ORIGIN ? by : LIB_BY_ARTIST];
+    LOCK();
+    mend();
+    find_twins();
+    uint32_t n = 0;
+    a->twin = kind == BY_TITLE ? F_TWIN : F_HERE;      /* songs: each once. Else each once on every album */
+    a->from = s_from;
+    a->first = LIB_NONE;
+    if ((a->x = malloc((s_nx + 1) * sizeof *a->x))) {
+        const uint32_t *src = kind == BY_TITLE ? s_titles : s_sorted;
+        for (uint32_t i = 0; i < s_nx; i++) if (!(E(src[i])->flags & F_DEAD)) a->x[n++] = src[i];
+        sort_kind(kind, a->x, n);
+        a->c = cur_new(kind, a->x, n, false);
+    }
+    UNLOCK();
+    if (!a->c) { free(a->x); free(a); return NULL; }
+    return a;
+}
+/* Where it stands, to come back to: good as long as the list is open */
+lib_at_t library_all_tell(const lib_all_t *a) { return (lib_at_t){ a->c->ei, a->c->ej }; }
+void library_all_seek(lib_all_t *a, lib_at_t at)
+{
+    cur_t *c = a->c;
+    c->i = c->ei = at.i < c->rows ? at.i : c->rows;
+    c->j = c->ej = at.j < c->nx ? at.j : c->nx;
+    c->hr = c->hx = false;
+}
+
+/* before the first row that doesn't come before this one: the table is searched, not read through */
+static void cur_seek(cur_t *c, const flow_new_t *want)
+{
+    uint32_t at = c->rows, lo = 0, hi = c->nx;
+    TAKE(s_read);
+    if (s_lists[c->kind] && c->rows && !flow_list_find(s_lists[c->kind], want->r.key, want->text, want->r.len, &at)) at = c->rows;
+    GIVE(s_read);
+    while (lo < hi) {
+        char t[LIB_TITLE_MAX];
+        uint32_t m = lo + (hi - lo) / 2, k = m;
+        while (k < hi && (E(c->x[k])->flags & F_DEAD)) k++;       /* the dead say nothing */
+        if (k == hi) { hi = m; continue; }
+        list_row(c->kind, c->x[k], c->kind > BY_TITLE ? "" : title_of(c->x[k], t), &c->e);
+        if (flow_order(&c->e.r, &want->r) < 0) lo = k + 1; else hi = m;
+    }
+    library_all_seek(&(lib_all_t){ .c = c }, (lib_at_t){ at, lo });
+}
+
+/* before the first item filed under this letter or a later one; 0: before the first of all */
+void library_all_letter(lib_all_t *a, char letter)
+{
+    if (letter < 'A' || a->c->kind == BY_FROM) { library_all_seek(a, (lib_at_t){ 0, 0 }); return; }
+    const char name[2] = { letter, 0 };
+    flow_new_t *x = malloc(sizeof *x);
+    if (!x) return;
+    flow_new(x, 0, 0, 0);
+    if (a->c->kind == BY_ALBUM || a->c->kind == BY_GENRE) flow_add_num(x, 0);
+    add_name(x, name);
+    flow_by_text(x);
+    cur_seek(a->c, x);
+    free(x);
+}
+
+/* before this song. false: it isn't among them */
+bool library_all_song(lib_all_t *a, uint32_t id)
+{
+    char t[LIB_TITLE_MAX];
+    flow_new_t *x = malloc(sizeof *x);
+    LOCK();
+    const bool ok = x && in_lists(id);
+    if (ok) list_row(a->c->kind, id, a->c->kind > BY_TITLE ? "" : title_of(id, t), x);
+    UNLOCK();
+    if (ok) {
+        uint32_t next;
+        cur_seek(a->c, x);
+        const lib_at_t at = library_all_tell(a);
+        const bool there = library_all_next(a, &next) && next == id;
+        library_all_seek(a, at);
+        free(x);
+        return there;
+    }
+    free(x);
+    return false;
+}
+
+/* on that shelf the two are on one item: the same artist, the same album, … */
+bool library_together(lib_by_t by, uint32_t a, uint32_t b)
+{
+    if (by == LIB_BY_SONG || by == LIB_BY_PLAYS) return a == b;
+    LOCK();
+    const bool same = alive(a) && alive(b) && !cmp_item(by, a, b);
+    UNLOCK();
+    return same;
+}
+/* what the item with this song is filed under: library_shelf_name of a shelf that has it. out: LIB_TITLE_MAX */
+const char *library_item_name(lib_by_t by, uint32_t id, char *out)
+{
+    if (by == LIB_BY_SONG || by == LIB_BY_PLAYS) return library_title(id, out);
+    LOCK();
+    snprintf(out, LIB_TITLE_MAX, "%s", alive(id) ? label(by, id) : "");
+    UNLOCK();
+    return out;
+}
+
+static bool all_step(lib_all_t *a, uint32_t *id, bool back)
+{
+    uint32_t x;
+    while (back ? cur_prev(a->c, &x) : cur_next(a->c, &x, NULL)) {
+        const entry_t *e = E(x);
+        const uint8_t f = e->flags;
+        if (!(f & F_SERVED ? a->from == LIB_SERVER || (a->from == LIB_BOTH && !(f & a->twin)) : a->from != LIB_SERVER && !(f & a->twin))) continue;
+        if (a->swap && e->song == E(a->first)->song && (a->shuffle || !cmp_str(e->of->album, E(a->first)->of->album))) { x = a->first; a->swap = false; }
+        *id = x;
+        return true;
+    }
+    return false;
+}
+
+bool library_all_next(void *all, uint32_t *id) { return all_step(all, id, false); }
+bool library_all_prev(void *all, uint32_t *id) { return all_step(all, id, true); }
+
+uint32_t library_changes(uint32_t *since, lib_change_t *out, uint32_t cap)
+{
+    LOCK();
+    const uint32_t now = s_nchg, n = now - *since;
+    const bool all = n <= 64 && n <= cap;
+    for (uint32_t i = 0; all && i < n; i++) out[i] = s_chg[(*since + i) % 64];
+    *since = now;
+    UNLOCK();
+    return all ? n : LIB_NONE;
+}
+
+void library_all_end(lib_all_t *a)                 /* behind the last one: library_all_prev gives that */
+{
+    cur_t *c = a->c;
+    c->i = c->ei = c->rows;
+    c->j = c->ej = c->nx;
+    c->hr = c->hx = false;
+}
+
+void library_all_free(lib_all_t *a) { if (a) { cur_free(a->c); free(a->x); } free(a); }
+
+struct lib_shuffle { uint32_t seed, last, nt; hot_t *all; };
+
+lib_shuffle_t *library_shuffle(uint32_t seed)
+{
+    lib_shuffle_t *s = calloc(1, sizeof *s);
+    if (!s) return NULL;
+    s->seed = seed ? seed : 0x9E3779B9u;
+    LOCK();
+    s->last = s_heard_last;
+    UNLOCK();
+    s->all = heard_table(&s->nt);
+    /* by what the table has, which stays as it is until the next start: so a song's place is the same each time it is asked for */
+    s->last = 0;
+    for (uint32_t i = 0; i < s->nt; i++) if (s->all[i].heard > s->last) s->last = s->all[i].heard;
+    return s;
+}
+
+/* Never heard: somewhere in the first three eighths. Heard: later the more lately it was, and up to three eighths of the tape before that */
+uint32_t library_shuffle_pos(void *shuffle, uint32_t id)
+{
+    const lib_shuffle_t *s = shuffle;
+    if (!known(id)) return UINT32_MAX;
+    const uint64_t song = E(id)->song ? E(id)->song : id;
+    uint64_t h = (song ^ s->seed) * 0x9E3779B97F4A7C15ull;
+    h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32;
+    uint32_t lo = 0, hi = s->nt;
+    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (s->all[mid].song < E(id)->song) lo = mid + 1; else hi = mid; }
+    const uint32_t heard = lo < s->nt && s->all[lo].song == E(id)->song ? s->all[lo].heard : 0, last = s->last ? s->last : 1;
+    const uint64_t when = heard ? (uint64_t)heard * 0xA0000000ull / last : 0;
+    return (uint32_t)(when + (((h & UINT32_MAX) * 0x60000000ull) >> 32));
+}
+
+void library_shuffle_free(lib_shuffle_t *s) { if (s) free(s->all); free(s); }
 
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed, uint32_t first)
 {
     LOCK();
-    uint32_t n = s_count < cap ? s_count : cap;
+    uint32_t n = all_in(BY_ORDER, ids, cap);
     const uint8_t twin = shuffle ? F_TWIN : F_HERE;                                  /* in order: one album after another, and all of each */
-    n = only(ids, s_sorted, n, s_from, twin);
+    n = only(ids, ids, n, s_from, twin);
     if (first != LIB_NONE && alive(first) && E(first)->flags & twin)                /* this very file was asked for: it plays instead of the best */
         for (uint32_t i = 0; i < n; i++)
             if (E(ids[i])->song == E(first)->song && (shuffle || !cmp_str(E(ids[i])->of->album, E(first)->of->album))) { ids[i] = first; break; }

@@ -137,7 +137,7 @@ What differs between boards is in `src/board`, with a definition in `boards/`, a
 | `net` | 0 | 4 | Wi-Fi: joins, leaves, looks around |
 | `stations` | 0 | 3 | Asks the station directory |
 | `lyrics` | 0 | 3 | Fetches timed lyrics |
-| `libscan`, `sounds`, `power` | 0 | 2 | Library scan, deck sounds, when to sleep |
+| `libscan`, `power` | 0 | 2 | Library scan, when to sleep |
 | `ear` | 1 | 2 | Listens to the room and looks up the song, if that is switched on |
 | `jobs` | 1 | 1 | Workbench, and the prints of the songs: only with time nobody else wants. (Not 0: that is the idle task's, and the two would take turns) |
 
@@ -368,7 +368,7 @@ cover keep red over orange.
 
 Every press of REC starts a **Tape**: a recording session saved as an `.m3u8` playlist in
 `/TapeDeck/Tapes/`. Tapes are numbered ("Tape 07") and can be given a name on top (§5.15). Optional **C60 / C90 / C120 length**: when the tape
-"runs out" the deck plays the *clunk* of the auto-stop and stops, purely for nostalgia (off by
+"runs out" the deck stops, purely for nostalgia (off by
 default).
 
 ### 5.9 Storage
@@ -384,6 +384,10 @@ default).
 ├── device.txt                         (this deck's name for its files, such as deck-3f2a)
 ├── Sync/<device>/2026-12.tsv          (what was played and recorded, one file a month, §6.7)
 ├── Sync/<device>/songs.tsv            (the IDs of the songs and files, and how each came here, §6.8)
+├── Tables/songs.tbl, songs.notes     (the library: every song's tags, path, size and date; and what changed since the table was written)
+├── Tables/titles.tbl, order.tbl, tracks.tbl   (the songs once more: by title, in the order of the shelves, and by song; deleted, they are made again)
+├── Tables/heard.tbl                  (how often each song was heard and when last; made from the history at each start)
+├── Tables/same.notes                 (pairs of songs that turned out to be one)
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
 ├── Tables/prints.tbl                 (what each song sounds like, about 11 KB a song; deleted, it is made again, which takes long)
 ├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
@@ -391,8 +395,7 @@ default).
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
 ├── stations.m3u                        (saved radio stations, §5.16)
-├── labels.txt                          (names and places used lately, §5.15)
-└── index.bin                           (library cache, rebuilt if missing)
+└── labels.txt                          (names and places used lately, §5.15)
 ```
 
 - **Card:** SDHC (FAT32) or SDXC (exFAT) up to 2 TB as sold, Class 10 / U1 or better, with an MBR partition table
@@ -418,15 +421,17 @@ default).
   `moov`, tags it *partial*, and files it into the library. Plain (non-fragmented) MP4 keeps the
   files maximally compatible. `.opus` files need no journal: Ogg pages carry CRCs, so
   `oo_recover` keeps every complete page, cuts the torn tail, sets EOS and marks the tags *partial*.
-- **Library index** (as built): `index.bin` holds every song's tags, path, size and date, and is only
-  ever added to, so a power cut costs at most the last entry. At boot it is loaded, then a
+- **Library index** (as built): `Tables/songs.tbl`, a StreamDB table, holds every song's tags, path, size and date. A new
+  or changed song is a short note in `songs.notes` beside it, so a power cut costs at most the last note; the table is
+  written anew from itself and the notes once some hundreds have come together. `index.bin`, which did this before, is
+  taken over once and then removed. At boot it is loaded, then a
   background scan compares it with the card and reads the tags of new or changed files only.
   Playing and browsing work meanwhile; the scan waits while recording. In memory a song takes about
   100 bytes on a board (names shared by many songs are stored once; titles and paths stay on the card, `docs/SYNC.md` §4), and 3 MB of PSRAM is always left free;
   if a library doesn't fit, the deck says how many songs it holds. Tested on a Mac with 20,000
   MP3s and with 50,000 made-up songs; speed on the board is not measured yet.
 - **Source:** every song is from the radio, a music server, Bluetooth, imported, or live (on-board, USB or headset microphone). Recordings carry it as a tag (`TAPEDECK_FROM`, `TXXX:FROM`,
-  a freeform `from` in M4A, `IFRM` in WAV), copies made on the deck keep it, and it is in `index.bin` (version 4; version 3 is taken over and each file looked into once). Older recordings are worked out from
+  a freeform `from` in M4A, `IFRM` in WAV), copies made on the deck keep it, and it is in the songs table (an `index.bin` from before that had it is taken over as it is; of an older one each file is looked into once). Older recordings are worked out from
   their other tags. Files from elsewhere are never rewritten: one without the tag counts as imported, and copies from a server are listed in `from-server.txt` beside the index.
 - **Free-space gauge:** shown as remaining "minutes of tape" at the current bitrate.
 - **A full card** (as built): the recorder looks at the free space every 2 s. Under 32 MB it closes the file, ends the tape and says so; that leaves room for the index
@@ -455,7 +460,7 @@ starts the tape (PLAY and REC do too).
   itself loses 1.6 dB of accuracy. Espressif's neural `nsnet4` (esp-sr, closed source) may do better on
   changing noise; compare on real recordings.
 - **One codec, one user:** speaker and microphones share a chip and a clock, so `board_codec()` is a single
-  device, and the deck sounds let go of it while the microphones are on.
+  device: the speaker lets go of it while the microphones are on.
 - **To check on hardware:** the AUTO settings by ear, whether its two channels move together (if not, the
   stereo image will wander), and how much screen or radio noise the microphones pick up.
 
@@ -564,7 +569,7 @@ Played like a tape, and recorded from there: the player takes the station's fram
   may not lead from https to http. At most one new title in 2 s, and one shorter than 20 s doesn't start a file.
 - **Tuner** (`radio/radio`): one task fetches into 512 KB of PSRAM (13 s at 320 kbit/s, 32 s at 128). Sound begins with 2 s in hand, after a dropout with 5 s. Broken connections are
   tried again after 1 s to 15 s, for ten minutes. Holds a network and a stay-awake handle while tuned in; PAUSE lets both go, and PLAY goes on with what is on then.
-- **Streams** (`radio/air`): MP3, AAC and AAC+ over http or https, up to six redirects, `.pls` and `.m3u` on the way, song titles out of the stream (ICY). Each frame's header is
+- **Streams** (MusicWeb's `air`): MP3, AAC and AAC+ over http or https, up to six redirects, `.pls` and `.m3u` on the way, song titles out of the stream (ICY). Each frame's header is
   checked, so a cut in the data costs a frame. No HLS, Ogg, Opus or FLAC.
 - **Recording** as sent, nothing encoded: `.mp3` with an ID3v2.4 tag in a fixed 4 KB at the front, or `.m4a`. Tags: `STREAM_URL` (MP3) or `stream_url` (M4A) beside the station's name. A file for each announced
   song if *splitting* is on, no attempt at finding the exact cut.
@@ -584,7 +589,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 
 - **Connected or not** is the user's choice (`sv_connect`, `sv_disconnect`), from the page under RADIO or in Settings. Connected, a Wi-Fi hold is kept and what fails is tried again every 20 s. Disconnected, the song from there stops, its songs
   leave the library, and the hold goes. The deck starts disconnected.
-- **In the library** (`library_serve`): songs without a file, path `sub:/<album>/<song>`, ids from 131072 up, never written to `index.bin`. The catalogue comes from `search3` with nothing to search for, 200 at a time, or album by album
+- **In the library** (`library_serve`): songs without a file, path `sub:/<album>/<song>`, ids from 131072 up, never written to the songs table. The catalogue comes from `search3` with nothing to search for, 200 at a time, or album by album
   from servers that don't answer that. The same song keeps its id over a reconnect until the deck is switched off. One that is on the card too (title, artist, album, length to 3 s) isn't shown twice. `library_show` picks card, server or both.
 - **On tapes** a served song is the line `sub:/<album>/<song>#<server>`, the last being 8 hex digits made of a DLNA server's `udn`, or else the address and user. It is found by its path, and stays when the server isn't connected or no longer has it: playing skips it.
 - **DOWNLOAD** on an open tape copies its served songs, and puts each file in its line's place on every tape. What fails stays as it was.
@@ -595,7 +600,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
   before a song of the card ends, so there is no gap; the encoder's padding is cut by the LAME tag. A broken connection goes on with a `Range`, or by leaving out what has been heard. Winding uses `Range` for MP3,
   `timeOffset` for converted songs where the server has that extension, else it fetches from the beginning. Paused, the connection is let go. A song the server can't give is skipped with a message; five in a row stop it.
 - **Covers** are fetched when they are to be seen, and kept in `.covers/`.
-- **Finding one** (`net/mdns_ask`): our own one-shot mDNS question for `_subsonic._tcp.local`, from a port of its own, repeated while the page looks for servers. The answers are Bonjour's or Avahi's;
+- **Finding one** (the component MiniMDNS): our own one-shot mDNS question for `_subsonic._tcp.local`, from a port of its own, repeated while the page looks for servers. The answers are Bonjour's or Avahi's;
   a TXT entry `path=` is the server's folder. The usual servers (Navidrome, gonic) don't announce themselves, so an address can be typed. `.local` names are asked for the same way, and again
   when nobody answers at the last number. Discovery doesn't cross from one subnet to another.
 - **Language** (`server/subsonic`): API 1.16.1 with XML answers, read as they arrive in a fixed amount of memory. Login by `t = md5(password + salt)` with a new salt for every question. `getAlbumList2`, `search3`, `getAlbum`, `getPlaylists`, `getPlaylist`, `getCoverArt`, `getOpenSubsonicExtensions`.
@@ -815,9 +820,9 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 
 The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape Decks, are described there.
 
-- **Two IDs:** a *track ID* for the song and a random *file ID* for each file (`lib/song_id`). The track ID is a hash (UUID version 5) of artist, title, album and the length to 10 seconds, without capitals, accents and punctuation; for the deck's own recordings also of their date.
+- **Two IDs:** a *track ID* for the song and a random *file ID* for each file (the component SongID). The track ID is a hash (UUID version 5) of artist, title, album and the length to 10 seconds, without capitals, accents and punctuation; for the deck's own recordings also of their date.
   Without names it is made by chance. File names and folders play no part in it. Lengths within 3 seconds count as the same, also across a rounding step.
-- **Kept in** `Sync/<device>/songs.tsv`, to which lines are only added. So the IDs outlive `index.bin`. A file that was moved or renamed is known again by its size, length and names when its old place is empty; a copy gets a file ID of its own.
+- **Kept in** `Sync/<device>/songs.tsv`, to which lines are only added. So the IDs outlive the songs table. A file that was moved or renamed is known again by its size, length and names when its old place is empty; a copy gets a file ID of its own.
 - **Which file plays:** the card's before a server's, a whole one before a partial one, then lossless, then the higher bitrate, then the one that was there first. The song's **i** shows its files one after the other, each with a **PLAY** for exactly that one. Shuffle has a song once.
 - **The workbench** gives a converted file the song of its original. What *Effects* makes is another song.
 - **Origin:** radio, music server, Bluetooth, imported, live or made by the deck; from where; when. It is that of the song's first line, so converting, copying or deleting the first file doesn't change it.
@@ -829,12 +834,12 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
   `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus and FLAC `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
   the words: the current line large, the one before above it, the next ones below, and a count-in after long pauses. When the next line is sung, all glide up together in 0.35 s; after a jump in the song they are there at once. Without time stamps it's a
   page to scroll. The line follows what is being heard, not what has been decoded.
-- **FIND LYRICS** (`lib/lyrics_find`, `radio/words`) asks lrclib.net, over https and only on a tap: first `/api/get` with title, artist and length, then
+- **FIND LYRICS** (MusicWeb's `lyrics_find`, `radio/words`) asks lrclib.net, over https and only on a tap: first `/api/get` with title, artist and length, then
   `/api/search` with the title and artist without "(feat. …)" and "Remastered". From the search, title and artist have to agree (small and
   capital letters, Western accents and punctuation don't count); from both, the length has to be within 3 s. The nearest length wins. Only timed
   lyrics are taken. They go to `Song.lrc.tmp`, then `Song.lrc`; a file that is there is never replaced. A song played from a music server gets
   them for this once.
-- **FIND ART** (`lib/art_find`, `radio/art`) asks musicbrainz.org for release groups by album and artist, over https and only on a tap, then coverartarchive.org for the
+- **FIND ART** (MusicWeb's `art_find`, `radio/art`) asks musicbrainz.org for release groups by album and artist, over https and only on a tap, then coverartarchive.org for the
   front cover (500 pixels, JPEG) of up to six. Names are compared as for lyrics. One that agrees fully is saved at once; several, or only similar ones, are shown to pick
   from. It goes to `cover.jpg` in the album's folder, never over one that is there. "Busy" (503) is common and is asked again, up to 15 times, 2 s apart. MusicBrainz alone is told the project's page as a contact.
   A song from the radio (`FROM_RADIO`) is looked for by its own title, and its cover goes to `<song>.jpg`, which `lib/cover` prefers to `cover.jpg`.
@@ -878,7 +883,7 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
 | Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
 | Tape carousel | Spinning cassette rack on the shelf | Library |
-| Sounds (optional) | *Clunk* of keys, motor whirr, auto-stop | Short samples on the onboard speaker; can be muted. *As built:* synthesized at boot (no sample files) at 16 kHz: clunk for REC/PLAY/STOP/PAUSE, click for SPLIT/TYPE, motor whirr for FF/REW, auto-stop thunk at the end of the tape. The speaker's own buttons don't clunk |
+| Sounds | *Clunk* of keys, motor whirr, auto-stop | Taken out: the deck makes no sounds of its own |
 
 **Palette:** faceplate charcoal `#1A191D`, brushed-metal greys, label cream `#F2E8D0`, stripe
 red/orange `#E0533D` / `#F29A3A`, amber display `#FFB547`, REC red `#FF3B30`, ink blue
@@ -926,7 +931,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > by its picked inputs and the highest rate until it runs; FLAC 60 % of that; with the radio on, the station's bitrate. Under an hour it is minutes.
 >
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
-> split on track change, keep partial songs, shuffle, repeat, deck sounds, REC lamp on the board LED,
+> split on track change, keep partial songs, shuffle, repeat, REC lamp on the board LED,
 > history on/off, **Erase all history** (asks first), clock, time zone, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
 > storage (free space, songs, **Rebuild library**) and About (version, **Check for update**, §9.3). Tap a row to step through its
 > choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
@@ -946,7 +951,6 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 | Playback | Shuffle | Off |
 | | Repeat | Off |
 | | Brightness | 80 % |
-| Sound | Deck sounds (clunks, whirr) | On, low |
 | Storage | Free space, rebuild library index, format card | — |
 | Bluetooth | Device name ("Tape Deck"), forget paired phones/speakers | — |
 | About | Firmware, IDF version, licences | — |
@@ -972,7 +976,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ### 9.2 Wi-Fi (as built)
 
-- **On demand** (`net/net_hold`): whoever needs the network holds a handle, from a fixed set of ten. While anyone holds one the
+- **On demand** (NetKit's `net_hold`): whoever needs the network holds a handle, from a fixed set of ten. While anyone holds one the
   Wi-Fi tries to connect and keeps trying; when the last is let go it goes off and gives its memory back. A callback tells the holder when the network
   becomes available and when it no longer is, or can't be had for now. Nothing else switches it off but the user, neither Bluetooth nor sleep: the
   Wi-Fi holds a stay-awake handle while its radio is on.
@@ -981,7 +985,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
   the screen is dark.
 - **For the group** (`net/group`): held on a charger, on battery only for a while after somebody wanted something (`docs/SYNC.md`, 6). Then the holders are more than those above.
 - **Its own network** (`net_own`): an access point instead of the usual Wi-Fi, for the group, off 10 minutes after the last guest. No internet meanwhile (`docs/SYNC.md`, 5).
-- **Networks** (`net/net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
+- **Networks** (NetKit's `net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
   vain it waits 5 s to 5 min. A new network is saved once it has given an address. An open network with the name of a saved one with a password is never joined.
 - **Security:** WPA2, WPA3 and open (with OWE where offered). No WEP, WPA, enterprise logins or web sign-in pages.
 - **Time:** SNTP from `pool.ntp.org` gives UTC. Before that, another device of the group can say what time it is and in which zone. The offset is that of the picked time zone (§6.7, *Clock*). Without one it is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
@@ -1084,7 +1088,7 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | **M1: Record M4A** ✅ code complete | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
 | **M2: Record OPUS** ✅ code complete | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in M4A, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
 | **M3: Play** ✅ code complete | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
-| **M4: Polish** 🔶 first pass code complete | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC light on the RGB LED, screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
+| **M4: Polish** 🔶 first pass code complete | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, REC light on the RGB LED, screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M5: LE Audio** | LC3 unicast sink, Auracast "radio" |
 | **M6+** | Web manager, DJ mode, stem companion |
 

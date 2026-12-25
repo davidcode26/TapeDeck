@@ -2,7 +2,8 @@
 /*
  * The library: every .mp3 / .m4a / .opus under /sdcard/TapeDeck/Library/, in any folders.
  *
- * Built for many thousands of songs. Tags are read once and kept in /sdcard/TapeDeck/index.bin, so boot is one file read.
+ * Built for many thousands of songs. Tags are read once and kept in /sdcard/TapeDeck/Tables/songs.tbl (streamdb/flow.h), with what
+ * changed since as notes beside it, so boot is one file read.
  * Memory has some 100 bytes a song: what the lists are made and sorted with. Paths and titles are only on the card,
  * the titles once more in their order, in Tables/titles.tbl (streamdb/flow.h): a list by title reads them as they stand there.
  * library_scan() then compares the card with the index in the background: it only opens
@@ -82,7 +83,9 @@ bool     library_get(uint32_t id, lib_track_t *out);         /* path, title and 
 const char *library_path(uint32_t id, char *out);
 bool     library_is_at(uint32_t id, const char *path);       /* that is its file, or was. Without the card, like library_find */
 uint64_t library_path_hash(uint32_t id);     /* FNV-1a of its path */
-uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone */
+uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone. It counts its way there: library_in and library_order are for the usual questions */
+bool     library_in(uint32_t id);            /* it is there, and in the lists */
+int      library_order(uint32_t a, uint32_t b);      /* which comes first in browse order: below 0, a */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
 uint32_t library_add_copied(const char *path);       /* the same, of a music server's file. It stays as it was there, so that is noted beside the index */
 
@@ -163,6 +166,7 @@ const char *library_text(uint32_t id, lib_text_t what);
 const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */
+const char *library_from_name(uint32_t id);     /* where it came from, as the LIB_BY_ORIGIN shelf names it: "Radio", "Imported", … */
 /* Whether its folder has songs of its album only, so that a cover.jpg there is that album's. artists: they are of several */
 bool     library_own_folder(uint32_t id, bool *artists);
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
@@ -185,12 +189,18 @@ void     library_made_from(const char *dst, const char *src, bool same);
  * one finds what came since */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms);
 uint32_t library_files_between(uint32_t from, uint32_t to);          /* how many such files have ids from `from` up to, but not, `to` */
+/* What a song is known by wherever it is: its song, made of the track ID and the same for all its files (0: it has none yet), and its
+ * file. And the best file of a song */
+uint64_t library_song_key(uint32_t id);
+uint64_t library_file_key(uint32_t id);
+uint32_t library_of_song(uint64_t key);
 uint32_t library_of_file(uint64_t file);     /* its id, LIB_NONE if it isn't here any more */
 bool     library_one_song(uint64_t a, uint64_t b);   /* files of the same song */
-/* These two files sound the same: their songs become one, the one that was here first. Every file stays where it is. False if one of
+/* These two files sound the same: their songs become one, the one that was here first. Every file stays where it is, and nothing of
+ * the files is written anew: the pair goes into Tables/same.notes. False if one of
  * them isn't here any more, or if they are to stay two: recordings from a microphone, and what the workbench changed */
 bool     library_same(uint64_t a, uint64_t b);
-void     library_keep(void);                 /* writes the index, if that changed anything */
+void     library_keep(void);                 /* writes the pairs down, if there are new ones */
 /* How the song came here first: written down once, and copying or converting it changes nothing. false: nobody knows */
 typedef struct { uint8_t what; char from[64], when[24], device[40]; } lib_origin_t;      /* media_from_t; the station, the phone; ISO, "" if unknown */
 bool     library_origin(uint32_t id, lib_origin_t *out);
@@ -200,7 +210,8 @@ bool     library_origin(uint32_t id, lib_origin_t *out);
  * Not kept in the index: History has it. */
 void     library_heard(const char *path, const char *track, const char *artist, const char *title, uint32_t order);
 void     library_played(const char *path, const char *track, const char *artist, const char *title, uint32_t order, uint32_t times);   /* the same, all its plays at once; order: of the last */
-void     library_unheard(void);              /* forgets it for every song */
+void     library_unheard(void);              /* forgets it for every song: all of the history comes next, through library_played */
+void     library_heard_done(void);           /* that was all of it: it is summed up, and counts from now on. Until then the songs are as they were before */
 
 /* Play queue of every track shown: browse order, or shuffled with `first` (id) kept first.
  * Shuffled: songs never heard, then those heard longest ago, loosely: a song comes at most three eighths
@@ -210,6 +221,35 @@ uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed,
 /* Puts a list of songs in playing order, in place: as it is, wherever `first` is in it, or
  * shuffled with `first` at the front. Drops songs that are gone; returns how many are left. */
 uint32_t library_arrange(uint32_t *ids, uint32_t n, bool shuffle, uint32_t seed, uint32_t first);
+/* Every song that is shown, one after another in browse order, without a list of them: for play_queue.h. A song that is there more than
+ * once comes once: its best file, or `first` if that is one of them. Free it when done. */
+/* What came to the library and what went or became another song, since `*since`, which is brought up to now (0 at first: since the
+ * start). Returns how many are in out; LIB_NONE: more than are kept or than cap, so whatever was counted has to be counted anew */
+typedef struct { uint32_t id; bool came; } lib_change_t;
+uint32_t library_changes(uint32_t *since, lib_change_t *out, uint32_t cap);
+typedef struct lib_all lib_all_t;
+lib_all_t *library_all(bool shuffle, uint32_t first);
+/* The songs that are shown in the order of a shelf, item after item, from tables on the card: library_all_next, _prev, _end, _free.
+ * LIB_BY_PLAYS: as LIB_BY_SONG */
+lib_all_t *library_by(lib_by_t by);
+typedef struct { uint32_t i, j; } lib_at_t;                     /* a place in such a list, as long as it is open */
+lib_at_t   library_all_tell(const lib_all_t *a);
+void       library_all_seek(lib_all_t *a, lib_at_t at);
+void       library_all_letter(lib_all_t *a, char letter);      /* before the first filed under 'A'..'Z' or later; 0: before the first of all */
+bool       library_all_song(lib_all_t *a, uint32_t id);        /* before this song. false: it isn't among them, and it stands somewhere */
+bool       library_together(lib_by_t by, uint32_t a, uint32_t b);  /* on that shelf they are on one item */
+const char *library_item_name(lib_by_t by, uint32_t id, char *out);        /* what that item is filed under; out: LIB_TITLE_MAX */
+bool       library_all_next(void *all, uint32_t *id);           /* fits queue_next_fn */
+bool       library_all_prev(void *all, uint32_t *id);           /* the one before where it stands; library_all_next gives that one again */
+void       library_all_end(lib_all_t *a);                       /* behind the last one */
+void       library_all_free(lib_all_t *a);
+/* Where a song plays on a shuffled tape, 0 … UINT32_MAX: its own place, the same whatever else is on the tape, so songs can be added
+ * and taken off without the others moving. Songs never heard come first, then those heard longest ago, loosely: a song comes at most
+ * three eighths of the tape early. Another seed is another shuffle. */
+typedef struct lib_shuffle lib_shuffle_t;
+lib_shuffle_t *library_shuffle(uint32_t seed);
+uint32_t   library_shuffle_pos(void *shuffle, uint32_t id);     /* fits queue_pos_fn */
+void       library_shuffle_free(lib_shuffle_t *s);
 uint32_t library_probe_count(void);          /* files probed since init (tests: index hits) */
 
 #ifdef __cplusplus

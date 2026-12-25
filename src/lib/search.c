@@ -1,5 +1,5 @@
 #include "lib/search.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include <string.h>
 
 #define WORDS 8

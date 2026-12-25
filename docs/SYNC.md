@@ -20,7 +20,7 @@ Several Tape Decks (boards, iPhones, iPads, Macs) form a **group**. Everything t
 | **Names and places** offered when labelling | `labels.txt` | Nothing |
 | **Covers and lyrics** found online | `cover.jpg`, `Song.jpg`, `Song.lrc` | Beside the file. Small enough to send along, but a device may know a song without having its file (§7) |
 | **Soundscapes** | `Library/Soundscapes/*.scape` | Nothing: a few hundred bytes, so every device can have them all |
-| **Song list:** title, artist, album, genre, track, length, format | The tags; `index.bin` | Each device knows only its own songs |
+| **Song list:** title, artist, album, genre, track, length, format | The tags; `Tables/songs.tbl` | Each device knows only its own songs |
 | **Music server's address and login** | Flash (`server`) | A password: only between paired devices, and encrypted |
 
 New, and synced from the start: **how often each song was played** (§4).
@@ -29,11 +29,11 @@ New, and synced from the start: **how often each song was played** (§4).
 
 | What | Why |
 |---|---|
-| Volumes, speaker, microphone and its level, recording format, deck sounds, lamp | They belong to the hardware |
+| Volumes, speaker, microphone and its level, recording format, lamp | They belong to the hardware |
 | Wi-Fi networks, paired phones and speakers | The same. A board gets its Wi-Fi once, on its own screen |
 | Shuffle, repeat, what plays, and where it stopped | Two people may be listening. "Go on where the other one stopped" could come later |
 | Time zone and clock | The phone and the Mac follow the system's (`mac/zone.m`). A board takes both from the group (step 5) |
-| `index.bin`, small covers, copying and converting jobs, `power.csv` | Made by the device, for itself |
+| `Tables/songs.tbl` and its notes, small covers, copying and converting jobs, `power.csv` | Made by the device, for itself |
 
 ## 2. Two IDs: the song, and the file
 
@@ -106,7 +106,7 @@ History therefore writes down both IDs, the names as they were, and the song's l
 
 ### What is stored
 
-- **On each device,** a list of its files: file ID, track ID, path, format, length and size. `index.bin` has most of that, but it is thrown away and made again when it is damaged, and the file IDs would be lost with it. So the IDs
+- **On each device,** a list of its files: file ID, track ID, path, format, length and size. The songs table has most of that, but it is thrown away and made again when it is damaged, and the file IDs would be lost with it. So the IDs
   are in a small file of their own, to which lines are only added.
 - **Synced:** the songs (track ID, names, origin), and which device has which file of them, in which format. Not the paths: they mean nothing elsewhere. A board is asked for a song by its file ID.
 - **In the deck's own recordings** both IDs are also in the tags, so they survive moving, renaming and copying. Music from elsewhere is never written to. If such a file is moved, it is known again by its track ID, length and
@@ -156,7 +156,7 @@ The same prints can tell which song of one's own library is playing in the room.
 
 The search and what makes the prints are in the firmware as plain C, and run the same on a Mac. This print is the one to go on with; the 32 bits below were the first try.
 
-**The listening task** (`audio/ear`) has the on-board microphones while the deck is stopped and awake. Playing, recording or a USB microphone comes first and takes them away at once; deck sounds are off while it listens.
+**The listening task** (`audio/ear`) has the on-board microphones while the deck is stopped and awake. Playing, recording or a USB microphone comes first and takes them away at once.
 
 - **When it searches:** all the time while there is something to recognize, one search after the other, with no pause and no giving up. Whether there is goes not by loudness but by the tones themselves (`tones_worth`), over the last 5 to 10 s: in music, talk or birdsong a few things move, each with many of the 36 tones; in hiss, hum, a fan or a quiet room each tone goes its own way. As long as it is only that, neither the card nor the prints are touched. Tried: white, pink and brown noise, hum and a fan with a wobble never open it; talk, typing, a brook and rain on a roof do. With it no more songs are missed than without, and beside noise it saves two thirds or more of the searches.
 - **How far back:** each search begins with the last 40 s and looks at up to 49. It was 20 and 29 before. Tried with 2,314 songs, each after unknown music, 1,872 of them on for 30 s and 442 for 90 s:
@@ -443,7 +443,7 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 
 **How the paths are kept** (`lib/library`):
 
-- They were in `index.bin` all along. Now a song has only the place in there, its folder, which it shares with the others in it, and a number of 64 bits made of its path. That number finds a song by its path without reading anything, so a start with 50,000 songs still only looks at the folders.
+- They were in the index all along. Now a song has only the place in there, its folder, which it shares with the others in it, and a number of 64 bits made of its path. That number finds a song by its path without reading anything, so a start with 50,000 songs still only looks at the folders.
 - A path is read when a file is really opened: to play it, for its cover, lyrics, print or a tape. Lists on the screen don't need it.
 - New songs keep theirs in memory until the index has it, 2,000 at most while a card is read, and all of them only if the card can't be written to.
 - What is read is checked with that number. If the index is damaged or gone while the deck is on, a song has no path until the next start, but never a wrong one.
@@ -453,7 +453,24 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 
 **What an album's songs have in common** (`lib/library`): artist, album, genre, folder and the sort of file are in memory once for all songs that have the same, and a song points to them.
 
-**The titles** (`lib/library`): they are in `index.bin` with the paths, and once more in their order in `Tables/titles.tbl`, a list of `streamdb/flow`. Memory has the order as song numbers only.
+**The songs** (`lib/library`): `Tables/songs.tbl` is a list of `streamdb/flow` with a row for each song: path, title, size, date, IDs, and its tags. It took the place of `index.bin`, which is read once more and then removed.
+
+- **A change is a note.** A new song, a new name, a song that is gone: each is one row added to `Tables/songs.notes` and brought to the card at once, about 260 bytes. Nothing else is written for it. With 50,000 songs that took 1.2 ms on a Mac.
+- **The table is written anew** from itself and its notes when there are more than 128 notes and a 64th of the songs, about 900 at 50,000: read once from first to last, merged with the sorted notes, the last row of each song kept. The 13 MB of 50,000 songs took 0.16 s on a Mac. While a card is read for the first time it waits for more, 1,024 and an 8th, since songs come by the thousand then.
+- **At a start** the table is read once, and of a song with notes the last one counts. Those songs stay in memory until the table is written again, so at most some hundreds do.
+- **After a power cut** a note that was torn off is skipped, and a table that was just being replaced is whole under one of its two names. A table that is damaged otherwise is thrown away, and the card is read again as if for the first time.
+- **Two songs that are one** are a pair in `Tables/same.notes`: this track ID is that one from now on. No file's row is written anew for it. Whoever reads a track ID gets the one that counts.
+- **Not measured on a real card.** A path or title read alone is now a piece of the table of up to 64 rows, about 17 KB at 50,000 songs, where it was 4 KB before.
+
+**The orders** are tables too, so that memory needs no list of all songs: `Tables/titles.tbl` (by title), `Tables/order.tbl` (as the shelves have them: artist, album, track) and `Tables/tracks.tbl` (by song, the best file first). Each row's text is made so that plain byte order is the order wanted. Memory has only the songs these tables don't have yet: new and changed ones, and those of a server or another deck. Once there are more than 32 + 1/64 of the library of those, the three tables are written anew in one pass each. A table that can't be read is dropped and made again; until then all songs are in memory, as before.
+
+**How often a song was heard** is `Tables/heard.tbl`, made from the history at each start: a row for each song heard, with the count and when last. What is heard after that is in memory until the next start.
+
+**What plays** is said, not listed (`lib/pick.h`): a few *picks*, each of which takes songs by something they have: all of an artist, an album, a genre, a title, words as the search takes them, a tape by its name, or a plain list. A name is matched whole or by its words. The tape that plays is the songs of all picks, pick after pick, each song once.
+
+**Nobody holds that tape**, in memory or on the card (`play/play_queue`). The player has the picks and where it stands. Kept are the song that plays and the 31 after it, which is what a screen shows; when others are needed, the picks are read again from the library's tables. So a song that comes to the library, or to a tape that was picked, is on what plays without anything being updated. In order, a song's place is its number as the picks give it. Shuffled, it is a number between 0 and 2³², made from the song and the shuffle's seed, later the more lately the song was heard (as `heard.tbl` has it, which stays the same until the next start). So a song that is added goes between two others and one that is removed leaves a gap; nothing else moves. Row 20,000 of a shuffled tape is found by counting how many songs have a place in each 1024th of the range, then reading from there: two readings, and nothing sorted.
+
+**A list on the screen** of what picks take (`pick_view` for one, `picks_view` for several) reads the order table from where it stands, forwards or backwards, and keeps nothing of what it has passed.
 
 - **A list by title** reads its lines from the table, where they are beside each other: a screen of them is one or two short reads.
 - **A title that is known, or a letter,** is found by halving: some 16 looks, most of them short reads.
@@ -503,7 +520,7 @@ A group is a name and a long random **group key**. Whoever has the key belongs t
   Nothing is typed, and the system's own Bluetooth pairing isn't used: the board says it has neither keys nor a screen (*NoInputNoOutput*), and all of the security is Tape Deck's own. The iPhone's Camera app can scan it, too; then Tape Deck asks first. Without a camera, the group's code can be typed on the board.
 - **An iPhone, iPad or Mac joins (built):** *Settings › Tape Deck group* starts a group and shows its code, 16 letters and digits (80 bits by chance), also as a QR code. The others type it, or scan it with *SCAN ITS QR CODE*. The iPhone's own Camera app
   reads it, too: the code is a link, and since any web page can have such a link, Tape Deck asks before it joins.
-- **On the network (built):** the devices find each other with Bonjour under a name made of the key, which doesn't give the key away. Everything they say is sealed with ChaCha20-Poly1305 (`net/seal`), under a key made anew for each connection from the group's
+- **On the network (built):** the devices find each other with Bonjour under a name made of the key, which doesn't give the key away. Everything they say is sealed with ChaCha20-Poly1305 (NetKit's `seal`), under a key made anew for each connection from the group's
   key and a random number of each side.
 - **One pairing for each device**, not for each pair of them: any member can then wake and talk to all boards.
 - **Leaving:** taking a lost device out means a new key for the others.
@@ -515,7 +532,7 @@ Without a router or the internet, a board can be the network the others meet on.
 - **Switched on by hand**, on the group's page (*WI-FI*), or by an app over Bluetooth LE (§6, *USE A BOARD'S OWN WI-FI*). The board makes a Wi-Fi access point with WPA2, and ESP-IDF's DHCP server gives the others their addresses. The board itself is 192.168.4.1. What it costs in internal memory while it runs is to be measured.
 - **Joining:** the page shows a second QR code, the usual kind for a Wi-Fi network, which the iPhone's Camera app can join by. The name and password can also be read and typed. Both are made from the group key (`share_wifi`), so other boards of the group need neither: they join when they see it, after their saved networks.
 - **On a usual Wi-Fi, too:** the board knows that one's name and password as well, so the same page can show its QR code, to bring a phone or a guest onto it. Only after a tap: whoever scans it has the password.
-- **Finding each other:** the apps have Bonjour from the system. A board has to ask and answer by itself; `net/mdns_ask` can ask already, answering came with this step. The boards need that on any Wi-Fi. **Built:** `net/mdns_say` answers, `net/group_find` does both for the group; tried on a Mac against Apple's Bonjour, both ways.
+- **Finding each other:** the apps have Bonjour from the system. A board has to ask and answer by itself; MiniMDNS's `mdns_ask` can ask already, answering came with this step. The boards need that on any Wi-Fi. **Built:** `net/mdns_say` answers, `net/group_find` does both for the group; tried on a Mac against Apple's Bonjour, both ways.
 - **Syncing is the same** as on any other Wi-Fi, sealed with the group key. Being on the board's network alone gives nobody anything.
 - **One board makes the network, the others join.** To begin with, that board leaves its usual Wi-Fi meanwhile, so no radio or music server on it.
 - **It goes off by itself** once nobody has been on it for 10 minutes, to save the battery, and the board goes back to its usual Wi-Fi.
@@ -523,7 +540,7 @@ Without a router or the internet, a board can be the network the others meet on.
 
 ## 6. Waking a board's Wi-Fi
 
-*Built, not tried: `net/wake` (what is said), `bt/bt_near` (the board), `mac/near.m` (the apps).* With Bluetooth LE characteristics:
+*Built, not tried: NetKit's `wake` (what is said), `bt/bt_near` (the board), `mac/near.m` (the apps).* With Bluetooth LE characteristics:
 
 1. A board in a group advertises a short tag made from the key, and a number for all it has, about twice a second (every 546.25 ms, and every 152.5 ms while it shows its QR code). **Only while it is awake:** on a charger always, on battery while its screen is lit. Asleep its Bluetooth is off, and nobody can wake it.
 2. The app connects and reads the board's state: whether its Wi-Fi is on, whether it is busy, and a random number.

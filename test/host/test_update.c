@@ -2,7 +2,7 @@
 #include "app/update.h"
 #include "app/app_events.h"
 #include "app/awake.h"
-#include "net/net_hold.h"
+#include "netkit/net_hold.h"
 #include "net/net_wifi.h"
 #include "radio/fetch.h"
 #include "esp_ota_ops.h"

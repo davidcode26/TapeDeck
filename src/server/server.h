@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Music from a server in the house: finds it, and plays or copies what it has. Either it speaks Subsonic (server/subsonic.h, found by
- * net/mdns_ask.h, wants a login), or DLNA (server/dlna.h, no login; it is known by its udn, and looked for when it has moved).
+ * minimdns/mdns_ask.h, wants a login), or DLNA (server/dlna.h, no login; it is known by its udn, and looked for when it has moved).
  *
  * It is the user who connects and disconnects. While connected, the Wi-Fi is held, and the server's songs stand in the library as
  * "served" ones (lib/library.h): the player streams them (radio/radio.h). Its playlists are the sv_tape ones. Disconnected, they
@@ -45,6 +45,7 @@ bool       sv_connected(void);                                             /* sv
 int        sv_tape_count(void);                                            /* its playlists, those with songs */
 bool       sv_tape(int i, char *name, size_t cap);
 uint32_t   sv_tape_songs(int i, uint32_t **ids);                           /* malloc'd, for the library */
+uint32_t   sv_tape_named(const char *name, uint32_t **ids);                 /* the one of that name, for lib/pick.h; 0 and NULL: there is none, or it isn't connected */
 bool       sv_tape_get(int i, sub_album_t *out);                           /* for sv_get */
 
 /* ---- tapes with songs this server no longer has ---- */

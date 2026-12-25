@@ -15,7 +15,7 @@
 #include "freertos/task.h"
 #include "lib/prints.h"
 #include "net/near.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>

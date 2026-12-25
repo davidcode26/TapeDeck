@@ -187,6 +187,32 @@ bool library_has(uint32_t id) { return id < SONGS; }
 uint32_t library_count(void) { return SONGS; }
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)cap; (void)sh; (void)seed; (void)first; CHECK(0); return 0; }
 uint32_t library_arrange(uint32_t *ids, uint32_t n, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)sh; (void)seed; (void)first; return n; }
+lib_all_t *library_all(bool sh, uint32_t first) { (void)sh; (void)first; CHECK(0); return NULL; }
+bool library_all_next(void *a, uint32_t *id) { (void)a; (void)id; return false; }
+void library_all_free(lib_all_t *a) { (void)a; }
+bool library_all_prev(void *a, uint32_t *id) { (void)a; (void)id; return false; }
+void library_all_end(lib_all_t *a) { (void)a; }
+uint32_t library_find(const char *path) { (void)path; return LIB_NONE; }
+const char *library_from_name(uint32_t id) { (void)id; return ""; }
+lib_all_t *library_by(lib_by_t by) { (void)by; return NULL; }           /* the shelves' views: nothing here looks at shelves */
+bool library_together(lib_by_t by, uint32_t a, uint32_t b) { (void)by; return a == b; }
+lib_at_t library_all_tell(const lib_all_t *a) { (void)a; return (lib_at_t){ 0, 0 }; }
+void library_all_seek(lib_all_t *a, lib_at_t at) { (void)a; (void)at; }
+void library_all_letter(lib_all_t *a, char c) { (void)a; (void)c; }
+bool library_all_song(lib_all_t *a, uint32_t id) { (void)a; (void)id; return false; }
+uint64_t library_song_key(uint32_t id) { (void)id; return 0; }
+uint64_t library_file_key(uint32_t id) { (void)id; return 0; }
+uint32_t library_of_song(uint64_t k) { (void)k; return LIB_NONE; }
+uint32_t library_of_file(uint64_t k) { (void)k; return LIB_NONE; }
+uint32_t library_changes(uint32_t *since, lib_change_t *out, uint32_t cap) { (void)since; (void)out; (void)cap; return 0; }
+lib_shuffle_t *library_shuffle(uint32_t seed) { (void)seed; return NULL; }
+uint32_t library_shuffle_pos(void *s, uint32_t id) { (void)s; return id; }
+void library_shuffle_free(lib_shuffle_t *s) { (void)s; }
+void library_reading(bool on) { (void)on; }
+const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return ""; }
+const char *library_title(uint32_t id, char *out) { (void)id; out[0] = 0; return out; }
+uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids) { (void)dir; (void)name; *ids = NULL; return 0; }
+bool search_same(const char *name, const char *words) { (void)name; (void)words; return false; }
 cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len) { (void)t; (void)img; (void)len; return COVER_NONE; }
 void bt_avrc_play_set_track(const td_now_playing_t *np) { (void)np; }
 void bt_avrc_play_set_status(td_play_state_t st, uint32_t ms) { (void)st; (void)ms; }

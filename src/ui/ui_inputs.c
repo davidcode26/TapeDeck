@@ -149,7 +149,7 @@ lv_obj_t *ui_inputs_create(void)
     lv_obj_set_style_bg_color(v.scr, C_FACE, 0);
     lv_obj_set_scrollable(v.scr, false);
     lv_obj_t *bar = up_box(v.scr, 0, 0, UI_W, 48, C_BAR, 0);
-    up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
+    { lv_obj_t *l; up_tape_icon(up_button(bar, 8, 8, 108, 32, "DECK", &l, on_back, NULL), l); }
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "INPUTS");
     v.name = up_text(bar, 226, 15, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
     v.what = up_text(v.scr, 16, 65, 350 + UI_MORE, &lv_font_montserrat_14, C_AMBER, "");

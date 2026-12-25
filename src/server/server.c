@@ -6,8 +6,8 @@
 #include "audiofiles/bigfile.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
-#include "net/mdns_ask.h"
-#include "net/net_hold.h"
+#include "minimdns/mdns_ask.h"
+#include "netkit/net_hold.h"
 #include "net/net_wifi.h"
 #include "audiofiles/media_read.h"
 #include "play/player.h"
@@ -1849,6 +1849,18 @@ bool sv_tape(int i, char *name, size_t cap)
     if (ok) snprintf(name, cap, "%s", s_tapes[i].name);
     unlock();
     return ok;
+}
+
+uint32_t sv_tape_named(const char *name, uint32_t **ids)
+{
+    *ids = NULL;
+    if (!s_lock) return 0;
+    uint32_t n = 0;
+    lock();
+    for (int i = 0; i < s_n_tapes && !*ids; i++)
+        if (!strcmp(s_tapes[i].name, name) && (*ids = malloc((s_tapes[i].n + 1) * sizeof **ids))) memcpy(*ids, s_tapes[i].ids, (n = s_tapes[i].n) * sizeof **ids);
+    unlock();
+    return n;
 }
 
 uint32_t sv_tape_songs(int i, uint32_t **ids)

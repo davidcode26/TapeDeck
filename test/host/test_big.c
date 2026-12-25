@@ -1,5 +1,6 @@
 /* A large MP3 collection:  test_big DIR   (made by make_big.py: 400 artists x 5 albums x 10 songs) */
 #include "lib/library.h"
+#include "songs_files.h"
 #include <malloc/malloc.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@ int main(int argc, char **argv)
     char lib[400], idx[400];
     snprintf(lib, sizeof lib, "%s/Library", argv[1]);
     snprintf(idx, sizeof idx, "%s/index.bin", argv[1]);
-    remove(idx);
+    songs_forget(idx);
     size_t h0 = heap();
     double t0 = now();
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 20000 && library_probe_count() == 20000);
@@ -94,6 +95,7 @@ int main(int argc, char **argv)
     }
     CHECK(__builtin_popcount(firsts) > 8);          /* and it is still a shuffle */
     library_unheard();
+    library_heard_done();
     CHECK(library_arrange(q, 80, true, 3, 17) == 80 && q[0] == 17);
     free(once);
     free(paths);

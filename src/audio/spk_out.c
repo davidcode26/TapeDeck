@@ -1,5 +1,4 @@
 #include "audio/spk_out.h"
-#include "audio/deck_sounds.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/voice_mix.h"
@@ -118,7 +117,6 @@ static void stop(void)                      /* lock held */
     s_running = false;
     xSemaphoreTake(s_done, portMAX_DELAY);
     esp_codec_dev_close(board_codec());
-    deck_sounds_hold(false);
 }
 
 static bool ready(void)
@@ -159,7 +157,7 @@ bool spk_out_start(void)
     if (!s_selected) return false;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (!s_running) mic_ear(NULL);          /* one codec for both */
-    if (s_selected && !s_running && deck_sounds_hold(true)) {
+    if (s_selected && !s_running) {
         esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 2, .sample_rate = SPK_RATE };
         bool open = esp_codec_dev_open(board_codec(), &fs) == ESP_CODEC_DEV_OK;
         vm_reset(s_vm);
@@ -169,7 +167,6 @@ bool spk_out_start(void)
         if (!s_running) {
             ESP_LOGE(TAG, "the speaker didn't start");
             if (open) esp_codec_dev_close(board_codec());
-            deck_sounds_hold(false);
         }
     }
     bool ok = s_running;

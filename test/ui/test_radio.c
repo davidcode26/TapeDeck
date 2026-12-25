@@ -137,11 +137,11 @@ static void on_the_deck(void)
     OK(sees("PLAYING"));
     turned(d); OK(!d[0] && !d[1]);                                   /* no tape runs */
     strcpy(r.title, "Paper Lanterns"); strcpy(r.artist, "Juniper Heights"); ui_set_now_playing(&r); run(600); shot("radio_song");
-    OK(!sees("SPLIT") && sees("VOL+"));
+    OK(!sees("SPLIT") && !sees("VOL+") && sees("VOLUME") && sees(LV_SYMBOL_SHUFFLE));          /* the volume is in the window; SHUFFLE has SPLIT's place */
     ui_set_taping(true, false); run(900); shot("radio_taping");
     OK(sees("RECORDING"));
     /* SPLIT has its place, and the volume is in the window */
-    OK(sees("SPLIT") && !sees("VOL+") && sees("VOLUME"));
+    OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE) && sees("VOLUME"));
     s_last = -1; tap_text("SPLIT"); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_SPLIT);
     s_last = -1; tap_text(LV_SYMBOL_MINUS); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_VOL_DOWN);
     turned(d); OK(d[0] > 0 && d[1] > 0 && d[0] != d[1]);             /* one reel is fuller */
@@ -151,7 +151,7 @@ static void on_the_deck(void)
     run(20000); turned(d); OK(d[0] > d[1]);                          /* longer than it said: wound over, and no further */
     r.duration_ms = 0;
     ui_set_taping(true, true); run(400); OK(sees("REC PAUSE"));
-    ui_set_taping(false, false); run(300); OK(!sees("SPLIT") && sees("VOL+") && !sees("VOLUME")); ui_notice("The SD card is full: the tape has ended"); run(6500); shot("radio_card_full");
+    ui_set_taping(false, false); run(300); OK(!sees("SPLIT") && sees("VOLUME")); ui_notice("The SD card is full: the tape has ended"); run(6500); shot("radio_card_full");
     OK(sees("The SD card is full"));                                 /* stays */
     ui_notice(NULL); run(300); OK(!sees("The SD card is full"));
     s_last = -1;

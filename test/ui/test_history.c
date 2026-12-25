@@ -44,7 +44,7 @@ int main(void)
     history_recorded(k[2].title, k[2].artist, k[2].album, k[2].path, 200000, 0);
     hist_test_now = NOON;
 
-    ui_show_history(); run(500); shot("hist_today"); OK(sees("  DECK") && !sees("LIBRARY"));
+    ui_show_history(); run(500); shot("hist_today"); OK(sees("DECK") && !sees("LIBRARY"));
     OK(sees("December") && sees("Tuesday, December 22") && sees("of music this month"));
     OK(sees(k[1].title) && sees("Lost Tape") && sees("REC"));
     const td_list_req_t *l = WITH(td_list_req_t);
@@ -56,11 +56,11 @@ int main(void)
     tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n == 3);       /* without the one that is gone */
     tap_text(k[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == k[1].id);
     tap_text("Lost Tape"); OK(quiet());
-    tap_text("  DECK"); OK(posted(TD_EVT_UI_DECK));
-    ui_show_browse(); run(500); ui_show_history(); run(500); shot("hist_from_library"); OK(!sees("  DECK"));      /* back to where it was opened */
+    tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
+    ui_show_browse(); run(500); ui_show_history(); run(500); shot("hist_from_library"); OK(!sees("DECK") && sees("LIBRARY"));      /* back to where it was opened */
     tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE));
     s_state = DECK_RECORDING; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK)); s_state = DECK_STOPPED;
-    ui_show_deck(); run(500); ui_show_history(); run(500); OK(sees("  DECK"));
+    ui_show_deck(); run(500); ui_show_history(); run(500); OK(sees("DECK") && !sees("LIBRARY"));
     ui_history_mark_playing(k[1].id); run(200); shot("hist_playing"); OK(sees(k[1].title) && sees("December"));
     ui_history_mark_playing(LIB_NONE);
 
@@ -71,7 +71,7 @@ int main(void)
     OK(sees("Just Now") && sees("Playing now  \xE2\x80\xA2  Somebody") && sees("12:00 PM") && first_of("Just Now", "11:00 AM") && sees("Lost Tape"));
     s_last = -1; tap_text("Just Now"); OK(posted(TD_EVT_UI_DECK));
     tap_text("RECENT"); OK(first_of("11:00 AM", "Just Now")); tap_text("RECENT"); OK(first_of("Just Now", "11:00 AM"));
-    tap_nth(LV_SYMBOL_LEFT, 1); run(300); OK(!sees("Just Now")); tap_text(LV_SYMBOL_RIGHT); run(300); OK(sees("Just Now"));
+    tap_nth(LV_SYMBOL_LEFT, 0); run(300); OK(!sees("Just Now")); tap_text(LV_SYMBOL_RIGHT); run(300); OK(sees("Just Now"));
     s_cfg.history = false; ui_settings_changed(); run(300); OK(!sees("Just Now")); s_cfg.history = true; ui_settings_changed(); run(300); OK(sees("Just Now"));
     ui_set_nearby(NULL, "", LIB_NONE); run(100); OK(sees("Just Now"));            /* that is something else */
     ui_set_play_state(TD_PLAY_STOPPED); run(300); OK(!sees("Just Now") && sees("11:00 AM"));
@@ -82,10 +82,10 @@ int main(void)
     ui_set_nearby(NULL, "", LIB_NONE); run(300); OK(!sees("From the Kitchen"));
 
     tap_text("RECENT"); OK(first_of("9:03 AM", "11:00 AM"));
-    tap_nth(LV_SYMBOL_LEFT, 1); run(300); shot("hist_november");     /* the first is DECK's */
+    tap_nth(LV_SYMBOL_LEFT, 0); run(300); shot("hist_november");     /* DECK has a cassette, no arrow */
     OK(sees("November") && !sees("December"));
     tap_text(LV_SYMBOL_RIGHT); run(300); OK(first_of("11:00 AM", "9:03 AM"));       /* only that day was turned round */
-    tap_nth(LV_SYMBOL_LEFT, 1); run(300);
+    tap_nth(LV_SYMBOL_LEFT, 0); run(300);
     tap_text(LV_SYMBOL_RIGHT); run(300); OK(sees("December"));
 
     s_last = -1;

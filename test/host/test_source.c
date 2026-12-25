@@ -1,5 +1,6 @@
 /* Where a song is from: in its tag, worked out for older recordings, noted for a server's copies, and as shelves. */
 #include "lib/library.h"
+#include "songs_files.h"
 #include "audiofiles/media_read.h"
 #include "audiofiles/flac_file.h"
 #include "rec/rec_files.h"
@@ -7,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 static char s_lib[400], s_p[600];
 static const char *at(const char *n) { snprintf(s_p, sizeof s_p, "%s/%s", s_lib, n); return s_p; }
@@ -56,23 +58,23 @@ int main(int argc, char **argv)
     library_shelf_free(&sh);
 
     CHECK(!library_init_at(s_lib, idx) && library_probe_count() == 0); all_right();                     /* from the index */
-    CHECK(!remove(idx) && !library_init_at(s_lib, idx) && library_probe_count() == 8); all_right();      /* and without it */
+    songs_forget(idx);
+    CHECK(!library_init_at(s_lib, idx) && library_probe_count() == 8); all_right();      /* and without it */
 
     /* an index from before: the songs keep their ids, each file is looked into once */
     uint32_t ids[8]; static const char *const all[] = { "a/r/radio.flac", "a/l/live.wav", "a/b/bt.flac", "a/l/oldlive.wav", "a/b/oldbt.flac", "x/y/theirs.flac", "x/y/edited.wav", "s/s/copy.flac" };
     for (int i = 0; i < 8; i++) ids[i] = library_find(at(all[i]));
-    static uint8_t b[65536], o[65536];
-    FILE *f = fopen(idx, "rb"); CHECK(f); const size_t n = fread(b, 1, sizeof b, f); fclose(f);
-    size_t p = 8, q = 8;
-    memcpy(o, b, 8); o[4] = 3;
-    while (p < n) {
-        CHECK(b[p] == 1);
-        memcpy(o + q, b + p, 1 + 31); p += 1 + 31 + 1 + 28; q += 1 + 31;      /* without where from, and the IDs */
-        for (int k = 0; k < 6; k++) { const size_t l = 1u + b[p]; memcpy(o + q, b + p, l); p += l; q += l; }
-    }
-    CHECK(p == n && (f = fopen(idx, "wb"))); CHECK(fwrite(o, 1, q, f) == q && !fclose(f));
+    old_index_t o;                                 /* without where from, and the IDs */
+    lib_track_t t;
+    uint32_t last = 0;
+    for (int i = 0; i < 8; i++) if (ids[i] > last) last = ids[i];
+    songs_forget(idx);
+    CHECK(old_index_begin(&o, idx, 3));
+    for (uint32_t id = 0; id <= last; id++) old_index_song(&o, library_get(id, &t) ? &t : NULL, NULL, 0, 0);
+    CHECK(old_index_end(&o));
     CHECK(!library_init_at(s_lib, idx) && library_count() == 8 && library_probe_count() == 8); all_right();
     for (int i = 0; i < 8; i++) CHECK(library_find(at(all[i])) == ids[i]);
+    CHECK(access(idx, F_OK));                      /* it is in the table now */
     CHECK(!library_init_at(s_lib, idx) && library_probe_count() == 0); all_right();
 
     /* a station's songs are one album, though each lies in its artist's folder; others need the same folder too */
@@ -91,13 +93,19 @@ int main(int argc, char **argv)
     snprintf(c, sizeof c, "sources: ok"); puts(c);
 
     /* soundscapes have a shelf of their own, also when the index had them as imported */
-    f = fopen(at("x/y/sea.scape"), "wb"); CHECK(f && fputs("scene = surf\ntitle = Sea\nlength = 7 days\n", f) >= 0 && !fclose(f));
+    FILE *f = fopen(at("x/y/sea.scape"), "wb"); CHECK(f && fputs("scene = surf\ntitle = Sea\nlength = 7 days\n", f) >= 0 && !fclose(f));
     CHECK(library_add(at("x/y/sea.scape")) != LIB_NONE && from("x/y/sea.scape") == FROM_SCAPE);
     CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5, LIB_ROOM), "Soundscapes")); library_shelf_free(&sh);
-    CHECK(!library_init_at(s_lib, idx));
-    f = fopen(idx, "rb"); CHECK(f); const size_t m = fread(b, 1, sizeof b, f); fclose(f);
-    int found = 0; for (size_t k = 0; k + 1 < m; k++) if (b[k] == MF_SCAPE && b[k + 2] == FROM_SCAPE) { b[k + 2] = FROM_IMPORTED; found++; break; }
-    CHECK(found == 1); f = fopen(idx, "wb"); CHECK(f && fwrite(b, 1, m, f) == m && !fclose(f));
+    const uint32_t sea = library_find(at("x/y/sea.scape"));
+    CHECK(old_index_begin(&o, idx, 4));
+    for (uint32_t id = 0; id <= sea; id++) {
+        const bool is = library_get(id, &t);
+        if (id == sea) t.from = FROM_IMPORTED;
+        old_index_song(&o, is ? &t : NULL, NULL, 0, 0);
+    }
+    CHECK(old_index_end(&o));
+    char tb[700];
+    remove(songs_file(idx, "songs.tbl", tb, sizeof tb)); remove(songs_file(idx, "songs.notes", tb, sizeof tb));
     CHECK(!library_init_at(s_lib, idx) && from("x/y/sea.scape") == FROM_SCAPE); all_right();
     return 0;
 }

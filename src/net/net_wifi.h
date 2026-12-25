@@ -6,8 +6,8 @@
  *
  * Changes are announced as TD_EVT_WIFI, the time from the internet as TD_EVT_UTC.
  */
-#include "net/net_brain.h"
-#include "net/net_hold.h"
+#include "netkit/net_brain.h"
+#include "netkit/net_hold.h"
 
 typedef struct {
     net_state_t   state;

@@ -2,7 +2,7 @@
 /*
  * Both boards have an ES8389 for the speaker and the two microphones. It is one chip on one
  * I2S port, and creating a driver for it resets it, so there is a single device for both
- * directions, opened by one user at a time (audio/deck_sounds or audio/mic).
+ * directions, opened by one user at a time (audio/spk_out or audio/mic).
  */
 #include "driver/i2c_master.h"
 #include "esp_codec_dev.h"

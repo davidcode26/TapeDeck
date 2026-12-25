@@ -1,9 +1,9 @@
 /* Covers from the internet: what is asked, which albums are taken, and the file that comes of it. */
 #include "radio/art.h"
 #include "radio/fetch.h"
-#include "lib/art_find.h"
+#include "musicweb/art_find.h"
 #include "app/app_events.h"
-#include "net/net_hold.h"
+#include "netkit/net_hold.h"
 #include "net/net_wifi.h"
 #include <stdatomic.h>
 #include <sys/stat.h>

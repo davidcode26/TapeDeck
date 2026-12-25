@@ -5,7 +5,7 @@
 #include "lib/labels.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
-#include "net/net_brain.h"
+#include "netkit/net_brain.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>

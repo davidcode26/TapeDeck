@@ -67,29 +67,27 @@ static void shelves(void)
         NEED(library_get(a, &t)); for (uint32_t i = 1; i < 13; i++) library_heard(t.path, "", "", "", 100 + i);
         if (b != LIB_NONE && library_get(b, &t)) library_heard(t.path, "", "", "", 300);
         view("SONGS"); run(300); view("MOST PLAYED"); run(500); covers(); shot("lib_plays"); OK(sees("12 plays") && !sees("Nothing has been played yet"));
-        library_unheard();
+        library_unheard(); library_heard_done();
     }
     view("GENRES"); run(500);
     OK(sees("Synthwave") && sees("2 songs"));
     tap_text("Indie"); run(500); OK(sees("Echo Park") && sees("Vetrarn") && !sees("Synthwave") && sees("ADD ALL")); shot("lib_genre");
-    tap_text("ADD ALL"); run(300); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->mix && WITH(td_list_req_t)->n > 1); OK(!sees("ADD ALL") && sees("IN YOUR MIX")); shot("lib_all");
-    tap_text("IN YOUR MIX"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->n); OK(sees("ADD ALL") && sees("for a mix"));           /* and out again */
-    /* the keys: PLAY starts a mix that isn't in, and is PLAY and PAUSE otherwise */
-    const td_key_event_t *k = WITH(td_key_event_t);
-    s_last = -1; tap(RIGHT(256), 454); OK(quiet());                                /* nothing plays: nothing to go back in */
-    tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PLAY);
-    s_state = DECK_PLAYING; run(400); shot("lib_keys");
-    tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE);
-    tap(RIGHT(256), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_REW); tap(RIGHT(360), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_FF);
-    tap_text("ADD ALL"); run(400); shot("lib_mix_waits");
-    tap(RIGHT(308), 454); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->mix && !WITH(td_list_req_t)->shuffle);
-    s_mix_in = true; run(400); tap(RIGHT(308), 454); OK(posted(TD_EVT_KEY) && k->key == TD_KEY_PAUSE); shot("lib_mix_plays");
-    s_state = DECK_RECORDING; run(400); s_last = -1; tap(RIGHT(308), 454); OK(quiet());
+    tap_text("ADD ALL"); run(300); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->mix && WITH(td_list_req_t)->npicks > 1 && !WITH(td_list_req_t)->n);        /* each song as a pick, no list */ OK(!sees("ADD ALL") && sees("IN YOUR MIX")); shot("lib_all");
+    tap_text("IN YOUR MIX"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->npicks); OK(sees("ADD ALL") && sees("MIX:  tap"));           /* and out again */
+    /* ALL / none turns the mix inside out: what was on it is what is left out of everything, and back. CLEAR puts all of it back */
+    tap_text("ADD ALL"); run(400); shot("lib_mix_waits"); OK(!sees("DECK ") && sees("CLEAR") && sees("SAVE TAPE"));
+    tap_text("ALL / none"); run(300); shot("lib_keys");
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks > 2 && WITH(td_list_req_t)->picks[0].by == PICK_ALL && !WITH(td_list_req_t)->picks[0].except && WITH(td_list_req_t)->picks[1].except);
+    OK(sees("everything") && sees("ADD ALL") && !sees("IN YOUR MIX"));
+    tap_text("ALL / none"); run(300); shot("lib_mix_plays");
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks > 1 && WITH(td_list_req_t)->picks[0].by != PICK_ALL && !WITH(td_list_req_t)->picks[0].except && sees("IN YOUR MIX"));
+    tap_text("CLEAR"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->npicks && sees("ADD ALL"));
+    tap_text("ADD ALL"); run(300);
     s_state = DECK_STOPPED; s_mix_in = false; tap_text("IN YOUR MIX"); run(300); s_last = -1;
     tap_text("Echo Park"); run(500); OK(sees("Analog Hearts"));
-    s_last = -1; tap_text(LV_SYMBOL_LEFT "  BACK"); run(500); OK(!sees("Analog Hearts") && sees("Vetrarn") && !sees("Synthwave"));     /* case, albums of the genre, genres, deck */
-    tap_text(LV_SYMBOL_LEFT "  BACK"); run(500); OK(sees("Synthwave") && !sees("ADD ALL") && quiet());
-    tap(134, 24); run(300); OK(sees("Synthwave") && quiet());                      /* BACK rests: nowhere to go */
+    s_last = -1; tap_text("BACK TO RACK"); run(500); OK(!sees("Analog Hearts") && sees("Vetrarn") && !sees("Synthwave"));     /* case, albums of the genre, genres */
+    tap_text(LV_SYMBOL_LEFT "  Indie"); run(500); OK(sees("Synthwave") && !sees("ADD ALL") && quiet());
+    tap(48, 24); run(300); OK(posted(TD_EVT_UI_DECK) && !sees(LV_SYMBOL_LEFT "  BACK")); s_last = -1;      /* the top left is DECK, with its cassette */
     tap_text("Indie"); run(500); view("GENRES"); run(500); OK(sees("Synthwave"));
     view("SONGS"); run(500); covers(); shot("lib_songs");
     OK(sees("Analog Hearts") && !sees("Synthwave"));
@@ -103,7 +101,7 @@ static void shelves(void)
         OK(c.red > 200 && c.green > 200);
     }
     tap_text("HISTORY"); OK(posted(TD_EVT_UI_HISTORY));
-    tap_text("SHUFFLE"); OK(posted(TD_EVT_UI_SHUFFLE));
+    OK(!sees("SHUFFLE") && !sees("REPEAT") && !sees(LV_SYMBOL_PLAY) && !sees("NO SPEAKER"));      /* those are the deck's */
 
     /* a case, and back into the rack */
     tap_text("FM Summer"); run(600); covers(); shot("lib_case");
@@ -111,45 +109,90 @@ static void shelves(void)
     tap_text("Porch Light"); run(300);
     OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_title(WITH(td_list_req_t)->first, LIB_ROOM), "Porch Light Avenue in the Rain"));
     tap_text("ADD TO MIX"); OK(sees("IN YOUR MIX"));
-    s_last = -1; tap_text(LV_SYMBOL_LEFT "  BACK"); run(500);                              /* one step, not to the deck */
-    OK(quiet() && !sees("Midnight Static") && sees("MIX:  2 songs")); shot("lib_mix");
+    s_last = -1; tap_text("BACK TO RACK"); run(500);                              /* one step, not to the deck */
+    OK(quiet() && !sees("Midnight Static") && sees("MIX:  your songs")); shot("lib_mix");
     tap_text("FM Summer"); run(600); OK(sees("Midnight Static")); view("ALBUMS"); run(500); OK(!sees("Midnight Static"));       /* the tab one is on */
     tap_text("FM Summer"); run(600); tap_text("BACK TO RACK"); run(500); OK(!sees("Midnight Static"));
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
     tap_text("FM Summer"); run(600); tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); tap_text("BACK TO RACK"); run(500);       /* from inside a case as well */
     tap_text("SAVE TAPE"); OK(posted(TD_EVT_UI_SAVE_LIST) && WITH(td_list_req_t)->n == 2);
-    tap_text("PUT ALL BACK"); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->n);
+    tap_text("CLEAR"); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->npicks);
+    /* ALL puts everything on the mix as one pick, not as its songs; CLEAR takes it off again */
+    OK(sees("MIX:  tap")); tap_text("ALL / none"); run(300);
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->mix && WITH(td_list_req_t)->npicks == 1 && WITH(td_list_req_t)->picks[0].by == PICK_ALL && !WITH(td_list_req_t)->n);
+    OK(sees("MIX:  everything") && sees("CLEAR") && !sees("MIX:  tap") && !sees(LV_SYMBOL_OK)); shot("lib_everything");       /* the tabs say minus now */
+    /* with everything on it, a tap on an artist's tick takes that artist out of it: a pick that leaves out. Again, and they are back */
+    view("ARTISTS"); run(500);
+    tap_nth(LV_SYMBOL_MINUS, 0); run(300);                 /* the first one: Bjork */
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks == 2 && WITH(td_list_req_t)->picks[1].by == PICK_ARTIST && WITH(td_list_req_t)->picks[1].except && !WITH(td_list_req_t)->picks[0].except);
+    OK(sees("MIX:  everything, without Bjork")); shot("lib_without");
+    OK(sees(LV_SYMBOL_OK) && !sees(LV_SYMBOL_PLUS));          /* taken out: a tick */
+    tap_text(LV_SYMBOL_OK); run(300); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks == 1 && sees("MIX:  everything") && !sees("without") && !sees(LV_SYMBOL_OK));
+    tap_text("ALL / none"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->npicks && sees("MIX:  tap"));        /* none, and nothing was taken out: nothing is on it */
 }
 
 /* as from a keyboard; the list follows a moment later */
-static lv_obj_t *field_in(lv_obj_t *o)
+/* the blank of the filter's page whose hint begins so */
+static lv_obj_t *blank(lv_obj_t *o, const char *hint)
 {
-    if (lv_obj_check_type(o, &lv_textarea_class)) return o;
-    for (int32_t i = (int32_t)lv_obj_get_child_count(o) - 1; i >= 0; i--) { lv_obj_t *t = field_in(lv_obj_get_child(o, i)); if (t) return t; }
+    if (lv_obj_check_type(o, &lv_textarea_class) && !strncmp(lv_textarea_get_placeholder_text(o), hint, strlen(hint))) return o;
+    for (int32_t i = (int32_t)lv_obj_get_child_count(o) - 1; i >= 0; i--) { lv_obj_t *t = blank(lv_obj_get_child(o, i), hint); if (t) return t; }
     return NULL;
 }
-static void type(const char *w) { lv_obj_t *t = field_in(lv_screen_active()); NEED(t); for (; *w; w++) { lv_textarea_add_char(t, (uint8_t)*w); run(30); } run(300); }
+/* the list of origins on the filter's screen */
+static lv_obj_t *origins(lv_obj_t *o)
+{
+    if (lv_obj_check_type(o, &lv_dropdown_class)) return o;
+    for (int32_t i = (int32_t)lv_obj_get_child_count(o) - 1; i >= 0; i--) { lv_obj_t *t = origins(lv_obj_get_child(o, i)); if (t) return t; }
+    return NULL;
+}
+static void type_in(const char *hint, const char *w)
+{
+    lv_obj_t *t = blank(lv_screen_active(), hint);
+    NEED(t);
+    lv_obj_send_event(t, LV_EVENT_CLICKED, NULL);            /* tapped: the keyboard is its */
+    for (; *w; w++) { lv_textarea_add_char(t, (uint8_t)*w); run(30); }
+    run(300);
+}
 
+/* FILTER: the lists show only what has what the blanks say, on every one of them, until it is tapped again */
 static void searching(void)
 {
     ui_show_browse(); run(400); view("ALBUMS"); run(400);
-    s_last = -1; tap_text("SEARCH"); run(300); OK(sees("Type a part of")); shot("search_empty");
-    tap(WIDE(110), 285); run(300); OK(!sees("Type a part of"));                                    /* the keyboard's own keys */
-    tap(RIGHT(733), 24); run(300); OK(sees("Type a part of"));                                     /* the cross */
-    type("har"); shot("search_words"); OK(sees("Harbour Lights") && sees("Copper Harbour") && !sees("Analog Hearts"));
-    tap_text("Copper Harbour"); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_title(WITH(td_list_req_t)->first, LIB_ROOM), "Copper Harbour"));
-    ui_browse_mark_playing(library_find_song("Winter Parade", "Copper Harbour")); run(100); OK(sees("Harbour Lights")); shot("search_plays");      /* it stays */
-    tap(MID(362), 78); run(100); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->n == 1);
-    tap(RIGHT(733), 24); type("bjork"); OK(sees("Artist") && sees("Hopp")); shot("search_artist");
-    tap(WIDE(768), 455); run(300); shot("search_no_keys"); OK(sees("Hopp"));                       /* the keyboard's OK: away with it */
-    tap(300, 24); run(300); type("x"); OK(sees("Nothing like that")); shot("search_none");
-    tap(RIGHT(733), 24); type("seafoam"); tap_text("Artist"); run(600); OK(sees("Harbour Lights") && sees("BACK TO RACK")); shot("search_to_artist");      /* one album: its case */
-    tap_text("BACK TO RACK"); run(400); OK(sees("Winter Parade"));
-    tap_text("SEARCH"); run(300); OK(sees("Artist")); tap(RIGHT(733), 24); type("fm"); tap_text("Album"); run(600); OK(sees("Midnight Static")); shot("search_to_album");      /* the words had stayed */
-    tap_text(LV_SYMBOL_LEFT "  BACK"); run(400); OK(!sees("Midnight Static"));
-    tap_text("SEARCH"); run(300); tap(RIGHT(733), 24); run(200); tap(134, 24); run(300); OK(quiet() && !sees("Type a part of"));
-    tap_text("SEARCH"); run(300); tap(48, 24); run(300); OK(posted(TD_EVT_UI_DECK) && !sees("Type a part of"));
-    tap_text("PUT ALL BACK"); run(200); s_last = -1; ui_browse_mark_playing(LIB_NONE);
+    s_last = -1; tap_text("FILTER"); run(300); OK(sees("The lists show only") && sees("Origin") && sees("Genre")); shot("filter_blanks");
+    tap_text(LV_SYMBOL_OK "  FILTER"); run(200); OK(sees("Fill in a blank first"));
+    type_in("Artist", "dial"); shot("filter_typed");
+    tap_text(LV_SYMBOL_OK "  FILTER"); run(500);
+    OK(sees("FM Summer") && !sees("Echo Park") && !sees("Saltwater") && sees("Artist: \"dial\"") && !sees("The lists show only")); shot("filter_albums");
+    view("ARTISTS"); run(500); OK(sees("The Dial Tones") && !sees("Winter Parade") && sees("Artist: \"dial\""));       /* it stays, whichever list */
+    view("SONGS"); run(500); OK(sees("Midnight Static") && !sees("Breakwater")); shot("filter_songs");
+    view("GENRES"); run(500); OK(sees("Synthwave") && !sees("Indie"));
+    tap_text("Artist: \"dial\""); run(500); OK(sees("Indie") && sees("FILTER") && !sees("Artist: \"dial\""));          /* again: off */
+    view("SONGS"); run(500);
+    tap_text("FILTER"); run(300); type_in("Title", "porch"); tap_text(LV_SYMBOL_OK "  FILTER"); run(500);                /* the words had stayed: both have to be so */
+    OK(sees("Porch Light") && !sees("Midnight Static") && sees("Title: \"porch\"") && sees("Artist: \"dial\"")); shot("filter_two");
+    tap_text("ALL / none"); run(300);                        /* everything is the whole library, whatever the lists show */
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks == 1 && WITH(td_list_req_t)->picks[0].by == PICK_ALL);
+    tap_text("CLEAR"); run(300);
+    tap_text("Title: \"porch\""); run(400);
+    tap_text("FILTER"); run(300); tap_text(LV_SYMBOL_CLOSE "  EMPTY"); run(100);
+    {                                                       /* the origin is picked, not typed */
+        char now[40];
+        lv_obj_t *d = origins(lv_screen_active()); NEED(d);
+        lv_dropdown_get_selected_str(d, now, sizeof now); OK(!strcmp(now, "Any origin") && strstr(lv_dropdown_get_options(d), "Soundscapes"));
+        tap_on(d); run(400); shot("filter_origins"); OK(lv_dropdown_is_open(d));
+        lv_dropdown_set_selected(d, 4); lv_dropdown_close(d); run(200);
+        lv_dropdown_get_selected_str(d, now, sizeof now); OK(!strcmp(now, "Imported"));
+    }
+    tap_text(LV_SYMBOL_OK "  FILTER"); run(500);
+    OK(sees("Origin: \"Imported\"") && sees("Breakwater") && !sees("Artist:"));
+    tap_text("Origin: \"Imported\""); run(400);
+    tap_text("FILTER"); run(300); tap_text(LV_SYMBOL_CLOSE "  EMPTY"); run(100); type_in("Genre", "zzz"); tap_text(LV_SYMBOL_OK "  FILTER"); run(500);
+    OK(sees("Nothing here has that")); shot("filter_none");
+    tap_text("Genre: \"zzz\""); run(400); OK(!sees("Nothing here has that") && sees("Breakwater"));
+    s_last = -1; tap_text("FILTER"); run(300); tap_text(LV_SYMBOL_LEFT "  BACK"); run(300); OK(quiet() && !sees("The lists show only") && sees("Breakwater"));
+    tap_text("FILTER"); run(300); OK(sees("The lists show only")); s_last = -1; tap(48, 24); run(300); OK(quiet() && !sees("The lists show only"));      /* BACK is at the left edge, as in the library */
+    s_last = -1; ui_browse_mark_playing(LIB_NONE);
 }
 
 /* the i in its circle: on the deck, in an album and on the shelf of songs */
@@ -203,7 +246,7 @@ static void twins(void)
     ui_details_read(one, &mi, &o); run(100); covers(); run(300); shot("info_two_files"); OK(sees("2 times") && sees("COPIES") && sees("Library/"));
     tap_text("COPIES"); run(100); OK(sees("FILE 2 OF 2")); tap_text("FILE 2 OF 2"); run(100);          /* the list has the other one, and opens it */
     tap_text("FILE 1 OF 2"); run(100); s_last = -1; tap_text(LV_SYMBOL_PLAY "  PLAY"); run(100); OK(posted(TD_EVT_UI_PLAY_TRACK) && *WITH(uint32_t) == two && !ui_details_shown());
-    library_unheard(); library_remove(to); remove(to); ui_library_changed(); run(200);
+    library_unheard(); library_heard_done(); library_remove(to); remove(to); ui_library_changed(); run(200);
     ui_details_open(one); run(100); OK(!sees("FILE 1") && !sees("COPIES")); tap_text("CLOSE"); run(100);
 }
 
@@ -296,8 +339,9 @@ static void deleting(void)
     OK(posted(TD_EVT_UI_DELETE) && !d->tape && library_find(d->path) != LIB_NONE);
 
     /* in a tape's case */
-    view("ALBUMS"); run(500);
-    tap_text("FM Summer"); run(600); shot("del_case");
+    view("ALBUMS"); run(500); shot("del_albums");
+    OK(sees("Open one: each song in it has a") && !sees("Tap a  "));        /* albums aren't deleted whole: it says where the bins are */
+    tap_text("FM Summer"); run(600); shot("del_case"); OK(sees("Tap a  "));
     tap_nth(LV_SYMBOL_TRASH, 0); OK(quiet() && sees("Midnight Static?"));
     tap_text("DELETE");
     OK(posted(TD_EVT_UI_DELETE) && strstr(d->path, "Midnight Static"));
@@ -314,14 +358,13 @@ static void speakers(void)
     ui_show_browse(); run(400);
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED);
     /* its button has the deck's list; only FIND ANOTHER opens the dial */
-    ui_speakers_clear(true); run(300); OK(!ui_speakers_open() && sees("NO SPEAKER"));
-    s_last = -1; tap(600, 24); OK(posted(TD_EVT_UI_SPEAKERS));
+    ui_speakers_clear(true); run(300); OK(!ui_speakers_open() && !sees("NO SPEAKER"));          /* no button for them here: the deck has it */
     const td_peer_t some[] = { { .name = "This device" }, { .bda = { 1, 2, 3, 4, 5, 6 }, .name = "Kitchen Speaker" } };
     ui_pick_speaker(some, 2); run(300); shot("lib_outputs"); OK(sees("FIND ANOTHER"));
     tap_text("This device"); OK(posted(TD_EVT_UI_CONNECT_SPEAKER) && !strcmp(WITH(td_peer_t)->name, "This device")); run(200); OK(!sees("FIND ANOTHER"));
     ui_pick_speaker(some, 2); run(200); tap_text("FIND ANOTHER"); OK(posted(TD_EVT_UI_FIND_SPEAKER));
     ui_find_speaker(); run(300); OK(ui_speakers_open());
-    tap(600, 24); run(300); OK(!ui_speakers_open());                 /* the button puts the dial away */
+    tap(600, 24); run(300); OK(!ui_speakers_open());                 /* while the dial is open its button shows, and puts it away */
     ui_find_speaker(); run(300);
     const td_peer_t kitchen = { .bda = { 1, 2, 3, 4, 5, 6 }, .rssi = -60, .name = "Kitchen Speaker" }, me = { .name = "This device", .rssi = -40 };
     td_peer_t porch = { .bda = { 9, 8, 7, 6, 5, 4 }, .rssi = -70 };
@@ -344,7 +387,7 @@ static void speakers(void)
     OK(!ui_speakers_open()); shot("spk_connected");
     s_last = -1; run(1500); OK(posted(TD_EVT_UI_SCAN) && !*WITH(bool));
     /* it drops out: its name stays, for it is waited for */
-    ui_last_speaker("Patio"); ui_set_speaker(NULL, false); run(300); OK(sees("Patio...") && !sees("NO SPEAKER")); shot("spk_waiting");
+    ui_last_speaker("Patio"); ui_set_speaker(NULL, false); run(300); OK(!sees("NO SPEAKER")); shot("spk_waiting");
     ui_speakers_done(); run(5000); OK(quiet());
 }
 
@@ -372,6 +415,34 @@ static void lent(void)
     free(l);
 }
 
+/* More artists than the rack holds at once: it reads on as it turns, both ways, entered at a letter or at the start, and rests at the ends */
+static void long_rack(void)
+{
+    char n[40], t[40];
+    for (int i = 0; i < 60; i++) { snprintf(n, sizeof n, "Zed %02d", i); snprintf(t, sizeof t, "Zed Song %02d", i); put("Zeds", t, n, "Zed Album", "Zed", 100 + i, false, NULL); }
+    ui_library_changed(); ui_show_browse(); run(500); view("ARTISTS"); run(500);
+    OK(!sees("Zed 20"));
+    tap(WIDE(737), 408); run(600); shot("rack_letter"); OK(sees("Zed 00") && sees("Zed 06") && sees("Winter Parade") && !sees("Zed 14"));        /* Z; the sides beside it show too */
+    for (int i = 1; i <= 5; i++) { tap(MID(700), 220); run(900); snprintf(n, sizeof n, "Zed %02d", 7 * i); snprintf(t, sizeof t, "Zed %02d", 7 * i + 6); OK(sees(n) && sees(t)); }
+    shot("rack_on");
+    for (int i = 4; i >= 0; i--) { tap(MID(100), 220); run(900); snprintf(n, sizeof n, "Zed %02d", 7 * i); snprintf(t, sizeof t, "Zed %02d", 7 * i + 6); OK(sees(n) && sees(t)); }
+    tap(MID(100), 220); run(900); OK(!sees("Zed 14") && sees("Winter Parade"));                     /* before the letter: what is filed before it */
+    for (int i = 0; i < 12; i++) { tap(MID(100), 220); run(500); }                                  /* at the start it rests */
+    shot("rack_start"); OK(!sees("Zed 20") && pixel(MID(480), 62).red > 200);
+    tap(WIDE(737), 408); run(600);
+    for (int i = 0; i < 14; i++) { tap(MID(700), 220); run(500); }                                  /* and at the end */
+    shot("rack_end"); OK(sees("Zed 59") && sees("Zed 56") && !sees("Zed 48"));
+    tap(WIDE(61), 408); run(600); OK(!sees("Zed 20") && pixel(MID(480), 62).red > 200);               /* #: the first of all */
+    view("SONGS"); run(500); tap(WIDE(737), 408); run(600); OK(sees("Zed Song 00") && sees("Zed Song 06"));
+    tap(MID(700), 220); run(900); OK(sees("Zed Song 07"));
+    tap_text("Zed Song 08"); run(300);
+    OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->npicks == 1 && WITH(td_list_req_t)->picks[0].by == PICK_ALL && !strcmp(library_title(WITH(td_list_req_t)->first, LIB_ROOM), "Zed Song 08"));
+    view("ALBUMS"); run(500); tap(WIDE(737), 408); run(600); OK(sees("Zed Album") && sees("Various artists"));
+    view("GENRES"); run(500); tap(WIDE(737), 408); run(600); OK(sees("60 songs"));
+    shot("rack_genre"); OK(pixel(MID(480), 62).red > 200);                 /* few of them: the side in front has them */
+    tap_text("Zed"); run(600); OK(sees("Zed Song 0"));                           /* its one album, opened */
+}
+
 int main(void)
 {
     start();
@@ -389,5 +460,6 @@ int main(void)
     speakers();
     scapes();
     lent();
+    long_rack();
     return done("library");
 }

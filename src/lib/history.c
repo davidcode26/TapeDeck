@@ -1,6 +1,6 @@
 #include "lib/history.h"
 #include "lib/device.h"
-#include "lib/song_id.h"
+#include "songid/song_id.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
