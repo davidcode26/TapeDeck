@@ -2,7 +2,9 @@
 
 > **Record off the radio with Tape Deck**
 
-Version 0.1 · December 2026 · Targets: Espressif ESP32-S31-Korvo-1 V1.1 and Waveshare ESP32-S31-Touch-LCD-4.3C
+December 2026 · Targets: Espressif ESP32-S31-Korvo-1 V1.1 and Waveshare ESP32-S31-Touch-LCD-4.3C
+
+*As built* means that the code is written and tested on a computer, and most of it is in daily use in the Mac and iPhone apps. **None of it has run on a real board yet.**
 
 ---
 
@@ -420,9 +422,9 @@ default).
   ever added to, so a power cut costs at most the last entry. At boot it is loaded, then a
   background scan compares it with the card and reads the tags of new or changed files only.
   Playing and browsing work meanwhile; the scan waits while recording. In memory a song takes about
-  205 bytes (names shared by many songs are stored once; paths stay on the card, in `index.bin`), and 3 MB of PSRAM is always left free;
-  if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
-  MP3s; speed on the board is not measured yet.
+  100 bytes on a board (names shared by many songs are stored once; titles and paths stay on the card, `docs/SYNC.md` §4), and 3 MB of PSRAM is always left free;
+  if a library doesn't fit, the deck says how many songs it holds. Tested on a Mac with 20,000
+  MP3s and with 50,000 made-up songs; speed on the board is not measured yet.
 - **Source:** every song is from the radio, a music server, Bluetooth, imported, or live (on-board, USB or headset microphone). Recordings carry it as a tag (`TAPEDECK_FROM`, `TXXX:FROM`,
   a freeform `from` in M4A, `IFRM` in WAV), copies made on the deck keep it, and it is in `index.bin` (version 4; version 3 is taken over and each file looked into once). Older recordings are worked out from
   their other tags. Files from elsewhere are never rewritten: one without the tag counts as imported, and copies from a server are listed in `from-server.txt` beside the index.
@@ -469,7 +471,7 @@ starts the tape (PLAY and REC do too).
   8 to 48 kHz, mono or stereo. It prefers 48 kHz and 24 bits, and sets and checks the clock.
 - **To WAV or FLAC:** with either chosen and voice mode off, or whenever more than two inputs are picked,
   the samples keep their rate and width: up to 32 inputs, 16 to 32 bits, and up to 48, 96 or 192 kHz as set. At 0 dB they are untouched. No automatic
-  level. FLAC falls back to WAV above 8 channels or 24 bits. The deck plays all channels, mixed to fit the output (§6.9).
+  level. FLAC falls back to WAV above 8 channels or 24 bits. The deck plays all channels, mixed to fit the output (§6.10).
   8 channels of 24-bit are 1.2 MB/s at 48 kHz, 2.3 at 96, 4.6 at 192. The SD card's limit is still to be measured.
 - **Level:** AUTO aims at −12 dB, looks one 20 ms block ahead so nothing goes over −3 dB, and rises 12 dB a second.
   MANUAL is −6 to +27 dB in 3 dB steps. A gain after the converter can't undo clipping inside the microphone.
@@ -553,7 +555,7 @@ always optional: a pencil in History, NAME IT on a recording's details (`ui/ui_d
 
 ---
 
-### 5.16 Internet radio (as built, not yet run on hardware)
+### 5.16 Internet radio (as built)
 
 Played like a tape, and recorded from there: the player takes the station's frames from the tuner, decodes them for the speaker and hands the same frames to the recorder.
 
@@ -576,7 +578,7 @@ Played like a tape, and recorded from there: the player takes the station's fram
   2026-12-23 don't, and are stereo on the deck all the same. A station that is really mono plays the same on both sides.
 - **To check on hardware:** Espressif's decoder with AAC+ version 2, Wi-Fi with a Bluetooth speaker (one antenna), free internal memory with Bluetooth, Wi-Fi and https together, and AAC+ stations.
 
-### 5.17 A music server: playing from it and copying (as built, not yet run on hardware)
+### 5.17 A music server: playing from it and copying (as built)
 
 The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like the radio but found in the library, or copied to the card as files.
 
@@ -609,7 +611,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 - **To check on hardware:** speed to the card, streaming and copying while playing to a Bluetooth speaker (one antenna), and free internal memory with https.
 - **Keep the server songs I play** (Settings, off at first): `sv_keep` puts a song on the copy list once 30 s of it have played, so one skipped over isn't copied. `test/host/test_controller.c` checks that rule, and what each key does in each state, on the real controller. It goes where its album would, and tapes that list it have the file from then on.
 
-### 5.18 Winding with sound (as built, not yet run on hardware)
+### 5.18 Winding with sound (as built)
 
 - **How** (`play/wind`): a piece of 240 ms is decoded, played at twice its speed (an octave up) and 12 dB down, and the next one is taken further along. The speed is 4× all the time, as on a tape deck. Only about twice as much is decoded
   as when playing, plus what the decoder needs before each piece. Backwards, each piece is turned round. The ends of a piece are faded over 8 ms.
@@ -624,7 +626,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 
 ## 6. PLAY: Bluetooth speaker playback
 
-> **As built in M3 + M4 (first pass)** (code complete, not yet run on hardware). The library
+> **As built in M3 + M4 (first pass).** The library
 > is a turning tape carousel (§6.3), with the FM tuning dial for speakers in a drawer beside it (§6.1). REW/FF tap skip tracks; the speaker's own
 > FF/REW wind as long as they are held (§5.18). The song and position survive a reboot. See §6.6 for how
 > track info and cover art reach the speaker.
@@ -648,7 +650,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
   `BOARD_SPK_CHANNELS` says what the output has, and `dsp/chan_mix` makes that of the music, as for a USB device: 2 on the Korvo-1 and the Mac,
   1 on the Waveshare, whose amplifier carries only the left channel.
 
-- **USB speakers** are listed by name while plugged in (§6.9).
+- **USB speakers** are listed by name while plugged in (§6.10).
 - **Volume** (`app/volume`) is remembered for the last 16 speakers. A new USB device starts at half, in case it's headphones. Bluetooth uses
   AVRCP absolute volume in both directions: it is sent once the speaker says it takes it, and its own buttons are followed. What it reports within a second of a command is taken as
   an echo. If a speaker doesn't offer it, VOL says to use the speaker's buttons.
@@ -821,7 +823,7 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
 - **Origin:** radio, music server, Bluetooth, imported, live or made by the deck; from where; when. It is that of the song's first line, so converting, copying or deleting the first file doesn't change it.
 - **Plays** are added up from the history at start-up. All files of a song share them. Lines from before there were IDs count by path, or by artist and title when that file is gone.
 
-### 6.8 Lyrics and karaoke (as built)
+### 6.9 Lyrics and karaoke (as built)
 
 - **Lyrics:** a `.lrc` file with the song's name beside it (`Song.mp3`, `Song.lrc`), or else the song's own tags: ID3
   `SYLT` (in milliseconds) and `USLT`, M4A `©lyr`, Opus and FLAC `SYNCEDLYRICS` / `LYRICS`. Songs made by *Effects* don't inherit them. **LYRICS** on the deck swaps the cassette for
@@ -846,7 +848,7 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
   device*: Bluetooth would return the voice at least 0.15 s late. The on-board microphones can howl; a USB one is better.
 - **To check on hardware:** the delay from microphone to speaker, and howling.
 
-### 6.9 USB speakers and channel mixing (as built)
+### 6.10 USB speakers and channel mixing (as built)
 
 - **Driver** (`audio/usb_spk`): Audio Class 1.0 and 2.0, full and high speed. It takes the setting with the most channels that fits in the
   packets the port can send, then 48 kHz if it has it (otherwise 44.1, 96, 88.2, 192, 176.4 kHz or a lower one, in that order, and the music is resampled), then more than 16 bits. 100 ms are queued; the player keeps that queue at a steady length, because
@@ -968,7 +970,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
   starting again after it was switched off, and the figures. Then `CONFIG_BT_CTRL_SLEEP_ENABLE`, which rests the radio between packets.
 - The Korvo-1 has no battery, so only the first row applies to it.
 
-### 9.2 Wi-Fi (as built, not yet run on hardware)
+### 9.2 Wi-Fi (as built)
 
 - **On demand** (`net/net_hold`): whoever needs the network holds a handle, from a fixed set of ten. While anyone holds one the
   Wi-Fi tries to connect and keeps trying; when the last is let go it goes off and gives its memory back. A callback tells the holder when the network
@@ -987,7 +989,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 - **To check on hardware:** joining at all, internal memory with Bluetooth and Wi-Fi up together (fixed use is 123 KB of data on the Waveshare board), and Bluetooth recording while the clock connects, and while the Wi-Fi page scans. Espressif lists
   classic Bluetooth connections beside a Wi-Fi station as stable on this chip, but says nothing about A2DP in particular.
 
-### 9.3 New firmware from GitHub (as built, not yet run on hardware)
+### 9.3 New firmware from GitHub (as built)
 
 - **Where from:** the `latest-build` release, which `.github/workflows/build.yml` replaces after each push to `main` that builds for both boards. Only when the user taps
   **CHECK FOR UPDATE** (Settings, ABOUT); there is no login and nothing is sent. Without Wi-Fi the tap leads to the Wi-Fi page.
@@ -1078,13 +1080,13 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 
 | Milestone | Contents |
 |-----------|----------|
-| **M0: Bring-up** | Display + touch, SD, buttons, boot screen, BT sink connects (this scaffold) |
-| **M1: Record M4A** ✅ code complete, not yet run on hardware | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
-| **M2: Record OPUS** ✅ code complete, not yet run on hardware | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in M4A, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
-| **M3: Play** ✅ code complete, not yet run on hardware | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
-| **M4: Polish** 🔶 first pass code complete, not yet run on hardware | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC light on the RGB LED, screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
-| **M6: LE Audio** | LC3 unicast sink, Auracast "radio" |
-| **M7+** | Web manager, DJ mode, stem companion |
+| **M0: Bring-up** | Display + touch, SD, buttons, boot screen, BT sink connects |
+| **M1: Record M4A** ✅ code complete | AAC → .m4a remux, AVRCP metadata, thumbnail art, track splitting, Tapes (.m3u8), min-length / partial rules, power-loss recovery, deck screen + buttons |
+| **M2: Record OPUS** ✅ code complete | SBC/AAC decode → 48 kHz → Opus (.opus), SBC fallback in M4A, HQ cover art, TYPE switch on the deck screen, Ogg power-loss recovery |
+| **M3: Play** ✅ code complete | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
+| **M4: Polish** 🔶 first pass code complete | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, synthesized deck sounds, REC light on the RGB LED, screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
+| **M5: LE Audio** | LC3 unicast sink, Auracast "radio" |
+| **M6+** | Web manager, DJ mode, stem companion |
 
 ---
 
@@ -1094,7 +1096,7 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 |------|--------|------------|
 | ESP32-S31 support in IDF is new (6.1.1) | Stack bugs | Pin the IDF version; soak-test 8 h recordings; track the IDF issues |
 | AVRCP track-change timing vs. audio latency | Cuts a few hundred ms off | Compensate using the A2DP delay report; optional 250 ms pre-roll buffer |
-| Phones that send no metadata/art | Untagged files | "Unknown Artist/Tape NN Track MM" naming; editable later via the web UI |
+| Phones that send no metadata/art | Untagged files | "Unknown Artist/Tape NN Track MM" naming; editable later with NAME IT (§5.15) |
 | PSRAM bandwidth (RGB LCD refresh + audio) | UI tearing / audio underrun | Bounce buffers, 30 fps UI cap, audio tasks at higher priority |
 | Bluedroid Target patch (track info, cover art) | Breaks on IDF updates; speakers reject the 1.6 record | Exact-match patching fails the build loudly on IDF changes; delete `components/bt` to fall back to stock |
 | SD card removal mid-recording | Corrupt file | Journals + recovery on boot; the deck says the card has failed |
