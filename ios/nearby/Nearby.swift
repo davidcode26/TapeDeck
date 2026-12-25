@@ -7,6 +7,9 @@ struct NearbyAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var title = "", artist = ""                 // "": listening, nothing recognized
         var cover: Data?                            // small: iOS takes 4 KB for all of it
+        var begin: Date?                            // when it began in the room, once that is known
+        var length: TimeInterval = 0
+        var span: ClosedRange<Date>? { begin.flatMap { length > 0 ? $0...$0.addingTimeInterval(length) : nil } }
     }
 }
 
@@ -81,6 +84,18 @@ private struct Words: View {
     }
 }
 
+/* How far the song is, and how much of it is left. iOS moves both by itself, so nothing has to be sent while it plays */
+private struct Progress: View {
+    let span: ClosedRange<Date>
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView(timerInterval: span, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() }).tint(amber)
+            Text(timerInterval: span, countsDown: true).font(.caption).monospacedDigit().foregroundStyle(amber)
+                .multilineTextAlignment(.trailing).frame(width: span.upperBound.timeIntervalSince(span.lowerBound) < 3600 ? 36 : 54, alignment: .trailing)
+        }
+    }
+}
+
 private let today = URL(string: "tapedeck:history")     // main.m: a tap opens today's page of the history
 
 @main
@@ -89,7 +104,10 @@ struct NearbyWidget: Widget {
         ActivityConfiguration(for: NearbyAttributes.self) { c in
             HStack(spacing: 14) {
                 Cover(state: c.state, size: 58)
-                Words(state: c.state)
+                VStack(alignment: .leading, spacing: 6) {
+                    Words(state: c.state)
+                    if let s = c.state.span { Progress(span: s) }
+                }
                 Spacer(minLength: 0)
                 VStack(spacing: 8) {
                     if c.state.cover != nil { Tape(width: 32) }
@@ -107,6 +125,7 @@ struct NearbyWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) { Cover(state: c.state, size: 52).unredacted() }
                 DynamicIslandExpandedRegion(.trailing) { Image(systemName: "mic.fill").font(.title2).foregroundStyle(amber) }
                 DynamicIslandExpandedRegion(.center) { Words(state: c.state).unredacted() }
+                DynamicIslandExpandedRegion(.bottom) { if let s = c.state.span { Progress(span: s).unredacted() } }
             } compactLeading: {
                 Tape(width: 28).unredacted()
             } compactTrailing: {
@@ -128,10 +147,11 @@ private func then(_ what: @escaping () async -> Void) {
     tail = Task { await before?.value; await what() }
 }
 
-/* Main thread. false: iOS doesn't allow it, or not now: a new one can only be begun with the app on the screen */
+/* Main thread. begin: seconds since 1970, 0: not known. false: iOS doesn't allow it, or not now: a new one can only be begun with the app on the screen */
 @_cdecl("ios_nearby_show")
-func nearbyShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ cover: UnsafeRawPointer?, _ n: Int) -> Bool {
-    let state = NearbyAttributes.ContentState(title: String(cString: title), artist: String(cString: artist), cover: cover.map { Data(bytes: $0, count: n) })
+func nearbyShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ cover: UnsafeRawPointer?, _ n: Int, _ begin: Double, _ length: Double) -> Bool {
+    let state = NearbyAttributes.ContentState(title: String(cString: title), artist: String(cString: artist), cover: cover.map { Data(bytes: $0, count: n) },
+                                                begin: begin > 0 ? Date(timeIntervalSince1970: begin) : nil, length: length)
     if let a = shown, a.activityState == .active {
         then { await a.update(ActivityContent(state: state, staleDate: nil)) }
         return true
