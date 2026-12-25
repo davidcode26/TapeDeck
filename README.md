@@ -91,7 +91,7 @@ You need [VS Code](https://code.visualstudio.com/) with one extension, [Git](htt
 3. Get the code. On Windows, use a short path such as `C:\TapeDeck`.
    ```bash
    mkdir -p ~/Projects && cd ~/Projects
-   git clone https://github.com/davidcode26/TapeDeck.git
+   git clone --recurse-submodules https://github.com/davidcode26/TapeDeck.git
    ```
 4. Choose **File › Open Folder** and pick `TapeDeck`, the folder with `platformio.ini` in it.
 

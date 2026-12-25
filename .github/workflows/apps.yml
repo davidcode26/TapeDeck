@@ -26,6 +26,8 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints, in components/audioprints
       - name: LVGL and the codecs' headers
         run: python3 tools/libs/fetch.py
       - name: Mac app
@@ -46,6 +48,8 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints, in components/audioprints
       - name: LVGL
         run: echo "LVGL=$(python3 tools/libs/fetch.py)" >> "$GITHUB_ENV"
       - name: 800 wide
@@ -60,6 +64,8 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints, in components/audioprints
       - name: Tools that some tests compare with
         run: brew install --quiet flac lame
       - name: Test

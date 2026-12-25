@@ -1,0 +1,3 @@
+[submodule "components/audioprints"]
+	path = components/audioprints
+	url = https://github.com/davidcode26/AudioPrints.git

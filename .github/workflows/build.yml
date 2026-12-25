@@ -27,6 +27,8 @@ jobs:
         board: [ws43c, korvo1]
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints, in components/audioprints
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
