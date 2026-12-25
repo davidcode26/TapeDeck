@@ -727,9 +727,10 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
-- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the While another of your devices plays songs from the phone, it has a small icon for that, too.
+- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
   lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover, a progress bar and the time left; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
   after 8 hours: opening Tape Deck brings it back. Music that another app plays aloud on the phone may be recognized, too.
+  While another of your devices plays songs from the phone, it has a small icon for that, too.
 - **In the car:** CarPlay's *Now Playing* shows the song, with play, pause and skip. To start the music without touching the phone, say to Siri *Start Tape Deck*, which goes on with what you
   heard last, or *Find music in Tape Deck*; Siri asks what, and an artist, an album, a tape or a song will do. The deck needn't be open. Both are in the Shortcuts app too, so that an automation can start the music when CarPlay connects.
   A screen of its own in CarPlay needs Apple's leave.
