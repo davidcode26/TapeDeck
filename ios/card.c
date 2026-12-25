@@ -53,6 +53,8 @@ bool board_sd_space(uint64_t *total, uint64_t *free_bytes)
     if (statfs(".", &s)) return false;
     *total = (uint64_t)s.f_blocks * s.f_bsize;
     *free_bytes = (uint64_t)s.f_bavail * s.f_bsize;
+    extern uint64_t ios_room(void);                         /* as the iPhone's own settings count it */
+    if (ios_room() > *free_bytes) *free_bytes = ios_room();
     return true;
 }
 

@@ -682,8 +682,7 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 
 - **Turning:** drag it, flick it (it coasts and clicks to a side), tap a neighbouring side, or tap / slide
   along the **# A–Z** letters on its base.
-- **SEARCH** (`lib/search`, `ui/ui_search`): as one types, 0.15 s after the last letter. Every word has to begin a word of the name; accents, dots and apostrophes don't count.
-  Up to 30 artists and 50 albums, then songs with a word in the title, then the other songs of such an artist or album, 240 in all. It has what the library shows, the music server's too.
+- **FILTER** (`lib/search`, `ui/ui_search`): a page of blanks, *Any* (title, artist or album), *Artist*, *Album*, *Title*, *Genre*, and *Origin* from a list. Every word has to begin a word of the name; accents, dots and apostrophes don't count. The lists then show only what has all of it, on every one of them, until a blank's button at the top is tapped. Each blank is a pick (`lib/pick.h`), and the shelves are read from the card's tables with them (`pick_rows`).
 - **DECK** at the top left goes to the deck from anywhere in the library, **BACK** one step.
 - **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
 - **History** goes back to the library when it was opened there, else to the deck.
@@ -699,13 +698,12 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 - **Tapping a tape** opens an artist or genre as a rack of its albums, and an album or tape as an
   open case: large cover, J-card song list, SHUFFLE, ADD TO MIX. Tapping a song plays on
   through that case; on the SONGS shelf, through the whole shelf.
-- **Pulling a tape out** with its **+** tab adds all its songs to the mix, in the order pulled; again puts
-  them back. The tray below then shows the count with SHUFFLE, SAVE TAPE
-  (`Tapes/Mix NN.m3u8`) and PUT ALL BACK. The mix lasts until it's put back or the deck restarts. An open artist or genre has ADD ALL for all its albums.
-- **The mix that plays is live:** `TD_EVT_UI_MIX` tells the controller of every change, and if the mix is the tape that is in, `queue_change` follows: new songs come at the
-  end, also when shuffled, those put back go. The song that is playing plays to its end and is gone then. After PUT ALL BACK
-  what plays goes on, as a tape by itself.
-- **Keys:** the tray has back, play or pause, and next, as on the deck. Play starts the mix if there is one that isn't in the deck yet. While something is recorded they rest.
+- **The mix** is a short list of picks, not of songs: an album or a song by what it is, an artist or a genre by its name, everything, or everything the filter shows. A pick can also leave out: with everything on the mix, a tab takes its tape out of it.
+  - **+** puts a tape on, a tick says it is on, **−** that a tap takes it out of something wider. An open artist or genre has ADD ALL, an open case ADD TO MIX.
+  - **ALL / none** puts everything on it, or with a filter on what the filter shows; again turns it inside out: only what was taken out is on it. **CLEAR** empties it, **SAVE TAPE** writes `Tapes/Mix NN.m3u8`.
+  - The line below says what is on it: *MIX: everything, without Bjork*.
+- **The mix is the deck's tape** as soon as something is on it (`TD_EVT_UI_MIX`): it starts with its first song, and a song that plays is heard to its end first. Every change follows at once. With nothing left on it, what plays goes on as a tape by itself. The library has no transport keys: PLAY, shuffle and repeat are the deck's.
+- **It plays in the order of the shelf that was looked at last** (`picks_in_order`): a group of picks is given the shelf, and is then read through that shelf's table as one, no longer pick after pick. By album: album after album in track order; by artist: an artist's albums one after another; by genre: one genre to its end before the next; by song: by title; by origin. A song that is on two albums comes with each. The tapes' shelf has no order of songs and leaves it as it was. Changing the shelf sends the mix again in the new order.
 - **Details:** an i in a circle beside each song (SONGS shelf, open cases) and in the deck's display. `ui/ui_details` shows at once what the library knows; `TD_EVT_UI_DETAILS`
   has the controller read the file (`media_probe`) for the rest: date, bit rate, bits, source, cover, lyrics. The cover is shown too, and FIND ART and FIND LYRICS are here. The bit rate is the average of the sound alone, without tags.
 - **Deleting:** the bin beside the turntable turns the **+** tabs into bins, on songs (SONGS shelf, open cases) and on tapes; artists, genres and albums are
@@ -719,11 +717,12 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 
 | Control | Behaviour |
 |---------|-----------|
-| ▶ PLAY / ❚❚ PAUSE | Toggle |
+| ▶ PLAY | Starts, and resumes when paused. While a song plays it does nothing. While recording it stops the recording and plays |
+| ❚❚ PAUSE | Pauses; a board's one button (`TD_KEY_TOGGLE`) plays and pauses |
 | ■ ⏏ STOP/EJECT | Stop. Pressed on the deck when nothing plays or records: open the library, like tapping the cassette |
 | ⏮ REW / ⏭ F.FWD | Tap, on letting go: previous/next track. Hold (0.4 s): cue/review with sound, until it is let go, at 4×, with the light on and the reels turning fast, backwards for REW. Only songs on the card: on a music server, the radio or a phone holding does nothing (§5.18). Previous restarts the track if more than 3 s in. |
 | 🔀 SHUFFLE | Off / On: no repeats until the list is exhausted, least recently heard first, avoids the same artist twice in a row |
-| 🔁 REPEAT | Off / All / One; also a key on the deck |
+| 🔁 REPEAT | Off / All / One |
 | Volume | AVRCP absolute volume to the speaker, shown as a rotary knob |
 
 Play position and queue survive reboot ("the tape stays where you left it").
@@ -931,9 +930,9 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > by its picked inputs and the highest rate until it runs; FLAC 60 % of that; with the radio on, the station's bitrate. Under an hour it is minutes.
 >
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
-> split on track change, keep partial songs, shuffle, repeat, REC lamp on the board LED,
+> split on track change, keep partial songs, REC lamp on the board LED,
 > history on/off, **Erase all history** (asks first), clock, time zone, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
-> storage (free space, songs, **Rebuild library**) and About (version, **Check for update**, §9.3). Tap a row to step through its
+> storage (free space, songs, **Rebuild library**, and on the iPhone **Import a folder**, which copies a folder of songs from a cloud drive in the Files app) and About (version, **Check for update**, §9.3). Tap a row to step through its
 > choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
 > the microphone level is set on the deck, which remembers it. After a minute the screen goes black (the backlight also goes off on the Waveshare board); any
 > tap or key brings it back, and each new song for 10 s. It stays on while recording or playing (the cassette shows the
@@ -948,9 +947,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 | | Skip songs already in library | Off |
 | | Cover art max size | 1000 px |
 | | Tape length (auto-stop) | Off (C60/C90/C120) |
-| Playback | Shuffle | Off |
-| | Repeat | Off |
-| | Brightness | 80 % |
+| Playback | Brightness | 80 % |
 | Storage | Free space, rebuild library index, format card | — |
 | Bluetooth | Device name ("Tape Deck"), forget paired phones/speakers | — |
 | About | Firmware, IDF version, licences | — |

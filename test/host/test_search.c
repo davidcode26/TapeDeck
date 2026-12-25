@@ -131,6 +131,38 @@ int main(int argc, char **argv)
         for (c = picked_open(p, 4), n = 0; picked_next(c, &id); ) { CHECK(n < 16); for (uint32_t i = 0; i < n; i++) CHECK(ids[i] != id); ids[n++] = id; if (!strcmp(library_title(id, t), "Zebra")) zebra = id; }
         picked_close(c);
         CHECK(n == 5 && zebra == ids[4] && !strncmp(library_title(ids[0], t), "Hello", 5) && !strncmp(library_title(ids[1], t), "Hello", 5));       /* pick after pick */
+        /* the same songs in the order of a shelf: all of them together, as that shelf has them, and each once */
+        {
+            static const char *const al[] = { "21", "25", "Letters", "Skyfall", "Teen Dream" }, *const so[] = { "Hello", "Hello Adele", "Skyfall", "Someone Like You", "Zebra" };
+            pick_t *o = picks_in_order(p, 4, LIB_BY_ALBUM);
+            uint32_t m = 0, rows = 0;
+            CHECK(o && o[0].order && pick_same(&o[1], &p[1]));
+            for (c = picked_open(o, 4); picked_next(c, &id); m++) CHECK(m < 5 && !strcmp(library_text(id, LIB_ALBUM), al[m]));
+            picked_close(c); CHECK(m == 5);
+            picks_view_t *w = picks_view(o, 4, false);
+            for (m = 0; picks_view_next(w, &id); m++) CHECK(m < 5 && !strcmp(library_text(id, LIB_ALBUM), al[m]));
+            CHECK(m == 5 && picks_view_rows(w, &rows) && rows == 5);
+            for (; picks_view_prev(w, &id); m--) CHECK(m && !strcmp(library_text(id, LIB_ALBUM), al[m - 1]));
+            CHECK(!m);
+            picks_view_free(w);
+            w = picks_view(o, 4, true);
+            for (m = 5; picks_view_prev(w, &id); m--) CHECK(m && !strcmp(library_text(id, LIB_ALBUM), al[m - 1]));
+            CHECK(!m);
+            picks_view_free(w);
+            pick_free(o, 4);
+            o = picks_in_order(p, 4, LIB_BY_SONG);
+            for (c = picked_open(o, 4), m = 0; picked_next(c, &id); m++) CHECK(m < 5 && !strcmp(library_title(id, t), so[m]));
+            picked_close(c); CHECK(m == 5);
+            o[0].except = true;                                 /* what one leaves out stays out */
+            for (c = picked_open(o, 4), m = 0; picked_next(c, &id); m++) CHECK(strncmp(library_title(id, t), "Hello", 5));
+            picked_close(c); CHECK(m == 3);
+            pick_free(o, 4);
+            o = picks_in_order(p, 4, -1);                       /* and pick after pick again */
+            CHECK(o && !o[0].order);
+            for (c = picked_open(o, 4), m = 0; picked_next(c, &id); m++) CHECK(m < 5 && id == ids[m]);
+            picked_close(c); CHECK(m == 5);
+            pick_free(o, 4);
+        }
         CHECK(pick_takes(&p[2], sky) && !pick_takes(&p[2], zebra) && pick_takes(&p[3], zebra) && !pick_takes(&p[1], zebra) && !pick_takes(&p[1], 99999));
         {   /* the same four picks as one list for the screen: to the end, all the way back, and on again; and turning in the middle */
             picks_view_t *w = picks_view(p, 4, false);

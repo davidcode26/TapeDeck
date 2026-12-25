@@ -16,4 +16,10 @@ void ios_open(NSArray *urls);                           /* share.m: files other 
 void ios_start(void);                                    /* main.m: the deck, if it isn't running. Without a screen, too */
 void ios_play_soon(void);                                /* voice.m: on with what was heard last */
 void ios_route_picker(void);                            /* iOS's list of speakers */
+void ios_import_start(void);                            /* import.m: a folder of songs from the Files app; one that wasn't done goes on */
+void ios_deck_start(void);                              /* main.m: the deck, if it doesn't run yet */
+void ios_scan_now(void);                                /* files.m: the deck looks through its library now, not once the folder is quiet */
+uint64_t ios_room(void);                               /* import.m: the free room as iOS counts it; 0: unknown */
+void ios_import_later(void);                            /* the app leaves the screen: what is left of it, and the AudioPrints, when iOS has time at night */
+void ios_import_pick(void);                             /* the button: which folder. While one is taken in, it stops that */
 void ios_nearby_start(void);              /* nearby.m: what the app hears in the room, on the lock screen. Main thread, once the deck has started */

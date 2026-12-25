@@ -1,8 +1,8 @@
 # StreamDB
 
-Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file of 750 lines, made for a microcontroller with little memory and a slow card.
+Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file of 770 lines, made for a microcontroller with little memory and a slow card.
 
-It is part of [Tape Deck](../../README.md), which keeps its library in it: the songs with what changed since as notes, their titles in order, the pairs of songs that are one, and the play counts. **It hasn't run on a real board yet.**
+It is part of [Tape Deck](../../README.md), which keeps its library in it: the songs with what changed since as notes; lists of them in order by title, by album, by genre and by where they came from, which the screen and the player read a few rows at a time; tables that find a song by its file or by its folder and name, so that no path stays in memory; the pairs of songs that are one; and the play counts. **It hasn't run on a real board yet.**
 
 ![How StreamDB works. On the card a table is a file of rows in order that ends with a checksum; changes are added to a small file of notes beside it. A question is a graph of small steps: the table and the sorted notes are merged, the newest version of each thing is kept, a tee writes a new table beside the old one, and your loop draws one row at a time. A new table takes the old one's place only once it is whole. A table with a small index gives any row by its number](docs/how-it-works.svg)
 

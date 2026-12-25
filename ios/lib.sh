@@ -37,7 +37,7 @@ libdeck.a: \$(O) \$(LO)
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/audio/ear.o: C += -DEAR_KEEPS_AWAKE
 o/src/main.o: C += -Dapp_state_init=mac_state_init
-o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_IMPORT=ios_import_pick
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/ui/ui_browse.o o/src/ui/ui_search.o o/src/ui/ui_next.o: C += -DTD_SEND=ios_send
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40

@@ -150,7 +150,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
+				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
 				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -170,7 +170,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
+				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
 				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;

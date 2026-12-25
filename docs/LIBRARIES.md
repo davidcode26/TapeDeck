@@ -73,7 +73,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 |---|---|---|---|---|
 | **Song IDs** | The same ID for the same song on every device, from its names | `components/songid` | its own | **Done,** as the component [SongID](../components/songid/README.md) |
 | **Song search** | Finds songs while typing, whatever the accents | `lib/search` | `test_search` | **Nearly:** needs SongID for the letters, and the library |
-| **Library** | Reads a card, and keeps songs by artist, album, genre and plays | `lib/library` | `test_library`, `test_big`, `test_paths` | **Tied in.** Is to be rebuilt on StreamDB, and may then be worth another look |
+| **Library** | Reads a card, and keeps songs by artist, album, genre and plays | `lib/library` | `test_library`, `test_big`, `test_paths` | **Tied in.** Its lists, and what finds a song by its file or its path, are StreamDB tables now, and a song takes 24 bytes of memory on a board. What plays is said as picks (`lib/pick`). Search, history and tapes still call it directly |
 | **History** | A line for each song played, in text files that several devices can share | `lib/history`, `lib/plays`, `lib/device` | `test_history`, `test_plays` | **Nearly:** needs SongID and StreamDB |
 
 ## Screen

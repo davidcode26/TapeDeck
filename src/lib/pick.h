@@ -27,6 +27,7 @@ typedef struct {
     uint8_t   by;                    /* pick_by_t */
     bool      part;                  /* text is words of the name, as a search takes them (lib/search.h); else it is the whole name, any case */
     bool      except;                /* it gives no songs: what it takes is left out of what the other picks give, wherever it stands among them */
+    uint8_t   order;                 /* of all the picks of a group, said by its first: 0: pick after pick. Else lib_by_t + 1: see picks_in_order */
     uint32_t  n;                     /* PICK_SONGS */
     uint64_t  key;                   /* PICK_TRACK, PICK_FILE */
     char     *text;                  /* malloc'd, the pick's own; NULL as "" */
@@ -47,7 +48,12 @@ void     pick_drop(pick_t *p);                            /* what one holds */
 pick_t  *pick_copy(const pick_t *p, uint32_t n);          /* NULL: no memory, or none */
 bool     pick_takes(const pick_t *p, uint32_t id);        /* this song is one of its, whether the pick gives or leaves out */
 bool     picks_take(const pick_t *p, uint32_t n, uint32_t id);    /* of all of them together: one gives it, and none leaves it out */
-bool     pick_same(const pick_t *a, const pick_t *b);
+bool     pick_same(const pick_t *a, const pick_t *b);       /* whatever their order */
+/* The same songs in the order of a shelf: a new group, malloc'd, that takes what this one takes, and gives it as that shelf has it,
+ * all of it together and no longer pick after pick: by album the albums one after another, each in the order of its tracks; by
+ * artist an artist's albums one after another; by genre one genre to its end before the next. by < 0: pick after pick again.
+ * A list of songs or a tape among them loses its own order then. NULL: no memory, or none */
+pick_t  *picks_in_order(const pick_t *p, uint32_t n, int by);
 
 /* The songs of these picks one after another; a song of two picks comes twice. The picks have to stay until it is closed. */
 typedef struct picked picked_t;

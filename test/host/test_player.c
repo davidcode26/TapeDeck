@@ -26,16 +26,18 @@
 #define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
 
 /* ---- songs ---- */
-enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, SONGS };          /* LENT: another Tape Deck's; GONE: one that nobody gives out */
+enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPUS_B, SONGS };          /* _A, _B: two short ones, for the join between two songs */
+#define SHORT_MS 2000
+/* LENT: another Tape Deck's; GONE: one that nobody gives out */
 static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS };
+static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS };
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
 static void make(const char *dir)
 {
-    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape" };
+    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape", NULL, NULL, "wav", "wav", "opus", "opus" };
     for (int i = 0; i < SONGS; i++) snprintf(s_path[i], sizeof s_path[i], "%s/%d.%s", dir, i, ext[i]);
     FILE *t = fopen(s_path[SCAPE], "w"); CHECK(t && fputs("scene = surf\nlength = 60 s\nseed = 3\nfade = 0\n", t) >= 0 && !fclose(t));
     const wav_fmt_t f = { 48000, 2, 16, false };
@@ -43,6 +45,12 @@ static void make(const char *dir)
     static int16_t b[LONG_MS * 48 * 2];
     for (int i = 0; i < LONG_MS * 48; i++) b[2 * i] = b[2 * i + 1] = at_ms(i / 48.0);
     CHECK(!wav_write(w, b, sizeof b) && !wav_close(w, &(rec_tags_t){ 0 }));
+    for (int k = WAV_A; k <= WAV_B; k++) { w = wav_open(s_path[k], &f); CHECK(w && !wav_write(w, b, SHORT_MS * 48 * 4) && !wav_close(w, &(rec_tags_t){ 0 })); }
+    for (int k = OPUS_A; k <= OPUS_B; k++) {
+        oo_writer_t *q = oo_open(s_path[k], 2, 48000, 312, &(rec_tags_t){ 0 }, 0); CHECK(q);
+        for (int32_t i = 0; i < SHORT_MS / 20 + 1; i++) { uint8_t pk[60] = { 0xfc }; memcpy(pk + 1, &i, 4); CHECK(!oo_write_packet(q, pk, sizeof pk, 960)); }
+        CHECK(!oo_close(q, &(rec_tags_t){ 0 }, SHORT_MS * 48, NULL));
+    }
     oo_writer_t *o = oo_open(s_path[OPUS], 2, 48000, 312, &(rec_tags_t){ 0 }, 0); CHECK(o);
     for (int32_t i = 0; i < LONG_MS / 20 + 1; i++) { uint8_t p[60] = { 0xfc }; memcpy(p + 1, &i, 4); CHECK(!oo_write_packet(o, p, sizeof p, 960)); }
     CHECK(!oo_close(o, &(rec_tags_t){ 0 }, LONG_MS * 48, NULL));
@@ -269,6 +277,37 @@ static void pieces(int song)
 }
 
 /* ---- the player ---- */
+static void forget(void);
+/* Two songs one after the other, the first ending by itself: at the join no sample is missing, none is there twice, none is made
+ * quieter or mixed with the other song's. Each song's sound rises with its time, so every sample says where in its song it is from */
+static void gapless(uint32_t a, uint32_t b, const char *what)
+{
+    uint32_t *ids = malloc(2 * sizeof *ids);
+    ids[0] = a; ids[1] = b;
+    media_info_t mi;
+    mr_close(mr_open(s_path[b], &mi)); s_skip = mi.pre_skip;      /* what the pretended decoder has to know; the WAV has none */
+    forget();
+    s_song = LIB_NONE; s_ended = 0;
+    const int swaps = s_swaps;
+    CHECK(player_play_list(ids, 2, LIB_NONE, false) == ESP_OK);
+    for (int i = 0; i < 15000 && !s_ended; i++) usleep(1000);
+    CHECK(s_ended == 1);
+    SOON(s_state == TD_PLAY_STOPPED);
+    usleep(200000);
+    CHECK(s_swaps == swaps);                                  /* nothing was faded into something else */
+    pthread_mutex_lock(&s_m);
+    const size_t all = (size_t)SHORT_MS * 48;
+    size_t j = 0;
+    for (size_t i = 1; i < s_n && !j; i++) if (s_out[i] < s_out[i - 1] - 500) j = i;      /* from the end of the first to the start of the second */
+    printf("  %s: %zu samples heard, the second song begins at %zu\n", what, s_n, j);
+    CHECK(j >= all && s_n >= j + all);
+    for (size_t k = 0; k < all; k++) {
+        const int was = s_out[j - all + k], is = s_out[j + k], should = at_ms((double)k / 48.0);
+        if (was != should || is != should) { fprintf(stderr, "%s, sample %zu of %zu: %d in the first song and %d in the second, not %d\n", what, k, all, was, is, should); CHECK(0); }
+    }
+    for (size_t i = j + all; i < s_n; i++) CHECK(!s_out[i]);  /* and nothing but silence behind the second */
+    pthread_mutex_unlock(&s_m);
+}
 static void forget(void) { pthread_mutex_lock(&s_m); s_n = 0; pthread_mutex_unlock(&s_m); }
 static bool enough(size_t n) { pthread_mutex_lock(&s_m); const bool b = s_n > n; pthread_mutex_unlock(&s_m); return b; }
 static int now_sound(void) { int v = 0; pthread_mutex_lock(&s_m); if (s_n > 400) v = s_out[s_n - 400]; pthread_mutex_unlock(&s_m); return v; }
@@ -424,6 +463,10 @@ int main(int argc, char **argv)
     CHECK(s_song == WAV);
     player_stop(); SOON(s_state == TD_PLAY_STOPPED); usleep(200000); s_two = false; forget();
     puts("  soundscape ok");
+    gapless(WAV_A, WAV_B, "WAV to WAV");
+    gapless(OPUS_A, OPUS_B, "Opus to Opus");
+    gapless(WAV_A, OPUS_B, "WAV to Opus");
+    puts("  gapless ok");
 
     /* a music server's song: nothing at all */
     play(SERVED, 0);

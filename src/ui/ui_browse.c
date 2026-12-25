@@ -436,11 +436,20 @@ static void send_list(td_event_id_t ev, const uint32_t *ids, uint32_t n, uint32_
     if (ev == TD_EVT_UI_PLAY_LIST && ids == b.cas_ids && b.cas_tape[0]) snprintf(r.tape, sizeof r.tape, "%s", b.cas_tape);
     if (!n || td_post(ev, &r, sizeof r) != ESP_OK) free(r.ids);      /* else the receiver owns it */
 }
+/* The mix plays as the view that was looked at last has it: albums in the order of their tracks, an artist's albums one after another,
+ * one genre to its end before the next. The tapes have no order of songs: with them it stays as it was */
+static int s_mix_by = LIB_BY_ARTIST;
+static int mix_order(void)
+{
+    static const int by[NTABS] = { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG, LIB_BY_SONG, LIB_BY_ORIGIN, -1 };
+    if (by[b.view] >= 0) s_mix_by = by[b.view];
+    return s_mix_by;
+}
 /* the mix goes as its picks: nobody lists its songs */
 static void send_mix(td_event_id_t ev, bool shuffle)
 {
     td_list_req_t r = { .first = LIB_NONE, .shuffle = shuffle, .mix = true };
-    if (b.npicks && !(r.picks = pick_copy(b.picks, b.npicks))) return;
+    if (b.npicks && !(r.picks = picks_in_order(b.picks, b.npicks, mix_order()))) return;
     r.npicks = b.npicks;
     if ((!r.npicks && ev != TD_EVT_UI_MIX) || td_post(ev, &r, sizeof r) != ESP_OK) pick_free(r.picks, r.npicks);
 }
@@ -1401,6 +1410,8 @@ static void show_view(int view)
     back_refresh("");
     rack_refill();
     if (b.bin) tray_refresh();          /* another list: the bins may be elsewhere */
+    const int was = s_mix_by;
+    if (b.npicks && mix_order() != was) mix_changed();      /* the mix plays in this view's order from now on */
 }
 
 

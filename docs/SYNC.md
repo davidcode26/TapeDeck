@@ -433,11 +433,13 @@ new lines of the history ─ sort ─ merge ─ sum ─ tee ─ merge ─ sum �
 
 | In memory, for each song on a board | At first | Now |
 |---|---|---|
-| The song | about 270 bytes | 56 bytes |
+| The song | about 270 bytes | 24 bytes |
 | Its places in three lists, and to find its file | with that | 17 to 19 bytes |
 | Its part of what the album has in common | with that | about 14 bytes |
 | Prints | 58 bytes | 7 to 11 bytes |
 | **50,000 songs** | **16 MB** | **about 5 MB** |
+
+The 24 bytes are the track's number, its row in the table, what its album has in common, its place by title, and its track number and marks. The file's number, its length and its date are read from `songs.tbl` when wanted; `files.tbl` finds a song by its file and `paths.tbl` by its folder and name, so the table of paths that was in memory is gone. The other rows and the sum were worked out before that and not again.
 
 A board has about 8.6 MB free with a small library, and 3 of them have to stay free for everything else. So 50,000 songs should fit; it was full at 17,000 at first. That is worked out, not tried on a board. On a Mac, where a pointer is twice as long, 50,000 made-up songs went from 294 to 198, 149 and now 108 bytes each.
 
@@ -466,7 +468,7 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 
 **How often a song was heard** is `Tables/heard.tbl`, made from the history at each start: a row for each song heard, with the count and when last. What is heard after that is in memory until the next start.
 
-**What plays** is said, not listed (`lib/pick.h`): a few *picks*, each of which takes songs by something they have: all of an artist, an album, a genre, a title, words as the search takes them, a tape by its name, or a plain list. A name is matched whole or by its words. The tape that plays is the songs of all picks, pick after pick, each song once.
+**What plays** is said, not listed (`lib/pick.h`): a few *picks*, each of which takes songs by something they have: all of an artist, an album, a genre, a title, words as the search takes them, a tape by its name, or a plain list. A name is matched whole or by its words. The tape that plays is the songs of all picks, pick after pick, each song once. A pick can also leave out: what it takes is dropped from what the others give. And a group of picks can be given the order of a shelf (`picks_in_order`): it is then read through that shelf's table as one, so the mix plays as the list that was looked at last has it.
 
 **Nobody holds that tape**, in memory or on the card (`play/play_queue`). The player has the picks and where it stands. Kept are the song that plays and the 31 after it, which is what a screen shows; when others are needed, the picks are read again from the library's tables. So a song that comes to the library, or to a tape that was picked, is on what plays without anything being updated. In order, a song's place is its number as the picks give it. Shuffled, it is a number between 0 and 2³², made from the song and the shuffle's seed, later the more lately the song was heard (as `heard.tbl` has it, which stays the same until the next start). So a song that is added goes between two others and one that is removed leaves a gap; nothing else moves. Row 20,000 of a shuffled tape is found by counting how many songs have a place in each 1024th of the range, then reading from there: two readings, and nothing sorted.
 

@@ -71,6 +71,13 @@ pick_t *pick_copy(const pick_t *p, uint32_t n)
     return c;
 }
 
+pick_t *picks_in_order(const pick_t *p, uint32_t n, int by)
+{
+    pick_t *c = pick_copy(p, n);
+    for (uint32_t i = 0; c && i < n; i++) c[i].order = by < 0 ? 0 : (uint8_t)(by + 1);
+    return c;
+}
+
 bool pick_same(const pick_t *a, const pick_t *b)
 {
     return a->by == b->by && a->part == b->part && a->except == b->except && a->key == b->key && !strcmp(T(a->text), T(b->text)) && !strcmp(T(a->dir), T(b->dir)) && a->n == b->n &&
@@ -160,7 +167,44 @@ static void ex_close(ex_t *x)
 static bool one(const pick_t *p) { return p->by == PICK_TRACK || p->by == PICK_FILE || p->by == PICK_PATH; }
 static uint32_t one_of(const pick_t *p) { return p->by == PICK_TRACK ? library_of_song(p->key) : p->by == PICK_FILE ? library_of_file(p->key) : library_find(T(p->text)); }
 
-struct picked { const pick_t *p; uint32_t n, at, i, nl, one; bool open; ex_t ex; lib_all_t *all; uint32_t *list; uint8_t *had, *has; uint32_t room; };      /* had: a bit for each song of the picks before this one; has: of this one */
+/* ---- a group in the order of a shelf (pick_t.order): the shelf's table is read, and a song is given if the group takes it. The songs
+ * that picks name one by one, as a list or a tape, are a bit each, so nobody looks through those lists for every song ---- */
+typedef struct { uint8_t *in; uint32_t room; } bits_t;
+static void bit_set(bits_t *b, uint32_t id)
+{
+    if (id == LIB_NONE) return;
+    if (id / 8 >= b->room) {
+        const uint32_t room = id / 8 + 1024;
+        uint8_t *a = realloc(b->in, room);
+        if (!a) return;
+        memset(a + b->room, 0, room - b->room);
+        b->in = a; b->room = room;
+    }
+    b->in[id / 8] |= (uint8_t)(1u << (id % 8));
+}
+static bool named(const pick_t *p) { return p->by == PICK_SONGS || loaded(p) || one(p); }
+static void bits_open(bits_t *b, const pick_t *p, uint32_t n)
+{
+    memset(b, 0, sizeof *b);
+    for (uint32_t k = 0; k < n; k++) {
+        if (p[k].except || !named(&p[k])) continue;
+        if (one(&p[k])) { bit_set(b, one_of(&p[k])); continue; }
+        uint32_t *ids = p[k].ids, m = p[k].n;
+        if (loaded(&p[k])) m = songs_of(&p[k], &ids);
+        for (uint32_t i = 0; i < m; i++) bit_set(b, ids[i]);
+        if (loaded(&p[k])) free(ids);
+    }
+}
+static bool whole_takes(const pick_t *p, uint32_t n, const bits_t *b, const ex_t *x, uint32_t id)
+{
+    if (ex_takes(x, id)) return false;
+    if (id / 8 < b->room && (b->in[id / 8] >> (id % 8) & 1)) return true;
+    for (uint32_t k = 0; k < n; k++) if (!p[k].except && !named(&p[k]) && takes(&p[k], id)) return true;
+    return false;
+}
+static lib_all_t *ordered(const pick_t *p, uint32_t n) { return n && p[0].order ? library_by((lib_by_t)(p[0].order - 1)) : NULL; }
+
+struct picked { const pick_t *p; uint32_t n, at, i, nl, one; bool open; ex_t ex; bits_t bits; lib_all_t *all; uint32_t *list; uint8_t *had, *has; uint32_t room; };      /* had: a bit for each song of the picks before this one; has: of this one */
 
 picked_t *picked_open(const pick_t *p, uint32_t n)
 {
@@ -199,6 +243,14 @@ static void shut(picked_t *c)
 bool picked_next(void *picked, uint32_t *id)
 {
     picked_t *c = picked;
+    if (c->n && c->p[0].order) {                  /* all of them together, as the shelf has them */
+        if (!c->open) { c->open = true; bits_open(&c->bits, c->p, c->n); c->all = ordered(c->p, c->n); }
+        bool got = false;
+        library_reading(true);
+        while (!got && c->all && library_all_next(c->all, id)) got = whole_takes(c->p, c->n, &c->bits, &c->ex, *id);
+        library_reading(false);
+        return got;
+    }
     for (; c->at < c->n; shut(c), c->at++) {
         const pick_t *p = &c->p[c->at];
         if (!c->open) {
@@ -263,21 +315,26 @@ struct picks_view {
     uint32_t *count, idx, behind, since;
     bool reverse, idx_known, behind_known;
     ex_t ex;
+    bool ord;                                     /* in a shelf's order: it is gone through as one pick, n is 1, and all has pn of them */
+    uint32_t pn;
+    bits_t bits;
 };
 
 uint32_t pick_list(const pick_t *p, uint32_t **ids) { *ids = NULL; return loaded(p) ? songs_of(p, ids) : 0; }
 static bool listed(const pick_t *p) { return p->by == PICK_SONGS || loaded(p) || one(p); }
 static bool owned(const pick_t *p) { return p->by != PICK_SONGS && listed(p); }      /* the view's own list of them */
 /* pick k gives this song, if no pick before it does */
-static bool has(const picks_view_t *v, uint32_t k, uint32_t id) { return !v->p[k].except && (listed(&v->p[k]) ? in_list(v->list[k], v->nl[k], id) : takes(&v->p[k], id)); }
+static bool has(const picks_view_t *v, uint32_t k, uint32_t id) { if (v->ord) return whole_takes(v->p, v->pn, &v->bits, &v->ex, id); return !v->p[k].except && (listed(&v->p[k]) ? in_list(v->list[k], v->nl[k], id) : takes(&v->p[k], id)); }
 /* the song at place i of pick k counts: it is there, and nothing before it has it */
 static bool counts(const picks_view_t *v, uint32_t k, uint32_t i, uint32_t id)
 {
     if (!library_has(id)) return false;
+    if (v->ord) return whole_takes(v->p, v->pn, &v->bits, &v->ex, id);
     if (listed(&v->p[k]) ? in_list(v->list[k], i, id) : !takes(&v->p[k], id)) return false;
     for (uint32_t j = 0; j < k; j++) if (has(v, j, id)) return false;
     return !ex_takes(&v->ex, id);
 }
+static bool lst(const picks_view_t *v, uint32_t k) { return !v->ord && (listed(&v->p[k]) || v->p[k].except); }      /* gone through as a list */
 static void at_front(picks_view_t *v) { v->idx = 0; v->idx_known = true; v->behind_known = v->count[v->at] != NONE; v->behind = v->behind_known ? v->count[v->at] : 0; }
 static void at_back(picks_view_t *v) { v->behind = 0; v->behind_known = true; v->idx_known = v->count[v->at] != NONE; v->idx = v->idx_known ? v->count[v->at] : 0; }
 static void view_at(picks_view_t *v, uint32_t k, bool end)
@@ -287,8 +344,8 @@ static void view_at(picks_view_t *v, uint32_t k, bool end)
     v->at = k;
     if (k >= v->n) return;
     if (end) at_back(v); else at_front(v);
-    if (listed(&v->p[k]) || v->p[k].except) { v->i = end ? v->nl[k] : 0; return; }      /* one that leaves out is gone through as a list of none */
-    if ((v->all = library_all(false, LIB_NONE)) && end) library_all_end(v->all);
+    if (lst(v, k)) { v->i = end ? v->nl[k] : 0; return; }      /* one that leaves out is gone through as a list of none */
+    if ((v->all = v->ord ? ordered(v->p, v->pn) : library_all(false, LIB_NONE)) && end) library_all_end(v->all);
 }
 
 picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse)
@@ -303,7 +360,8 @@ picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse)
     if (!v->list || !v->nl || !v->count) { picks_view_free(v); return NULL; }
     for (uint32_t k = 0; k <= n; k++) v->count[k] = NONE;
     ex_open(&v->ex, p, n);
-    for (uint32_t k = 0; k < n; k++) {
+    if (n && p[0].order) { v->ord = true; v->pn = n; v->n = n = 1; bits_open(&v->bits, p, v->pn); }
+    for (uint32_t k = 0; !v->ord && k < n; k++) {
         if (p[k].except) continue;
         if (p[k].by == PICK_SONGS) { v->list[k] = p[k].ids; v->nl[k] = p[k].n; }
         else if (loaded(&p[k])) v->nl[k] = songs_of(&p[k], &v->list[k]);
@@ -356,7 +414,7 @@ bool picks_view_next(picks_view_t *v, uint32_t *id)
     library_reading(true);
     while (!got && v->at < v->n) {
         const uint32_t k = v->at;
-        if (listed(&v->p[k]) || v->p[k].except) { while (!got && v->i < v->nl[k]) { *id = v->list[k][v->i]; got = counts(v, k, v->i++, *id); } }
+        if (lst(v, k)) { while (!got && v->i < v->nl[k]) { *id = v->list[k][v->i]; got = counts(v, k, v->i++, *id); } }
         else while (!got && v->all && library_all_next(v->all, id)) got = counts(v, k, 0, *id);
         if (got) { if (v->idx_known) v->idx++; if (v->behind_known && v->behind) v->behind--; continue; }
         if (v->idx_known) v->count[k] = v->idx;       /* past its last one: so many it has */
@@ -375,7 +433,7 @@ bool picks_view_prev(picks_view_t *v, uint32_t *id)
     library_reading(true);
     while (!got && v->at < v->n) {
         const uint32_t k = v->at;
-        if (listed(&v->p[k]) || v->p[k].except) { while (!got && v->i) { *id = v->list[k][--v->i]; got = counts(v, k, v->i, *id); } }
+        if (lst(v, k)) { while (!got && v->i) { *id = v->list[k][--v->i]; got = counts(v, k, v->i, *id); } }
         else while (!got && v->all && library_all_prev(v->all, id)) got = counts(v, k, 0, *id);
         if (got) { if (v->idx_known && v->idx) v->idx--; if (v->behind_known) v->behind++; continue; }
         if (v->behind_known) v->count[k] = v->behind;     /* before its first one */
@@ -391,8 +449,9 @@ void picks_view_free(picks_view_t *v)
 {
     if (!v) return;
     library_all_free(v->all);
-    for (uint32_t k = 0; v->list && k < v->n; k++) if (owned(&v->p[k])) free(v->list[k]);
+    for (uint32_t k = 0; v->list && !v->ord && k < v->n; k++) if (owned(&v->p[k])) free(v->list[k]);
     ex_close(&v->ex);
+    free(v->bits.in);
     free(v->list); free(v->nl); free(v->count); free(v);
 }
 
@@ -419,7 +478,7 @@ bool picks_view_rows(const picks_view_t *v, uint32_t *n)
     return true;
 }
 
-void picked_close(picked_t *c) { if (c) { shut(c); ex_close(&c->ex); free(c->had); free(c->has); free(c); } }
+void picked_close(picked_t *c) { if (c) { if (c->n && c->p[0].order) { library_all_free(c->all); c->all = NULL; c->open = false; } shut(c); ex_close(&c->ex); free(c->bits.in); free(c->had); free(c->has); free(c); } }
 
 /* ---- the file: a line for each pick: what by, exact or not, the text, the folder; of a list the ids ---- */
 #define MAGIC "TDPICKS2"                          /* 1: without the key */
@@ -444,7 +503,7 @@ bool pick_save(const char *path, const pick_t *p, uint32_t n)
         for (uint32_t j = 0; j < p[i].n; j++) k += !library_served(p[i].ids[j]);
         if (p[i].by == PICK_SONGS && !k) continue;
         if (strpbrk(T(p[i].text), "\t\n") || strpbrk(T(p[i].dir), "\t\n")) continue;       /* no such name is a tape's or a tag's */
-        ok = fprintf(f, "%u\t%u\t%s\t%s\t%u\t%llx\n", (unsigned)p[i].by, (unsigned)(p[i].part | p[i].except << 1), T(p[i].text), T(p[i].dir), (unsigned)k, (unsigned long long)p[i].key) > 0;
+        ok = fprintf(f, "%u\t%u\t%s\t%s\t%u\t%llx\n", (unsigned)p[i].by, (unsigned)(p[i].part | p[i].except << 1 | p[i].order << 2), T(p[i].text), T(p[i].dir), (unsigned)k, (unsigned long long)p[i].key) > 0;
         for (const char *s = T(p[i].text); *s; s++) sum = (sum ^ (uint8_t)*s) * 16777619u;
         sum = (sum ^ (uint32_t)p[i].key ^ (uint32_t)(p[i].key >> 32)) * 16777619u;
         for (uint32_t j = 0; ok && j < p[i].n; j++) {
@@ -481,6 +540,8 @@ static pick_t *load(const char *path, uint32_t *n)
         q->by = (uint8_t)atoi(col[0]);
         q->part = atoi(col[1]) & 1;
         q->except = (atoi(col[1]) & 2) != 0;
+        q->order = (uint8_t)(atoi(col[1]) >> 2);
+        if (q->order > LIB_BY_ORIGIN + 1) q->order = 0;
         q->text = copy_of(col[2]);
         q->dir = copy_of(col[3]);
         q->key = keyed && col[5] ? strtoull(col[5], NULL, 16) : 0;

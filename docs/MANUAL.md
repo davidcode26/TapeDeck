@@ -27,7 +27,7 @@ Nothing here has run on a real board yet: the steps are tried every day in the a
 4. **PAUSE** pauses and resumes; **PLAY** ends the recording and plays, as STOP and then PLAY would. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
    Long-press **PLAY** (or **STOP**) to finish.
 
-The keys on the screen carry symbols only: ● REC, ▶ PLAY, ⏮ REW, ⏭ F.FWD, ■ ⏏ STOP/EJECT and ⏸ PAUSE. They spring back, and their lights
+The keys on the screen carry symbols only, in three sizes: ● REC and ⏸ PAUSE, then ⏮ REW, a wide ▶ PLAY and ⏭ F.FWD, then ■ ⏏ STOP/EJECT, and repeat and shuffle at the right. PLAY starts and resumes; it does nothing while a song plays, PAUSE is for that. A board's one button does both. They spring back, and their lights
 show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. PAUSE lights up together with the key it pauses, and REC and PLAY together only while you record the radio. REC blinks while it waits for the music, PLAY
 while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the library.
 
@@ -137,27 +137,37 @@ headsets, and you can't listen to music while recording. For better sound use th
 2. Press **PLAY**: it goes on where you stopped, with the same tape or mix, or tunes in again if the radio was on last. That holds after a restart too.
    It plays on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
-   The library has the same list at its top right. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
+   Speakers are picked on the deck only. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
-   then a song. The library stays open, with the song that plays in red, so you can try another; **BACK** at the top goes one step back, **DECK** beside it straight to the cassette. The three keys at the bottom go back, play or pause, and go on to the next song.
-4. **SEARCH** finds artists, albums and songs while you type. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
-   Tap a song to play it, an artist or an album to open it, or a **+** for your mix. The words are still there the next time; the cross clears them.
-5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS**, **MOST PLAYED** or **ORIGINS**, which is how they came to the deck: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
-   into your mix (an album or one song; with an artist or genre open, **ADD ALL** takes all its albums); then the **play** key, **SHUFFLE** or
-   **SAVE TAPE** at the bottom. While your mix plays, it changes with you: a song you add comes at its end, one you put back is gone. Saved mixes and recording sessions are under **TAPES** in the same list.
-6. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
+   then a song. The library stays open, with the song that plays in red, so you can try another. **BACK TO RACK** closes the case, the arrow with a name at the top goes back from an artist's or a genre's albums, and **DECK** at the top left goes straight to the cassette. Playing, shuffle and repeat are the deck's keys.
+4. The list at the top says how the library is laid out: **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS**, **MOST PLAYED**, **ORIGINS** or **TAPES**. Origins are how a song came to the deck: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. Saved mixes and recording sessions are under **TAPES**.
+5. **FILTER** narrows all of these lists at once. It opens a page of blanks: *Any* (title, artist or album), *Artist*, *Album*, *Title*, *Genre*, and *Origin*, which is picked from a list. Fill in one or several and tap **FILTER**: the lists then show only what has all of it. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
+   The filter stays on whichever list you switch to. While it is on, the FILTER button is lit and says what it takes, such as *Artist: "dial" · Title: "porch"*. Tap it and the filter is off; the words stay in the blanks for the next time, and **EMPTY** on the filter's page clears them.
+6. **Your mix** is what the deck plays. You find what you want, and put it on or take it off until it is right:
+   - The **+** on a tape puts it on the mix: an album, a song, or all of an artist or a genre. It then shows a tick; tap again and it is off. With an artist or genre open, **ADD ALL** takes all its albums, and an open case has **ADD TO MIX**.
+   - **ALL / none** puts everything on the mix at once, or, with a filter on, everything the filter shows. The tabs then say **−**: a tap takes that tape out of everything, and again puts it back. Tapped once more, ALL / none turns the mix inside out: what you had taken out is what is on it.
+   - The line at the bottom says what is on it, such as *MIX: everything, without Bjork*. **CLEAR** empties it, and **SAVE TAPE** keeps it as a tape.
+   - An artist or a genre goes on the mix by its name, not as today's songs: what it has when it plays is what you hear.
+   - The mix is the deck's tape as soon as there is something on it. The library has no play key of its own: go to the **DECK** and press **PLAY**. A song that is playing is heard to its end first. While the mix plays, it changes with you.
+   - **It plays in the order of the list you looked at last.** On ALBUMS, album after album, each in the order of its tracks; on ARTISTS, one artist's albums after another's; on GENRES, one genre to its end before the next; on SONGS by title; on ORIGINS by where the songs came from. Switch the list and the mix is put in that order. **SHUFFLE** on the deck mixes it up as before.
+
+   | | |
+   |:---:|:---:|
+   | ![The library with a filter on: the button at the top is lit and says Artist: "dial" and Title: "porch", and the list of songs shows the one song that has both](screens/filter.png)<br>A filter on: only what has both | ![The list of artists with everything on the mix: three have a minus on their tab, one a tick, and the line below says MIX: everything, without Bjork](screens/mix.png)<br>Everything, without one artist |
+
+7. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
    edge one again when you're done. The deck asks first. A tape can go alone, which keeps its songs, or with all of them; the question says how many
    are on other tapes too. A deleted song leaves the library at once and the card when it isn't playing and nothing is being recorded. Until then,
    CANCEL in the workbench brings it back; afterwards nothing does.
-7. The deck's display shows what plays **NEXT**. Tap it for the whole tape and tap a song to jump to it. A song you picked from an album keeps its place there: those before it stand above it, and it plays on to the album's end.
+8. The deck's display shows what plays **NEXT**. Tap it for the whole tape and tap a song to jump to it. A song you picked from an album keeps its place there: those before it stand above it, and it plays on to the album's end.
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
    The key with the two circling arrows is **repeat**: press it for the whole tape, again for this one song (a **1** beside the arrows), and again for off. Its green light is on while something repeats.
-8. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
+9. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
    and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
    With the tape stopped the case opens too: it stays on its song, and the reels play it.
    The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.
-9. The speaker (or car) should show title, artist, album, time and the cover. That needs the
+10. The speaker (or car) should show title, artist, album, time and the cover. That needs the
    patched Bluetooth stack, which the build generates into `components/bt` (see
    docs/FEATURES.md §6.6); if `components/bt` is missing, run a build once.
 
@@ -437,9 +447,8 @@ needle sweeps, and stops at the one being joined. Once that is connected, you're
 
 ## Settings
 
-Tap the gear on the deck's top bar: splitting rules, shuffle /
-repeat, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
-**Erase all history**, and **Rebuild library** to check the card again without restarting.
+Tap the gear on the deck's top bar: splitting rules, the REC lamp on the board LED, the clock and **Time zone**, Wi-Fi, **Music server**, **Phones and speakers** (who may connect), the **Workbench**,
+**Erase all history**, and **Rebuild library** to check the card again without restarting. Shuffle and repeat are keys on the deck, not settings. The iPhone app also has **Import a folder** here.
 
 ## Soundscapes
 
@@ -585,9 +594,14 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music in:** connect the phone, pick it in the Finder, open *Files* and drag a folder of songs onto *Tape Deck*. The Files app on the phone can do it too. The songs stay ordinary files where you put
   them; the deck finds them once all have arrived. The Finder replaces a folder of the same name, so give each one its own.
   *Error -3234* means that songs are only in the cloud (OneDrive, iCloud) and not on the Mac: download the folder first, or copy it on the phone from the cloud's folder in the Files app.
+- **A whole folder from the cloud or a drive:** *Settings › STORAGE › IMPORT A FOLDER* opens the phone's own list of places, with iCloud Drive, OneDrive, Google Drive and a drive in the plug, as far as they are in the Files app. Pick the folder with your music. Tape Deck fetches its songs one by one, with the covers and `.lrc` lyrics beside them, and copies them into a folder of the same name, so nothing has to be downloaded to a Mac first.
+  - The deck's display says how many songs have come, and they are in the library within two minutes while it goes on.
+  - It goes on by itself where it left off when the app is opened again, and passes over what is there already. Tap the button again while it runs to stop it for good.
+  - With the phone on the charger and a network, iOS may let it go on at night with the app closed, and make the songs' AudioPrints. When and for how long is up to iOS: for a large library, leave Tape Deck open on the charger.
+  - Not tried with a library of hundreds of gigabytes.
 - **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
   library from then on, and is played, or only added while the deck records.
-- **To other apps:** hold a finger on a song in an open case, in the search or in the list of the tape, and iOS's share sheet opens with its file.
+- **To other apps:** hold a finger on a song in an open case or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.

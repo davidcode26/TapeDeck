@@ -317,13 +317,16 @@ bool board_battery_read(board_battery_t *o)
         ui_show_history();
     });
 }
-- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
+- (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); s_away = true; if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
 - (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); near_away(false); mac_zone_look(); group_look_out(); } }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
 @end
 
 @interface App : UIResponder <UIApplicationDelegate>
 @end
+/* iOS started the app for work in the background (import.m): no screen comes, and the deck has to run to list songs and print them */
+void ios_deck_start(void) { dispatch_async(dispatch_get_main_queue(), ^{ start_deck(); }); }
+
 @implementation App
 - (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o
 {
@@ -350,6 +353,7 @@ int main(int argc, char **argv)
         setvbuf(stderr, NULL, _IOLBF, 0);
         ios_files_start();
         ios_devices_start();
+        ios_import_start();
         mac_remote_start();
         ios_nearby_start();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));

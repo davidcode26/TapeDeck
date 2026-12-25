@@ -49,9 +49,7 @@ static const item_t k_items[] = {
     { "RECORDING", "Microphones start the tape", TD_SET_PREREC, 2, { "When I press PAUSE", "5 s before PAUSE" }, { 0, 5 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Keep partial songs", TD_SET_KEEP_PARTIAL, 2, { "Off", "On" }, { 0, 1 } },
-    { "PLAYING", "Shuffle", TD_SET_SHUFFLE, 2, { "Off", "On" }, { 0, 1 } },
-    { NULL, "Repeat", TD_SET_REPEAT, 3, { "Off", "All", "One" }, { 0, 1, 2 } },
-    { NULL, "Karaoke voice", TD_SET_SING_LEVEL, 4, { "Soft", "Normal", "Loud", "Very loud" }, { 35, 50, 70, 100 } },
+    { "PLAYING", "Karaoke voice", TD_SET_SING_LEVEL, 4, { "Soft", "Normal", "Loud", "Very loud" }, { 35, 50, 70, 100 } },
     { NULL, "Reverb on the voice", TD_SET_SING_ECHO, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
     { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
@@ -133,6 +131,10 @@ void TD_ABOUT(void);
 static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT); }
 #endif
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
+#ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
+void TD_IMPORT(void);
+static void on_import(lv_event_t *e) { (void)e; TD_IMPORT(); }
+#endif
 
 void ui_settings_refresh(void)
 {
@@ -366,6 +368,13 @@ lv_obj_t *ui_settings_create(void)
     frame_button(y, on_rebuild, &rb_l);
     ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
     y += 78;
+#ifdef TD_IMPORT
+    txt(s.list, 24, y, 480 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud Drive, OneDrive, Google Drive, a drive");
+    lv_obj_t *im_l;
+    frame_button(y, on_import, &im_l);
+    ui_label(im_l, LV_SYMBOL_DOWNLOAD "  IMPORT A FOLDER");
+    y += 78;
+#endif
     dymo(s.list, y, "ABOUT"); y += HEAD;
     s.about = txt(s.list, 24, y, 480 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
     s.up_btn = frame_button(y, on_update, &s.up_l);

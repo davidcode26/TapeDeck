@@ -32,6 +32,8 @@ static void look(void)
     s_was = now;
     if (--s_left > 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), s_q, ^{ look(); });
 }
+/* Now, though more is still coming: an import goes on for hours, and what has arrived should be there to play meanwhile */
+void ios_scan_now(void) { dispatch_async(s_q, ^{ s_seen = s_was = sum(); td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }); }
 void ios_scan_soon(void) { dispatch_async(s_q, ^{ const bool idle = s_left <= 0; s_left = 5; if (idle) look(); }); }
 
 void ios_files_start(void)
