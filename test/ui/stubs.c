@@ -8,8 +8,8 @@
 uint32_t s_heard;                                      /* where in the song: test_words sets it */
 uint32_t player_heard_ms(void); uint32_t player_heard_ms(void) { return s_heard; }
 
-NOTHING(air_split_url)
-NOTHING(air_utf8)
+NOTHING(web_url_split)
+NOTHING(web_utf8)
 NOTHING(app_inputs)
 NOTHING(app_mic_file)
 NOTHING(app_mic_raw)

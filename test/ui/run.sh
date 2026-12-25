@@ -34,14 +34,14 @@ sed -e '/^ONLY IN THE FIRMWARE/,$d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
 exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${WIDE:+-DTD_ANY_WIDTH=$WIDE} -DTD_ROOT='"card"' \\
-  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
+  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
 EOF
 chmod +x "$OUT/cc"
 
 echo "== the deck's code"
 export OUT
 (cd "$ROOT/src" && ls ../components/audioprints/src/print.c ../components/audioprints/src/rough.c ../components/streamdb/src/flow.c ../components/audiofiles/src/bigfile.c ui/*.c ui/fonts/*.c lib/*.c ../components/soundkit/src/effects.c ../components/audiofiles/src/pcm_conv.c ../components/audiofiles/src/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c ../components/audiofiles/src/media_read.c play/media_scape.c ../components/soundkit/src/scape.c ../components/soundkit/src/surf.c ../components/soundkit/src/rain.c ../components/soundkit/src/brook.c ../components/soundkit/src/synth.c ../components/soundkit/src/scape_cover.c ../components/audiofiles/src/mp3_file.c \
-   app/zones.c app/disk.c radio/stations.c radio/air.c rec/rec_files.c ../components/audiofiles/src/wav_file.c ../components/audiofiles/src/flac_file.c ../components/audiofiles/src/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
+   app/zones.c app/disk.c radio/stations.c radio/air.c ../components/webtext/src/webtext.c rec/rec_files.c ../components/audiofiles/src/wav_file.c ../components/audiofiles/src/flac_file.c ../components/audiofiles/src/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 
 run() # test_$1.c, $2.c for what is called and not needed, and the objects
@@ -56,7 +56,7 @@ TESTS="case words"; PAGES="deck library history settings radio workbench"
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 if [ "$(uname)" = Darwin ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
-  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/library.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
+  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
      mkdir -p "$OUT/run/extras" && "$OUT/run/test_extras" "$OUT/run/extras" "$HERE/covers"; } > "$OUT/run/extras.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/extras.rc") &
   LAST=extras
 fi

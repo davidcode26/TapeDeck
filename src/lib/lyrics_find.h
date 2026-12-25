@@ -5,7 +5,7 @@
  * length, because words timed for another recording are worse than none. Of two that fit, the one timed word by word.
  * Portable C, host-tested.
  */
-#include "radio/stations.h"
+#include "webtext/webtext.h"
 
 #define LF_TEXT (64 * 1024)                 /* longer ones aren't lyrics */
 #define LF_ASKS 2
@@ -15,7 +15,7 @@ typedef struct { char title[128], artist[128]; uint32_t ms; } lf_song_t;       /
 int lf_url(char *out, size_t cap, const lf_song_t *s, int ask);                 /* its length; 0: can't be asked like that */
 
 typedef struct {
-    st_json_t j;
+    web_json_t j;
     lf_song_t want, now;
     int       ask;
     bool      timed, by_word;               /* the one being read */

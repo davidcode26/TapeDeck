@@ -1,4 +1,5 @@
 #include "server/subsonic.h"
+#include "webtext/webtext.h"
 #include "radio/air.h"
 #include "rec/rec_files.h"
 #include <ctype.h>
@@ -72,7 +73,7 @@ bool sub_address(char *out, size_t cap, const char *typed)
     char h[128];
     uint16_t port;
     const char *path;
-    return m > 0 && (size_t)m < cap && hn && !strchr(host, '@') && air_split_url(out, &tls, h, sizeof h, &port, &path);
+    return m > 0 && (size_t)m < cap && hn && !strchr(host, '@') && web_url_split(out, &tls, h, sizeof h, &port, &path);
 }
 
 static bool add(char *out, size_t cap, size_t *n, const char *s)
@@ -220,7 +221,7 @@ void sub_xml_feed(sub_xml_t *x, const char *p, size_t len)
 }
 
 /* ---- what is in them ---- */
-#define TEXT(to) air_utf8(to, sizeof (to), v)
+#define TEXT(to) web_utf8(to, sizeof (to), v)
 static uint16_t small(const char *v) { const long n = strtol(v, NULL, 10); return (uint16_t)(n > 0 && n < 65536 ? n : 0); }
 static void id(char out[SUB_ID], const char *v) { const size_t n = strlen(v); if (n < SUB_ID) memcpy(out, v, n + 1); else out[0] = 0; }    /* cut short it would be another one */
 

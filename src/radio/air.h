@@ -72,8 +72,6 @@ air_result_t air_feed(air_t *a, const uint8_t *data, size_t len);
 air_result_t air_end(air_t *a);             /* the server has hung up */
 bool         air_whole(const air_t *a);     /* all of the body has come; false if it doesn't say how much there is */
 
-/* http or https. The path has the query; it points into url. */
-bool air_split_url(const char *url, bool *tls, char *host, size_t cap, uint16_t *port, const char **path);
 bool air_at_home(const uint8_t *ip, size_t n);              /* 4 or 16 bytes: an address in the house, or no place at all */
 int  air_request(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, bool titles, uint64_t from);   /* its length */
 int  air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, const char *path, const char *action, size_t len);         /* what goes before len bytes of XML */
@@ -81,4 +79,3 @@ int  air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, 
 /* "Artist - Title" and what else is sent. False: no song (an advertisement, the news, nothing). */
 bool air_song(const char *raw, char *artist, char *title, size_t cap);
 uint32_t air_song_ms(const char *raw);                      /* how long it is; 0: most stations don't say */
-void air_utf8(char *out, size_t cap, const char *in);       /* it may have been Latin-1; no control characters, trimmed */

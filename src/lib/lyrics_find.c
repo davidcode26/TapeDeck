@@ -1,4 +1,5 @@
 #include "lib/lyrics_find.h"
+#include "webtext/webtext.h"
 #include "lib/lyrics.h"
 #include "radio/air.h"
 #include <ctype.h>
@@ -308,8 +309,8 @@ static void on_pair(void *ctx, const char *key, const char *v)
     lf_t *f = ctx;
     lf_song_t *s = &f->now;
     if (key) {
-        if (!strcmp(key, "trackName")) air_utf8(s->title, sizeof s->title, v);
-        else if (!strcmp(key, "artistName")) air_utf8(s->artist, sizeof s->artist, v);
+        if (!strcmp(key, "trackName")) web_utf8(s->title, sizeof s->title, v);
+        else if (!strcmp(key, "artistName")) web_utf8(s->artist, sizeof s->artist, v);
         else if (!strcmp(key, "duration")) { const double d = strtod(v, NULL); s->ms = d > 0 && d < 86400 ? (uint32_t)(d * 1000) : 0; }
         else if (!strcmp(key, "syncedLyrics")) {
             const size_t n = strlen(v);
@@ -339,13 +340,13 @@ void lf_begin(lf_t *f, const lf_song_t *s, int ask)
     f->ask = ask;
     f->timed = f->by_word = f->found_by_word = false;
     f->best = UINT32_MAX;
-    st_json_begin(&f->j, on_pair, f);
+    web_json_begin(&f->j, on_pair, f);
     f->j.to = f->val;
     f->j.to_cap = sizeof f->val;
     f->j.level = ask ? 2 : 1;
 }
 
-bool lf_feed(lf_t *f, const char *p, size_t n) { return st_json_feed(&f->j, p, n); }
+bool lf_feed(lf_t *f, const char *p, size_t n) { return web_json_feed(&f->j, p, n); }
 const char *lf_found(const lf_t *f) { return f->best == UINT32_MAX || f->j.bad ? NULL : f->found; }
 bool        lf_by_word(const lf_t *f) { return lf_found(f) && f->found_by_word; }
 

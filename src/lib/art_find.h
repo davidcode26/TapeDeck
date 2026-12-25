@@ -4,7 +4,7 @@
  * MusicBrainz, so that is asked first, for the album's name and artist: the addresses to ask, and which answers can be
  * the album. Portable C, host-tested.
  */
-#include "radio/stations.h"
+#include "webtext/webtext.h"
 
 #define AF_HITS 12
 #define AF_ASKS 2                           /* for exactly that name, then for names like it */
@@ -15,7 +15,7 @@ typedef enum { AF_SAME, AF_SAME_CORE, AF_NEARLY, AF_LIKE } af_level_t;
 typedef struct { char id[37], title[128], kind[16], year[5]; uint8_t level; } af_hit_t;
 
 typedef struct {
-    st_json_t j, who;                       /* the albums; their artists, deeper in it */
+    web_json_t j, who;                       /* the albums; their artists, deeper in it */
     af_want_t want;
     af_hit_t  now, hit[AF_HITS];
     char      artist[128];

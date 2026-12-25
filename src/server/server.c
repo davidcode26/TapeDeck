@@ -1,4 +1,5 @@
 #include "server/server.h"
+#include "webtext/webtext.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "board/board.h"
@@ -184,7 +185,7 @@ static bool reach(talk_t *t, const sub_server_t *s, go_t go_on, void *arg)
     uint8_t ip[4];
     w->of = w->at = *s;
     if (s->udn[0]) { if (look_up_dlna(t, s, go_on, arg)) return true; w->at.url[0] = 0; return false; }
-    if (!air_split_url(s->url, &tls, host, sizeof host, &port, &path)) { w->at.url[0] = 0; return false; }
+    if (!web_url_split(s->url, &tls, host, sizeof host, &port, &path)) { w->at.url[0] = 0; return false; }
     if (!md_is_local(host) || tls) return true;               /* with a certificate it has to be the name */
     if (!md_find_host(host, ip, go_on, arg)) { ESP_LOGW(TAG, "%s isn't there", host); w->at.url[0] = 0; return false; }
     snprintf(w->at.url, sizeof w->at.url, "http://%u.%u.%u.%u:%u%.60s", ip[0], ip[1], ip[2], ip[3], port, path);

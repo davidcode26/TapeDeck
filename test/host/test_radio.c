@@ -1,6 +1,7 @@
 /* radio/air.c, radio/stations.c, audiofiles/mp3_writer.c: what stations and the directory send, whole, in crumbs, and damaged.
  *   test_radio OUT_DIR [raw answers of real stations, with their headers...] */
 #include "audiofiles/media_read.h"
+#include "webtext/webtext.h"
 #include "radio/air.h"
 #include "radio/stations.h"
 #include "audiofiles/mp3_writer.h"
@@ -137,12 +138,12 @@ static void addresses(void)
     CHECK(text("http://x/a.ogg", &SOUND, "HTTP/1.0 200 OK\r\n\r\nOggS............") == AIR_CANT_PLAY);
 
     bool tls; char h[32], r[700]; uint16_t port; const char *path;
-    CHECK(air_split_url("https://a.b?x=1#y", &tls, h, sizeof h, &port, &path) && tls && port == 443 && !strcmp(h, "a.b") && !strcmp(path, "?x=1#y"));
+    CHECK(web_url_split("https://a.b?x=1#y", &tls, h, sizeof h, &port, &path) && tls && port == 443 && !strcmp(h, "a.b") && !strcmp(path, "?x=1#y"));
     CHECK(air_request(r, sizeof r, h, port, tls, path, true, 0) > 0 && !strncmp(r, "GET /?x=1 HTTP/1.1\r\nHost: a.b\r\n", 31) && strstr(r, "Icy-MetaData: 1\r\n"));
     CHECK(!strstr(r, "github") && air_request(r, sizeof r, "musicbrainz.org", 443, true, "/", false, 0) > 0 && strstr(r, "\r\nUser-Agent: TapeDeck/0.2 ( https://github.com/davidcode26/TapeDeck )\r\n"));
-    CHECK(air_split_url("HTTP://a:8000/x", &tls, h, sizeof h, &port, &path) && !tls && port == 8000 && air_request(r, sizeof r, h, port, tls, path, false, 5000000000ull) > 0 && strstr(r, "Host: a:8000\r\n") && !strstr(r, "Icy") && strstr(r, "\r\nRange: bytes=5000000000-\r\n"));
+    CHECK(web_url_split("HTTP://a:8000/x", &tls, h, sizeof h, &port, &path) && !tls && port == 8000 && air_request(r, sizeof r, h, port, tls, path, false, 5000000000ull) > 0 && strstr(r, "Host: a:8000\r\n") && !strstr(r, "Icy") && strstr(r, "\r\nRange: bytes=5000000000-\r\n"));
     static const char *const no[] = { "", "ftp://a/", "http://", "http:///x", "http://a:0/", "http://a:99999/", "http://a:8x/", "http://u:p@a/", "http://a/x y", "http://a/\r\nEvil: 1", "http://an.address.that.is.too.long.to.fit.in/" };
-    for (size_t i = 0; i < sizeof no / sizeof *no; i++) CHECK(!air_split_url(no[i], &tls, h, sizeof h, &port, &path));
+    for (size_t i = 0; i < sizeof no / sizeof *no; i++) CHECK(!web_url_split(no[i], &tls, h, sizeof h, &port, &path));
 }
 
 static void songs(void)
@@ -181,18 +182,18 @@ static void directory(const char *dir)
         "{\"stationuuid\":\"id-1\",\"name\":\"twice\",\"url_resolved\":\"https://a.b/c\",\"codec\":\"MP3\",\"hls\":0},{\"stationuuid\":\"id-5\",\"name\":\"x\",\"url_resolved\":\"\",\"url\":\"http://only/this\",\"country\":\"The United States Of America\",\"codec\":\"AAC+\",\"bitrate\":64,\"hls\":0,\"more\":{\"name\":[1,2,{\"a\":\"b\"}]}},"
         "{\"stationuuid\":\"id-6\",\"name\":\"bad\",\"url_resolved\":\"javascript:alert(1)\",\"codec\":\"MP3\",\"hls\":0}]";
     for (size_t step = 1; step < 40; step += 3) {
-        st_found_t f = { .s = st, .max = ST_FOUND }; st_json_t j; st_json_begin(&j, st_found_pair, &f);
-        for (size_t at = 0; at < sizeof js - 1; at += step) CHECK(st_json_feed(&j, js + at, sizeof js - 1 - at < step ? sizeof js - 1 - at : step));
+        st_found_t f = { .s = st, .max = ST_FOUND }; web_json_t j; web_json_begin(&j, st_found_pair, &f);
+        for (size_t at = 0; at < sizeof js - 1; at += step) CHECK(web_json_feed(&j, js + at, sizeof js - 1 - at < step ? sizeof js - 1 - at : step));
         CHECK(f.n == 2 && !strcmp(st[0].name, "KEXP \"Seattle\" 90.3 \xF0\x9F\x98\x80 caf\xC3\xA9") && !strcmp(st[0].url, "https://a.b/c?d=1") && st[0].fm == 903 && st[0].kbps == 128 && !strcmp(st[0].place, "Washington"));
         CHECK(!strcmp(st[1].url, "http://only/this") && !strcmp(st[1].place, "United States") && !strcmp(st[1].codec, "AAC+"));
     }
     for (int i = 0; i < 20000; i++) {
         char *x = malloc(sizeof js); memcpy(x, js, sizeof js); for (int k = 0; k < 1 + i % 9; k++) x[(size_t)rand() % (sizeof js - 1)] = (char)rand();
-        st_found_t f = { .s = back, .max = 3 }; st_json_t j; st_json_begin(&j, st_found_pair, &f); st_json_feed(&j, x, sizeof js - 1); CHECK(f.n <= 3); free(x);
+        st_found_t f = { .s = back, .max = 3 }; web_json_t j; web_json_begin(&j, st_found_pair, &f); web_json_feed(&j, x, sizeof js - 1); CHECK(f.n <= 3); free(x);
     }
-    area_t ar[4]; st_areas_t as = { .a = ar, .max = 4 }; st_json_t j; st_json_begin(&j, st_areas_pair, &as);
+    area_t ar[4]; st_areas_t as = { .a = ar, .max = 4 }; web_json_t j; web_json_begin(&j, st_areas_pair, &as);
     static const char c[] = "[{\"name\":\"The United States Of America\",\"iso_3166_1\":\"US\",\"stationcount\":12484},{\"name\":\"Germany\",\"iso_3166_1\":\"DE\",\"stationcount\":\"6846\"},{\"name\":\"\",\"stationcount\":3}]";
-    CHECK(st_json_feed(&j, c, sizeof c - 1)); st_areas_sort(&as); CHECK(as.n == 2 && !strcmp(ar[0].code, "DE") && ar[0].n == 6846 && !strcmp(ar[1].code, "US"));
+    CHECK(web_json_feed(&j, c, sizeof c - 1)); st_areas_sort(&as); CHECK(as.n == 2 && !strcmp(ar[0].code, "DE") && ar[0].n == 6846 && !strcmp(ar[1].code, "US"));
 
     char u[400]; st_query_t q = { "US", "New York", "R&B caf\xC3\xA9" };
     CHECK(st_url_search(u, sizeof u, &q, true) && strstr(u, "&countrycode=US&stateExact=true&state=New%20York&tag=R%26B%20caf%C3%A9") && !st_url_search(u, 60, &q, true));

@@ -1,4 +1,5 @@
 #include "radio/fetch.h"
+#include "webtext/webtext.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -63,7 +64,7 @@ static esp_tls_t *connect_to(char req[REQ], const char *url, const air_to_t *to,
     char host[128];
     uint16_t port;
     const char *path;
-    if (!air_split_url(url, &tls, host, sizeof host, &port, &path)) return NULL;
+    if (!web_url_split(url, &tls, host, sizeof host, &port, &path)) return NULL;
     const int more = to->post ? (int)strlen(to->post) : 0, n = more ? air_post(req, REQ, host, port, tls, path, to->action, (size_t)more) : air_request(req, REQ, host, port, tls, path, titles, from);
     esp_tls_t *t = n ? esp_tls_init() : NULL;
     if (!t) return NULL;

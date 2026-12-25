@@ -24,7 +24,7 @@ All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and ru
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
 | **Timed lyrics** | Reads `.lrc` files and lyrics in tags, by line or by word, and says which line and word is due at a moment | `lib/lyrics` | `test_lyrics` | **Nearly:** the reading of tags (AudioFiles' `media_read`) should come in from outside. It is asked for the time; one that calls back when the next line is due would be a small addition |
-| **Lyrics finder** | What to ask [lrclib.net](https://lrclib.net), and which answer is this song: names have to agree, and the length always | `lib/lyrics_find` | `test_words` | **Nearly:** shares a JSON reader (`radio/stations`) and web addresses (`radio/air`) with the radio. It doesn't fetch, whoever uses it does: here `radio/words` |
+| **Lyrics finder** | What to ask [lrclib.net](https://lrclib.net), and which answer is this song: names have to agree, and the length always | `lib/lyrics_find` | `test_words` | **Nearly:** its JSON reader and web addresses are now the component WebText. It doesn't fetch, whoever uses it does: here `radio/words` |
 | **Lyrics display** | Lines that glide, words that light up | `ui/ui_lyrics` | `test/ui/test_words` | **Tied in:** LVGL, and the deck's fonts and colors (`ui_parts`, `ui_text`). A widget of its own is possible |
 | **Cover finder** | What to ask MusicBrainz and the Cover Art Archive, and which albums can be the one | `lib/art_find` | `test_art` | **Nearly:** the same ties as the lyrics finder, and its comparing of names. The fetching is `radio/art` |
 | **Cover shrinker** | A JPEG of any size made small, in little memory, and two colors that suit it | `lib/artwork`, `lib/stripes` | `test_stripes` | `stripes` **ready**; `artwork` **nearly**, it uses the JPEG decoder in LVGL |
@@ -35,7 +35,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
-| **Recordings that survive a power cut** | Writers for M4A, Ogg Opus, MP3, FLAC and WAV. The sound is only ever added to; after a power cut the rest is put right from what is there | `components/audiofiles`: `m4a_writer`, `ogg_opus_writer`, `mp3_writer`, `flac_file`, `wav_file` | `test_m4a`, `test_ogg`, `test_mp3`, `test_flac`, `test_wav` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet. The tests for M4A, Opus and MP3 are still with the deck's |
+| **Recordings that survive a power cut** | Writers for M4A, Ogg Opus, MP3, FLAC and WAV. The sound is only ever added to; after a power cut the rest is put right from what is there | `components/audiofiles`: `m4a_writer`, `ogg_opus_writer`, `mp3_writer`, `flac_file`, `wav_file` | `test_m4a`, `test_ogg`, `test_mp3`, `test_flac`, `test_wav` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet. The test for MP3 is still with the deck's |
 | **FLAC, both ways** | Encoder and decoder without a library behind it, up to 8 channels and 24 bits | `components/audiofiles`: `flac_file` | `test_flac` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet |
 | **Media reader** | Tags, covers, lyrics, length and the encoded packets of M4A, Opus, Vorbis, MP3, FLAC and WAV, with jumping | `components/audiofiles`: `media_read`, `mp3_file` | `test_media`, `test_mp3` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet. The soundscapes came out: the deck hands them in (`play/media_scape`). Its tests are still with the deck's |
 | **Tag editor** | Other tags and covers in a finished file | `components/audiofiles`: `tag_edit` | `test_tags` | **Done:** in the component [components/audiofiles](../components/audiofiles/README.md). Not a repository yet. Its test is still with the deck's |
@@ -90,6 +90,6 @@ The two finders, the station finder and the JSON reader belong together. One lib
 2. **StreamDB:** done as a component.
 3. **Big files**, the **recording writers**, the **media reader** and the **tag editor:** done, as one component, AudioFiles.
 4. **The sound parts** that were ready: done, as one component, SoundKit.
-5. **One small JSON and web address reader** out of `radio/stations` and `radio/air`. It unties the lyrics, the covers, the stations and Subsonic at once.
+5. **One small JSON and web address reader:** done, as the component [WebText](../components/webtext/README.md). It unties the lyrics, the covers, the stations and Subsonic at once.
 
 **How:** each piece becomes a folder in `components/` first, with its own header, README, tests and an example, and the deck uses it from there. That shows whether it really stands alone. A repository of its own can follow, and the [ESP component registry](https://components.espressif.com) then lists it for others.

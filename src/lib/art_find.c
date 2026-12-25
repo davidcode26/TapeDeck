@@ -1,4 +1,5 @@
 #include "lib/art_find.h"
+#include "webtext/webtext.h"
 #include "lib/lyrics_find.h"
 #include "radio/air.h"
 #include <ctype.h>
@@ -46,7 +47,7 @@ static bool is_id(const char *s)            /* it becomes part of an address */
 static void on_artist(void *ctx, const char *key, const char *v)
 {
     af_t *f = ctx;
-    if (key && !strcmp(key, "name") && !f->artist[0]) air_utf8(f->artist, sizeof f->artist, v);      /* the first: what follows are tags */
+    if (key && !strcmp(key, "name") && !f->artist[0]) web_utf8(f->artist, sizeof f->artist, v);      /* the first: what follows are tags */
 }
 
 static void on_album(void *ctx, const char *key, const char *v)
@@ -55,8 +56,8 @@ static void on_album(void *ctx, const char *key, const char *v)
     af_hit_t *h = &f->now;
     if (key) {
         if (!strcmp(key, "id")) snprintf(h->id, sizeof h->id, "%s", strlen(v) == 36 ? v : "");
-        else if (!strcmp(key, "title")) air_utf8(h->title, sizeof h->title, v);
-        else if (!strcmp(key, "primary-type")) air_utf8(h->kind, sizeof h->kind, v);
+        else if (!strcmp(key, "title")) web_utf8(h->title, sizeof h->title, v);
+        else if (!strcmp(key, "primary-type")) web_utf8(h->kind, sizeof h->kind, v);
         else if (!strcmp(key, "first-release-date") && isdigit((uint8_t)v[0]) && strlen(v) >= 4) snprintf(h->year, sizeof h->year, "%.4s", v);
         return;
     }
@@ -72,15 +73,15 @@ void af_begin(af_t *f, const af_want_t *w)
 {
     memset(f, 0, sizeof *f);
     f->want = *w;
-    st_json_begin(&f->j, on_album, f);
-    st_json_begin(&f->who, on_artist, f);
+    web_json_begin(&f->j, on_album, f);
+    web_json_begin(&f->who, on_artist, f);
     f->j.level = 3;
     f->who.level = 5;
 }
 
 bool af_feed(af_t *f, const char *p, size_t n)
 {
-    for (; n; n--, p++) if (!st_json_feed(&f->who, p, 1) || !st_json_feed(&f->j, p, 1)) return false;    /* side by side: an artist belongs to the album it is in */
+    for (; n; n--, p++) if (!web_json_feed(&f->who, p, 1) || !web_json_feed(&f->j, p, 1)) return false;    /* side by side: an artist belongs to the album it is in */
     return true;
 }
 

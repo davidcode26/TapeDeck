@@ -1,4 +1,5 @@
 #include "server/dlna.h"
+#include "webtext/webtext.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ bool dl_reply(const char *p, size_t len, const uint8_t from[4], char *url, size_
             char *u = line + strspn(line, " \t");
             u[strcspn(u, " \t\r")] = 0;
             snprintf(ip, sizeof ip, "%u.%u.%u.%u", from[0], from[1], from[2], from[3]);
-            return air_split_url(u, &tls, host, sizeof host, &port, &path) && !tls && !strcmp(host, ip) && (size_t)snprintf(url, cap, "%s", u) < cap;
+            return web_url_split(u, &tls, host, sizeof host, &port, &path) && !tls && !strcmp(host, ip) && (size_t)snprintf(url, cap, "%s", u) < cap;
         }
         i += k + 1;
     }
@@ -37,7 +38,7 @@ bool dl_reply(const char *p, size_t len, const uint8_t from[4], char *url, size_
 /* ---- names ---- */
 static const char *bare(const char *name) { const char *c = strrchr(name, ':'); return c ? c + 1 : name; }      /* "dc:title": the first part is up to them */
 #define IS(s)    (!strcmp(name, s))
-#define TEXT(to) air_utf8(to, sizeof (to), v)
+#define TEXT(to) web_utf8(to, sizeof (to), v)
 
 static bool copy(char *out, size_t cap, const char *v)      /* cut short it would be something else */
 {
@@ -86,10 +87,10 @@ bool dl_join(char *out, size_t cap, const char *base, const char *rel)
     char host[128], other[128];
     uint16_t port, oport;
     const char *path, *opath;
-    if (!rel[0] || strpbrk(rel, " \r\n\t") || !air_split_url(base, &tls, host, sizeof host, &port, &path)) return false;
+    if (!rel[0] || strpbrk(rel, " \r\n\t") || !web_url_split(base, &tls, host, sizeof host, &port, &path)) return false;
     if (strstr(rel, "://") && strcspn(rel, ":") < strcspn(rel, "/?")) {
         bool otls;
-        return air_split_url(rel, &otls, other, sizeof other, &oport, &opath) && !strcasecmp(host, other) && (size_t)snprintf(out, cap, "%s", rel) < cap;
+        return web_url_split(rel, &otls, other, sizeof other, &oport, &opath) && !strcasecmp(host, other) && (size_t)snprintf(out, cap, "%s", rel) < cap;
     }
     if (tls || !strncmp(rel, "//", 2)) return false;
     size_t dir = 0;

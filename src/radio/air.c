@@ -1,4 +1,5 @@
 #include "radio/air.h"
+#include "webtext/webtext.h"
 #include "audiofiles/mp3_file.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,32 +9,6 @@
 #define LOST_MAX (256 * 1024)               /* this much without a frame: it isn't sound we know */
 
 /* ---- text ---- */
-static size_t utf8_len(const uint8_t *p)    /* of a proper character, 0: it isn't one */
-{
-    const size_t n = p[0] < 0x80 ? 1 : p[0] >= 0xC2 && p[0] < 0xE0 ? 2 : (p[0] & 0xF0) == 0xE0 ? 3 : p[0] >= 0xF0 && p[0] < 0xF5 ? 4 : 0;
-    for (size_t i = 1; i < n; i++) if ((p[i] & 0xC0) != 0x80) return 0;
-    return n;
-}
-
-void air_utf8(char *out, size_t cap, const char *in)
-{
-    const uint8_t *p = (const uint8_t *)in;
-    bool ok = true;
-    for (const uint8_t *q = p; *q && ok;) { const size_t k = utf8_len(q); ok = k; q += k; }
-    size_t n = 0;
-    while (*p) {
-        const size_t k = ok ? utf8_len(p) : 1, need = ok || *p < 0x80 ? k : 2;
-        if (n + need >= cap) break;
-        if (*p < 0x20 || *p == 0x7F) { if (n && out[n - 1] != ' ') out[n++] = ' '; }
-        else if (*p == ' ' && !n) { }
-        else if (!ok && *p >= 0x80) { out[n++] = (char)(0xC0 | *p >> 6); out[n++] = (char)(0x80 | (*p & 0x3F)); }
-        else { memcpy(out + n, p, k); n += k; }
-        p += k;
-    }
-    while (n && out[n - 1] == ' ') n--;
-    out[n] = 0;
-}
-
 /* what stands from p up to `end`, or up to the next quotation mark if that isn't there; returns where it stopped */
 static const char *upto(const char *p, const char *end, char *out, size_t cap)
 {
@@ -42,7 +17,7 @@ static const char *upto(const char *p, const char *end, char *out, size_t cap)
     if (!*e) e = p + strcspn(p, "\"");
     char t[2 * AIR_TEXT];
     snprintf(t, sizeof t, "%.*s", (int)(e - p), p);
-    air_utf8(out, cap, t);
+    web_utf8(out, cap, t);
     return e;
 }
 
@@ -50,7 +25,7 @@ bool air_song(const char *raw, char *artist, char *title, size_t cap)
 {
     char s[2 * AIR_TEXT];
     artist[0] = title[0] = 0;
-    air_utf8(s, sizeof s, raw);
+    web_utf8(s, sizeof s, raw);
     if (!strncasecmp(s, "title=\"", 7)) {    /* the same network's other way: title="...",artist="...",url="song_spot="M" ..." */
         const char *p = upto(strchr(raw, '"') + 1, "\",artist=\"", title, cap);
         if (!strncasecmp(p, "\",artist=\"", 10)) upto(p + 10, "\",url=\"", artist, cap);
@@ -61,18 +36,18 @@ bool air_song(const char *raw, char *artist, char *title, size_t cap)
         if (!strstr(raw, "song_spot=\"M\"")) return false;
         char t[2 * AIR_TEXT];
         snprintf(t, sizeof t, "%.*s", (int)strcspn(quoted + 6, "\""), quoted + 6);
-        air_utf8(title, cap, t);
+        web_utf8(title, cap, t);
         char *e = strstr(s, "text=\"");
         if (e) *e = 0;
         size_t n = strlen(s);
         while (n && strchr(" -", s[n - 1])) n--;
         s[n] = 0;
-        air_utf8(artist, cap, s);
+        web_utf8(artist, cap, s);
         return title[0];
     }
     char *d = strstr(s, " - ");
-    if (d && d > s) { *d = 0; air_utf8(artist, cap, s); air_utf8(title, cap, d + 3); }
-    else air_utf8(title, cap, !strncmp(s, "- ", 2) ? s + 2 : s);
+    if (d && d > s) { *d = 0; web_utf8(artist, cap, s); web_utf8(title, cap, d + 3); }
+    else web_utf8(title, cap, !strncmp(s, "- ", 2) ? s + 2 : s);
     if (!title[0] && artist[0]) { memmove(title, artist, strlen(artist) + 1); artist[0] = 0; }
     return title[strspn(title, " -.")] != 0;
 }
@@ -88,27 +63,6 @@ uint32_t air_song_ms(const char *raw)
 }
 
 /* ---- addresses ---- */
-bool air_split_url(const char *url, bool *tls, char *host, size_t cap, uint16_t *port, const char **path)
-{
-    if (!strncasecmp(url, "http://", 7)) { *tls = false; url += 7; }
-    else if (!strncasecmp(url, "https://", 8)) { *tls = true; url += 8; }
-    else return false;
-    for (const char *p = url; *p; p++) if ((uint8_t)*p <= ' ' || *p == 0x7F) return false;
-    const size_t all = strcspn(url, "/?#"), n = strcspn(url, ":/?#");
-    if (!n || n >= cap || memchr(url, '@', all)) return false;
-    memcpy(host, url, n);
-    host[n] = 0;
-    *port = *tls ? 443 : 80;
-    if (url[n] == ':' && all > n + 1) {
-        char *e;
-        const unsigned long v = strtoul(url + n + 1, &e, 10);
-        if (e != url + all || !v || v > 65535) return false;
-        *port = (uint16_t)v;
-    }
-    *path = url + all;                      /* may be "", or begin with ? */
-    return true;
-}
-
 bool air_at_home(const uint8_t *ip, size_t n)
 {
     static const uint8_t v4[12] = { [10] = 0xFF, [11] = 0xFF };

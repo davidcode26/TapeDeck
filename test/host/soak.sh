@@ -5,7 +5,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); cd "$ROOT"
 OUT=${TMPDIR:-/tmp}; OUT=${OUT%/}/tapedeck-soak; rm -rf "$OUT"; mkdir -p "$OUT/a/card" "$OUT/t/card"
-W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fake -Isrc -Icomponents/audioprints/include -Icomponents/streamdb/include -Icomponents/audiofiles/include -Icomponents/soundkit/include"
+W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fake -Isrc -Icomponents/audioprints/include -Icomponents/streamdb/include -Icomponents/audiofiles/include -Icomponents/soundkit/include -Icomponents/webtext/include"
 ASAN="-fsanitize=address,undefined -ftrivial-auto-var-init=pattern"
 TSAN="-fsanitize=thread"
 export ASAN_OPTIONS=max_malloc_fill_size=1073741824:malloc_fill_byte=183 TSAN_OPTIONS=halt_on_error=0:exitcode=66

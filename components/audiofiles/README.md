@@ -55,13 +55,13 @@ As an ESP-IDF component: copy this folder into your project's `components/`. Any
 cc -std=c11 -O2 -Iinclude src/*.c examples/to_flac.c -o to_flac -lm
 ```
 
-Its own tests cover WAV, FLAC, the channel mixer and the example. They use the real `flac` too if it is installed:
+Its own tests cover WAV, FLAC, the channel mixer, the M4A and Opus writers and the example. They use the real `flac` too if it is installed. The two writers are tested with macOS's own encoders and readers, and are skipped elsewhere:
 
 ```bash
 sh test/run.sh
 ```
 
-The tests of the M4A, Opus and MP3 writers, the media reader and the tag editor need encoded sound to work with, so they are still with [Tape Deck's tests](../../docs/DEVELOPING.md), which run this script as well.
+The tests of the MP3 writer, the media reader and the tag editor are still with [Tape Deck's tests](../../docs/DEVELOPING.md), which run this script as well.
 
 ## License
 

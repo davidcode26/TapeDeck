@@ -85,6 +85,7 @@ test/host/bigfile.sh fat32
 | `components/streamdb` | StreamDB, a library of its own: `flow` (tables on the card, and questions put to them as a graph of small steps). Its own README, tests and example |
 | `components/audiofiles` | AudioFiles, a library of its own: `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `media_read` (.m4a/.opus/.ogg/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `tag_edit`, `bigfile` (files over 2 GB), `chan_mix` (any number of channels to any other), `pcm_conv`. Its own README, tests and example |
 | `components/soundkit` | SoundKit, a library of its own: `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `resample` (any rate to any other, 8–192 kHz), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `denoise` (noise reduction for speech). Its own README, tests and example |
+| `components/webtext` | WebText, a library of its own: a JSON reader that takes an answer as it comes in, web addresses taken apart and put together, and text made proper UTF-8. Its own README, tests and example |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/MANUAL.md` | How to use the deck and the apps |

@@ -1,4 +1,5 @@
 #include "radio/directory.h"
+#include "webtext/webtext.h"
 #include "radio/fetch.h"
 #include "app/app_events.h"
 #include "net/net_hold.h"
@@ -47,9 +48,9 @@ static void on_net(bool available, void *arg)
 }
 
 #define CLICK_US (10 * 1000000ll)            /* it needn't arrive, and others wait */
-typedef struct { int what; uint32_t asked; int64_t until; st_json_t j; } job_t;
+typedef struct { int what; uint32_t asked; int64_t until; web_json_t j; } job_t;
 static bool go_on(void *arg) { const job_t *j = arg; return j->what < 0 ? esp_timer_get_time() < j->until : j->asked == s_asked[j->what]; }
-static void on_body(void *ctx, const uint8_t *d, size_t n) { st_json_feed(&((job_t *)ctx)->j, (const char *)d, n); }
+static void on_body(void *ctx, const uint8_t *d, size_t n) { web_json_feed(&((job_t *)ctx)->j, (const char *)d, n); }
 
 /* one question to its end; FETCH_OK: the answer is in the work space */
 static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
@@ -64,7 +65,7 @@ static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
         f->max = ST_FOUND;
         r = FETCH_REFUSED;
         for (int tag = 0; tag < (w->q.text[0] ? 2 : 1); tag++) {        /* words: in names first, then kinds of music */
-            st_json_begin(&j->j, st_found_pair, f);
+            web_json_begin(&j->j, st_found_pair, f);
             if (!st_url_search(url, sizeof url, &w->q, tag)) break;
             r = fetch(a, url, &to, false, go_on, j);
             if (r == FETCH_OK && j->j.bad) r = FETCH_REFUSED;
@@ -75,7 +76,7 @@ static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
         return r;
     }
     st_areas_t as = { .a = s_area_work, .max = ST_AREAS };
-    st_json_begin(&j->j, st_areas_pair, &as);
+    web_json_begin(&j->j, st_areas_pair, &as);
     if (!(j->what == DIR_COUNTRIES ? st_url_countries(url, sizeof url) : st_url_states(url, sizeof url, w->country))) return FETCH_REFUSED;
     r = fetch(a, url, &to, false, go_on, j);
     if (r == FETCH_OK && j->j.bad) r = FETCH_REFUSED;
@@ -137,7 +138,7 @@ static void dir_task(void *arg)
             j->until = esp_timer_get_time() + CLICK_US;
             if (what >= 0) { one(a, j, &w); continue; }
             char url[128];
-            st_json_begin(&j->j, nothing, NULL);
+            web_json_begin(&j->j, nothing, NULL);
             const air_to_t to = { .ctx = j, .body = on_body };
             if (st_url_click(url, sizeof url, click)) fetch(a, url, &to, false, go_on, j);
         }
