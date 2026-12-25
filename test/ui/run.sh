@@ -10,7 +10,7 @@ OUT=${TMPDIR:-/tmp}
 OUT=${OUT%/}/tapedeck-ui-test${WIDE:+-$WIDE}
 LVGL=${LVGL:-$ROOT/managed_components/lvgl__lvgl}
 CC=${CC:-cc}
-[ -f "$LVGL/lvgl.h" ] || { echo "LVGL isn't at $LVGL. Build the firmware once, or set LVGL to its folder." >&2; exit 1; }
+[ -f "$LVGL/lvgl.h" ] || { echo "LVGL isn't at $LVGL. Build the firmware once, or: export LVGL=\$(python3 tools/libs/fetch.py)" >&2; exit 1; }
 
 # as in sdkconfig, but with the computer's own memory functions
 CONF="-DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1 -DLV_USE_QRCODE=1"

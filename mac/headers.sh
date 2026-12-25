@@ -7,7 +7,7 @@ lib() {
 }
 LVGL=${LVGL:-$(lib lvgl/lvgl)}
 CODEC=$(lib espressif/esp_audio_codec)
-[ -n "$LVGL" ] && [ -n "$CODEC" ] || { echo "Build the firmware once first (pio run -e ws43c): the libraries come with it" >&2; exit 1; }
+[ -n "$LVGL" ] && [ -n "$CODEC" ] || { echo "Two libraries are missing: python3 tools/libs/fetch.py gets them, or build the firmware once (pio run -e ws43c)" >&2; exit 1; }
 mkdir -p "$OUT/o" "$OUT/chip"
 python3 -I "$ROOT/tools/version/stamp.py"
 

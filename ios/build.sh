@@ -1,9 +1,10 @@
 #!/bin/sh
 # Puts Tape Deck on your iPhone: sh ios/build.sh. The first time it has to be plugged in; later the same Wi-Fi will do.
 # With a free Apple account it runs for 7 days; the same command again gives it 7 more and keeps the music on it. Needs Xcode
-# with your Apple account in its settings, and the firmware built once. sh ios/build.sh sim [ID]: in the simulator that is running.
+# with your Apple account in its settings, and the firmware built once or tools/libs/fetch.py run. sh ios/build.sh sim [ID]: in the simulator that is running.
 # sh ios/build.sh store, or store sim: as for the App Store, without recording the radio and without looking for lyrics on the
 # internet. It takes the place of the other one on the iPhone, with the same music.
+# sh ios/build.sh check, or store check: only builds it, unsigned. For that no Apple account is needed.
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
 IOS=$(cd "$(dirname "$0")" && pwd)
@@ -15,6 +16,7 @@ build() {
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }
+if [ "${1:-}" = check ]; then build -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO; exit; fi
 if [ "${1:-}" = sim ]; then
   SIM=${2:-$(xcrun simctl list devices booted | sed -nE 's/.*\(([0-9A-F-]{36})\) \(Booted\).*/\1/p')}
   [ "$(echo "$SIM" | wc -w)" -eq 1 ] || stop "Not one simulator is running but none or several: sh ios/build.sh sim ID, from xcrun simctl list devices booted"

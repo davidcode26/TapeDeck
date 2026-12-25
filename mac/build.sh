@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the deck as a Mac app and starts it: sh mac/build.sh        (only build: sh mac/build.sh -n)
 # The deck's own code is in it unchanged, but for Bluetooth, USB and the boards. Needs the command line tools, and the
-# firmware built once: LVGL and the codecs' headers come from there. SAN=address or SAN=thread builds it with that sanitizer.
+# firmware built once or tools/libs/fetch.py run: LVGL and the codecs' headers come from there. SAN=address or SAN=thread builds it with that sanitizer.
 # sh mac/build.sh store: as for the App Store, without recording the radio, looking for lyrics on the internet, keeping a server's songs, and letting others than the group play (TD_STORE).
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
@@ -73,7 +73,7 @@ cp "$HERE/Info.plist" "$APP/Contents/"
 if [ ! -f "$OUT/icon.icns" ] || [ "$HERE/icon.m" -nt "$OUT/icon.icns" ]; then
   clang -fobjc-arc "$HERE/icon.m" -framework Cocoa -o "$OUT/icon" && "$OUT/icon" "$OUT/icon.iconset" && iconutil -c icns "$OUT/icon.iconset" -o "$OUT/icon.icns"
 fi
-cp "$OUT/icon.icns" "$APP/Contents/Resources/"
+cp "$OUT/icon.icns" "$HERE/PrivacyInfo.xcprivacy" "$APP/Contents/Resources/"
 cp "$OUT/deck" "$APP/Contents/MacOS/Tape Deck"
 if [ -n "$NEARBY" ]; then                      # what draws the Live Activity; macOS keeps an older one of the same version
   X="$APP/Contents/PlugIns/Nearby.appex" V=$(date +%Y%m%d%H%M%S)

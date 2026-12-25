@@ -638,7 +638,8 @@ For every scene:
 ## The deck on a Mac
 
 Tape Deck as a Mac app has the same screens and the same code as on a board, with the mouse
-as the finger. Build the firmware once first (its libraries come with it), then:
+as the finger. It needs some of the firmware's libraries: build the firmware once first, or get only those with
+`python3 tools/libs/fetch.py`. Then:
 
 ```bash
 sh mac/build.sh
@@ -697,7 +698,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 *Taken in the simulator, an iPhone 16 Pro, but for the lock screen: that is a screenshot from a real iPhone, with the turning reels put in afterwards. The songs are the made-up ones that come with the app.*
 
 The same code as an iPhone app, held sideways. The deck is as high as the phone's screen and uses the extra width of a long one: more room for the display, more lights
-in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the firmware built once. **It is new,** but in daily use on a real iPhone: playing to Bluetooth headphones and speakers, their buttons, the lock screen and recording with the phone's microphone all work.
+in the level meter, wider keys. It needs iOS 17, a Mac with Xcode, and the same libraries as the Mac app. **It is new,** but in daily use on a real iPhone: playing to Bluetooth headphones and speakers, their buttons, the lock screen and recording with the phone's microphone all work.
 
 1. Open Xcode, then *Settings › Accounts*, and add your Apple account. A free one will do.
 2. Plug in the iPhone, unlock it, and tap *Trust*. Switch on *Settings › Privacy & Security › Developer Mode* on the phone; it restarts.
@@ -738,6 +739,9 @@ The cable is only for the first time. After that the command finds the phone ove
 
 ## Host tests
 
+GitHub runs all the tests below after each push to `main`, and builds both apps, each also as for the App Store: [apps.yml](.github/workflows/apps.yml).
+It only checks; it signs and publishes nothing. `sh ios/build.sh check` builds the iPhone app like that here, without an Apple account.
+
 The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
 frames, seek), MP3 tags and seeking, the library index (up to 20,000 songs), playlists, the listening history, the resampler, the cover-art XML and JPEG
 parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset, the Wi-Fi's decisions against a pretend network, the internet radio against pretend stations that break off, refuse and come back, and who gets in over Bluetooth against pretend phones and speakers. The recorder is also tested with a card that fills up and one that fails while it is written. They're tested on the Mac against Apple's own encoders and decoders
@@ -757,7 +761,7 @@ test/host/soak.sh
 The deck's real screen code runs on the computer too, with a pretended finger and a small card of songs. This checks the deck, the tape's case with its gestures,
 the lyrics, the library with names and deleting, the speakers, the history, settings, Wi-Fi, radio, inputs and the workbench
 (not the music server's page yet), and leaves a picture of each screen to look at. It works on macOS and Linux, needs no board, and takes LVGL from the
-firmware's build, so build that once first:
+firmware's build, so build that once first, or get it with `export LVGL=$(python3 tools/libs/fetch.py)`:
 
 ```bash
 test/ui/run.sh

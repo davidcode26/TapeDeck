@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compiles the deck's code, LVGL and the app's own files into libdeck.a. Xcode runs this before it links the app (the project's
-# first build phase), with PLATFORM_NAME set. Needs the firmware built once, as mac/build.sh does.
+# first build phase), with PLATFORM_NAME set. Needs the same libraries as mac/build.sh.
 set -eu
 unset SDKROOT MAKEFLAGS MAKELEVEL 2>/dev/null || true
 IOS=$(cd "$(dirname "$0")" && pwd)

@@ -64,5 +64,8 @@ if "Import" in globals():  # PlatformIO extra script
              os.path.join(_proj, "tools", "fatfs_patch", "patch_fatfs.py"))
 elif __name__ == "__main__":
     _me = os.path.abspath(__file__)
-    generate(sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IDF_PATH") or os.path.expanduser(
-        "~/.platformio/packages/framework-espidf"), os.path.dirname(os.path.dirname(os.path.dirname(_me))), _me)
+    _proj = os.path.dirname(os.path.dirname(os.path.dirname(_me)))
+    _idf = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IDF_PATH") or os.path.expanduser("~/.platformio/packages/framework-espidf")
+    # without a framework, what tools/libs/fetch.py has made is enough for the apps
+    if os.path.isdir(os.path.join(_idf, "components", "fatfs")) or not os.path.exists(os.path.join(_proj, "components", "fatfs", ".tapedeck-patch")):
+        generate(_idf, _proj, _me)

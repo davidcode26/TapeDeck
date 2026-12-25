@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""
+Fetches what the Mac app, the iPhone app and the screen tests need of the firmware's libraries: LVGL, the headers of
+Espressif's audio codecs, and those of FatFs. For a computer that hasn't built the firmware: python3 tools/libs/fetch.py
+
+They are those of dependencies.lock. The first two go where Espressif's component manager keeps its own, FatFs' headers to
+components/fatfs, as tools/fatfs_patch makes them. What is there already stays. Prints where LVGL is.
+"""
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CACHE = os.path.expanduser("~/Library/Caches/Espressif/ComponentManager")
+API = "https://components.espressif.com/api/components/"
+IDF = "https://raw.githubusercontent.com/espressif/esp-idf/v{}/components/fatfs/src/"
+
+
+def get(url):
+    if not url.startswith("https://"):
+        sys.exit(f"Not a safe address: {url}")
+    with urllib.request.urlopen(url, timeout=120) as r:
+        return r.read()
+
+
+def locked(name):
+    """the version and the hash that the firmware is built with"""
+    with open(os.path.join(ROOT, "dependencies.lock"), encoding="utf-8") as f:
+        part = re.search(rf"^  {re.escape(name)}:\n((?:    .*\n)+)", f.read(), re.M).group(1)
+    digest = re.search(r"^    component_hash: (\S+)", part, re.M)
+    return re.search(r"^    version: (\S+)", part, re.M).group(1), digest and digest.group(1)
+
+
+def fetch(name):
+    version, digest = locked(name)
+    folder = f"{name.replace('/', '__')}_{version}_{digest[:8]}"
+    for d in os.listdir(CACHE) if os.path.isdir(CACHE) else []:
+        if os.path.isdir(os.path.join(CACHE, d, folder)):
+            return os.path.join(CACHE, d, folder)
+    found = [v for v in json.loads(get(API + name))["versions"] if v["version"] == version]
+    if not found or found[0]["component_hash"] != digest:
+        sys.exit(f"{name} {version} isn't the one in dependencies.lock any more")
+    to = os.path.join(CACHE, "tapedeck", folder)
+    with zipfile.ZipFile(io.BytesIO(get(found[0]["url"]))) as z:
+        z.extractall(to + ".new")                # it leaves out what would lead somewhere else
+    os.rename(to + ".new", to)
+    return to
+
+
+def fatfs():
+    if os.path.exists(os.path.join(ROOT, "components", "fatfs", ".tapedeck-patch")):
+        return
+    with tempfile.TemporaryDirectory() as t:
+        src = os.path.join(t, "components", "fatfs", "src")
+        os.makedirs(src)
+        for name in ("ff.h", "ffconf.h", "diskio.h"):
+            with open(os.path.join(src, name), "wb") as f:
+                f.write(get(IDF.format(locked("idf")[0]) + name))
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fatfs_patch", "patch_fatfs.py"), t], check=True, stdout=sys.stderr)
+
+
+if __name__ == "__main__":
+    fatfs()
+    fetch("espressif/esp_audio_codec")
+    print(fetch("lvgl/lvgl"))
