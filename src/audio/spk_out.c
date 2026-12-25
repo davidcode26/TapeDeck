@@ -4,7 +4,7 @@
 #include "audio/usb_mic.h"
 #include "audio/voice_mix.h"
 #include "board/board.h"
-#include "dsp/chan_mix.h"
+#include "audiofiles/chan_mix.h"
 #include "esp_codec_dev.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"

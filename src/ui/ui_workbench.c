@@ -5,7 +5,7 @@
 #include "app/app_state.h"
 #include "app/disk.h"
 #include "lib/library.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "play/player.h"
 #include "server/server.h"
 #include "work/printer.h"

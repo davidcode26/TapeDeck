@@ -11,20 +11,21 @@
   h1 { position: absolute; left: 34px; top: 42px; font-size: 42px; line-height: 54px; font-weight: 800; letter-spacing: -1px; color: #1d2a55 }
   .sub { position: absolute; left: 34px; top: 103px }
   .sub b { font-weight: 700; color: #1d2a55 }
-  .row { display: grid; grid-template-columns: 462px repeat(7, 131px); height: 54px; border-top: 1px solid #d3c6a4; align-items: center }
+  .row { display: grid; grid-template-columns: 664px repeat(5, 143px); height: 64px; border-top: 1px solid #d3c6a4; align-items: center }
   .row > :nth-child(2) { background: #1d2a55; align-self: stretch; margin-top: -1px; border-top: 1px solid #35437a }
-  .row > :nth-child(3) { background: #e6dab9; align-self: stretch; margin-top: -1px; border-top: 1px solid #cbbd98 }
   .row > div { display: grid; place-items: center }
-  .row > p { padding-left: 34px; font-size: 14px; line-height: 20px; color: #5d5a55 }
-  .row b { display: block; font-size: 18px; line-height: 24px; font-weight: 600; color: #1d2a55 }
+  .row > p { padding-left: 34px; font-size: 16px; line-height: 22px; color: #5d5a55 }
+  .row b { display: block; font-size: 21px; line-height: 27px; font-weight: 600; color: #1d2a55 }
   .head { height: 122px; margin-top: 177px; border: 0; font-size: 18px; line-height: 22px; font-weight: 600; text-align: center }
   .head > :nth-child(2) { margin: 0; border: 0; border-radius: 10px 10px 0 0; font-size: 23px; line-height: 28px; font-weight: 800; color: #ffb648; padding-bottom: 36px }
-  .head > :nth-child(3) { margin: 0; border: 0; border-radius: 10px 10px 0 0; color: #1d2a55; align-self: stretch; display: grid; align-items: center }
   .head > div { padding-bottom: 36px }
-  .part { height: 36px; border: 0; font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: 1.2px; color: #b23a1c }
-  .part > span { padding-left: 34px }
-  .part > :nth-child(2), .part > :nth-child(3) { margin: 0; border: 0 }
-  .head + .part { margin-top: -36px }
+  .part { height: 44px; align-items: end; border: 0; font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: 1.2px; color: #b23a1c }
+  .part > span { padding-left: 34px; padding-bottom: 8px }
+  .part > :nth-child(2) { margin: 0; border: 0 }
+  .head + .part { margin-top: -44px }
+  .isnt { border-top: 1px solid #d3c6a4; padding: 20px 34px 22px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; font-size: 16px; line-height: 22px }
+  .isnt h2 { grid-column: 1 / -1; font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: 1.2px; color: #b23a1c; margin-bottom: -14px }
+  .isnt b { display: block; font-size: 19px; line-height: 26px; font-weight: 600; color: #1d2a55 }
   svg { display: block; width: 28px; height: 28px; fill: none; stroke-width: 2 }
   footer { border-top: 1px solid #d3c6a4; padding: 17px 34px 16px 36px; font-size: 17px }
   footer div { display: flex; align-items: center; gap: 10px }
@@ -35,47 +36,29 @@
 </style>
 <main>
   <h1>What is Tape Deck?</h1>
-  <p class="sub">A pocket cassette deck that records, plays and mixes your music.<br><b>One touch-screen app, one library, one set of playlists.</b> No hopping between gadgets or apps.</p>
+  <p class="sub">A pocket cassette deck that records, plays and mixes your music.<br><b>It does the jobs of four gadgets, in one place,</b> and a few things none of them do.</p>
 </main>
 <script>
 /* what it does, a few more words, and for each column: y yes, s some models, n not usually */
-const COLUMNS = ["Tape<br>Deck", "App Store<br>version*", "MP3<br>player", "Field<br>recorder", "Internet<br>radio", "Bluetooth<br>speaker", "Mobile<br>phone"];
+/* what it does, a few more words, and for each column: y yes, s some models, n no */
+const COLUMNS = ["Tape<br>Deck", "MP3<br>player", "Field<br>recorder", "Internet<br>radio", "Phone<br>with apps"];
 const ROWS = [
-  "ALL IN ONE PLACE",
-  ["One library for everything", "your recordings, music files and home server, side by side", "yysnnns"],
-  ["Playlists that mix all of it", "a phone recording, an MP3 and a server song on one tape", "yysnnns"],
-  ["A calendar of all you played and recorded", "from every source, with a button to replay any day", "yynnnns"],
-  ["Large storage", "memory cards up to 2 TB", "ysssnns"],
-  "LISTEN",
-  ["Plays your music files from a memory card", "MP3, AAC, FLAC, Apple Lossless, Opus, Ogg Vorbis, WAV", "ysyssss"],
-  ["Plays thousands of internet radio stations", "", "yysnyny"],
-  ["Streams from your home music server", "Subsonic or DLNA", "yysnsny"],
-  ["Streams songs from nearby paired devices", "picks from the libraries of your other Tape Decks, over Wi-Fi", "yynnnns"],
-  ["Identifies music in the room, offline", "songs of your library, by their sound, without the internet", "yynnnns"],
-  ["Shows lyrics in sync with songs it hears", "music playing in the room, from your library, offline", "yynnnnn"],
-  ["Makes soundscapes", "rain, surf, a brook: made live, never a loop, adjustable", "yynnssy"],
-  ["Displays cover art", "and finds missing covers online", "yyynsny"],
-  ["Plays to Bluetooth speakers and headphones", "", "yysnsny"],
-  ["Plays to USB speakers and audio interfaces", "", "yysnnny"],
-  ["Integrated hi-fi speakers", "Tape Deck has a small one built in", "nnnnyyn"],
-  "RECORD",
-  ["Records what your phone is playing", "over Bluetooth, tagged, with cover art", "ynnnnnn"],
-  ["Records internet radio", "exactly as the station sends it", "ynnnsns"],
-  ["Records with built-in microphones", "", "yysynny"],
-  ["Records USB microphones and interfaces", "up to 32 inputs at once", "yynsnns"],
-  "PLAY AROUND",
-  ["Shows lyrics in sync with what it plays", "and finds missing lyrics online", "yysnsny"],
-  ["Sing along through a live microphone", "karaoke", "yynnnss"],
-  ["Adds EQ, compression and reverb to a song", "and saves it as a new one", "yynsnns"],
-  "TAKE IT ANYWHERE",
-  ["Works offline", "", "yyyynyy"],
-  ["Battery powered", "Tape Deck: with the Waveshare board", "yyyysyy"],
-  "OWN IT",
-  ["Open source: change anything you like", "", "yynnnnn"],
-  ["Ready to use out of the box", "Tape Deck is firmware you put on a touch-screen board", "nyyyyyy"],
-  ["Try it on a Mac or iOS device, first", "the same software as an app, no board needed", "yynnnnn"],
+  "WHAT THE GADGETS YOU KNOW DO",
+  ["Plays your music files", "MP3, AAC, FLAC, Apple Lossless, Opus, Ogg Vorbis, WAV", "yysss"],
+  ["Plays internet radio", "thousands of stations", "ysnyy"],
+  ["Streams from your home music server", "Subsonic or DLNA", "ysnsy"],
+  ["Records with microphones", "its own, or up to 32 inputs over USB", "ysyny"],
+  ["Shows covers and lyrics in time", "and finds missing ones online", "ysnsy"],
+  ["Plays to Bluetooth and USB speakers", "", "ysnsy"],
+  "WHAT ONLY TAPE DECK DOES",
+  ["Records what your phone is playing", "over Bluetooth, tagged, with cover art", "ynnnn"],
+  ["Records internet radio", "exactly as the station sends it", "ynnss"],
+  ["Knows the song playing in the room, offline", "songs of your library, by their sound, with their lyrics in time", "ynnns"],
+  ["Keeps all of it in one library", "one set of playlists, one calendar of what you played and recorded", "ysnns"],
+  ["Open source", "change anything you like", "ynnnn"],
 ];
 function box(c, deck) {
+  if (c == "n") return "";
   const ink = deck ? "#ffb648" : "#1d2a55", line = c == "n" ? (deck ? "#7f88b0" : "#b9ad8d") : ink;
   return `<svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="5" stroke="${line}" fill="${c == "y" ? ink : "none"}"/>` +
     (c == "y" ? `<path d="M7.5 14.5l4.5 4.5 8.5-10" stroke="${deck ? "#1d2a55" : "#f2e8cf"}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` :
@@ -84,10 +67,12 @@ function box(c, deck) {
 const row = (cls, first, cells) => `<div class="row ${cls}">${first}${cells.map(c => `<div>${c}</div>`).join("")}</div>`;
 document.querySelector("main").insertAdjacentHTML("beforeend",
   row("head", "<span></span>", COLUMNS.map(c => `<span>${c}</span>`)) +
-  ROWS.map(r => typeof r == "string" ? row("part", `<span>${r}</span>`, Array(7).fill("")) :
+  ROWS.map(r => typeof r == "string" ? row("part", `<span>${r}</span>`, Array(5).fill("")) :
     row("", `<p><b>${r[0]}</b>${r[1]}</p>`, [...r[2]].map((c, i) => box(c, !i)))).join("") +
-  `<footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models</span>${box("n")}<span>Not usually</span>Mobile phone: with apps, often a different one per job<b>github.com/davidcode26/TapeDeck</b></div>
-   <p>Tape Deck hasn’t been tested on a real board yet. Today it runs as a Mac app and an iPhone app; streaming between devices works in those so far.</p>
-   <p>* Planned, for Mac and iPhone. It doesn’t look for lyrics online. “Some models” means only on the Mac.</p></footer>`);
+  `<div class="isnt"><h2>WHAT IT ISN’T</h2>
+   <p><b>A finished gadget</b>It is firmware you put on a touch-screen board. You can try it as a Mac or iPhone app first.</p>
+   <p><b>A hi-fi speaker</b>It has a small one built in, and plays to yours.</p>
+   <p><b>Tried on a real board yet</b>Today it runs as a Mac app and an iPhone app.</p></div>
+   <footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models</span><b>github.com/davidcode26/TapeDeck</b></div></footer>`);
 </script>
 </html>

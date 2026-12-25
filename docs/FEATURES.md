@@ -247,14 +247,14 @@ Pipeline: `decode → int16 PCM → resample 44.1 → 48 kHz (Opus native) → O
 As built (M2, `src/rec/recorder.c`):
 
 - **Decoders:** `esp_aac_dec` (raw access units) and `esp_sbc_dec` from `esp_audio_codec`.
-- **Resampler:** `src/rec/resample.c`, any rate to any other from 8 to 192 kHz: a polyphase windowed-sinc filter (56 taps per
+- **Resampler:** `components/soundkit/src/resample.c`, any rate to any other from 8 to 192 kHz: a polyphase windowed-sinc filter (56 taps per
   phase, longer when going down) whose coefficients are computed for the pair of rates when first needed. Host-measured over 156 pairs: at least
   72 dB SNR, ripple within 0.2 dB, what doesn't fit the lower rate down 72 dB. The ratio is exact, so nothing drifts. Equal rates go straight
   through. The decoder and resampler run continuously across track splits, so splits are
   sample-accurate and gapless.
 - **Encoder:** `esp_opus_enc`, one fresh encoder per file. At the end it pads the last frame,
   encodes one silent frame to flush the lookahead, and the final granule trims the padding.
-- **Ogg writer:** `src/rec/ogg_opus_writer.c`. OpusTags are padded at the start so complete tags
+- **Ogg writer:** `components/audiofiles/src/ogg_opus_writer.c`. OpusTags are padded at the start so complete tags
   and cover art are rewritten in place when the track closes.
 - **Hold:** packets stay in PSRAM for the first 8 s (or 256 KB). The file is created once the
   tags and art have usually arrived, and clips shorter than the minimum length never touch the
@@ -406,7 +406,7 @@ default).
   the library scan then reads that folder again, and never takes songs off its list after a scan that wasn't complete.
   `test/host/fatfs_tasks.sh` runs six tasks against that driver, on exFAT and FAT32, under ThreadSanitizer and AddressSanitizer.
 - **Files over 2 GB:** the toolchain's C library and ESP-IDF's file layer use 32-bit positions, so the .opus writer,
-  its crash repair and the player go to FatFs directly through `lib/bigfile`. Repair reads only the last
+  its crash repair and the player go to FatFs directly through `audiofiles/bigfile`. Repair reads only the last
   megabyte or two, and seeking halves the file instead of walking it. On FAT32 a recording goes on in a new file
   just before 4 GB. An .m4a does after 2^20 frames (6 h 46 min at 44.1 kHz), because its index is held in memory.
   `test/host/bigfile.sh` records, breaks, repairs and plays about 60 hours on both formats.
@@ -447,7 +447,7 @@ starts the tape (PLAY and REC do too).
   under -4 dB, moving about 12 dB a second. The bits are from Everest's datasheet (rev 5.0, registers 0x29 to
   0x2D). Linux's driver mislabels the fields and leaves the gain limit at -31 dB, so don't copy it.
 - **MANUAL:** a 12-step fader over the preamp, 3.5 to 36.5 dB, 3 dB a step. It can be moved while recording.
-- **Voice mode** (noise reduction for speech, `audio/denoise`; remembered per source, on by default only for a Bluetooth headset): both microphones mixed and brought down to 16 kHz mono, 10 ms
+- **Voice mode** (noise reduction for speech, `soundkit/denoise`; remembered per source, on by default only for a Bluetooth headset): both microphones mixed and brought down to 16 kHz mono, 10 ms
   hops, noise tracked per band by speech probability (Gerkmann & Hendriks 2012), log-MMSE gain (Ephraim & Malah
   1985), at most 20 dB. Opus voice mode, 32 kbps at most. Measured on the Mac with a synthetic voice: with noise
   5 dB below the voice, speech stands out 4 to 6 dB more against hiss, fan and hum; pauses are about 18 dB quieter; against
@@ -460,7 +460,7 @@ starts the tape (PLAY and REC do too).
   stereo image will wander), and how much screen or radio noise the microphones pick up.
 
 - **WAV or FLAC instead of Opus** (picked in the top bar's source list): 16-bit, crash-safe like the other formats. WAV goes
-  over 4 GB as RF64 on exFAT. FLAC (`rec/flac_file`) is our own writer: fixed predictors, 16 or 24 bits, up to 8 channels and 192 kHz, with
+  over 4 GB as RF64 on exFAT. FLAC (`audiofiles/flac_file`) is our own writer: fixed predictors, 16 or 24 bits, up to 8 channels and 192 kHz, with
   tags and cover. It leaves the optional MD5 checksum empty; every frame still has its CRC. The reader takes any FLAC of up to 24 bits.
 
 ### 5.11 USB microphones (as built)
@@ -506,9 +506,9 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 - **Convert:** WAV or FLAC recordings to Opus at 96 to 256 kbps, or WAV to FLAC, one or many, keeping or deleting the originals. More than two channels are kept
   as separate Opus streams in one file. The original is deleted only after the new file is complete, in the library
   and in every playlist that had the original, and not while it is playing.
-- **Effects** (`dsp/effects`): a parametric equalizer (five bands: low shelf, three bells, high shelf; each with its own frequency from 20 Hz to 20 kHz, ±12 dB and width; set on its own screen by dragging points on the curve or with faders; the curve drawn is computed from the filters that make the sound), a compressor (threshold, ratio, gain) and a reverb (size, tone, amount) on any song, heard live
+- **Effects** (`soundkit/effects`): a parametric equalizer (five bands: low shelf, three bells, high shelf; each with its own frequency from 20 Hz to 20 kHz, ±12 dB and width; set on its own screen by dragging points on the curve or with faders; the curve drawn is computed from the filters that make the sound), a compressor (threshold, ratio, gain) and a reverb (size, tone, amount) on any song, heard live
   while the sliders move, saved as a **new** song in Opus, WAV or FLAC. The original is never touched.
-- **Speech filter:** `audio/denoise` (§5.10) on any song, saved as a new 16 kHz mono file in Opus (32 kbps), WAV or FLAC, as long as the
+- **Speech filter:** `soundkit/denoise` (§5.10) on any song, saved as a new 16 kHz mono file in Opus (32 kbps), WAV or FLAC, as long as the
   original and in time with it. It needs 0.1 s to learn the noise, so the very start is quieter. Not heard with LISTEN.
 - **Duplicates:** `.m4a` and `.opus` recordings with the same artist and title, at most 3 s apart in length; a partial one counts only if a complete one exists.
   Kept: complete before partial, then `.m4a`, then the larger file. Copies from different albums are shown but not ticked, since they may be different versions.
@@ -530,7 +530,7 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 
 - **MONITOR** on the deck plays what is being recorded (`audio/monitor`): off, the USB speaker, or the board's own. The − and + beside it set how loud it is, for a phone and a microphone alike. While a microphone is
   monitored the Korvo-1's VOL keys do that instead of moving the microphone level.
-- It is fed what the meters are fed and drops sound rather than hold up the recorder. `dsp/drift` reads its queue up to 0.5 % faster or slower,
+- It is fed what the meters are fed and drops sound rather than hold up the recorder. `soundkit/drift` reads its queue up to 0.5 % faster or slower,
   because recording and playing run on different clocks.
 - About 200 ms behind a phone, 80 ms behind a microphone (designed, not measured). Microphones are heard before noise reduction, and only over USB: on the deck's own speaker
   they would howl. While a phone recording is paused, so is the monitor.
@@ -543,7 +543,7 @@ always optional: a pencil in History, NAME IT on a recording's details (`ui/ui_d
 
 - **Screen** (`ui/ui_name`): name, place, up to 8 suggestions (`lib/labels`: last used first, then ready-made ones) and LVGL's keyboard. ASCII only. A
   title the deck made up is shown greyed, not to be deleted first.
-- **In the file** (`rec/tag_edit`): only the part with the tags is written again. Opus files have 512 bytes of room for it and keep their page
+- **In the file** (`audiofiles/tag_edit`): only the part with the tags is written again. Opus files have 512 bytes of room for it and keep their page
   layout; FLAC has padding; in `.m4a` and `.wav` the tags are at the end. The bytes to be written go into a journal
   (`.jobs/label.bin`) with a checksum first; after a power cut the next start finishes from there, so a file is never left half changed.
 - **When:** as a job at the head of the workbench's list, also while that is paused. It waits while the deck records or the song plays. The
@@ -647,7 +647,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 
 - **This device**, first in the list, is the board's own speaker (`audio/spk_out`): 48 kHz, no Bluetooth. It is remembered
   like any other. It is also used when no Bluetooth speaker ever connected, or the last one is forgotten.
-  `BOARD_SPK_CHANNELS` says what the output has, and `dsp/chan_mix` makes that of the music, as for a USB device: 2 on the Korvo-1 and the Mac,
+  `BOARD_SPK_CHANNELS` says what the output has, and `audiofiles/chan_mix` makes that of the music, as for a USB device: 2 on the Korvo-1 and the Mac,
   1 on the Waveshare, whose amplifier carries only the left channel.
 
 - **USB speakers** are listed by name while plugged in (§6.10).
@@ -855,7 +855,7 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
   the speaker runs on its own clock. Devices that say how fast they want data (asynchronous feedback) are followed.
   VOL moves the device's own volume control (all channels at once, or each channel's together) to the step above, never over 0 dB, and the samples make up the
   difference, over 50 dB; without such a control the samples do all of it. The buttons on a USB headset are not read. `audio/usb_client` shares the port with the microphone driver.
-- **Mixing** (`dsp/chan_mix`) needs no settings: each channel goes to its own speaker if the output has it, and otherwise to the nearest ones.
+- **Mixing** (`audiofiles/chan_mix`) needs no settings: each channel goes to its own speaker if the output has it, and otherwise to the nearest ones.
   Centre and surrounds fold in at −3 dB, LFE is left out of a fold, and a limiter catches peaks. The same layout on both sides is passed on bit for bit. Stereo is not spread over a surround set.
   Channels that belong to no speaker go one to one where they fit, otherwise odd ones left and even ones right.
 - **Layouts** come from the WAV channel mask, or from Opus mapping family 1. Family 255 and a mask of 0 mean "no particular speaker".

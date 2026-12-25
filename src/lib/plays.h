@@ -1,6 +1,6 @@
 #pragma once
 /*
- * How often each song was played, and when last, without reading years of history at every start. A table (lib/flow.h) beside the
+ * How often each song was played, and when last, without reading years of history at every start. A table (streamdb/flow.h) beside the
  * history keeps the sums and how far each of its files has been read:
  *
  *     plays.tbl ───────────────────┐

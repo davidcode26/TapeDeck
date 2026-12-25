@@ -9,7 +9,7 @@
 #include "lib/library.h"
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
-#include "rec/resample.h"
+#include "soundkit/resample.h"
 #include "rec/recorder.h"      /* TD_LIB_DIR */
 #include "radio/radio.h"
 #include "server/decks.h"

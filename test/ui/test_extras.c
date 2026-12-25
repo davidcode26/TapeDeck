@@ -6,8 +6,8 @@
 #include "lib/library.h"
 #include "lib/lyrics.h"
 #include "net/share.h"
-#include "play/media_read.h"
-#include "rec/flac_file.h"
+#include "audiofiles/media_read.h"
+#include "audiofiles/flac_file.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>

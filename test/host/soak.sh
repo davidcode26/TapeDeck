@@ -5,18 +5,18 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); cd "$ROOT"
 OUT=${TMPDIR:-/tmp}; OUT=${OUT%/}/tapedeck-soak; rm -rf "$OUT"; mkdir -p "$OUT/a/card" "$OUT/t/card"
-W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fake -Isrc -Icomponents/audioprints/include"
+W="-std=gnu11 -g -O1 -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Itest/host/fake -Isrc -Icomponents/audioprints/include -Icomponents/streamdb/include -Icomponents/audiofiles/include -Icomponents/soundkit/include"
 ASAN="-fsanitize=address,undefined -ftrivial-auto-var-init=pattern"
 TSAN="-fsanitize=thread"
 export ASAN_OPTIONS=max_malloc_fill_size=1073741824:malloc_fill_byte=183 TSAN_OPTIONS=halt_on_error=0:exitcode=66
-FILES="src/lib/bigfile.c src/rec/rec_files.c src/rec/wav_file.c src/rec/flac_file.c src/rec/ogg_opus_writer.c src/rec/resample.c src/dsp/pcm_conv.c src/dsp/chan_mix.c"
-JOBS="src/app/awake.c src/app/disk.c src/work/printer.c src/lib/prints.c components/audioprints/src/print.c components/audioprints/src/tones.c src/rec/tag_edit.c src/rec/mp3_writer.c src/work/jobs.c src/work/render.c src/audio/denoise.c src/play/decoder.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/play/mp3_file.c src/lib/library.c src/lib/flow.c src/lib/device.c src/lib/song_id.c src/lib/playlist.c src/dsp/effects.c $FILES test/host/test_jobs.c"
-SPK="src/audio/spk_out.c src/dsp/chan_mix.c src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_spk.c"
-MIC="-DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 src/rec/recorder.c src/rec/mp3_writer.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/play/mp3_file.c src/audio/mic.c src/audio/denoise.c src/rec/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
-USO="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_spk.c src/dsp/chan_mix.c test/host/test_usb_spk.c"
-USB="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_pcm.c src/audio/usb_mic.c src/dsp/in_strip.c src/rec/resample.c test/host/test_usb_mic.c"
-MON="src/audio/monitor.c src/dsp/drift.c src/dsp/chan_mix.c src/dsp/pcm_conv.c src/rec/resample.c test/host/test_monitor.c"
-BTM="src/bt/bt_mic.c src/audio/hfp_pcm.c src/audio/usb_pcm.c src/rec/resample.c test/host/test_bt_mic.c"
+FILES="components/audiofiles/src/bigfile.c src/rec/rec_files.c components/audiofiles/src/wav_file.c components/audiofiles/src/flac_file.c components/audiofiles/src/ogg_opus_writer.c components/soundkit/src/resample.c components/audiofiles/src/pcm_conv.c components/audiofiles/src/chan_mix.c"
+JOBS="src/app/awake.c src/app/disk.c src/work/printer.c src/lib/prints.c components/audioprints/src/print.c components/audioprints/src/tones.c components/audiofiles/src/tag_edit.c components/audiofiles/src/mp3_writer.c src/work/jobs.c src/work/render.c components/soundkit/src/denoise.c src/play/decoder.c components/audiofiles/src/media_read.c src/play/media_scape.c components/soundkit/src/scape.c components/soundkit/src/surf.c components/soundkit/src/rain.c components/soundkit/src/brook.c components/soundkit/src/synth.c components/soundkit/src/scape_cover.c components/audiofiles/src/mp3_file.c src/lib/library.c components/streamdb/src/flow.c src/lib/device.c src/lib/song_id.c src/lib/playlist.c components/soundkit/src/effects.c $FILES test/host/test_jobs.c"
+SPK="src/audio/spk_out.c components/audiofiles/src/chan_mix.c src/audio/voice_mix.c components/soundkit/src/effects.c components/audiofiles/src/pcm_conv.c components/soundkit/src/resample.c test/host/test_spk.c"
+MIC="-DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 src/rec/recorder.c components/audiofiles/src/mp3_writer.c components/audiofiles/src/media_read.c src/play/media_scape.c components/soundkit/src/scape.c components/soundkit/src/surf.c components/soundkit/src/rain.c components/soundkit/src/brook.c components/soundkit/src/synth.c components/soundkit/src/scape_cover.c components/audiofiles/src/mp3_file.c src/audio/mic.c components/soundkit/src/denoise.c components/audiofiles/src/m4a_writer.c src/bt/bip_xml.c $FILES test/host/test_mic.c"
+USO="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_spk.c components/audiofiles/src/chan_mix.c test/host/test_usb_spk.c"
+USB="src/audio/usb_audio.c src/audio/usb_client.c src/audio/usb_pcm.c src/audio/usb_mic.c src/dsp/in_strip.c components/soundkit/src/resample.c test/host/test_usb_mic.c"
+MON="src/audio/monitor.c components/soundkit/src/drift.c components/audiofiles/src/chan_mix.c components/audiofiles/src/pcm_conv.c components/soundkit/src/resample.c test/host/test_monitor.c"
+BTM="src/bt/bt_mic.c src/audio/hfp_pcm.c src/audio/usb_pcm.c components/soundkit/src/resample.c test/host/test_bt_mic.c"
 
 echo "== compiling"
 cc $W $ASAN "-DTD_ROOT=\"$OUT/a/card\"" -DLABEL_AGAIN_MS=100 $JOBS -o "$OUT/a/jobs" -lm
@@ -30,8 +30,8 @@ cc $W $TSAN $BTM -o "$OUT/t/btm" -lm
 cc $W $TSAN $MON -o "$OUT/t/mon" -lm
 cc $W $TSAN src/net/net_brain.c src/net/net_hold.c test/host/test_net.c -o "$OUT/t/net"
 cc $W $TSAN -DPL_HOST src/app/awake.c src/app/power_rule.c src/app/power_log.c test/host/test_power.c -o "$OUT/t/awake"
-cc $W $ASAN src/dsp/effects.c test/host/test_effects.c -o "$OUT/a/effects" -lm
-cc $W $ASAN src/audio/voice_mix.c src/dsp/effects.c src/dsp/pcm_conv.c src/dsp/chan_mix.c src/rec/resample.c src/lib/lyrics.c src/play/media_read.c src/dsp/scape.c src/dsp/surf.c src/dsp/rain.c src/dsp/brook.c src/dsp/synth.c src/dsp/scape_cover.c src/rec/flac_file.c src/play/mp3_file.c src/lib/bigfile.c src/rec/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
+cc $W $ASAN components/soundkit/src/effects.c components/soundkit/test/test_effects.c -o "$OUT/a/effects" -lm
+cc $W $ASAN src/audio/voice_mix.c components/soundkit/src/effects.c components/audiofiles/src/pcm_conv.c components/audiofiles/src/chan_mix.c components/soundkit/src/resample.c src/lib/lyrics.c components/audiofiles/src/media_read.c src/play/media_scape.c components/soundkit/src/scape.c components/soundkit/src/surf.c components/soundkit/src/rain.c components/soundkit/src/brook.c components/soundkit/src/synth.c components/soundkit/src/scape_cover.c components/audiofiles/src/flac_file.c components/audiofiles/src/mp3_file.c components/audiofiles/src/bigfile.c components/audiofiles/src/wav_file.c test/host/test_karaoke.c -o "$OUT/a/karaoke" -lm
 mkdir -p "$OUT/t/card2"
 
 # together, so they also get in each other's way

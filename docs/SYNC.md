@@ -407,7 +407,7 @@ Each table is a file kept in order. A question is a graph, like the one sound fl
 
 **So:** the text files stay what is kept and synced, and can be read in 50 years. Beside them each device keeps tables that flow together, instead of SQLite. If one is damaged, it is made again from the text. The steps are our own: merging files, the heart of it, is what EmbedDB doesn't do.
 
-**Built: `lib/flow`, and with it the play counts, `lib/plays`.** Until now every start read the whole history. Now a table keeps the sums, and how far each of the history's files has been read:
+**Built: `components/streamdb`, and with it the play counts, `lib/plays`.** Until now every start read the whole history. Now a table keeps the sums, and how far each of the history's files has been read:
 
 ```
 plays.tbl ───────────────────┐
@@ -449,11 +449,11 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 - What is read is checked with that number. If the index is damaged or gone while the deck is on, a song has no path until the next start, but never a wrong one.
 - A music server's songs keep theirs in memory: they aren't in the index.
 
-**The list of prints** (`lib/prints`): where a print is, how long the song was, of what it is a copy and its short print are in `list.tbl`, 48 bytes a song, all the same length. So the row of any song is one read, and going through all of them reads 8 KB at a time. In memory is a table with 4 bytes a place, which finds a file's row. It isn't one of `lib/flow`: rows are only added, and are asked for by number, which needs no sorting. `list.tbl` is made of `prints.tbl` when it is missing, damaged or of other prints. A start used to look at the beginning of every print, spread over the whole file; now it reads the list, 2.4 MB for 50,000 songs.
+**The list of prints** (`lib/prints`): where a print is, how long the song was, of what it is a copy and its short print are in `list.tbl`, 48 bytes a song, all the same length. So the row of any song is one read, and going through all of them reads 8 KB at a time. In memory is a table with 4 bytes a place, which finds a file's row. It isn't one of `streamdb/flow`: rows are only added, and are asked for by number, which needs no sorting. `list.tbl` is made of `prints.tbl` when it is missing, damaged or of other prints. A start used to look at the beginning of every print, spread over the whole file; now it reads the list, 2.4 MB for 50,000 songs.
 
 **What an album's songs have in common** (`lib/library`): artist, album, genre, folder and the sort of file are in memory once for all songs that have the same, and a song points to them.
 
-**The titles** (`lib/library`): they are in `index.bin` with the paths, and once more in their order in `Tables/titles.tbl`, a list of `lib/flow`. Memory has the order as song numbers only.
+**The titles** (`lib/library`): they are in `index.bin` with the paths, and once more in their order in `Tables/titles.tbl`, a list of `streamdb/flow`. Memory has the order as song numbers only.
 
 - **A list by title** reads its lines from the table, where they are beside each other: a screen of them is one or two short reads.
 - **A title that is known, or a letter,** is found by halving: some 16 looks, most of them short reads.
@@ -466,7 +466,7 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 
 **What is still open:** how long a card takes for all this, above all while something is recorded. That can only be tried on a real board.
 
-- **One engine for all of it, not a file format for each purpose:** `lib/flow`, the tables that flow together, which runs the play counts today. Memory goes to the rows on their way, never to the library. What it could do: read, merge, sort, add up, branch off. **What it has, of which the library uses the lists:**
+- **One engine for all of it, not a file format for each purpose:** StreamDB (`components/streamdb`), the tables that flow together, which runs the play counts today. Memory goes to the rows on their way, never to the library. What it could do: read, merge, sort, add up, branch off. **What it has, of which the library uses the lists:**
 
   | Step | For |
   |---|---|
@@ -493,7 +493,7 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 
 - **Joining track IDs is such a question, too.** That two songs are one is a row in a table, *song A is song B*. Files, plays and tapes keep the ID they had, and the join puts the one in place of the other while reading. So nothing is written anew when a pair is found, not even with 50,000 songs, and it can be undone. Between devices these rows are merged like all others.
 - **What it can't be:** as quick as memory. A sorted list needs its own small table, or each look at it would sort anew; the deck makes those in the background.
-- **How to go about it:** first the paths (done); then the missing steps of `lib/flow`, tested by themselves (done, `test_flow`); then the list of prints (done), what songs have in common (done), and the titles with their order (done). What is left is measuring on a real card. Each step makes room for more songs and can be tested by itself, always with 50,000 made-up songs and with as little memory as a board has.
+- **How to go about it:** first the paths (done); then the missing steps of StreamDB, tested by themselves (done, `test_flow`); then the list of prints (done), what songs have in common (done), and the titles with their order (done). What is left is measuring on a real card. Each step makes room for more songs and can be tested by itself, always with 50,000 made-up songs and with as little memory as a board has.
 
 ## 5. Groups and pairing
 

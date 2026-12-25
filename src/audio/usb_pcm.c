@@ -1,5 +1,5 @@
 #include "audio/usb_pcm.h"
-#include "rec/resample.h"
+#include "soundkit/resample.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>

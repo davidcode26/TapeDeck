@@ -28,6 +28,7 @@
 #include "net/net_clock.h"
 #include "net/net_wifi.h"
 #include "net/group.h"
+#include "play/media_scape.h"
 #include "play/player.h"
 #include "audio/ear.h"
 #include "audio/usb_client.h"
@@ -55,6 +56,7 @@ static void put_on_card(const lib_track_t *t) { history_added(t->title, t->artis
 
 void app_main(void)
 {
+    media_scape_init();
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

@@ -1,9 +1,9 @@
-/* radio/air.c, radio/stations.c, rec/mp3_writer.c: what stations and the directory send, whole, in crumbs, and damaged.
+/* radio/air.c, radio/stations.c, audiofiles/mp3_writer.c: what stations and the directory send, whole, in crumbs, and damaged.
  *   test_radio OUT_DIR [raw answers of real stations, with their headers...] */
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "radio/air.h"
 #include "radio/stations.h"
-#include "rec/mp3_writer.h"
+#include "audiofiles/mp3_writer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

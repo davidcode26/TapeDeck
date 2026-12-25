@@ -7,7 +7,7 @@
  * It plays by its own clock: the player keeps the queue here at the right length instead of watching the
  * time. Plugging in and out is reported as TD_EVT_USB_SPK.
  */
-#include "dsp/chan_mix.h"
+#include "audiofiles/chan_mix.h"
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stddef.h>

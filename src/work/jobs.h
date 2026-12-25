@@ -12,7 +12,7 @@
  * Nothing is lost by a power cut: the list is on the card, output is written to /TapeDeck/.jobs and
  * moved next to its source only when complete, and a source is deleted last of all.
  */
-#include "dsp/effects.h"
+#include "soundkit/effects.h"
 #include "work/render.h"
 #include <stdbool.h>
 #include <stdint.h>

@@ -26,12 +26,12 @@ python3 -I "$HERE/mp4dump.py" aus "$OUT/ref.m4a" "$OUT/in.aus" >/dev/null
 sips -Z 200 /System/Library/CoreServices/DefaultBackground.jpg --out "$OUT/cover.jpg" >/dev/null
 
 echo "== build and run writer test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/rec/m4a_writer.c" "$HERE/test_m4a.c" -o "$OUT/test_m4a"
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/components/audiofiles/src/m4a_writer.c" "$HERE/test_m4a.c" -o "$OUT/test_m4a"
 "$OUT/test_m4a" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT"
 
 echo "== build and run file-helper test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Dmkdir=card_mkdir -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Dmkdir=card_mkdir -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
    "$ROOT/src/rec/rec_files.c" "$HERE/test_files.c" -o "$OUT/test_files"
 "$OUT/test_files" "$OUT"
 
@@ -59,8 +59,8 @@ PRIME=$(echo "$INFO" | python3 -I -c 'import json,sys; print(json.load(sys.stdin
 VALID=$(echo "$INFO" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["valid_frames"])')
 
 echo "== build and run Ogg Opus writer test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_ogg.c" -o "$OUT/test_ogg"
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/bigfile.c" "$HERE/test_ogg.c" -o "$OUT/test_ogg"
 "$OUT/test_ogg" "$OUT/in.pkts" "$OUT/cover.jpg" "$PRIME" "$VALID" "$OUT"
 
 echo "== structure, CRCs, tags"
@@ -86,39 +86,29 @@ echo "decoded full.opus: $FRAMES frames (source $VALID, afinfo duration above is
 [ "$FRAMES" -eq "$VALID" ] || [ "$FRAMES" -eq $(( VALID - PRIME )) ] || { echo "FAIL: end trim / pre-skip"; exit 1; }
 
 echo "== soundscapes"
-cc -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_scape.c" -o "$OUT/test_scape" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_scape.c" -o "$OUT/test_scape" -lm
 "$OUT/test_scape" "$OUT"
 
 echo "== build and run media reader test (reads back what the writers made, and Apple's file)"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_media.c" -o "$OUT/test_media" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_media.c" -o "$OUT/test_media" -lm
 "$OUT/test_media" "$OUT"
 
-echo "== WAV: every depth, 32 channels, power cuts, over 4 GB, and high rates brought down"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_wav.c" -o "$OUT/test_wav" -lm
-mkdir -p "$OUT/wav" && "$OUT/test_wav" "$OUT/wav"
-for f in w0 w3 w4 cut3 big; do afinfo "$OUT/wav/$f.wav" | grep -E "Data format|estimated duration" | sed "s/^/$f: /"; done
-
-echo "== FLAC: bit for bit from any place, power cuts, damage"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_flac.c" -o "$OUT/test_flac" -lm
-mkdir -p "$OUT/flac" && "$OUT/test_flac" "$OUT/flac"
-if command -v flac >/dev/null; then sh "$HERE/flac_both.sh" "$OUT/test_flac" "$OUT/flac"; else echo "== SKIPPED: against the real flac (install it to run this)"; fi
-rm -rf "$OUT/flac"
+echo "== WAV, FLAC and channels: the audio files' own tests"
+sh "$ROOT/components/audiofiles/test/run.sh" "$OUT/audiofiles" keep
 
 echo "== names and places in finished files, and the power failing at any point of that"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/lib/labels.c" "$HERE/test_tags.c" -o "$OUT/test_tags" -lm
-mkdir -p "$OUT/tags" && "$OUT/test_tags" "$OUT/tags" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT/wav/big.wav"
-rm -rf "$OUT/tags" "$OUT/wav/big.wav"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
+   "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/m4a_writer.c" "$ROOT/components/audiofiles/src/mp3_writer.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/lib/labels.c" "$HERE/test_tags.c" -o "$OUT/test_tags" -lm
+mkdir -p "$OUT/tags" && "$OUT/test_tags" "$OUT/tags" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT/audiofiles/wav/big.wav"
+rm -rf "$OUT/tags" "$OUT/audiofiles/wav/big.wav"
 
 echo "== track IDs: always the same ones, and right by Python's uuid too"
 sh "$ROOT/components/audioprints/test/run.sh" "$OUT/audioprints"
 
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/lib/song_id.c" "$HERE/test_song_id.c" -o "$OUT/test_song_id"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/lib/song_id.c" "$HERE/test_song_id.c" -o "$OUT/test_song_id"
 "$OUT/test_song_id" > "$OUT/ids.txt"
 python3 -I - > "$OUT/ids2.txt" <<'PY'
 import uuid
@@ -130,22 +120,22 @@ cmp "$OUT/ids.txt" "$OUT/ids2.txt"
 grep -qx 07f2fce4-7a22-56e1-ac57-e6d6a5565c63 "$OUT/ids.txt"
 
 echo "== build and run library test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_library.c" -o "$OUT/test_library" -lm
 "$OUT/test_library" "$OUT"
 
 echo "== where songs are from: radio, server, Bluetooth, imported, live"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_source.c" -o "$OUT/test_source" -lm
 rm -rf "$OUT/source"; mkdir -p "$OUT/source" && "$OUT/test_source" "$OUT/source"
 rm -rf "$OUT/source"
 
 echo "== where the songs are: only in the index, read while it changes, damaged; and 50,000 of them"
 for x in thread address,undefined; do
-  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
      "$HERE/test_paths.c" -o "$OUT/test_paths" -lm
   rm -rf "$OUT/paths"; mkdir -p "$OUT/paths" && "$OUT/test_paths" "$OUT/paths" > "$OUT/paths.log" || { tail -3 "$OUT/paths.log"; exit 1; }
   tail -1 "$OUT/paths.log"
@@ -154,69 +144,69 @@ rm -rf "$OUT/paths"; mkdir -p "$OUT/paths" && "$OUT/test_paths" "$OUT/paths" 500
 rm -rf "$OUT/paths"
 
 echo "== the file of prints: replaced songs, power cuts, damage; and how busy a card is"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/disk_use.c" "$HERE/test_prints.c" -o "$OUT/test_prints" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/lib/disk_use.c" "$HERE/test_prints.c" -o "$OUT/test_prints" -lm
 rm -rf "$OUT/prints"; mkdir -p "$OUT/prints" && "$OUT/test_prints" "$OUT/prints"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/disk_use.c" "$HERE/test_prints.c" -o "$OUT/many_prints" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/lib/disk_use.c" "$HERE/test_prints.c" -o "$OUT/many_prints" -lm
 rm -rf "$OUT/prints"; mkdir -p "$OUT/prints" && "$OUT/many_prints" "$OUT/prints" 50000
 rm -rf "$OUT/prints"
-cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_roughs.c" -o "$OUT/test_roughs" -lm
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/components/audiofiles/src/bigfile.c" "$HERE/test_roughs.c" -o "$OUT/test_roughs" -lm
 rm -rf "$OUT/roughs"; mkdir -p "$OUT/roughs" && "$OUT/test_roughs" "$OUT/roughs"
 rm -rf "$OUT/roughs"
 
 echo "== copies: found by their sound, one song from then on, and still on every album"
-cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/copies\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/work/printer.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/tones.c" \
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/copies\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/src/work/printer.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/tones.c" \
    "$HERE/test_printer.c" -o "$OUT/test_printer" -lm
 "$OUT/test_printer"
 rm -rf "$OUT/copies"
 
 echo "== listening to the room: found, followed, written down"
 for x in address,undefined thread; do
-  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DEAR_KEEPS_AWAKE -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/audio/ear.c" "$ROOT/src/app/disk.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/src/lib/bigfile.c" "$ROOT/components/audioprints/src/tones.c" \
+  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DEAR_KEEPS_AWAKE -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/src/audio/ear.c" "$ROOT/src/app/disk.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audioprints/src/tones.c" \
      "$HERE/test_ear.c" -o "$OUT/test_ear" -lm
   rm -rf "$OUT/ear"; mkdir -p "$OUT/ear" && "$OUT/test_ear" "$OUT/ear"
 done
 rm -rf "$OUT/ear"
 
 echo "== one song, several files: IDs, play counts, origins, history of several devices"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/plays.c" "$ROOT/src/lib/flow.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/plays.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_twins.c" -o "$OUT/test_twins" -lm
 rm -rf "$OUT/twins"; mkdir -p "$OUT/twins" && TZ=UTC "$OUT/test_twins" "$OUT/twins"
 rm -rf "$OUT/twins"
 
 echo "== searching the library"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/search.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/search.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_search.c" -o "$OUT/test_search" -lm
 rm -rf "$OUT/search"; mkdir -p "$OUT/search" && "$OUT/test_search" "$OUT/search"
 rm -rf "$OUT/search"
 
 echo "== a music server's songs among those of the card"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_served.c" -o "$OUT/test_served" -lm
 "$OUT/test_served" "$OUT"
 
 echo "== what plays next, read while it changes"
 for s in thread address,undefined; do
-  cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=$s -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/play/play_queue.c" "$HERE/test_queue.c" -o "$OUT/test_queue"
+  cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=$s -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/play/play_queue.c" "$HERE/test_queue.c" -o "$OUT/test_queue"
   "$OUT/test_queue"
 done
 
 echo "== listening history: clock set late, power cuts, 80 years of entries"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
    "$ROOT/src/lib/history.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$HERE/test_history.c" -o "$OUT/test_history"
 rm -rf "$OUT/hist"; mkdir -p "$OUT/hist/History" && echo kitchen-3f2a > "$OUT/hist/device.txt"
 TZ=UTC "$OUT/test_history" "$OUT"
 
 echo "== the table of plays, against the whole history: torn lines, damaged tables, power cuts, ten years"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/plays.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$HERE/test_plays.c" -o "$OUT/test_plays"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/plays.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$HERE/test_plays.c" -o "$OUT/test_plays"
 rm -rf "$OUT/plays"; mkdir -p "$OUT/plays/History" && echo kitchen-3f2a > "$OUT/plays/device.txt"
 TZ=UTC "$OUT/test_plays" "$OUT"
 
@@ -234,24 +224,17 @@ cc $SHARE "$HERE/test_share.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$
 rm -rf "$OUT/share"; mkdir -p "$OUT/share"; "$OUT/test_share" "$OUT/share"
 
 echo "== the tapes of three devices: changed on two at once, deleted, damaged, broken off, and in any order"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -Dtime=test_time \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -Dtime=test_time \
    "$HERE/test_tapes.c" "$ROOT/src/lib/tapes.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" -lpthread -o "$OUT/test_tapes"
 rm -rf "$OUT/tapes"; mkdir -p "$OUT/tapes"; "$OUT/test_tapes" "$OUT/tapes"
 
 echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
-for v in "1000 -O1 -g -fsanitize=address,undefined" "50000 -O2"; do
-  n=${v%% *}; rm -rf "$OUT/flow"; mkdir -p "$OUT/flow"
-  # shellcheck disable=SC2086
-  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE ${v#* } -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -include "$HERE/flow_counted.h" -c "$ROOT/src/lib/flow.c" -o "$OUT/flow.o"
-  # shellcheck disable=SC2086
-  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE ${v#* } -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$HERE/test_flow.c" "$OUT/flow.o" -o "$OUT/test_flow"
-  "$OUT/test_flow" "$OUT/flow" "$n"
-done
+sh "$ROOT/components/streamdb/test/run.sh" "$OUT/streamdb"
 
 echo "== lyrics in the tags of MP3, M4A and Opus files, then 6,000 damaged ones"
 mkdir -p "$OUT/lyrics" && python3 -I "$HERE/make_lyrics.py" "$OUT/ref.m4a" "$OUT/lyrics"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/lib/lyrics.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_lyrics.c" -o "$OUT/test_lyrics" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/lib/lyrics.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_lyrics.c" -o "$OUT/test_lyrics" -lm
 "$OUT/test_lyrics" "$OUT/lyrics"
 
 if command -v lame >/dev/null; then
@@ -264,8 +247,8 @@ if command -v lame >/dev/null; then
   python3 -I "$HERE/make_tone.py" "$OUT/tone10.wav" 10 22050 1
   lame --quiet -m m -b 48 "$OUT/tone10.wav" "$M/low.mp3"
   python3 -I "$HERE/make_mp3s.py" "$OUT/cbr.mp3" "$OUT/vbr.mp3" "$OUT/cover.jpg" "$M"
-  cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3" -lm
+  cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_mp3.c" -o "$OUT/test_mp3" -lm
   "$OUT/test_mp3" "$M"
   python3 -I -c 'import sys
 a, b = (open(p, "rb").read() for p in sys.argv[1:])
@@ -274,36 +257,26 @@ print("MP3 frames identical to the file:", len(b), "bytes")' "$OUT/cbr.mp3" "$M/
 
   echo "== a library of 20,000 MP3s"
   python3 -I "$HERE/make_big.py" "$OUT/cbr.mp3" "$OUT/big"
-  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_big.c" -o "$OUT/test_big" -lm
+  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" \
+     "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_big.c" -o "$OUT/test_big" -lm
   "$OUT/test_big" "$OUT/big"
   rm -rf "$OUT/big"
 else
   echo "== SKIPPED: MP3 and large-library tests (install lame to run them)"
 fi
 
-echo "== build and run resampler test"
-cc -std=c11 -D_DEFAULT_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/rec/resample.c" "$HERE/test_resample.c" -o "$OUT/test_resample" -lm
-"$OUT/test_resample"
+echo "== resampler, effects, noise reduction: the sound parts' own tests"
+sh "$ROOT/components/soundkit/test/run.sh" "$OUT/soundkit"
 
 echo "== build and run cover-art (BIP) XML test"
-cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
+cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
    "$ROOT/src/bt/bip_xml.c" "$HERE/test_bip.c" -o "$OUT/test_bip"
 "$OUT/test_bip" "$OUT/cover.jpg"
 
-echo "== noise reduction: macOS's voice plus hiss, fan and hum"
-say -o "$OUT/say.aiff" "[[slnc 2000]] The quick brown fox jumps over the lazy dog. [[slnc 900]] She sells sea shells by the sea shore, and the shells she sells are surely sea shells. [[slnc 700]] Please bring the paper, five fresh figs, and a small cup of coffee. [[slnc 2000]]"
-afconvert -f WAVE -d LEI16@48000 -c 1 "$OUT/say.aiff" "$OUT/say.wav"
-python3 -I "$HERE/make_babble.py" "$OUT/babble.wav" 40
-cc -std=c11 -D_DEFAULT_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/audio/denoise.c" "$HERE/test_denoise.c" -o "$OUT/test_denoise" -lm
-"$OUT/test_denoise" "$OUT/say.wav" "$OUT/babble.wav" "$OUT"
-
 echo "== microphones to .opus: the real recorder on fake hardware"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card\"" \
-   -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" "$ROOT/src/rec/rec_files.c" \
-   "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" \
+   -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/components/soundkit/src/denoise.c" "$ROOT/src/rec/rec_files.c" \
+   "$ROOT/components/audiofiles/src/m4a_writer.c" "$ROOT/components/audiofiles/src/mp3_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/soundkit/src/resample.c" "$ROOT/src/bt/bip_xml.c" \
    "$HERE/test_mic.c" -o "$OUT/test_mic" -lm
 mkdir -p "$OUT/card"
 "$OUT/test_mic" > "$OUT/mic.txt"
@@ -322,9 +295,9 @@ PYEOF
 
 echo "== a card that can't hold longer files: on to the next one without a gap"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card2\"" \
-   -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/src/audio/denoise.c" \
-   "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/lib/bigfile.c" \
-   "$ROOT/src/rec/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
+   -DBIGFILE_MAX=4199000 -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/components/soundkit/src/denoise.c" \
+   "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/m4a_writer.c" "$ROOT/components/audiofiles/src/mp3_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/bigfile.c" \
+   "$ROOT/components/soundkit/src/resample.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_mic.c" -o "$OUT/test_mic2" -lm
 mkdir -p "$OUT/card2"
 "$OUT/test_mic2" > "$OUT/mic2.txt"
 i=0; while read -r f; do python3 -I "$HERE/oggdump.py" pkts "$f" "$OUT/small$i.pkts"; i=$((i + 1)); done < "$OUT/mic2.txt"
@@ -341,144 +314,140 @@ print(f"{len(n)} blocks across {sys.argv[2]} files, none lost or repeated")
 PYEOF
 
 echo "== USB microphones: Audio Class 1.0 and 2.0 on a pretend USB host"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/audio/usb_mic.c" "$ROOT/src/dsp/in_strip.c" "$ROOT/src/rec/resample.c" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/audio/usb_mic.c" "$ROOT/src/dsp/in_strip.c" "$ROOT/components/soundkit/src/resample.c" \
    "$HERE/test_usb_mic.c" -o "$OUT/test_usb_mic" -lm
 "$OUT/test_usb_mic"
 
 echo "== USB speakers: stereo to 7.1, with and without a clock of their own"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_spk.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/audio/usb_audio.c" "$ROOT/src/audio/usb_client.c" "$ROOT/src/audio/usb_spk.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_usb_spk.c" -o "$OUT/test_usb_spk" -lm
 "$OUT/test_usb_spk"
 
 echo "== a volume for each speaker"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/app/volume.c" "$HERE/test_volume.c" -o "$OUT/test_volume"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/app/volume.c" "$HERE/test_volume.c" -o "$OUT/test_volume"
 "$OUT/test_volume"
 
 echo "== the stripes of a label, in the colours of the cover"
-cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/lib/stripes.c" "$HERE/test_stripes.c" -o "$OUT/test_stripes" -lm
+cc -std=c11 -D_DEFAULT_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/lib/stripes.c" "$HERE/test_stripes.c" -o "$OUT/test_stripes" -lm
 "$OUT/test_stripes"
 
 echo "== when it may sleep, and the power log"
-cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/app/awake.c" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
+cc -std=c11 -D_DEFAULT_SOURCE -DPL_HOST -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/app/awake.c" "$ROOT/src/app/power_rule.c" "$ROOT/src/app/power_log.c" "$HERE/test_power.c" -o "$OUT/test_power"
 "$OUT/test_power"
 
 echo "== Wi-Fi: which network and when, who needs it, and the time zone"
-cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/net/net_brain.c" "$ROOT/src/net/net_hold.c" "$HERE/test_net.c" -o "$OUT/test_net"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/net/net_brain.c" "$ROOT/src/net/net_hold.c" "$HERE/test_net.c" -o "$OUT/test_net"
 "$OUT/test_net"
 
 echo "== how a board is found on the network: what it answers, and damaged questions"
-cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DMD_NO_NET -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/net/mdns_say.c" "$ROOT/src/net/mdns_ask.c" "$HERE/test_mdns.c" -o "$OUT/test_mdns"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DMD_NO_NET -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/net/mdns_say.c" "$ROOT/src/net/mdns_ask.c" "$HERE/test_mdns.c" -o "$OUT/test_mdns"
 "$OUT/test_mdns"
 
 echo "== waking a board: only by its group, and never twice with the same words"
-cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/net/wake.c" "$ROOT/src/net/seal.c" "$HERE/test_wake.c" -o "$OUT/test_wake"
+cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/net/wake.c" "$ROOT/src/net/seal.c" "$HERE/test_wake.c" -o "$OUT/test_wake"
 "$OUT/test_wake"
 
 echo "== who of a group has what"
-cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/net/knows.c" "$HERE/test_knows.c" -o "$OUT/test_knows"
+cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/net/knows.c" "$HERE/test_knows.c" -o "$OUT/test_knows"
 "$OUT/test_knows"
 
 echo "== news for the group's others: when a device goes after them, and who holds on to them"
-cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/net/unsent.c" "$ROOT/src/net/reach.c" "$HERE/test_unsent.c" -o "$OUT/test_unsent"
+cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/net/unsent.c" "$ROOT/src/net/reach.c" "$HERE/test_unsent.c" -o "$OUT/test_unsent"
 "$OUT/test_unsent"
 
 echo "== the clock: time zones and summer time"
-cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCLOCK_TEST -Dtime=fake_time -Dsettimeofday=fake_settimeofday -include sys/time.h -include time.h -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/app/clock.c" "$ROOT/src/app/zones.c" "$HERE/test_clock.c" -o "$OUT/test_clock"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCLOCK_TEST -Dtime=fake_time -Dsettimeofday=fake_settimeofday -include sys/time.h -include time.h -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/app/clock.c" "$ROOT/src/app/zones.c" "$HERE/test_clock.c" -o "$OUT/test_clock"
 "$OUT/test_clock"
 
 echo "== radio: what stations and their directory send, whole and damaged, and MP3 files made of it"
-cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/rec/mp3_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/components/audiofiles/src/mp3_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_radio.c" -o "$OUT/test_radio" -lm
 mkdir -p "$OUT/radio" && "$OUT/test_radio" "$OUT/radio"
 
 echo "== servers that mean no good: endless answers, the way into the house"
-cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -Dselect=fake_select -Dgetpeername=fake_getpeername -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_fetch.c" -o "$OUT/test_fetch"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -Dselect=fake_select -Dgetpeername=fake_getpeername -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$HERE/test_fetch.c" -o "$OUT/test_fetch"
 "$OUT/test_fetch"
 
 echo "== timed lyrics from the internet: which are this song's, damaged answers, and the file"
 for s in thread address,undefined; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/radio/words.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_words.c" -o "$OUT/test_words" -lm
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/radio/words.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
+     "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_words.c" -o "$OUT/test_words" -lm
   mkdir -p "$OUT/words" && "$OUT/test_words" "$OUT/words"
 done
 
 echo "== covers from the internet: which albums, damaged answers, busy servers, and the file"
 for s in thread address,undefined; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DBUSY_MS=100 -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/radio/art.c" "$ROOT/src/lib/art_find.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
-     "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_art.c" -o "$OUT/test_art" -lm
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DBUSY_MS=100 -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/radio/art.c" "$ROOT/src/lib/art_find.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" "$ROOT/src/radio/air.c" "$ROOT/src/rec/rec_files.c" \
+     "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_art.c" -o "$OUT/test_art" -lm
   mkdir -p "$OUT/art" && "$OUT/test_art" "$OUT/art"
 done
 
 echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"
 for s in thread address,undefined; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/air.c" "$ROOT/src/radio/stations.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
   "$OUT/test_tuner"
 done
 
 echo "== a music server: what it says, finding one, and copying from one that refuses, breaks off and lies"
 for s in address,undefined thread; do
   mkdir -p "$OUT/server_$s"
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCALM_US=100000 -DAGAIN_MS=50 -DTD_ROOT="\"$OUT/server_$s\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" \
-     "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_server.c" -o "$OUT/test_server_$s" -lm
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCALM_US=100000 -DAGAIN_MS=50 -DTD_ROOT="\"$OUT/server_$s\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/lib/playlist.c" \
+     "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_server.c" -o "$OUT/test_server_$s" -lm
   "$OUT/test_server_$s"
 done
 
 echo "== another Tape Deck's songs: what it says, its songs in the library, one fetched to play; broken off, slow, wrong and gone"
 for s in address,undefined thread; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DFRESH_MS=2000 -DTD_ROOT="\"deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/server/own.c" "$ROOT/src/server/decks.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/cover.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" \
-     "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_decks.c" -o "$OUT/test_decks_$s" -lm
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DFRESH_MS=2000 -DTD_ROOT="\"deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/src/server/own.c" "$ROOT/src/server/decks.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/cover.c" "$ROOT/src/lib/lyrics_find.c" "$ROOT/src/lib/lyrics.c" "$ROOT/src/radio/stations.c" \
+     "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$HERE/test_decks.c" -o "$OUT/test_decks_$s" -lm
   rm -rf "$OUT/decks_$s"; mkdir -p "$OUT/decks_$s"
   "$OUT/test_decks_$s" "$OUT/decks_$s"
 done
 
-echo "== any number of channels to any other"
-cc -std=c11 -D_DEFAULT_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_chan_mix.c" -o "$OUT/test_chan_mix" -lm
-"$OUT/test_chan_mix"
-
 echo "== hearing the recording, on speakers with a clock of their own"
-cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/audio/monitor.c" "$ROOT/src/dsp/drift.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/rec/resample.c" \
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/audio/monitor.c" "$ROOT/components/soundkit/src/drift.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/soundkit/src/resample.c" \
    "$HERE/test_monitor.c" -o "$OUT/test_monitor" -lm
 "$OUT/test_monitor"
 
 echo "== who gets in over Bluetooth: phones and speakers, asked for and not"
 for SAN in address,undefined thread; do
-  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/tools/bt_patch/files" \
+  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/tools/bt_patch/files" \
      "$ROOT/src/bt/bt_sink.c" "$ROOT/src/bt/bt_source.c" "$ROOT/src/bt/bt_known.c" "$ROOT/src/bt/bip_xml.c" "$HERE/test_bt_link.c" -o "$OUT/test_bt_link_$SAN"
   "$OUT/test_bt_link_$SAN"
 done
 
 echo "== the microphone of a Bluetooth headset, on a pretend headset"
-cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/bt/bt_mic.c" "$ROOT/src/audio/hfp_pcm.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/src/rec/resample.c" \
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/bt/bt_mic.c" "$ROOT/src/audio/hfp_pcm.c" "$ROOT/src/audio/usb_pcm.c" "$ROOT/components/soundkit/src/resample.c" \
    "$HERE/test_bt_mic.c" -o "$OUT/test_bt_mic" -lm
 "$OUT/test_bt_mic"
 
 echo "== winding, both ways, in every kind of file, with the sound that comes out"
 mkdir -p "$OUT/wind"
 for SAN in address,undefined thread; do
-cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-   "$ROOT/src/play/player.c" "$ROOT/src/play/wind.c" "$ROOT/src/play/play_queue.c" "$ROOT/src/play/decoder.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" \
-   "$ROOT/src/lib/bigfile.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/m4a_writer.c" "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/rec/resample.c" \
-   "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/dsp/effects.c" "$HERE/test_player.c" -o "$OUT/test_player_$SAN" -lm
+cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$ROOT/src/play/player.c" "$ROOT/src/play/wind.c" "$ROOT/src/play/play_queue.c" "$ROOT/src/play/decoder.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" \
+   "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/m4a_writer.c" "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/soundkit/src/resample.c" \
+   "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/soundkit/src/effects.c" "$HERE/test_player.c" -o "$OUT/test_player_$SAN" -lm
 "$OUT/test_player_$SAN" "$OUT/wind"
 done
 
 echo "== new firmware from GitHub: only a whole, newer one for this board is ever started"
 for s in thread address,undefined; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DUP_HOST -DTD_VERSION='"2026-12-22 20:15 aaaaaaa"' -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" "$ROOT/src/app/update.c" "$HERE/test_update.c" -o "$OUT/test_update"
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DUP_HOST -DTD_VERSION='"2026-12-22 20:15 aaaaaaa"' -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" "$ROOT/src/app/update.c" "$HERE/test_update.c" -o "$OUT/test_update"
   "$OUT/test_update"
 done
 
 echo "== the controller: what each key does in each state, and when a server's song is kept"
 for SAN in address,undefined thread; do
-  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" \
-     "$ROOT/src/app/app_controller.c" "$ROOT/src/app/app_state.c" "$ROOT/src/app/awake.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$HERE/test_controller.c" "$HERE/stubs_controller.c" -o "$OUT/test_controller_$SAN" -lm
+  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$ROOT/src/app/app_controller.c" "$ROOT/src/app/app_state.c" "$ROOT/src/app/awake.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$HERE/test_controller.c" "$HERE/stubs_controller.c" -o "$OUT/test_controller_$SAN" -lm
   "$OUT/test_controller_$SAN"
 done
 

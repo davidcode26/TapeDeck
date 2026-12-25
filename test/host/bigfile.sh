@@ -25,9 +25,9 @@ mkdir -p "$OUT/inc/freertos"
 echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
 : > "$OUT/inc/freertos/semphr.h"
 cc -std=gnu11 -O2 -g -DBIGFILE_FATFS -include sys/param.h \
-   -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" \
-   "$FF/src/ff.c" "$FF/src/ffunicode.c" "$FF/port/linux/ffsystem.c" "$ROOT/src/lib/bigfile.c" \
-   "$ROOT/src/rec/ogg_opus_writer.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+   "$FF/src/ff.c" "$FF/src/ffunicode.c" "$FF/port/linux/ffsystem.c" "$ROOT/components/audiofiles/src/bigfile.c" \
+   "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_bigfile.c" -o "$OUT/test_bigfile"
 time "$OUT/test_bigfile" "$OUT/card.img"
 DEV=$(attach)

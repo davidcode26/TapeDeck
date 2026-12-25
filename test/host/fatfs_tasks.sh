@@ -21,8 +21,8 @@ echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
 : > "$OUT/inc/freertos/semphr.h"
 for s in thread address,undefined; do
   cc -std=gnu11 -O1 -g -fsanitize=$s -fno-sanitize=alignment -DBIGFILE_FATFS -include sys/param.h \
-     -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" \
-     "$FF/src/ff.c" "$FF/src/ffunicode.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_fatfs_tasks.c" -o "$OUT/t_${s%%,*}"
+     -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$FF/src/ff.c" "$FF/src/ffunicode.c" "$ROOT/components/audiofiles/src/bigfile.c" "$HERE/test_fatfs_tasks.c" -o "$OUT/t_${s%%,*}"
 done
 export TSAN_OPTIONS=halt_on_error=0:exitcode=66
 T="exfat-thread exfat-address fat32-thread fat32-address"

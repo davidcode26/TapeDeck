@@ -5,7 +5,7 @@
  * + speakers). All functions lock the display themselves and may be called
  * from any task.
  */
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "app/app_state.h"
 #include "audio/spk_out.h"
 #include "audio/monitor.h"

@@ -4,7 +4,7 @@
  * clock is never quite the codec's, so its sound waits in a short queue that is read a hair faster or
  * slower to stay about 25 ms long. Portable C; one thread mixes, another may push USB sound.
  */
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 
 #define VM_STEP      480                    /* frames at 48 kHz */
 #define UA_MAX_FRAME (32 * 4)

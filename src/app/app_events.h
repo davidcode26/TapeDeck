@@ -6,7 +6,7 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
-#include "dsp/scape.h"
+#include "soundkit/scape.h"
 #include "esp_event.h"
 
 ESP_EVENT_DECLARE_BASE(TAPEDECK_EVENT);

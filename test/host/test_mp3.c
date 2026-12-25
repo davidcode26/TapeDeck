@@ -1,5 +1,5 @@
-/* Host test for src/play/mp3_file.c:  test_mp3 OUT_DIR   (files from make_mp3s.py and lame) */
-#include "play/media_read.h"
+/* Host test for audiofiles/mp3_file.c:  test_mp3 OUT_DIR   (files from make_mp3s.py and lame) */
+#include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

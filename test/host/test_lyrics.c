@@ -1,6 +1,6 @@
 /* Lyrics from tags, the .lrc beside a song that beats them, and damaged files under AddressSanitizer. */
 #include "lib/lyrics.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,10 +1,10 @@
 /*
- * Host test for src/rec/m4a_writer.c
+ * Host test for audiofiles/m4a_writer.c
  *   test_m4a AUS_FILE COVER_JPEG OUT_DIR
  * AUS_FILE holds <u16 little-endian length><AAC AU> records (see mp4dump.py aus).
  * Writes OUT_DIR/full.m4a (tagged) and OUT_DIR/crash.m4a (recovered after a simulated power cut).
  */
-#include "rec/m4a_writer.h"
+#include "audiofiles/m4a_writer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,7 +1,7 @@
 /* Host test for a music server's songs in the library (src/lib/library.c):  test_served OUT_DIR */
 #include "lib/library.h"
 #include "lib/playlist.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

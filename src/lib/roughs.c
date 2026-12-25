@@ -1,5 +1,5 @@
 #include "lib/roughs.h"
-#include "lib/bigfile.h"
+#include "audiofiles/bigfile.h"
 #include "lib/prints.h"
 #include "audioprints/rough.h"
 

@@ -2,7 +2,7 @@
 #include "rec/recorder.h"
 #include "lib/cover.h"
 #include "lib/library.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "lvgl.h"
 #include "src/libs/tjpgd/tjpgd.h"
 #include <stdio.h>

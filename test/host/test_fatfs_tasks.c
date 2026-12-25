@@ -3,7 +3,7 @@
  * checked, and a file that is in use can't be deleted or renamed. fatfs_tasks.sh runs it. */
 #include "ff.h"
 #include "diskio.h"
-#include "lib/bigfile.h"
+#include "audiofiles/bigfile.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>

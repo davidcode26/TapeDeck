@@ -592,7 +592,7 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
 - **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
-  lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover, a progress bar and the time left; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
+  lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover and a progress bar; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
   after 8 hours: opening Tape Deck brings it back. Music that another app plays aloud on the phone may be recognized, too.
   While another of your devices plays songs from the phone, it has a small icon for that, too.
 - **In the car:** CarPlay's *Now Playing* shows the song, with play, pause and skip. To start the music without touching the phone, say to Siri *Start Tape Deck*, which goes on with what you

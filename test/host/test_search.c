@@ -1,6 +1,6 @@
 /* Searching the library: how names are compared, and what is found in which order. */
 #include "lib/search.h"
-#include "rec/flac_file.h"
+#include "audiofiles/flac_file.h"
 #include "rec/rec_files.h"
 #include <stdio.h>
 #include <stdlib.h>

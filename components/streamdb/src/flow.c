@@ -1,0 +1,756 @@
+#include "streamdb/flow.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#define ALLOC(n) heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
+#else
+#define ALLOC(n) malloc(n)
+#endif
+
+#define MAGIC   0x31544454u                 /* "TDT1" */
+#define BUFFER  4096
+#define END     0xFFFF                      /* in place of a length: the table ends here */
+#define PATH    300
+#define RUNS    (FLOW_FILES - 3)            /* that are merged at once: beside them are the new one, what the rows come from and where they go */
+
+typedef struct { uint64_t key; uint32_t n, at; uint16_t len; } __attribute__((packed)) disk_t;
+typedef struct { uint32_t magic, head; } top_t;
+typedef struct { uint16_t end; uint32_t rows, check; } __attribute__((packed)) tail_t;
+typedef struct { flow_row_t r; char text[FLOW_TEXT]; } held_t;        /* a row that stays while others are drawn */
+
+struct flow {
+    bool  (*next)(flow_t *f, flow_row_t *r);
+    void  (*end)(flow_t *f);
+    flow_t *in[RUNS];
+    int     ins;
+    bool    bad, over;
+    void   *own;
+};
+
+/* ---- rows ---------------------------------------------------------------------------------------- */
+uint64_t flow_key(const char *text, size_t len)
+{
+    uint64_t h = 14695981039346656037u;
+    for (size_t i = 0; i < len; i++) h = (h ^ (uint8_t)text[i]) * 1099511628211u;
+    return h;
+}
+
+static int same_text(const flow_row_t *a, const flow_row_t *b)         /* 0: yes; else which comes first */
+{
+    if (a->key != b->key) return a->key < b->key ? -1 : 1;
+    const int c = memcmp(a->text, b->text, a->len < b->len ? a->len : b->len);
+    return c ? c : (int)a->len - (int)b->len;
+}
+
+int flow_order(const flow_row_t *a, const flow_row_t *b)
+{
+    const int c = same_text(a, b);
+    return c ? c : a->at < b->at ? -1 : a->at > b->at;
+}
+
+uint64_t flow_text_key(const char *text, size_t len)
+{
+    uint64_t k = 0;
+    for (size_t i = 0; i < 8; i++) k = k << 8 | (i < len ? (uint8_t)text[i] : 0);
+    return k;
+}
+
+void flow_new(flow_new_t *to, uint64_t key, uint32_t n, uint32_t at)
+{
+    to->r = (flow_row_t){ key, n, at, 0, to->text };
+    to->full = false;
+}
+
+static void put(flow_new_t *to, const void *p, size_t n)
+{
+    if (to->full || n > (size_t)FLOW_TEXT - to->r.len) { to->full = true; return; }
+    memcpy(to->text + to->r.len, p, n);
+    to->r.len += (uint16_t)n;
+}
+
+void flow_add_text(flow_new_t *to, const char *s) { put(to, s, strlen(s) + 1); }
+
+/* how many bytes, then these, the largest first */
+void flow_add_num(flow_new_t *to, uint64_t v)
+{
+    uint8_t b[9];
+    int n = 0;
+    while (n < 8 && v >> (8 * n)) n++;
+    b[0] = (uint8_t)n;
+    for (int i = 0; i < n; i++) b[1 + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+    put(to, b, (size_t)n + 1);
+}
+
+void flow_by_text(flow_new_t *to) { to->r.key = flow_text_key(to->text, to->r.len); }
+
+flow_cols_t flow_cols(const flow_row_t *r) { return (flow_cols_t){ r->text, r->text + r->len, false }; }
+
+const char *flow_text(flow_cols_t *c)
+{
+    const char *s = c->p, *z = s < c->end ? memchr(s, 0, (size_t)(c->end - s)) : NULL;
+    if (!z) { c->bad = true; c->p = c->end; return ""; }
+    c->p = z + 1;
+    return s;
+}
+
+uint64_t flow_num(flow_cols_t *c)
+{
+    const int n = c->p < c->end ? (uint8_t)*c->p : 9;
+    if (n > 8 || c->end - c->p < n + 1) { c->bad = true; c->p = c->end; return 0; }
+    uint64_t v = 0;
+    for (int i = 1; i <= n; i++) v = v << 8 | (uint8_t)c->p[i];
+    c->p += n + 1;
+    return v;
+}
+
+static void hold(held_t *h, const flow_row_t *r)
+{
+    h->r = *r;
+    memcpy(h->text, r->text, r->len);
+    h->r.text = h->text;
+}
+
+static void add(flow_row_t *to, const flow_row_t *r)
+{
+    to->n += r->n - (r->at > 1 && r->at == to->at && r->n);
+    if (r->at > to->at) to->at = r->at;
+}
+
+/* ---- steps --------------------------------------------------------------------------------------- */
+static flow_t *step(bool (*next)(flow_t *, flow_row_t *), void (*end)(flow_t *), size_t own, flow_t *a, flow_t *b, int ins)
+{
+    flow_t *f = (ins < 1 || a) && (ins < 2 || b) ? calloc(1, sizeof *f) : NULL;
+    if (f && own && !(f->own = ALLOC(own))) { free(f); f = NULL; }
+    if (!f) { flow_free(a); flow_free(b); return NULL; }
+    if (own) memset(f->own, 0, own);
+    f->next = next;
+    f->end = end;
+    f->in[0] = a;
+    f->in[1] = b;
+    f->ins = ins;
+    return f;
+}
+
+bool flow_next(flow_t *f, flow_row_t *r)
+{
+    if (f->over || f->bad) return false;
+    if (f->next(f, r)) return true;
+    f->over = true;
+    return false;
+}
+
+bool flow_ok(const flow_t *f)
+{
+    if (!f || f->bad) return false;
+    for (int i = 0; i < f->ins; i++) if (!flow_ok(f->in[i])) return false;
+    return true;
+}
+
+void flow_free(flow_t *f)
+{
+    if (!f) return;
+    for (int i = 0; i < f->ins; i++) flow_free(f->in[i]);
+    if (f->end) f->end(f);
+    free(f->own);
+    free(f);
+}
+
+/* ---- a table --------------------------------------------------------------------------------------- */
+static uint32_t check(uint32_t c, const void *p, size_t n)             /* CRC-32, four bits at a time */
+{
+    static const uint32_t t[16] = { 0, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
+                                    0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C, 0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C };
+    for (const uint8_t *b = p; n--; b++) { c ^= *b; c = c >> 4 ^ t[c & 15]; c = c >> 4 ^ t[c & 15]; }
+    return c;
+}
+
+typedef struct { FILE *f; bool scratch; uint32_t rows, sum; char path[PATH], text[FLOW_TEXT]; } table_t;
+
+static bool table_next(flow_t *f, flow_row_t *r)
+{
+    table_t *t = f->own;
+    disk_t d;
+    if (fread(&d.key, 1, 2, t->f) != 2) goto bad;                      /* the length comes first */
+    uint16_t len;
+    memcpy(&len, &d.key, 2);
+    if (len == END) {
+        tail_t e;
+        if (fread((char *)&e + 2, 1, sizeof e - 2, t->f) != sizeof e - 2 || e.rows != t->rows || e.check != t->sum) goto bad;
+        fclose(t->f);                                                  /* a sort behind it may go on for long, and wants files of its own */
+        t->f = NULL;
+        return false;
+    }
+    if (len > FLOW_TEXT || fread(&d, 1, sizeof d - 2, t->f) != sizeof d - 2 || fread(t->text, 1, len, t->f) != len) goto bad;
+    d.len = len;
+    t->sum = check(check(t->sum, &d, sizeof d), t->text, len);
+    t->rows++;
+    *r = (flow_row_t){ d.key, d.n, d.at, len, t->text };
+    return true;
+bad:
+    f->bad = true;
+    return false;
+}
+
+static void table_end(flow_t *f)
+{
+    table_t *t = f->own;
+    if (t->f) fclose(t->f);
+    if (t->scratch) remove(t->path);
+}
+
+flow_t *flow_table(const char *path, void *head, size_t head_len)
+{
+    flow_t *f = step(table_next, table_end, sizeof(table_t), NULL, NULL, 0);
+    if (!f) return NULL;
+    table_t *t = f->own;
+    top_t top;
+    snprintf(t->path, sizeof t->path, "%s", path);
+    if ((t->f = fopen(path, "rb"))) setvbuf(t->f, NULL, _IOFBF, BUFFER);
+    if (!t->f || fread(&top, 1, sizeof top, t->f) != sizeof top || top.magic != MAGIC || top.head != head_len ||
+        fread(head, 1, head_len, t->f) != head_len) { flow_free(f); return NULL; }
+    t->sum = check(check(~0u, &top, sizeof top), head, head_len);
+    return f;
+}
+
+/* The index comes after the end of the table, where flow_table doesn't look: a mark at every 32nd row. When there are too many, every
+ * other one goes, and from then on they are twice as far apart. A mark has the checksum up to there, so a piece can be checked alone. */
+#define MARKS  1024
+#define APART  32
+#define INDEX  0x31584454u                  /* "TDX1" */
+typedef struct { uint64_t key; uint32_t at, sum; } mark_t;
+typedef struct { uint32_t marks, apart, rows, end, sum, check, magic; } foot_t;     /* end: where the rows end */
+
+struct flow_out { FILE *f; bool ok; uint32_t rows, sum, at, apart; int n; mark_t *marks; char path[PATH], tmp[PATH + 4]; };
+
+flow_out_t *flow_out_list(const char *path, const void *head, size_t head_len)
+{
+    mark_t *m = ALLOC(MARKS * sizeof *m);
+    flow_out_t *o = m ? flow_out(path, head, head_len) : NULL;
+    if (o) o->marks = m; else free(m);
+    return o;
+}
+
+flow_out_t *flow_out(const char *path, const void *head, size_t head_len)
+{
+    flow_out_t *o = calloc(1, sizeof *o);
+    if (!o) return NULL;
+    const top_t top = { MAGIC, (uint32_t)head_len };
+    o->ok = (size_t)snprintf(o->path, sizeof o->path, "%s", path) < sizeof o->path;
+    snprintf(o->tmp, sizeof o->tmp, "%s.tmp", o->path);
+    if (!o->ok || !(o->f = fopen(o->tmp, "wb"))) { free(o); return NULL; }
+    setvbuf(o->f, NULL, _IOFBF, BUFFER);
+    o->ok = fwrite(&top, 1, sizeof top, o->f) == sizeof top && fwrite(head, 1, head_len, o->f) == head_len;
+    o->sum = check(check(~0u, &top, sizeof top), head, head_len);
+    o->at = (uint32_t)(sizeof top + head_len);
+    o->apart = APART;
+    return o;
+}
+
+bool flow_put(void *out, const flow_row_t *r)
+{
+    flow_out_t *o = out;
+    const disk_t d = { r->key, r->n, r->at, r->len };
+    if (o->marks && o->rows % o->apart == 0) {
+        if (o->n == MARKS) {
+            for (int i = 0; i < MARKS / 2; i++) o->marks[i] = o->marks[2 * i];
+            o->n = MARKS / 2;
+            o->apart *= 2;
+        }
+        o->marks[o->n++] = (mark_t){ r->key, o->at, o->sum };
+    }
+    o->at += (uint32_t)sizeof d + r->len;
+    o->ok = o->ok && r->len <= FLOW_TEXT && fwrite(&d.len, 1, 2, o->f) == 2 && fwrite(&d, 1, sizeof d - 2, o->f) == sizeof d - 2 &&
+            fwrite(r->text, 1, r->len, o->f) == r->len;
+    o->sum = check(check(o->sum, &d, sizeof d), r->text, r->len);
+    o->rows++;
+    return o->ok;
+}
+
+bool flow_done(flow_out_t *o, bool keep)
+{
+    if (!o) return false;
+    const tail_t e = { END, o->rows, o->sum };
+    bool ok = keep && o->ok && fwrite(&e, 1, sizeof e, o->f) == sizeof e;
+    if (ok && o->marks) {
+        const size_t n = (size_t)o->n * sizeof(mark_t);
+        foot_t t = { (uint32_t)o->n, o->apart, o->rows, o->at, o->sum, 0, INDEX };
+        t.check = check(check(~0u, o->marks, n), &t, offsetof(foot_t, check));
+        ok = fwrite(o->marks, 1, n, o->f) == n && fwrite(&t, 1, sizeof t, o->f) == sizeof t;
+    }
+    ok = ok && fflush(o->f) == 0 && fsync(fileno(o->f)) == 0;
+    ok = fclose(o->f) == 0 && ok;
+    if (ok) { remove(o->path); ok = rename(o->tmp, o->path) == 0; }    /* FAT doesn't rename over a file */
+    if (!ok) remove(o->tmp);
+    free(o->marks);
+    free(o);
+    return ok;
+}
+
+/* ---- a table by numbers --------------------------------------------------------------------------------- */
+struct flow_list {
+    FILE    *f;
+    foot_t   t;
+    mark_t  *marks;                         /* one more than there are: the end */
+    char    *piece[2];
+    int32_t  has[2];                        /* which one is in there; -1: none */
+    int      last;
+    char     path[PATH];
+};
+
+static bool file(flow_list_t *l) { return l->f || (l->f = fopen(l->path, "rb")); }
+
+flow_list_t *flow_list(const char *path)
+{
+    flow_list_t *l = calloc(1, sizeof *l);
+    if (!l) return NULL;
+    foot_t *t = &l->t;
+    l->has[0] = l->has[1] = -1;
+    if ((size_t)snprintf(l->path, sizeof l->path, "%s", path) >= sizeof l->path || !file(l)) goto no;
+    if (fseek(l->f, -(long)sizeof *t, SEEK_END) || fread(t, 1, sizeof *t, l->f) != sizeof *t || t->magic != INDEX || t->marks > MARKS || !t->apart ||
+        t->marks != (t->rows + (uint64_t)t->apart - 1) / t->apart) goto no;
+    const size_t n = t->marks * sizeof(mark_t);
+    if (!(l->marks = ALLOC(n + sizeof(mark_t))) || fseek(l->f, -(long)(sizeof *t + n), SEEK_END) || fread(l->marks, 1, n, l->f) != n ||
+        check(check(~0u, l->marks, n), t, offsetof(foot_t, check)) != t->check) goto no;
+    l->marks[t->marks] = (mark_t){ 0, t->end, t->sum };
+    size_t most = 1;
+    for (uint32_t i = 0; i < t->marks; i++) {
+        if (l->marks[i + 1].at <= l->marks[i].at) goto no;
+        const size_t k = l->marks[i + 1].at - l->marks[i].at;
+        if (k > most) most = k;
+    }
+    for (int i = 0; i < 2; i++) if (!(l->piece[i] = ALLOC(most))) goto no;
+    return l;
+no:
+    flow_list_free(l);
+    return NULL;
+}
+
+uint32_t flow_list_rows(const flow_list_t *l) { return l->t.rows; }
+
+/* the row at p, and where the next one is; NULL: there isn't a whole one */
+static const char *row_at(const char *p, const char *end, flow_row_t *r, disk_t *d)
+{
+    if (end - p < (ptrdiff_t)sizeof *d) return NULL;
+    memcpy(&d->len, p, 2);
+    memcpy(d, p + 2, sizeof *d - 2);
+    p += sizeof *d;
+    if (d->len > FLOW_TEXT || end - p < d->len) return NULL;
+    *r = (flow_row_t){ d->key, d->n, d->at, d->len, p };
+    return p + d->len;
+}
+
+static const char *piece(flow_list_t *l, uint32_t i)
+{
+    for (int k = 0; k < 2; k++) if (l->has[k] == (int32_t)i) { l->last = k; return l->piece[k]; }
+    const int k = !l->last;
+    char *b = l->piece[k];
+    const size_t n = l->marks[i + 1].at - l->marks[i].at;
+    l->has[k] = -1;
+    if (!file(l) || fseek(l->f, (long)l->marks[i].at, SEEK_SET) || fread(b, 1, n, l->f) != n) return NULL;
+    const uint32_t rows = i + 1 < l->t.marks ? l->t.apart : l->t.rows - i * l->t.apart;
+    uint32_t sum = l->marks[i].sum;
+    const char *p = b;
+    for (uint32_t r = 0; r < rows; r++) {
+        flow_row_t row;
+        disk_t d;
+        if (!(p = row_at(p, b + n, &row, &d))) return NULL;
+        sum = check(check(sum, &d, sizeof d), row.text, row.len);
+    }
+    if (p != b + n || sum != l->marks[i + 1].sum) return NULL;
+    l->has[k] = (int32_t)i;
+    l->last = k;
+    return b;
+}
+
+bool flow_list_at(flow_list_t *l, uint32_t i, flow_row_t *r)
+{
+    if (i >= l->t.rows) return false;
+    const uint32_t m = i / l->t.apart;
+    const char *p = piece(l, m), *end = p ? p + (l->marks[m + 1].at - l->marks[m].at) : NULL;
+    disk_t d;
+    for (uint32_t k = i % l->t.apart + 1; p && k; k--) p = row_at(p, end, r, &d);
+    return p != NULL;
+}
+
+bool flow_list_find(flow_list_t *l, uint64_t key, const char *text, size_t len, uint32_t *at)
+{
+    const flow_row_t want = { .key = key, .len = (uint16_t)len, .text = text };
+    flow_row_t r;
+    uint32_t lo = 0, hi = l->t.marks;                                  /* pieces: those before lo begin before it, those from hi on don't */
+    while (lo < hi) {
+        const uint32_t m = lo + (hi - lo) / 2;
+        bool before = l->marks[m].key < key;
+        if (l->marks[m].key == key) {
+            if (!flow_list_at(l, m * l->t.apart, &r)) return false;
+            before = same_text(&r, &want) < 0;
+        }
+        if (before) lo = m + 1; else hi = m;
+    }
+    uint32_t i = lo ? (lo - 1) * l->t.apart : 0;
+    const uint32_t end = lo < l->t.marks ? lo * l->t.apart : l->t.rows;
+    for (; i < end; i++) {
+        if (!flow_list_at(l, i, &r)) return false;
+        if (same_text(&r, &want) >= 0) break;
+    }
+    *at = i;
+    return true;
+}
+
+void flow_list_rest(flow_list_t *l) { if (l && l->f) { fclose(l->f); l->f = NULL; } }
+
+void flow_list_free(flow_list_t *l)
+{
+    if (!l) return;
+    flow_list_rest(l);
+    free(l->piece[0]);
+    free(l->piece[1]);
+    free(l->marks);
+    free(l);
+}
+
+/* ---- changes -------------------------------------------------------------------------------------------- */
+#define NOTE 0x5AA5
+typedef struct { uint16_t magic; disk_t d; } __attribute__((packed)) note_t;
+typedef struct { FILE *f; long at; char text[FLOW_TEXT]; } notes_t;
+
+bool flow_note(const char *path, const flow_row_t *rows, int n)
+{
+    FILE *f = fopen(path, "ab");
+    if (!f) return false;
+    bool ok = true;
+    for (int i = 0; ok && i < n; i++) {
+        const flow_row_t *r = &rows[i];
+        const note_t t = { NOTE, { r->key, r->n, r->at, r->len } };
+        const uint32_t c = check(check(~0u, &t, sizeof t), r->text, r->len);
+        ok = r->len <= FLOW_TEXT && fwrite(&t, 1, sizeof t, f) == sizeof t && fwrite(r->text, 1, r->len, f) == r->len && fwrite(&c, 1, sizeof c, f) == sizeof c;
+    }
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    return fclose(f) == 0 && ok;
+}
+
+static void notes_end(flow_t *f) { notes_t *o = f->own; if (o->f) fclose(o->f); }
+
+static bool notes_next(flow_t *f, flow_row_t *r)
+{
+    notes_t *o = f->own;
+    note_t t;
+    uint32_t c;
+    while (o->f && fread(&t, 1, sizeof t, o->f) == sizeof t) {
+        if (t.magic == NOTE && t.d.len <= FLOW_TEXT && fread(o->text, 1, t.d.len, o->f) == t.d.len && fread(&c, 1, sizeof c, o->f) == sizeof c &&
+            c == check(check(~0u, &t, sizeof t), o->text, t.d.len)) {
+            o->at += (long)(sizeof t + t.d.len + sizeof c);
+            *r = (flow_row_t){ t.d.key, t.d.n, t.d.at, t.d.len, o->text };
+            return true;
+        }
+        if (ferror(o->f) || fseek(o->f, ++o->at, SEEK_SET)) break;     /* not a whole one: the next may begin anywhere after */
+    }
+    f->bad = o->f && ferror(o->f);
+    notes_end(f);
+    o->f = NULL;
+    return false;
+}
+
+flow_t *flow_notes(const char *path)
+{
+    flow_t *f = step(notes_next, notes_end, sizeof(notes_t), NULL, NULL, 0);
+    if (f) ((notes_t *)f->own)->f = fopen(path, "rb");
+    return f;
+}
+
+/* ---- rows from elsewhere, and two branches ---------------------------------------------------------- */
+typedef struct { bool (*next)(void *, flow_row_t *); bool (*also)(void *, const flow_row_t *); void *arg; } call_t;
+
+static bool calls_next(flow_t *f, flow_row_t *r) { const call_t *c = f->own; return c->next(c->arg, r); }
+
+flow_t *flow_calls(bool (*next)(void *, flow_row_t *), void *arg)
+{
+    flow_t *f = step(calls_next, NULL, sizeof(call_t), NULL, NULL, 0);
+    if (f) *(call_t *)f->own = (call_t){ .next = next, .arg = arg };
+    return f;
+}
+
+static bool tee_next(flow_t *f, flow_row_t *r)
+{
+    const call_t *c = f->own;
+    if (!flow_next(f->in[0], r)) return false;
+    if (!c->also(c->arg, r)) { f->bad = true; return false; }
+    return true;
+}
+
+flow_t *flow_tee(flow_t *in, bool (*also)(void *, const flow_row_t *), void *arg)
+{
+    flow_t *f = step(tee_next, NULL, sizeof(call_t), in, NULL, 1);
+    if (f) *(call_t *)f->own = (call_t){ .also = also, .arg = arg };
+    return f;
+}
+
+static bool pick_next(flow_t *f, flow_row_t *r)
+{
+    const call_t *c = f->own;
+    while (flow_next(f->in[0], r)) if (c->also(c->arg, r)) return true;
+    return false;
+}
+
+flow_t *flow_pick(flow_t *in, bool (*want)(void *, const flow_row_t *), void *arg)
+{
+    flow_t *f = step(pick_next, NULL, sizeof(call_t), in, NULL, 1);
+    if (f) *(call_t *)f->own = (call_t){ .also = want, .arg = arg };
+    return f;
+}
+
+typedef struct {
+    bool (*map)(void *, const flow_row_t *, flow_new_t *);
+    bool (*join)(void *, const flow_row_t *, const flow_row_t *, flow_new_t *);
+    void *arg;
+    bool begun, more;
+    flow_row_t b;
+    flow_new_t out;
+} make_t;
+
+static bool made(flow_t *f, flow_row_t *r)
+{
+    const make_t *m = f->own;
+    if (m->out.full) { f->bad = true; return false; }
+    *r = m->out.r;
+    return true;
+}
+
+static bool map_next(flow_t *f, flow_row_t *r)
+{
+    make_t *m = f->own;
+    flow_row_t a;
+    while (flow_next(f->in[0], &a)) {
+        flow_new(&m->out, a.key, a.n, a.at);
+        if (m->map(m->arg, &a, &m->out)) return made(f, r);
+    }
+    return false;
+}
+
+flow_t *flow_map(flow_t *in, bool (*to)(void *, const flow_row_t *, flow_new_t *), void *arg)
+{
+    flow_t *f = step(map_next, NULL, sizeof(make_t), in, NULL, 1);
+    if (f) { make_t *m = f->own; m->map = to; m->arg = arg; }
+    return f;
+}
+
+static bool join_next(flow_t *f, flow_row_t *r)
+{
+    make_t *m = f->own;
+    flow_row_t a;
+    if (!m->begun) { m->begun = true; m->more = flow_next(f->in[1], &m->b); }
+    while (flow_next(f->in[0], &a)) {
+        while (m->more && m->b.key < a.key) m->more = flow_next(f->in[1], &m->b);
+        if (!m->more && !flow_ok(f->in[1])) { f->bad = true; return false; }       /* not "there is none" */
+        flow_new(&m->out, a.key, a.n, a.at);
+        if (m->join(m->arg, &a, m->more && m->b.key == a.key ? &m->b : NULL, &m->out)) return made(f, r);
+    }
+    while (m->more) m->more = flow_next(f->in[1], &m->b);              /* to its checksum */
+    return false;
+}
+
+flow_t *flow_join(flow_t *a, flow_t *b, bool (*to)(void *, const flow_row_t *, const flow_row_t *, flow_new_t *), void *arg)
+{
+    flow_t *f = step(join_next, NULL, sizeof(make_t), a, b, 2);
+    if (f) { make_t *m = f->own; m->join = to; m->arg = arg; }
+    return f;
+}
+
+/* ---- merge and sum ---------------------------------------------------------------------------------- */
+typedef struct { bool begun, has[RUNS]; int last; flow_row_t row[RUNS]; } merge_t;
+
+/* A row's text lies in the step it came from and is good until that one is asked again: so it is asked only when the next
+ * row is wanted. */
+static bool merge_next(flow_t *f, flow_row_t *r)
+{
+    merge_t *m = f->own;
+    int w = -1;
+    for (int i = 0; i < f->ins; i++) {
+        if (!m->begun || i == m->last) {
+            m->has[i] = flow_next(f->in[i], &m->row[i]);
+            if (!m->has[i] && !flow_ok(f->in[i])) { f->bad = true; return false; }
+        }
+        if (m->has[i] && (w < 0 || flow_order(&m->row[i], &m->row[w]) < 0)) w = i;
+    }
+    m->begun = true;
+    m->last = w;
+    if (w < 0) return false;
+    *r = m->row[w];
+    return true;
+}
+
+flow_t *flow_merge(flow_t *a, flow_t *b) { return step(merge_next, NULL, sizeof(merge_t), a, b, 2); }
+
+typedef struct { bool begun, more; held_t now; flow_row_t next; } sum_t;
+
+static bool sum_next(flow_t *f, flow_row_t *r)
+{
+    sum_t *s = f->own;
+    if (!s->begun) { s->begun = true; s->more = flow_next(f->in[0], &s->next); }
+    if (!s->more) return false;
+    hold(&s->now, &s->next);
+    while ((s->more = flow_next(f->in[0], &s->next)) && !same_text(&s->now.r, &s->next)) add(&s->now.r, &s->next);
+    if (!s->more && !flow_ok(f->in[0])) { f->bad = true; return false; }
+    *r = s->now.r;
+    return true;
+}
+
+flow_t *flow_sum(flow_t *in) { return step(sum_next, NULL, sizeof(sum_t), in, NULL, 1); }
+
+static bool latest_next(flow_t *f, flow_row_t *r)
+{
+    sum_t *s = f->own;
+    if (!s->begun) { s->begun = true; s->more = flow_next(f->in[0], &s->next); }
+    while (s->more) {
+        hold(&s->now, &s->next);
+        while ((s->more = flow_next(f->in[0], &s->next)) && s->next.key == s->now.r.key) if (s->next.at >= s->now.r.at) hold(&s->now, &s->next);
+        if (!s->more && !flow_ok(f->in[0])) { f->bad = true; return false; }       /* there may have been a later one */
+        if (s->now.r.n) { *r = s->now.r; return true; }
+    }
+    return false;
+}
+
+flow_t *flow_latest(flow_t *in) { return step(latest_next, NULL, sizeof(sum_t), in, NULL, 1); }
+
+/* ---- sort --------------------------------------------------------------------------------------------- */
+/* Rows are laid from the front of the memory, where they are from its end. Full: they are sorted, put together and written to a
+ * file, a run. As soon as there are RUNS of these they become one of the next size. */
+typedef struct {
+    size_t   room, used;
+    uint32_t rows, given;
+    bool     begun;
+    int      runs;
+    uint8_t  size[64];                      /* of each run: how often it was merged */
+    uint32_t name[64], names;
+    flow_t  *out;                           /* the runs, merged */
+    char     tmp[PATH - 12];
+    _Alignas(8) char mem[];
+} sort_t;
+
+static flow_row_t **slot(sort_t *s, uint32_t i) { return (flow_row_t **)(s->mem + s->room) - 1 - i; }
+static int by_order(const void *a, const void *b) { return flow_order(*(flow_row_t *const *)a, *(flow_row_t *const *)b); }
+
+static void in_order(sort_t *s)
+{
+    if (!s->rows) return;
+    flow_row_t **p = slot(s, s->rows - 1);
+    qsort(p, s->rows, sizeof *p, by_order);
+    uint32_t k = 0;
+    for (uint32_t i = 1; i < s->rows; i++) if (same_text(p[k], p[i])) p[++k] = p[i]; else add(p[k], p[i]);
+    s->rows = k + 1;
+    /* p[0] is the first now; the slots are counted from the end: keep where they begin */
+    memmove(slot(s, k), p, (k + 1) * sizeof *p);
+}
+static const flow_row_t *sorted(sort_t *s, uint32_t i) { return *slot(s, s->rows - 1 - i); }
+
+static void run_name(const sort_t *s, int i, char out[PATH]) { snprintf(out, PATH, "%s%u", s->tmp, (unsigned)s->name[i]); }
+
+/* the last n runs as one flow; their files go with it */
+static flow_t *runs_of(sort_t *s, int n)
+{
+    flow_t *m = step(merge_next, NULL, sizeof(merge_t), NULL, NULL, 0);
+    bool ok = m != NULL;
+    for (int i = s->runs - n; i < s->runs; i++) {
+        char p[PATH];
+        run_name(s, i, p);
+        flow_t *t = ok ? flow_table(p, NULL, 0) : NULL;
+        if (t) { ((table_t *)t->own)->scratch = true; m->in[m->ins++] = t; } else { ok = false; remove(p); }
+    }
+    s->runs -= n;
+    if (!ok) { flow_free(m); return NULL; }
+    return flow_sum(m);
+}
+
+static bool run_from(sort_t *s, flow_t *from, uint8_t size)            /* from: NULL: what is in the memory */
+{
+    char p[PATH];
+    if (s->runs == 64) { flow_free(from); return false; }
+    s->name[s->runs] = s->names++;
+    s->size[s->runs] = size;
+    run_name(s, s->runs, p);
+    flow_out_t *o = flow_out(p, NULL, 0);
+    bool ok = o != NULL;
+    flow_row_t r;
+    if (from) while (ok && flow_next(from, &r)) ok = flow_put(o, &r);
+    else for (uint32_t i = 0; ok && i < s->rows; i++) ok = flow_put(o, sorted(s, i));
+    if (from) { ok = ok && flow_ok(from); flow_free(from); }
+    ok = flow_done(o, ok);
+    if (ok) s->runs++;
+    return ok;
+}
+
+static bool spill(sort_t *s)
+{
+    in_order(s);
+    if (!run_from(s, NULL, 0)) return false;
+    s->used = s->rows = 0;
+    while (s->runs >= RUNS && s->size[s->runs - 1] == s->size[s->runs - RUNS]) {
+        const uint8_t size = s->size[s->runs - 1] + 1;
+        flow_t *m = runs_of(s, RUNS);
+        if (!m || !run_from(s, m, size)) return false;
+    }
+    return true;
+}
+
+static bool sort_next(flow_t *f, flow_row_t *r)
+{
+    sort_t *s = f->own;
+    if (!s->begun) {
+        s->begun = true;
+        while (flow_next(f->in[0], r)) {
+            const size_t need = (sizeof *r + r->len + 7) & ~(size_t)7;
+            if (s->used + need + (s->rows + 1) * sizeof(void *) > s->room && !spill(s)) goto bad;
+            flow_row_t *to = (flow_row_t *)(s->mem + s->used);
+            *to = *r;
+            memcpy(to + 1, r->text, r->len);
+            to->text = (const char *)(to + 1);
+            *slot(s, s->rows++) = to;
+            s->used += need;
+        }
+        if (!flow_ok(f->in[0])) goto bad;
+        if (!s->runs) in_order(s);                                     /* the usual case: no files at all */
+        else {
+            if (s->rows && !spill(s)) goto bad;
+            while (s->runs > RUNS) {
+                const uint8_t size = s->size[s->runs - 1];
+                const int n = s->runs < RUNS ? s->runs : RUNS;
+                flow_t *m = runs_of(s, n);
+                if (!m || !run_from(s, m, size)) goto bad;
+            }
+            if (!(s->out = runs_of(s, s->runs))) goto bad;
+        }
+    }
+    if (s->out) {
+        if (flow_next(s->out, r)) return true;
+        if (!flow_ok(s->out)) goto bad;
+        return false;
+    }
+    if (s->given == s->rows) return false;
+    *r = *sorted(s, s->given++);
+    return true;
+bad:
+    f->bad = true;
+    return false;
+}
+
+static void sort_end(flow_t *f)
+{
+    sort_t *s = f->own;
+    flow_free(s->out);
+    for (int i = 0; i < s->runs; i++) { char p[PATH]; run_name(s, i, p); remove(p); }
+}
+
+flow_t *flow_sort(flow_t *in, size_t room, const char *tmp)
+{
+    room = (room < 4 * FLOW_TEXT ? 4 * FLOW_TEXT : room) & ~(size_t)7;
+    flow_t *f = step(sort_next, sort_end, sizeof(sort_t) + room, in, NULL, 1);
+    if (!f) return NULL;
+    sort_t *s = f->own;
+    s->room = room;
+    snprintf(s->tmp, sizeof s->tmp, "%s", tmp);
+    return f;
+}

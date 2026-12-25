@@ -1,9 +1,9 @@
-/* rec/tag_edit.c: names and places in files that are finished, for all five formats. The sound and every other tag stay, whatever
+/* audiofiles/tag_edit.c: names and places in files that are finished, for all five formats. The sound and every other tag stay, whatever
  * is typed; and the power may fail at any byte of the journal or of the file.   test_tags OUT_DIR AUS_FILE COVER_JPEG [4GB.wav] */
-#include "rec/tag_edit.c"                    /* its insides are cut off half way below */
+#include "../../components/audiofiles/src/tag_edit.c"                    /* its insides are cut off half way below */
 #include "lib/labels.h"
-#include "rec/m4a_writer.h"
-#include "rec/mp3_writer.h"
+#include "audiofiles/m4a_writer.h"
+#include "audiofiles/mp3_writer.h"
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
@@ -23,14 +23,14 @@ static uint64_t sound(const char *path)
     static uint8_t b[1 << 18];
     media_info_t mi; size_t len; uint32_t smp, n = 0; int rc;
     media_reader_t *r = mr_open(path, &mi); CHECK(r);
-    uint64_t h = RF_FNV64_INIT;
-    while ((rc = mr_read(r, b, sizeof b, &len, &smp)) == 1) { h = rf_fnv1a64(h, b, len); n += smp; }
+    uint64_t h = FNV64_INIT;
+    while ((rc = mr_read(r, b, sizeof b, &len, &smp)) == 1) { h = fnv1a64(h, b, len); n += smp; }
     CHECK(rc == 0 && n);
     mr_close(r);
-    return rf_fnv1a64(h, &n, sizeof n);
+    return fnv1a64(h, &n, sizeof n);
 }
 
-static uint64_t cover_sum(const char *path) { uint8_t *b; size_t n; if (media_cover(path, &b, &n)) return 0; uint64_t h = rf_fnv1a64(RF_FNV64_INIT, b, n); free(b); return h; }
+static uint64_t cover_sum(const char *path) { uint8_t *b; size_t n; if (media_cover(path, &b, &n)) return 0; uint64_t h = fnv1a64(FNV64_INIT, b, n); free(b); return h; }
 
 /* everything but title and place is as in `was` */
 static void look(const char *path, const media_info_t *was, uint64_t snd, uint64_t cov, const char *title, const char *place)
@@ -66,7 +66,7 @@ static void one(const char *path, const char *j)
         media_info_t m; CHECK(media_probe(path, &m) == 0 && !strcmp(m.title, t) && !strcmp(m.place, p));
     }
     CHECK(tag_edit(path, j, "x", "y") == TE_OK); look(path, &was, snd, cov, "x", "y");
-    CHECK(!rf_exists(j));
+    CHECK(!exists(j));
     /* a radio recording keeps the address of its station through all that */
     if (was.fmt == MF_MP3 || was.fmt == MF_M4A) {
         blob_t b = slurp(path); static const char url[] = "https://kexp.streamguys1.com/kexp160.aac?a=b"; bool there = false;
@@ -85,13 +85,13 @@ static void one(const char *path, const char *j)
         CHECK((was.fmt == MF_OPUS ? plan_opus(f, &pl, t, p) : was.fmt == MF_FLAC ? plan_flac(f, &pl, t, p) : was.fmt == MF_M4A ? plan_m4a(f, &pl, t, p) : was.fmt == MF_MP3 ? plan_mp3(f, &pl, t, p) : plan_wav(f, &pl, t, p)) == TE_OK);
         CHECK(journal_write(j, path, &pl) && bf_close(f) == 0);
         blob_t jr = slurp(j);
-        tag_edit_resume(j); CHECK(!rf_exists(j)); look(path, &was, snd, cov, t, p);
+        tag_edit_resume(j); CHECK(!exists(j)); look(path, &was, snd, cov, t, p);
         blob_t new = slurp(path); CHECK(new.n == pl.size);
         const size_t js = jr.n > 4000 ? jr.n / 211 : 13;
         for (size_t k = 0; k < jr.n; k = k + js < jr.n || k == jr.n - 1 ? k + js : jr.n - 1) {
             spill(path, old.p, old.n); spill(j, jr.p, k);
             tag_edit_resume(j);
-            blob_t is = slurp(path); CHECK(!rf_exists(j) && is.n == old.n && !memcmp(is.p, old.p, old.n)); free(is.p); cuts++;
+            blob_t is = slurp(path); CHECK(!exists(j) && is.n == old.n && !memcmp(is.p, old.p, old.n)); free(is.p); cuts++;
         }
         { uint8_t *bad = malloc(jr.n); memcpy(bad, jr.p, jr.n); bad[jr.n / 2] ^= 4; spill(path, old.p, old.n); spill(j, bad, jr.n); free(bad); tag_edit_resume(j); blob_t is = slurp(path); CHECK(is.n == old.n && !memcmp(is.p, old.p, old.n)); free(is.p); }
         size_t total = 0; for (int i = 0; i < pl.n; i++) total += pl.w[i].len;
@@ -102,10 +102,10 @@ static void one(const char *path, const char *j)
             for (int i = 0; i < pl.n && left; i++) { size_t n = left < pl.w[i].len ? left : pl.w[i].len; CHECK(bf_seek(f, pl.w[i].at) == 0 && bf_write(f, pl.w[i].p, n) == n); left -= n; }
             CHECK(bf_close(f) == 0);
             spill(j, jr.p, jr.n); tag_edit_resume(j);
-            blob_t is = slurp(path); CHECK(!rf_exists(j) && is.n == new.n && !memcmp(is.p, new.p, new.n)); free(is.p); cuts++;
+            blob_t is = slurp(path); CHECK(!exists(j) && is.n == new.n && !memcmp(is.p, new.p, new.n)); free(is.p); cuts++;
         }
         /* a recording that has gone since: the journal goes too */
-        remove(path); spill(j, jr.p, jr.n); tag_edit_resume(j); CHECK(!rf_exists(j) && !rf_exists(path));
+        remove(path); spill(j, jr.p, jr.n); tag_edit_resume(j); CHECK(!exists(j) && !exists(path));
         spill(path, new.p, new.n);
         plan_free(&pl); free(old.p); free(new.p); free(jr.p);
     }

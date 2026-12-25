@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Timed lyrics: an .lrc file next to the song, with the same name ("03 Song.opus" and "03 Song.lrc"), or else
- * the lyrics in the song's own tags (play/media_read).
+ * the lyrics in the song's own tags (audiofiles/media_read).
  * Reads [mm:ss.xx] stamps (several to a line too), [offset:ms], and the <mm:ss.xx> some files have before each word. A file without stamps is shown as plain text. Portable C.
  */
 #include <stdbool.h>

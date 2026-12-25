@@ -7,7 +7,7 @@
 #include "lib/lyrics.h"
 #include "lib/lyrics_find.h"
 #include "rec/rec_files.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>

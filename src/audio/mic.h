@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 
 #define MIC_LEVELS 12                       /* 0..11: 3.5 dB to 36.5 dB of preamp gain, 3 dB apart */
 
@@ -25,6 +25,6 @@ esp_err_t mic_ear(mic_tap_t tap);
 bool      mic_ear_on(void);
 /* automatic: the codec chip (others: audio/usb_pcm) rides the gain. Otherwise it stays at `level`. Works while running. */
 void      mic_set_level(bool automatic, int level);
-/* Noise reduction for speech (audio/denoise): the recorder then gets 16 kHz mono. Not while a tape runs. */
+/* Noise reduction for speech (soundkit/denoise): the recorder then gets 16 kHz mono. Not while a tape runs. */
 void      mic_set_voice(bool on);
 bool      mic_clipped(void);                /* true once after the input hit full scale */

@@ -7,5 +7,5 @@ CHROME=${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 "$CHROME" --headless --disable-gpu --hide-scrollbars --force-device-scale-factor=2 --user-data-dir="$OUT/profile" --no-first-run \
-  --virtual-time-budget=8000 --window-size=1451,2119 --screenshot="$OUT/out.png" "file://$HERE/comparison.html" 2> "$OUT/log" || { cat "$OUT/log" >&2; exit 1; }
+  --virtual-time-budget=8000 --window-size=1451,1316 --screenshot="$OUT/out.png" "file://$HERE/comparison.html" 2> "$OUT/log" || { cat "$OUT/log" >&2; exit 1; }
 cp "$OUT/out.png" "$TO"

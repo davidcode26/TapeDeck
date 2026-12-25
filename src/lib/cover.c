@@ -1,6 +1,6 @@
 #include "lib/cover.h"
 #include "lib/lyrics_find.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "server/decks.h"
 #include "server/server.h"
 #include <stdio.h>

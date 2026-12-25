@@ -13,8 +13,8 @@
 #error "Define exactly one TAPEDECK_BOARD_* (see boards/*.json)"
 #endif
 
-#define BOARD_SD_ROOT "/sdcard"
-/* How many channels the deck's own speaker output really has: dsp/chan_mix makes them of what plays, as for a USB device */
+#define BOARD_SD_ROOT "/sdcard"                     /* as BIGFILE_ROOT (audiofiles/bigfile.c), which is that if nothing else is said */
+/* How many channels the deck's own speaker output really has: audiofiles/chan_mix makes them of what plays, as for a USB device */
 #if defined(TAPEDECK_BOARD_KORVO1) || defined(TD_ON_A_MAC)
 #define BOARD_SPK_CHANNELS 2
 #else
@@ -42,7 +42,7 @@ void      board_display_tick(bool on);                 /* the clock LVGL runs by
 /* For light sleep: */
 int       board_touch_int(void);                       /* the pin that shows a touch, -1: none */
 void      board_touch_sleep(bool on);
-#define BOARD_SD_FILES 12        /* open at once through fopen (lib/bigfile doesn't count); a tape needs 2, the rest is for whoever works beside it */
+#define BOARD_SD_FILES 12        /* open at once through fopen (audiofiles/bigfile doesn't count); a tape needs 2, the rest is for whoever works beside it */
 bool      board_sd_sleep(bool on);                     /* unmounts and switches off. on: false = it stays; off: false = no card any more */
 
 esp_err_t board_sd_mount(void);                        /* at BOARD_SD_ROOT; never formats */

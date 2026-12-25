@@ -7,13 +7,13 @@
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "play/decoder.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "play/player.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
-#include "rec/wav_file.h"
-#include "rec/flac_file.h"
-#include "rec/ogg_opus_writer.h"
+#include "audiofiles/wav_file.h"
+#include "audiofiles/flac_file.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include "work/jobs.h"
 #include <math.h>
 #include <malloc/malloc.h>

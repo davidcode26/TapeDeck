@@ -1,4 +1,4 @@
-#include "rec/flac_file.h"
+#include "audiofiles/flac_file.h"
 #include "app/app_state.h"
 #include "app/awake.h"
 #include "audio/mic.h"

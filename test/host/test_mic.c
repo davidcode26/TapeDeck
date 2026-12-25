@@ -1,6 +1,6 @@
 /* Microphones to .opus files: the real recorder.c and mic.c on fake hardware (fake/fake.h). The
  * fake microphone counts blocks, so a lost, repeated or reordered block shows up in the file. */
-#include "rec/flac_file.h"
+#include "audiofiles/flac_file.h"
 #include "fake.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
@@ -8,7 +8,7 @@
 #include "audio/vu.h"
 #include "bt/bt_mic.h"
 #include "rec/recorder.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <dirent.h>
 #include <signal.h>
 #include <sys/resource.h>

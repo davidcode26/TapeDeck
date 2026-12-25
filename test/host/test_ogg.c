@@ -1,9 +1,9 @@
 /*
- * Host test for src/rec/ogg_opus_writer.c
+ * Host test for audiofiles/ogg_opus_writer.c
  *   test_ogg PKTS_FILE COVER_JPEG PRE_SKIP VALID_SAMPLES OUT_DIR
  * PKTS_FILE holds <u16 little-endian length><Opus packet> records (oggdump.py caf2pkts).
  */
-#include "rec/ogg_opus_writer.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -125,7 +125,7 @@ static bool words(take_t *t, const air_fmt_t *f, const uint8_t *d, size_t len)
     const uint32_t g = (uint32_t)d[q + 21] << 16 | (uint32_t)d[q + 22] << 8 | d[q + 23], delay = g >> 12, pad = g & 0xFFF;
     if (all <= delay + pad) return true;
     const item_t h = { .tune = t->tune, .is = IS_TRIM };
-    const trim_t r = { delay + 529, all - delay - pad };                    /* 529: every MP3 decoder's own (as in play/mp3_file.c) */
+    const trim_t r = { delay + 529, all - delay - pad };                    /* 529: every MP3 decoder's own (as in audiofiles/mp3_file.c) */
     add(t, &h, &r, sizeof r, 0);
     return true;
 }

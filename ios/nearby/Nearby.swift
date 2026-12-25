@@ -11,7 +11,7 @@ struct NearbyAttributes: ActivityAttributes {
         var cover: Data?                            // small: iOS takes 4 KB for all of it
         var begin: Date?                            // when it began in the room, once that is known
         var length: TimeInterval = 0
-        var lending = false                         // another device plays songs from this phone
+        var lending = false                         // another device plays songs from this phone. Known, but no longer drawn: it made the activity taller
         var span: ClosedRange<Date>? { begin.flatMap { length > 0 ? $0...$0.addingTimeInterval(length) : nil } }
     }
 }
@@ -109,25 +109,11 @@ private struct Words: View {
 }
 
 /* Another device plays songs from this one: no more than that */
-#if os(macOS)
-private let here = "Mac"
-#else
-private let here = "iPhone"
-#endif
-private struct Lending: View {
-    var body: some View { Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(amber).accessibilityLabel("Another device plays from this \(here)") }
-}
-
-/* How far the song is, and how much of it is left. iOS moves both by itself, so nothing has to be sent while it plays */
+/* How far the song is. iOS moves it by itself, so nothing has to be sent while it plays. No countdown beside it: on the dimmed,
+ * always-on screen iOS draws once a minute, and dashes for the seconds */
 private struct Progress: View {
     let span: ClosedRange<Date>
-    var body: some View {
-        HStack(spacing: 8) {
-            ProgressView(timerInterval: span, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() }).tint(amber)
-            Text(timerInterval: span, countsDown: true).font(.caption).monospacedDigit().foregroundStyle(amber)
-                .multilineTextAlignment(.trailing).frame(width: span.upperBound.timeIntervalSince(span.lowerBound) < 3600 ? 36 : 54, alignment: .trailing)
-        }
-    }
+    var body: some View { ProgressView(timerInterval: span, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() }).tint(amber) }
 }
 
 private let today = URL(string: "tapedeck:history")     // both main.m: a tap opens today's page of the history
@@ -146,7 +132,6 @@ struct NearbyWidget: Widget {
                 VStack(spacing: 8) {
                     if c.state.cover != nil { Tape(width: 32) }
                     Image(systemName: "mic.fill").font(.title3).foregroundStyle(amber)
-                    if c.state.lending { Lending().font(.footnote) }
                 }
             }
             .padding(16)
@@ -161,7 +146,6 @@ struct NearbyWidget: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(spacing: 6) {
                         Image(systemName: "mic.fill").font(.title2).foregroundStyle(amber)
-                        if c.state.lending { Lending().font(.footnote) }
                     }
                 }
                 DynamicIslandExpandedRegion(.center) { Words(state: c.state).unredacted() }

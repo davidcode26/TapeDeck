@@ -1,5 +1,5 @@
 #include "lyrics.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>

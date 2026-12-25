@@ -4,7 +4,7 @@
  *
  * Built for many thousands of songs. Tags are read once and kept in /sdcard/TapeDeck/index.bin, so boot is one file read.
  * Memory has some 100 bytes a song: what the lists are made and sorted with. Paths and titles are only on the card,
- * the titles once more in their order, in Tables/titles.tbl (lib/flow): a list by title reads them as they stand there.
+ * the titles once more in their order, in Tables/titles.tbl (streamdb/flow.h): a list by title reads them as they stand there.
  * library_scan() then compares the card with the index in the background: it only opens
  * new or changed files, and everything stays usable meanwhile.
  *

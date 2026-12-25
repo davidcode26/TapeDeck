@@ -9,7 +9,7 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "lib/library.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "rec/recorder.h"
 #include "ui/ui.h"
 

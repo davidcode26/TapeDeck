@@ -1,9 +1,9 @@
 /* Where a song is from: in its tag, worked out for older recordings, noted for a server's copies, and as shelves. */
 #include "lib/library.h"
-#include "play/media_read.h"
-#include "rec/flac_file.h"
+#include "audiofiles/media_read.h"
+#include "audiofiles/flac_file.h"
 #include "rec/rec_files.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

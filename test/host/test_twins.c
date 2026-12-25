@@ -3,9 +3,9 @@
 #include "lib/plays.h"
 #include "lib/library.h"
 #include "lib/song_id.h"
-#include "play/media_read.h"
-#include "rec/flac_file.h"
-#include "rec/wav_file.h"
+#include "audiofiles/media_read.h"
+#include "audiofiles/flac_file.h"
+#include "audiofiles/wav_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

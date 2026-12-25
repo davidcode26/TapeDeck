@@ -16,10 +16,10 @@
 #include "server/decks.h"
 #include "play/wind.h"
 #include "radio/radio.h"
-#include "rec/m4a_writer.h"
-#include "rec/ogg_opus_writer.h"
+#include "audiofiles/m4a_writer.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include "rec/recorder.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 #include <math.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)

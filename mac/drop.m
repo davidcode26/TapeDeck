@@ -12,7 +12,7 @@
 #include "app/power.h"
 #include "board/board.h"
 #include "lib/library.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "ui/ui.h"

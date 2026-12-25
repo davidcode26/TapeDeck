@@ -26,7 +26,7 @@
 #include "play/player.h"
 #include "radio/directory.h"
 #include "radio/radio.h"
-#include "rec/ogg_opus_writer.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "ui/ui.h"

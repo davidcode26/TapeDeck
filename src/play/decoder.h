@@ -3,8 +3,8 @@
  * Frames from media_read to 16-bit PCM, whatever the format. Used by the player, and by the
  * workbench's jobs with a decoder of their own.
  */
-#include "dsp/pcm_conv.h"
-#include "play/media_read.h"
+#include "audiofiles/pcm_conv.h"
+#include "audiofiles/media_read.h"
 
 typedef struct {
     media_fmt_t fmt;                        /* MF_UNKNOWN: closed */

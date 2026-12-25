@@ -22,7 +22,7 @@
  */
 #include "app/app_state.h"
 #include "esp_err.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 
 #ifndef TD_ROOT                          /* the host tests use a folder */
 #define TD_ROOT      "/sdcard/TapeDeck"

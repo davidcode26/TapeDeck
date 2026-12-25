@@ -1,5 +1,5 @@
 /* test_plays DIR: the table of plays against reading the whole history, after everything that can happen to either */
-#include "lib/flow.h"
+#include "streamdb/flow.h"
 #include "lib/history.h"
 #include "lib/plays.h"
 

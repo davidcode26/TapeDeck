@@ -2,9 +2,9 @@
  * written, cut off by a power failure, repaired, played and sought. bigfile.sh runs it on exFAT and FAT32. */
 #include "ff.h"
 #include "diskio.h"
-#include "lib/bigfile.h"
-#include "play/media_read.h"
-#include "rec/ogg_opus_writer.h"
+#include "audiofiles/bigfile.h"
+#include "audiofiles/media_read.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>

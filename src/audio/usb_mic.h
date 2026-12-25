@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 
 esp_err_t usb_mic_init(void);                       /* once at boot: watch the port */
 bool      usb_mic_ready(void);                      /* plugged in and usable */

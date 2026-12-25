@@ -1,8 +1,8 @@
 /*
- * Host test for src/play/media_read.c
+ * Host test for audiofiles/media_read.c
  *   test_media OUT_DIR    (run after test_m4a/test_ogg have written their files)
  */
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -1,7 +1,7 @@
 #include "audio/voice_mix.h"
-#include "dsp/effects.h"
-#include "dsp/pcm_conv.h"
-#include "rec/resample.h"
+#include "soundkit/effects.h"
+#include "audiofiles/pcm_conv.h"
+#include "soundkit/resample.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>

@@ -1,9 +1,9 @@
 #include "library.h"
 #include "lib/device.h"
-#include "lib/bigfile.h"
-#include "lib/flow.h"
+#include "audiofiles/bigfile.h"
+#include "streamdb/flow.h"
 #include "lib/song_id.h"
-#include "play/media_read.h"
+#include "audiofiles/media_read.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

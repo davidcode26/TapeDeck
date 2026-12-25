@@ -7,7 +7,7 @@
  *   anything else
  *        ─▶ demux ─▶ decode ─▶ [44.1⇄48 kHz] ─▶ [effects] ─▶ SBC or AAC encode ─▶ A2DP
  *                                                          └▶ codec chip, or USB
- *   Whatever channels a file has become those of the output on the way (dsp/chan_mix): before the
+ *   Whatever channels a file has become those of the output on the way (audiofiles/chan_mix): before the
  *   resampler if that leaves fewer to work on, otherwise after it. Effects work on stereo.
  *
  * Plays a queue of library ids (browse order or shuffled), gapless between
@@ -15,7 +15,7 @@
  * and to the speaker over AVRCP (bt_avrc_play.c) so it shows title, artist,
  * album, time and cover art the way it would for a phone.
  */
-#include "dsp/effects.h"
+#include "soundkit/effects.h"
 #include "radio/stations.h"
 #include "esp_err.h"
 #include <stdbool.h>

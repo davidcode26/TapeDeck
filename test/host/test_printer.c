@@ -5,7 +5,7 @@
 #include "lib/song_id.h"
 #include "audioprints/tones.h"
 #include "rec/recorder.h"
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 #include "work/printer.h"
 #include "work/render.h"
 #include <math.h>

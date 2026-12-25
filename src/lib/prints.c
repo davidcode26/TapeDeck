@@ -1,5 +1,5 @@
 #include "lib/prints.h"
-#include "lib/bigfile.h"
+#include "audiofiles/bigfile.h"
 
 #include <errno.h>
 #include <pthread.h>

@@ -4,7 +4,7 @@
 #include "audio/monitor.h"
 #include "audio/spk_out.h"
 #include "audio/usb_spk.h"
-#include "dsp/drift.h"
+#include "soundkit/drift.h"
 #include <math.h>
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)

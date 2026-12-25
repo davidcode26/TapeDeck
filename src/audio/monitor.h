@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "rec/wav_file.h"
+#include "audiofiles/wav_file.h"
 
 typedef enum { MON_OFF, MON_BOARD, MON_USB } monitor_t;
 
