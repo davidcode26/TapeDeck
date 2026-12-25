@@ -446,10 +446,11 @@ void ui_case_now(const case_now_t *n)
     const lv_font_t *f = n->duration_ms >= 86400000u ? &lv_font_montserrat_14 : F20;
     lv_obj_set_style_text_font(k.time, f, 0);
     lv_obj_set_style_text_font(k.len, f, 0);
-    ui_label(k.time, clock_of(b, sizeof b, n->pos_ms));
+    const bool known = n->pos_ms != UINT32_MAX;
+    ui_label(k.time, known ? clock_of(b, sizeof b, n->pos_ms) : "-:--");
     ui_label(k.len, n->duration_ms ? clock_of(b, sizeof b, n->duration_ms) : "");
     const int full = lv_obj_get_width(k.bar);
-    lv_obj_set_width(k.fill, n->duration_ms ? (int)((uint64_t)full * LV_MIN(n->pos_ms, n->duration_ms) / n->duration_ms) : 0);
+    lv_obj_set_width(k.fill, known && n->duration_ms ? (int)((uint64_t)full * LV_MIN(n->pos_ms, n->duration_ms) / n->duration_ms) : 0);
     lv_color_t c = C_AMBER3;
     if (n->say) { snprintf(b, sizeof b, "%s", n->say); c = C_AMBER; }
     else if (k.vol[0] && lv_tick_elaps(k.vol_at) < 1500) { snprintf(b, sizeof b, "%s", k.vol); c = C_AMBER; }

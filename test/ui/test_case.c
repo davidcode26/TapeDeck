@@ -24,6 +24,7 @@ bool library_look(uint32_t id, lib_track_t *t)
 {
     memset(t, 0, sizeof *t);
     if (id >= SONGS) return false;
+    t->duration_ms = 200000;
     snprintf(t->title, sizeof t->title, "%s", k_song[id].title);
     snprintf(t->artist, sizeof t->artist, "%s", k_song[id].artist);
     snprintf(t->album, sizeof t->album, "%s", k_song[id].album);
@@ -157,7 +158,13 @@ int main(void)
     /* a song heard in the room: a microphone in place of the A, as on the label; the A again for the tape that is in */
     ui_set_nearby(k_song[1].title, k_song[1].artist, 1); art("sunset"); run(300);
     tap_on(ui_cassette_photo(u.cassette)); run(900);
-    OK(ui_case_is_open() && k.heard && !strcmp(k.title, k_song[1].title)); shot("case_heard");
+    OK(ui_case_is_open() && k.heard && !strcmp(k.title, k_song[1].title));
+    /* how far it is: once that is known, and then it moves with the room */
+    OK(!strcmp(lv_label_get_text(k.time), "-:--") && lv_obj_get_width(k.fill) == 0 && !strcmp(lv_label_get_text(k.len), "3:20"));
+    ui_set_heard_words(NULL, FIND_CANT, 100000); run(300); OK(!strcmp(lv_label_get_text(k.time), "1:40"));
+    const int half = lv_obj_get_width(k.fill); OK(abs(half - lv_obj_get_width(k.bar) / 2) <= 2); shot("case_heard");
+    run(20000); OK(!strcmp(lv_label_get_text(k.time), "2:00") && lv_obj_get_width(k.fill) > half);
+    run(100000); OK(!strcmp(lv_label_get_text(k.time), "3:20") && lv_obj_get_width(k.fill) == lv_obj_get_width(k.bar));      /* not beyond its end */
     ui_set_nearby(NULL, "", LIB_NONE); art("grey"); run(900);
     OK(ui_case_is_open() && !k.heard && !strcmp(k.title, k_song[3].title)); shot("case_heard_over");
     tap(400, 200); run(900); OK(!ui_case_is_open());

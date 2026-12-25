@@ -17,7 +17,7 @@ typedef struct {
 } case_label_t;
 
 typedef struct {
-    uint32_t    pos_ms, duration_ms;
+    uint32_t    pos_ms, duration_ms; /* pos_ms UINT32_MAX: not known */
     bool        turning, paused;
     const char *next;                /* the song that comes next, or NULL */
     const char *say;                 /* a passing message, or NULL */

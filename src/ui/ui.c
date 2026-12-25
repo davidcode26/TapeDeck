@@ -471,6 +471,14 @@ static bool case_song(int step)
 static void case_volume(int step) { td_key(step > 0 ? TD_KEY_VOL_UP : TD_KEY_VOL_DOWN, false); }
 static void case_pause(void)      { td_key(case_rests() ? TD_KEY_PLAY : TD_KEY_PAUSE, false); }
 
+/* where in the song that is shown: on the tape, or in the room */
+static uint32_t song_ms(void)
+{
+    if (!u.near_placed) return u.play_pos;
+    const uint32_t at = lv_tick_elaps(u.near_begin);
+    return u.meta.duration_ms ? LV_MIN(at, u.meta.duration_ms) : at;
+}
+
 static void refresh_case(void)
 {
     const bool open = ui_case_is_open(), hide = open || !u.batt_shown;      /* the battery would lie on the picture */
@@ -480,7 +488,7 @@ static void refresh_case(void)
     queue_view_t v;
     queue_view(repeat, &v);
     const case_now_t n = {
-        .pos_ms = u.play_pos, .duration_ms = u.meta.duration_ms,
+        .pos_ms = u.near && !u.near_placed ? UINT32_MAX : song_ms(), .duration_ms = u.meta.duration_ms,
         .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
         .next = v.next != QUEUE_NONE ? library_text(v.next, LIB_TITLE) : NULL,
         .say = has_say() ? lv_label_get_text(u.vfd_msg) : NULL,
@@ -787,7 +795,7 @@ static void tick_cb(lv_timer_t *t)
      * running from its battery. The idle time counts from the last touch or key, or from when the
      * tape stopped or the power was unplugged, whichever is later. */
     static uint32_t busy_at;
-    bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || (u.near_placed && !lv_obj_is_hidden(u.words))) && !u.on_battery;
+    bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || (u.near_placed && (!lv_obj_is_hidden(u.words) || ui_case_is_open()))) && !u.on_battery;
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
@@ -820,8 +828,7 @@ static void tick_cb(lv_timer_t *t)
     } else if ((play || rests()) && u.meta.title[0]) {
         snprintf(b, sizeof b, u.meta.duration_ms < 86400000u ? "%s / %s" : "%s\n/ %s", ui_clock(t1, sizeof t1, u.play_pos), ui_clock(t2, sizeof t2, u.meta.duration_ms));
         if (u.state == DECK_PLAYING || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING)) ui_label(u.vfd_time, b);
-        const uint32_t at = u.near_placed ? lv_tick_elaps(u.near_begin) : u.play_pos;
-        ui_cassette_set_progress(u.cassette, u.meta.duration_ms ? LV_MIN((float)at / (float)u.meta.duration_ms, 1.0f) : 0);
+        ui_cassette_set_progress(u.cassette, u.meta.duration_ms ? LV_MIN((float)song_ms() / (float)u.meta.duration_ms, 1.0f) : 0);
     }
     if (u.flash_until && (int32_t)(now - u.flash_until) > 0) {
         u.flash_until = 0;
