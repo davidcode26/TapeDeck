@@ -454,6 +454,10 @@ to play on from there, or play the whole day again. It stays open while you do, 
 
 ## What is playing here?
 
+| | |
+|:---:|:---:|
+| ![The stopped deck has recognized a song in the room: the cassette's label shows its title and cover, with a small microphone in place of the A, and the display says NEARBY and Heard nearby](docs/screens/nearby.png)<br>A song that is playing in the room, recognized | ![The lyrics of that song in place of the cassette, with the line that is being sung large and bright, while the deck itself is stopped](docs/screens/nearby-lyrics.png)<br>Its lyrics, in time with the room |
+
 The deck recognizes songs of your own library by their sound: a record in the living room, a neighbor's radio. It needs no internet and no
 service; the board itself does it, and so do the apps.
 
@@ -463,6 +467,9 @@ service; the board itself does it, and so do the apps.
 3. When it knows the song, usually after 10 to 20 seconds, its name is on the display until it is over. It goes into the history marked *Nearby*, and counts like a song you
    played here if it was on for 30 seconds, or for half of a shorter one.
 
+- **The cassette becomes that song's:** its name, its cover, and a microphone in place of the *A*. **PLAY** still goes on with your own tape, where you left it, and that one is back on the display when the song is over. To play the heard song, tap it in the history.
+- **Its lyrics, in time with the room.** Once the deck knows where in the song the music is, usually together with the name or a little later, there is a **LYRICS** button beside *RADIO*, or **FIND LYRICS** if the song
+  has no timed ones yet. The beginning is always missed, as the song has to be recognized first. **FIND ART** looks for a missing cover. Nothing has to play for any of it.
 - **It never gives up.** As long as there is something to recognize, one search follows the other, and each begins with the 40 seconds before it. A fan, hiss, hum or a quiet room starts none.
 - **Talking doesn't throw it off.** Once it knows the song it knows what has to come next, so it holds on through talk as loud as the music. A refrain that comes twice doesn't confuse it: it follows both
   places until only one still fits. If the talk drowns the music, it remembers the place for a minute and is back a second or two after the talking stops.

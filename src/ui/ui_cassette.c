@@ -26,7 +26,7 @@ LV_FONT_DECLARE(ui_marker_15)
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
-    lv_obj_t *side, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
+    lv_obj_t *side, *mic, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
     uint16_t *art_px;                        /* 80 x 80 */
@@ -199,6 +199,16 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_set_style_border_color(side_box, C_INK, 0);
     c->side = text(side_box, 0, 0, 0, &ui_marker_22, C_INK, "A");
     lv_obj_center(c->side);
+    c->mic = box(side_box, 0, 0, 24, 24, C_LABEL, 0);
+    box(c->mic, 9, 2, 6, 11, C_INK, 3);
+    lv_obj_t *cup = box(c->mic, 6, 6, 12, 11, C_LABEL, 6);
+    lv_obj_set_style_bg_opa(cup, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(cup, 2, 0);
+    lv_obj_set_style_border_color(cup, C_INK, 0);
+    lv_obj_set_style_border_side(cup, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+    box(c->mic, 11, 17, 2, 3, C_INK, 0);
+    box(c->mic, 8, 20, 8, 2, C_INK, 0);
+    lv_obj_set_hidden(c->mic, true);
 
     c->title = text(label, 52, TITLE_Y, TITLE_W, &ui_marker_28, C_INK, "");
     box(label, 52, 40, 262, 1, C_RULE, 0);
@@ -273,6 +283,8 @@ void ui_cassette_set_side(lv_obj_t *cas, char side)
     char s[2] = { side, 0 };
     ui_label(c->side, s);
 }
+
+void ui_cassette_set_heard(lv_obj_t *cas, bool on) { lv_obj_set_hidden(((cassette_t *)lv_obj_get_user_data(cas))->mic, !on); }
 
 void ui_cassette_set_footer(lv_obj_t *cas, const char *footer)
 {

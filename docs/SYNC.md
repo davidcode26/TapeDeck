@@ -18,7 +18,7 @@ Several Tape Decks (boards, iPhones, iPads, Macs) form a **group**. Everything t
 | **Source:** radio, server, Bluetooth, imported, live, soundscape | The file's tags; `from-server.txt` | Says how the song got onto *this* device. Becomes *origin*, §3 |
 | **Radio stations** that were saved | `stations.m3u` | Nothing |
 | **Names and places** offered when labelling | `labels.txt` | Nothing |
-| **Covers and lyrics** found online | `cover.jpg`, `Song.jpg`, `Song.lrc` | Beside the file. Small enough to send along |
+| **Covers and lyrics** found online | `cover.jpg`, `Song.jpg`, `Song.lrc` | Beside the file. Small enough to send along, but a device may know a song without having its file (§7) |
 | **Soundscapes** | `Library/Soundscapes/*.scape` | Nothing: a few hundred bytes, so every device can have them all |
 | **Song list:** title, artist, album, genre, track, length, format | The tags; `index.bin` | Each device knows only its own songs |
 | **Music server's address and login** | Flash (`server`) | A password: only between paired devices, and encrypted |
@@ -168,7 +168,7 @@ The search and what makes the prints are in the firmware as plain C, and run the
 - A song it found is followed: sound is contiguous, so each step that comes only has to be like the song's next step, and nothing is searched any more. The song is over at its end, or when nothing has fitted for 6 seconds and there is nothing else to hear; then the search begins anew. Of 1,886 clips from simulated rooms, 3 lost the right song by mistake. Found again within a minute, it is still one listen.
 - **Where in the song it is** can still be open when its name is known: a refrain comes more than once. So all places where the sound fits are followed, 8 at most, and each one goes when it has fitted clearly worse than the best for 6 s, until one is left. In 595 tries with 85 songs, 6 lost the song when only the best place was followed, and none with all of them; at the end the place was right in 594.
 - **Other files that fit about as well** are followed beside it, up to 3: another copy, or an edit that has nearly the same part. While two songs sound exactly alike, neither is named. If the named one drops out and another still fits, it was that one: its name is told at once, without a new search, and only that song goes into the history. If it is only another file of the same song, nobody has to be told.
-- **Two events inside the deck:** `TD_EVT_NEARBY` says which song it is, and `TD_EVT_NEARBY_AT` where in it, to about a tenth of a second, once only one place is left. So far nothing uses the second one.
+- **Two events inside the deck:** `TD_EVT_NEARBY` says which song it is, and `TD_EVT_NEARBY_AT` where in it, to about a tenth of a second, once only one place is left. The second one keeps the lyrics in time (`app_controller`): the time belongs to the very file the sound was compared with, so its lyrics are taken, or those of a copy that is as long to within a second. What still waited in the listener's queue is added.
 - **Talking** doesn't end it. While there is other sound the name stays for 20 s, and the song's place is remembered for a minute: if it is still on, it has to go on exactly there, so nothing has to be searched. To come back it has to fit better than to stay (0.35 instead of 0.25). Tried with 85 songs and a minute of computer voices over each, at once and without a pause:
 
   | The voices are | Its name went away, before | Now | Back after they stop |
@@ -345,6 +345,13 @@ Sync/
 - **Play counts** are added up from history while it is read at start-up, which happens already for the shuffle. That is about 4 bytes of memory for each song, and no new file. Everything written so far counts.
 - **Clocks:** a board without a coin cell forgets the time. A device never writes an earlier time than the latest it has seen, and boards take the time from the group.
 
+- **Covers and lyrics go along.** They are files, not lines, so the device that has one writes a line: *this track has this cover, so many bytes, with this checksum*. Whoever lacks it asks for the file, one at a time and in the
+  background, with a small buffer and no queue in memory: the lines say what is still missing. Cut off halfway, that file is asked for again.
+  - With the song on the device it is saved beside it, as if it had been found there; else in `Known/` (§7). One that is there already is never replaced.
+  - Only those *found online* or lying beside a song are sent. A cover inside a song's file is made small first (some 10 to 40 KB), if another device knows the song but doesn't have it.
+  - Timed lyrics go before plain ones. They fit only a file as long to within a second, so the length is in the line.
+  - So a cover or lyrics looked for once, on any device, are there on all of them.
+
 **Size:** about 150 bytes for each play, so 120 songs a day on all devices together are about 7 MB a year.
 
 ### Text files, or SQLite?
@@ -431,20 +438,34 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 - **Search** reads the names from end to end in pieces, as recognizing does with its prints. How long that takes on a real card is open; 50,000 songs have some 5 MB of names.
 - **A song that changes** is written as a new line and merged in later, so a power cut loses nothing.
 - **What has to change with it:** everything that now gets a name from memory at once (`library_text`) may have to wait for the card, as with the paths. That is most of the work: the lists, shuffling, tapes, the history and the Subsonic server.
-- **One engine for all of it, not a file format for each purpose:** `lib/flow`, the tables that flow together, which runs the play counts today. Memory goes to the rows on their way, never to the library. What it can do: read, merge, sort, add up, branch off. What has to come:
+- **One engine for all of it, not a file format for each purpose:** `lib/flow`, the tables that flow together, which runs the play counts today. Memory goes to the rows on their way, never to the library. What it could do: read, merge, sort, add up, branch off. **Built since, but not used by the library yet:**
 
   | Step | For |
   |---|---|
-  | Rows with more columns than a text and two numbers | songs, files, prints, origins |
-  | Pick rows by any column | search, *only this genre*, *added this week* |
-  | Join two tables | plays with songs, files with their track IDs, tapes with what is still there |
-  | The first or next 100, and from a place on | every list on the screen, scrolling both ways |
-  | A sparse index: where each block of a table begins | to go to a letter or an ID without reading the rest |
-  | New rows and deleted ones in a small table, merged in later | changes at once, without writing everything anew |
+  | Rows with more columns than a text and two numbers (`flow_add_text`, `flow_add_num`) | songs, files, prints, origins |
+  | Pick rows by any column, and make others of them (`flow_pick`, `flow_map`) | search, *only this genre*, *added this week* |
+  | Join two tables (`flow_join`) | plays with songs, files with their track IDs, tapes with what is still there |
+  | Any row by its number, and from a place on (`flow_list`) | every list on the screen, scrolling both ways |
+  | A sparse index: where each block of a table begins. 1,024 marks at most, 16 KB (`flow_list_find`) | to go to a letter or an ID without reading the rest |
+  | New rows and deleted ones in a small file, merged in later (`flow_note`, `flow_latest`) | changes at once, without writing everything anew |
+
+  Tried with 50,000 made-up songs, on a Mac (a card is slower; the memory is the same on a board):
+
+  | | Time | Memory | Files open |
+  |---|---|---|---|
+  | Sort all songs into a table | 145 ms | 104 KB | 5 |
+  | Read it with 1,800 changes | 14 ms | 90 KB | 3 |
+  | Make the list by title | 145 ms | 108 KB | 6 |
+  | Any row of that list | 0.01 ms | 22 KB | 1 |
+  | Where a title begins | 0.03 ms | the same | 1 |
+  | Search all titles for a word | 12 ms | 1 KB | 1 |
+  | Join 100,000 plays with 2,500 pairs of tracks that are one, and add up | 210 ms | 104 KB | 6 |
+
+  Each piece of a list has a checksum of its own: of 400 damaged files none gave out a wrong row. A change that a power cut tore apart is passed over, and the ones after it count.
 
 - **Joining track IDs is such a question, too.** That two songs are one is a row in a table, *song A is song B*. Files, plays and tapes keep the ID they had, and the join puts the one in place of the other while reading. So nothing is written anew when a pair is found, not even with 50,000 songs, and it can be undone. Between devices these rows are merged like all others.
 - **What it can't be:** as quick as memory. A sorted list needs its own small table, or each look at it would sort anew; the deck makes those in the background.
-- **How to go about it:** first the paths (done); then the missing steps of `lib/flow`, tested by themselves; then the list of prints and the names as tables; then the sorted lists and the search. Each step makes room for more songs and can be tested by itself, always with 50,000 made-up songs and with as little memory as a board has.
+- **How to go about it:** first the paths (done); then the missing steps of `lib/flow`, tested by themselves (done, `test_flow`); then the list of prints and the names as tables; then the sorted lists and the search. Each step makes room for more songs and can be tested by itself, always with 50,000 made-up songs and with as little memory as a board has.
 
 ## 5. Groups and pairing
 
@@ -478,13 +499,25 @@ Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple acc
 
 **In the car none of the boards can be reached.** What should play there has to be on the phone. *DOWNLOAD* on a tape does that today, and would work for a group's songs too.
 
+### Songs that are known, but not here
+
+*Not built.* With the prints of all devices a deck recognizes songs it has no file of. Today it names only songs whose files are on it. To show such a song like any other it needs:
+
+- **Its name and length,** from the synced song list: title, artist, album, by track ID.
+- **Its cover and lyrics,** in a place that needs no file: `Known/<track ID>.jpg` and `.lrc`. Files on the card keep theirs beside them, as other programs look for them there. If a song has neither beside it, this is the second place to look.
+- **Finding them online,** which works without the file as it is: covers are asked for by artist and album, lyrics by title, artist and length.
+- **The right moment for the lyrics.** The place in the song is that of the file the print was made from. Lyrics found for the song's length fit it; those of a file with a longer pause at the beginning don't, so the length goes along with them.
+- **What it can't do:** be played, unless a device that has it is there to stream it. In the library it doesn't show up, only in the history and while it is heard.
+
+A cover for the screen has some 10 to 40 KB and lyrics have 2 to 4 KB (estimated), so 1,000 such songs take about 40 MB at most: nothing on a card.
+
 ## 8. In what order
 
 | Step | What you get | Needs a board? |
 |---|---|---|
 | 1. Track and file IDs, songs shown once, a file for each device, origin, play counts | *Most played* in the library; better history | No |
 | 2. Prints: the same song by its sound (built, not tried on a board) | Copies with other tags, or none, become one song | No |
-| 3. Groups and syncing between the apps, and *nearby* songs that a deck of the group played left out | The iPhone, the iPad and the Macs agree | No |
+| 3. Groups and syncing between the apps, covers and lyrics included, and *nearby* songs that a deck of the group played left out | The iPhone, the iPad and the Macs agree | No |
 | 4. The Subsonic server in the deck, which also gives out its prints | Songs from one Mac or board on the phone | To be tried on one |
 | 5. Bluetooth LE pairing and waking | The boards join in | Yes |
 

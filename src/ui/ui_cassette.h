@@ -12,6 +12,7 @@
 lv_obj_t *ui_cassette_create(lv_obj_t *parent);
 void      ui_cassette_set_label(lv_obj_t *cassette, const char *title, const char *subtitle);
 void      ui_cassette_set_side(lv_obj_t *cassette, char side);
+void      ui_cassette_set_heard(lv_obj_t *cassette, bool on);         /* a microphone in place of the side */
 void      ui_cassette_set_footer(lv_obj_t *cassette, const char *footer);
 void      ui_cassette_set_type(lv_obj_t *cassette, const char *type);   /* "TYPE I" / "TYPE II" */
 void      ui_cassette_set_left(lv_obj_t *cassette, const char *left);    /* on the shell, below the label: how much tape there is */

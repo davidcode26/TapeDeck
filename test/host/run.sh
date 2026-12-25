@@ -218,6 +218,16 @@ cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undef
 rm -rf "$OUT/plays"; mkdir -p "$OUT/plays/History" && echo kitchen-3f2a > "$OUT/plays/device.txt"
 TZ=UTC "$OUT/test_plays" "$OUT"
 
+echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
+for v in "1000 -O1 -g -fsanitize=address,undefined" "50000 -O2"; do
+  n=${v%% *}; rm -rf "$OUT/flow"; mkdir -p "$OUT/flow"
+  # shellcheck disable=SC2086
+  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE ${v#* } -Wall -Wextra -Werror -I"$ROOT/src" -include "$HERE/flow_counted.h" -c "$ROOT/src/lib/flow.c" -o "$OUT/flow.o"
+  # shellcheck disable=SC2086
+  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE ${v#* } -Wall -Wextra -Werror -I"$ROOT/src" "$HERE/test_flow.c" "$OUT/flow.o" -o "$OUT/test_flow"
+  "$OUT/test_flow" "$OUT/flow" "$n"
+done
+
 echo "== lyrics in the tags of MP3, M4A and Opus files, then 6,000 damaged ones"
 mkdir -p "$OUT/lyrics" && python3 -I "$HERE/make_lyrics.py" "$OUT/ref.m4a" "$OUT/lyrics"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \

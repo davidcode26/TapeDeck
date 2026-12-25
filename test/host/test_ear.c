@@ -25,12 +25,13 @@ int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTO
 static _Atomic bool s_awake; void awake_keep(awake_t **h, const char *n, bool on) { (void)h; (void)n; s_awake = on; }      /* the iPhone app's */
 static _Atomic int s_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
 static _Atomic bool s_sounds; bool spk_out_running(void) { return s_sounds; }
+static uint32_t of(uint64_t f) { return (uint32_t)f - 1 == 10 ? 11 : (uint32_t)f - 1; }
 static _Atomic(mic_tap_t) s_tap; esp_err_t mic_ear(mic_tap_t t) { s_tap = t; return ESP_OK; } bool mic_ear_on(void) { return s_tap != NULL; }
-static _Atomic uint32_t s_at; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
-esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(a->id == s_shown); s_at = a->ms; s_ats++; return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
+bool library_one_song(uint64_t a, uint64_t b);
+static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
 /* a song's file ID is its number + 1, its library id the number + 100. 10 and 11 are files of one song, and 11 is the better one */
 static bool s_gone[SONGS];
-static uint32_t of(uint64_t f) { return (uint32_t)f - 1 == 10 ? 11 : (uint32_t)f - 1; }
 uint32_t library_of_file(uint64_t f) { return f && f <= SONGS && !s_gone[f - 1] ? (uint32_t)f + 99 : LIB_NONE; }
 bool library_one_song(uint64_t a, uint64_t b) { return of(a) == of(b); }
 uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); **ids = of(id - 99) + 100; return 1; }
@@ -62,7 +63,7 @@ static void play(int which, double from, double secs, double noise)
     static int16_t b[5760 * 2];                              /* a value of the tones */
     for (double t = 0; t < secs; t += 0.12) {
         const mic_tap_t tap = s_tap;
-        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) if (s_tap) tap(b + i * 960 * 2, 960); }
+        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) if (s_tap) tap(b + i * 960 * 2, 960); s_fed = (uint32_t)((from + t + 0.12) * 1000); }
         usleep(700);
     }
 }
@@ -136,7 +137,7 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2; i++) {
         const int was = s_told; play(2, i ? 71 : 11.48, 22, 0.1); CHECK(s_told == was + 1 && s_shown == 102);
         const int ats = s_ats;                              /* the name is known, but not yet where in it: that comes later */
-        play(2, i ? 93 : 33.48, 12, 0.1); CHECK(s_ats == ats + 1 && s_at > (i ? 93000 : 33000) && s_at < (i ? 105200 : 45700));
+        play(2, i ? 93 : 33.48, 12, 0.1); fprintf(stderr, "where it is: %d ms off\n", s_off); CHECK(s_ats == ats + 1 && s_at > (i ? 93000 : 33000) && s_at < (i ? 105200 : 45700));
         play(2, i ? 105 : 45.48, i ? 14 : 28, 0.1); CHECK(s_told == was + 1 && s_ats == ats + 1); play(-1, 0, 100, 0.01);
         written(14 + i); CHECK(s_log[13 + i].song == 2 && near(s_log[13 + i].heard, i ? 48 : 62, 6, 5));
     }

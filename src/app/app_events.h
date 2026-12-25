@@ -234,7 +234,7 @@ typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
 typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
-typedef struct { uint32_t id, ms, when; } td_nearby_at_t;    /* when: ms since the start (esp_timer), at which the song was at ms */
+typedef struct { uint32_t id, ms, when; } td_nearby_at_t;    /* that file was at ms when the deck had been on for `when` ms (esp_timer) */
 typedef struct { uint32_t id; char of[96]; } td_added_t;      /* of: the album or playlist, "" for one song alone */
 /* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */
 typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t got, failed; } td_server_ev_t;

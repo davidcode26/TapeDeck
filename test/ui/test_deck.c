@@ -456,6 +456,56 @@ static void stays_in(void)
     ui_set_last(LIB_NONE - 5, 78000); run(300); OK(sees("Side A") && !sees("PLAY  from"));      /* a song that is gone */
 }
 
+/* a stopped deck shows the song that is on in the room as its tape, and its words in time with it; then the tape that is in again */
+static void in_the_room(void)
+{
+    lib_track_t t, n; NEED(library_at(0, &t) && library_at(1, &n));
+    ui_set_last(t.id, 78000); run(300); OK(sees("Hoppipolla") && !sees("LYRICS") && sees("PLAY  from 1:18"));
+    ui_heard("Heard nearby: that"); ui_set_nearby(n.title, n.artist, n.id); run(300); shot("near_tape");
+    OK(sees(n.title) && !sees("Hoppipolla") && sees("NEARBY") && !sees("PLAY  from") && !sees("LYRICS"));
+    /* its words, once it is known where in it: at 9 s, and 3 s later the next line */
+    lyrics_t l; NEED(lyrics_parse(strdup("[00:01.00]The first line\n[00:11.00]The second line\n[00:30.00]The third line\n"), &l));
+    ui_set_heard_words(&l, FIND_CANT, 9000); run(300); OK(sees("LYRICS") && sees("RADIO") && !sees("The first line")); shot("near_button");
+    tap_text("LYRICS"); run(500); OK(sees("The first line")); shot("near_words");
+    run(3000); shot("near_words_later");
+    /* another song at once: not with the words of the one before */
+    ui_set_nearby(t.title, t.artist, t.id); run(300); OK(sees("Hoppipolla") && !sees("The second line") && !sees("LYRICS"));
+    ui_set_heard_words(NULL, FIND_CAN, 1000); run(200); OK(sees("FIND LYRICS")); s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS) && *WITH(uint32_t) == t.id);
+    ui_set_find(FIND_BUSY); run(200); OK(sees("SEARCHING"));
+    /* its cover, with and without the lyrics beside it */
+    ui_set_find_art(FIND_CAN); ui_set_find(FIND_CAN); run(200); shot("near_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && !sees("RADIO"));
+    s_last = -1; tap_text("FIND ART"); OK(posted(TD_EVT_UI_FIND_ART) && *WITH(uint32_t) == t.id);
+    ui_set_find_art(FIND_BUSY); run(200); OK(sees("LOOKING")); ui_set_find_art(FIND_CANT); run(200); OK(!sees("FIND ART") && sees("RADIO"));
+    ui_set_nearby(n.title, n.artist, n.id); ui_set_find_art(FIND_CAN); run(200); shot("near_art"); OK(sees("FIND ART") && sees("RADIO") && !sees("LYRICS"));
+    ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); run(300); shot("near_over"); OK(sees("Hoppipolla") && !sees("NEARBY") && !sees("LYRICS") && sees("PLAY  from 1:18"));
+    /* a station comes back, too. PLAY goes on with the tape that is in, REC takes a new one */
+    ui_set_last_station("KFJC", 897); ui_set_nearby(n.title, n.artist, n.id); run(200); OK(!sees("KFJC") && sees(n.title));
+    ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(sees("KFJC") && sees("89.7 FM"));
+    ui_set_last(t.id, 78000); ui_set_nearby(n.title, n.artist, n.id); ui_heard(NULL); run(300); OK(sees(n.title) && sees("PLAY  from 1:18"));
+    td_now_playing_t np = { .id = t.id, .duration_ms = 200000 }; snprintf(np.title, sizeof np.title, "%s", t.title);
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); state(DECK_PLAYING, TD_PLAY_PLAYING); run(200); OK(sees("Hoppipolla") && !sees(n.title) && !sees("NEARBY"));
+    ui_set_now_playing(&np); ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(sees("Hoppipolla"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); OK(sees("Hoppipolla") && !sees("KFJC"));
+    ui_set_last(t.id, 0); ui_set_nearby(n.title, n.artist, n.id); run(100); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(!sees(n.title) && !sees("Hoppipolla"));
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); OK(sees("Side A"));
+}
+
+/* two pictures for the README */
+static void picture(void)
+{
+    lib_track_t n; NEED(library_at(1, &n));
+    char p[600], msg[300];
+    snprintf(p, sizeof p, "%s/sunset.jpg", getenv("COVERS"));
+    FILE *f = fopen(p, "rb"); NEED(f); fseek(f, 0, SEEK_END); const size_t len = (size_t)ftell(f); rewind(f);
+    uint8_t *jpeg = malloc(len); NEED(fread(jpeg, 1, len, f) == len); fclose(f);
+    snprintf(msg, sizeof msg, "Heard nearby: %s by %s", n.title, n.artist);
+    ui_heard(msg); ui_set_nearby(n.title, n.artist, n.id); ui_set_art(jpeg, len);
+    lyrics_t l; NEED(lyrics_parse(strdup("[00:52.00]Headlights on the water\n[00:58.00]Somebody left the dial between two towns\n[01:04.00]And the static sings along\n[01:10.00]Turn it up, turn it up\n[01:16.00]We are almost home\n"), &l));
+    ui_set_heard_words(&l, FIND_CANT, 64500); ui_show_lyrics(); tap_text("LYRICS"); run(1500); shot("readme_nearby");
+    tap_text("LYRICS"); run(1500); shot("readme_nearby_words");
+    tap_text("LYRICS"); ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); run(300); OK(!sees("NEARBY"));
+}
+
 int main(void)
 {
     start();
@@ -477,5 +527,7 @@ int main(void)
     inputs();
     station_hours();
     stays_in();
+    in_the_room();
+    picture();
     return done("deck");
 }

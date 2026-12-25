@@ -1,5 +1,6 @@
 /* What the deck does with its keys and with what happens: the real controller and state machine (src/app), with everything they
  * give orders to pretended. Each order is written down by name. Functions whose orders don't matter here: stubs_controller.c */
+#include "radio/art.h"
 #include "audio/ear.h"
 #include "fake.h"
 #include "app/app_controller.h"
@@ -186,6 +187,7 @@ void ui_show_deck_anim(void) { note("deck shows"); s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
 void ui_heard(const char *m) { note("hears %s", m ? m : "nothing"); }
+void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms) { (void)l; (void)find; note("room at %u", (unsigned)ms); }
 void ui_set_nearby(const char *title, const char *artist, uint32_t id) { (void)title; (void)artist; (void)id; }
 void ui_show_inputs(void) { note("inputs"); }
 void ui_show_levels(void) { note("levels"); }
@@ -418,13 +420,29 @@ bool jobs_busy(void) { return s_jobs; }
 void sv_get_info(get_info_t *o) { memset(o, 0, sizeof *o); o->busy = s_copying; }
 void esp_restart(void) { note("restart"); }
 /* a song in the room */
+static art_status_t s_art;
+void art_status(art_status_t *o) { *o = s_art; }
+void ui_set_find_art(ui_find_t f) { note("art %d", (int)f); }
 static void nearby(void)
 {
     if (app_state_get() != DECK_STOPPED) key(TD_KEY_STOP);
     IS(DECK_STOPPED);
     uint32_t id = 0;
     clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears Heard nearby:  by "));
+    /* where in it: 41 s, half a second ago */
+    td_nearby_at_t at = { .id = 0, .ms = 41000, .when = (uint32_t)-500 };
+    clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(did("room at 41500"));
     id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears nothing"));
+    clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("room at"));                  /* it is over */
+    /* PLAY goes on with the tape that is in, not with that song; while something plays it doesn't matter */
+    /* the search for its cover ends while it is heard; and just after PLAY, before the listener has said that it is over */
+    s_art = (art_status_t){ .state = ART_DONE, .id = 2 };
+    play(1); stop(); id = 2; event(TD_EVT_NEARBY, &id, sizeof id); clear(); event(TD_EVT_ART, NULL, 0); OK(strstr(s_log, "art "));
+    key(TD_KEY_PLAY); clear(); event(TD_EVT_ART, NULL, 0); OK(!strstr(s_log, "art "));
+    s_art = (art_status_t){ 0 }; id = LIB_NONE; event(TD_EVT_NEARBY, &id, sizeof id); stop();
+    play(1); stop(); id = 2; event(TD_EVT_NEARBY, &id, sizeof id); clear(); key(TD_KEY_PLAY); OK(strstr(s_log, "play 1 at") && !strstr(s_log, "play 2"));
+    clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("room at"));
+    id = LIB_NONE; event(TD_EVT_NEARBY, &id, sizeof id); stop();
 }
 
 static void firmware(void)

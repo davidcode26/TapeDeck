@@ -1,0 +1,372 @@
+/* test_flow DIR [SONGS]: tables of made-up songs, and everything a library asks of them, each against the same worked out in memory */
+#include "lib/flow.h"
+
+#include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
+static uint32_t s_seed = 7;
+static uint32_t chance(uint32_t n) { s_seed = s_seed * 1664525u + 1013904223u; return (uint32_t)((uint64_t)s_seed * n >> 32); }
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
+
+/* flow.c is built with these: how much memory it has at most, and how many files */
+static size_t s_mem, s_most;
+static int s_files, s_files_most;
+static void *count(void *p) { if (p && (s_mem += malloc_size(p)) > s_most) s_most = s_mem; return p; }
+void *t_malloc(size_t n) { return count(malloc(n)); }
+void *t_calloc(size_t n, size_t k) { return count(calloc(n, k)); }
+void t_free(void *p) { if (p) s_mem -= malloc_size(p); free(p); }
+FILE *t_fopen(const char *p, const char *m) { FILE *f = fopen(p, m); if (f && ++s_files > s_files_most) s_files_most = s_files; return f; }
+int t_fclose(FILE *f) { s_files--; return fclose(f); }
+static double s_t0;
+static void start(void) { CHECK(!s_mem && !s_files); s_most = 0; s_files_most = 0; s_t0 = now(); }
+static void report(const char *what) { printf("  %-52s %6.1f ms, %3zu KB, %d files\n", what, now() - s_t0, s_most / 1024, s_files_most); CHECK(!s_mem && !s_files && s_files_most <= FLOW_FILES && s_most < 200 * 1024); }
+
+/* ---- songs: file ID -> title, artist, year, track ID ---- */
+typedef struct { uint64_t file, track; char title[60], artist[40]; int year; uint32_t at; bool gone; } song_t;
+static song_t *s_song;
+static int s_n;
+static char s_dir[300], s_tab[340], s_notes[340], s_list[340], s_same[340], s_tmp[340], s_plays[340];
+
+static void name(song_t *s)
+{
+    static const char *const w[] = { "a", "the", "love", "night", "blue", "river", "stone", "\xC3\xA9t\xC3\xA9", "again", "home", "light", "slow", "train", "winter" };
+    s->title[0] = 0;
+    for (int i = 0, n = 1 + (int)chance(5); i < n; i++) snprintf(s->title + strlen(s->title), sizeof s->title - strlen(s->title), "%s%s", i ? " " : "", w[chance(14)]);
+    snprintf(s->artist, sizeof s->artist, "artist %u", chance((uint32_t)s_n / 12 + 1));
+    s->year = 1950 + (int)chance(77);
+}
+static void columns(const song_t *s, flow_new_t *to)
+{
+    flow_add_text(to, s->title);
+    flow_add_text(to, s->artist);
+    flow_add_num(to, (uint64_t)s->year);
+    flow_add_num(to, s->track);
+}
+static bool songs(void *arg, flow_row_t *r)
+{
+    static flow_new_t row;
+    int *i = arg;
+    if (*i == s_n) return false;
+    const song_t *s = &s_song[(*i)++];
+    flow_new(&row, s->file, 1, s->at);
+    columns(s, &row);
+    CHECK(!row.full);
+    *r = row.r;
+    return true;
+}
+static void check_row(const flow_row_t *r, const song_t *s)
+{
+    flow_cols_t c = flow_cols(r);
+    CHECK(!strcmp(flow_text(&c), s->title) && !strcmp(flow_text(&c), s->artist) && flow_num(&c) == (uint64_t)s->year && flow_num(&c) == s->track && !c.bad && c.p == c.end);
+}
+static int by_file(const void *a, const void *b) { const song_t *x = a, *y = b; return x->file < y->file ? -1 : x->file > y->file; }
+static void write_all(flow_t *f, const char *path)
+{
+    flow_out_t *o = flow_out_list(path, "head", 4);
+    f = flow_tee(f, flow_put, o);
+    flow_row_t r;
+    CHECK(f && o);
+    while (flow_next(f, &r)) ;
+    const bool ok = flow_ok(f);
+    flow_free(f);
+    CHECK(flow_done(o, ok) && ok);
+}
+static flow_t *table(const char *path) { char h[4]; flow_t *f = flow_table(path, h, 4); CHECK(f && !memcmp(h, "head", 4)); return f; }
+
+/* ---- the list by title ---- */
+static int by_title(const void *a, const void *b)
+{
+    const song_t *x = *(const song_t *const *)a, *y = *(const song_t *const *)b;
+    const int c = strcmp(x->title, y->title), d = c ? c : strcmp(x->artist, y->artist);
+    return d ? d : by_file(x, y);
+}
+static bool titled(void *arg, const flow_row_t *r, flow_new_t *to)
+{
+    (void)arg;
+    flow_cols_t c = flow_cols(r);
+    flow_add_text(to, flow_text(&c));
+    flow_add_text(to, flow_text(&c));
+    flow_add_num(to, r->key);
+    flow_by_text(to);
+    return !c.bad;
+}
+static bool has_word(void *arg, const flow_row_t *r) { flow_cols_t c = flow_cols(r); return strstr(flow_text(&c), arg) != NULL; }
+/* files with the song they really are; then its plays, added up */
+static bool really(void *arg, const flow_row_t *a, const flow_row_t *b, flow_new_t *to)
+{
+    (void)arg;
+    if (b) { flow_cols_t c = flow_cols(b); to->r.key = flow_num(&c); CHECK(!c.bad); }
+    flow_add_num(to, to->r.key);
+    to->r.n = a->n;
+    to->r.at = a->at;
+    return true;
+}
+static bool with_plays(void *arg, const flow_row_t *a, const flow_row_t *b, flow_new_t *to) { (void)arg; to->r.n = b ? b->n : 0; flow_add_num(to, a->key); return b != NULL; }
+typedef struct { uint64_t id; uint32_t n; } pair_t;
+static int by_id(const void *a, const void *b) { const pair_t *x = a, *y = b; return x->id < y->id ? -1 : x->id > y->id; }
+typedef struct { int i, n; const pair_t *p; bool to; } pairs_t;
+static bool pairs(void *arg, flow_row_t *r)
+{
+    static flow_new_t row;
+    pairs_t *p = arg;
+    if (p->i == p->n) return false;
+    const pair_t *x = &p->p[p->i];
+    flow_new(&row, x->id, p->to ? 1 : x->n, 2 + (uint32_t)p->i++);
+    flow_add_num(&row, p->to ? s_song[x->n].track : x->id);
+    *r = row.r;
+    return true;
+}
+static bool too_long(void *arg, const flow_row_t *r, flow_new_t *to) { (void)r; for (int i = 0; i < 200; i++) flow_add_text(to, arg); return true; }
+
+static void rows(void)
+{
+    static flow_new_t a, b;
+    for (int i = 0; i < 200000; i++) {
+        const uint64_t x = (uint64_t)chance(~0u) << 32 >> chance(64), y = chance(3) ? (uint64_t)chance(~0u) << 32 >> chance(64) : x;
+        char p[8] = "", q[8] = "";
+        for (uint32_t k = chance(7); k; k--) p[k - 1] = (char)(chance(3) + 'a');
+        for (uint32_t k = chance(7); k; k--) q[k - 1] = (char)(chance(3) + 'a');
+        flow_new(&a, 0, 1, 2); flow_add_text(&a, p); flow_add_num(&a, x); flow_by_text(&a);
+        flow_new(&b, 0, 1, 2); flow_add_text(&b, q); flow_add_num(&b, y); flow_by_text(&b);
+        const int c = strcmp(p, q), want = c ? c : x < y ? -1 : x > y, is = flow_order(&a.r, &b.r);
+        CHECK((is < 0) == (want < 0) && (is > 0) == (want > 0));
+        flow_cols_t k = flow_cols(&a.r);
+        CHECK(!strcmp(flow_text(&k), p) && flow_num(&k) == x && !k.bad && !*flow_text(&k) && k.bad);
+        if (chance(2)) a.text[chance(a.r.len)] = (char)chance(256); else a.r.len = (uint16_t)chance(a.r.len + 1u);        /* whatever is in there */
+        k = flow_cols(&a.r); flow_num(&k); flow_text(&k); flow_num(&k);
+    }
+}
+
+static void changes(void)
+{
+    static flow_new_t w[8];
+    remove(s_notes);
+    uint32_t at = 10 + (uint32_t)s_n;
+    int gone = 0, cut = 0;
+    for (int i = 0; i < 400; i++) {
+        flow_row_t r[8];
+        const int n = 1 + (int)chance(8);
+        for (int k = 0; k < n; k++) {
+            song_t *s = &s_song[chance((uint32_t)s_n)];
+            if (chance(3)) { s->gone = false; name(s); } else s->gone = true;
+            s->at = ++at;
+            flow_new(&w[k], s->file, !s->gone, s->at);
+            if (!s->gone) columns(s, &w[k]);
+            r[k] = w[k].r;
+        }
+        CHECK(flow_note(s_notes, r, n));
+        if (chance(4)) continue;
+        /* the power fails while another is written: it was never said to be there */
+        FILE *f = fopen(s_notes, "rb"); CHECK(f); fseek(f, 0, SEEK_END); const long end = ftell(f); fclose(f);
+        flow_new(&w[0], s_song[0].file, 1, at + 100000); flow_add_text(&w[0], "never");
+        CHECK(flow_note(s_notes, &w[0].r, 1));
+        CHECK(!truncate(s_notes, end + (long)chance(30)));             /* a whole one is 35 bytes */
+        cut++;
+    }
+    for (int i = 0; i < s_n; i++) gone += s_song[i].gone;
+    printf("  %d songs deleted, %d changes cut off by a power cut\n", gone, cut);
+}
+
+/* the table and its changes are the songs as they are now */
+static flow_t *as_it_is(void) { return flow_latest(flow_merge(table(s_tab), flow_sort(flow_notes(s_notes), 65536, s_tmp))); }
+static void is_right(flow_t *f)
+{
+    flow_row_t r;
+    for (int i = 0; i < s_n; i++) if (!s_song[i].gone) { CHECK(flow_next(f, &r) && r.key == s_song[i].file && r.at == s_song[i].at); check_row(&r, &s_song[i]); }
+    CHECK(!flow_next(f, &r) && flow_ok(f));
+    flow_free(f);
+}
+
+static void lists(void)
+{
+    const song_t **sorted = malloc((size_t)s_n * sizeof *sorted);
+    int n = 0;
+    CHECK(sorted);
+    for (int i = 0; i < s_n; i++) if (!s_song[i].gone) sorted[n++] = &s_song[i];
+    qsort(sorted, (size_t)n, sizeof *sorted, by_title);
+    start(); write_all(flow_sort(flow_map(table(s_tab), titled, NULL), 65536, s_tmp), s_list); report("a list by title, sorted with 64 KB");
+
+    flow_row_t r;
+    start();
+    flow_list_t *l = flow_list(s_list);
+    CHECK(l && flow_list_rows(l) == (uint32_t)n);
+#define IS(i) do { flow_cols_t c = flow_cols(&r); CHECK(!strcmp(flow_text(&c), sorted[i]->title) && !strcmp(flow_text(&c), sorted[i]->artist) && flow_num(&c) == sorted[i]->file && !c.bad); } while (0)
+    for (int i = 0; i < n; i++) { CHECK(flow_list_at(l, (uint32_t)i, &r)); IS(i); }
+    for (int i = n; i--;) { CHECK(flow_list_at(l, (uint32_t)i, &r)); IS(i); }
+    CHECK(!flow_list_at(l, (uint32_t)n, &r));
+    const double t = now();
+    for (int i = 0; i < 2000; i++) { const uint32_t k = chance((uint32_t)n); if (i % 100 == 0) flow_list_rest(l); CHECK(flow_list_at(l, k, &r)); IS(k); }
+    printf("  any row of %d: %.3f ms\n", n, (now() - t) / 2000);
+    const double t2 = now();
+    for (int i = 0; i < 2000; i++) {                         /* one that is there, or something like it */
+        char want[80];
+        const int k = (int)chance((uint32_t)n);
+        snprintf(want, sizeof want, "%s", sorted[k]->title);
+        if (chance(2)) want[chance((uint32_t)strlen(want))] = i % 3 ? 0 : (char)('a' + chance(26));
+        const size_t len = strlen(want) + 1;                 /* with its zero: a title that begins with it is later */
+        uint32_t at;
+        CHECK(flow_list_find(l, flow_text_key(want, len), want, len, &at) && at <= (uint32_t)n);
+        CHECK(!at || strcmp(sorted[at - 1]->title, want) < 0);
+        CHECK(at == (uint32_t)n || strcmp(sorted[at]->title, want) >= 0);
+    }
+    uint32_t at;
+    CHECK(flow_list_find(l, 0, "", 0, &at) && at == 0 && flow_list_find(l, ~0ull, "\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", 9, &at) && at == (uint32_t)n);
+    printf("  where a title begins: %.3f ms\n", (now() - t2) / 2000);
+    flow_list_free(l);
+    report("reading that list in every way");
+
+    static char word[] = "stone";
+    int found = 0, want = 0;
+    for (int i = 0; i < n; i++) want += strstr(sorted[i]->title, word) != NULL;
+    start();
+    flow_t *f = flow_pick(table(s_list), has_word, word);
+    while (flow_next(f, &r)) found++;
+    CHECK(flow_ok(f) && found == want && (found || n < 100));
+    flow_free(f);
+    report("a search through all titles");
+    free(sorted);
+}
+
+/* two tracks turn out to be one: a row in a table says so, and the plays of both are counted for one */
+static void same(void)
+{
+    const int plays = s_n * 2, pairs_n = s_n / 20;
+    pair_t *play = calloc((size_t)plays, sizeof *play), *is = calloc((size_t)pairs_n + 1, sizeof *is), *want = calloc((size_t)plays, sizeof *want);
+    CHECK(play && is && want);
+    for (int i = 0; i < plays; i++) play[i] = (pair_t){ s_song[chance((uint32_t)s_n)].track, 1 };
+    for (int i = 0; i < pairs_n; i++) is[i] = (pair_t){ s_song[2 * i].track, (uint32_t)(2 * i + 1) };
+    for (int i = 0; i < plays; i++) { want[i] = play[i]; for (int k = 0; k < pairs_n && s_n <= 2000; k++) if (is[k].id == play[i].id) want[i].id = s_song[is[k].n].track; }
+    start();
+    write_all(flow_sort(flow_calls(pairs, &(pairs_t){ .n = pairs_n, .p = is, .to = true }), 65536, s_tmp), s_same);
+    write_all(flow_sort(flow_calls(pairs, &(pairs_t){ .n = plays, .p = play }), 65536, s_tmp), s_plays);
+    flow_t *f = flow_sort(flow_join(table(s_plays), table(s_same), really, NULL), 65536, s_tmp);
+    flow_row_t r;
+    uint64_t sum = 0;
+    qsort(want, (size_t)plays, sizeof *want, by_id);
+    int w = 0;
+    while (flow_next(f, &r)) {
+        sum += r.n;
+        if (s_n > 2000) continue;
+        uint32_t k = 0;
+        CHECK(w < plays && want[w].id == r.key);
+        while (w < plays && want[w].id == r.key) { k++; w++; }
+        CHECK(k == r.n);
+    }
+    CHECK(flow_ok(f) && sum == (uint64_t)plays && (s_n > 2000 || w == plays));
+    flow_free(f);
+    report("tracks that are one, joined, and their plays added up");
+
+    /* a table that is damaged behind the last row that is wanted says so all the same */
+    FILE *d = fopen(s_same, "r+b");
+    CHECK(d && !fseek(d, 60, SEEK_SET));
+    const int c = fgetc(d);
+    CHECK(c != EOF && !fseek(d, 60, SEEK_SET) && fputc(c ^ 1, d) != EOF && !fclose(d));
+    f = flow_join(table(s_plays), table(s_same), with_plays, NULL);
+    while (flow_next(f, &r)) ;
+    CHECK(!flow_ok(f));
+    flow_free(f);
+    free(play); free(is); free(want);
+}
+
+/* whatever happens to the file, a row is right or isn't given out */
+static void damage(void)
+{
+    char *b, bad[360];
+    FILE *f = fopen(s_list, "rb");
+    CHECK(f); fseek(f, 0, SEEK_END); const long n = ftell(f); rewind(f);
+    CHECK((b = malloc((size_t)n)) && fread(b, 1, (size_t)n, f) == (size_t)n); fclose(f);
+    snprintf(bad, sizeof bad, "%s.bad", s_list);
+    int none = 0, some = 0, all = 0;
+    flow_list_t *good = flow_list(s_list);
+    CHECK(good);
+    for (int i = 0; i < 400; i++) {
+        long len = n;
+        const long k = chance(2) ? (long)chance((uint32_t)n) : n - 1 - (long)chance(n < 3000 ? (uint32_t)n : 3000);
+        const char was = b[k];
+        if (chance(4)) b[k] ^= (char)(1 << chance(8)); else len = k;
+        CHECK((f = fopen(bad, "wb")) && fwrite(b, 1, (size_t)len, f) == (size_t)len && !fclose(f));
+        b[k] = was;
+        flow_list_t *l = flow_list(bad);
+        if (!l) { none++; continue; }
+        int no = 0;
+        for (uint32_t r = 0; r < flow_list_rows(good); r++) {
+            flow_row_t x, y;
+            if (!flow_list_at(l, r, &x)) { no++; continue; }
+            CHECK(flow_list_at(good, r, &y) && x.key == y.key && x.n == y.n && x.at == y.at && x.len == y.len && !memcmp(x.text, y.text, x.len));
+        }
+        uint32_t at;
+        flow_list_find(l, flow_text_key("river", 6), "river", 6, &at);
+        if (no) some++; else all++;
+        flow_list_free(l);
+    }
+    flow_list_free(good);
+    remove(bad);
+    free(b);
+    printf("  400 damaged lists: %d weren't opened, %d had a piece missing, %d were whole where it matters\n", none, some, all);
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc > 1);
+    s_n = argc > 2 ? atoi(argv[2]) : 1000;
+    snprintf(s_dir, sizeof s_dir, "%s", argv[1]);
+    snprintf(s_tab, sizeof s_tab, "%s/songs", s_dir); snprintf(s_notes, sizeof s_notes, "%s/songs.new", s_dir); snprintf(s_list, sizeof s_list, "%s/titles", s_dir);
+    snprintf(s_same, sizeof s_same, "%s/same", s_dir); snprintf(s_tmp, sizeof s_tmp, "%s/run-", s_dir); snprintf(s_plays, sizeof s_plays, "%s/plays", s_dir);
+    CHECK((s_song = calloc((size_t)s_n, sizeof *s_song)));
+    printf("%d songs\n", s_n);
+    for (int i = 0; i < s_n; i++) {
+        song_t *s = &s_song[i];
+        name(s);
+        s->file = (uint64_t)chance(~0u) << 32 | (uint32_t)i;
+        s->track = (uint64_t)chance(~0u) << 32 | (uint32_t)i;
+        s->at = 2 + (uint32_t)i;
+    }
+    rows();
+    int i = 0;
+    start(); write_all(flow_sort(flow_calls(songs, &i), 65536, s_tmp), s_tab); report("the table of songs, sorted with 64 KB");
+    qsort(s_song, (size_t)s_n, sizeof *s_song, by_file);
+    remove(s_notes);
+    is_right(as_it_is());                                    /* no changes yet, and no file for them */
+    changes();
+    start(); is_right(as_it_is()); report("the table with its changes, read through");
+    char next[360];
+    snprintf(next, sizeof next, "%s.next", s_tab);
+    write_all(as_it_is(), next);
+    CHECK(!rename(next, s_tab));
+    is_right(as_it_is());                                    /* the power failed before the changes were deleted */
+    remove(s_notes);
+    is_right(as_it_is());
+    lists();
+    same();
+    if (s_n <= 5000) damage();
+
+    /* small ones, and what isn't there */
+    const int many = s_n;
+    for (s_n = 0; s_n < 70; s_n++) {
+        flow_row_t r;
+        i = 0;
+        write_all(flow_sort(flow_calls(songs, &i), 65536, s_tmp), s_list);
+        flow_list_t *l = flow_list(s_list);
+        CHECK(l && flow_list_rows(l) == (uint32_t)s_n && !flow_list_at(l, (uint32_t)s_n, &r));
+        for (int k = 0; k < s_n; k++) CHECK(flow_list_at(l, (uint32_t)k, &r) && r.key == s_song[k].file);
+        for (int k = 0; k < s_n; k++) { uint32_t at; CHECK(flow_list_find(l, s_song[k].file, "", 0, &at) && at == (uint32_t)k); }
+        flow_list_free(l);
+    }
+    s_n = many;
+    flow_out_t *o = flow_out(s_list, "head", 4);
+    CHECK(flow_done(o, true) && !flow_list(s_list) && !flow_list("/nowhere/at/all"));     /* one without an index */
+    static char filler[] = "ten letters";
+    flow_row_t r;
+    flow_t *f = flow_map(table(s_tab), too_long, filler);
+    CHECK(!flow_next(f, &r) && !flow_ok(f));
+    flow_free(f);
+    CHECK(!flow_pick(NULL, has_word, NULL) && !flow_map(NULL, titled, NULL) && !flow_latest(NULL) && !flow_join(table(s_tab), NULL, really, NULL));
+    CHECK(!s_mem && !s_files);
+    puts("flow: OK");
+    return 0;
+}

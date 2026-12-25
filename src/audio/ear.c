@@ -60,7 +60,7 @@ static const char *TAG = "ear";
 typedef struct { float v[TONES]; float level; } value_t;
 
 /* the microphones' task */
-static struct { tones_t *t; float sum; uint32_t n; _Atomic uint32_t lost; } m;
+static struct { tones_t *t; float sum; uint32_t n; _Atomic uint32_t lost, sent; } m;
 static QueueHandle_t s_q;
 static _Atomic bool s_on;
 
@@ -72,7 +72,7 @@ static void on_tones(void *arg, uint32_t n, const float v[TONES])
     x.level = m.n ? sqrtf(m.sum / (float)m.n) : 0;
     m.sum = 0;
     m.n = 0;
-    if (xQueueSend(s_q, &x, 0) != pdTRUE) m.lost++;
+    if (xQueueSend(s_q, &x, 0) == pdTRUE) m.sent++; else m.lost++;
 }
 static void on_sound(const int16_t *pcm, size_t frames)      /* 48 kHz stereo */
 {
@@ -144,7 +144,7 @@ static void tell(uint32_t id) { td_post(TD_EVT_NEARBY, &id, sizeof id); }
 static void show(uint32_t id)
 {
     static uint32_t shown = LIB_NONE;
-    if (id != shown) { shown = id; tell(id); }
+    if (id != shown) { shown = id; e.placed = false; tell(id); }
 }
 
 /* that song is over, or somebody else wants the microphones */
@@ -432,15 +432,15 @@ static float places(const value_t *x)
 static void tell_place(void)
 {
     if (!e.on || e.places != 1 || e.at[0].file != e.is || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP)) return;
-    lib_track_t *t = malloc(sizeof *t);
-    if (t && song_of(e.info.file, t)) {
-        const td_nearby_at_t at = { t->id, (e.now - e.begin) * VALUE_MS, (uint32_t)(esp_timer_get_time() / 1000) };
-        td_post(TD_EVT_NEARBY_AT, &at, sizeof at);
-        e.placed = true;
-        e.told = e.song;
-        e.told_begin = e.begin;
-    }
-    free(t);
+    /* the file it was compared with, not the best one of the song: another may begin with a longer pause. What still waits in the queue
+     * was heard already, and a value comes when all of its time is over */
+    const uint32_t values = e.now - e.begin + (m.sent - e.now) + TONES_STEP - 1;
+    const td_nearby_at_t at = { library_of_file(e.info.file), values * VALUE_MS, (uint32_t)(esp_timer_get_time() / 1000) };
+    if (at.id == LIB_NONE) return;
+    td_post(TD_EVT_NEARBY_AT, &at, sizeof at);
+    e.placed = true;
+    e.told = e.song;
+    e.told_begin = e.begin;
 }
 
 /* is there anything else than a fan, or silence? */
@@ -515,7 +515,7 @@ static bool start(void)
     memset(&e, 0, sizeof e);
     m.sum = 0;
     m.n = 0;
-    m.lost = 0;
+    m.lost = m.sent = 0;
     xQueueReset(s_q);
     m.t = tones_create(48000, 2, on_tones, NULL);
     e.f = print_find_create();

@@ -4,20 +4,26 @@
  * from the last step, which draws them from those before it, one at a time. No SQL, no index, and as little memory for a
  * million rows as for ten. Portable C.
  *
- * A row is a text and two numbers. A table is a file of rows in the order of flow_order(), no two with the same text. It ends
+ * A row is a text and two numbers; the text may be made of columns. A table is a file of rows in the order of flow_order(). It ends
  * with a checksum: a table that is damaged or was cut short says so when it is read to its end. It is written beside the old
  * one, which it replaces only once it is whole.
  *
  *     table ──┐
  *             merge ── sum ── tee ── ...
  *     sort ───┘                └──── into a new table
+ *
+ * What a row's key is depends on the table:
+ *  - of the text: flow_key(), and the same text means the same row. For counting (lib/plays).
+ *  - the ID of a thing: one row for each thing, or for each version of it: flow_latest, flow_join.
+ *  - the beginning of the text: flow_by_text(), so the table is sorted by it. For lists on the screen: flow_list.
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define FLOW_TEXT 1400                      /* the longest text */
-#define FLOW_IN   5                         /* files a graph has open at once, at most: the board has 12 for everything (board.h) */
+/* Files that are open at once, at most, while a table is sorted into another: the board has 12 for everything (board.h) */
+#define FLOW_FILES 6
 
 typedef struct {
     uint64_t    key;                        /* of the text, flow_key() */
@@ -25,6 +31,18 @@ typedef struct {
     uint16_t    len;                        /* of the text, which may have zeros in it */
     const char *text;                       /* good until the next row is drawn */
 } flow_row_t;
+
+/* A row being made. Columns sort as one would expect, one after another: texts by their bytes, a shorter one first, numbers by their size */
+typedef struct { flow_row_t r; bool full; char text[FLOW_TEXT]; } flow_new_t;
+void     flow_new(flow_new_t *to, uint64_t key, uint32_t n, uint32_t at);
+void     flow_add_text(flow_new_t *to, const char *s);       /* full: it doesn't fit */
+void     flow_add_num(flow_new_t *to, uint64_t v);
+void     flow_by_text(flow_new_t *to);                       /* when all columns are there */
+
+typedef struct { const char *p, *end; bool bad; } flow_cols_t;
+flow_cols_t flow_cols(const flow_row_t *r);
+const char *flow_text(flow_cols_t *c);      /* the next column, as good as the row. bad and "": there is none */
+uint64_t    flow_num(flow_cols_t *c);
 
 typedef struct flow flow_t;                 /* a step. It owns those it draws from. */
 
@@ -42,10 +60,40 @@ flow_t  *flow_calls(bool (*next)(void *arg, flow_row_t *r), void *arg);  /* rows
 flow_t  *flow_merge(flow_t *a, flow_t *b);                               /* both in order */
 flow_t  *flow_sum(flow_t *in);              /* in order: rows with the same text become one. The same moment twice counts once; 0 and 1 are no moments */
 flow_t  *flow_tee(flow_t *in, bool (*also)(void *arg, const flow_row_t *r), void *arg);      /* shows every row to another branch as it goes by */
+flow_t  *flow_pick(flow_t *in, bool (*want)(void *arg, const flow_row_t *r), void *arg);     /* only those that are wanted */
+/* Makes another row of each, or none: false. Out of order then, unless key and text go up as before. Too long a row is an error */
+flow_t  *flow_map(flow_t *in, bool (*to)(void *arg, const flow_row_t *r, flow_new_t *out), void *arg);
+/* Of the rows with the same key only the one with the largest `at`, and not even that if its n is 0: that thing was deleted */
+flow_t  *flow_latest(flow_t *in);
+/* Each row of a with the one of b that has the same key, NULL if there is none. Both in order; b has a key only once. The rest as flow_map */
+flow_t  *flow_join(flow_t *a, flow_t *b, bool (*to)(void *arg, const flow_row_t *a, const flow_row_t *b, flow_new_t *out), void *arg);
 /* Puts rows in order, and those with the same text together. room: the memory it may take. What doesn't fit goes to files that begin with tmp */
 flow_t  *flow_sort(flow_t *in, size_t room, const char *tmp);
 
 typedef struct flow_out flow_out_t;
 flow_out_t *flow_out(const char *path, const void *head, size_t head_len);       /* writes beside path: path.tmp */
+flow_out_t *flow_out_list(const char *path, const void *head, size_t head_len);  /* with an index: also for flow_list */
 bool        flow_put(void *out, const flow_row_t *r);                            /* fits flow_tee */
 bool        flow_done(flow_out_t *o, bool keep);                                 /* keep: it takes the place of path. false: it couldn't */
+
+/* A table by numbers, for a list on the screen: any row, forwards and backwards, with one or two reads from the card. Memory: 16 KB
+ * for the index at most, however long the table is, and two pieces of the table. Each piece is checked before anything of it is given out.
+ * One task at a time. The table must not be replaced while its file is open: flow_list_rest closes it until it is needed again;
+ * if it was replaced then, reads fail. */
+typedef struct flow_list flow_list_t;
+flow_list_t *flow_list(const char *path);                                        /* NULL: no such table, it has no index, or no memory */
+uint32_t     flow_list_rows(const flow_list_t *l);
+bool         flow_list_at(flow_list_t *l, uint32_t i, flow_row_t *r);            /* good until the next call. false: beyond the end, or damaged */
+/* The first row that doesn't come before this one; the number of rows: they all do. Tables by text: key is flow_text_key(text, len) */
+bool         flow_list_find(flow_list_t *l, uint64_t key, const char *text, size_t len, uint32_t *at);
+uint64_t     flow_text_key(const char *text, size_t len);
+void         flow_list_rest(flow_list_t *l);
+void         flow_list_free(flow_list_t *l);
+
+/* Changes to a table, added to a small file as they happen, so that the table needn't be written anew each time. A row that was cut off
+ * by a power cut is passed over, those after it are not. They come out as they were written:
+ *     flow_latest(flow_merge(flow_table(path), flow_sort(flow_notes(notes))))  is the table as it is now.
+ * Once that is written, the notes can go. If the power goes in between, they are merged in twice, which changes nothing.
+ * A change has to have a larger `at` than the one before it to the same thing. */
+bool    flow_note(const char *path, const flow_row_t *rows, int n);              /* on the card when it returns true */
+flow_t *flow_notes(const char *path);                                            /* no file: no rows */
