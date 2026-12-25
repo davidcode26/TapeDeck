@@ -47,6 +47,16 @@ void share_tag(const uint8_t key[SEAL_KEY], char out[SHARE_TAG])
     for (int i = 0; i < 8; i++) snprintf(out + 2 * i, 3, "%02x", t[i]);
 }
 
+void share_wifi(const uint8_t key[SEAL_KEY], char ssid[33], char pass[65])
+{
+    static const char easy[] = "abcdefghijkmnpqrstuvwxyz23456789";       /* without l and o, 0 and 1: it may be typed */
+    uint8_t t[SEAL_KEY];
+    seal_derive(t, key, (const uint8_t *)"its own Wi-Fi   ");
+    snprintf(ssid, 33, "Tape Deck %02x%02x", t[0], t[1]);
+    for (int i = 0; i < 14; i++) pass[i] = i == 4 || i == 9 ? '-' : easy[t[2 + i] & 31];
+    pass[14] = 0;
+}
+
 /* ---- sealed pieces: 2 bytes of length, then that many. An empty one ends a list ---- */
 #define ANSWERS (1ull << 63)                 /* the two directions never share a number */
 static bool say(share_t *s, uint64_t way, size_t n)                    /* n bytes of buf, which are gone afterwards */
@@ -90,6 +100,26 @@ static uint32_t edition(const char *root, const char *dev)
     if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
     return (uint32_t)strtoul(b, NULL, 10);
 }
+void share_have(const char *root, const char *only, void (*each)(void *arg, const char *of, uint32_t edition, uint32_t size), void *arg)
+{
+    char p[300];
+    snprintf(p, sizeof p, "%s/Sync", root);
+    DIR *all = opendir(p);
+    for (struct dirent *d; all && (d = readdir(all));) {
+        if (!good_device(d->d_name) || (only && strcmp(only, d->d_name))) continue;
+        uint32_t size = 0;
+        snprintf(p, sizeof p, "%s/Sync/%s", root, d->d_name);
+        DIR *one = opendir(p);
+        for (struct dirent *e; one && (e = readdir(one));) {
+            if (!good_file(e->d_name)) continue;
+            snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
+            size += size_of(p);
+        }
+        if (one) closedir(one);
+        each(arg, d->d_name, edition(root, d->d_name), size);
+    }
+    if (all) closedir(all);
+}
 /* the CHECK bytes before at, as a number */
 static bool check(const char *p, uint32_t at, uint32_t *out)
 {
@@ -116,7 +146,18 @@ static int fields(char *l, char **f, int most)
 }
 
 /* ---- the one that answers ---- */
-static bool list(share_t *s, const char *root)
+/* what was in the list, until the other says that it has taken all of it */
+typedef struct { struct { char of[NAME]; uint32_t edition, size; } *e; int n; } listed_t;
+static void note(listed_t *l, const char *of, uint32_t ed, uint32_t size)
+{
+    void *m = realloc(l->e, (size_t)(l->n + 1) * sizeof *l->e);
+    if (!m) return;                                                      /* then it is thought to have less, which does no harm */
+    l->e = m;
+    snprintf(l->e[l->n].of, NAME, "%s", of);
+    l->e[l->n].edition = ed;
+    l->e[l->n++].size = size;
+}
+static bool list(share_t *s, const char *root, listed_t *listed)
 {
     char p[300];
     size_t n = 0;
@@ -126,16 +167,19 @@ static bool list(share_t *s, const char *root)
     for (struct dirent *d; ok && all && (d = readdir(all));) {
         if (!good_device(d->d_name)) continue;
         const uint32_t ed = edition(root, d->d_name);
+        uint32_t sum = 0;
         snprintf(p, sizeof p, "%s/Sync/%s", root, d->d_name);
         DIR *one = opendir(p);
         for (struct dirent *e; ok && one && (e = readdir(one));) {
             if (!good_file(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
             const uint32_t size = size_of(p);
+            sum += size;
             if (n > SHARE_PIECE - 128) { ok = say(s, ANSWERS, n); n = 0; }
             n += (size_t)snprintf((char *)s->buf + n, 128, "%s\t%u\t%s\t%u\n", d->d_name, (unsigned)ed, e->d_name, (unsigned)size);
         }
         if (one) closedir(one);
+        note(listed, d->d_name, ed, sum);
         /* an erased history has nothing left to list, but that is news as well */
         if (ok && ed) {
             if (n > SHARE_PIECE - 128) { ok = say(s, ANSWERS, n); n = 0; }
@@ -190,6 +234,21 @@ static bool give_extra(share_t *s, char **f, int n)
     return ok;
 }
 
+static bool give_knows(share_t *s)
+{
+    const share_knows_t *k = s->io.knows;
+    char l[160];
+    size_t n = 0;
+    bool ok = true;
+    for (int i = 0; ok && k && k->line(k->arg, i, l, sizeof l); i++) {
+        if (n > SHARE_PIECE - sizeof l - 1) { ok = say(s, ANSWERS, n); n = 0; }
+        n += (size_t)snprintf((char *)s->buf + n, sizeof l + 1, "%s\n", l);
+    }
+    if (ok && n) ok = say(s, ANSWERS, n);
+    return ok && say(s, ANSWERS, 0);
+}
+
+static share_end_t answer(share_t *s, const char *root, const char *me, bool *news, listed_t *listed, char who[NAME]);
 share_end_t share_answer(share_t *s, const share_io_t *io, const uint8_t key[SEAL_KEY], const char *root, const char *me, bool *news)
 {
     *news = false;
@@ -202,6 +261,15 @@ share_end_t share_answer(share_t *s, const share_io_t *io, const uint8_t key[SEA
     seal_derive(k, key, hello + 4);
     seal_derive(s->key, k, mine);
     if (!io->write(io->arg, mine, sizeof mine)) return SHARE_BROKE_OFF;
+    listed_t l = { 0 };
+    char who[NAME] = "";
+    const share_end_t e = answer(s, root, me, news, &l, who);
+    if (e == SHARE_OK && io->knows && who[0]) for (int i = 0; i < l.n; i++) io->knows->has(io->knows->arg, who, l.e[i].of, l.e[i].edition, l.e[i].size, false);
+    free(l.e);
+    return e;
+}
+static share_end_t answer(share_t *s, const char *root, const char *me, bool *news, listed_t *listed, char who[NAME])
+{
     for (bool known = false;;) {
         const share_end_t e = hear(s, 0);
         if (e != SHARE_OK) return e;
@@ -210,10 +278,12 @@ share_end_t share_answer(share_t *s, const share_io_t *io, const uint8_t key[SEA
         memcpy(line, s->buf, s->n + 1);
         const int n = fields(line, f, 5);
         bool ok;
-        if (!known) { if (strcmp(f[0], "hello")) return SHARE_STRANGER; known = true; *news = n > 2 && !strcmp(f[2], "news"); ok = says(s, ANSWERS, me); }
-        else if (!strcmp(f[0], "list")) ok = list(s, root);
+        if (!known) { if (strcmp(f[0], "hello")) return SHARE_STRANGER; known = true; *news = n > 2 && !strcmp(f[2], "news"); if (n > 1 && good_device(f[1])) snprintf(who, NAME, "%s", f[1]); ok = says(s, ANSWERS, me); }
+        else if (!strcmp(f[0], "list")) ok = list(s, root, listed);
+        else if (!strcmp(f[0], "knows")) ok = give_knows(s);
         else if (!strcmp(f[0], "get") && n == 5) ok = give(s, root, f);
         else if ((!strcmp(f[0], "cover") || !strcmp(f[0], "words")) && n > 1) ok = give_extra(s, f, n);
+        else if (!strcmp(f[0], "time")) { char t[64] = ""; if (s->io.now) s->io.now(t, sizeof t); ok = says(s, ANSWERS, t); }
         else if (!strcmp(f[0], "bye")) return SHARE_OK;
         else ok = says(s, ANSWERS, "?");                                  /* from a newer Tape Deck */
         if (!ok) return SHARE_BROKE_OFF;
@@ -328,6 +398,48 @@ static share_end_t take_extras(share_t *s, const char *peer, share_got_t *got)
     return e;
 }
 
+static share_end_t take_time(share_t *s)
+{
+    char *f[2];
+    if (!says(s, 0, "time")) return SHARE_BROKE_OFF;
+    const share_end_t e = hear(s, ANSWERS);
+    if (e == SHARE_OK && s->n < 64 && fields((char *)s->buf, f, 2) == 2) s->io.told(strtoll(f[0], NULL, 10), f[1]);       /* an older one says "?" */
+    return e;
+}
+
+/* what the other knows of the others. An older one says "?" */
+static share_end_t take_knows(share_t *s, const char *peer)
+{
+    const share_knows_t *k = s->io.knows;
+    if (!says(s, 0, "knows")) return SHARE_BROKE_OFF;
+    share_end_t e;
+    while ((e = hear(s, ANSWERS)) == SHARE_OK && s->n && strcmp((char *)s->buf, "?"))
+        for (char *l = (char *)s->buf, *end; *l && (end = strchr(l, '\n')); l = end + 1) { *end = 0; k->heard(k->arg, l, peer); }
+    return e;
+}
+/* its list, as one number for each device */
+static void take_list(share_t *s, FILE *f, const char *peer)
+{
+    const share_knows_t *k = s->io.knows;
+    char line[160], of[NAME] = "";
+    uint32_t ed = 0, sum = 0;
+    k->begin(k->arg, peer);
+    for (bool more = true; more;) {
+        char *w[4] = { "" };
+        more = fgets(line, sizeof line, f) != NULL;
+        if (more && (fields(line, w, 4) != 4 || !good_device(w[0]))) continue;
+        if (!more || strcmp(w[0], of)) {
+            if (of[0]) k->has(k->arg, peer, of, ed, sum, true);
+            if (!more) break;
+            snprintf(of, sizeof of, "%s", w[0]);
+            sum = 0;
+        }
+        ed = (uint32_t)strtoul(w[1], NULL, 10);
+        sum += (uint32_t)strtoul(w[3], NULL, 10);
+    }
+    rewind(f);
+}
+
 share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_KEY], const char *root, const char *me, bool news, share_got_t *got)
 {
     uint8_t hello[20] = "TDG1", theirs[16], k[SEAL_KEY];
@@ -351,8 +463,10 @@ share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_K
     if (!f) return SHARE_CARD;
     bool card = true;
     while ((e = hear(s, ANSWERS)) == SHARE_OK && s->n) if (card && fwrite(s->buf, 1, s->n, f) != s->n) card = false;
+    if (e == SHARE_OK && io->told) e = take_time(s);                      /* before anything is dated by it */
     if (!card || fflush(f)) e = e == SHARE_OK ? SHARE_CARD : e;
     rewind(f);
+    if (e == SHARE_OK && io->knows && peer[0]) take_list(s, f, peer);
     while (e == SHARE_OK && fgets(line, sizeof line, f)) {
         char *w[4], p[300];
         line[strcspn(line, "\n")] = 0;
@@ -368,6 +482,7 @@ share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_K
     }
     fclose(f);
     remove(tmp);
+    if (e == SHARE_OK && peer[0] && io->knows) e = take_knows(s, peer);
     if (e == SHARE_OK && peer[0]) e = take_extras(s, peer, got);
     if (e == SHARE_OK) says(s, 0, "bye");
     return e;

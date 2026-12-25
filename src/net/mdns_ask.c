@@ -117,6 +117,29 @@ static bool set_path(md_service_t *s, const uint8_t *d, size_t n)
     return false;
 }
 
+static bool keep_txt(md_service_t *s, const uint8_t *d, size_t n)
+{
+    if (n > sizeof s->txt || (s->n_txt == n && !memcmp(s->txt, d, n))) return false;
+    memcpy(s->txt, d, n);
+    s->n_txt = (uint8_t)n;
+    return true;
+}
+bool md_txt(const md_service_t *s, const char *key, char *out, size_t cap)
+{
+    const size_t k = strlen(key);
+    for (size_t at = 0; at < s->n_txt; at += 1u + s->txt[at]) {
+        const size_t n = s->txt[at];
+        const char *v = (const char *)s->txt + at + 1;
+        if (at + 1 + n > s->n_txt) return false;
+        if (n <= k || strncasecmp(v, key, k) || v[k] != '=') continue;
+        if (n - k > cap || memchr(v, 0, n)) return false;
+        memcpy(out, v + k + 1, n - k - 1);
+        out[n - k - 1] = 0;
+        return true;
+    }
+    return false;
+}
+
 bool md_answer(md_found_t *f, const uint8_t *p, size_t len)
 {
     record_t r;
@@ -145,7 +168,7 @@ bool md_answer(md_found_t *f, const uint8_t *p, size_t len)
                 memset(s->ip, 0, sizeof s->ip);
                 news = true;
             }
-            if (s && r.type == MD_TXT && set_path(s, p + r.data, r.n)) news = true;
+            if (s && r.type == MD_TXT) news |= (int)set_path(s, p + r.data, r.n) | (int)keep_txt(s, p + r.data, r.n);
             if (pass == 2 && r.type == MD_A && r.n == 4) for (int i = 0; i < f->n; i++) {
                 if (strcasecmp(f->s[i].host, r.name) || (f->s[i].ip[0] && f->s[i].ip[0] != 169)) continue;   /* the first will do, unless it gave that to itself */
                 if (!memcmp(f->s[i].ip, p + r.data, 4)) continue;

@@ -69,11 +69,11 @@ uint32_t search_for(const search_t *s, const char *words, search_hit_t *out, uin
     const uint32_t all = (1u << w.n) - 1;
     uint32_t n = 0;
     const lib_shelf_t *sh = &s->shelf[SEARCH_ARTIST];
-    for (uint32_t i = 0; i < sh->ng && n < cap / 8; i++) if (which(&w, library_shelf_name(sh, i)) == all) out[n++] = (search_hit_t){ SEARCH_ARTIST, i };
+    for (uint32_t i = 0; i < sh->ng && n < cap / 8; i++) if (which(&w, library_shelf_name(sh, i, LIB_ROOM)) == all) out[n++] = (search_hit_t){ SEARCH_ARTIST, i };
     sh = &s->shelf[SEARCH_ALBUM];
     for (uint32_t i = 0; i < sh->ng && n < cap / 3; i++) {
         uint32_t k;
-        const uint32_t own = which(&w, library_shelf_name(sh, i));
+        const uint32_t own = which(&w, library_shelf_name(sh, i, LIB_ROOM));
         if (own && (own | (own == all ? 0 : which(&w, library_text(*library_shelf_songs(sh, i, &k), LIB_ARTIST)))) == all) out[n++] = (search_hit_t){ SEARCH_ALBUM, i };
     }
     /* the others are kept at the end of out until all with the word in the title are in */
@@ -81,9 +81,10 @@ uint32_t search_for(const search_t *s, const char *words, search_hit_t *out, uin
     uint32_t end = cap;
     const char *artist = NULL, *album = NULL;                /* the same text is the same pointer, and often comes again */
     uint32_t of_artist = 0, of_album = 0;
+    library_reading(true);
     for (uint32_t i = 0; i < sh->ng && n < cap; i++) {
         const uint32_t id = sh->ids[i];
-        const uint32_t own = which(&w, library_text(id, LIB_TITLE));
+        const uint32_t own = which(&w, library_title(id, LIB_ROOM));
         uint32_t bits = own;
         if (bits != all) {
             const char *a = library_text(id, LIB_ARTIST), *b = library_text(id, LIB_ALBUM);
@@ -95,6 +96,7 @@ uint32_t search_for(const search_t *s, const char *words, search_hit_t *out, uin
         if (own) { if (n == end) end++; out[n++] = (search_hit_t){ SEARCH_SONG, i }; }                       /* it takes the place of one of the others */
         else if (end > n) out[--end] = (search_hit_t){ SEARCH_SONG, i };
     }
+    library_reading(false);
     for (uint32_t a = end, z = cap; a + 1 < z; ) { const search_hit_t t = out[a]; out[a++] = out[--z]; out[z] = t; }      /* they were put there backwards */
     memmove(out + n, out + end, (cap - end) * sizeof *out);
     return n + cap - end;

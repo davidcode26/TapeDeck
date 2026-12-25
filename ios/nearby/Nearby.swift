@@ -1,8 +1,10 @@
 // While the app listens for music in the room (src/audio/ear.h) the lock screen and the Dynamic Island say so, and show the song it hears: a Live
-// Activity. Both the app and its little extension, which draws it, are built with this file; NEARBY_WIDGET: the extension.
+// Activity. On a Mac it is in the menu bar, from macOS 27.3. Both the app and its little extension, which draws it, are built with this file;
+// NEARBY_WIDGET: the extension.
 import ActivityKit
-import SwiftUI
+import Foundation
 
+@available(macOS 27.3, *)
 struct NearbyAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var title = "", artist = ""                 // "": listening, nothing recognized
@@ -15,6 +17,8 @@ struct NearbyAttributes: ActivityAttributes {
 }
 
 #if NEARBY_WIDGET
+import ImageIO
+import SwiftUI
 import WidgetKit
 
 private let amber = Color(red: 1, green: 0.706, blue: 0.227)
@@ -49,7 +53,14 @@ private struct Cover: View {
     @Environment(\.displayScale) private var scale
 
     /* iOS draws none of it if a picture has more pixels than its place */
-    private func fitted(_ d: Data) -> UIImage? {
+#if os(macOS)
+    private func fitted(_ d: Data) -> Image? {
+        guard let s = CGImageSourceCreateWithData(d as CFData, nil),
+              let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: Int(size * scale)] as CFDictionary) else { return nil }
+        return Image(decorative: i, scale: scale)
+    }
+#else
+    private func fitted(_ d: Data) -> Image? {
         guard let i = UIImage(data: d) else { return nil }
         let most = (size * scale).rounded(.down), k = min(1, most / max(i.size.width * i.scale, i.size.height * i.scale))
         let f = UIGraphicsImageRendererFormat()
@@ -57,17 +68,29 @@ private struct Cover: View {
         f.opaque = true
         f.preferredRange = .standard
         let to = CGSize(width: (i.size.width * i.scale * k).rounded(.down), height: (i.size.height * i.scale * k).rounded(.down))
-        return UIGraphicsImageRenderer(size: to, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: to)) }
+        return Image(uiImage: UIGraphicsImageRenderer(size: to, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: to)) })
     }
+#endif
 
     var body: some View {
         if let d = state.cover, let i = fitted(d) {
-            Image(uiImage: i).resizable().interpolation(.high).aspectRatio(contentMode: .fill).frame(width: size, height: size)
+            i.resizable().interpolation(.high).aspectRatio(contentMode: .fill).frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: size / 8))
         } else {
             Tape(width: size)
         }
     }
+}
+
+/* In the Dynamic Island and the menu bar: the cassette, and the cover of a song it hears */
+private struct Small: View {
+    let state: NearbyAttributes.ContentState
+#if os(macOS)
+    private let tape: CGFloat = 24, cover: CGFloat = 18
+#else
+    private let tape: CGFloat = 26, cover: CGFloat = 24
+#endif
+    var body: some View { Group { if state.cover == nil { Tape(width: tape) } else { Cover(state: state, size: cover) } }.unredacted() }
 }
 
 private struct Words: View {
@@ -85,9 +108,14 @@ private struct Words: View {
     }
 }
 
-/* Another device plays songs from this phone: no more than that */
+/* Another device plays songs from this one: no more than that */
+#if os(macOS)
+private let here = "Mac"
+#else
+private let here = "iPhone"
+#endif
 private struct Lending: View {
-    var body: some View { Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(amber).accessibilityLabel("Another device plays from this iPhone") }
+    var body: some View { Image(systemName: "dot.radiowaves.left.and.right").foregroundStyle(amber).accessibilityLabel("Another device plays from this \(here)") }
 }
 
 /* How far the song is, and how much of it is left. iOS moves both by itself, so nothing has to be sent while it plays */
@@ -102,7 +130,7 @@ private struct Progress: View {
     }
 }
 
-private let today = URL(string: "tapedeck:history")     // main.m: a tap opens today's page of the history
+private let today = URL(string: "tapedeck:history")     // both main.m: a tap opens today's page of the history
 
 @main
 struct NearbyWidget: Widget {
@@ -139,11 +167,15 @@ struct NearbyWidget: Widget {
                 DynamicIslandExpandedRegion(.center) { Words(state: c.state).unredacted() }
                 DynamicIslandExpandedRegion(.bottom) { if let s = c.state.span { Progress(span: s).unredacted() } }
             } compactLeading: {
-                Tape(width: 28).unredacted()
+                Small(state: c.state)                       // on a Mac the title is beside it: ../nearby.m
             } compactTrailing: {
-                if c.state.cover == nil { Image(systemName: "mic.fill").foregroundStyle(amber) } else { Cover(state: c.state, size: 24).unredacted() }
+#if os(macOS)
+                if c.state.title.isEmpty { Image(systemName: "mic.fill").foregroundStyle(amber) }
+#else
+                Image(systemName: "mic.fill").foregroundStyle(amber)
+#endif
             } minimal: {
-                Tape(width: 24).unredacted()
+                Small(state: c.state)
             }
             .widgetURL(today)
         }
@@ -151,6 +183,7 @@ struct NearbyWidget: Widget {
 }
 
 #else
+@available(macOS 27.3, *)
 private var shown: Activity<NearbyAttributes>?      // on the main thread, all of it
 private var tail: Task<Void, Never>?                // one after the other
 
@@ -162,25 +195,42 @@ private func then(_ what: @escaping () async -> Void) {
 /* Main thread. begin: seconds since 1970, 0: not known. false: iOS doesn't allow it, or not now: a new one can only be begun with the app on the screen */
 @_cdecl("ios_nearby_show")
 func nearbyShow(_ title: UnsafePointer<CChar>, _ artist: UnsafePointer<CChar>, _ cover: UnsafeRawPointer?, _ n: Int, _ begin: Double, _ length: Double, _ lending: Bool) -> Bool {
+    guard #available(macOS 27.3, *) else { return false }
     let state = NearbyAttributes.ContentState(title: String(cString: title), artist: String(cString: artist), cover: cover.map { Data(bytes: $0, count: n) },
                                                 begin: begin > 0 ? Date(timeIntervalSince1970: begin) : nil, length: length, lending: lending)
     if let a = shown, a.activityState == .active {
+        /* no alert with it, which would open it on a Mac: macOS 27.3 plays its own tone with that, whatever sound is asked for */
         then { await a.update(ActivityContent(state: state, staleDate: nil)) }
         return true
     }
-    guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
-    do { shown = try Activity.request(attributes: NearbyAttributes(), content: ActivityContent(state: state, staleDate: nil)) } catch { shown = nil; return false }
+    guard ActivityAuthorizationInfo().areActivitiesEnabled else { fputs("nearby: Live Activities are switched off\n", stderr); return false }
+    do { shown = try Activity.request(attributes: NearbyAttributes(), content: ActivityContent(state: state, staleDate: nil)) } catch { fputs("nearby: \(error)\n", stderr); shown = nil; return false }
     return true
 }
 
 /* Also what an app that was thrown out has left there */
 @_cdecl("ios_nearby_end")
 func nearbyEnd() {
+    guard #available(macOS 27.3, *) else { return }
     shown = nil
     for a in Activity<NearbyAttributes>.activities { then { await a.end(nil, dismissalPolicy: .immediate) } }
 }
 
 /* false: gone, by iOS after 8 hours or wiped away by the user */
 @_cdecl("ios_nearby_there")
-func nearbyThere() -> Bool { shown?.activityState == .active }
+func nearbyThere() -> Bool {
+    guard #available(macOS 27.3, *) else { return false }
+    return shown?.activityState == .active
+}
+
+#if os(macOS)
+/* The app quits: macOS would leave it in the menu bar */
+@_cdecl("ios_nearby_quit")
+func nearbyQuit() {
+    let gone = DispatchSemaphore(value: 0)
+    nearbyEnd()
+    then { gone.signal() }
+    _ = gone.wait(timeout: .now() + 1)
+}
+#endif
 #endif

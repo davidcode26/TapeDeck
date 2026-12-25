@@ -410,7 +410,7 @@ static sv_state_t dl_albums(sv_list_t what, const char *words)
     const uint32_t ns = library_served_ids(&ids);              /* sorted by artist */
     for (uint32_t i = 0; i < ns; i++) {
         char album[SUB_ID], song[SUB_ID];
-        const char *title = library_text(ids[i], LIB_TITLE), *artist = library_text(ids[i], LIB_ARTIST), *name = library_text(ids[i], LIB_ALBUM);
+        const char *title = library_title(ids[i], LIB_ROOM), *artist = library_text(ids[i], LIB_ARTIST), *name = library_text(ids[i], LIB_ALBUM);
         const bool hit = what == SV_SEARCH && has_words(title, words);
         if (what == SV_SEARCH && !hit && !has_words(artist, words) && !has_words(name, words)) continue;
         char at[LIB_PATH_MAX];

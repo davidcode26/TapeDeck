@@ -18,7 +18,7 @@
 
 Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
-Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16.
+Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16, a knob with a display.
 
 **Tape Deck is a Mac app, too**, no board needed: the same screens and the same code in a window, with the Mac's
 microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
@@ -65,7 +65,7 @@ None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
 | · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
 | · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
-| · Planned: [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) and an **ESP32-S31-NRV16** development board, named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31) | Both are ordered. The firmware doesn't support them yet. |
+| · Planned: [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) and the [**ESP32-S31-NRV16 knob board**](https://www.aliexpress.us/item/3256813478020992.html), named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), with a round 1.8" touch display in a knob | Both are ordered. The firmware doesn't support them yet. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
@@ -151,7 +151,7 @@ Then insert a microSD card: [Try recording](#try-recording) says how to format i
   say **SET**, use **REC** and **SPLIT** on the screen.
 - The red USER LED lights with the REC key's light.
 - The battery icon appears only when a battery is connected, because the fuel gauge (BQ27220) runs from it.
-  The gauge estimates charge from a stored battery capacity that Tape Deck doesn't set, so the percentage
+  The gauge estimates charge from a stored battery capacity that Tape Deck doesn't set, so the level it shows
   can be off if your battery's capacity is different.
 - **On battery the screen also times out while recording or playing** (after a minute; tap
   to wake it), and comes on for ten seconds at each new song. Plugged in, it stays on. The board has no signal for external power, so Tape Deck checks
@@ -496,12 +496,16 @@ join with its code of 16 letters and digits, or by scanning the QR code beside i
 - **Tapes and mixes:** make, rename or delete one on any device, and the others follow. Songs that a device doesn't have stay on its tape, are skipped, and play as soon as they
   are there. If a tape was changed on two devices before they met, the later one stays, and the other is kept as *Road Trip (iPhone)*. Recorded tapes keep their number: the phone's *Tape 07* is
   *iPhone Tape 07* on the Mac. Deleting a song on one device doesn't take it off the others' tapes.
+- **Nobody is forgotten:** each device keeps track of what every other one has. As soon as one comes near that lacks something, they sync. The group's page names who doesn't have the newest yet.
 - **By itself:** they find each other on the same Wi-Fi and exchange what is new, at once or within a minute. Tape Deck has to be running on both. The phone's is
   there while it is open, or plays, records or listens in the background.
 - **Without a server:** they talk only to each other, never over the internet. History, tapes, covers and lyrics are encrypted with a key made from the code. Whoever has the code can read along, so treat it
   like a password. It is kept on the device, not encrypted. The songs, the list of them and the prints they are recognized by need a login made from the code, but aren't encrypted: others on your network could read along.
 - Every device writes only its own file, so nothing gets lost when two change something at once. A song that one of them plays and another hears nearby counts once.
-- **Not yet:** the boards. They will join over Bluetooth.
+- **From a music server, too:** if no device that has a song is there, the same song is played from your connected music server.
+- **The music port is closed while you are alone:** with *Only my group can play my songs* on, other devices can reach the songs only while one of the group is there.
+- **Boards** join with *PAIR WITH A QR CODE* on the board and *ADD A BOARD* in the app, which scans it. A board on a charger or with its screen lit can be asked over Bluetooth to turn its Wi-Fi on when you play one of its songs. Without a Wi-Fi
+  around, a board can make its own for the others. **None of this has been tried on a real board yet.**
 
 How it works, and what is planned: [docs/SYNC.md](docs/SYNC.md). What Tape Deck sends anywhere at all: [PRIVACY.md](PRIVACY.md).
 
@@ -645,37 +649,29 @@ It needs only the command line tools and no changed security settings: it runs i
 microphone and the local network, after a rebuild perhaps again. Of your files it sees only the folder you pick for the music, and the Music folder.
 
 - **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
-  Its title says when the deck's Wi-Fi is on and when the deck sleeps.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
 - **About:** *Settings › ABOUT* and the app's menu say what the app is, and show the licenses of the parts by others that are in it. The boards don't have that page.
 - **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
-- **Adding music:** drop songs or folders on the window. They are copied to the card, sorted into `Library/ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
-  `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing on the card is replaced.
-- **SD card:** `Tape Deck Card.img`, 64 GB exFAT at first, that takes only the room of what's on it, worked on by the firmware's own FAT driver. The first one comes with
-  17 made-up songs. *Music › Format as* puts in an empty one of 8 GB to 2 TB, FAT32 up to 32 GB and exFAT above, as cards are sold; the old one goes to the Trash. *Board › Show the Card's File in the Finder* finds it. **With the app closed**, a double click there mounts it as TAPE DECK for copying songs
-  into `TapeDeck/Library`; eject it before starting the app. While one has it, the other can't open it.
-- **A folder of the Mac instead of a card:** *Music › Use a Folder on This Mac…* works with ordinary files, as the iPhone app does. All music in the folder you pick is in the library, whatever its
-  folders are called, and what you add or take away in the Finder is noticed after a few seconds. Recordings go into it, and tapes into its folder `Tapes`. History, covers and the library's index stay
-  in the app's private folder. The first time, the app offers to copy everything from the card into it. A song you delete in Tape Deck is deleted from the folder, too, not put in the Trash.
-  *Use the Card File on This Mac* goes back to the card, which stays as it was. The boards themselves always use cards; formatting, export and import are for those.
-- **A drive or card instead of the file:** *Music › Use a Drive or Card…* lets the deck play from and record to one that is connected to the Mac, directly. *Use the Card File on This Mac* goes
-  back. It must be FAT32 or exFAT. The deck uses the folder `TapeDeck` on it and leaves the rest alone; music has to be in `TapeDeck/Library`, where songs dropped on the window go too. While the deck has the drive
-  it isn't in the Finder. The choice is kept, and the app says so if the drive isn't there.
-  *Format as FAT32* and *Format as exFAT* take the place of the sizes in the menu meanwhile; they erase the whole drive, up to 2 TB, and ask first.
-- **Export and import** copy a whole card block by block, without the empty parts, before the deck starts. *Export to a Card…* **erases the other card** and makes it the same as the deck's.
-  *Import from a Card…* puts a copy of a deck's card in place of the deck's own, which goes to the Trash. Both ask first. An export needs a card at least as large as the deck's; the card's file is
-  5 % smaller than its name so that it fits on any real one of that size.
-- **Permission for drives:** macOS asks for your password each time a drive is opened. That is Apple's own `authopen`; the app doesn't see the password and nothing of it runs as administrator. If macOS
-  refuses all the same, the app shows the way to *System Settings › Privacy & Security › Full Disk Access*. A rebuilt app may have to be turned on there again. Drives inside the Mac and ones with a
-  Mac's own file system are never offered. **Not tried yet with a real drive:** the copying is tested on plain files (`mac/drive/test.sh`), the password and the settings page aren't.
-- **A card for the real deck** that you erase in Disk Utility needs *Master Boot Record* as the scheme. The app reads GUID ones too; the deck can't.
+- **The window** has no title bar of its own: its buttons are above the deck's name, and it is dragged by the bar with the name.
+- **Adding music:** drop songs or folders on the window. They are copied into the music folder, sorted into `ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
+  `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing in the folder is replaced.
+- **The music folder** takes the place of the SD card, with ordinary files, as in the iPhone app. At first it is *Tape Deck* in your Music folder, with 17 made-up songs in it; *Music › Choose the Music Folder…* takes any other.
+  All music in it is in the library, whatever its folders are called, and what you add or take away in the Finder is noticed after a few seconds. Recordings go into it, and tapes into its folder `Tapes`. History, covers and the
+  library's index stay in the app's private folder. A song you delete in Tape Deck is deleted from the folder, too, not put in the Trash. *Music › Show the Music Folder in the Finder* opens it.
+- **A drive or card** works too, if macOS has it in the Finder: pick a folder on it. For the card of a board that is `TapeDeck/Library`. The app says so if the drive isn't there. The board's tapes and history aren't read from it.
+- **The card file of older versions,** `Tape Deck Card.img`, isn't used any more, and isn't deleted. It is in `~/Library/Containers/local.tapedeck.mac/Data/Library/Application Support/Tape Deck`; a double click mounts it, and its songs are in `TapeDeck/Library`.
+- **A card for a board** that you erase in Disk Utility needs *Master Boot Record* as the scheme and FAT32 or exFAT.
+- **Mic mode:** macOS has a menu for it while the deck listens. Leave it on *Standard*: *Voice Isolation* takes music away. An app can't switch the menu off, but Tape Deck warns you if that one is chosen.
 - **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
   is for the deck only. VOL- and VOL+, or ⌘↓ and ⌘↑, set the volume of that output. The keyboard's own volume keys set that of the output macOS uses, which may be another one. An output that doesn't start within 5 seconds is given up, and the
   deck goes back to the Mac's.
 - **Now Playing:** the Control Center and the lock screen show the song and its cover. Their buttons, the media keys on the keyboard and those on headphones play, pause and skip.
-- **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
-  network while its Wi-Fi is off, the app stops with an assertion: on the board that would be a bug.
-- **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
+- **Live Activity:** with [Count music I hear nearby](#what-is-playing-here) on, a cassette near the clock in the menu bar shows that the deck listens. It turns into the cover of the song it hears, and the song's title is in the menu bar, too, as an item of its own: drag it with ⌘ held to where you want it. macOS may hide it when the menu bar is full. Clicked, the title opens today's page of the history. The cover, clicked, shows it larger, with a progress bar and the time left, as on the iPhone.
+  Click that for today's page of the history. It is there from macOS 27.3, if the app was built with Xcode 27.3 or its command line tools; older ones leave it out. macOS lets an app begin one only while it is in front, and ends it after 8 hours: a click on Tape Deck's window brings it back. It goes when you quit the app.
+- **Network:** the deck uses the Mac's own connection. There is no Wi-Fi to switch on in the settings, and the same goes for the iPhone. Radio, lyrics and music servers are the real ones. If the deck uses the
+  network without having asked for it first, the app stops with an assertion: on the board that would be a bug.
+- **Battery:** the sign in the corner shows the Mac's own level and whether it charges; a Mac without a battery has no sign. macOS decides when the Mac sleeps, not the deck.
+- **Pictures:** *Music › Take a Picture* saves the deck's screen and shows it in the Finder.
 - **Clock:** the Mac's, and at first its time zone, if the deck's list has it or one like it.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
 - **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3, Opus and Vorbis are done by the Mac's codecs, as Espressif's run only on its
@@ -802,13 +798,13 @@ test/host/bigfile.sh fat32
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
-| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `folder` (a folder of the Mac in its place), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
-| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `nearby.m` and `nearby` (the Live Activity: what is playing here), `voice.m` (Siri and Shortcuts), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
+| `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` and `folder` (a folder of the Mac as the SD card), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `nearby` (what the Live Activity's extension needs; its code is in `ios`), `icon.m` (draws the icon) |
+| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `nearby.m` and `nearby` (the Live Activity: what is playing here; in the Mac app, too), `voice.m` (Siri and Shortcuts), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.ogg/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
 | `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / plays / origin, shuffle), `song_id` and `device` (which song a file is, and which deck this is), `print` (what a song sounds like in 18 bytes per half second, and finding a clip from the room among all of them), `prints` (the file of them), `rough` and `roughs` (rough ones, which pick the songs worth comparing), `playlist` (.m3u8), `history` (what was played and recorded), `flow` (tables on the card, and questions put to them as a graph of small steps), `extras` (covers and lyrics from and for other devices), `plays` (how often each song was played, kept that way), `prints` (the file with the prints of all songs), `disk_use` (how busy the card is), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it), `words` (fetches timed lyrics) |
-| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `group` and `share` (what the devices of a group tell each other) with `seal` (its encryption), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
+| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `group` and `share` (what the devices of a group tell each other) with `seal` (its encryption), `mdns_ask` (who in the house announces something, and where a `.local` name is), `mdns_say` and `group_find` (how a board announces itself), `wake` and `near.h` (waking a board over Bluetooth), `knows` (which device has what), `reach` (who needs the group's others) and `unsent` (when to sync by itself) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter), `printer` (prints, and which songs are copies). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates), `tones` (which tones are in a sound, for `lib/print`) |

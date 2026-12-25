@@ -54,7 +54,7 @@ enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_REPEAT, K_SPLIT, K_VOL_DN,
 
 static struct {
     lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
-    lv_obj_t *batt, *batt_pct, *batt_fill, *batt_bolt;
+    lv_obj_t *batt, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
     lv_timer_t *vu_timer;
     lv_obj_t *vfd_src, *vfd_dot, *vfd_big, *vfd_time, *vfd_msg, *name_btn, *info_btn;
@@ -379,31 +379,29 @@ static void peek_now(void)
 /* ---- battery ---------------------------------------------------------------------------
  * Sits on the top layer, at the right end of the bar that every screen has, so one widget
  * serves every screen. Hidden when no battery is connected. */
-#define BATT_X (714 + UI_MORE)
-#define BATT_FILL_W 22
-static void build_battery(void)
+#define BATT_X (764 + UI_MORE)
+#define BATT_FILL 28
+static void build_battery(void)                 /* upright, 24 wide */
 {
     u.batt = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(u.batt);
-    lv_obj_set_pos(u.batt, BATT_X, 14);
-    lv_obj_set_size(u.batt, 74, 20);
+    lv_obj_set_pos(u.batt, BATT_X, 6);
+    lv_obj_set_size(u.batt, 24, 36);
     lv_obj_set_clickable(u.batt, false);
     lv_obj_set_scrollable(u.batt, false);
-    u.batt_pct = label(u.batt, 0, 2, 42, &lv_font_montserrat_14, C_AMBER, "");
-    lv_obj_set_style_text_align(u.batt_pct, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_t *body = panel(u.batt, 45, 3, BATT_FILL_W + 4, 14, C_BAR, 3);
+    panel(u.batt, 7, 0, 10, 3, C_TEXT, 0);
+    lv_obj_t *body = panel(u.batt, 1, 3, 22, BATT_FILL + 4, C_BAR, 4);
     lv_obj_set_style_border_width(body, 1, 0);
     lv_obj_set_style_border_color(body, C_TEXT, 0);
     lv_obj_set_clickable(body, false);
-    panel(u.batt, 45 + BATT_FILL_W + 4, 7, 2, 6, C_TEXT, 0);
-    u.batt_fill = panel(body, 1, 1, BATT_FILL_W, 10, C_AMBER, 1);
+    u.batt_fill = panel(body, 1, 1, 18, BATT_FILL, C_AMBER, 2);
     u.batt_bolt = label(body, 0, 0, 0, &lv_font_montserrat_14, C_TEXT, LV_SYMBOL_CHARGE);
     lv_obj_center(u.batt_bolt);
     lv_obj_set_hidden(u.batt, true);
 }
 
 /* the deck's bar is taller than the others */
-static void batt_y_cb(lv_event_t *e) { if (u.batt) lv_obj_set_y(u.batt, lv_event_get_code(e) == LV_EVENT_SCREEN_LOAD_START ? 18 : 14); }
+static void batt_y_cb(lv_event_t *e) { if (u.batt) lv_obj_set_y(u.batt, lv_event_get_code(e) == LV_EVENT_SCREEN_LOAD_START ? 10 : 6); }
 
 static void refresh_battery(void)
 {
@@ -415,14 +413,11 @@ static void refresh_battery(void)
     bool shown = board_battery_read(&v);
     u.on_battery = shown && v.on_battery;
     if (shown) {
-        char b[8];
-        snprintf(b, sizeof b, "%u%%", (unsigned)v.percent);
-        ui_label(u.batt_pct, b);
         bool low = v.percent <= 15 && !v.charging;
-        lv_obj_set_style_text_color(u.batt_pct, low ? C_RED : C_AMBER, 0);
         lv_obj_set_style_bg_color(u.batt_fill, low ? C_RED : v.charging ? C_AMBER3 : C_AMBER, 0);
-        int w = (v.percent * BATT_FILL_W + 50) / 100;
-        lv_obj_set_width(u.batt_fill, w < 1 ? 1 : w);
+        const int h = LV_CLAMP(1, (v.percent * BATT_FILL + 50) / 100, BATT_FILL);
+        lv_obj_set_y(u.batt_fill, 1 + BATT_FILL - h);
+        lv_obj_set_height(u.batt_fill, h);
         lv_obj_set_hidden(u.batt_bolt, !v.charging);
     }
     if (shown == u.batt_shown) return;
@@ -490,7 +485,7 @@ static void refresh_case(void)
     const case_now_t n = {
         .pos_ms = u.near && !u.near_placed ? UINT32_MAX : song_ms(), .duration_ms = u.meta.duration_ms,
         .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
-        .next = v.next != QUEUE_NONE ? library_text(v.next, LIB_TITLE) : NULL,
+        .next = v.next != QUEUE_NONE ? library_title(v.next, LIB_ROOM) : NULL,
         .say = has_say() ? lv_label_get_text(u.vfd_msg) : NULL,
         .can_next = queue_next(repeat, true) != QUEUE_NONE, .stopped = case_rests(),
     };
@@ -510,7 +505,7 @@ static void photo_cb(lv_event_t *e)
 static const char *song_type(void)
 {
     lib_track_t t;
-    if (u.song_id == LIB_NONE || !library_look(u.song_id, &t)) return "TYPE I";
+    if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
     return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : "TYPE I";
 }
 
@@ -543,13 +538,13 @@ static void refresh_status(void)
     refresh_type();
     lv_obj_set_style_opa(u.src_btn, source_fixed() ? LV_OPA_60 : LV_OPA_COVER, 0);
     const bool levels = mic_source() && (u.state == DECK_STOPPED || is_rec_role());
-    const int right = UI_MORE + (u.batt_shown ? 708 : 784), w = (right - 104 - 200 - (levels ? 84 : 4)) / 2, x = right - 104 - w;     /* source and output as wide as each other */
+    const int right = UI_MORE + (u.batt_shown ? 758 : 784), w = (right - 104 - 208 - (levels ? 84 : 4)) / 2, x = right - 104 - w;     /* source and output as wide as each other */
     lv_obj_set_width(u.src_btn, w);
-    lv_obj_set_x(u.levels, 204 + w);
-    lv_obj_set_x(u.status, 204 + w);
+    lv_obj_set_x(u.levels, 212 + w);
+    lv_obj_set_x(u.status, 212 + w);
     lv_obj_set_x(u.tool[0], right - 100);
     lv_obj_set_x(u.tool[1], right - 48);
-    lv_obj_set_width(u.status, right - 112 - 204 - w);
+    lv_obj_set_width(u.status, right - 112 - 212 - w);
     lv_obj_set_hidden(u.levels, !levels);
     lv_obj_set_x(u.spk_btn, x);
     lv_obj_set_width(u.spk_btn, w);
@@ -941,7 +936,7 @@ static void build_deck(void)
     label(bar, 8, 32, 0, &lv_font_montserrat_14, C_MUTED, "STEREO CASSETTE DECK");
     /* what REC records, and to what: a list, with a red dot. A drop-down like the output at the other end, with a speaker */
     u.src_btn = lv_button_create(bar);
-    lv_obj_set_pos(u.src_btn, 200, 4);
+    lv_obj_set_pos(u.src_btn, 208, 4);
     lv_obj_set_size(u.src_btn, 156, 48);
     lv_obj_set_style_pad_all(u.src_btn, 0, 0);
     lv_obj_set_style_bg_color(u.src_btn, lv_color_hex(0x1A191D), 0);
@@ -1409,7 +1404,7 @@ static void put_song(uint32_t id)
 {
     static lib_track_t t;                           /* large; the display is locked */
     memset(&u.meta, 0, sizeof u.meta);
-    u.song_id = library_look(id, &t) ? id : LIB_NONE;
+    u.song_id = library_get(id, &t) ? id : LIB_NONE;
     if (u.song_id == LIB_NONE) { u.queue_len = 0; u.play_pos = 0; set_art(NULL); return; }
     snprintf(u.meta.title, sizeof u.meta.title, "%s", t.title);
     snprintf(u.meta.artist, sizeof u.meta.artist, "%s", t.artist);

@@ -7,6 +7,7 @@
 #include "rec/recorder.h"
 #include "audio/ear.h"
 #include "net/group.h"
+#include "net/near.h"
 #include "app/app_events.h"
 #include "ios.h"
 #include "mac.h"
@@ -30,15 +31,49 @@ static _Atomic bool s_away = true;                      /* not in front: iOS end
 
 /* iOS stops the whole app soon after it has left the screen, unless it has sound going in or out. Until then it stays in its group: what it
  * wrote last has some seconds to get to the others. Then it says goodbye, or they would go on calling it. Once a second, on the main thread */
+static int quiet;                                       /* s without a reason to stay */
+/* A visit: iOS has woken the app because a board of the group is near (mac/near.m), and gives it half a minute at most */
+#define VISIT_S 26
+static int s_visit;                                     /* s left; 0: none. All of it the main thread's */
+static UIBackgroundTaskIdentifier s_visit_task;
+static bool s_for_a_board;                              /* iOS has started the app for it, there is no screen */
+static void visit_over(void)
+{
+    if (!s_visit) return;
+    s_visit = 0;
+    if (s_away) group_rest(true);
+    [UIApplication.sharedApplication endBackgroundTask:s_visit_task];
+}
+void near_away(bool away);
+void ios_visit(void);
+void ios_visit(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!mac_ready || !s_away || s_visit || quiet < 12) return;      /* it isn't resting: it syncs anyway */
+        s_visit = VISIT_S;
+        s_visit_task = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{ visit_over(); }];
+        group_rest(false);
+    });
+}
+static void visit_goes_on(void)
+{
+    group_info_t g;
+    group_info(&g);
+    const int gone = VISIT_S - s_visit;
+    if (--s_visit == 0) { s_visit = 1; visit_over(); return; }
+    if (gone > 2 && !g.waits_near && g.ago_s < (uint32_t)gone) { ESP_LOGI("near", "synced in %d s, in the background", gone); visit_over(); return; }
+    if (gone % 4 == 3) group_now();                     /* the board may just have joined the Wi-Fi */
+}
 static void group_look_out(void)
 {
-    static int quiet;
     static UIBackgroundTaskIdentifier more;
     static bool has;
     void (^enough)(void) = ^{ if (has) { has = false; [UIApplication.sharedApplication endBackgroundTask:more]; } };
     if (!mac_ready) return;
     const deck_state_t st = app_state_get();
-    if (!s_away || st == DECK_PLAYING || st == DECK_RECORDING || recorder_radio() || ear_listening()) { quiet = 0; group_rest(false); enough(); return; }
+    if (!s_away || st == DECK_PLAYING || st == DECK_RECORDING || recorder_radio() || ear_listening()) { quiet = 0; visit_over(); group_rest(false); enough(); return; }
+    if (s_for_a_board) { s_for_a_board = false; quiet = 12; ios_visit(); return; }
+    if (s_visit) { visit_goes_on(); return; }
     if (++quiet == 1) {
         has = true;
         more = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{ group_rest(true); enough(); }];
@@ -251,11 +286,30 @@ bool board_battery_read(board_battery_t *o)
         });
     });
 }
+/* That of a board that wants to join. Whoever has the link would get this group's code, so here, too, only the user says yes */
+- (void)addBoard:(NSString *)code
+{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
+        ui_wake();
+        group_info_t g;
+        group_info(&g);
+        if (g.state == GROUP_NONE) { ui_flash("Start or join a group first, then add the board"); return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Add this board to your Tape Deck group?"
+                message:@"It gets your group's listening history and can play its songs. Only add it if you have just scanned the code on your own board." preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+            [a addAction:[UIAlertAction actionWithTitle:@"Add" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { (void)x; ui_flash("Adding the board"); near_add(code.UTF8String); }]];
+            [self.window.rootViewController presentViewController:a animated:YES completion:nil];
+        });
+    });
+}
 - (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)c
 {
     NSArray<NSURL *> *urls = [c.allObjects valueForKey:@"URL"];
     if (![urls.firstObject.scheme isEqualToString:@"tapedeck"]) { ios_open(urls); return; }
     NSString *link = urls.firstObject.absoluteString;
+    if ([link hasPrefix:@BOARD_QR]) { [self addBoard:[link substringFromIndex:strlen(BOARD_QR)]]; return; }
     if ([link hasPrefix:@GROUP_QR]) { [self join:[link substringFromIndex:strlen(GROUP_QR)]]; return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{       /* the Live Activity was tapped */
         for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
@@ -263,8 +317,8 @@ bool board_battery_read(board_battery_t *o)
         ui_show_history();
     });
 }
-- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) ui_away(true); group_look_out(); }
-- (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); mac_zone_look(); group_look_out(); } }
+- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
+- (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); near_away(false); mac_zone_look(); group_look_out(); } }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
 @end
 
@@ -278,6 +332,7 @@ bool board_battery_read(board_battery_t *o)
         [NSNotificationCenter.defaultCenter addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { read_battery(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:NSSystemTimeZoneDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { (void)m; if (mac_ready) mac_zone_look(); }];
     read_battery();
+    if (o[UIApplicationLaunchOptionsBluetoothCentralsKey]) { s_for_a_board = true; near_away(true); start_deck(); }
     return YES;
 }
 @end

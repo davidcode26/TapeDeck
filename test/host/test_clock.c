@@ -16,7 +16,7 @@ static int64_t now, booted, sys_off, rtc_off;       /* the clocks run with `now`
 static bool rtc, posted;
 static int64_t due;
 static char tz[40];
-static int32_t zone = INT32_MIN;
+static int32_t zone = INT32_MIN, by = INT32_MIN;
 
 time_t fake_time(time_t *t) { (void)t; return sys_off == INT64_MIN ? (time_t)(now - booted) : (time_t)(now + sys_off); }
 int fake_settimeofday(const struct timeval *tv, const struct timezone *z) { (void)z; sys_off = tv->tv_sec - now; return 0; }
@@ -26,8 +26,8 @@ esp_err_t esp_timer_start_once(esp_timer_handle_t h, uint64_t us) { (void)h; due
 esp_err_t esp_timer_stop(esp_timer_handle_t h) { (void)h; due = 0; return ESP_OK; }
 bool board_rtc_read(struct tm *o) { const time_t t = (time_t)(now + rtc_off); return rtc && gmtime_r(&t, o); }
 bool board_rtc_write(const struct tm *t) { struct tm c = *t; rtc_off = timegm(&c) - now; return rtc = true; }
-int nvs_get_i32(nvs_handle_t h, const char *k, int32_t *v) { (void)h; CHECK(!strcmp(k, "zone")); if (zone == INT32_MIN) return -1; *v = zone; return ESP_OK; }
-int nvs_set_i32(nvs_handle_t h, const char *k, int32_t v) { (void)h; (void)k; zone = v; return ESP_OK; }
+int nvs_get_i32(nvs_handle_t h, const char *k, int32_t *v) { (void)h; if (!strcmp(k, "tz_by")) { if (by == INT32_MIN) return -1; *v = by; return ESP_OK; } CHECK(!strcmp(k, "zone")); if (zone == INT32_MIN) return -1; *v = zone; return ESP_OK; }
+int nvs_set_i32(nvs_handle_t h, const char *k, int32_t v) { (void)h; if (!strcmp(k, "tz_by")) by = v; else zone = v; return ESP_OK; }
 int nvs_get_str(nvs_handle_t h, const char *k, char *v, size_t *n) { (void)h; (void)k; if (!tz[0]) return -1; snprintf(v, *n, "%s", tz); return ESP_OK; }
 int nvs_set_str(nvs_handle_t h, const char *k, const char *v) { (void)h; (void)k; snprintf(tz, sizeof tz, "%s", v); return ESP_OK; }
 int nvs_erase_key(nvs_handle_t h, const char *k) { (void)h; if (!strcmp(k, "tz")) tz[0] = 0; else zone = INT32_MIN; return ESP_OK; }
@@ -106,6 +106,21 @@ int main(void)
     clock_set((time_t)(now + 330 * 60 + 200)); CHECK(shows("Sat Jul 01 2028, 5:30 PM") && clock_picked());
     clock_set((time_t)(now + 120 * 60)); CHECK(shows("Sat Jul 01 2028, 2:00 PM") && !clock_picked() && !tz[0] && zone == 120);
     CHECK(!due);
+
+    /* a new board in a group, away from the internet: time and place from the phone, summer time too */
+    extern void test_clock_new(void);
+    now = utc(2027, 7, 1, 12, 0);
+    test_clock_new(); boot(); rtc = false; zone = by = INT32_MIN; tz[0] = 0; clock_init();
+    CHECK(shows("Not set") && !clock_sure(&g));
+    CHECK(!clock_group(5, "Europe/Berlin") && !clock_group(now, "Nowhere") && shows("Not set"));
+    CHECK(clock_group(now, "Europe/Berlin") && shows("Thu Jul 01 2027, 2:00 PM") && by == 1 && clock_sure(&g) && g == now);
+    CHECK(!clock_group(now + 2, "Europe/Berlin") && clock_group(now + 60, "Europe/Berlin") && shows("Thu Jul 01 2027, 2:01 PM"));
+    CHECK(clock_group(now, "America/New_York") && shows("Thu Jul 01 2027, 8:00 AM"));                /* it travels with the phone */
+    CHECK(clock_utc(now + 120) && !clock_group(now, "America/New_York") && shows("Thu Jul 01 2027, 8:02 AM"));      /* the internet knows better */
+    CHECK(clock_group(now, "Europe/Berlin") && shows("Thu Jul 01 2027, 2:02 PM"));
+    clock_pick("Asia/Tokyo"); CHECK(!clock_group(now, "Europe/Berlin") && shows("Thu Jul 01 2027, 9:02 PM") && by == 2);       /* by hand stays */
+    test_clock_new(); clock_init(); CHECK(!clock_group(now, "Europe/Berlin") || !strcmp(tz, "Asia/Tokyo"));
+    test_clock_new(); by = INT32_MIN; zone = 120; tz[0] = 0; clock_init(); CHECK(clock_group(now, "America/New_York") && !tz[0] && shows("Thu Jul 01 2027, 2:00 PM"));      /* set by hand before there were groups: the time, not the place */
 
     puts("clock OK");
     return 0;

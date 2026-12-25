@@ -18,6 +18,7 @@
 #include <stdbool.h>
 
 void power_init(void);                  /* last at boot */
+bool power_plugged(void);               /* not on battery, as far as it can tell */
 bool power_enter(void);                 /* wakes the deck if need be, and then it stays awake. True: it was asleep */
 void power_leave(void);
 /* A task that works while nobody needs the deck: that keeps nobody awake. on: waits until the deck is awake; between the two the card

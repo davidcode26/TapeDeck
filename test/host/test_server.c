@@ -335,7 +335,7 @@ static void connected(void)
     CHECK(sv_state(SV_LIBRARY) == SV_FINE && s_library >= lib + 2 && sv_can_start_at());
     /* its songs; and those of a playlist that the search didn't have */
     CHECK(library_served_count() == 1234 + 3 && library_count() == mine + 1237 && sv_tape_count() == 1 && sv_tape(0, p, sizeof p) && !strcmp(p, "Road / trip") && !sv_tape(1, p, sizeof p));
-    CHECK(sv_tape_songs(0, &ids) == 3 && !strcmp(library_text(ids[0], LIB_TITLE), "Guest") && !strcmp(library_text(ids[2], LIB_TITLE), "Gone")); free(ids);
+    CHECK(sv_tape_songs(0, &ids) == 3 && !strcmp(library_title(ids[0], LIB_ROOM), "Guest") && !strcmp(library_title(ids[2], LIB_ROOM), "Gone")); free(ids);
     const uint32_t id = library_find(LIB_SERVED "al-3/x33"); CHECK(library_served(id) && library_get(id, &t) && t.format == MF_FLAC && t.duration_ms == 100000 && t.size == 4000000 && t.track_no == 4 && !strcmp(t.genre, "Pop") && !strcmp(t.artist, "Ar 0"));
     CHECK(!strcmp(library_text(id, LIB_COVER), "c30"));                                /* one for the album */
     /* the Wi-Fi stays until it is let go */
@@ -445,7 +445,7 @@ static void dlna(void)
     sv_login("NAS", &s); settle(SV_LOGIN); CHECK(sv_state(SV_LOGIN) == SV_FINE && sv_connected() && sv_server(p, sizeof p, &s) && !strcmp(s.udn, UDN) && !strcmp(p, "NAS"));
     for (int way = 0; way < 2; way++) {                                                  /* it can search; it can't */
         settle(SV_LIBRARY); if (sv_state(SV_LIBRARY) != SV_FINE || library_served_count() != 250) { fprintf(stderr, "way %d: %d, %u songs\n", way, sv_state(SV_LIBRARY), (unsigned)library_served_count()); CHECK(0); }
-        CHECK(library_count() == mine + 250 && !v.bad_posts && !sv_can_start_at() && sv_tape_count() == 1 && sv_tape(0, p, sizeof p) && !strcmp(p, "Party & so") && sv_tape_songs(0, &ids) == 3 && !strcmp(library_text(ids[0], LIB_TITLE), "Song <21> & more") && !strcmp(library_text(ids[1], LIB_TITLE), "Song <3> & more")); free(ids);
+        CHECK(library_count() == mine + 250 && !v.bad_posts && !sv_can_start_at() && sv_tape_count() == 1 && sv_tape(0, p, sizeof p) && !strcmp(p, "Party & so") && sv_tape_songs(0, &ids) == 3 && !strcmp(library_title(ids[0], LIB_ROOM), "Song <21> & more") && !strcmp(library_title(ids[1], LIB_ROOM), "Song <3> & more")); free(ids);
         CHECK(v.posts < 40);
         if (!way) { v.no_search = true; v.posts = 0; sv_connect(); }
     }

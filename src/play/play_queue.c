@@ -64,6 +64,7 @@ bool queue_change(const uint32_t *ids, uint32_t n)
 
 uint32_t queue_len(void) { LOCK(); uint32_t n = s_len; UNLOCK(); return n; }
 uint32_t queue_pos(void) { LOCK(); uint32_t n = s_pos; UNLOCK(); return n; }
+void queue_be(uint32_t at, uint32_t id) { LOCK(); if (at < s_len) s_q[at] = id; UNLOCK(); }
 uint32_t queue_id(uint32_t at) { LOCK(); uint32_t id = at < s_len ? s_q[at] : QUEUE_NONE; UNLOCK(); return id; }
 uint32_t queue_generation(void) { return s_gen; }
 

@@ -198,7 +198,7 @@ static const struct { const char *end, *type; } k_kind[] = {
 static void song(ask_t *a, const char *tag, uint32_t id, lib_track_t *t)
 {
     char track[SONG_ID_TEXT], same[SONG_ID_TEXT], own[FILE_ID_TEXT], path[LIB_PATH_MAX];
-    if (!library_look(id, t) || !library_track(id, track)) return;
+    if (!library_get(id, t) || !library_track(id, track)) return;
     library_ids(library_path(id, path), same, own);
     const uint8_t f = t->format < sizeof k_kind / sizeof *k_kind ? t->format : MF_UNKNOWN;
     say(a, "<%s id=\"%s\" isDir=\"false\" type=\"music\" coverArt=\"%s\"", tag, track, track);
@@ -219,7 +219,7 @@ static void album(ask_t *a, const lib_shelf_t *s, uint32_t i, bool open)
     char track[SONG_ID_TEXT] = "";
     lib_track_t *t = malloc(sizeof *t);
     bool one = true;
-    for (uint32_t k = 0; t && k < n; k++) { if (library_look(ids[k], t)) secs += t->duration_ms / 1000; one = one && artist_of(ids[k]) == artist_of(ids[0]); }
+    for (uint32_t k = 0; t && k < n; k++) { if (library_get(ids[k], t)) secs += t->duration_ms / 1000; one = one && artist_of(ids[k]) == artist_of(ids[0]); }
     free(t);
     library_track(ids[0], track);
     say(a, "<album songCount=\"%u\" duration=\"%u\" coverArt=\"%s\"", (unsigned)n, (unsigned)secs, track);
@@ -265,12 +265,13 @@ static void status(ask_t *a)
 
 static bool has(uint32_t id, const char *words)
 {
-    return !*words || strcasestr(library_text(id, LIB_TITLE), words) || strcasestr(library_text(id, LIB_ARTIST), words) || strcasestr(library_text(id, LIB_ALBUM), words);
+    return !*words || strcasestr(library_text(id, LIB_ARTIST), words) || strcasestr(library_text(id, LIB_ALBUM), words) || strcasestr(library_title(id, LIB_ROOM), words);
 }
 static void search(ask_t *a)
 {
     const char *q = param(a, "query");
     if (!strcmp(q, "\"\"")) q = "";          /* some ask for everything that way */
+    lib_shelf_t by = { 0 };
     uint32_t *ids, n = library_card_songs(&ids), songs = number(a, "songCount", 20, MOST), skip = number(a, "songOffset", 0, UINT32_MAX);
     lib_track_t *t = malloc(sizeof *t);
     if (!ids || !t) { free(ids); free(t); no(a, 0, "Not enough memory"); return; }
@@ -288,12 +289,17 @@ static void search(ask_t *a)
         }
         library_shelf_free(&s);
     }
+    /* by title, the way they are read from the card */
+    if (*q && songs && library_shelf(LIB_BY_SONG, ids, n, &by)) memcpy(ids, by.ids, (n = by.n) * sizeof *ids);
+    library_shelf_free(&by);
+    library_reading(true);
     for (uint32_t i = 0; i < n && songs && a->ok; i++) {
         if (!has(ids[i], q)) continue;
         if (skip) { skip--; continue; }
         song(a, "song", ids[i], t);
         songs--;
     }
+    library_reading(false);
     say(a, "</searchResult3>");
     end(a);
     free(ids);
@@ -499,7 +505,7 @@ static void prints(ask_t *a)
         const uint64_t file = strcmp(a->key[i], "f") ? 0 : strtoull(a->val[i], NULL, 16);
         const uint32_t id = file ? library_of_file(file) : LIB_NONE;
         lib_track_t *t = id == LIB_NONE || library_served(id) ? NULL : malloc(sizeof *t);
-        if (t && library_look(id, t) && (at[n] = prints_find(file, t->duration_ms)) != PRINTS_NONE && prints_get(at[n], &p) && p.steps && p.steps <= PRINTS_LONG) { all += sizeof(own_print_t) + p.steps * PRINT_STEP; n++; }
+        if (t && library_get(id, t) && (at[n] = prints_find(file, t->duration_ms)) != PRINTS_NONE && prints_get(at[n], &p) && p.steps && p.steps <= PRINTS_LONG) { all += sizeof(own_print_t) + p.steps * PRINT_STEP; n++; }
         free(t);
     }
     if (!b) { refuse(a, "503 Service Unavailable"); return; }
@@ -521,7 +527,7 @@ unsigned own_stamp(unsigned *songs)
     lib_track_t *t = malloc(sizeof *t);
     for (uint32_t i = 0; ids && t && i < n; i++) {
         char track[SONG_ID_TEXT];
-        if (!library_track(ids[i], track) || !library_look(ids[i], t)) continue;
+        if (!library_track(ids[i], track) || !library_get(ids[i], t)) continue;
         for (const char *s = track; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
         h = (h ^ (uint32_t)t->size ^ t->format) * 16777619u;
         for (const char *s = t->title; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;         /* it may be labelled anew */

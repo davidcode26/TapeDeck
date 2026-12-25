@@ -74,7 +74,7 @@ static char *words_beyond(const char *song)
     size_t n;
     char *t = (char *)beyond(song, true, &n);
     lib_track_t *k = t ? malloc(sizeof *k) : NULL;
-    const bool ok = k && library_look(library_find(song), k) && fits(t, k->duration_ms);
+    const bool ok = k && library_get(library_find(song), k) && fits(t, k->duration_ms);
     free(k);
     if (ok) return t;
     free(t);
@@ -339,7 +339,7 @@ bool extras_keep_words(uint32_t id, const char *text)
 {
     char to[PATH], tmp[PATH + 4];
     lib_track_t *t = malloc(sizeof *t);
-    char *mine = t && library_look(id, t) && extras_place(id, true, to) ? strdup(text) : NULL;
+    char *mine = t && library_get(id, t) && extras_place(id, true, to) ? strdup(text) : NULL;
     if (mine) mine = (char *)with_length(mine, t->duration_ms);
     free(t);
     if (!mine) return false;

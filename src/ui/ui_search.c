@@ -35,10 +35,10 @@ static void fill(int r, uint32_t i)
     const char *artist = library_text(id, LIB_ARTIST), *album = library_text(id, LIB_ALBUM);
     char t[200], b[300];
     const bool now = kind == SEARCH_SONG && id == s.playing;
-    snprintf(t, sizeof t, "%s%s", now ? LV_SYMBOL_PLAY "  " : "", library_shelf_name(&s.in.shelf[kind], s.hit[i].item));
+    snprintf(t, sizeof t, "%s%s", now ? LV_SYMBOL_PLAY "  " : "", library_shelf_name(&s.in.shelf[kind], s.hit[i].item, LIB_ROOM));
     if (kind == SEARCH_ARTIST) snprintf(b, sizeof b, "Artist  •  %u song%s", (unsigned)n, n == 1 ? "" : "s");
     else if (kind == SEARCH_ALBUM) snprintf(b, sizeof b, "Album  •  %s", library_text(ids[n - 1], LIB_ARTIST) == artist ? artist : "Various artists");
-    else snprintf(b, sizeof b, "%s%s%s%s", library_served(id) ? LV_SYMBOL_WIFI "  " : "", artist, *artist && *album ? "  •  " : "", album);
+    else snprintf(b, sizeof b, "%s%s%s%s", up_sign(id), artist, *artist && *album ? "  •  " : "", album);
     ui_label(s.title[r], t);
     ui_label(s.sub[r], b);
     lv_obj_set_style_text_color(s.title[r], now ? C_AMBER : C_TEXT, 0);
@@ -150,10 +150,10 @@ void ui_search_open(lv_obj_t *screen, const search_does_t *does, uint32_t playin
     up_box(s.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(s.over, 8, 4, 80, 40, "DECK", NULL, on_deck, NULL);
     up_button(s.over, 94, 4, 80, 40, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
-    s.field = up_field(s.over, 182, 4, 470 + UI_MORE, 40, sizeof s_words - 8);
+    s.field = up_field(s.over, 182, 4, 520 + UI_MORE, 40, sizeof s_words - 8);
     lv_textarea_set_placeholder_text(s.field, "Artist, album or song");
     lv_textarea_set_text(s.field, s_words);
-    s.wipe = up_button(s.over, 660 + UI_MORE, 4, 46, 40, LV_SYMBOL_CLOSE, NULL, on_wipe, NULL);      /* right of it: the battery */
+    s.wipe = up_button(s.over, 710 + UI_MORE, 4, 46, 40, LV_SYMBOL_CLOSE, NULL, on_wipe, NULL);      /* right of it: the battery */
     up_list_init(&s.list, s.over, 8, TOP, 784 + UI_MORE, KEYS_Y - TOP - 4, 56, fill);
     up_list_two(&s.list);
     for (int r = 0; r < UL_ROWS; r++) {
@@ -165,7 +165,7 @@ void ui_search_open(lv_obj_t *screen, const search_does_t *does, uint32_t playin
         lv_obj_add_event_cb(p, on_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)r);
 #endif
         s.title[r] = up_text(p, 12, 3, 312 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
-        s.sub[r] = up_text(p, 12, 28, 312 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
+        s.sub[r] = up_text(p, 12, 28, 312 + UI_MORE / 2, up_font_14(), C_MUTED, "");
         s.tab[r] = up_button(p, 337 + UI_MORE / 2, 4, 46, 42, "", &s.tab_l[r], on_tab, (void *)(intptr_t)r);
         lv_obj_set_style_border_width(s.tab[r], 0, 0);
         lv_obj_set_style_text_color(s.tab_l[r], C_DARK, 0);

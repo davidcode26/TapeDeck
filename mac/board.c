@@ -1,4 +1,8 @@
-/* The Mac as a board: LVGL's task, the pretended battery and touch line, and nothing on the USB port. */
+/* The Mac as a board: LVGL's task, the battery, the touch line, and nothing on the USB port. */
+#ifndef TD_ANY_WIDTH
+#include <IOKit/ps/IOPowerSources.h>
+#include <IOKit/ps/IOPSKeys.h>
+#endif
 #include "chip.h"
 #include "mac.h"
 #include "app/app_events.h"
@@ -275,7 +279,29 @@ bool board_rtc_read(struct tm *out)                     /* the Mac's local time.
 }
 
 #ifndef TD_ANY_WIDTH                                    /* the phone has a real one: ios/main.m */
-/* ---- battery: 2000 mAh; the deck takes 300 mA, dark 90 ---- */
+/* ---- battery ----
+ * The Mac's own, for the sign in the corner. To the deck it is plugged in, as on the phone: macOS decides when the Mac sleeps. */
+static bool real_battery(board_battery_t *o)
+{
+    bool found = false;
+    CFTypeRef all = IOPSCopyPowerSourcesInfo();
+    CFArrayRef list = all ? IOPSCopyPowerSourcesList(all) : NULL;
+    for (CFIndex i = 0; list && i < CFArrayGetCount(list) && !found; i++) {
+        CFDictionaryRef d = IOPSGetPowerSourceDescription(all, CFArrayGetValueAtIndex(list, i));
+        CFStringRef type = d ? CFDictionaryGetValue(d, CFSTR(kIOPSTypeKey)) : NULL;
+        CFNumberRef now = d ? CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey)) : NULL, full = d ? CFDictionaryGetValue(d, CFSTR(kIOPSMaxCapacityKey)) : NULL;
+        int n = 0, m = 0;
+        if (!type || !CFEqual(type, CFSTR(kIOPSInternalBatteryType)) || !now || !full || !CFNumberGetValue(now, kCFNumberIntType, &n) || !CFNumberGetValue(full, kCFNumberIntType, &m) || m <= 0) continue;
+        const int percent = (n * 100 + m / 2) / m;
+        *o = (board_battery_t){ .percent = (uint8_t)(percent < 0 ? 0 : percent > 100 ? 100 : percent), .charging = CFDictionaryGetValue(d, CFSTR(kIOPSIsChargingKey)) == kCFBooleanTrue };
+        found = true;
+    }
+    if (list) CFRelease(list);
+    if (all) CFRelease(all);
+    return found;
+}
+
+/* A pretended one for scripts, to see the deck go to sleep: 2000 mAh; it takes 300 mA, dark 90 */
 #define FULL 2000
 static pthread_mutex_t s_batt_m = PTHREAD_MUTEX_INITIALIZER;
 static struct { bool there, plugged; double mah, used; int64_t at; } s_batt = { true, true, FULL * .8, 0, 0 };
@@ -297,7 +323,7 @@ void mac_battery(int percent, bool plugged)
     if (percent >= 0) s_batt.mah = FULL * percent / 100.0;
     pthread_mutex_unlock(&s_batt_m);
 }
-bool mac_battery_get(int *percent, bool *plugged)
+static bool battery_get(int *percent, bool *plugged)
 {
     pthread_mutex_lock(&s_batt_m);
     batt_now();
@@ -311,7 +337,8 @@ bool board_battery_read(board_battery_t *o)
 {
     int percent;
     bool plugged;
-    if (!mac_battery_get(&percent, &plugged)) return false;
+    if (!mac_scripted) return real_battery(o);
+    if (!battery_get(&percent, &plugged)) return false;
     pthread_mutex_lock(&s_batt_m);
     *o = (board_battery_t){ .percent = (uint8_t)percent, .charging = plugged && percent < 100, .on_battery = !plugged, .mv = 3400 + percent * 8, .ma = (int)batt_ma(), .left_mah = (int)s_batt.mah, .count = -(int)s_batt.used };
     pthread_mutex_unlock(&s_batt_m);

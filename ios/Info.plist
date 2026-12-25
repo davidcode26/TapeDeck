@@ -57,10 +57,11 @@
       <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>flac</string></array></dict></dict>
   </array>
   <key>LSSupportsOpeningDocumentsInPlace</key><true/>
-  <key>UIBackgroundModes</key><array><string>audio</string></array>
+  <key>UIBackgroundModes</key><array><string>audio</string><string>bluetooth-central</string></array>
   <key>NSSupportsLiveActivities</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>To record with the deck's microphones, which are the phone's here.</string>
   <key>NSLocalNetworkUsageDescription</key><string>To find your other Tape Decks and the music servers in the house.</string>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>To add a board to your Tape Deck group, and to have it turn its Wi-Fi on.</string>
   <key>NSCameraUsageDescription</key><string>To scan the QR code of your Tape Deck group.</string>
   <key>NSBonjourServices</key><array><string>_tapedeck._tcp</string></array>
 </dict></plist>

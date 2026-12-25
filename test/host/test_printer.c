@@ -14,7 +14,8 @@
 #include <string.h>
 #include <unistd.h>
 
-bool decks_ready(void) { return true; }
+static bool s_ready;                        /* the lists of the other decks are read */
+bool decks_ready(void) { return s_ready; }
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 #define RATE 16000
 
@@ -79,7 +80,7 @@ static uint32_t on_album(const char *name)
 {
     lib_shelf_t s; uint32_t n = 0, k;
     CHECK(library_shelf_shown(LIB_BY_ALBUM, &s));
-    for (uint32_t i = 0; i < s.ng; i++) if (!strcmp(library_shelf_name(&s, i), name)) { library_shelf_songs(&s, i, &k); n += k; }
+    for (uint32_t i = 0; i < s.ng; i++) if (!strcmp(library_shelf_name(&s, i, LIB_ROOM), name)) { library_shelf_songs(&s, i, &k); n += k; }
     library_shelf_free(&s);
     return n;
 }
@@ -138,6 +139,18 @@ int main(void)
     /* after a start; with the index gone; */
     start(); CHECK(library_scan(NULL) == 0); as_wanted();
     snprintf(c, sizeof c, "%s/index.bin", TD_ROOT); CHECK(!remove(c)); start(); CHECK(library_scan(NULL) == 0); as_wanted();
+
+    /* prints of songs that aren't there are thrown away, but not before everybody has been asked: the start of an app emptied the file */
+    static uint8_t steps[20 * PRINT_STEP];
+    const uint32_t ours = prints_count();
+    for (uint64_t i = 1; i <= 60; i++) CHECK(prints_add(i, 9600, 0, steps, 20));
+    work(); CHECK(prints_count() == ours + 60);                                           /* another deck may have them */
+    char away[600]; snprintf(away, sizeof away, "%s.away", TD_LIB_DIR);
+    CHECK(!remove(c) && !rename(TD_LIB_DIR, away)); { char i[600]; snprintf(i, sizeof i, "%s/index.bin", TD_ROOT); library_init_at(TD_LIB_DIR, i); }
+    s_ready = true; CHECK(!library_count()); work(); CHECK(prints_count() == ours + 60);  /* the card wasn't read */
+    rmdir(TD_LIB_DIR); CHECK(!rename(away, TD_LIB_DIR) && library_scan(NULL) == 0);
+    work(); CHECK(prints_count() == 13 && prints_find(1, 9600) == PRINTS_NONE);
+    as_wanted(); CHECK(prints_find(fid("c/9.wav"), get("c/9.wav")->duration_ms) != PRINTS_NONE);
     puts("printer: OK");
     return 0;
 }

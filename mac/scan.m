@@ -8,6 +8,7 @@
 #endif
 #include "app/app_events.h"
 #include "net/group.h"
+#include "net/near.h"
 #include "ui/ui.h"
 
 @interface Scanner : NSObject <AVCaptureMetadataOutputObjectsDelegate>
@@ -54,6 +55,14 @@ static Scanner *s_scan;                      /* the main thread's */
         NSString *t = [m isKindOfClass:AVMetadataMachineReadableCodeObject.class] ? ((AVMetadataMachineReadableCodeObject *)m).stringValue : nil;
         uint8_t key[SEAL_KEY];
         char tidy[SHARE_CODE];
+        if ([t hasPrefix:@BOARD_QR] && share_code_read([t substringFromIndex:strlen(BOARD_QR)].UTF8String, key, tidy)) {        /* a board that wants to join */
+            group_info_t g;
+            group_info(&g);
+            if (g.state == GROUP_NONE) ui_flash("Start or join a group first, then add the board");
+            else near_add(tidy);
+            [self end];
+            return;
+        }
         if (![t hasPrefix:@GROUP_QR] || !share_code_read([t substringFromIndex:strlen(GROUP_QR)].UTF8String, key, tidy)) continue;      /* some other QR code */
         td_post(TD_EVT_UI_GROUP, tidy, strlen(tidy) + 1);
         [self end];

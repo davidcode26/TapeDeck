@@ -12,6 +12,7 @@
 
 static const char *TAG = "bt_core";
 static _Atomic bool s_up;
+static uint32_t s_starts;
 
 esp_err_t bt_core_init(void)
 {
@@ -33,6 +34,7 @@ esp_err_t bt_core_init(void)
     if (esp_bt_gap_set_min_enc_key_size(16) != ESP_OK) ESP_LOGW(TAG, "short keys stay allowed");
 
     s_up = true;
+    s_starts++;
     ESP_LOGI(TAG, "Bluetooth dual-mode up");
     return ESP_OK;
 }
@@ -45,6 +47,7 @@ void bt_core_forget(const uint8_t bda[6])
 }
 
 bool bt_core_up(void) { return s_up; }
+uint32_t bt_core_starts(void) { return s_starts; }
 
 void bt_core_down(void)
 {

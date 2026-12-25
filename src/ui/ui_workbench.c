@@ -222,7 +222,7 @@ static void about(uint32_t id, char *s, size_t n, bool artist)
 {
     lib_track_t *t = malloc(sizeof *t);
     s[0] = 0;
-    if (t && library_look(id, t)) {
+    if (t && library_get(id, t)) {
         unsigned sec = t->duration_ms / 1000;
         if (artist) snprintf(s, n, "%s  \xE2\x80\xA2  %u:%02u", t->artist, sec / 60, sec % 60);
         else snprintf(s, n, "%s  \xE2\x80\xA2  %u:%02u  \xE2\x80\xA2  %.1f MB", t->album, sec / 60, sec % 60, (double)t->size / 1e6);
@@ -234,7 +234,7 @@ static void fill_wav(int r, uint32_t i)
 {
     char s[220];
     about(w.wav[i], s, sizeof s, false);
-    ui_label(w.cr[r].title, library_text(w.wav[i], LIB_TITLE));
+    ui_label(w.cr[r].title, library_title(w.wav[i], LIB_ROOM));
     ui_label(w.cr[r].sub, s);
     ui_label(w.cr[r].mark, w.picked[i] ? LV_SYMBOL_OK : "");
     lv_obj_set_style_border_color(w.cl.row[r], w.picked[i] ? C_AMBER : C_ROW, 0);
@@ -338,7 +338,7 @@ static void copy_text(uint32_t id, char *s, size_t n)
 {
     lib_track_t *t = malloc(sizeof *t);
     s[0] = 0;
-    if (t && library_look(id, t)) {
+    if (t && library_get(id, t)) {
         unsigned sec = t->duration_ms / 1000;
         snprintf(s, n, "%s%.24s, %u:%02u %s", t->partial ? "partial, " : "", t->album, sec / 60, sec % 60, t->format == MF_M4A ? "m4a" : "Opus");
     }
@@ -351,7 +351,7 @@ static void fill_double(int r, uint32_t i)
     char a[80], b[80], s[200];
     copy_text(d->drop, a, sizeof a);
     copy_text(d->keep, b, sizeof b);
-    snprintf(s, sizeof s, "%s - %s", library_text(d->drop, LIB_ARTIST), library_text(d->drop, LIB_TITLE));
+    snprintf(s, sizeof s, "%s - %s", library_text(d->drop, LIB_ARTIST), library_title(d->drop, LIB_ROOM));
     ui_label(w.dr[r].title, s);
     snprintf(s, sizeof s, "Delete: %s     Keep: %s", a, b);
     ui_label(w.dr[r].sub, s);
@@ -427,7 +427,7 @@ static void fill_song(int r, uint32_t i)
 {
     char s[220];
     about(w.shelf.ids[i], s, sizeof s, true);
-    ui_label(w.sr[r].title, library_text(w.shelf.ids[i], LIB_TITLE));
+    ui_label(w.sr[r].title, library_title(w.shelf.ids[i], LIB_ROOM));
     ui_label(w.sr[r].sub, s);
 }
 
@@ -597,7 +597,7 @@ static void fx_values(void)
 static void fx_show(void)
 {
     char s[300];
-    snprintf(s, sizeof s, "%s  \xE2\x80\xA2  %s", library_text(w.song, LIB_TITLE), library_text(w.song, LIB_ARTIST));
+    snprintf(s, sizeof s, "%s  \xE2\x80\xA2  %s", library_title(w.song, LIB_ROOM), library_text(w.song, LIB_ARTIST));
     ui_label(w.fx_title, s);
     fx_values();
     show(V_FX);

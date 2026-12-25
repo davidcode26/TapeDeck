@@ -175,7 +175,7 @@ static void copies(void)
     lib_track_t *t = n > 1 ? malloc(sizeof *t) : NULL;
     bool first = true;
     for (uint32_t i = 0; t && i < n; i++) {
-        if (f[i] == s.id || !library_look(f[i], t)) continue;
+        if (f[i] == s.id || !library_get(f[i], t)) continue;
         char b[320];
         const bool other = strcmp(t->title, s.t.title) != 0;                  /* it is called something else there */
         int k = snprintf(b, sizeof b, "%s%s%s  •  %s  •  ", other ? t->title : "", other ? "  •  " : "", t->album[0] ? t->album : "No album", t->served ? library_lent(f[i]) ? "Another Tape Deck" : "Music server" : format_name(t->format));
@@ -267,7 +267,7 @@ void ui_details_find(uint32_t id, ui_what_t what, ui_find_t find, const char *te
 
 void ui_details_open(uint32_t id)
 {
-    if (s.over || !library_look(id, &s.t)) return;
+    if (s.over || !library_get(id, &s.t)) return;
     s.id = id;
     s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s.over, 0);                         /* under the dark screen */

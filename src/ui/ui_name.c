@@ -28,7 +28,7 @@ static struct {
 bool ui_name_can(uint32_t id)
 {
     static lib_track_t t;                    /* under the display lock */
-    return id != LIB_NONE && library_look(id, &t) && t.ours;
+    return id != LIB_NONE && library_get(id, &t) && t.ours;
 }
 
 /* a title the recorder made up: "2026-12-22 19.30.05", "Track 07" */
@@ -205,7 +205,7 @@ static void build(const char *head, const char *about, const char *name, const c
     lv_obj_t *t = up_text(n.over, 124, 6, 460 + UI_MORE, &lv_font_montserrat_20, C_TEXT, head);
     (void)t;
     up_text(n.over, 124, 29, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, about);
-    lv_obj_t *l, *b = up_button(n.over, 598 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
+    lv_obj_t *l, *b = up_button(n.over, 648 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
     up_lit(b, l, true);
     n.field[1] = n.what[1] = NULL;
     n.save_l = l;

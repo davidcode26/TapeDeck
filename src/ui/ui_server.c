@@ -230,7 +230,7 @@ static void show(void)
     ui_label(m.say, b);
     lv_obj_set_hidden(m.say, !b[0]);
     const bool offline = yet || st == SV_NO_WIFI;
-    lv_obj_set_hidden(m.wifi, !offline || busy || (m.see != SEE_SERVERS && have));
+    lv_obj_set_hidden(m.wifi, !UI_WIFI || !offline || busy || (m.see != SEE_SERVERS && have));
     const int h = copying() ? 322 : 380;
     lv_obj_set_height(m.list.box, h);
     lv_obj_set_hidden(m.list.box, !have);
@@ -423,7 +423,7 @@ void ui_server_open(lv_obj_t *screen)
     up_button(m.over, 8, 8, 108, 32, "", &m.back_l, on_back, NULL);
     up_text(m.over, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "MUSIC SERVERS");
     static const char *const tabs[] = { "ALBUMS", "PLAYLISTS", LV_SYMBOL_KEYBOARD "  SEARCH" };
-    static const int16_t x[] = { 344, 444, 562 }, w[] = { 92, 110, 126 };        /* right of them: the battery */
+    static const int16_t x[] = { 394, 494, 612 }, w[] = { 92, 110, 126 };        /* right of them: the battery */
     for (int i = 0; i < 3; i++) m.tab[i] = up_button(m.over, x[i] + UI_MORE, 8, w[i], 32, tabs[i], &m.tab_l[i], on_tab, (void *)(intptr_t)i);
     m.head = up_text(m.over, 24, 54, 490 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
     m.sub = up_text(m.over, 24, 78, 490 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");

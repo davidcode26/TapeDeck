@@ -19,11 +19,23 @@
 #define SHARE_CODE  20                       /* "K7QM-2XFP-9DTR-HW4C" and the 0 */
 #define SHARE_TAG   17
 
+/* Where it goes what a meeting shows about who has what (net/knows.h) */
+typedef struct {
+    void (*begin)(void *arg, const char *who);                 /* its own list follows */
+    void (*has)(void *arg, const char *who, const char *of, uint32_t edition, uint32_t size, bool sure);
+    bool (*line)(void *arg, int i, char *out, size_t cap);     /* what is known here, for the other */
+    void (*heard)(void *arg, const char *line, const char *from);
+    void *arg;
+} share_knows_t;
 typedef struct {
     bool (*read)(void *arg, void *buf, size_t n);              /* all n, or false: it broke off, took too long, or is to stop */
     bool (*write)(void *arg, const void *buf, size_t n);
     void (*random)(void *buf, size_t n);
     void *arg;
+    /* or NULL. What time it is, "<UTC in s>\t<zone>", "" if this device doesn't know; and that from the other, if this one wants to hear it */
+    void (*now)(char *out, size_t cap);
+    void (*told)(int64_t utc, const char *zone);
+    const share_knows_t *knows;              /* or NULL */
 } share_io_t;
 typedef struct {
     share_io_t io;
@@ -41,6 +53,12 @@ void share_code_new(char out[SHARE_CODE], void (*random)(void *buf, size_t n));
 bool share_code_read(const char *text, uint8_t key[SEAL_KEY], char tidy[SHARE_CODE]);
 /* What the group is called on the network: says nothing about the key */
 void share_tag(const uint8_t key[SEAL_KEY], char out[SHARE_TAG]);
+
+/* The Wi-Fi that a board of the group makes where there is none: all of them know it by the key */
+void share_wifi(const uint8_t key[SEAL_KEY], char ssid[33], char pass[65]);
+
+/* What is here of one device's files, or of everybody's (only: NULL): which edition, and how many bytes in all */
+void share_have(const char *root, const char *only, void (*each)(void *arg, const char *of, uint32_t edition, uint32_t size), void *arg);
 
 /* root: the TapeDeck folder; me: this device's name in Sync/. news: whoever asks has something new itself, so it is worth asking back */
 share_end_t share_answer(share_t *s, const share_io_t *io, const uint8_t key[SEAL_KEY], const char *root, const char *me, bool *news);

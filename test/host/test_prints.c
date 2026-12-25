@@ -50,8 +50,10 @@ static void disk(void)
     CHECK(disk_use_free(&d, t));                                        /* nothing for 3 s: one piece it may */
 }
 
+int many(const char *dir, uint32_t n);
 int main(int argc, char **argv)
 {
+    if (argc == 3) return many(argv[1], (uint32_t)atoi(argv[2]));
     CHECK(argc == 2);
     srand(5);
     disk();
@@ -80,6 +82,23 @@ int main(int argc, char **argv)
     { FILE *f = fopen(file, "r+b"); CHECK(f); fseek(f, 4 + 64 + 20, SEEK_SET); fputc(0x5a ^ 0xff, f); fclose(f); }
     CHECK(prints_open(argv[1])); print_info_t p; CHECK(prints_get(0, &p) && !prints_read(0, 0, p.steps, back, true) && good(2));
 
+    prints_close();
+
+    /* the short list beside it: older than the prints, damaged, cut off, of other prints, or gone. It is made again */
+    char list[420], some[420];
+    snprintf(list, sizeof list, "%s/Tables/list.tbl", argv[1]); snprintf(some, sizeof some, "%s/list.old", argv[1]);
+    CHECK(!stat(list, &st)); const off_t rows = st.st_size;
+    CHECK(prints_open(argv[1])); const uint32_t count = prints_count(); prints_close(); CHECK(rows == 4 + 48 * (off_t)count);
+    for (int r = 0; r < 60; r++) {
+        if (r % 4 == 0) CHECK(!remove(list));
+        else if (r % 4 == 1) CHECK(!truncate(list, rand() % rows));
+        else { FILE *f = fopen(list, "r+b"); CHECK(f); const long at = rand() % rows; fseek(f, at, SEEK_SET); const int c = fgetc(f); fseek(f, at, SEEK_SET); fputc(c ^ (1 << rand() % 8), f); fclose(f); }
+        CHECK(prints_open(argv[1]) && prints_count() == count);
+        for (uint32_t k = 2; k <= N; k += 1 + (uint32_t)rand() % 9) CHECK(good(k));
+        prints_close(); CHECK(!stat(list, &st) && st.st_size >= rows);
+    }
+    CHECK(prints_open(argv[1]));
+
     /* a third is gone; the power goes while the new file is written, and between taking the old one away and naming the new one */
     left = 100; prints_tidy(wanted, tick, NULL); CHECK(prints_count() > N && good(3));
     left = -1; const uint32_t age = prints_age(); prints_tidy(wanted, tick, NULL); CHECK(prints_age() != age && prints_count() < N);
@@ -89,5 +108,32 @@ int main(int argc, char **argv)
     { FILE *f = fopen(file, "wb"); CHECK(f); fputs("something else", f); fclose(f); }
     CHECK(prints_open(argv[1]) && !prints_count()); put(1, 1, 20); CHECK(good(1)); prints_close();
     puts("prints: OK");
+    return 0;
+}
+
+/* So many songs: the memory and the time they take.  test_prints DIR songs */
+#include <malloc/malloc.h>
+#include <time.h>
+static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
+static size_t heap(void) { malloc_statistics_t s; malloc_zone_statistics(NULL, &s); return s.size_in_use; }
+static bool most(void *c, uint64_t f) { (void)c; return f % 3 != 0; }
+int many(const char *dir, uint32_t n)
+{
+    const size_t h0 = heap();
+    CHECK(prints_open(dir));
+    double t = ms();
+    for (uint32_t k = 1; k <= n; k++) { fill(k, 12); CHECK(prints_add(id(k), k, 0, steps, 12)); }
+    CHECK(prints_keep()); printf("%u prints: added in %.0f ms", (unsigned)n, ms() - t);
+    prints_close(); t = ms(); CHECK(prints_open(dir) && prints_count() == n); printf("; opened in %.0f ms", ms() - t);
+    const size_t takes = heap() - h0;
+    printf(", %.1f bytes of memory each", (double)takes / n); CHECK(takes < n * 10);
+    print_info_t p;
+    t = ms(); for (uint32_t k = 1; k <= n; k++) CHECK(prints_find(id(k), k) == k - 1); printf("; all found in %.0f ms", ms() - t);
+    t = ms(); for (uint32_t k = 0; k < n; k++) CHECK(prints_get(k, &p) && p.ms == k + 1); printf(", gone through in %.0f ms", ms() - t);
+    t = ms(); for (uint32_t k = n + 1; k <= 2 * n; k++) CHECK(prints_find(id(k), k) == PRINTS_NONE); printf("; as many others not found in %.0f ms", ms() - t);
+    left = -1; uint32_t stay = 0; for (uint32_t k = 1; k <= n; k++) stay += id(k) % 3 != 0;
+    t = ms(); prints_tidy(most, tick, NULL); CHECK(prints_count() == stay); printf("; a third left out in %.0f ms\n", ms() - t);
+    for (uint32_t k = 1; k <= n; k += 7) CHECK((prints_find(id(k), k) != PRINTS_NONE) == (id(k) % 3 != 0));
+    prints_close();
     return 0;
 }

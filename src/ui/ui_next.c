@@ -34,10 +34,10 @@ static void fill(int r, uint32_t i)
     const bool here = library_has(id) && (!library_lent(id) || decks_reach(id)), now = i == x.pos, past = i < x.pos;
     snprintf(b, sizeof b, now ? LV_SYMBOL_PLAY : "%u", (unsigned)i + 1);
     ui_label(x.r[r].no, b);
-    ui_label(x.r[r].title, library_text(id, LIB_TITLE));
+    ui_label(x.r[r].title, library_title(id, LIB_ROOM));
     const bool served = library_served(id);
     char by[140];
-    snprintf(by, sizeof by, "%s%s", served ? LV_SYMBOL_WIFI "  " : "", library_text(id, LIB_ARTIST));
+    snprintf(by, sizeof by, "%s%s", up_sign(id), library_text(id, LIB_ARTIST));
     ui_label(x.r[r].sub, here ? by : served ? "It can't be reached now" : "No longer on the card");
     lv_obj_set_style_bg_color(x.list.row[r], now ? C_NOW : served ? C_SERVED : C_CARD, 0);
     lv_obj_set_style_text_color(x.r[r].title, past ? C_PAST : C_INK, 0);
@@ -64,7 +64,7 @@ static void draw(void)
     /* room for one: shuffle is about the songs after this, repeat one is about this */
     snprintf(b, sizeof b, "NEXT%s", x.shuffle && x.repeat != REPEAT_ONE ? "  \xE2\x80\xA2  SHUFFLE" : rep);
     ui_label(x.what, b);
-    ui_label(x.song, id == QUEUE_NONE ? "End of the tape" : library_text(id, LIB_TITLE));
+    ui_label(x.song, id == QUEUE_NONE ? "End of the tape" : library_title(id, LIB_ROOM));
     if (lv_obj_is_hidden(x.card)) return;
     if (!v.ahead) snprintf(b, sizeof b, "The last song");
     else snprintf(b, sizeof b, "%u to come%s%s", (unsigned)v.ahead, x.shuffle ? "  \xE2\x80\xA2  SHUFFLE" : "", rep);
@@ -143,7 +143,7 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
 #endif
         x.r[i].no = up_text(r, 12, 28, 40, F14, C_PENCIL, "");
         x.r[i].title = up_text(r, 12, 4, 218, F20, C_INK, "");
-        x.r[i].sub = up_text(r, 52, 28, 178, F14, C_PENCIL, "");
+        x.r[i].sub = up_text(r, 52, 28, 178, up_font_14(), C_PENCIL, "");
     }
     lv_obj_set_hidden(x.card, true);
     x.stale = true;

@@ -27,6 +27,7 @@ bool   snd_read(snd_t *s, int16_t *pcm, size_t frames, uint32_t ms);          /*
 void   snd_drained(snd_t *s, size_t frames, uint32_t ms);                     /* until no more than these are waiting */
 void   snd_gain(snd_t *s, float db);
 void   snd_close(snd_t *s);
+extern _Atomic int mac_mics;                            /* inputs that are open */
 
 /* devices.c: which of the Mac's inputs and outputs */
 #define MAC_INPUTS 16
@@ -44,6 +45,9 @@ bool   mac_zone_id(char id[40]);                       /* zone.m: the Mac's time
 void   mac_zone_start(void);                           /* first of all */
 void   mac_zone_look(void);                            /* the system's may have changed: on the main thread, once the deck runs */
 
+void   ios_nearby_start(void);                         /* ../ios/nearby.m: what is heard in the room, in the menu bar; only with TD_NEARBY. Main thread */
+void   ios_nearby_quit(void);
+void   ios_nearby_click(void);                         /* for scripts: on the song's title in the menu bar */
 void   mac_remote_start(void);                         /* remote.m: Now Playing, media keys, buttons on headphones */
 void   mac_remote_press(int key);                      /* a td_key_t, for scripts */
 
@@ -56,7 +60,6 @@ void   mac_remote_press(int key);                      /* a td_key_t, for script
 #else
 #define LCD_MOST 800
 #endif
-typedef struct { bool on_battery; int percent; } mac_battery_t;
 extern uint32_t        mac_screen[LCD_MOST * LCD_H];       /* as shown last */
 extern _Atomic bool    mac_lit, mac_led;
 void mac_touch(bool down, int x, int y);
@@ -66,43 +69,24 @@ void mac_key(char c);                                    /* typed on the Mac: a 
 enum { KEY_BACK = 8, KEY_TAB = 9, KEY_ENTER = 13, KEY_LEFT = 14, KEY_RIGHT = 15, KEY_DEL = 16, KEY_ESC = 27 };
 void mac_scroll(mac_two_t what, int x, int y, float dx, float dy);
 void mac_boot_button(bool held);
-void mac_battery(int percent, bool plugged);            /* percent < 0: none */
-bool mac_battery_get(int *percent, bool *plugged);
+void mac_battery(int percent, bool plugged);            /* for scripts: pretends to have this one. percent < 0: none */
 /* main.m, for the board */
 void mac_redraw(void);
 void mac_project_page(void);                             /* in the browser */
-void mac_card_in_use(void);                             /* macOS has it mounted */
-void mac_first_songs(void);                             /* the card is new and empty */
-bool mac_card_trash(const char *file);
-/* what the menu has asked for before the app started itself anew. FORMAT, OUT and IN are done once; LIVE stays */
-typedef enum { CARD_FILE, CARD_FORMAT, CARD_OUT, CARD_IN, CARD_LIVE, CARD_ERASE, CARD_FOLDER, CARD_FILL } mac_job_t;
-mac_job_t mac_card_job(int *gb);                        /* gb, to erase a drive: up to 32 means FAT32, over that exFAT */
-int  mac_card_drive(mac_job_t j, uint64_t *size, uint32_t *sector);           /* the drive it is about, open; asks the user what it must. -1: not to be had */
+void mac_card_in_use(void);                             /* another Tape Deck has the folder */
+void mac_first_songs(void);                             /* the folder is new and empty */
+void mac_again(void);                                   /* starts the app anew */
 /* folder.m */
-bool mac_folder_path(char *o, size_t cap, bool next);   /* the folder in use; next: the one a card is to be copied into */
-bool mac_folder_keep(void);                             /* that one is in use from now on */
-bool mac_folder_kept(void);
+extern bool mac_scripted;                               /* questions answer themselves */
+extern bool mac_home_given;                             /* the app keeps everything in a folder named as it was started */
+extern _Atomic int mac_answer;                          /* with this button; -1: the last one */
+void mac_pick_folder(void);
+void mac_show_folder(void);
+bool mac_folder_path(char *o, size_t cap, bool *fresh); /* the folder in use; fresh: it was made just now */
 bool mac_folder_again(const char *dir);                 /* it can't be opened: true, try once more, maybe with another one */
 void mac_folder_watch(const char *dir);                 /* the library looks again when files have come or gone */
-void mac_card_erased(void);                             /* the drive in use: its marks are others now */
-void mac_card_no_drive(void);                           /* from now on the file again */
-void mac_tell(const char *what, const char *more);      /* and waits until it is read */
-void mac_progress(const char *what, double part);       /* < 0: over */
-uint64_t mac_room(void);                                /* on the disk with the card's file */
-/* drive.c: real drives and cards, through drive/service.c */
-typedef struct { char bsd[32], name[128], uuid[64]; uint64_t size; bool fits; } mac_drive_t;      /* fits: FAT32 or exFAT */
-int  mac_drives(mac_drive_t *out, int cap);
-int  mac_drive_open(const char *bsd, uint64_t *size, uint32_t *sector, char error[16]);          /* gone, busy, cancelled, blocked, other */
-bool mac_drive_flush(void);
-void mac_drive_close(void);                             /* macOS mounts it again */
-void mac_drive_gone(void);                              /* main.m: it was pulled out while the deck used it */
 /* card.c */
-int  mac_card_gb(void);
 bool mac_card_put(const char *from, const char *to);
-bool mac_card_folder(void);                             /* it works in a folder of the Mac, see folder.c */
-bool mac_card_live(void);                               /* the deck works on a real drive */
-void mac_card_gone(void);
-void mac_card_end(void);                                /* the app quits */
 extern _Atomic bool mac_card_stop;                      /* give up what is being copied */
 /* drop.m: songs dropped on the window */
 extern _Atomic bool mac_ready;                          /* the deck has started, card and all */

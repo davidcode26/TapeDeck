@@ -49,7 +49,7 @@ static bool find(const char *words, const char *by, td_list_req_t *r, uint32_t *
         n = left;
     }
     int best = -1;
-    for (uint32_t i = 0; i < n && best < 0; i++) if (!strcasecmp(library_shelf_name(&s.shelf[h[i].kind], h[i].item), words)) best = (int)i;
+    for (uint32_t i = 0; i < n && best < 0; i++) if (!strcasecmp(library_shelf_name(&s.shelf[h[i].kind], h[i].item, LIB_ROOM), words)) best = (int)i;
     if (!by && (best < 0 || h[best].kind == SEARCH_SONG) && tape(words, true, r)) { search_close(&s); return true; }
     if (best < 0 && n) best = 0;
     if (!by && (best < 0 || h[best].kind == SEARCH_SONG) && best <= 0 && tape(words, false, r)) { search_close(&s); return true; }

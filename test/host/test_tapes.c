@@ -45,13 +45,13 @@ uint32_t library_find_song(const char *artist, const char *title)
     int k;
     return !strcmp(artist, "Some - One") && sscanf(title, "Song %d", &k) == 1 && k < SONGS && s_has[s_me][k] ? (uint32_t)k : LIB_NONE;
 }
-bool library_look(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->duration_ms = 200000 + id * 1000; return true; }
-bool library_get(uint32_t id, lib_track_t *t) { library_look(id, t); path_of(s_me, (int)id, t->path, sizeof t->path); strcpy(t->artist, "Some - One"); snprintf(t->title, sizeof t->title, "Song %u", (unsigned)id); return true; }
+bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->duration_ms = 200000 + id * 1000; path_of(s_me, (int)id, t->path, sizeof t->path); strcpy(t->artist, "Some - One"); snprintf(t->title, sizeof t->title, "Song %u", (unsigned)id); return true; }
 const char *library_path(uint32_t id, char *out) { path_of(s_me, (int)id, out, LIB_PATH_MAX); return out; }
 bool library_served(uint32_t id) { (void)id; return false; }
 bool library_lent(uint32_t id) { (void)id; return false; }
 bool library_track(uint32_t id, char *track) { track_of((int)id, track); return true; }
 uint32_t library_served_by(uint32_t id) { (void)id; return 0; }
+const char *library_title(uint32_t id, char *out) { (void)id; return strcpy(out, ""); }
 const char *library_text(uint32_t id, lib_text_t w) { (void)id; (void)w; return ""; }
 uint32_t library_count(void) { uint32_t n = 0; for (int k = 0; k < SONGS; k++) n += s_has[s_me][k]; return n; }
 

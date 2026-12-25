@@ -2,9 +2,9 @@
 /*
  * The library: every .mp3 / .m4a / .opus under /sdcard/TapeDeck/Library/, in any folders.
  *
- * Built for many thousands of songs. Tags are read once and kept in memory in a compact form
- * (some 200 bytes a song) and in /sdcard/TapeDeck/index.bin, so boot is one file read. Where a file is, is only
- * there: memory has its folder, and a number made of its path to know it by.
+ * Built for many thousands of songs. Tags are read once and kept in /sdcard/TapeDeck/index.bin, so boot is one file read.
+ * Memory has some 100 bytes a song: what the lists are made and sorted with. Paths and titles are only on the card,
+ * the titles once more in their order, in Tables/titles.tbl (lib/flow): a list by title reads them as they stand there.
  * library_scan() then compares the card with the index in the background: it only opens
  * new or changed files, and everything stays usable meanwhile.
  *
@@ -28,6 +28,9 @@ extern "C" {
 #endif
 
 #define LIB_NONE UINT32_MAX
+#define LIB_PATH_MAX 256
+#define LIB_TITLE_MAX 128
+#define LIB_ROOM ((char[LIB_TITLE_MAX]){ 0 })       /* for a title that is used at once: good to the end of the block */
 #define LIB_SERVED "sub:/"               /* "sub:/<album>/<song>", with the server's ids */
 
 typedef struct {
@@ -50,6 +53,7 @@ typedef struct {
 } lib_track_t;
 
 typedef struct {
+    bool     whole;             /* the last scan read all of the card: what isn't in the library isn't there */
     bool     scanning;
     uint32_t added;          /* songs read by this (or the last) scan */
     uint32_t removed;
@@ -72,11 +76,9 @@ void     library_status(lib_status_t *out);
 uint32_t library_count(void);
 /* pos-th track in browse order. false if out of range. */
 bool     library_at(uint32_t pos, lib_track_t *out);
-bool     library_get(uint32_t id, lib_track_t *out);         /* its path comes from the card: "" if that can't be read */
-bool     library_look(uint32_t id, lib_track_t *out);        /* the same without its path, so without the card: for what is only shown */
+bool     library_get(uint32_t id, lib_track_t *out);         /* path, title and size come from the card: "" and 0 if that can't be read */
 /* Where its file is, from the card. out: LIB_PATH_MAX. Returns out; "" if the id is unknown, the song has been gone for some time, or the
  * card can't be read */
-#define LIB_PATH_MAX 256
 const char *library_path(uint32_t id, char *out);
 bool     library_is_at(uint32_t id, const char *path);       /* that is its file, or was. Without the card, like library_find */
 uint64_t library_path_hash(uint32_t id);     /* FNV-1a of its path */
@@ -150,13 +152,16 @@ void     library_shelf_free(lib_shelf_t *s);
 /* The songs of item i: a pointer into s->ids, count in *n. */
 const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n);
 /* What item i is filed under ("" = no name). */
-const char *library_shelf_name(const lib_shelf_t *s, uint32_t i);
+const char *library_shelf_name(const lib_shelf_t *s, uint32_t i, char *out);      /* out: LIB_TITLE_MAX. Returns it */
 /* First item under a letter ('A'..'Z') or after it; anything else = the start. */
 uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
 
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
-typedef enum { LIB_TITLE, LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVER } lib_text_t;      /* FOLDER: its file's, without the / at the end. COVER: a served one's */
+typedef enum { LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVER } lib_text_t;      /* FOLDER: its file's, without the / at the end. COVER: a served one's */
 const char *library_text(uint32_t id, lib_text_t what);
+/* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
+const char *library_title(uint32_t id, char *out);
+void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */
 /* Whether its folder has songs of its album only, so that a cover.jpg there is that album's. artists: they are of several */
 bool     library_own_folder(uint32_t id, bool *artists);
@@ -169,6 +174,7 @@ uint32_t library_find_song(const char *artist, const char *title);   /* the firs
 /* Its files, the best first: on the card before a server's, whole, lossless, then the higher bitrate, then the one that was there
  * first. malloc'd; returns how many, 1 for most songs. */
 uint32_t library_files(uint32_t id, uint32_t **ids);
+uint32_t library_elsewhere(uint32_t id);     /* a lent song: the same one on this card or on the connected music server, or LIB_NONE */
 /* As text: SONG_ID_TEXT and FILE_ID_TEXT long. "" for what isn't there, and for a server's file */
 void     library_ids(const char *path, char *track, char *file);
 uint32_t library_find_track(const char *track);      /* the best file of the song with this ID */

@@ -358,9 +358,12 @@ static void tail_out(void);
 static bool open_track(uint32_t qpos, bool announce)
 {
     close_track();
-    const uint32_t id = queue_id(qpos);
-    uint32_t qlen = queue_len();
+    uint32_t id = queue_id(qpos), qlen = queue_len();
     if (id == QUEUE_NONE) return false;
+    if (library_lent(id) && !decks_reach(id)) {               /* the music server's, perhaps; else a deck may have to be woken */
+        const uint32_t other = library_elsewhere(id);
+        if (other != LIB_NONE) queue_be(qpos, id = other);
+    }
     /* said before looking: a workbench job takes a song out of the library, then checks that it isn't
      * this one, then deletes the file */
     s_cur_id = id;
@@ -905,7 +908,7 @@ static bool build_queue(uint32_t first, bool shuffle)
         len = library_queue(q, n, shuffle, esp_random(), first);
     }
     uint32_t k = 0;                                       /* without those of a Tape Deck that isn't here now */
-    for (uint32_t i = 0; i < len; i++) if (q[i] == first || !library_lent(q[i]) || decks_reach(q[i])) q[k++] = q[i];
+    for (uint32_t i = 0; i < len; i++) if (q[i] == first || !library_lent(q[i]) || decks_reach(q[i]) || library_elsewhere(q[i]) != LIB_NONE) q[k++] = q[i];
     if (k) len = k;                                       /* none can be had: it says so */
     queue_set(q, len, first);
     s_leaves = false;
@@ -1287,6 +1290,11 @@ static bool lent_came(void)
     if (is == DECKS_HERE && open_track(queue_pos(), true) && s_cur.r) {
         if (at) seek_to(at);
         return true;
+    }
+    const uint32_t other = library_elsewhere(s_cur.t.id);      /* it was there just now, but isn't any more */
+    if (other != LIB_NONE) {
+        queue_be(queue_pos(), other);
+        if (open_track(queue_pos(), true)) return true;
     }
     td_cant_play_t no = { .served = true, .deck = true, .trouble = RADIO_NO_ANSWER };
     strlcpy(no.title, s_cur.t.title, sizeof no.title);

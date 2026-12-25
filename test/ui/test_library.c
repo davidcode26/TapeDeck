@@ -109,7 +109,7 @@ static void shelves(void)
     tap_text("FM Summer"); run(600); covers(); shot("lib_case");
     OK(sees("Midnight Static") && sees("ADD TO MIX"));
     tap_text("Porch Light"); run(300);
-    OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_text(WITH(td_list_req_t)->first, LIB_TITLE), "Porch Light Avenue in the Rain"));
+    OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_title(WITH(td_list_req_t)->first, LIB_ROOM), "Porch Light Avenue in the Rain"));
     tap_text("ADD TO MIX"); OK(sees("IN YOUR MIX"));
     s_last = -1; tap_text(LV_SYMBOL_LEFT "  BACK"); run(500);                              /* one step, not to the deck */
     OK(quiet() && !sees("Midnight Static") && sees("MIX:  2 songs")); shot("lib_mix");
@@ -135,19 +135,19 @@ static void searching(void)
     ui_show_browse(); run(400); view("ALBUMS"); run(400);
     s_last = -1; tap_text("SEARCH"); run(300); OK(sees("Type a part of")); shot("search_empty");
     tap(WIDE(110), 285); run(300); OK(!sees("Type a part of"));                                    /* the keyboard's own keys */
-    tap(RIGHT(683), 24); run(300); OK(sees("Type a part of"));                                     /* the cross */
+    tap(RIGHT(733), 24); run(300); OK(sees("Type a part of"));                                     /* the cross */
     type("har"); shot("search_words"); OK(sees("Harbour Lights") && sees("Copper Harbour") && !sees("Analog Hearts"));
-    tap_text("Copper Harbour"); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_text(WITH(td_list_req_t)->first, LIB_TITLE), "Copper Harbour"));
+    tap_text("Copper Harbour"); OK(posted(TD_EVT_UI_PLAY_LIST) && WITH(td_list_req_t)->n == 2 && !strcmp(library_title(WITH(td_list_req_t)->first, LIB_ROOM), "Copper Harbour"));
     ui_browse_mark_playing(library_find_song("Winter Parade", "Copper Harbour")); run(100); OK(sees("Harbour Lights")); shot("search_plays");      /* it stays */
     tap(MID(362), 78); run(100); OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->n == 1);
-    tap(RIGHT(683), 24); type("bjork"); OK(sees("Artist") && sees("Hopp")); shot("search_artist");
+    tap(RIGHT(733), 24); type("bjork"); OK(sees("Artist") && sees("Hopp")); shot("search_artist");
     tap(WIDE(768), 455); run(300); shot("search_no_keys"); OK(sees("Hopp"));                       /* the keyboard's OK: away with it */
     tap(300, 24); run(300); type("x"); OK(sees("Nothing like that")); shot("search_none");
-    tap(RIGHT(683), 24); type("seafoam"); tap_text("Artist"); run(600); OK(sees("Harbour Lights") && sees("BACK TO RACK")); shot("search_to_artist");      /* one album: its case */
+    tap(RIGHT(733), 24); type("seafoam"); tap_text("Artist"); run(600); OK(sees("Harbour Lights") && sees("BACK TO RACK")); shot("search_to_artist");      /* one album: its case */
     tap_text("BACK TO RACK"); run(400); OK(sees("Winter Parade"));
-    tap_text("SEARCH"); run(300); OK(sees("Artist")); tap(RIGHT(683), 24); type("fm"); tap_text("Album"); run(600); OK(sees("Midnight Static")); shot("search_to_album");      /* the words had stayed */
+    tap_text("SEARCH"); run(300); OK(sees("Artist")); tap(RIGHT(733), 24); type("fm"); tap_text("Album"); run(600); OK(sees("Midnight Static")); shot("search_to_album");      /* the words had stayed */
     tap_text(LV_SYMBOL_LEFT "  BACK"); run(400); OK(!sees("Midnight Static"));
-    tap_text("SEARCH"); run(300); tap(RIGHT(683), 24); run(200); tap(134, 24); run(300); OK(quiet() && !sees("Type a part of"));
+    tap_text("SEARCH"); run(300); tap(RIGHT(733), 24); run(200); tap(134, 24); run(300); OK(quiet() && !sees("Type a part of"));
     tap_text("SEARCH"); run(300); tap(48, 24); run(300); OK(posted(TD_EVT_UI_DECK) && !sees("Type a part of"));
     tap_text("PUT ALL BACK"); run(200); s_last = -1; ui_browse_mark_playing(LIB_NONE);
 }

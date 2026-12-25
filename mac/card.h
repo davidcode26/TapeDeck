@@ -1,5 +1,5 @@
 #pragma once
-/* The card's files. On the board ESP-IDF leads the C library's file calls to FatFs; here these macros do, for the deck's own
+/* The card's files. On the board ESP-IDF leads the C library's file calls to FatFs; here these macros lead them to card.c, for the deck's own
  * code only. Paths are /sdcard/... as on the board. */
 #include <dirent.h>
 #include <stdio.h>
@@ -35,7 +35,7 @@ int   card_closedir(DIR *d);
 #define opendir(p)      card_opendir(p)
 #define readdir(d)      card_readdir(d)
 #define closedir(d)     card_closedir(d)
-/* and what goes to FatFs directly, to folder.c: a folder of the Mac can be in the card's place */
+/* and what goes to FatFs directly, to folder.c */
 #define f_open      dk_open
 #define f_close     dk_close
 #define f_read      dk_read

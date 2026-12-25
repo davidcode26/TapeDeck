@@ -5,7 +5,7 @@
  *   all else                  the app's private folder: the index, covers, history, half-made recordings
  *
  * FatFs's structures are used for ordinary files, so that the deck's code needn't know. Dates are kept as FatFs has them, to two
- * seconds: that way a card that was copied here looks unchanged to the library, and nothing has to be read again. */
+ * seconds, as the library's index has always had them. */
 #include "folder.h"
 #include <CoreFoundation/CoreFoundation.h>
 #include <copyfile.h>
@@ -24,7 +24,6 @@
 #define TAPES "0:/TapeDeck/Tapes"
 #define LONG  1400
 static char s_dir[1024], s_own[256];
-static bool s_on;
 static FATFS s_none = { .fs_type = FS_EXFAT };          /* files of any size */
 
 static bool in(const char *p, const char *dir, const char **rest)
@@ -62,7 +61,6 @@ static FRESULT is(bool ok)
 #define FD(f) ((int)(f)->obj.sclust)
 FRESULT dk_open(FIL *f, const TCHAR *path, BYTE how)
 {
-    if (!s_on) return f_open(f, path, how);
     char p[LONG];
     const bool put = how & FA_WRITE;
     const int fd = open(at(p, path), (put ? O_RDWR : O_RDONLY) | O_CLOEXEC | (how & (FA_CREATE_NEW | FA_CREATE_ALWAYS | FA_OPEN_ALWAYS) ? O_CREAT : 0)
@@ -77,10 +75,9 @@ FRESULT dk_open(FIL *f, const TCHAR *path, BYTE how)
     f->flag = how;
     return FR_OK;
 }
-FRESULT dk_close(FIL *f) { if (!s_on) return f_close(f); const int fd = FD(f); f->obj.fs = NULL; return is(!close(fd)); }
+FRESULT dk_close(FIL *f) { const int fd = FD(f); f->obj.fs = NULL; return is(!close(fd)); }
 FRESULT dk_read(FIL *f, void *b, UINT n, UINT *got)
 {
-    if (!s_on) return f_read(f, b, n, got);
     *got = 0;
     while (*got < n) {
         const ssize_t k = pread(FD(f), (char *)b + *got, n - *got, (off_t)f->fptr);
@@ -93,7 +90,6 @@ FRESULT dk_read(FIL *f, void *b, UINT n, UINT *got)
 }
 FRESULT dk_write(FIL *f, const void *b, UINT n, UINT *put)
 {
-    if (!s_on) return f_write(f, b, n, put);
     *put = 0;
     if (!(f->flag & FA_WRITE)) return FR_DENIED;
     while (*put < n) {
@@ -111,7 +107,6 @@ FRESULT dk_write(FIL *f, const void *b, UINT n, UINT *put)
 }
 FRESULT dk_lseek(FIL *f, FSIZE_t to)
 {
-    if (!s_on) return f_lseek(f, to);
     if (f->cltbl && to == CREATE_LINKMAP) return FR_OK;                         /* the Mac finds its way */
     if (to > f->obj.objsize) {
         if (!(f->flag & FA_WRITE)) to = f->obj.objsize;
@@ -123,13 +118,12 @@ FRESULT dk_lseek(FIL *f, FSIZE_t to)
 }
 FRESULT dk_truncate(FIL *f)
 {
-    if (!s_on) return f_truncate(f);
     if (!(f->flag & FA_WRITE)) return FR_DENIED;
     if (ftruncate(FD(f), (off_t)f->fptr)) return is(false);
     f->obj.objsize = f->fptr;
     return FR_OK;
 }
-FRESULT dk_sync(FIL *f) { return s_on ? is(!fsync(FD(f))) : f_sync(f); }
+FRESULT dk_sync(FIL *f) { return is(!fsync(FD(f))); }
 
 /* ---- folders and names ---- */
 static void about(FILINFO *i, const struct stat *st)
@@ -153,7 +147,6 @@ static void one_way(char *o, size_t cap, const char *name)
 }
 FRESULT dk_opendir(FF_DIR *d, const TCHAR *path)
 {
-    if (!s_on) return f_opendir(d, path);
     char p[LONG];
     const char *rest;
     memset(d, 0, sizeof *d);
@@ -162,10 +155,9 @@ FRESULT dk_opendir(FF_DIR *d, const TCHAR *path)
     d->dptr = in(path, LIB, &rest) && (!*rest || !strcmp(rest, "/"));
     return FR_OK;
 }
-FRESULT dk_closedir(FF_DIR *d) { if (!s_on) return f_closedir(d); DIR *m = (DIR *)(void *)d->dir; d->dir = NULL; return is(!closedir(m)); }
+FRESULT dk_closedir(FF_DIR *d) { DIR *m = (DIR *)(void *)d->dir; d->dir = NULL; return is(!closedir(m)); }
 FRESULT dk_readdir(FF_DIR *d, FILINFO *i)
 {
-    if (!s_on) return f_readdir(d, i);
     DIR *m = (DIR *)(void *)d->dir;
     if (!i) { rewinddir(m); return FR_OK; }
     for (;;) {
@@ -181,11 +173,10 @@ FRESULT dk_readdir(FF_DIR *d, FILINFO *i)
         return FR_OK;
     }
 }
-FRESULT dk_mkdir(const TCHAR *path) { char p[LONG]; return s_on ? is(!mkdir(at(p, path), 0755)) : f_mkdir(path); }
-FRESULT dk_unlink(const TCHAR *path) { char p[LONG]; return s_on ? is(!remove(at(p, path))) : f_unlink(path); }
+FRESULT dk_mkdir(const TCHAR *path) { char p[LONG]; return is(!mkdir(at(p, path), 0755)); }
+FRESULT dk_unlink(const TCHAR *path) { char p[LONG]; return is(!remove(at(p, path))); }
 FRESULT dk_stat(const TCHAR *path, FILINFO *i)
 {
-    if (!s_on) return f_stat(path, i);
     char p[LONG];
     struct stat st;
     if (stat(at(p, path), &st)) return is(false);
@@ -205,7 +196,6 @@ static bool put_at(const char *from, const char *to)    /* never over one that i
 }
 FRESULT dk_rename(const TCHAR *from, const TCHAR *to)
 {
-    if (!s_on) return f_rename(from, to);
     char p[LONG], q[LONG], part[LONG + 8];
     at(p, from);
     at(q, to);
@@ -225,6 +215,12 @@ FRESULT dk_rename(const TCHAR *from, const TCHAR *to)
     return is(ok);
 }
 
+/* the deck's bigfile.c takes its memory from FatFs */
+void *ff_memalloc(size_t n);
+void ff_memfree(void *p);
+void *ff_memalloc(size_t n) { return malloc(n); }
+void ff_memfree(void *p) { free(p); }
+
 /* ---- in use ---- */
 static bool folders(const char *dir, const char *own)
 {
@@ -243,7 +239,7 @@ bool folder_use(const char *dir, const char *own)
     if (access(dir, W_OK) || !folders(dir, own)) return false;
     snprintf(s_dir, sizeof s_dir, "%s", dir);
     snprintf(s_own, sizeof s_own, "%s", own);
-    return s_on = true;
+    return true;
 }
 bool folder_space(uint64_t *total, uint64_t *free_bytes)
 {
@@ -252,67 +248,4 @@ bool folder_space(uint64_t *total, uint64_t *free_bytes)
     *total = (uint64_t)s.f_blocks * s.f_bsize;
     *free_bytes = (uint64_t)s.f_bavail * s.f_bsize;
     return true;
-}
-
-/* ---- a card's songs and all into it ---- */
-typedef struct { const char *dir, *own; uint64_t done, all; int *kept; void (*part)(double); BYTE *b; } fill_t;
-#define PIECE (1 << 20)
-static bool fill_file(fill_t *t, const char *from, const FILINFO *i)
-{
-    char to[LONG], part[LONG + 8];
-    struct stat st;
-    where(to, from, t->dir, t->own);
-    if (!lstat(to, &st)) {
-        if (!S_ISREG(st.st_mode) || (uint64_t)st.st_size != i->fsize) (*t->kept)++;
-        t->done += i->fsize;
-        return true;
-    }
-    snprintf(part, sizeof part, "%.*s/.%s.part", (int)(strrchr(to, '/') - to), to, strrchr(to, '/') + 1);
-    FIL *f = calloc(1, sizeof *f);
-    bool ok = f && f_open(f, from, FA_READ) == FR_OK;
-    const int fd = ok ? open(part, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644) : -1;
-    for (UINT n = PIECE; fd >= 0 && ok && n == PIECE;) {
-        ok = f_read(f, t->b, PIECE, &n) == FR_OK && write(fd, t->b, n) == (ssize_t)n;
-        t->done += n;
-        t->part(t->all ? (double)t->done / (double)t->all : 0);
-    }
-    if (ok) f_close(f);
-    free(f);
-    struct tm m = { .tm_mday = i->fdate & 31, .tm_mon = (i->fdate >> 5 & 15) - 1, .tm_year = (i->fdate >> 9) + 80, .tm_hour = i->ftime >> 11, .tm_min = i->ftime >> 5 & 63, .tm_sec = (i->ftime & 31) * 2 };
-    const struct timespec when = { .tv_sec = timegm(&m) };
-    ok = ok && fd >= 0 && !fstat(fd, &st) && (uint64_t)st.st_size == i->fsize && !futimens(fd, (struct timespec[2]){ when, when });
-    if (fd >= 0 && close(fd)) ok = false;
-    ok = ok && put_at(part, to);
-    if (!ok) { fprintf(stderr, "folder: %s: %s\n", from, strerror(errno)); if (fd >= 0) unlink(part); }
-    return ok;
-}
-static bool fill_dir(fill_t *t, char *path, int deep)   /* path: room for LONG */
-{
-    FF_DIR *d = calloc(1, sizeof *d);
-    FILINFO *i = calloc(1, sizeof *i);
-    const size_t n = strlen(path);
-    bool ok = d && i && deep < 40 && f_opendir(d, path) == FR_OK;
-    const bool open = ok;
-    while (ok && (ok = f_readdir(d, i) == FR_OK) && i->fname[0]) {
-        if (n + strlen(i->fname) + 2 > LONG) { ok = false; break; }
-        snprintf(path + n, LONG - n, "/%s", i->fname);
-        if (i->fattrib & AM_DIR) {
-            char to[LONG];
-            ok = (!mkdir(where(to, path, t->dir, t->own), 0755) || errno == EEXIST) && fill_dir(t, path, deep + 1);
-        } else ok = fill_file(t, path, i);
-        path[n] = 0;
-    }
-    if (open) f_closedir(d);
-    free(d);
-    free(i);
-    return ok;
-}
-bool folder_fill(const char *dir, const char *own, uint64_t bytes, int *kept, void (*part)(double))
-{
-    fill_t t = { .dir = dir, .own = own, .all = bytes, .kept = kept, .part = part, .b = malloc(PIECE) };
-    char path[LONG] = "0:/TapeDeck";
-    *kept = 0;
-    const bool ok = t.b && folders(dir, own) && fill_dir(&t, path, 0);
-    free(t.b);
-    return ok;
 }

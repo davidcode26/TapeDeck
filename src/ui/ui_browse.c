@@ -1,3 +1,4 @@
+#include "ui/ui_parts.h"
 #include "ui/ui_dial.h"
 #include "ui/ui_browse.h"
 #include "ui/ui_delete.h"
@@ -322,6 +323,12 @@ static bool out_of_reach(const uint32_t *ids, uint32_t n)
 static void fade(lv_obj_t *o, bool pale) { lv_obj_set_style_opa(o, pale ? LV_OPA_50 : LV_OPA_COVER, 0); }
 
 /* 0: all of them are on the card, 1: some, 2: none */
+static const char *sign_of(const uint32_t *ids, uint32_t n)         /* some of the server's among them: that one */
+{
+    const char *s = "";
+    for (uint32_t i = 0; i < n; i++) if (library_served(ids[i])) { s = up_sign(ids[i]); if (!library_lent(ids[i])) break; }
+    return s;
+}
 static int served_of(const uint32_t *ids, uint32_t n)
 {
     uint32_t k = 0;
@@ -388,7 +395,7 @@ static void spine_fill(spine_t *s, uint32_t i)
     } else {
         const lib_shelf_t *sh = shelf();
         ids = library_shelf_songs(sh, i, &n);
-        name = library_shelf_name(sh, i);
+        name = library_shelf_name(sh, i, LIB_ROOM);
         s->rep = ids[0];
         for (uint32_t k = 1; k < n && k < 40 && !*library_text(s->rep, LIB_ALBUM); k++) s->rep = ids[k];
         static const char *const none[] = { "Unknown Artist", "Loose songs", "No genre", "Untitled" };
@@ -399,7 +406,7 @@ static void spine_fill(spine_t *s, uint32_t i)
             bool mixed = library_text(ids[n - 1], LIB_ARTIST) != ar || library_text(ids[n / 2], LIB_ARTIST) != ar;
             snprintf(sub, sizeof sub, "%s", mixed ? "Various artists" : ar);
             lib_track_t t;
-            if (sh->by == LIB_BY_PLAYS && library_look(ids[0], &t)) snprintf(sub, sizeof sub, "%u play%s  •  %s", (unsigned)t.plays, t.plays == 1 ? "" : "s", ar);
+            if (sh->by == LIB_BY_PLAYS && library_get(ids[0], &t)) snprintf(sub, sizeof sub, "%u play%s  •  %s", (unsigned)t.plays, t.plays == 1 ? "" : "s", ar);
         } else {
             snprintf(sub, sizeof sub, "%u song%s", (unsigned)n, n == 1 ? "" : "s");
         }
@@ -408,7 +415,7 @@ static void spine_fill(spine_t *s, uint32_t i)
     }
     if (from) {
         char t[sizeof sub];
-        snprintf(t, sizeof t, LV_SYMBOL_WIFI "  %.140s", sub);
+        snprintf(t, sizeof t, "%s%.140s", ids ? sign_of(ids, n) : LV_SYMBOL_WIFI "  ", sub);
         memcpy(sub, t, sizeof sub);
     }
     lv_obj_set_style_bg_color(s->box, from == 2 ? C_SERVED : C_PAPER, 0);
@@ -564,7 +571,7 @@ static void case_rows(void)
         lv_obj_set_pos(r->row, r->i & 1 ? CASE_W - CASE_CW : 0, (int32_t)(r->i / 2 * CASE_RH));
         uint32_t id = b.cas_ids[r->i];
         lib_track_t t;
-        if (!library_look(id, &t)) { ui_label(r->title, "(gone)"); ui_label(r->dur, ""); lv_obj_set_style_bg_color(r->row, C_PAPER, 0); lv_obj_set_hidden(r->info, true); continue; }
+        if (!library_get(id, &t)) { ui_label(r->title, "(gone)"); ui_label(r->dur, ""); lv_obj_set_style_bg_color(r->row, C_PAPER, 0); lv_obj_set_hidden(r->info, true); continue; }
         lv_obj_set_hidden(r->info, false);
         char no[8], d[16], title[170];
         snprintf(no, sizeof no, "%u", (unsigned)(r->i + 1));
@@ -572,7 +579,7 @@ static void case_rows(void)
         ui_clock(d, sizeof d, t.duration_ms + 500);
         bool now = id == b.playing_id;
         char line[sizeof d + sizeof t.artist + 24];
-        snprintf(line, sizeof line, "%s%s%s%s", t.served ? LV_SYMBOL_WIFI "  " : "", d, b.cas_mixed ? "  ·  " : "", b.cas_mixed ? t.artist : "");
+        snprintf(line, sizeof line, "%s%s%s%s", up_sign(id), d, b.cas_mixed ? "  ·  " : "", b.cas_mixed ? t.artist : "");
         ui_label(r->no, now ? LV_SYMBOL_PLAY : no);
         ui_label(r->title, title);
         ui_label(r->dur, line);
@@ -636,7 +643,7 @@ static void case_count(void)
     char s[240], away[60] = "", other[60] = "";
     if (b.cas_away) snprintf(away, sizeof away, sv_connected() && sv_state(SV_LIBRARY) == SV_FINE ? "  ·  %u not on this server" : "  ·  %u more on a server", (unsigned)b.cas_away);
     if (b.cas_else) snprintf(other, sizeof other, "  ·  %u on another Tape Deck", (unsigned)b.cas_else);
-    snprintf(s, sizeof s, "%s%s%s%u song%s%s%s", served_of(b.cas_ids, b.cas_n) ? LV_SYMBOL_WIFI "  " : "", b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s", away, other);
+    snprintf(s, sizeof s, "%s%s%s%u song%s%s%s", sign_of(b.cas_ids, b.cas_n), b.cas_from, b.cas_from[0] ? "  ·  " : "", (unsigned)b.cas_n, b.cas_n == 1 ? "" : "s", away, other);
     ui_label(b.cas_sub, s);
     case_get();
     lv_obj_set_height(b.cas_space, (int32_t)((b.cas_n + 1) / 2 * CASE_RH));
@@ -832,7 +839,7 @@ static void open_item(uint32_t i)
     library_shelf_free(&b.sub);
     if (!library_shelf(LIB_BY_ALBUM, ids, n, &b.sub)) return;
     if (b.sub.ng == 1) { case_open_album(b.sub.ids, b.sub.n); return; }
-    const char *name = library_shelf_name(&b.shelf, i);
+    const char *name = library_shelf_name(&b.shelf, i, LIB_ROOM);
     b.top_pos = b.pos;
     b.drilled = true;
     b.pos = 0;
@@ -1382,7 +1389,7 @@ static void build_rack(void)
             s->img = lv_image_create(s->box);
             lv_image_set_src(s->img, &s->dsc);
             s->title = mk_label(s->box, 58, 2, FACE_W - 12 - 58 - TAB_W - 4, &lv_font_montserrat_20, C_INK, "");
-            s->sub = mk_label(s->box, 58, 26, FACE_W - 12 - 58 - TAB_W - 4, &lv_font_montserrat_14, C_PENCIL, "");
+            s->sub = mk_label(s->box, 58, 26, FACE_W - 12 - 58 - TAB_W - 4, up_font_14(), C_PENCIL, "");
             s->info = ui_details_button(s->box, FACE_W - 12 - TAB_W - INFO_W + 2, 0, INFO_W, ROW_H - 4, C_PENCIL, NULL, NULL);     /* rack_tap() */
             s->tab = mk_tab(s->box, FACE_W - 12 - TAB_W + 2, 4, TAB_W - 6, ROW_H - 12);
         }
@@ -1449,7 +1456,7 @@ static void build_case(void)
     b.cas_title = mk_label(card, 14, 15, CASE_W - 84, &lv_font_montserrat_20, C_INK, "");
     b.cas_pen = mk_btn(card, CASE_W - 58, 14, 46, 42, LV_SYMBOL_EDIT, NULL, on_case_pen, NULL);
     b.cas_get = mk_btn(card, CASE_W - 206, 14, 142, 42, "", &b.cas_get_l, on_case_get, NULL);
-    b.cas_sub = mk_label(card, 14, 40, CASE_W - 84, &lv_font_montserrat_14, C_PENCIL, "");
+    b.cas_sub = mk_label(card, 14, 40, CASE_W - 84, up_font_14(), C_PENCIL, "");
     b.cas_list = mk_box(card, 0, 62, CASE_W, 284, C_PAPER);
     lv_obj_set_scrollable(b.cas_list, true);
     lv_obj_set_clickable(b.cas_list, true);
@@ -1470,7 +1477,7 @@ static void build_case(void)
 #endif
         r->no = mk_label(r->row, 12, 27, 40, &lv_font_montserrat_14, C_PENCIL, "");
         r->title = mk_label(r->row, 12, 4, CASE_CW - 100, &lv_font_montserrat_20, C_INK, "");
-        r->dur = mk_label(r->row, 54, 27, CASE_CW - 54 - 90, &lv_font_montserrat_14, C_PENCIL, "");
+        r->dur = mk_label(r->row, 54, 27, CASE_CW - 54 - 90, up_font_14(), C_PENCIL, "");
         r->info = ui_details_button(r->row, CASE_CW - 90, 0, 40, CASE_RH - 1, C_PENCIL, on_row_info, r);
         r->tab = mk_tab(r->row, CASE_CW - 48, 4, 42, CASE_RH - 10);
         lv_obj_set_clickable(r->tab, true);
@@ -1500,9 +1507,9 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_align(mk_label(b.view_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     lv_obj_set_style_pad_all(b.view_btn, 0, 0);
     mk_btn(bar, 346, 4, 110, 40, LV_SYMBOL_KEYBOARD "  SEARCH", NULL, on_search, NULL);
-    b.spk_open = mk_btn(bar, 462, 4, 244 + UI_MORE, 40, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
+    b.spk_open = mk_btn(bar, 462, 4, 294 + UI_MORE, 40, "", &b.spk_open_l, on_side, NULL);     /* right of it: the battery */
     lv_obj_set_style_pad_all(b.spk_open, 0, 0);
-    lv_obj_set_width(b.spk_open_l, 194 + UI_MORE);
+    lv_obj_set_width(b.spk_open_l, 244 + UI_MORE);
     lv_obj_align(b.spk_open_l, LV_ALIGN_LEFT_MID, 28, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 7, 0);
     lv_obj_align(mk_label(b.spk_open, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);

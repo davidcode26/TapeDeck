@@ -103,15 +103,15 @@ int main(int argc, char **argv)
     /* shelves */
     lib_shelf_t sh, in;
     CHECK(library_shelf(LIB_BY_GENRE, NULL, 0, &sh) && sh.n == 5);
-    CHECK(!strcmp(library_shelf_name(&sh, 0), "Synthpop"));
-    CHECK(sh.ng == 1 || (sh.ng == 2 && !*library_shelf_name(&sh, 1)));          /* no genre: last */
+    CHECK(!strcmp(library_shelf_name(&sh, 0, LIB_ROOM), "Synthpop"));
+    CHECK(sh.ng == 1 || (sh.ng == 2 && !*library_shelf_name(&sh, 1, LIB_ROOM)));          /* no genre: last */
     library_shelf_free(&sh);
     CHECK(library_shelf(LIB_BY_ARTIST, NULL, 0, &sh));
     uint32_t dt = library_shelf_letter(&sh, 'D');
-    CHECK(!strcmp(library_shelf_name(&sh, dt), "The Dial Tones") && library_shelf_letter(&sh, '#') == 0);
+    CHECK(!strcmp(library_shelf_name(&sh, dt, LIB_ROOM), "The Dial Tones") && library_shelf_letter(&sh, '#') == 0);
     const uint32_t *songs = library_shelf_songs(&sh, dt, &n);
     CHECK(n == 4 && library_shelf(LIB_BY_ALBUM, songs, n, &in) && in.n == 4);
-    for (uint32_t i = 0; i < in.ng; i++) { uint32_t c; library_shelf_songs(&in, i, &c); printf("  %s: %u\n", library_shelf_name(&in, i), c); }
+    for (uint32_t i = 0; i < in.ng; i++) { uint32_t c; library_shelf_songs(&in, i, &c); printf("  %s: %u\n", library_shelf_name(&in, i, LIB_ROOM), c); }
     CHECK(in.ng == 4);                          /* the same two albums, each in two folders */
     library_shelf_free(&in);
     library_shelf_free(&sh);

@@ -56,7 +56,9 @@ static const item_t k_items[] = {
     { "DECK", "Deck sounds", TD_SET_SOUNDS, 3, { "Off", "Low", "High" }, { 0, 1, 2 } },
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
     { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
+#ifndef TD_NET                              /* the apps use the network that is there */
     { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
+#endif
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { NULL, "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
 #ifndef TD_STORE                            /* there the first is always on, the second always off */
@@ -319,7 +321,7 @@ lv_obj_t *ui_settings_create(void)
     txt(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
 
     lv_obj_t *wb = lv_button_create(bar);
-    lv_obj_set_pos(wb, 540 + UI_MORE, 8);
+    lv_obj_set_pos(wb, 590 + UI_MORE, 8);
     lv_obj_set_size(wb, 160, 32);
     lv_obj_set_style_bg_color(wb, C_FACE, 0);
     lv_obj_set_style_border_width(wb, 1, 0);
@@ -328,7 +330,7 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_add_event_cb(wb, on_bench, LV_EVENT_CLICKED, NULL);
     lv_obj_center(txt(wb, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_EDIT "  WORKBENCH"));
 #ifdef TD_ABOUT
-    lv_obj_t *ab = up_button(bar, 412 + UI_MORE, 8, 120, 32, "ABOUT", NULL, on_about, NULL);
+    lv_obj_t *ab = up_button(bar, 462 + UI_MORE, 8, 120, 32, "ABOUT", NULL, on_about, NULL);
     lv_obj_set_style_radius(ab, lv_obj_get_style_radius(wb, 0), 0);
 #endif
 

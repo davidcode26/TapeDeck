@@ -69,7 +69,7 @@ void ui_delete_song(uint32_t id, void (*done)(uint32_t id))
     library_path(id, s.what.path);
     s.id = id;
     s.done = done;
-    snprintf(q, sizeof q, "Delete %.120s?", library_text(id, LIB_TITLE));
+    snprintf(q, sizeof q, "Delete %.120s?", library_title(id, LIB_ROOM));
     if (tapes) snprintf(on, sizeof on, " and off %u tape%s", (unsigned)tapes, tapes == 1 ? "" : "s");
     snprintf(t, sizeof t, "The song goes off the card%s.\nThere is no way to get it back.", on);
     lv_obj_t *note = question(q, t);

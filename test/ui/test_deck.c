@@ -8,8 +8,8 @@ static void keys(void)
     shot("deck_stopped");
     OK(sees("798 h of blank tape") && !sees("SD "));
     s_last = -1;
-    tap(RIGHT(632), 24); OK(posted(TD_EVT_UI_HISTORY));
-    tap(RIGHT(684), 24); OK(posted(TD_EVT_UI_SETTINGS));
+    tap(RIGHT(682), 24); OK(posted(TD_EVT_UI_HISTORY));
+    tap(RIGHT(734), 24); OK(posted(TD_EVT_UI_SETTINGS));
     tap_nth(LV_SYMBOL_PLAY, 0); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);
     tap_text(LV_SYMBOL_EJECT); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_STOP);
     tap(66, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
@@ -234,9 +234,9 @@ static void microphones(void)
     ui_set_monitor(MON_OFF); s_last = -1;
     /* its level is set from the top bar only */
     s_last = -1; tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS)); ui_show_levels(); run(300); shot("mic_levels");
-    tap(MID(404), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
-    tap(MID(594), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
-    tap(300, 300); run(200); OK(quiet()); tap(MID(404), 86); OK(quiet());                          /* beside it: gone */
+    tap(MID(433), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
+    tap(MID(623), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
+    tap(300, 300); run(200); OK(quiet()); tap(MID(433), 86); OK(quiet());                          /* beside it: gone */
     s_cfg.mic_auto = false; ui_settings_changed(); s_loud = true; run(400); shot("mic_too_loud");
     OK(sees("TOO LOUD: turn it down") && !sees("The last 5 s"));         /* there is room for one of them */
     run(2000); OK(!sees("TOO LOUD") && sees("The last 5 s"));
@@ -302,7 +302,7 @@ static void dark(void)
     snprintf(np.title, sizeof np.title, "Three"); ui_set_now_playing(&np); run(3000); OK(!ui_is_dark());
     tap(600, 200); run(30000); OK(!ui_is_dark()); run(35000); OK(ui_is_dark());      /* touched meanwhile: a minute */
     s_last = -1;
-    tap(RIGHT(684), 24); run(300); OK(!ui_is_dark() && quiet());
+    tap(RIGHT(734), 24); run(300); OK(!ui_is_dark() && quiet());
     s_on_battery = false;
     run(20000);
 }
@@ -342,7 +342,7 @@ static void phones(void)
     /* a new one wants in: nothing else can be pressed until that is answered */
     ui_set_pairing(false); ui_ask_phone(&p); run(300); shot("phone_ask");
     s_last = -1;
-    tap(RIGHT(684), 24); OK(quiet());
+    tap(RIGHT(734), 24); OK(quiet());
     tap_text("ALLOW"); OK(posted(TD_EVT_UI_PHONE) && WITH(td_answer_t)->yes && WITH(td_answer_t)->bda[0] == 1);
     ui_ask_phone(&p); run(200);
     s_last = -1;
@@ -367,16 +367,16 @@ static void next(void)
     app_settings()->rec_source = from; state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(400);
     tap_text("NEXT"); run(400); shot("next_list");
     OK(sees("THIS TAPE"));
-    tap_text(library_text(third, LIB_TITLE)); run(400);
+    tap_text(library_title(third, LIB_ROOM)); run(400);
     OK(s_jump_at == 3 && s_jump_id == third);
     queue_go(4); run(400); shot("next_middle"); OK(sees("3 to come"));
-    s_jump_at = 99; tap_text(library_text(fourth, LIB_TITLE)); run(200); OK(s_jump_at == 99);        /* the one that plays */
-    tap_text(library_text(third, LIB_TITLE)); run(200); OK(s_jump_at == 3 && s_jump_id == third);     /* back to one before it */
+    s_jump_at = 99; tap_text(library_title(fourth, LIB_ROOM)); run(200); OK(s_jump_at == 99);        /* the one that plays */
+    tap_text(library_title(third, LIB_ROOM)); run(200); OK(s_jump_at == 3 && s_jump_id == third);     /* back to one before it */
     ui_flash("The workbench has finished a job"); run(300); shot("next_flash");
     OK(sees("The workbench has finished a job"));
     run(6000);
     queue_go(n - 1); run(400); shot("next_last");
-    OK(sees("The last song") && sees(library_text(third, LIB_TITLE)));            /* those before it are there too */
+    OK(sees("The last song") && sees(library_title(third, LIB_ROOM)));            /* those before it are there too */
     tap_text(LV_SYMBOL_CLOSE); run(300);
     OK(!sees("THIS TAPE") && sees("End of the tape") && sees("8 / 8"));
     tap_text("End of the tape"); run(300); OK(sees("THIS TAPE"));

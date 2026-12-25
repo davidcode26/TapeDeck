@@ -170,6 +170,8 @@ bool library_get(uint32_t id, lib_track_t *t)
     return true;
 }
 static _Atomic bool s_here, s_off; static _Atomic uint32_t s_want[2];
+static uint32_t s_other = LIB_NONE;          /* the music server has GONE's song, too */
+uint32_t library_elsewhere(uint32_t id) { return id == GONE ? s_other : LIB_NONE; }
 bool library_lent(uint32_t id) { return id == LENT || id == GONE; }
 bool library_served(uint32_t id) { return id == SERVED || library_lent(id); }
 void decks_want(uint32_t now, uint32_t next) { s_want[0] = now; s_want[1] = next; }
@@ -426,6 +428,10 @@ int main(int argc, char **argv)
     CHECK(player_play_list(some, 4, LIB_NONE, false) == ESP_OK); SOON(s_song == WAV); SOON(s_state == TD_PLAY_PLAYING); player_next(); SOON(s_song == MP3); CHECK(!s_cant);
     some = malloc(2 * sizeof *some); some[0] = GONE; some[1] = WAV;
     CHECK(player_play_list(some, 2, GONE, false) == ESP_OK); SOON(s_song == WAV); SOON(s_cant == 1);
+    s_other = SERVED; s_cant = 0;                            /* the house's music server has it: that one plays */
+    some = malloc(2 * sizeof *some); some[0] = GONE; some[1] = WAV;
+    CHECK(player_play_list(some, 2, GONE, false) == ESP_OK); SOON(s_song == SERVED); CHECK(!s_cant);
+    player_stop(); s_other = LIB_NONE;
     some = malloc(2 * sizeof *some); some[0] = some[1] = GONE;
     s_cant = 0; s_cant_over = false; CHECK(player_play_list(some, 2, LIB_NONE, false) == ESP_OK); SOON(s_cant_over); SOON(s_state == TD_PLAY_STOPPED);
     s_off = false;

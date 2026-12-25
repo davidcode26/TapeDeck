@@ -151,7 +151,7 @@ static uint32_t find(const entry_t *e)
         id = library_find_song(artist, d + 3);
         lib_track_t *t = id != LIB_NONE ? malloc(sizeof *t) : NULL;
         const uint32_t ms = (uint32_t)e->secs * 1000;
-        if (!t || !library_look(id, t) || t->duration_ms > ms + LATER_MS || ms > t->duration_ms + LATER_MS) id = LIB_NONE;
+        if (!t || !library_get(id, t) || t->duration_ms > ms + LATER_MS || ms > t->duration_ms + LATER_MS) id = LIB_NONE;
         free(t);
     }
     return id;

@@ -23,7 +23,7 @@ static void make(const char *title, const char *artist, const char *album)
 static search_t s_s;
 static search_hit_t s_h[240];
 static uint32_t s_n;
-static const char *name(uint32_t i) { return i < s_n ? library_shelf_name(&s_s.shelf[s_h[i].kind], s_h[i].item) : ""; }
+static const char *name(uint32_t i) { static char t[4][LIB_TITLE_MAX]; static int k; return i < s_n ? library_shelf_name(&s_s.shelf[s_h[i].kind], s_h[i].item, t[k++ & 3]) : ""; }
 static uint32_t kind(search_kind_t k) { uint32_t n = 0; for (uint32_t i = 0; i < s_n; i++) n += s_h[i].kind == k; return n; }
 static uint32_t find(const char *w, uint32_t cap) { return s_n = search_for(&s_s, w, s_h, cap); }
 

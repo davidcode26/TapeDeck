@@ -1,4 +1,4 @@
-/* Songs and folders dropped on the window go onto the card, and the library takes them in as it does whatever else is new there.
+/* Songs and folders dropped on the window go into the music folder, and the library takes them in as it does whatever else is new there.
  * Each folder is copied first, then filed by its songs' own tags: Library/ARTIST/ALBUM/the file's name. What an album has more than
  * one artist for stays together. Nothing on the card is replaced, and nothing on the Mac is changed. */
 #define CARD_C                                          /* fopen and the others are the Mac's here */
@@ -138,7 +138,7 @@ static void drop(NSArray<NSURL *> *urls)
 {
     for (int i = 0; !mac_ready && !mac_card_stop; i++) { if (i > 200) return; usleep(100000); }
     uint64_t total, room, need = 0;
-    if (!board_sd_space(&total, &room)) { note(@"There is no card to put songs on"); return; }
+    if (!board_sd_space(&total, &room)) { note(@"There is no folder to put songs in"); return; }
 
     /* what there is, folder by folder */
     NSMutableArray<NSMutableArray<NSURL *> *> *folders = [NSMutableArray array];
@@ -171,11 +171,10 @@ static void drop(NSArray<NSURL *> *urls)
         t.all++;
     }
     if (!t.all) { note(t.cant ? @"The deck can't play files of that kind" : @"No songs in there"); return; }
-    if (need + (100 << 20) > room) { note(@"The card hasn't enough room for all that"); return; }
-    if (!mac_card_live() && !mac_card_folder() && need + (1ull << 30) > mac_room()) { note(@"The Mac's disk hasn't enough room for all that"); return; }
+    if (need + (100 << 20) > room) { note(@"The folder's disk hasn't enough room for all that"); return; }
 
     clear();
-    if (rf_mkdirs(TMP)) { note(@"The card can't be written on"); return; }
+    if (rf_mkdirs(TMP)) { note(@"The folder can't be written in"); return; }
     for (NSArray<NSURL *> *folder in folders) @autoreleasepool {
         NSMutableArray<NSMutableArray<Song *> *> *albums = [NSMutableArray array];
         NSMutableDictionary<NSString *, NSMutableArray *> *named = [NSMutableDictionary dictionary];

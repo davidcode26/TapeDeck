@@ -13,6 +13,7 @@
 typedef struct { net_t t; const char *pass; bool hidden, mute; } ap_t;       /* mute: gives no address */
 static ap_t  air[8];
 static int   n_air;
+static bool  own; static int owns;
 static bool  up, scanning, joining, joined;
 static int64_t now, scan_done, join_done;
 static int   starts, scans, joins;
@@ -32,9 +33,10 @@ static void act(net_brain_t *b)
         if (a == NA_NONE) break;
         switch (a) {
         case NA_START: CHECK(!up); up = true; starts++; break;
-        case NA_STOP:  CHECK(up); up = scanning = joining = joined = false; break;
-        case NA_SCAN:  CHECK(up && !scanning && !joining); scanning = true; scan_done = now + 3000; scans++; break;
-        case NA_JOIN:  CHECK(up && !scanning && !joining && !joined); joining = true; join_done = now + 4000; joins++; snprintf(with, sizeof with, "%s", b->now.ssid); break;
+        case NA_START_OWN: CHECK(!up && b->own && !strcmp(b->now.ssid, "Tape Deck 1234")); up = own = true; owns++; break;
+        case NA_STOP:  CHECK(up); own = up = scanning = joining = joined = false; break;
+        case NA_SCAN:  CHECK(up && !own && !scanning && !joining); scanning = true; scan_done = now + 3000; scans++; break;
+        case NA_JOIN:  CHECK(up && !own && !scanning && !joining && !joined); joining = true; join_done = now + 4000; joins++; snprintf(with, sizeof with, "%s", b->now.ssid); break;
         case NA_LEAVE: CHECK(up); if (joining || joined) { joining = joined = false; nb_lost(b, NET_FAILED); } break;
         default: CHECK(0);
         }
@@ -129,6 +131,40 @@ static void holds(void)
     CHECK(!net_wanted().need);
 }
 
+/* the network that a deck of the group makes */
+static const net_saved_t OWN = { .ssid = "Tape Deck 1234", .pass = "abcd-efgh-ijkm" };
+static void own_net(void)
+{
+    static net_brain_t b;
+    const char *ssid;
+    memset(&b, 0, sizeof b);
+    n_air = owns = joins = 0;
+    up = own = joined = joining = scanning = false;
+    nb_on(&b, true);
+    nb_own(&b, true); act(&b); CHECK(!up);                                     /* in no group: it has no name for one */
+    nb_group(&b, &OWN); act(&b); CHECK(!up);
+    /* makes it, whoever needs a network or not, and it goes off by itself after ten minutes; not while somebody is on it */
+    nb_own(&b, true); run(&b, 1); CHECK(own && nb_state(&b) == NET_ONLINE && (nb_asked(&b, &ssid), !strcmp(ssid, OWN.ssid)));
+    run(&b, 598); CHECK(own); run(&b, 3); CHECK(!up && !b.own && nb_state(&b) == NET_IDLE);
+    nb_own(&b, true); run(&b, 300); nb_guests(&b, 1); run(&b, 5000); CHECK(own); nb_guests(&b, 0); run(&b, 595); CHECK(own); run(&b, 10); CHECK(!up);
+    /* from a usual network and back to it, which isn't forgotten; the group's isn't saved */
+    ap("Home", -50, NET_LOCKED, "passpass");
+    nb_join(&b, "Home", "passpass", false); nb_need(&b, true, false); run(&b, 20); CHECK(joined && b.book.n == 1);
+    nb_own(&b, true); run(&b, 2); CHECK(own && !joined); nb_own(&b, false); run(&b, 20); CHECK(!own && joined && !strcmp(with, "Home"));
+    nb_own(&b, true); run(&b, 2); nb_join(&b, "Home", "", false); run(&b, 20); CHECK(!own && joined);       /* the user wants another one */
+    /* another deck's: joined where there is no saved one, and left with the group */
+    n_air = 0; joined = false; nb_lost(&b, NET_FAILED); ap("Tape Deck 1234", -60, NET_LOCKED, "abcd-efgh-ijkm"); run(&b, 60);
+    CHECK(joined && !strcmp(with, OWN.ssid) && b.book.n == 1 && !strcmp(b.book.s[0].ssid, "Home"));
+    ap("Home", -80, NET_LOCKED, "passpass"); joined = false; nb_lost(&b, NET_FAILED); run(&b, 60); CHECK(joined && !strcmp(with, "Home"));      /* the usual one first */
+    n_air = 0; joined = false; nb_lost(&b, NET_FAILED); ap("Tape Deck 1234", -60, NET_LOCKED, "abcd-efgh-ijkm"); run(&b, 60); CHECK(joined);
+    nb_group(&b, NULL); run(&b, 60); CHECK(!joined && nb_state(&b) != NET_ONLINE);
+    /* switched off altogether; and even if Wi-Fi was off, it can be made */
+    nb_group(&b, &OWN); nb_own(&b, true); run(&b, 2); CHECK(own); nb_on(&b, false); run(&b, 2); CHECK(!up);
+    nb_own(&b, true); run(&b, 2); CHECK(own && nb_state(&b) == NET_ONLINE); nb_own(&b, false); run(&b, 2); CHECK(!up && nb_state(&b) == NET_OFF);
+    CHECK(owns == 6);
+    n_air = 0;
+}
+
 int main(void)
 {
     CHECK(!net_pass_ok("1234567") && net_pass_ok("12345678") && !net_pass_ok("") );
@@ -191,7 +227,9 @@ int main(void)
     srand(7);
     for (int i = 0; i < 200000; i++) {
         char s[8]; snprintf(s, sizeof s, "N%d", rand() % 24);
-        switch (rand() % 14) {
+        switch (rand() % 16) {
+        case 14: nb_own(&b, rand() & 1); break;
+        case 15: if (rand() & 1) nb_guests(&b, (uint8_t)(rand() % 3)); else nb_group(&b, rand() & 1 ? &OWN : NULL); break;
         case 0: nb_on(&b, rand() % 4); break;
         case 1: case 2: case 3: nb_need(&b, rand() & 1, !(rand() & 3)); break;
         case 4: nb_join(&b, s, rand() & 1 ? "passpass" : rand() & 1 ? "" : "wrongwrong", rand() & 1); break;
@@ -202,7 +240,8 @@ int main(void)
         }
         act(&b);
     }
-    nb_need(&b, false, false); nb_on(&b, true); run(&b, 300); CHECK(!up);
+    nb_need(&b, false, false); nb_on(&b, true); nb_group(&b, NULL); run(&b, 300); CHECK(!up);
+    own_net();
     holds();
 
     /* the zone, from a clock set by hand a few minutes wrong */

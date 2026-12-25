@@ -22,7 +22,7 @@ static const char *TAG = "wifi";
 
 /* The task alone runs the radio. Others change the brain under the lock and wake the task; what the driver
  * reports comes through the queue. */
-typedef struct { enum { EV_WAKE, EV_SCANNED, EV_LOST, EV_ADDRESS } what; uint8_t reason; esp_ip4_addr_t ip; } ev_t;
+typedef struct { enum { EV_WAKE, EV_SCANNED, EV_LOST, EV_ADDRESS, EV_GUESTS } what; uint8_t reason; esp_ip4_addr_t ip; } ev_t;
 
 static net_brain_t      *s_brain;           /* under s_lock */
 static net_book_t       *s_book;            /* the task's, for writing the flash */
@@ -72,6 +72,9 @@ static void on_driver(void *arg, esp_event_base_t base, int32_t id, void *data)
     else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) { esp_wifi_disconnect(); return; }          /* EV_LOST follows */
     else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) { e.what = EV_SCANNED; e.reason = (uint8_t)(((const wifi_event_sta_scan_done_t *)data)->status != 0); }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { e.what = EV_LOST; e.reason = ((const wifi_event_sta_disconnected_t *)data)->reason; }
+#ifndef __APPLE__
+    else if (base == WIFI_EVENT && (id == WIFI_EVENT_AP_STACONNECTED || id == WIFI_EVENT_AP_STADISCONNECTED)) e.what = EV_GUESTS;
+#endif
     else return;
     xQueueSend(s_queue, &e, pdMS_TO_TICKS(200));
 }
@@ -91,7 +94,26 @@ static net_trouble_t trouble(uint8_t reason)
     }
 }
 
-static esp_err_t start_radio(void)
+/* a network of its own. The network stack gives its guests their addresses; this deck is 192.168.4.1 */
+static esp_err_t be_a_net(const net_saved_t *s)
+{
+#ifndef __APPLE__
+    static bool s_ap;
+    if (!s_ap && !(s_ap = esp_netif_create_default_wifi_ap() != NULL)) return ESP_ERR_NO_MEM;
+    wifi_config_t c = { .ap = { .ssid_len = (uint8_t)strlen(s->ssid), .channel = 6, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 8, .beacon_interval = 100, .pmf_cfg.capable = true } };
+    memcpy(c.ap.ssid, s->ssid, strnlen(s->ssid, sizeof c.ap.ssid));
+    memcpy(c.ap.password, s->pass, strnlen(s->pass, sizeof c.ap.password));
+    esp_err_t e = esp_wifi_set_mode(WIFI_MODE_AP);
+    if (e == ESP_OK) e = esp_wifi_set_config(WIFI_IF_AP, &c);
+    memset(&c, 0, sizeof c);
+    return e;
+#else
+    (void)s;
+    return ESP_FAIL;
+#endif
+}
+
+static esp_err_t start_radio(const net_saved_t *own)
 {
     esp_err_t e;
     if (!s_netif) {                         /* these stay: the network stack can't be taken down again */
@@ -107,7 +129,7 @@ static esp_err_t start_radio(void)
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     cfg.nvs_enable = 0;
     if ((e = esp_wifi_init(&cfg)) != ESP_OK) return e;
-    if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK || (e = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK || (e = esp_wifi_start()) != ESP_OK) {
+    if ((e = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK || (e = own ? be_a_net(own) : esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK || (e = esp_wifi_start()) != ESP_OK) {
         esp_wifi_stop();
         esp_wifi_deinit();
         return e;
@@ -215,6 +237,19 @@ static void heard(const ev_t *e)
         unlock();
         ask_the_time();
         return;
+    case EV_GUESTS: {
+        uint8_t n = 0;
+#ifndef __APPLE__
+        wifi_sta_list_t *l = calloc(1, sizeof *l);
+        if (l && esp_wifi_ap_get_sta_list(l) == ESP_OK) n = (uint8_t)l->num;
+        free(l);
+#endif
+        ESP_LOGI(TAG, "%u on its own network", n);
+        lock();
+        nb_guests(s_brain, n);
+        unlock();
+        return;
+    }
     }
 }
 
@@ -224,8 +259,9 @@ static void act(net_act_t a, const net_saved_t *to)
     switch (a) {
     case NA_NONE:  return;
     case NA_START:
+    case NA_START_OWN:
         awake_keep(&s_awake, "Wi-Fi", true);
-        if ((e = start_radio()) == ESP_OK) return;
+        if ((e = start_radio(a == NA_START_OWN ? to : NULL)) == ESP_OK) return;
         lock();
         nb_broken(s_brain);
         unlock();
@@ -290,6 +326,10 @@ void net_init(void)
     s_book = heap_caps_calloc(1, sizeof *s_book, MALLOC_CAP_SPIRAM);
     if (!s_lock || !s_queue || !s_brain || !s_book) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); return; }
     load();
+#ifdef TD_NET                               /* the apps: the network is the computer's or the phone's, there is nothing to switch on or to pick */
+    s_brain->on = true;
+    s_brain->book = (net_book_t){ .n = 1, .s = { { .ssid = TD_NET } } };
+#endif
     if (xTaskCreatePinnedToCore(wifi_task, "net", 5120, NULL, 4, NULL, 0) != pdPASS) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); }
 }
 
@@ -305,7 +345,10 @@ void net_info(net_info_t *o)
     const char *ssid;
     o->asked = nb_asked(b, &ssid);
     if (o->state == NET_JOINING || o->state == NET_ONLINE) memcpy(o->ssid, ssid, sizeof o->ssid);
-    if (o->state == NET_ONLINE) memcpy(o->ip, s_ip, sizeof o->ip);
+    o->own = b->phase == NP_OWN;
+    o->guests = b->guests;
+    if (o->own) snprintf(o->ip, sizeof o->ip, "192.168.4.1");
+    else if (o->state == NET_ONLINE) memcpy(o->ip, s_ip, sizeof o->ip);
     o->trouble = b->trouble;
     memcpy(o->trouble_with, b->trouble_with, sizeof o->trouble_with);
     if (b->on) o->n = nb_list(b, o->net);
@@ -327,5 +370,46 @@ bool net_known(void)
 void net_switch(bool on) { TELL(nb_on(s_brain, on); s_brain->save = true); }
 void net_join(const char *ssid, const char *pass, bool hidden) { TELL(nb_join(s_brain, ssid, pass, hidden)); }
 void net_forget(const char *ssid) { TELL(nb_forget(s_brain, ssid)); }
+
+void net_group(const char *ssid, const char *pass)
+{
+    net_saved_t s = { 0 };
+    if (ssid) { snprintf(s.ssid, sizeof s.ssid, "%s", ssid); snprintf(s.pass, sizeof s.pass, "%s", pass); }
+    TELL(nb_group(s_brain, ssid ? &s : NULL));
+}
+void net_own(bool on) { TELL(nb_own(s_brain, on)); }
+bool net_is_on(bool *own)
+{
+    *own = false;
+    if (!s_queue) return false;
+    lock();
+    const bool on = nb_state(s_brain) == NET_ONLINE;
+    *own = s_brain->phase == NP_OWN;
+    unlock();
+    return on;
+}
+
+static char *escaped(char *o, const char *end, const char *s)
+{
+    for (; *s && o + 2 < end; s++) { if (strchr("\\;,:\"", *s)) *o++ = '\\'; *o++ = *s; }
+    *o = 0;
+    return o;
+}
+bool net_qr(char out[NET_QR], char ssid[NET_SSID])
+{
+    if (!s_queue) return false;
+    lock();
+    const net_saved_t n = s_brain->now;
+    const bool on = nb_state(s_brain) == NET_ONLINE && n.ssid[0];
+    unlock();
+    if (!on) return false;
+    snprintf(ssid, NET_SSID, "%s", n.ssid);
+    const char *end = out + NET_QR - 12;
+    char *o = out + snprintf(out, NET_QR, "WIFI:T:%s;S:", n.pass[0] ? "WPA" : "nopass");
+    o = escaped(o, end, n.ssid);
+    if (n.pass[0]) { memcpy(o, ";P:", 4); o = escaped(o + 3, end, n.pass); }
+    snprintf(o, (size_t)(out + NET_QR - o), "%s;;", n.hidden ? ";H:true" : "");
+    return o < end;
+}
 
 void net_holds_changed(void) { if (s_queue) wake(); }

@@ -5,6 +5,7 @@
 #include "app/app_state.h"
 #include "app/clock.h"
 #include "lib/history.h"
+#include "ui/ui_parts.h"
 #include "server/decks.h"
 #include "lib/library.h"
 #include <stdio.h>
@@ -24,7 +25,7 @@
 #define C_INK    lv_color_hex(0x1F2A5C)
 #define C_PENCIL lv_color_hex(0x5A5040)
 #define C_FADED  lv_color_hex(0x9A9080)
-#define C_RED    lv_color_hex(0xB3231D)
+#define C_BINDER lv_color_hex(0xB3231D)
 #define C_REC    lv_color_hex(0xD2352C)
 #define C_MARKER lv_color_hex(0xFFE066)      /* highlighter */
 #define C_LEATHER lv_color_hex(0x5C2E1B)
@@ -230,12 +231,12 @@ static void diary_lines(void)
         /* our own recordings may have been named since it was written down */
         const char *of = history_added_of(m, first + r->i);
         const bool several = e->songs > 1;
-        ui_label(r->title, several ? of : pen ? library_text(id, LIB_TITLE) : history_text(m, first + r->i, HIST_TITLE));
+        ui_label(r->title, several ? of : pen ? library_title(id, LIB_ROOM) : history_text(m, first + r->i, HIST_TITLE));
         const char *place = pen ? library_text(id, LIB_PLACE) : "";
         char sub[220];
         const char *artist = history_text(m, first + r->i, HIST_ARTIST);
-        if (several) snprintf(sub, sizeof sub, "%u songs%s%s", (unsigned)e->songs, history_same_artist(m, first + r->i) ? "  \xE2\x80\xA2  " : "", history_same_artist(m, first + r->i) ? artist : "");
-        else snprintf(sub, sizeof sub, "%s%s%s%s", e->kind & HIST_NEARBY ? "Nearby  \xE2\x80\xA2  " : "", artist, *place ? "  \xE2\x80\xA2  " : "", place);
+        if (several) snprintf(sub, sizeof sub, "%s%u songs%s%s", up_sign(id), (unsigned)e->songs, history_same_artist(m, first + r->i) ? "  \xE2\x80\xA2  " : "", history_same_artist(m, first + r->i) ? artist : "");
+        else snprintf(sub, sizeof sub, "%s%s%s%s%s", up_sign(id), e->kind & HIST_NEARBY ? "Nearby  \xE2\x80\xA2  " : "", artist, *place ? "  \xE2\x80\xA2  " : "", place);
         ui_label(r->sub, sub);
         /* songs no longer in the library have faded */
         lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : id == h.playing && !added ? C_REC : C_INK, 0);
@@ -394,7 +395,7 @@ static void calendar_show(void)
         sum += s;
         snprintf(b, sizeof b, "%d", day);
         ui_label(c->num, b);
-        lv_obj_set_style_text_color(c->num, now && day == t.tm_mday ? C_RED : i % 7 == 0 ? lv_color_hex(0x8C3A34) : C_INK, 0);
+        lv_obj_set_style_text_color(c->num, now && day == t.tm_mday ? C_BINDER : i % 7 == 0 ? lv_color_hex(0x8C3A34) : C_INK, 0);
         /* highlighter: the longer the stroke, the longer the listening; 8 hours fill the day */
         int w = s ? (int)(8 + (uint64_t)(CELL_W - 16) * (s > 28800 ? 28800 : s) / 28800) : 0;
         lv_obj_set_hidden(c->mark, !w);
@@ -567,11 +568,11 @@ static void build_calendar(void)
 {
     for (int i = 2; i; i--) box(h.scr, 14 + i * 3, 74 + i * 3, 418, 398, i == 2 ? lv_color_hex(0xBDB197) : C_EDGE, 3);
     lv_obj_t *p = box(h.scr, 14, 74, 418, 398, C_PAPER, 3);
-    lv_obj_t *head = box(p, 0, 0, 418, 54, C_RED, 3);
-    button(head, 2, 10, 44, 42, C_RED, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_PREV, NULL, on_turn, (void *)-12);
-    button(head, 48, 10, 44, 42, C_RED, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_LEFT, NULL, on_turn, (void *)-1);
-    button(head, 326, 10, 44, 42, C_RED, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_RIGHT, NULL, on_turn, (void *)1);
-    button(head, 372, 10, 44, 42, C_RED, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_NEXT, NULL, on_turn, (void *)12);
+    lv_obj_t *head = box(p, 0, 0, 418, 54, C_BINDER, 3);
+    button(head, 2, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_PREV, NULL, on_turn, (void *)-12);
+    button(head, 48, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_LEFT, NULL, on_turn, (void *)-1);
+    button(head, 326, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_RIGHT, NULL, on_turn, (void *)1);
+    button(head, 372, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_NEXT, NULL, on_turn, (void *)12);
     h.month_l = text(head, 92, 14, 168, &lv_font_montserrat_28, C_PAPER, LV_TEXT_ALIGN_CENTER, "");
     h.year_l = text(head, 262, 20, 62, &lv_font_montserrat_20, lv_color_hex(0xF3C9BF), LV_TEXT_ALIGN_LEFT, "");
     /* the wire binding */
@@ -641,7 +642,7 @@ static void build_diary(void)
         r->rec_l = text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC");
         lv_obj_center(r->rec_l);
         r->title = text(r->row, 86, 3, 228 + UI_MORE, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
-        r->sub = text(r->row, 86, 27, 228 + UI_MORE, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+        r->sub = text(r->row, 86, 27, 228 + UI_MORE, up_font_14(), C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
         r->pen = box(r->row, 276 + UI_MORE, 0, 46, ROW_H - 1, C_PAPER, 0);
         lv_obj_set_style_bg_color(r->pen, C_MARKER, LV_STATE_PRESSED);
         lv_obj_set_clickable(r->pen, true);
@@ -666,7 +667,7 @@ lv_obj_t *ui_history_create(void)
     lv_obj_t *bar = box(h.scr, 0, 0, UI_W, 48, C_BAR, 0);
     deck_button(bar, 8, 8, 104, 32, LV_SYMBOL_LEFT "  DECK", &h.back_l, on_back, NULL);
     text(bar, 128, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
-    h.onoff = deck_button(bar, 540 + UI_MORE, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
+    h.onoff = deck_button(bar, 590 + UI_MORE, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();
     build_diary();
 
@@ -734,6 +735,6 @@ void ui_clock_open(lv_obj_t *screen)
         lv_obj_add_event_cb(dn, on_step, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)(i * 2 + 1));
     }
     button(p, 110, 252, 170, 48, C_STITCH, C_PAPER, &lv_font_montserrat_20, "CANCEL", NULL, on_cancel, NULL);
-    button(p, 300, 252, 170, 48, C_RED, C_PAPER, &lv_font_montserrat_20, "SET", NULL, on_set, NULL);
+    button(p, 300, 252, 170, 48, C_BINDER, C_PAPER, &lv_font_montserrat_20, "SET", NULL, on_set, NULL);
     clock_vals();
 }

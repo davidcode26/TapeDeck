@@ -18,6 +18,8 @@
 #include <math.h>
 #include <malloc/malloc.h>
 #include <sys/stat.h>
+bool decks_ready(void);
+bool decks_ready(void) { return true; }                  /* no other Tape Decks here */
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)
 

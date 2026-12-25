@@ -182,7 +182,7 @@ static uint64_t key_of(uint32_t id)
     const char *a = library_text(id, LIB_ALBUM), *p = library_text(id, LIB_FOLDER);
     lib_track_t t;
     uint64_t h = 14695981039346656037ull;
-    if (library_look(id, &t) && t.format == MF_SCAPE) h = library_path_hash(id);      /* they share an album, but each is painted for itself */
+    if (library_get(id, &t) && t.format == MF_SCAPE) h = library_path_hash(id);      /* they share an album, but each is painted for itself */
     else for (; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
     h *= 1099511628211ull;
     for (; *a; a++) h = (h ^ (uint8_t)*a) * 1099511628211ull;

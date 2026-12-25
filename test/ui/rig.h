@@ -28,7 +28,9 @@ static int s_keys[32], s_jumps, s_posted[256];
 
 bool        library_has(uint32_t id) { return id < SONGS; }
 bool        library_served(uint32_t id) { (void)id; return false; }
-const char *library_text(uint32_t id, lib_text_t w) { return id >= SONGS ? "" : w == LIB_TITLE ? k_song[id].title : w == LIB_ARTIST ? k_song[id].artist : k_song[id].album; }
+const char *library_title(uint32_t id, char *out) { snprintf(out, LIB_TITLE_MAX, "%s", id >= SONGS ? "" : k_song[id].title); return out; }
+void library_reading(bool on) { (void)on; }
+const char *library_text(uint32_t id, lib_text_t w) { return id >= SONGS ? "" : w == LIB_ARTIST ? k_song[id].artist : k_song[id].album; }
 uint32_t    queue_pos(void) { return s_song; }
 uint32_t    queue_id(uint32_t p) { return p < SONGS ? p : QUEUE_NONE; }
 uint32_t    queue_next(uint8_t repeat, bool user) { (void)repeat; (void)user; return s_song + 1 < SONGS ? s_song + 1 : QUEUE_NONE; }

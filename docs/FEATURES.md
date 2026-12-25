@@ -87,7 +87,7 @@ Build target `ws43c`. Same module, LCD bus, SD and I2C pins; the rest is in `src
 | LED | Red USER LED on GPIO55 (active low) lights with the REC key |
 | Battery | Li-ion charger + BQ27220 fuel gauge (I2C 0x55) |
 
-**Battery icon:** level and percentage at the right of the top bar on every screen after boot, with a bolt
+**Battery icon:** upright, at the right of the top bar on every screen after boot: it fills from the bottom, without a number, with a bolt
 while charging, red at 15 % or less. Read every 10 s. Hidden when the gauge doesn't answer (no battery
 connected) and always on the Korvo-1, which has no gauge. The gauge's design capacity isn't programmed yet,
 so the percentage may be off until it matches the battery.
@@ -100,8 +100,11 @@ Ordered in December 2026, to be supported besides the two above. No code for the
 have to be looked up first.
 
 - [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module), 800 × 480.
-- **ESP32-S31-NRV16**, named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), a Wi-Fi 6 and Bluetooth LE development board (DM Electronic Factory Store). To find out: what display
-  and sound it has or needs.
+- [**ESP32-S31-NRV16 knob board**](https://www.aliexpress.us/item/3256813478020992.html), named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), a Wi-Fi 6 and Bluetooth LE development board (DM Electronic Factory Store). By the seller's manual:
+  - A knob to turn, 66 × 22 mm, with a round 1.8" IPS display of 360 × 360, driven by an ST77916, and CST816 touch. The deck's pages are drawn for 800 × 480, so it needs pages of its own.
+  - 16 MB flash, a microSD slot, a microphone, a vibration motor, USB-C, and what looks like a headphone jack and a power switch on the pictures. Sold with or without a battery.
+  - The USB-C plug's side matters: one way round it transfers files, the other way it flashes.
+  - To find out: the PSRAM (the manual says 8 MB in one place and 16 MB in another; the deck is built for 16), the sound chip, whether there is a speaker, and all pins.
 
 What differs between boards is in `src/board`, with a definition in `boards/`, an environment in `platformio.ini` and an sdkconfig file each.
 
@@ -974,10 +977,12 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 - **The page** scans again and again, a second apart, and shows networks at their channel's frequency (2.4 GHz only: the chip has no 5 GHz). One the user picks closes it once connected.
 - **Holders now:** the internet radio while tuned in (§5.16), the pages for it and for Wi-Fi (while the screen is lit), a music server while it is connected, asked or copied from (§5.17), a song from it while it is streamed, and the clock once a day (`net/net_clock`): it gives up after a minute, tries again half an hour later, and doesn't try while
   the screen is dark.
+- **For the group** (`net/group`): held on a charger, on battery only for a while after somebody wanted something (`docs/SYNC.md`, 6). Then the holders are more than those above.
+- **Its own network** (`net_own`): an access point instead of the usual Wi-Fi, for the group, off 10 minutes after the last guest. No internet meanwhile (`docs/SYNC.md`, 5).
 - **Networks** (`net/net_brain`): 16 saved, passwords in NVS, not encrypted. Joins the strongest saved one in range, then the next, then hidden ones by name; after a round in
   vain it waits 5 s to 5 min. A new network is saved once it has given an address. An open network with the name of a saved one with a password is never joined.
 - **Security:** WPA2, WPA3 and open (with OWE where offered). No WEP, WPA, enterprise logins or web sign-in pages.
-- **Time:** SNTP from `pool.ntp.org` gives UTC. The offset is that of the picked time zone (§6.7, *Clock*). Without one it is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
+- **Time:** SNTP from `pool.ntp.org` gives UTC. Before that, another device of the group can say what time it is and in which zone. The offset is that of the picked time zone (§6.7, *Clock*). Without one it is what the hand-set clock differs from it, to the nearest quarter of an hour, if that is within 7 minutes.
 - **Memory:** buffers in PSRAM where possible, none of the speed options that put code in internal RAM. What it takes is in the log each time it starts.
 - **To check on hardware:** joining at all, internal memory with Bluetooth and Wi-Fi up together (fixed use is 123 KB of data on the Waveshare board), and Bluetooth recording while the clock connects, and while the Wi-Fi page scans. Espressif lists
   classic Bluetooth connections beside a Wi-Fi station as stable on this chip, but says nothing about A2DP in particular.

@@ -41,6 +41,7 @@
 #include "net/net_wifi.h"
 #include "net/net_clock.h"
 #include "net/group.h"
+#include "net/near.h"
 #include "app/volume.h"
 #include "bt/bt_core.h"
 #include "bt/bt_known.h"
@@ -696,13 +697,13 @@ static void near_words(uint32_t id)
     static lib_track_t t;                                   /* this task's */
     char song[LIB_PATH_MAX];
     lyrics_t words, w;
-    if (!library_look(id, &t)) return;
+    if (!library_get(id, &t)) return;
     bool have = lyrics_load(library_path(id, song), &words);
     const uint32_t ms = t.duration_ms;
     uint32_t *ids = NULL;
     const uint32_t n = have && words.timed ? 0 : library_files(id, &ids);
     for (uint32_t i = 0; i < n && !(have && words.timed); i++) {
-        if (ids[i] == id || !library_look(ids[i], &t) || t.duration_ms > ms + 1000 || ms > t.duration_ms + 1000 || !lyrics_load(library_path(ids[i], song), &w)) continue;
+        if (ids[i] == id || !library_get(ids[i], &t) || t.duration_ms > ms + 1000 || ms > t.duration_ms + 1000 || !lyrics_load(library_path(ids[i], song), &w)) continue;
         if (have && !w.timed) { lyrics_free(&w); continue; }
         if (have) lyrics_free(&words);
         words = w;
@@ -745,7 +746,7 @@ static void words_came(void)
 /* ---- covers from the internet ---- */
 /* What the note says of a song's cover, and whether one can be looked for. A cover.jpg counts for all songs in its folder. */
 /* A song from the radio has the station for its album, and shares its folder with others: the song itself is looked for, and gets a cover of its own */
-static bool from_radio(uint32_t id) { static lib_track_t t; return library_look(id, &t) && t.from == FROM_RADIO; }
+static bool from_radio(uint32_t id) { static lib_track_t t; return library_get(id, &t) && t.from == FROM_RADIO; }
 static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
 {
     static lib_track_t t;                                   /* this task's */
@@ -799,7 +800,7 @@ static void find_art(uint32_t id)
     if (art_find_state(id, &text, &artists) != FIND_CAN) return;
     if (offline()) { art_says(id, FIND_CAN, offline(), net_on() ? "Covers need Wi-Fi: see Settings" : "Covers need Wi-Fi: it is off in Settings"); return; }
     const char *by = library_text(id, LIB_ARTIST);
-    art_find(id, library_text(id, from_radio(id) ? LIB_TITLE : LIB_ALBUM), artists || !strcmp(by, "Unknown Artist") ? "" : by);
+    art_find(id, from_radio(id) ? library_title(id, LIB_ROOM) : library_text(id, LIB_ALBUM), artists || !strcmp(by, "Unknown Artist") ? "" : by);
     art_says(id, FIND_BUSY, NULL, NULL);
 }
 
@@ -810,6 +811,7 @@ static void covers_came(void)
     player_cover_came();
     if (s_near != LIB_NONE) player_cover(s_near);           /* the cassette shows it, though it doesn't play */
     else if (resting() != LIB_NONE) player_cover(resting());
+    td_post(TD_EVT_COVERS, NULL, 0);
 }
 
 static void take_art(int i)
@@ -1457,7 +1459,7 @@ static void handle(int32_t id, void *data)
         s_near = LIB_NONE;
         s_near_placed = false;
         if (*(const uint32_t *)data == LIB_NONE) { ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); break; }
-        if (!idle || !library_look(*(const uint32_t *)data, &t)) break;
+        if (!idle || !library_get(*(const uint32_t *)data, &t)) break;
         snprintf(b, sizeof b, "Heard nearby: %.90s by %.70s", t.title, t.artist);
         ui_heard(b);
         s_near = t.id;
@@ -1588,6 +1590,14 @@ static void handle(int32_t id, void *data)
     case TD_EVT_WIFI:
         ui_net_changed();
         break;
+    case TD_EVT_GROUP_TIME: {
+        const td_group_time_t *t = data;
+        const bool was = clock_is_set();
+        if (!clock_group(t->utc, t->zone)) break;
+        if (!was) history_clock_was_set();
+        ui_settings_changed();
+        break;
+    }
     case TD_EVT_UTC: {
         const bool was = clock_is_set();
         if (clock_utc(*(const int64_t *)data)) {
@@ -1632,9 +1642,13 @@ static void handle(int32_t id, void *data)
         if (*(const uint8_t *)data & 4) ui_library_changed();
         ui_group_news();
         break;
+    case TD_EVT_NEAR:
+        near_keep();
+        ui_group_news();
+        break;
     case TD_EVT_UI_GROUP: {
         const char *code = data;
-        if (!strcmp(code, "!")) group_now();
+        if (!strcmp(code, "!")) { group_awake(600); near_ask(WAKE_USUAL, 10, false, NULL); group_now(); }
         else if (!strcmp(code, "-")) group_leave();
         else if (!group_join(code)) ui_flash("That isn't a group's code: 16 letters and digits");
         else if (!net_on()) ui_flash("The group needs Wi-Fi: it is off in Settings");
@@ -1704,8 +1718,21 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     power_leave();
 }
 
+/* the boards' Bluetooth for their group, and a while of Wi-Fi each time somebody looks at the screen */
+static void near_tick(void *arg)
+{
+    (void)arg;
+    if (near_due()) td_post(TD_EVT_NEAR, NULL, 0);
+}
+
 void app_controller_init(void)
 {
+    if (near_board()) {
+        esp_timer_handle_t t;
+        const esp_timer_create_args_t a = { .callback = near_tick, .name = "near", .skip_unhandled_events = true };
+        ESP_ERROR_CHECK(esp_timer_create(&a, &t));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(t, 2000000));
+    }
     const esp_timer_create_args_t save = { .callback = save_soon, .name = "volume" };
     ESP_ERROR_CHECK(esp_timer_create(&save, &s_vol_timer));
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);

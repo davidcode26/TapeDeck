@@ -7,6 +7,7 @@
 #define LEAVE_MS 2000u
 #define SCAN_MS  15000u
 #define LOOK_MS  1000u                      /* between scans while somebody looks: for whoever else needs the antenna */
+#define OWN_MS   600000u                    /* its own network, with nobody on it */
 #define STEADY   8                          /* dB: less isn't a change */
 
 static void timer_at(net_brain_t *b, int64_t at) { b->timer = true; b->at = at; }
@@ -55,7 +56,8 @@ bool net_book_ok(const net_book_t *k)
     return true;
 }
 
-bool nb_wants(const net_brain_t *b) { return b->on && !b->broken && (b->look || b->has_next || b->now_new || (b->need && b->book.n)); }
+static bool any(const net_brain_t *b) { return b->book.n || b->group.ssid[0]; }
+bool nb_wants(const net_brain_t *b) { return !b->broken && (b->own || (b->on && (b->look || b->has_next || b->now_new || (b->need && any(b))))); }
 
 /* whoever changes one of these gives a driver that wouldn't start another chance */
 void nb_on(net_brain_t *b, bool on)
@@ -63,8 +65,22 @@ void nb_on(net_brain_t *b, bool on)
     b->on = on;
     b->broken = false;
     b->trouble = NET_FINE;
-    if (!on) b->has_next = b->now_new = false;
+    if (!on) b->has_next = b->now_new = b->own = false;
 }
+void nb_group(net_brain_t *b, const net_saved_t *s)
+{
+    if (s ? !strcmp(s->ssid, b->group.ssid) : !b->group.ssid[0]) return;
+    if ((b->phase == NP_JOINING || b->phase == NP_ONLINE) && b->group.ssid[0] && !strcmp(b->now.ssid, b->group.ssid) && book_find(&b->book, b->now.ssid) < 0) b->drop = true;
+    b->own = false;
+    if (s) b->group = *s; else memset(&b->group, 0, sizeof b->group);
+}
+void nb_own(net_brain_t *b, bool own)
+{
+    own = own && b->group.ssid[0];
+    if (own && !b->own) { b->broken = false; b->trouble = NET_FINE; b->has_next = b->now_new = false; }
+    b->own = own;
+}
+void nb_guests(net_brain_t *b, uint8_t n) { b->guests = n; b->timer = false; }
 void nb_need(net_brain_t *b, bool need, bool look)
 {
     if ((need && !b->need) || (look && !b->look)) b->broken = false;
@@ -88,6 +104,7 @@ bool nb_join(net_brain_t *b, const char *ssid, const char *pass, bool hidden)
         b->next.hidden = hidden;
     }
     b->has_next = true;
+    b->own = false;
     b->trouble = NET_FINE;
     return true;
 }
@@ -153,7 +170,8 @@ static void failed(net_brain_t *b, net_trouble_t why)
 void nb_lost(net_brain_t *b, net_trouble_t why)
 {
     switch (b->phase) {
-    case NP_IDLE:    return;
+    case NP_IDLE:
+    case NP_OWN:     return;
     case NP_LEAVING: break;
     case NP_JOINING: if (b->drop) at_once(b); else failed(b, why); break;
     case NP_ONLINE:  at_once(b); break;                         /* out of range, or the router restarts */
@@ -172,12 +190,13 @@ void nb_address(net_brain_t *b)
     b->rounds = 0;
     if (b->now_new || !strcmp(b->trouble_with, b->now.ssid)) b->trouble = NET_FINE;
     b->now_new = false;
-    if (!b->drop && book_put(&b->book, &b->now)) b->save = true;
+    if (!b->drop && strcmp(b->now.ssid, b->group.ssid) && book_put(&b->book, &b->now)) b->save = true;
 }
 
 void nb_broken(net_brain_t *b)
 {
-    b->up = false;
+    b->up = b->own = false;
+    b->phase = NP_IDLE;
     b->broken = true;
     b->trouble = NET_NO_MEMORY;
     b->trouble_with[0] = 0;
@@ -198,6 +217,8 @@ static int pick(const net_brain_t *b)
         }
     }
     if (best >= 0) return best;
+    if (b->group.ssid[0] && !b->tried_group)
+        for (int k = 0; k < b->n_air; k++) if (!strcmp(b->air[k].ssid, b->group.ssid) && b->air[k].lock == NET_LOCKED) return NET_SAVED;
     for (int i = 0; i < b->book.n; i++) if (b->book.s[i].hidden && !(b->tried & 1u << i)) return i;
     return -1;
 }
@@ -237,7 +258,11 @@ static net_act_t scan(net_brain_t *b, int64_t now)
 
 net_act_t nb_next(net_brain_t *b, int64_t now)
 {
-    if (!nb_wants(b)) {
+    if (b->up && b->phase == NP_OWN && !b->guests) {
+        if (!b->timer) timer_at(b, now + OWN_MS);
+        else if (now >= b->at) b->own = false;
+    }
+    if (!nb_wants(b) || (b->up && b->own != (b->phase == NP_OWN))) {
         if (!b->up) return NA_NONE;
         b->up = b->scanning = b->timer = b->round = b->drop = false;
         b->phase = NP_IDLE;
@@ -245,11 +270,20 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
     }
     if (!b->up) {
         b->up = true;
+        if (b->own) {
+            b->phase = NP_OWN;
+            b->now = b->group;
+            b->now_new = false;
+            b->guests = 0;
+            timer_at(b, now + OWN_MS);
+            return NA_START_OWN;
+        }
         b->phase = NP_IDLE;
         at_once(b);
         b->trouble = NET_FINE;
         return NA_START;
     }
+    if (b->phase == NP_OWN) return NA_NONE;
     const bool due = b->timer && now >= b->at;
     if (due) b->timer = false;
 
@@ -270,6 +304,7 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
         if (!due) return NA_NONE;
         b->phase = NP_IDLE;
         break;
+    case NP_OWN: break;
     case NP_IDLE:
         if (due && b->scanning) nb_scanned(b, NULL, -1);
         else if (due) b->want_scan = true;                              /* time to look again */
@@ -278,15 +313,16 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
 
     if (b->scanning) { if (!b->timer) timer_at(b, now + SCAN_MS); return NA_NONE; }
     if (b->has_next) { b->has_next = false; return join(b, &b->next, true, now); }
-    if (b->want_scan) { b->tried = 0; b->round = false; return scan(b, now); }
+    if (b->want_scan) { b->tried = 0; b->tried_group = false; b->round = false; return scan(b, now); }
     if (b->round && now >= b->again) {
         const int i = pick(b);
+        if (i == NET_SAVED) { b->tried_group = true; return join(b, &b->group, false, now); }
         if (i >= 0) { b->tried |= 1u << i; return join(b, &b->book.s[i], false, now); }
-        if (b->tried || !b->look) { b->again = now + pause_ms(b->rounds); if (b->rounds < 5) b->rounds++; }
+        if (b->tried || b->tried_group || !b->look) { b->again = now + pause_ms(b->rounds); if (b->rounds < 5) b->rounds++; }
     }
     b->round = false;
     if (!b->timer && b->look) timer_at(b, now + LOOK_MS);
-    else if (!b->timer && b->book.n) timer_at(b, b->again);
+    else if (!b->timer && any(b)) timer_at(b, b->again);
     return NA_NONE;
 }
 
@@ -298,6 +334,8 @@ int64_t nb_wait_ms(const net_brain_t *b, int64_t now)
 
 net_state_t nb_state(const net_brain_t *b)
 {
+    if (b->phase == NP_OWN) return NET_ONLINE;
+    if (b->own) return NET_JOINING;
     if (!b->on) return NET_OFF;
     if (b->has_next || b->phase == NP_JOINING) return NET_JOINING;
     if (b->phase == NP_ONLINE) return NET_ONLINE;

@@ -11,7 +11,7 @@
 
 ## The camera
 
-On the iPhone and the Mac it is used only while you scan the QR code of your Tape Deck group. No picture is kept.
+On the iPhone and the Mac it is used only while you scan the QR code of your Tape Deck group or of a board that joins it. No picture is kept.
 
 ## When Tape Deck uses the internet
 
@@ -27,6 +27,8 @@ Only for what you ask it to do. As with every connection, the service at the oth
 ## Between your own devices
 
 If you put several Tape Decks into a group, they share tapes, history, play counts, covers and lyrics directly with each other over your local network. This is encrypted with the group's code. They can also play each other's songs; the songs themselves, the list of them and the sound prints they are recognized by cross your local network without encryption, protected by a login. Only the devices of the group can fetch them, unless you turn that off in the settings; callers from the internet are always refused. Nothing goes through a server on the internet.
+
+If you add a Tape Deck board to the group, the app uses Bluetooth to find it, to give it the group's code encrypted, and later to have it turn its Wi-Fi on. The app asks for Bluetooth only when you tap *ADD A BOARD*. After that, the iPhone also looks for your boards while the app is in the background, to sync with them.
 
 ## On a board you assembled yourself
 

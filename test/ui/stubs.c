@@ -22,11 +22,10 @@ NOTHING(board_has_volume_keys)
 NOTHING(board_panel)
 NOTHING(board_sd_space)
 NOTHING(library_files)
-NOTHING(library_get)
+__attribute__((weak)) intptr_t library_get(void); intptr_t library_get(void) { return 0; }      /* test_case.c has its own */
 NOTHING(library_lent)
 NOTHING(decks_reach)
 NOTHING(decks_song)
-__attribute__((weak)) intptr_t library_look(void); intptr_t library_look(void) { return 0; }      /* test_case.c has its own */
 NOTHING(library_path)
 NOTHING(media_lyrics)
 NOTHING(mic_clipped)

@@ -1,6 +1,7 @@
 /* Devices of a group, as folders, that meet in pairs over a socket: they all end up with the same, whoever met whom, wherever it broke off */
 #include "net/share.h"
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,12 +52,40 @@ static void by_chance(void *b, size_t n) { for (size_t i = 0; i < n; i++) ((uint
 
 static bool s_old;                           /* the one that answers is from before covers and lyrics (run.sh makes it from today's) */
 share_end_t old_answer(share_t *s, const share_io_t *io, const uint8_t key[SEAL_KEY], const char *root, const char *me, bool *news);
-typedef struct { wire_t w; char root[256]; const char *me; const uint8_t *key; share_end_t end; bool news; } side_t;
+static int s_told; static char s_where[40]; static bool s_sure = true;
+static void say_time(char *o, size_t n) { if (s_sure) snprintf(o, n, "1800000000\tEurope/Berlin"); }
+static void told(int64_t utc, const char *zone) { OK(utc == 1800000000); s_told++; snprintf(s_where, sizeof s_where, "%s", zone); }
+/* who has what, as each of them sees it */
+#include "net/knows.h"
+static knows_t *s_k[DEVS];
+static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
+#define WITH(x) do { pthread_mutex_lock(&s_m); knows_t *k = s_k[(int)(intptr_t)a]; x; pthread_mutex_unlock(&s_m); } while (0)
+static void k_begin(void *a, const char *who) { WITH(knows_begin(k, who)); }
+static void k_has(void *a, const char *who, const char *of, uint32_t ed, uint32_t size, bool sure) { WITH(knows_far(k, who, of, (knows_far_t){ ed, size }, sure)); }
+static bool k_line(void *a, int i, char *o, size_t n) { bool y; WITH(y = knows_line(k, i, o, n)); return y; }
+static void k_heard(void *a, const char *l, const char *from) { WITH(knows_hear(k, l, from)); }
+#define KNOWS(i) &(share_knows_t){ k_begin, k_has, k_line, k_heard, (void *)(intptr_t)(i) }
+static knows_t *s_true;                      /* and as it is */
+static void truly(void *a, const char *of, uint32_t ed, uint32_t size) { knows_far(s_true, DEV[(int)(intptr_t)a], of, (knows_far_t){ ed, size }, true); }
+static void mine(void *a, const char *of, uint32_t ed, uint32_t size) { k_has(a, DEV[(int)(intptr_t)a], of, ed, size, true); }
+/* Nobody ever thinks that another one has more than it has, or it would never get it */
+static void look_true(void)
+{
+    char root[256];
+    s_true = knows_new("nobody");
+    for (int i = 0; i < DEVS; i++) { snprintf(root, sizeof root, "%s/%d", s_at, i); share_have(root, NULL, truly, (void *)(intptr_t)i); share_have(root, NULL, mine, (void *)(intptr_t)i); }
+    for (int i = 0; i < DEVS; i++) for (int w = 0; w < DEVS; w++) for (int o = 0; o < DEVS; o++) {
+        const knows_far_t is = knows_how_far(s_true, DEV[w], DEV[o]), said = knows_how_far(s_k[i], DEV[w], DEV[o]);
+        OK(said.edition < is.edition || (said.edition == is.edition && said.size <= is.size));
+    }
+    knows_free(s_true);
+}
+typedef struct { wire_t w; char root[256]; int i; const char *me; const uint8_t *key; share_end_t end; bool news; } side_t;
 static void *answers(void *arg)
 {
     side_t *a = arg;
     share_t *s = malloc(sizeof *s);
-    a->end = (s_old ? old_answer : share_answer)(s, &(share_io_t){ get, put, by_chance, &a->w }, a->key, a->root, a->me, &a->news);
+    a->end = (s_old ? old_answer : share_answer)(s, &(share_io_t){ get, put, by_chance, &a->w, say_time, NULL, KNOWS(a->i) }, a->key, a->root, a->me, &a->news);
     shutdown(a->w.fd, SHUT_RDWR);
     free(s);
     return NULL;
@@ -67,7 +96,7 @@ static share_end_t meet(int who, int whom, const uint8_t *key, long left, long b
     socketpair(AF_UNIX, SOCK_STREAM, 0, fd);
     /* a changed length has both waiting for the other: over after some silence, as on the network (net/group) */
     for (int i = 0; i < 2; i++) setsockopt(fd[i], SOL_SOCKET, SO_RCVTIMEO, &(struct timeval){ .tv_sec = 1 }, sizeof(struct timeval));
-    side_t b = { .w = { fd[1], left, bend }, .me = DEV[whom], .key = s_key };
+    side_t b = { .w = { fd[1], left, bend }, .i = whom, .me = DEV[whom], .key = s_key };
     snprintf(b.root, sizeof b.root, "%s/%d", s_at, whom);
     char root[256];
     snprintf(root, sizeof root, "%s/%d", s_at, who);
@@ -75,12 +104,16 @@ static share_end_t meet(int who, int whom, const uint8_t *key, long left, long b
     pthread_create(&t, NULL, answers, &b);
     wire_t w = { fd[0], -1, -1 };
     share_t *s = malloc(sizeof *s);
-    const share_end_t e = share_ask(s, &(share_io_t){ get, put, by_chance, &w }, key, root, DEV[who], who == 2, got);
+    const int was = s_told;
+    const share_end_t e = share_ask(s, &(share_io_t){ get, put, by_chance, &w, NULL, who == 1 ? told : NULL, KNOWS(who) }, key, root, DEV[who], who == 2, got);      /* only the second one is a board */
+    if (e == SHARE_OK) OK(s_told == was + (who == 1 && !s_old && s_sure) && (s_told == was || !strcmp(s_where, "Europe/Berlin")));
     free(s);
     shutdown(fd[0], SHUT_RDWR);
     pthread_join(t, NULL);
     if (e == SHARE_OK) OK(b.news == (who == 2));
     close(fd[0]); close(fd[1]);
+    if (s_k[0]) look_true();
+    if (e == SHARE_OK && b.end == SHARE_OK && !s_old) OK(!knows_lacks(s_k[whom], DEV[who]));      /* that one has taken everything, and both know */
     return e;
 }
 
@@ -122,6 +155,7 @@ int main(int argc, char **argv)
     share_code_new(code, by_chance); OK(share_code_read(code, other, tidy));
     share_tag(s_key, tag); share_tag(other, tag2); OK(strlen(tag) == 16 && strcmp(tag, tag2));
 
+    for (int i = 0; i < DEVS; i++) s_k[i] = knows_new(DEV[i]);
     for (int i = 0; i < DEVS; i++) {
         char p[300];
         snprintf(p, sizeof p, "%s/%d", s_at, i); mkdir(p, 0775);

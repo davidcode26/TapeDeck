@@ -134,7 +134,6 @@ void ui_set_play_pos(uint32_t ms) { note("shows %u", ms); }
 uint32_t library_count(void) { return SONGS; }
 bool library_has(uint32_t id) { return id < SONGS; }
 bool library_get(uint32_t id, lib_track_t *t) { if (id >= SONGS) return false; *t = (lib_track_t){ .id = id, .served = id >= SERVED, .album = "Album" }; return true; }
-bool library_look(uint32_t id, lib_track_t *t) { return library_get(id, t); }
 bool library_is_at(uint32_t id, const char *path) { return id < SONGS && !strcmp(path, "/a/song.mp3"); }
 const char *library_path(uint32_t id, char *out) { (void)id; return strcpy(out, "/a/song.mp3"); }
 bool library_at(uint32_t pos, lib_track_t *t) { return library_get(pos, t); }
@@ -143,6 +142,7 @@ bool library_served(uint32_t id) { return id >= SERVED && id < SONGS; }
 static uint32_t s_far = LIB_NONE;                         /* only another Tape Deck has it */
 bool library_lent(uint32_t id) { return id == s_far && id != LIB_NONE; }
 bool extras_keep_words(uint32_t id, const char *t) { (void)t; note("keeps words %u", (unsigned)id); return true; }
+const char *library_title(uint32_t id, char *out) { (void)id; return strcpy(out, "Title"); }
 const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return "/a/song.mp3"; }
 void library_status(lib_status_t *o) { memset(o, 0, sizeof *o); }
 bool sv_keep(uint32_t id) { note("keep %u", id); return true; }

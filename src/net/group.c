@@ -1,13 +1,20 @@
 #include "net/group.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
+#include "app/awake.h"
+#include "app/clock.h"
+#include "app/power.h"
 #include "lib/device.h"
 #include "lib/extras.h"
 #include "lib/history.h"
 #include "lib/playlist.h"
 #include "lib/tapes.h"
+#include "net/knows.h"
 #include "net/net_hold.h"
+#include "net/near.h"
 #include "net/net_wifi.h"
+#include "net/reach.h"
+#include "net/unsent.h"
 #include "play/player.h"
 #include "server/decks.h"
 #include "server/own.h"
@@ -51,6 +58,10 @@ static bool          s_trouble;
 static int64_t       s_fetched;              /* us; 0: not yet */
 
 static _Atomic bool  s_in, s_net, s_rest, s_busy;
+static _Atomic int64_t s_awake_until;       /* us */
+static _Atomic bool  s_naps;
+static knows_t      *s_knows;                /* with the lock */
+static _Atomic uint32_t s_synced;            /* so often it worked, either way */
 static bool there(void) { return s_in && s_net && !s_rest; }
 static _Atomic uint32_t s_asked;             /* goes up with every change of the group */
 static TaskHandle_t  s_asks, s_answers, s_music;
@@ -60,6 +71,8 @@ static net_hold_t   *s_hold;                 /* the asking task's */
 
 static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
+/* Nothing to do for so long. While the deck sleeps it doesn't come back at all: it would only wake the processor */
+static void idle(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); if (power_rest()) { power_work(true); power_work(false); } }
 static void tell(uint8_t news) { td_post(TD_EVT_GROUP, &news, sizeof news); }
 
 /* ---- a connection ---- */
@@ -183,6 +196,16 @@ static bool have_met(const uint8_t ip[4])
     unlock();
     return yes;
 }
+static bool somebody(void)
+{
+    bool yes = false;
+    lock();
+    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= s_met[i].when && esp_timer_get_time() - s_met[i].when < MET_S * 1000000ll;
+    unlock();
+    return yes;
+}
+/* Its music server has no port open unless somebody is there who may use it */
+static bool serves(void) { return there() && (app_settings()->others_play || somebody()); }
 static bool member(const uint8_t ip[4])
 {
     if (have_met(ip)) return true;
@@ -214,8 +237,8 @@ static void music_task(void *arg)
     int fd = -1;
     uint32_t asked = 0;
     for (;;) {
-        if (fd >= 0 && (!there() || asked != s_asked)) { close(fd); fd = -1; s_music_port = 0; }
-        if (!there()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (fd >= 0 && (!serves() || asked != s_asked)) { close(fd); fd = -1; s_music_port = 0; ESP_LOGI(TAG, "its songs: nobody there"); }
+        if (!serves()) { idle(500); continue; }
         if (fd < 0) {
             uint16_t port;
             asked = s_asked;
@@ -232,6 +255,87 @@ static void music_task(void *arg)
     }
 }
 
+/* ---- the time: a board learns it here if it can't reach the internet, and where it is. The apps have both from their system ---- */
+static void say_time(char *out, size_t cap)
+{
+    int64_t utc;
+#ifdef __APPLE__
+    const bool sure = clock_greenwich(&utc);
+#else
+    const bool sure = clock_sure(&utc);
+#endif
+    const zone_t *z = clock_picked();
+    if (sure) snprintf(out, cap, "%lld\t%s", (long long)utc, z ? z->id : "");
+}
+#ifdef __APPLE__
+#define TOLD NULL
+#else
+#define TOLD told_time
+static void told_time(int64_t utc, const char *zone)
+{
+    td_group_time_t t = { .utc = utc };
+    snprintf(t.zone, sizeof t.zone, "%s", zone);
+    td_post(TD_EVT_GROUP_TIME, &t, sizeof t);
+}
+#endif
+
+/* ---- who has what (net/knows.h) ---- with the lock */
+static void k_begin(void *a, const char *who) { (void)a; lock(); if (s_knows) knows_begin(s_knows, who); unlock(); }
+static void k_has(void *a, const char *who, const char *of, uint32_t ed, uint32_t size, bool sure) { (void)a; lock(); if (s_knows) knows_far(s_knows, who, of, (knows_far_t){ ed, size }, sure); unlock(); }
+static bool k_line(void *a, int i, char *out, size_t cap) { (void)a; lock(); const bool ok = s_knows && knows_line(s_knows, i, out, cap); unlock(); return ok; }
+static void k_heard(void *a, const char *line, const char *from) { (void)a; lock(); if (s_knows) knows_hear(s_knows, line, from); unlock(); }
+static const share_knows_t k_knows = { k_begin, k_has, k_line, k_heard, NULL };
+
+static void mine(void *me, const char *of, uint32_t ed, uint32_t size) { k_has(NULL, me, of, ed, size, true); }
+static int64_t utc_now(void) { int64_t t; return clock_greenwich(&t) ? t : 0; }
+static void seen(const char *who) { const int64_t utc = utc_now(); lock(); if (s_knows) knows_seen(s_knows, who, esp_timer_get_time() / 1000, utc); unlock(); }
+static void knows_file(char *out, size_t cap, const char *more) { snprintf(out, cap, "%s/Sync/.knows.tsv%s", s_root, more); }
+static void knows_load(void)                  /* with the lock */
+{
+    char p[160], l[160];
+    knows_file(p, sizeof p, "");
+    FILE *f = fopen(p, "rb");
+    while (f && fgets(l, sizeof l, f)) { l[strcspn(l, "\n")] = 0; knows_hear(s_knows, l, ""); }
+    if (f) fclose(f);
+    knows_changed(s_knows);
+}
+static void knows_save(void)                  /* the asking task's, while the card is there */
+{
+    char p[160], tmp[168], l[160];
+    lock();
+    const bool yes = s_knows && knows_changed(s_knows);
+    unlock();
+    if (!yes) return;
+    knows_file(p, sizeof p, "");
+    knows_file(tmp, sizeof tmp, ".tmp");
+    FILE *f = fopen(tmp, "wb");
+    bool ok = f != NULL;
+    for (int i = 0; ok && k_line(NULL, i, l, sizeof l); i++) ok = fprintf(f, "%s\n", l) > 0;
+    if (f && fclose(f)) ok = false;
+    if (ok) { remove(p); ok = rename(tmp, p) == 0; }
+    if (!ok) ESP_LOGW(TAG, "who has what isn't saved");                  /* it is found out anew */
+}
+static uint8_t short_of(uint32_t h) { return (uint8_t)(h ^ h >> 8 ^ h >> 16 ^ h >> 24); }
+int group_air(const uint8_t *air, size_t n)
+{
+    uint8_t has, f;
+    int is = -1;
+    if (!s_lock) return -1;
+    lock();
+    if (s_in && s_knows && wake_ours(air, n, s_key, &has, &f)) {
+        const char *who = NULL;
+        for (int i = 0; !who && i < knows_count(s_knows); i++) if (wake_is(air, n, s_key, knows_name(s_knows, i))) who = knows_name(s_knows, i);
+        const bool wants = !(f & WAKE_BUSY) && (!who || knows_lacks(s_knows, who) || short_of(knows_sum(s_knows, who)) != has);
+        if (who && !(f & WAKE_BUSY)) knows_seen(s_knows, who, esp_timer_get_time() / 1000, 0);
+        is = f | (wants ? GROUP_AIR_WANTS : 0);
+    }
+    unlock();
+    return is;
+}
+static _Atomic uint8_t s_has;
+uint8_t group_has(void) { return s_has; }
+static uint32_t have(void) { lock(); const uint32_t h = s_knows ? knows_sum(s_knows, s_info.me) : 0; unlock(); return h; }
+
 /* ---- answering ---- */
 static void answer_task(void *arg)
 {
@@ -241,7 +345,7 @@ static void answer_task(void *arg)
     uint16_t port = 0, music = 0;
     for (;;) {
         if (fd >= 0 && (!there() || asked != s_asked)) { close(fd); fd = -1; group_show("", "", 0, 0); }
-        if (!there()) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+        if (!there()) { idle(500); continue; }
         char me[40], tag[SHARE_TAG], root[128];
         uint8_t key[SEAL_KEY];
         lock();
@@ -252,7 +356,7 @@ static void answer_task(void *arg)
         unlock();
         share_tag(key, tag);
         if (fd < 0) {
-            for (int i = 0; i < 20 && !s_music_port && there(); i++) vTaskDelay(pdMS_TO_TICKS(100));       /* so that it is said only once */
+            for (int i = 0; i < 20 && !s_music_port && serves(); i++) vTaskDelay(pdMS_TO_TICKS(100));       /* so that it is said only once */
             if ((fd = open_port(0, 2, &port)) < 0) { vTaskDelay(pdMS_TO_TICKS(3000)); continue; }
             group_show(me, tag, port, music = s_music_port);
             ESP_LOGI(TAG, "%s answers at port %d", me, port);
@@ -265,9 +369,9 @@ static void answer_task(void *arg)
         share_t *s = new_share();
         if (s) {
             bool news;
-            const share_end_t e = share_answer(s, &(share_io_t){ wire_read, wire_write, by_chance, &w }, key, root, me, &news);
+            const share_end_t e = share_answer(s, &(share_io_t){ wire_read, wire_write, by_chance, &w, say_time, NULL, &k_knows }, key, root, me, &news);
             if (e == SHARE_STRANGER) ESP_LOGW(TAG, "a stranger asked");
-            else if (e == SHARE_OK) met(w.ip);
+            else if (e == SHARE_OK) { met(w.ip); s_synced++; s_has = short_of(have()); }
             if (news) group_now();
         }
         heap_caps_free(s);
@@ -282,6 +386,56 @@ static uint8_t tapes(void)                    /* 4: other tapes are here now */
     const deck_state_t st = app_state_get();
     return tapes_look(st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY) ? 4 : 0;
 }
+/* ---- how long the network is kept ---- */
+static bool may_hold(void)
+{
+#ifndef __APPLE__
+    const deck_state_t st = app_state_get();
+    if (app_settings()->rec_source == REC_SRC_BT && (st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY)) return false;       /* one antenna, and that can't be repeated */
+    bool own;
+    net_is_on(&own);
+    return own || power_plugged() || esp_timer_get_time() < s_awake_until || reach_held() || net_wanted_by_others(s_hold);
+#else
+    return true;
+#endif
+}
+void group_awake(uint32_t s)
+{
+    const int64_t until = esp_timer_get_time() + s * 1000000ll;
+    if (until > s_awake_until) s_awake_until = until;
+    if (s_naps) group_now();
+}
+bool group_naps(void) { return s_naps; }
+
+/* Holds on to the others when one is near and one of the two lacks something (net/unsent.h): on a board that turns the Wi-Fi on, and an app
+ * wakes the board. true: that has just begun, so look at once. The asking task's */
+static bool after_them(void)
+{
+    static unsent_t u;
+    static reach_t *hold;
+    static int64_t said;
+    const bool on = s_in && !s_rest && net_on();
+    const int air = on ? near_boards() : 0;
+    const deck_state_t st = app_state_get();
+    const int64_t now = esp_timer_get_time() / 1000;
+    unsent_in_t in = { .near = air & NEAR_WANTS, .busy = st == DECK_PLAYING || st == DECK_RECORDING, .board = air & NEAR_ASLEEP, .synced = s_synced };
+    lock();
+    for (int i = 0; on && s_knows && i < knows_count(s_knows); i++) in.near |= knows_near(s_knows, i, now) && knows_lacks(s_knows, knows_name(s_knows, i));
+    unlock();
+    in.have = have();
+    if (!in.busy || now - said > UN_BATCH_MS) { said = now; s_has = short_of(in.have); }
+    const bool was = u.trying;
+    const unsent_out_t o = unsent_next(&u, &in, now);
+#ifndef __APPLE__
+    static awake_t *up;
+    awake_keep(&up, "syncing", o.try || o.soon);
+#endif
+    reach_keep(&hold, "syncing", o.try);
+    if (o.wake) near_ask(WAKE_USUAL, 3, true, NULL);
+    if (o.try != was) ESP_LOGI(TAG, "%s", o.try ? "one is near, and we aren't alike" : in.near ? "that didn't work: later again" : "those that are near are alike");
+    return o.try && !was;
+}
+
 static uint32_t s_look_asked;
 static bool look_on(void) { return there() && s_look_asked == s_asked; }
 
@@ -299,7 +453,7 @@ static share_end_t ask(const group_peer_t *p, const uint8_t *key, const char *ro
     const bool connected = connect(w.fd, (struct sockaddr *)&a, sizeof a) == 0 || (errno == EINPROGRESS && ready(&w, true) && getsockopt(w.fd, SOL_SOCKET, SO_ERROR, &err, &n) == 0 && !err);
     w.quiet_s = QUIET_S;
     share_t *s = connected ? new_share() : NULL;
-    if (s) e = share_ask(s, &(share_io_t){ wire_read, wire_write, by_chance, &w }, key, root, me, news, got);
+    if (s) e = share_ask(s, &(share_io_t){ wire_read, wire_write, by_chance, &w, NULL, TOLD, &k_knows }, key, root, me, news, got);
     heap_caps_free(s);
     close(w.fd);
     return e;
@@ -317,15 +471,31 @@ static void ask_task(void *arg)
 {
     (void)arg;
     static group_peer_t peer[GROUP_MOST];    /* this task's */
+    int again = 0;                           /* looked again so often for a music server that opens only now that we are here */
     uint32_t told = UINT32_MAX;              /* own() when the others heard of it */
+    uint32_t written = UINT32_MAX;           /* own() when it was last written down */
+    int64_t wrote = 0;
+    bool all_mine = false;                   /* what is here of the others' files is counted: that only changes when they are fetched */
+    uint32_t mine_of = 0;
     for (;;) {
-        if (s_in && !s_hold) s_hold = net_acquire(on_net, NULL);
-        if (!s_in && s_hold) { net_release(s_hold); s_hold = NULL; s_net = false; }
+        if (mine_of != s_asked) { mine_of = s_asked; all_mine = false; }
+        after_them();
+        const bool may = s_in && may_hold();
+        s_naps = s_in && !may;
+        if (may && !s_hold) s_hold = net_acquire(on_net, NULL);
+        if (!may && s_hold) { net_release(s_hold); s_hold = NULL; s_net = false; }
         if (!there()) {                      /* without a network, what changes is still written down when it does */
             const bool alone = s_in && !s_rest;
-            const bool less = !s_in ? decks_forget() : !s_rest && decks_look(NULL, 0, "", true, there);
-            tell((uint8_t)((alone ? tapes() : 0) | (less ? 4 : 0)));
-            ulTaskNotifyTake(pdTRUE, alone ? pdMS_TO_TICKS(EVERY_S * 1000) : portMAX_DELAY);
+            const int64_t now = esp_timer_get_time();
+            if (s_naps && own_news() == written && now - wrote < EVERY_S * 1000000ll) { idle(2000); continue; }        /* somebody may want the network any time */
+            power_work(true);                /* the card is there meanwhile */
+            const bool less = !s_in ? decks_forget() : !s_rest && !s_naps && decks_look(NULL, 0, "", true, there);
+            const uint8_t other = alone ? tapes() : 0;
+            if (alone) { share_have(s_root, all_mine ? s_info.me : NULL, mine, s_info.me); all_mine = true; knows_save(); written = own_news(); wrote = now; }
+            power_work(false);
+            tell((uint8_t)(other | (less ? 4 : 0)));
+            for (int i = 0; alone && !s_naps && i < EVERY_S / 2 && !after_them() && !ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000)); i++) {}
+            if (!alone) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
             continue;
         }
         char me[40], tag[SHARE_TAG], root[128];
@@ -340,12 +510,17 @@ static void ask_task(void *arg)
         s_busy = true;
         const int n = group_look(me, tag, peer, look_on);
         ESP_LOGI(TAG, "%d others here", n);
-        for (int i = 0; i < n; i++) met(peer[i].ip);
+        bool shut = false;
+        for (int i = 0; i < n; i++) { met(peer[i].ip); seen(peer[i].name); shut |= !peer[i].music; }
         s_seen_at = esp_timer_get_time();
         s_seen++;
         char pass[OWN_PASS];
         music_pass(key, pass);
         uint8_t news = tapes();
+        share_have(root, all_mine ? me : NULL, mine, me);
+        all_mine = true;
+        written = own_news();
+        wrote = esp_timer_get_time();
         if (look_on() && decks_look(peer, n, pass, false, look_on)) { news |= 4; tell(4); }
         const uint32_t own = own_news();
         bool bad = false, good = false, more = false;
@@ -355,8 +530,10 @@ static void ask_task(void *arg)
             ESP_LOGI(TAG, "%s: %d, %u files, %u bytes, %u covers and lyrics", peer[i].name, e, (unsigned)got.files, (unsigned)got.bytes, (unsigned)got.extras);
             news |= (uint8_t)((got.bytes != 0) | (got.extras != 0) << 1);
             more |= got.more;
-            if (e == SHARE_OK) good = true; else bad = true;
+            if (e == SHARE_OK) { good = true; s_synced++; } else bad = true;
+            if (got.bytes) share_have(root, NULL, mine, me);
         }
+        knows_save();
         if (good && !bad) told = own;
         if (news & 1) news |= tapes();
         s_busy = false;
@@ -369,7 +546,10 @@ static void ask_task(void *arg)
         }
         unlock();
         tell(news);
-        for (int i = 0; !more && i < EVERY_S / 2 && own_news() == own && !ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000)); i++) {}
+        again = shut ? again + 1 : 0;
+        if (shut && again < 3) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(3000)); continue; }
+        for (int i = 0; !more && i < (reach_held() ? 5 : EVERY_S / 2) && own_news() == own && !ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000)) && !after_them(); i++)
+            if (s_in && !may_hold()) break;
     }
 }
 
@@ -381,15 +561,18 @@ static void save(const char *code)
     if (nvs_set_str(h, "code", code) != ESP_OK || nvs_commit(h) != ESP_OK) ESP_LOGW(TAG, "the group isn't saved");
     nvs_close(h);
 }
-static bool enter(const char *code)
+static bool enter(const char *code, bool first)                /* first: it was in it before, this is the start */
 {
     uint8_t key[SEAL_KEY];
     char tidy[SHARE_CODE], dir[240];
     if (!share_code_read(code, key, tidy) || !device_dir(s_root, dir, sizeof dir)) return false;
     lock();
+    const bool other = strcmp(s_info.code, tidy) != 0;
     memcpy(s_key, key, sizeof key);
     snprintf(s_info.code, sizeof s_info.code, "%s", tidy);
     snprintf(s_info.me, sizeof s_info.me, "%s", device_name(dir));
+    if (!s_knows && (s_knows = knows_new(s_info.me))) knows_load();
+    if (s_knows && other && !first) knows_forget(s_knows);
     s_info.n = 0;
     s_fetched = 0;
     s_trouble = false;
@@ -397,6 +580,11 @@ static bool enter(const char *code)
     memset(s_met, 0, sizeof s_met);
     s_in = true;
     unlock();
+#ifndef __APPLE__
+    char ssid[33], pass[65];
+    share_wifi(key, ssid, pass);
+    net_group(ssid, pass);
+#endif
     decks_expect();
     if (!s_asks && xTaskCreatePinnedToCoreWithCaps(ask_task, "group", STACK, NULL, 2, &s_asks, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) s_asks = NULL;
     if (!s_calls && (s_calls = xQueueCreateWithCaps(2, sizeof(wire_t), MALLOC_CAP_SPIRAM)))
@@ -411,20 +599,30 @@ void group_init(const char *root)
     s_lock = xSemaphoreCreateMutex();
     if (!s_lock) return;
     snprintf(s_root, sizeof s_root, "%s", root);
+#ifndef __APPLE__
+    char dir[240];
+    if (device_dir(s_root, dir, sizeof dir)) snprintf(s_info.me, sizeof s_info.me, "%s", device_name(dir));      /* what it is called when it wants to join */
+#endif
+    reach_on_change(group_now);
     char code[SHARE_CODE] = "";
     size_t n = sizeof code;
     nvs_handle_t h;
-    if (nvs_open("group", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_str(h, "code", code, &n) != ESP_OK) code[0] = 0;
-    nvs_close(h);
-    if (code[0] && !enter(code)) ESP_LOGW(TAG, "not in the group: a wrong code, or the card can't be written to");
+    esp_err_t e = nvs_open("group", NVS_READONLY, &h);
+    if (e == ESP_OK) {
+        e = nvs_get_str(h, "code", code, &n);
+        nvs_close(h);
+    }
+    if (e == ESP_ERR_NVS_NOT_FOUND || (e == ESP_OK && !code[0])) decks_none();      /* if it just can't be read, nobody's prints are thrown away */
+    if (e != ESP_OK) return;
+    if (code[0] && !enter(code, true)) ESP_LOGW(TAG, "not in the group: a wrong code, or the card can't be written to");
 }
 bool group_join(const char *code)
 {
     char made[SHARE_CODE];
     if (!s_lock) return false;
     if (!code[0]) { share_code_new(made, by_chance); code = made; }
-    if (!enter(code)) return false;
+    if (!enter(code, false)) return false;
+    group_awake(300);
     group_info_t i;
     group_info(&i);
     save(i.code);
@@ -441,11 +639,23 @@ void group_leave(void)
     s_info.code[0] = 0;
     s_info.n = 0;
     unlock();
+    net_group(NULL, NULL);
     save("");
     group_now();
 }
 void group_rest(bool rest) { if (s_rest != rest) { s_rest = rest; ESP_LOGI(TAG, "%s", rest ? "resting" : "back"); group_now(); } }
 void group_now(void) { if (s_asks) xTaskNotifyGive(s_asks); }
+bool group_key(uint8_t key[SEAL_KEY], char me[40])
+{
+    me[0] = 0;
+    if (!s_lock) return false;
+    lock();
+    memcpy(key, s_key, SEAL_KEY);
+    snprintf(me, 40, "%s", s_info.me);
+    const bool in = s_in;
+    unlock();
+    return in;
+}
 void group_info(group_info_t *out)
 {
     memset(out, 0, sizeof *out);
@@ -453,6 +663,12 @@ void group_info(group_info_t *out)
     lock();
     *out = s_info;
     if (s_in && s_music_port) { out->music = s_music_port; if (app_settings()->others_play) music_pass(s_key, out->pass); }
+    const int64_t utc = utc_now(), now = esp_timer_get_time() / 1000;
+    for (int i = 0; s_in && s_knows && i < knows_count(s_knows); i++) {
+        if (!knows_waited(s_knows, i, utc)) continue;
+        if (!out->waits++) snprintf(out->waits_name, sizeof out->waits_name, "%s", knows_name(s_knows, i));
+        out->waits_near += knows_near(s_knows, i, now);
+    }
     out->ago_s = s_fetched ? (uint32_t)((esp_timer_get_time() - s_fetched) / 1000000) : UINT32_MAX;
     out->state = !s_in ? GROUP_NONE : !s_net ? GROUP_NO_WIFI : s_busy ? GROUP_BUSY : s_trouble ? GROUP_TROUBLE : s_info.n ? GROUP_FINE : GROUP_ALONE;
     unlock();
@@ -461,7 +677,4 @@ void group_info(group_info_t *out)
 #ifndef __APPLE__
 bool group_can_scan(void) { return false; }
 void group_scan(void) {}
-/* the boards find each other once they have Bluetooth pairing (docs/SYNC.md, 8) */
-void group_show(const char *name, const char *tag, uint16_t port, uint16_t music) { (void)name; (void)tag; (void)port; (void)music; }
-int  group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bool (*go_on)(void)) { (void)me; (void)tag; (void)out; (void)go_on; return 0; }
 #endif

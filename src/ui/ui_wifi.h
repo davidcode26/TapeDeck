@@ -4,6 +4,11 @@
  * until_online any network: for a page that needs one. Call under the display lock. */
 #include "lvgl.h"
 
+#ifdef TD_NET                               /* the apps have no such page: nothing leads to it */
+#define UI_WIFI false
+#else
+#define UI_WIFI true
+#endif
 void ui_wifi_open(lv_obj_t *screen, bool until_online);
 void ui_wifi_close(void);
 void ui_wifi_changed(void);                  /* the network's state or list */

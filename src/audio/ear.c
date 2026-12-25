@@ -87,6 +87,7 @@ static struct {
     uint32_t      now;                      /* values since the microphones went on */
     uint32_t      loud, still, from, wait_until;      /* loud: values since it was silent; still: silent ones since then */
     int           part;                     /* steps heard at the last block, 0: none yet */
+    int           old, looked;              /* steps heard before the search began, and since then, when songs were picked last */
     uint32_t      next, count, age, rough;  /* songs looked at; how many there are; how many had a rough print when the search began */
     bool          all, fresh;
     bool          again, sure, last_look;   /* looks a second time; before it names one: has done so; before giving up: has done so */
@@ -97,7 +98,7 @@ static struct {
     int           fews, few_at;
     struct { uint32_t song; float fit; } *pick;              /* PICK_ALL of them, likewise, by their thin prints */
     int           picks, pick_at;
-    uint32_t      seen[3 * MORE];           /* compared whole in this search, of those that have a rough print */
+    uint32_t      seen[8 * MORE];           /* compared whole in this search, of those that have a rough print */
     int           seens;
     float       (*late)[TONES];             /* a ring, by `now` */
     uint32_t      since;                    /* what was before has been answered */
@@ -159,12 +160,13 @@ static void write_down(void)
     free(t);
 }
 
-/* From the first song on, by what was heard up to now */
-static void look_at_all(void)
+/* From the first song on, by the newest sound up to now: so many values at most */
+static void look_at_all(uint32_t most)
 {
-    const uint32_t n = e.now < ROUGH ? e.now : ROUGH, had = e.now - e.from < n ? e.now - e.from : n;
+    const uint32_t n = e.now < most ? e.now : most, had = e.now - e.from < n ? e.now - e.from : n;
     rough_heard(&e.heard, (const float (*)[TONES])e.late, LATE, e.now, (int)had);
     if (e.rough) rough_thin_heard(e.thin, (const float (*)[TONES])e.late, LATE, e.now, (int)had);
+    e.looked = print_find_steps(e.f) - e.old;
     e.next = 0;
     e.fews = e.few_at = e.picks = e.pick_at = 0;
     e.all = false;
@@ -179,7 +181,8 @@ static void search(void)
     const uint32_t n = had < WORTH ? had : WORTH;
     if (!tones_worth((const float (*)[TONES])e.late, LATE, e.now - n, (int)n)) { if (n >= TONES_WORTH) e.wait_until = e.now + SECS(1); return; }
     print_find_start(e.f);
-    print_find_old(e.f, (int)had / TONES_STEP - PRINT_FIRST);
+    e.old = (int)had / TONES_STEP > PRINT_FIRST ? (int)had / TONES_STEP - PRINT_FIRST : 0;
+    print_find_old(e.f, e.old);
     e.phase = SEARCH;
     e.from = e.now - had;
     for (uint32_t i = e.from; i != e.now; i++) print_find_heard(e.f, e.late[i % LATE]);
@@ -189,7 +192,7 @@ static void search(void)
     e.count = prints_count();
     e.age = prints_age();
     e.rough = roughs_count();                               /* reads its file once, after the prints have changed */
-    look_at_all();
+    look_at_all(ROUGH);
 }
 static void idle_since(uint32_t since) { e.phase = IDLE; e.wait_until = e.now; e.since = since; }
 static void idle(uint32_t wait) { e.phase = IDLE; e.wait_until = e.since = e.now + wait; }
@@ -377,13 +380,21 @@ static void searching(const value_t *x)
          * it: so they are picked once more, by what is heard now, before one is named. Without that 3 of 1,872 were wrong, with it none */
         if (e.sure) { found(&h); return; }
         e.again = e.name = true;
-        look_at_all();
+        look_at_all(ROUGH);
         return;
     }
     e.sure = e.again = e.name = false;
+    /* What was heard at first, 5 s perhaps, may have picked the wrong ones: so again whenever there is half as much more. Waiting for the end
+     * with that took 49 s */
+    const int since = e.part - e.old;                        /* the room was heard before the song began: only by what came since the search began */
+    if (!end && e.part != before && e.looked < PRINT_FULL && since >= e.looked + (e.looked / 2 > PART ? e.looked / 2 : PART)) {
+        e.again = true;
+        look_at_all((uint32_t)since * TONES_STEP < ROUGH ? (uint32_t)since * TONES_STEP : ROUGH);
+        return;
+    }
     if (!end || e.part < PRINT_LONG) return;
     /* Before it gives up, what the rough prints left out is looked at again, further down the list */
-    if (!e.last_look) { e.last_look = e.again = true; look_at_all(); return; }
+    if (!e.last_look) { e.last_look = e.again = true; look_at_all(ROUGH); return; }
     /* Some of this may have been the song before, or talk: again, from the newest both ways, for as long as it takes */
     idle_since(e.now - LATE);
 }

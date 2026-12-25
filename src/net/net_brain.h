@@ -8,6 +8,9 @@
  * Tell it what happened, then call nb_next() and do what it says until it says NA_NONE, and come back
  * after nb_wait_ms() at the latest. The strongest saved network that is in range is joined; a new one is
  * saved once it has worked. While somebody looks at the list, it scans again and again.
+ *
+ * Or it is a network itself, for the group's other devices where there is none (docs/SYNC.md, 5): instead of being on one, and until
+ * it is switched off or nobody has been on it for a while. One that another deck of the group makes is joined like a saved one, after those.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -27,7 +30,7 @@ typedef struct { char ssid[NET_SSID]; int8_t rssi; uint8_t lock, chan; bool save
 typedef enum { NET_OFF, NET_LOOKING, NET_IDLE, NET_JOINING, NET_ONLINE } net_state_t;
 typedef enum { NET_FINE, NET_WRONG_PASSWORD, NET_NOT_FOUND, NET_NO_ADDRESS, NET_UNSAFE, NET_FAILED, NET_NO_MEMORY } net_trouble_t;
 
-typedef enum { NA_NONE, NA_START, NA_STOP, NA_SCAN, NA_JOIN, NA_LEAVE } net_act_t;      /* JOIN: nb.now */
+typedef enum { NA_NONE, NA_START, NA_STOP, NA_SCAN, NA_JOIN, NA_LEAVE, NA_START_OWN } net_act_t;      /* JOIN, START_OWN: nb.now */
 
 typedef struct {
     net_book_t book;
@@ -38,7 +41,7 @@ typedef struct {
     bool       on;                          /* switched on, in the settings */
     bool       need, look;                  /* somebody needs a connection; or the list of networks, even with none saved */
     bool       up, broken;                  /* the driver runs; it wouldn't start */
-    enum { NP_IDLE, NP_JOINING, NP_ONLINE, NP_LEAVING } phase;
+    enum { NP_IDLE, NP_JOINING, NP_ONLINE, NP_LEAVING, NP_OWN } phase;
     bool       scanning, want_scan, round;  /* round: there is a list to try saved networks from */
     uint32_t   tried;                       /* in this round: a bit for each in the book */
     uint8_t    rounds;                      /* in vain */
@@ -49,6 +52,10 @@ typedef struct {
     bool       now_new, has_next, drop;
     net_trouble_t trouble;
     char       trouble_with[NET_SSID];
+    net_saved_t group;                      /* the network that a deck of the group makes; "": in none */
+    bool       tried_group;
+    bool       own;                         /* this deck is to make it */
+    uint8_t    guests;
     bool       save;                        /* the book has changed: write it down and clear this */
 } net_brain_t;
 
@@ -57,6 +64,10 @@ void nb_need(net_brain_t *b, bool need, bool look);
 bool nb_wants(const net_brain_t *b);        /* the radio should be on */
 bool nb_join(net_brain_t *b, const char *ssid, const char *pass, bool hidden);         /* pass "" for a saved one: the saved password */
 void nb_forget(net_brain_t *b, const char *ssid);
+
+void nb_group(net_brain_t *b, const net_saved_t *s);            /* what the group's network is called. NULL: no group */
+void nb_own(net_brain_t *b, bool own);                          /* make it, or stop that */
+void nb_guests(net_brain_t *b, uint8_t n);                      /* so many are on it */
 
 void nb_scanned(net_brain_t *b, const net_t *seen, int n);      /* n < 0: the scan failed */
 void nb_lost(net_brain_t *b, net_trouble_t why);

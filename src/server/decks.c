@@ -14,6 +14,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lib/prints.h"
+#include "net/near.h"
 #include "lib/song_id.h"
 #include <dirent.h>
 #include <stdatomic.h>
@@ -30,6 +31,7 @@ static const char *TAG = "decks";
 #define SERVE    50
 #define STACK    (10 * 1024)
 #define TRIES    4                           /* goes on where it broke off */
+#define WAKE_MS  45000                       /* until a board that was woken has joined the Wi-Fi and been found */
 #ifndef FRESH_MS
 #define FRESH_MS 12000                       /* to look who is there now, if those known don't answer */
 #endif
@@ -109,11 +111,17 @@ static uint8_t format_of(const char *suffix)
 #define LINE    900
 static char s_dev[LIB_DECKS][40];            /* the asking task's: whose lists there are. Song's mtime: the place here, from 1 */
 static _Atomic uint32_t s_there;             /* a bit for each: it is here now */
-static atomic_bool s_loaded, s_expect;
+static atomic_bool s_loaded, s_expect, s_told;
 
-void decks_expect(void)        { s_expect = true; }
-bool decks_ready(void)         { return !s_expect || s_loaded; }
-bool decks_reach(uint32_t id)  { const uint32_t by = library_served_by(id); return by && by <= LIB_DECKS && s_there >> (by - 1) & 1; }
+void decks_none(void)          { s_told = true; }
+void decks_expect(void)        { s_expect = s_told = true; }
+bool decks_ready(void)         { return s_told && (!s_expect || s_loaded); }
+/* This one may itself have its Wi-Fi off to save its battery: then nobody has been looked for */
+bool decks_reach(uint32_t id)
+{
+    const uint32_t by = library_served_by(id);
+    return by && by <= LIB_DECKS && (s_there >> (by - 1) & 1 || group_naps() || near_there(s_dev[by - 1]));
+}
 
 static bool good_name(const char *s) { return s[0] && s[strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789-")] == 0; }        /* it comes from the network, and becomes a file's */
 static void list_path(char p[PATH], const char *dev, const char *end) { snprintf(p, PATH, LISTS "/lent-%s.%s", dev, end); }
@@ -462,7 +470,9 @@ static bool fetch_song(const char *track)
     const uint32_t id = library_find_track(track);
     uint64_t all, left;
     bool ok = false;
-    if (g && t && id != LIB_NONE && library_look(id, t)) {
+    const bool napped = group_naps();        /* this one's own Wi-Fi is off */
+    group_awake(600);
+    if (g && t && id != LIB_NONE && library_get(id, t)) {
         snprintf(g->track, sizeof g->track, "%s", track);
         if (board_sd_space(&all, &left) && left < t->size + ROOM_MIN) ESP_LOGW(TAG, "the card is full");
         else for (int round = 0; round < 2 && !ok && wanted(g); round++) {
@@ -476,7 +486,20 @@ static bool fetch_song(const char *track)
                 unlock();
                 if (!more || (ok = get_from(g, &p, pass)) || !wanted(g)) break;
             }
-            if (ok || round || !wanted(g) || (!s_n && esp_timer_get_time() - s_looked < FRESH_MS * 1000ll)) break;      /* nobody is there: that was looked up just now */
+            const uint32_t from = library_served_by(id);
+            const char *name = from && from <= LIB_DECKS && !(s_there >> (from - 1) & 1) ? s_dev[from - 1] : NULL;
+            const bool woken = !ok && !round && wanted(g) && library_elsewhere(id) == LIB_NONE && (napped || (name && near_there(name) && near_wake(name, WAKE_USUAL, 10, wanted, g)));
+            if (ok || round || !wanted(g) || (!woken && !s_n && esp_timer_get_time() - s_looked < FRESH_MS * 1000ll)) break;      /* nobody is there: that was looked up just now */
+            const uint32_t by = from;
+            if (woken) {                     /* it has to join the Wi-Fi first, and be found there */
+                ESP_LOGI(TAG, "woke %s", by && by <= LIB_DECKS ? s_dev[by - 1] : "?");
+                const int64_t until = esp_timer_get_time() + WAKE_MS * 1000ll;
+                for (int i = 0; !(by && by <= LIB_DECKS && s_there >> (by - 1) & 1) && wanted(g) && esp_timer_get_time() < until; i++) {
+                    if (i % 40 == 0) group_now();
+                    vTaskDelay(pdMS_TO_TICKS(100));
+                }
+                continue;
+            }
             group_now();                     /* a phone that slept has another port now */
             const int64_t until = esp_timer_get_time() + FRESH_MS * 1000ll;
             while (s_looks == looks && wanted(g) && esp_timer_get_time() < until) vTaskDelay(pdMS_TO_TICKS(100));

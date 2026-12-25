@@ -371,9 +371,9 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
         lib_track_t *t = malloc(sizeof *t);
         /* a served one also while its server isn't connected; how long it is nobody knows then */
         char track[64];
-        if (library_lent(ids[i])) ok = !library_track(ids[i], track) || !t || !library_look(ids[i], t) || fprintf(f, "#EXTINF:%u,%s - %s\n" PLAYLIST_SONG "%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title, track) > 0;
+        if (library_lent(ids[i])) ok = !library_track(ids[i], track) || !t || !library_get(ids[i], t) || fprintf(f, "#EXTINF:%u,%s - %s\n" PLAYLIST_SONG "%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title, track) > 0;
         else if (library_served(ids[i])) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(ids[i], t) ? (int)(t->duration_ms / 1000) : -1, library_text(ids[i], LIB_ARTIST),
-                                                 library_text(ids[i], LIB_TITLE), library_path(ids[i], at), (unsigned long)library_served_by(ids[i])) > 0;
+                                                 library_title(ids[i], LIB_ROOM), library_path(ids[i], at), (unsigned long)library_served_by(ids[i])) > 0;
         else if (t && library_get(ids[i], t)) {
             bool rel = !strncmp(t->path, dir, up) && t->path[up] == '/';
             ok = fprintf(f, "#EXTINF:%u,%s - %s\n%s%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title,

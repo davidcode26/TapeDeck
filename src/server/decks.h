@@ -18,9 +18,10 @@
  * there, as there is no network; else whoever is missed only once is still counted. true: the library has changed */
 bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*go_on)(void));
 bool decks_forget(void);                     /* it has left the group: their songs go, and the lists. true: there were some */
+void decks_none(void);                       /* it is in no group. One of these two is said at the start */
 void decks_expect(void);                     /* it is in a group: there may be lists, which decks_look is going to read */
-bool decks_ready(void);                      /* they have been read, or there are none. Until then a print may be of a song that isn't known yet */
-bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there? */
+bool decks_ready(void);                      /* they have been read, or it was said that there are none. Until then a print may be of a song that isn't known yet */
+bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there, or can it be woken (net/near.h)? */
 
 typedef enum { DECKS_COMING, DECKS_HERE, DECKS_GONE } decks_song_t;      /* GONE: nobody who has it answered */
 #define DECKS_PATH 128

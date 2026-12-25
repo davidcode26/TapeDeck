@@ -168,6 +168,9 @@ void power_work(bool on)
     }
 }
 
+static _Atomic bool s_plugged = true;
+bool power_plugged(void) { return s_plugged; }
+
 static void power_task(void *arg)
 {
     (void)arg;
@@ -184,6 +187,7 @@ static void power_task(void *arg)
         board_battery_t b = { 0 };
         const bool known = board_battery_read(&b);
         batt = pr_on_battery(batt, known, b.on_battery, b.charging, dark);
+        s_plugged = !batt;
         if (!dark || ++n % 5 == 0) log_awake(st, dark, &b, batt);
         awake_keep(&usb, "USB", uc_plugged());              /* whatever is plugged in wouldn't survive; nobody else knows */
         awake_names(who, sizeof who);

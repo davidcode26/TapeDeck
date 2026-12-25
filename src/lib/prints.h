@@ -2,8 +2,9 @@
 /*
  * The prints of the songs on this card (lib/print.h), in one file, TapeDeck/Tables/prints.tbl, which can be read from front to back.
  * Songs are only added to it, and many at once: a card takes one long write far better than many short ones. One whose file is gone
- * stays until a quarter of them are gone. About 11 KB a song on the card, and 56 bytes in memory. The file may be deleted: then the
- * prints are made again. Portable C; any task.
+ * stays until a quarter of them are gone. About 11 KB a song on the card. What is asked for most is once more in list.tbl beside it, 48 bytes
+ * a song, so memory has only a place in a table for each: 5 to 9 bytes. prints_get and prints_find may read the card.
+ * The files may be deleted: list.tbl is made of the other one, whose prints are made again. Portable C; any task.
  */
 #include <stdbool.h>
 #include <stddef.h>

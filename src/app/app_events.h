@@ -108,11 +108,14 @@ typedef enum {
     TD_EVT_UI_FIND_ART,            /* uint32_t, a library id: a cover for its album */
     TD_EVT_ART,                    /* art.h: a picture more, or that was all    */
     TD_EVT_UI_ART,                 /* int32_t: that picture; -1: none of them   */
+    TD_EVT_COVERS,                 /* songs have a cover that had none           */
     TD_EVT_UI_RADIO,               /* open the radio page                        */
     TD_EVT_UI_TUNE,                /* station_t                                  */
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
 
     TD_EVT_ADDED,                  /* td_added_t: a song was copied from a music server */
+    TD_EVT_GROUP_TIME,             /* td_group_time_t: another Tape Deck of the group says what time it is */
+    TD_EVT_NEAR,                   /* a board: near_keep() has something to do, or its screen has come on */
     TD_EVT_GROUP,                  /* uint8_t: the group's state changed; 1: plays or songs have come from another Tape Deck, 2: covers or lyrics, 3: both */
     TD_EVT_SERVER,                 /* td_server_ev_t: a music server has answered, or something was copied from it */
 
@@ -154,6 +157,7 @@ typedef struct {
     char    name[64];
     int8_t  rssi;
 } td_peer_t;
+typedef struct { int64_t utc; char zone[40]; } td_group_time_t;
 
 typedef struct { uint8_t bda[6]; bool yes; } td_answer_t;     /* TD_EVT_UI_PHONE */
 

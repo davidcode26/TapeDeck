@@ -187,7 +187,7 @@ static void group(void)
     ui_settings_changed(); OK(row("Tape Deck group") && sees("Off"));
     tap_text("Tape Deck group"); run(300); shot("group_none"); OK(sees("START A GROUP") && !sees("SYNC NOW"));
     s_last = -1; tap_text("START A GROUP"); OK(posted(TD_EVT_UI_GROUP) && !said[0]);
-    tap_text("SCAN ITS QR CODE"); OK(s_group.n == 77);
+    tap_text("SCAN ITS QR CODE"); OK(s_scanned);
     tap_text("JOIN WITH A CODE"); run(300); shot("group_join"); OK(sees("JOIN A GROUP")); tap_text("CANCEL"); run(300);
     s_group = (group_info_t){ .state = GROUP_ALONE, .code = "K7QM-2XFP-9DTR-HW4C", .me = "mac-07de", .ago_s = UINT32_MAX };
     ui_group_news(); run(200); shot("group_alone"); OK(sees("K7QM-2XFP-9DTR-HW4C") && !sees("START A GROUP") && sees("None of the others"));
@@ -195,6 +195,27 @@ static void group(void)
     s_group.music = 4540; s_net = (net_info_t){ .state = NET_ONLINE, .on = true, .ip = "192.168.1.23" };
     ui_group_news(); run(200); shot("group"); OK(sees("Only this group can play its songs") && !sees("password"));
     strcpy(s_group.pass, "abcdefgh23456789"); ui_group_news(); run(200); shot("group_open"); OK(sees("http://192.168.1.23:4540, user tapedeck, password abcdefgh23456789") && sees("iphone-91bc, mac-1111") && sees("Up to date"));
+    s_group.waits = 1; snprintf(s_group.waits_name, sizeof s_group.waits_name, "deck-3f2a"); ui_group_news(); run(200); shot("group_unsent"); OK(sees("deck-3f2a doesn't have the newest yet")); s_group.waits = 0;
+    /* an app: adds a board, and has one make a Wi-Fi */
+    tap_text("ADD A BOARD"); run(300); shot("group_add"); OK(s_near_look && sees("PAIR WITH A QR CODE. Then")); s_scanned = false; tap_text("SCAN ITS QR CODE"); OK(s_scanned);
+    s_add = NEAR_JOINING; ui_group_news(); run(200); OK(sees("Giving the board") && !sees("SCAN ITS QR CODE"));
+    s_add = NEAR_FAILED; ui_group_news(); run(200); shot("group_add_failed"); OK(sees("That didn't work"));
+    s_add = NEAR_JOINED; ui_group_news(); run(200); OK(sees("Done: the board"));
+    tap_text("USE A BOARD'S OWN WI-FI"); OK(s_near_ask == WAKE_MAKE && sees("Asking a board"));
+    s_near_then(false); ui_group_news(); run(200); OK(sees("No board of the group is near"));
+    tap_text("USE A BOARD'S OWN WI-FI"); s_near_then(true); ui_group_news(); run(200); shot("group_add_wifi"); OK(sees("Password abcd-efgh-ijkm"));
+    tap_text("BACK"); run(300); OK(!s_near_look && sees("SYNC NOW")); s_add = NEAR_OFF;
+    /* a board: its page is made anew */
+    tap_text("BACK"); run(300); s_board = true; tap_text("Tape Deck group"); run(300); shot("group_board"); OK(!sees("ADD A BOARD"));
+    s_naps = true; s_group.state = GROUP_NO_WIFI; ui_group_news(); run(200); shot("group_naps"); OK(sees("to save the battery")); s_naps = false; s_group.state = GROUP_FINE;
+    tap_text("WI-FI"); run(300); shot("group_wifi_none"); OK(sees("Not on a Wi-Fi") && !sees("SHOW ITS QR CODE"));
+    s_qr = true; ui_group_news(); run(200); OK(sees("On Juniper")); tap_text("SHOW ITS QR CODE"); run(200); shot("group_wifi_qr");
+    tap_text("MAKE ITS OWN WI-FI"); run(200); shot("group_wifi_own"); OK(s_own && sees("Password abcd-efgh-ijkm") && !sees("SHOW ITS QR CODE"));
+    tap_text("TURN ITS WI-FI OFF"); OK(!s_own); s_qr = false; tap_text("BACK"); run(300);
+    s_group.state = GROUP_NONE; ui_group_news(); run(200); tap_text("PAIR WITH A QR CODE"); run(300); shot("group_pair"); OK(s_pair_s == 118 && sees("1:58 left"));
+    s_pair_s = 0; ui_group_news(); run(200); OK(sees("Nobody has added this one")); tap_text("TRY AGAIN"); OK(s_pair_s == 118);
+    s_group.state = GROUP_FINE; ui_group_news(); run(200); OK(sees("Done: this one"));
+    tap_text("BACK"); run(300); OK(!s_pair_s); tap_text("BACK"); run(300); s_board = false; tap_text("Tape Deck group"); run(300);
     s_last = -1; tap_text("SYNC NOW"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "!"));
     s_last = -1; tap_text("LEAVE THE GROUP"); run(100); OK(quiet() && sees("REALLY LEAVE?"));
     tap_text("REALLY LEAVE?"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "-"));

@@ -1,6 +1,6 @@
 /*
- * The Mac's network as the deck's Wi-Fi: one open network called MAC_SSID, which is there at once. The deck may use the
- * network only while its own Wi-Fi is on; whoever tries without stops the app, because on the board that would be a bug.
+ * The Mac's network as the deck's Wi-Fi: one open network called TD_NET, which is there at once. The deck may use the
+ * network only while somebody holds it (net_hold.h); whoever tries without stops the app, because on the board that would be a bug.
  */
 #define CHIP_NET
 #include "chip.h"
@@ -17,9 +17,6 @@
 #undef time
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"     /* Secure Transport: the one that works on a socket */
 
-#ifndef MAC_SSID
-#define MAC_SSID "This Mac"
-#endif
 ESP_EVENT_DEFINE_BASE(WIFI_EVENT);
 ESP_EVENT_DEFINE_BASE(IP_EVENT);
 
@@ -79,7 +76,7 @@ static void connect_task(void *arg)
 {
     (void)arg;
     vTaskDelay(600);
-    if (s_radio && !strcmp(s_want, MAC_SSID)) {
+    if (s_radio && !strcmp(s_want, TD_NET)) {
         const ip_event_got_ip_t e = { .ip_info.ip.addr = my_address() };
         s_online = true;
         chip_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &e, sizeof e);
@@ -107,7 +104,7 @@ static void scan_task(void *arg)
     vTaskDelete(NULL);
 }
 esp_err_t esp_wifi_scan_start(const void *cfg, bool block) { (void)cfg; (void)block; return xTaskCreatePinnedToCore(scan_task, "wifi", 0, NULL, 5, NULL, 0) ? ESP_OK : ESP_FAIL; }
-esp_err_t esp_wifi_scan_get_ap_records(uint16_t *n, wifi_ap_record_t *r) { *n = 1; r[0] = (wifi_ap_record_t){ .ssid = MAC_SSID, .primary = 6, .rssi = -42, .authmode = WIFI_AUTH_OPEN }; return ESP_OK; }
+esp_err_t esp_wifi_scan_get_ap_records(uint16_t *n, wifi_ap_record_t *r) { *n = 1; r[0] = (wifi_ap_record_t){ .ssid = TD_NET, .primary = 6, .rssi = -42, .authmode = WIFI_AUTH_OPEN }; return ESP_OK; }
 
 void sntp_sync_time(struct timeval *tv);
 static void sntp_task(void *arg)

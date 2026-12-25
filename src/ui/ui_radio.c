@@ -161,7 +161,7 @@ static void show(void)
     else if (!n) snprintf(b, sizeof b, r.see == SEE_STATES ? "The directory knows no states here." : "Nothing found. Try fewer words, or another place.");
     ui_label(r.say, b);
     lv_obj_set_hidden(r.say, !b[0]);
-    lv_obj_set_hidden(r.wifi, !b[0] || !offline || !find || (ds == DIR_BUSY && !yet));
+    lv_obj_set_hidden(r.wifi, !UI_WIFI || !b[0] || !offline || !find || (ds == DIR_BUSY && !yet));
     const bool strip = !find && n && offline;               /* above the saved ones, where BROWSE has its filters */
     if (strip) ui_label(r.why, why);
     lv_obj_set_hidden(r.strip, !strip);
@@ -291,9 +291,9 @@ void ui_radio_open(lv_obj_t *screen)
     up_box(r.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(r.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  DECK", NULL, on_back, NULL);
     up_text(r.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "RADIO");
-    up_button(r.over, 250, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
-    r.tab[0] = up_button(r.over, 440 + UI_MORE, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
-    r.tab[1] = up_button(r.over, 596 + UI_MORE, 8, 102, 32, "BROWSE", &r.tab_l[1], on_tab, (void *)1);
+    up_button(r.over, 300 + UI_MORE, 8, 182, 32, LV_SYMBOL_WIFI "  MUSIC SERVERS", NULL, on_servers, NULL);
+    r.tab[0] = up_button(r.over, 490 + UI_MORE, 8, 148, 32, "MY STATIONS", &r.tab_l[0], on_tab, NULL);
+    r.tab[1] = up_button(r.over, 646 + UI_MORE, 8, 102, 32, "BROWSE", &r.tab_l[1], on_tab, (void *)1);
     ui_dial_build_fm(&r.dial, r.over, 8, 56, 784 + UI_MORE);
 
     r.filters = up_box(r.over, 0, 142, UI_W, 44, C_FACE, 0);
@@ -313,7 +313,7 @@ void ui_radio_open(lv_obj_t *screen)
     r.wifi = up_button(r.over, 310 + UI_MORE / 2, 300, 180, 44, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
     r.strip = up_box(r.over, 0, 142, UI_W, 44, C_FACE, 0);
     r.why = up_text(r.strip, 24, 12, 600 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
-    up_button(r.strip, 652 + UI_MORE, 2, 140, 38, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
+    if (UI_WIFI) up_button(r.strip, 652 + UI_MORE, 2, 140, 38, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
     up_list_init(&r.list, r.over, 8, 142, 784 + UI_MORE, 338, 56, fill);
     up_list_two(&r.list);
     for (int i = 0; i < UL_ROWS; i++) {

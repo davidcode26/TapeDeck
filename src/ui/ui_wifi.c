@@ -243,7 +243,7 @@ void ui_wifi_open(lv_obj_t *screen, bool until_online)
     up_box(w.over, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(w.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(w.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "WI-FI");
-    w.sw = up_button(w.over, 598 + UI_MORE, 8, 100, 32, "", &w.sw_l, on_switch, NULL);       /* right of it: the battery */
+    w.sw = up_button(w.over, 648 + UI_MORE, 8, 100, 32, "", &w.sw_l, on_switch, NULL);       /* right of it: the battery */
     w.head = up_text(w.over, 24, 58, 752 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
     w.sub = up_text(w.over, 24, 86, 752 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
     ui_dial_build(&w.dial, w.over, 8, 112, 784 + UI_MORE, "Wi-Fi");

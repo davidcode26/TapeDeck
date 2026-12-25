@@ -1,7 +1,5 @@
-/* A folder of the Mac as the card (mac/folder.c): a card of 64 MB in memory is copied into it, and then the deck's calls work on
- * it as they do on FatFs. MOVE=1 pretends that the folder is on another drive than the app's private one. */
+/* A folder of the Mac as the card (mac/folder.c): the deck's calls work on it as they do on FatFs. MOVE=1 pretends that the folder is on another drive than the app's private one. */
 #include "../folder.h"
-#include "diskio.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,27 +9,6 @@
 #include <unistd.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s (%s)\n", __FILE__, __LINE__, #c, strerror(errno)); exit(1); } } while (0)
 
-static BYTE s_ram[64 << 20];
-PARTITION VolToPart[FF_VOLUMES] = { { 0, 0 }, { 1, 0 } };
-DSTATUS disk_status(BYTE d) { return d ? STA_NOINIT : 0; }
-DSTATUS disk_initialize(BYTE d) { return disk_status(d); }
-DRESULT disk_read(BYTE d, BYTE *b, LBA_t at, UINT n) { (void)d; memcpy(b, s_ram + at * 512, n * 512u); return RES_OK; }
-DRESULT disk_write(BYTE d, const BYTE *b, LBA_t at, UINT n) { (void)d; memcpy(s_ram + at * 512, b, n * 512u); return RES_OK; }
-DRESULT disk_ioctl(BYTE d, BYTE c, void *a)
-{
-    (void)d;
-    if (c == GET_SECTOR_COUNT) *(LBA_t *)a = sizeof s_ram / 512;
-    if (c == GET_SECTOR_SIZE) *(WORD *)a = 512;
-    if (c == GET_BLOCK_SIZE) *(DWORD *)a = 1;
-    return RES_OK;
-}
-DWORD get_fattime(void) { return 46u << 25 | 12u << 21 | 24u << 16 | 21u << 11 | 30u << 5 | 7; }
-void *ff_memalloc(size_t n) { return malloc(n); }
-void ff_memfree(void *p) { free(p); }
-int ff_mutex_create(int v) { (void)v; return 1; }
-void ff_mutex_delete(int v) { (void)v; }
-int ff_mutex_take(int v) { (void)v; return 1; }
-void ff_mutex_give(int v) { (void)v; }
 #ifdef MOVE
 int elsewhere(const char *a, const char *b, unsigned f)
 {
@@ -40,7 +17,7 @@ int elsewhere(const char *a, const char *b, unsigned f)
 }
 #endif
 
-static void put(const char *p, size_t n)                /* before the folder is in use this is FatFs */
+static void put(const char *p, size_t n)
 {
     FIL f = { 0 };
     UINT k;
@@ -59,8 +36,6 @@ static bool same(const char *p, size_t n)
     dk_close(&f);
     return ok;
 }
-static double s_part;
-static void part(double p) { CHECK(p >= 0 && p <= 1.0001); s_part = p; }
 static int names(const char *p, const char *look)       /* how many, or whether one of them is there */
 {
     FF_DIR d;
@@ -75,30 +50,21 @@ static int names(const char *p, const char *look)       /* how many, or whether 
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && !chdir(argv[1]));
-    static BYTE work[65536];
-    static FATFS fs, *p;
-    CHECK(f_mkfs("0:", &(MKFS_PARM){ .fmt = FM_FAT | FM_FAT32 | FM_SFD }, work, sizeof work) == FR_OK && f_mount(&fs, "0:", 1) == FR_OK);
-    static const char *const dirs[] = { "0:/TapeDeck", "0:/TapeDeck/Library", "0:/TapeDeck/Library/Band", "0:/TapeDeck/Library/Band/Album", "0:/TapeDeck/Tapes", "0:/TapeDeck/Covers" };
-    for (int i = 0; i < 6; i++) CHECK(dk_mkdir(dirs[i]) == FR_OK);
-    put("0:/TapeDeck/Library/Band/Album/one.mp3", 2500001); put("0:/TapeDeck/Library/two.mp3", 1 << 20); put("0:/TapeDeck/Library/caf\xc3\xa9.mp3", 0);
-    put("0:/TapeDeck/Library/taken.mp3", 500); put("0:/TapeDeck/Tapes/Tape 01.m3u8", 77); put("0:/TapeDeck/index.bin", 12345);
-    FILINFO was, now;
-    CHECK(dk_stat("0:/TapeDeck/Library/two.mp3", &was) == FR_OK);
-
     char dir[1100], own[1100], t[1300];
     CHECK(getcwd(t, 1000));
     snprintf(dir, sizeof dir, "%s/music", t); snprintf(own, sizeof own, "%s/own", t);
-    CHECK(!mkdir(dir, 0755));
+    CHECK(!mkdir(dir, 0755) && !folder_use("/no/such folder", own) && folder_use(dir, own));
     snprintf(t, sizeof t, "%s/taken.mp3", dir);
     FILE *f = fopen(t, "w"); CHECK(f && fputs("mine", f) >= 0 && !fclose(f));
-    DWORD n; int kept;
-    CHECK(f_getfree("0:", &n, &p) == FR_OK);
-    CHECK(folder_fill(dir, own, 3600000, &kept, part) && kept == 1 && s_part > 0.9);
-    CHECK(folder_fill(dir, own, 3600000, &kept, part) && kept == 1);            /* once more: nothing to do */
-    CHECK(!folder_use("/no/such folder", own));
-    CHECK(folder_use(dir, own));
 
-    /* everything is there under its old name, as old as it was; what was in the folder has stayed */
+    static const char *const dirs[] = { "0:/TapeDeck", "0:/TapeDeck/Library", "0:/TapeDeck/Library/Band", "0:/TapeDeck/Library/Band/Album", "0:/TapeDeck/Tapes", "0:/TapeDeck/Covers" };
+    for (int i = 0; i < 6; i++) { const FRESULT r = dk_mkdir(dirs[i]); CHECK(r == FR_OK || r == FR_EXIST); }
+    put("0:/TapeDeck/Library/Band/Album/one.mp3", 2500001); put("0:/TapeDeck/Library/two.mp3", 1 << 20); put("0:/TapeDeck/Library/caf\xc3\xa9.mp3", 0);
+    put("0:/TapeDeck/Tapes/Tape 01.m3u8", 77); put("0:/TapeDeck/index.bin", 12345);
+    FILINFO was, now;
+    CHECK(dk_stat("0:/TapeDeck/Library/two.mp3", &was) == FR_OK);
+
+    /* everything is there, and what was in the folder before */
     CHECK(same("0:/TapeDeck/Library/Band/Album/one.mp3", 2500001) && same("0:/TapeDeck/Library/two.mp3", 1 << 20) && same("0:/TapeDeck/Library/caf\xc3\xa9.mp3", 0));
     CHECK(same("0:/TapeDeck/Tapes/Tape 01.m3u8", 77) && same("0:/TapeDeck/index.bin", 12345));
     CHECK(dk_stat("0:/TapeDeck/Library/taken.mp3", &now) == FR_OK && now.fsize == 4);

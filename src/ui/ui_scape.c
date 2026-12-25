@@ -152,7 +152,7 @@ void ui_scape_make(void)
     up_text(m.over, 124, 12, 300 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "NEW SOUNDSCAPE");
     lv_obj_t *l;
     up_button(m.over, 440 + UI_MORE, 8, 142, 32, LV_SYMBOL_PLAY "  SAVE & PLAY", NULL, on_save, m.over);
-    lv_obj_t *b = up_button(m.over, 590 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);       /* right of it: the battery */
+    lv_obj_t *b = up_button(m.over, 640 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);       /* right of it: the battery */
     up_lit(b, l, true);
     up_text(m.over, 18, 69, 0, &lv_font_montserrat_14, C_MUTED, "SOUND");
     lv_obj_t *k = up_button(m.over, 90, 56, 300, 44, "", &m.kind_l, on_kinds, NULL);

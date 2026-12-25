@@ -1,24 +1,46 @@
 /* Which folder of the Mac the deck uses in the place of its card, and noticing what the Finder puts there. The sandbox lets the
  * app into a folder that was picked in the open panel, and later by a bookmark of it. An app that was built anew may be refused
  * by its old bookmark; it always gets into the Music folder, and asks again for any other. */
-#include "drives.h"
+#import <Cocoa/Cocoa.h>
 #import <CoreServices/CoreServices.h>
 #include <pwd.h>
 #include <sys/stat.h>
 #include "chip.h"
+#include "mac.h"
 #include "app/app_events.h"
 #undef time
 
-#define KEPT @"drive.txt"                               /* as for a real drive: one or the other */
+#define KEPT @"drive.txt"                               /* "folder", and which */
 #define MARK @"folder.bookmark"
-static NSString *s_next;                                /* the card is to be copied there */
-static bool s_kept;
+bool mac_scripted, mac_home_given;
+_Atomic int mac_answer = -1;
+
+static int ask(NSString *what, NSString *more, NSArray<NSString *> *buttons)      /* the button's number */
+{
+    __block int n = (int)buttons.count - 1;
+    if (mac_scripted) {
+        fprintf(stderr, "asked: %s — %s [%s]\n", what.UTF8String, more.UTF8String, [buttons componentsJoinedByString:@" | "].UTF8String);
+        return mac_answer >= 0 && mac_answer < n ? mac_answer : n;
+    }
+    dispatch_block_t b = ^{
+        NSAlert *a = [NSAlert new];
+        a.messageText = what;
+        a.informativeText = more;
+        for (NSString *t in buttons) [a addButtonWithTitle:t];
+        [NSApp activate];
+        n = (int)([a runModal] - NSAlertFirstButtonReturn);
+    };
+    if (NSThread.isMainThread) b(); else dispatch_sync(dispatch_get_main_queue(), b);
+    return n;
+}
 
 static NSString *music(void)
 {
     const struct passwd *p = getpwuid(getuid());        /* NSHomeDirectory is the app's private one */
     return [@(p ? p->pw_dir : "/") stringByAppendingPathComponent:@"Music"];
 }
+/* until another one is picked. A script's is where that keeps everything */
+static NSString *usual(void) { return mac_home_given ? [NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"Music"] : [music() stringByAppendingPathComponent:@"Tape Deck"]; }
 static NSArray<NSString *> *lines(NSString *file) { return [[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] componentsSeparatedByString:@"\n"]; }
 static bool write_down(NSString *dir) { return [[@"folder\n" stringByAppendingString:dir] writeToFile:KEPT atomically:YES encoding:NSUTF8StringEncoding error:nil]; }
 static void mark(NSURL *u)
@@ -51,7 +73,7 @@ static bool suits(NSString *d)
     NSString *home = music().stringByDeletingLastPathComponent;
     d = d.stringByStandardizingPath;
     if (![d isEqual:@"/"] && ![d isEqual:home] && ![home hasPrefix:[d stringByAppendingString:@"/"]] && ![d hasPrefix:[home stringByAppendingPathComponent:@"Library"]]) return true;
-    mac_tell("That folder is too large to use", "Pick one that is only for music, or make a new one, such as Tape Deck in your Music folder.");
+    ask(@"That folder is too large to use", @"Pick one that is only for music, or make a new one.", @[@"OK"]);
     return false;
 }
 
@@ -59,26 +81,22 @@ void mac_pick_folder(void)                              /* from the menu */
 {
     NSURL *u = pick(music());
     if (!u || !suits(u.path)) return;
-    NSString *d = u.path;
     mark(u);
-    if (![NSFileManager.defaultManager fileExistsAtPath:@"folder"] && !mac_card_live() && !mac_card_folder()) {
-        const int a = mac_ask(@"Copy the card into the folder first?", [NSString stringWithFormat:@"Copied are the songs, recordings, tapes, history, covers and lyrics. The card's file stays as it is, so they then take their room twice.\n\n%@\n\nThe app starts again now.", d],
-                              @[@"Copy Everything", @"Start Without", @"Cancel"]);
-        if (a == 2) return;
-        if (a == 0) { if (mac_next([@"fill\n" stringByAppendingString:d])) mac_again(); return; }
-    }
-    if (write_down(d)) mac_again();
+    if (write_down(u.path)) mac_again();
 }
 
 /* ---- as the app starts ---- */
-bool mac_folder_next(NSString *dir) { s_next = dir; return dir.length > 0; }
-bool mac_folder_kept(void) { return s_kept; }
-bool mac_folder_keep(void) { return s_kept = write_down(s_next); }
-bool mac_folder_path(char *o, size_t cap, bool next)
+bool mac_folder_path(char *o, size_t cap, bool *fresh)
 {
     NSArray<NSString *> *k = lines(KEPT);
-    NSString *d = next ? s_next : k.count > 1 && [k[0] isEqual:@"folder"] ? k[1] : nil;
-    if (!d.length) return false;
+    NSString *d = k.count > 1 && [k[0] isEqual:@"folder"] ? k[1] : nil;
+    *fresh = false;
+    if (!d.length) {
+        d = usual();
+        *fresh = ![NSFileManager.defaultManager fileExistsAtPath:d];
+        if (*fresh && ![NSFileManager.defaultManager createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil]) { fprintf(stderr, "folder: can't be made\n"); *fresh = false; }
+        return snprintf(o, cap, "%s", d.fileSystemRepresentation) < (int)cap;
+    }
     static bool in;
     NSData *m = in ? nil : [NSData dataWithContentsOfFile:MARK];
     if (m) {
@@ -87,7 +105,7 @@ bool mac_folder_path(char *o, size_t cap, bool next)
         NSURL *u = [NSURL URLByResolvingBookmarkData:m options:NSURLBookmarkResolutionWithSecurityScope | NSURLBookmarkResolutionWithoutUI relativeToURL:nil bookmarkDataIsStale:&old error:&e];
         in = u && [u startAccessingSecurityScopedResource];              /* until the app quits */
         if (!in) fprintf(stderr, "folder: the bookmark doesn't work: %s\n", e.localizedDescription.UTF8String ?: "refused");
-        else if (![u.path isEqual:d]) { d = u.path; if (next) s_next = d; else write_down(d); }      /* it was moved, or has another name now */
+        else if (![u.path isEqual:d]) { d = u.path; write_down(d); }      /* it was moved, or has another name now */
         if (in && old) mark(u);
     }
     return snprintf(o, cap, "%s", d.fileSystemRepresentation) < (int)cap;
@@ -95,10 +113,10 @@ bool mac_folder_path(char *o, size_t cap, bool next)
 bool mac_folder_again(const char *dir)
 {
     fprintf(stderr, "folder: can't be opened: %s\n", strerror(errno));
-    const int a = mac_ask([NSString stringWithFormat:@"“%@” can't be opened", @(dir).lastPathComponent], @"The deck's music is in this folder. If it is on a drive, connect that and try again. After a rebuild macOS may want you to choose the folder once more.",
-                          @[@"Try Again", @"Choose the Folder…", @"Use the Card File"]);
+    const int a = ask([NSString stringWithFormat:@"“%@” can't be opened", @(dir).lastPathComponent], @"The deck's music is in this folder. If it is on a drive, connect that and try again. After a rebuild macOS may want you to choose the folder once more.",
+                          @[@"Try Again", @"Choose the Folder…", @"Use “Tape Deck” in Music"]);
     if (a == 0) return true;
-    if (a == 2) return false;
+    if (a == 2) { if ([@(dir) isEqual:usual()]) return false; [NSFileManager.defaultManager removeItemAtPath:KEPT error:nil]; return true; }
     NSURL *u = pick(@(dir));
     if (u && suits(u.path)) { mark(u); return write_down(u.path); }
     return true;
@@ -135,5 +153,6 @@ void mac_folder_watch(const char *dir)
 void mac_show_folder(void)
 {
     char d[1024];
-    if (mac_folder_path(d, sizeof d, false)) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@(d)]]];
+    bool fresh;
+    if (mac_folder_path(d, sizeof d, &fresh)) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@(d)]]];
 }

@@ -20,6 +20,8 @@ net_hold_t *net_acquire(net_cb_t cb, void *arg);        /* NULL: all in use. cb 
 net_hold_t *net_acquire_list(net_cb_t cb, void *arg);   /* the same, and it looks around even if no network is saved */
 void        net_release(net_hold_t *h);                 /* NULL is fine */
 
+bool        net_wanted_by_others(const net_hold_t *h);  /* than this one; NULL: anybody */
+
 /* ---- for the network's task ---- */
 typedef struct { bool need, look; uint32_t seen; } net_wanted_t;
 typedef enum { NET_NO, NET_PERHAPS, NET_YES } net_avail_t;

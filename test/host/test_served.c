@@ -97,7 +97,7 @@ int main(int argc, char **argv)
 
     /* gone: the tape has the rest; back: the same ids, nothing made anew. A scan and a new file don't mind them. */
     library_unserve();
-    CHECK(library_count() == 3 && !library_served_count() && !library_has(blue) && library_find(t[4].path) == LIB_NONE && !strcmp(library_text(blue, LIB_TITLE), "Blue"));
+    CHECK(library_count() == 3 && !library_served_count() && !library_has(blue) && library_find(t[4].path) == LIB_NONE && !strcmp(library_title(blue, LIB_ROOM), "Blue"));
     CHECK(playlist_load(tapes, made.name, &got) == 1 && got[0] == tiger); free(got);
     library_serve_begin(); CHECK(library_serve(t, 6) == 6); library_serve_end();
     CHECK(library_find(t[4].path) == blue && library_count() == 9);
@@ -109,7 +109,7 @@ int main(int argc, char **argv)
     /* it changes its mind about one, and no longer has another */
     snprintf(t[4].title, sizeof t[4].title, "Blue in Green");
     library_serve_begin(); CHECK(library_serve(t, 5) == 5); library_serve_end();
-    CHECK(library_count() == 8 && !library_has(blue) && library_find(t[4].path) != LIB_NONE && !strcmp(library_text(library_find(t[4].path), LIB_TITLE), "Blue in Green"));
+    CHECK(library_count() == 8 && !library_has(blue) && library_find(t[4].path) != LIB_NONE && !strcmp(library_title(library_find(t[4].path), LIB_ROOM), "Blue in Green"));
     in_order();
 
     /* the index is as if they had never been there */

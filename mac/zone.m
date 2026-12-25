@@ -6,7 +6,6 @@
 #include "app/app_events.h"
 #include <unistd.h>
 #include "app/zones.h"
-#include "net/net_brain.h"
 #undef time
 
 long mac_zone;                                          /* s east of Greenwich */
@@ -79,17 +78,6 @@ void mac_state_init(void)                                        /* for app_stat
         nvs_commit(h);
     }
     nvs_close(h);
-#ifdef TD_ANY_WIDTH                                              /* the iPhone app is on the network from the first start: who would connect an app */
-    if (nvs_open("wifi", NVS_READWRITE, &h) != ESP_OK) return;
-    uint8_t on;
-    if (nvs_get_u8(h, "on", &on) != ESP_OK) {
-        static net_book_t k = { .n = 1, .s = { { .ssid = MAC_SSID } } };
-        nvs_set_u8(h, "on", 1);
-        nvs_set_blob(h, "nets", &k, sizeof k);
-        nvs_commit(h);
-    }
-    nvs_close(h);
-#endif
 }
 long mac_deck_zone(long otherwise)                               /* what the deck has set its clock chip to, s east of Greenwich */
 {

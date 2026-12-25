@@ -25,6 +25,7 @@ struct snd {
     OSStatus e;
 };
 
+_Atomic int mac_mics;
 static void take(snd_t *s, int16_t *out, size_t n) { for (size_t i = 0; i < n; i++) { out[i] = s->d[s->first]; s->first = (s->first + 1) % s->cap; } s->n -= n; }
 static void put(snd_t *s, const int16_t *p, size_t n) { for (size_t i = 0, at = (s->first + s->n) % s->cap; i < n; i++) { s->d[at] = p[i]; at = (at + 1) % s->cap; } s->n += n; }
 static void louder(int16_t *p, size_t n, float g)
@@ -93,6 +94,7 @@ static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, boo
     pthread_cond_init(&s->c, NULL);
     s->ch = ch;
     s->in = in;
+    if (in) mac_mics++;
     s->gain = 1;
 #if TARGET_OS_IPHONE
     ios_session(in, true);
@@ -144,6 +146,7 @@ void snd_close(snd_t *s)
     s->closing = true;
     pthread_mutex_unlock(&s->m);
     if (s->q) AudioQueueDispose(s->q, true);            /* no callback is running when this returns */
+    if (s->in) mac_mics--;
 #if TARGET_OS_IPHONE
     ios_session(s->in, false);
 #endif

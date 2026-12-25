@@ -5,6 +5,8 @@
  * what they say, and looks at what was posted to them.
  */
 #include "net/group.h"
+#include "net/near.h"
+#include "net/share.h"
 #include "screen.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -79,10 +81,26 @@ const zone_t *clock_picked(void)    { return s_picked; }
 bool        clock_greenwich(int64_t *u) { *u = 1798000000; return s_greenwich; }      /* 2026-12-23 04:26 */
 void        clock_text(char *o, size_t n) { snprintf(o, n, "Wed Nov 25 2026, 10:00 AM"); }
 bool        board_battery_read(board_battery_t *b) { *b = (board_battery_t){ .percent = 84, .on_battery = s_on_battery }; return true; }
-static group_info_t s_group;
+static group_info_t s_group; static bool s_scanned;
 void        group_info(group_info_t *o) { *o = s_group; }
-bool        group_can_scan(void) { return true; }
-void        group_scan(void) { s_group.n = 77; }
+static bool s_board, s_naps;                                     /* this one is a board; its Wi-Fi is off to save the battery */
+static near_state_t s_add; static int s_pair_s; static bool s_own, s_qr, s_near_look; static wake_ask_t s_near_ask; static void (*s_near_then)(bool);
+bool        near_board(void) { return s_board; }
+void        near_pair(bool on) { s_pair_s = on ? 118 : 0; }
+int         near_pair_s(void) { return s_pair_s; }
+void        near_pair_code(char out[SHARE_CODE]) { strcpy(out, "ABCD-EFGH-JKMN-PQRS"); }
+void        near_look(bool on) { s_near_look = on; }
+near_state_t near_state(void) { return s_add; }
+void        near_ask(wake_ask_t w, uint8_t minutes, bool only, void (*then)(bool)) { (void)minutes; (void)only; s_near_ask = w; s_near_then = then; }
+bool        group_key(uint8_t key[SEAL_KEY], char me[40]) { memset(key, 7, SEAL_KEY); strcpy(me, "deck-3f2a"); return s_group.state != GROUP_NONE; }
+void        group_awake(uint32_t s) { (void)s; }
+bool        group_naps(void) { return s_naps; }
+void        net_own(bool on) { s_own = on; }
+bool        net_is_on(bool *own) { *own = s_own; return s_own || s_qr; }
+bool        net_qr(char out[NET_QR], char ssid[NET_SSID]) { strcpy(out, "WIFI:T:WPA;S:Juniper;P:secret;;"); strcpy(ssid, s_own ? "Tape Deck k7qm" : "Juniper"); return s_own || s_qr; }
+void        share_wifi(const uint8_t key[SEAL_KEY], char ssid[33], char pass[65]) { (void)key; strcpy(ssid, "Tape Deck k7qm"); strcpy(pass, "abcd-efgh-ijkm"); }
+bool        group_can_scan(void) { return !s_board; }
+void        group_scan(void) { s_scanned = true; }
 bool        board_sd_space(uint64_t *a, uint64_t *f) { *a = 128000000000; *f = 92000000000; return true; }
 uint32_t    recorder_ready_ms(void) { return 5000; }
 uint16_t    recorder_tape_no(void)  { return 7; }

@@ -11,6 +11,7 @@
 #include "lib/song_id.h"
 #include "net/net_hold.h"
 #include "net/net_wifi.h"
+#include "net/near.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
@@ -69,6 +70,11 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)id; (void)d
 int sv_cover(const char *id, char *p, size_t cap) { (void)id; (void)p; (void)cap; return -1; }
 static atomic_int s_now;
 void group_now(void) { s_now++; }
+void group_awake(uint32_t s) { CHECK(s == 600); }
+bool group_naps(void) { return false; }
+static _Atomic bool s_near; static _Atomic int s_wakes;       /* the other deck is in the air */
+bool near_there(const char *name) { return s_near && !strcmp(name, "deck-a"); }
+bool near_wake(const char *name, wake_ask_t what, uint8_t minutes, bool (*go_on)(void *), void *arg) { CHECK(!strcmp(name, "deck-a") && what == WAKE_USUAL && minutes == 10 && go_on(arg)); s_wakes++; return true; }
 
 /* ESP-TLS without the TLS, on real sockets */
 typedef struct { esp_tls_t t; int fd; } conn_t;
@@ -217,7 +223,7 @@ static bool on(void) { return true; }
 static group_peer_t peer(void) { return (group_peer_t){ .name = "deck-a", .ip = { 127, 0, 0, 1 }, .port = 1, .music = (uint16_t)v->port }; }
 static bool look(void) { const group_peer_t p = peer(); return decks_look(&p, 1, PASS, false, on); }
 #define EACH(i) for (uint32_t i = 0; i < 131072 + 5000; i += i == 5000 ? 131072 - 5000 : 1)
-static uint32_t by_title(const char *t) { EACH(i) if (library_has(i) && !strcmp(library_text(i, LIB_TITLE), t)) return i; return LIB_NONE; }
+static uint32_t by_title(const char *t) { EACH(i) if (library_has(i) && !strcmp(library_title(i, LIB_ROOM), t)) return i; return LIB_NONE; }
 static uint32_t lent(void) { uint32_t n = 0; EACH(i) n += library_has(i) && library_lent(i); return n; }
 static uint32_t reach(void) { uint32_t n = 0; EACH(i) n += library_has(i) && decks_reach(i); return n; }
 /* its list as it was, but for the stamp: it is asked for again */
@@ -293,7 +299,7 @@ int main(int argc, char **argv)
     /* its songs in the other's library */
     char path[DECKS_PATH];
     decks_want(3, 4);                         /* before there is a group */
-    CHECK(prints_open(TD_ROOT) && decks_ready()); decks_expect(); CHECK(!decks_ready());
+    CHECK(prints_open(TD_ROOT) && !decks_ready()); decks_none(); CHECK(decks_ready()); decks_expect(); CHECK(!decks_ready());
     CHECK(library_count() == 1 && look() && decks_ready());
     const uint32_t n = library_count();
     printf("lent: %u of %u\n", (unsigned)lent(), (unsigned)n);
@@ -368,6 +374,10 @@ int main(int argc, char **argv)
     CHECK(look() && reach() == all && by_title("Big one") == big);
     { const uint32_t s3 = by_title("Song 200"); decks_want(s3, LIB_NONE); CHECK(wait_for(s3, path) == DECKS_HERE); }
     CHECK(decks_look(NULL, 0, "", true, on) && !reach() && lent() == all);
+    /* a board whose Wi-Fi is off is woken; look() is its coming */
+    s_near = true; CHECK(reach() == all && !s_wakes);
+    { const uint32_t s4 = by_title("Song 203"); decks_want(s4, LIB_NONE); CHECK(wait_for(s4, path) == DECKS_HERE && s_wakes == 1); }
+    s_near = false; decks_look(NULL, 0, "", true, on);
     /* its list damaged, in any way: what can be read is there, and once the other is back all of it */
     for (int k = 0; k < 40; k++) {
         FILE *f = fopen(TD_ROOT "/Tables/lent-deck-a.tsv", "r+b"); CHECK(f); fseek(f, 0, SEEK_END); const long n1 = ftell(f);

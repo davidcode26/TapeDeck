@@ -6,4 +6,5 @@
 esp_err_t bt_core_init(void);
 void      bt_core_forget(const uint8_t bda[6]);     /* its pairing */
 bool      bt_core_up(void);
+uint32_t  bt_core_starts(void);       /* how often it came up: what others had set up in it is gone after each */
 void      bt_core_down(void);         /* neither role may be on; the next bt_core_init starts it again */

@@ -5,7 +5,6 @@
 #include "board/board.h"
 #include "ui/ui.h"
 #include "ui/ui_about.h"
-#include "drives.h"
 #include "app/app_state.h"
 #include "rec/recorder.h"
 #include <pthread.h>
@@ -17,12 +16,16 @@ void app_main(void);
 void esp_restart(void);
 
 #define RIM      14                                     /* round the display; the board's LED is in it */
+#define BUTTONS  23                                     /* points: the window's own three have so much above the display, right over the deck's name */
+#define BAR      56                                     /* the deck's bar at the top of most pages: the window is dragged by it */
 #define WIDE_MM  93.65                                  /* the display: 4.3 inches across, 5 : 3 */
 
 @interface DeckView : NSView
+- (bool)pressed:(NSEvent *)e;
 @end
 static DeckView *s_view;
 static NSArray<NSString *> *s_args = @[];              /* for a script: the folder */
+static CGFloat s_top = 2 * RIM;                         /* BUTTONS, in the deck's pixels */
 static bool s_over;                                     /* files are being held over it */
 
 static void draw(CGContextRef c, CGRect at)
@@ -43,20 +46,45 @@ static void draw(CGContextRef c, CGRect at)
 {
     [[NSColor colorWithWhite:0.07 alpha:1] setFill];
     NSRectFill(self.bounds);
+    if (mac_lit) {                                      /* the bar goes on to the top of the window */
+        NSColor *(^of)(int) = ^(int at) { const uint32_t p = mac_screen[at]; return [NSColor colorWithSRGBRed:(p >> 16 & 255) / 255.0 green:(p >> 8 & 255) / 255.0 blue:(p & 255) / 255.0 alpha:1]; };
+        [of(LCD_W / 2) setFill];
+        NSRectFill(NSMakeRect(0, LCD_H + RIM, LCD_W + 2 * RIM, s_top));
+        for (int y = 0; y < BAR; y++) {                 /* and to both sides */
+            [of(y * LCD_W) setFill];
+            NSRectFill(NSMakeRect(0, LCD_H + RIM - BAR, LCD_W + 2 * RIM, BAR - y));
+        }
+    }
     CGContextRef c = NSGraphicsContext.currentContext.CGContext;
     const CGFloat k = CGContextGetCTM(c).a;             /* the screen's pixels for one of the deck's */
     CGContextSetInterpolationQuality(c, k == round(k) ? kCGInterpolationNone : kCGInterpolationHigh);
     draw(c, CGRectMake(RIM, RIM, LCD_W, LCD_H));
     if (s_over) { [[NSColor colorWithRed:1 green:0.7 blue:0.26 alpha:1] setStroke]; NSBezierPath *b = [NSBezierPath bezierPathWithRect:NSInsetRect(self.bounds, 5, 5)]; b.lineWidth = 6; [b stroke]; }
     [(mac_led ? NSColor.redColor : [NSColor colorWithWhite:0.2 alpha:1]) setFill];
-    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(LCD_W + RIM - 14, LCD_H + RIM + 4, 6, 6)] fill];
+    [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(LCD_W + RIM - 14, LCD_H + RIM + s_top / 2 - 3, 6, 6)] fill];
 }
 - (void)touch:(NSEvent *)e down:(BOOL)down
 {
     const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     mac_touch(down, (int)p.x - RIM, LCD_H - 1 - ((int)p.y - RIM));
 }
-- (void)mouseDown:(NSEvent *)e { [self touch:e down:YES]; }
+/* On the bar it is only a touch once it is clear that the window isn't dragged by it: let go without moving, or held */
+- (bool)pressed:(NSEvent *)e                            /* false: it is over already */
+{
+    const NSPoint p = e.locationInWindow;
+    if ([self convertPoint:p fromView:nil].y < LCD_H + RIM - BAR) { [self touch:e down:YES]; return true; }
+    NSDate *held = [NSDate dateWithTimeIntervalSinceNow:0.3];
+    for (NSEvent *n; (n = [self.window nextEventMatchingMask:NSEventMaskLeftMouseUp | NSEventMaskLeftMouseDragged untilDate:held inMode:NSEventTrackingRunLoopMode dequeue:YES]); ) {
+        if (n.type == NSEventTypeLeftMouseUp) {
+            [self touch:e down:YES];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 80 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self touch:e down:NO]; });
+            return false;
+        }
+        if (hypot(n.locationInWindow.x - p.x, n.locationInWindow.y - p.y) > 3) { [self.window performWindowDragWithEvent:e]; return false; }
+    }
+    [self touch:e down:YES];
+    return true;
+}
 - (void)mouseDragged:(NSEvent *)e { [self touch:e down:YES]; }
 - (void)mouseUp:(NSEvent *)e { [self touch:e down:NO]; }
 - (BOOL)acceptsFirstResponder { return YES; }
@@ -94,6 +122,27 @@ static void draw(CGContextRef c, CGRect at)
 }
 @end
 
+/* Its title bar is there but not seen: the display goes on under it, and what is clicked there is the deck's */
+@interface DeckWindow : NSWindow
+@end
+@implementation DeckWindow
+- (void)sendEvent:(NSEvent *)e
+{
+    static bool ours;                                   /* AppKit sends the rest of a click only to whom it sent its beginning */
+    if (ours && e.type == NSEventTypeLeftMouseDragged) { [s_view mouseDragged:e]; return; }
+    if (ours && e.type == NSEventTypeLeftMouseUp) { ours = false; [s_view mouseUp:e]; return; }
+    if (e.type == NSEventTypeLeftMouseDown && NSPointInRect(e.locationInWindow, s_view.frame)) {
+        bool button = false;
+        for (NSWindowButton b = NSWindowCloseButton; b <= NSWindowZoomButton; b++) {
+            NSButton *is = [self standardWindowButton:b];
+            button |= is && NSPointInRect([is convertPoint:e.locationInWindow fromView:nil], NSInsetRect(is.bounds, -2, -2));
+        }
+        if (!button) { [self makeFirstResponder:s_view]; if (!self.keyWindow) { [NSApp activate]; [self makeKeyAndOrderFront:nil]; } ours = [s_view pressed:e]; return; }
+    }
+    [super sendEvent:e];
+}
+@end
+
 /* As large as the real one, on whatever screen the window is. What a screen measures it says itself; a few (projectors) don't,
  * and then it's a point a pixel. */
 static void size_window(void)
@@ -102,9 +151,10 @@ static void size_window(void)
     const double mm = CGDisplayScreenSize([on.deviceDescription[@"NSScreenNumber"] unsignedIntValue]).width, k = mm > 0 ? WIDE_MM * on.frame.size.width / mm / LCD_W : 1;
     NSWindow *w = s_view.window;
     const NSPoint top = NSMakePoint(NSMinX(w.frame), NSMaxY(w.frame));
-    [w setContentSize:NSMakeSize(round((LCD_W + 2 * RIM) * k), round((LCD_H + 2 * RIM) * k))];
+    s_top = BUTTONS / k;
+    [w setContentSize:NSMakeSize(round((LCD_W + 2 * RIM) * k), round((LCD_H + RIM + s_top) * k))];
     [w setFrameTopLeftPoint:top];
-    s_view.bounds = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + 2 * RIM);
+    s_view.bounds = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + RIM + s_top);
     s_view.needsDisplay = YES;
 }
 
@@ -125,17 +175,13 @@ void mac_redraw(void)
     dispatch_async(dispatch_get_main_queue(), ^{ asked = false; s_view.needsDisplay = YES; });
 }
 
-/* what the deck does without a sign of its own, in the window's title */
+/* that it sleeps, which only a script's pretended battery makes it do, is in the window's title; that its Wi-Fi is on isn't */
 void mac_says(bool asleep, bool on);
 void mac_says(bool asleep, bool on)
 {
+    if (!asleep) return;
     dispatch_async(dispatch_get_main_queue(), ^{
-        static bool now[2];
-        now[asleep] = on;
-        NSMutableArray *a = [NSMutableArray array];
-        if (now[0]) [a addObject:@"Wi-Fi"];
-        if (now[1]) [a addObject:@"asleep"];
-        s_view.window.title = a.count ? [@"Tape Deck — " stringByAppendingString:[a componentsJoinedByString:@" · "]] : @"Tape Deck";
+        s_view.window.title = on ? @"Tape Deck — asleep" : @"Tape Deck";
     });
 }
 
@@ -144,18 +190,11 @@ void mac_card_in_use(void)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSAlert *a = [NSAlert new];
-        a.messageText = @"The card is open on the Mac";
-        a.informativeText = @"Eject TAPE DECK in the Finder, then start Tape Deck again. Both can't write on it at once.";
+        a.messageText = @"Tape Deck is open already";
+        a.informativeText = @"Two at once would write over each other's library.";
         [a runModal];
         [NSApp terminate:nil];
     });
-}
-bool mac_card_trash(const char *file)
-{
-    NSError *e = nil;
-    const bool ok = [NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:@(file)].absoluteURL resultingItemURL:nil error:&e];
-    if (!ok) fprintf(stderr, "Trash: %s\n", e.localizedDescription.UTF8String);
-    return ok;
 }
 void mac_again(void)                                    /* starts the app anew */
 {
@@ -167,20 +206,46 @@ void mac_again(void)                                    /* starts the app anew *
         dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
     }];
 }
-static void format_card(int gb) { if (mac_next([NSString stringWithFormat:@"format\n%d", gb])) mac_again(); }
-static NSString *size_name(int gb) { return gb < 1000 ? [NSString stringWithFormat:@"%d GB", gb] : [NSString stringWithFormat:@"%d TB", gb / 1000]; }
-
 void mac_first_songs(void)                              /* what build.sh has put into the app */
 {
     NSString *from = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Library"];
     int n = 0;
     for (NSString *f in [NSFileManager.defaultManager enumeratorAtPath:from])
         if (f.pathExtension.length && mac_card_put([from stringByAppendingPathComponent:f].fileSystemRepresentation, [@"/sdcard/TapeDeck/Library/" stringByAppendingString:f].precomposedStringWithCanonicalMapping.UTF8String)) n++;
-    fprintf(stderr, "a new card, with %d songs on it\n", n);
+    fprintf(stderr, "a new folder, with %d songs in it\n", n);
+}
+
+/* ---- the mic mode ----
+ * macOS lets the user choose one for each app that listens, and an app can only read it. Voice Isolation takes
+ * music away; the others don't. Said once each time it is chosen. */
+static _Atomic int s_pretend = -1;                      /* a script's; it needs no microphone for that */
+static void mic_mode(void)
+{
+    static NSAlert *up;
+    static bool said;
+    const AVCaptureMicrophoneMode m = s_pretend >= 0 ? (AVCaptureMicrophoneMode)s_pretend : AVCaptureDevice.preferredMicrophoneMode;
+    if (m != AVCaptureMicrophoneModeVoiceIsolation) {
+        if (up) [s_view.window endSheet:up.window returnCode:NSModalResponseCancel];
+        said = false;
+        return;
+    }
+    if (said || up || (!mac_mics && s_pretend < 0) || s_view.window.attachedSheet) return;
+    said = true;
+    up = [NSAlert new];
+    up.messageText = @"The microphone is on Voice Isolation";
+    up.informativeText = @"Tape Deck may not recognize music that way, and recordings can sound wrong. Choose Standard in the Mic Mode menu.";
+    [up addButtonWithTitle:@"Open Mic Mode Menu"];
+    [up addButtonWithTitle:@"Not Now"];
+    if (mac_scripted) fprintf(stderr, "warned: %s\n", up.messageText.UTF8String);
+    [up beginSheetModalForWindow:s_view.window completionHandler:^(NSModalResponse r) {
+        up = nil;
+        if (r == NSAlertFirstButtonReturn) [AVCaptureDevice showSystemUserInterface:AVCaptureSystemUserInterfaceMicrophoneModes];
+        if (mac_scripted) fprintf(stderr, "warning closed\n");
+    }];
 }
 
 /* "Tape Deck --script [FOLDER]" does what its standard input says, a line each: tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS ·
- * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · drop PATH · answer N (to questions from here on: the button, 0 the first) · format GB (without asking) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
+ * scroll X Y DX DY (two fingers) · type WORDS · key N (mac.h) · picture NAME · menu TITLE · ticks (what is ticked in the menus) · title (the window's) · click X Y, pull X Y X2 Y2 (with the mouse) · window FILE (a picture of all of it) · covers (one was found) · heard (a click on the song's title in the menu bar) · drop PATH · answer N (to questions from here on: the button, 0 the first) · format GB (without asking) · battery PERCENT in|out · boot · quit. In the display's coordinates. A picture goes to standard output,
  * its name and the pixels in base64: the sandbox lets the app write nowhere else. mac/click.py makes files of them. */
 static void *script(void *arg)
 {
@@ -234,8 +299,40 @@ static void *script(void *arg)
             [p releaseGlobally];
         }
         else if (sscanf(l, "answer %d", &x) == 1) mac_answer = x;
-        else if (sscanf(l, "format %d", &x) == 1) { dispatch_async(dispatch_get_main_queue(), ^{ format_card(x); }); pause(); }
         else if (sscanf(l, "battery %d %299s", &x, f) == 2) mac_battery(x, !strcmp(f, "in"));
+        else if (sscanf(l, "micmode %d", &x) == 1) s_pretend = x;
+        else if (sscanf(l, "click %d %d", &x, &y) == 2) dispatch_sync(dispatch_get_main_queue(), ^{       /* a mouse, not a touch: through the window */
+            NSWindow *w = s_view.window;
+            const NSPoint p = [s_view convertPoint:NSMakePoint(x + RIM, LCD_H - 1 - y + RIM) toView:nil];
+            NSEvent *(^of)(NSEventType) = ^(NSEventType t) { return [NSEvent mouseEventWithType:t location:p modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]; };
+            NSEvent *up = of(NSEventTypeLeftMouseUp);
+            if (y < BAR) { [NSApp postEvent:up atStart:NO]; [w sendEvent:of(NSEventTypeLeftMouseDown)]; return; }
+            [w sendEvent:of(NSEventTypeLeftMouseDown)];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [w sendEvent:up]; });
+        });
+        else if (sscanf(l, "pull %d %d %d %d", &x, &y, &x2, &y2) == 4) {       /* the same, and it moves before it lets go */
+            for (int i = 0; i <= 11; i++) {
+                const int px = x + (x2 - x) * MIN(i, 10) / 10, py = y + (y2 - y) * MIN(i, 10) / 10;
+                dispatch_sync(dispatch_get_main_queue(), ^{
+                    NSWindow *w = s_view.window;
+                    [w sendEvent:[NSEvent mouseEventWithType:i == 0 ? NSEventTypeLeftMouseDown : i == 11 ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged location:[s_view convertPoint:NSMakePoint(px + RIM, LCD_H - 1 - py + RIM) toView:nil]
+                                               modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+                });
+                usleep(40000);
+            }
+        }
+        else if (sscanf(l, "window %299[^\n]", f) == 1) { NSString *to = @(f); dispatch_sync(dispatch_get_main_queue(), ^{      /* a picture of it with its buttons, into that file */
+            NSView *all = s_view.window.contentView.superview;
+            NSBitmapImageRep *r = [all bitmapImageRepForCachingDisplayInRect:all.bounds];
+            [all cacheDisplayInRect:all.bounds toBitmapImageRep:r];
+            [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:to atomically:YES];
+        }); }
+        else if (!strncmp(l, "covers", 6)) td_post(TD_EVT_COVERS, NULL, 0);
+        else if (!strncmp(l, "heard", 5)) dispatch_sync(dispatch_get_main_queue(), ^{
+#ifdef TD_NEARBY
+            ios_nearby_click();
+#endif
+        });
         else if (!strncmp(l, "boot", 4)) mac_boot_button(false);
         else if (!strncmp(l, "quit", 4)) break;
     }
@@ -257,63 +354,42 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
     ui_about_open(lv_screen_active(), mac_project_page);
     board_display_unlock();
 }
-- (void)boot:(id)s { mac_boot_button(false); }
-- (void)bootLong:(id)s { mac_boot_button(true); }
 /* The volume keys of the keyboard are for the output that macOS uses, and the deck's may be another one */
 - (void)louder:(id)s { if (mac_ready) td_key(TD_KEY_VOL_UP, false); }
 - (void)quieter:(id)s { if (mac_ready) td_key(TD_KEY_VOL_DOWN, false); }
-- (void)plug:(id)s { int p; bool in; if (mac_battery_get(&p, &in)) mac_battery(p, !in); }
-- (void)level:(NSMenuItem *)s { int p; bool in; mac_battery_get(&p, &in); mac_battery((int)s.tag, in); }     /* plugged in it charges from there */
-- (void)showCard:(id)s { if (mac_card_folder()) { mac_show_folder(); return; } [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@"Tape Deck Card.img"].absoluteURL]]; }        /* the Finder makes nothing of a relative one */
+- (void)showMusic:(id)s { mac_show_folder(); }
 - (void)picture:(id)s
 {
     NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:LCD_W pixelsHigh:LCD_H bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
                                                              colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
     draw([NSGraphicsContext graphicsContextWithBitmapImageRep:r].CGContext, CGRectMake(0, 0, LCD_W, LCD_H));
-    [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:@"picture.png" atomically:YES];
-    [NSWorkspace.sharedWorkspace selectFile:[NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"picture.png"] inFileViewerRootedAtPath:@""];
+    NSDateFormatter *f = [NSDateFormatter new];
+    f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    f.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
+    NSString *dir = [NSFileManager.defaultManager.currentDirectoryPath stringByAppendingPathComponent:@"Pictures"];
+    NSString *file = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@"Tape Deck %@.png", [f stringFromDate:NSDate.date]]];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    if ([[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:file atomically:YES]) [NSWorkspace.sharedWorkspace selectFile:file inFileViewerRootedAtPath:@""];
+    else NSBeep();
 }
-- (void)useDrive:(id)s { mac_pick_drive(CARD_LIVE); }
 - (void)useFolder:(id)s { mac_pick_folder(); }
-- (void)useFile:(id)s { if (mac_card_live() || mac_card_folder()) { mac_card_no_drive(); mac_again(); } }
-- (void)copyOut:(id)s { mac_pick_drive(CARD_OUT); }
-- (void)copyIn:(id)s { mac_pick_drive(CARD_IN); }
-- (void)format:(NSMenuItem *)s
+- (BOOL)validateMenuItem:(NSMenuItem *)i { return i.action != @selector(useFolder:) || !recording(); }
+- (void)applicationWillTerminate:(NSNotification *)n
 {
-    NSAlert *a = [NSAlert new];
-    a.alertStyle = NSAlertStyleWarning;
-    a.messageText = [NSString stringWithFormat:@"Put in a new, empty %@ card?", size_name((int)s.tag)];
-    a.informativeText = @"The songs, recordings, tapes and history on the card now won't be on the new one. The old card's file goes to the Trash, where it stays until you empty it. Tape Deck starts again.";
-    [a addButtonWithTitle:@"Cancel"];
-    [a addButtonWithTitle:@"Format"].hasDestructiveAction = YES;
-    if ([a runModal] == NSAlertSecondButtonReturn && !recording()) format_card((int)s.tag);
+#ifdef TD_NEARBY
+    ios_nearby_quit();
+#endif
+    mac_drop_end();
 }
-- (void)formatDrive:(NSMenuItem *)s { mac_format_drive(s.tag > 32); }
-- (void)menuNeedsUpdate:(NSMenu *)m                     /* a real drive has its size; the card's file can have any */
+- (void)application:(NSApplication *)a openURLs:(NSArray<NSURL *> *)urls       /* the Live Activity was clicked */
 {
-    const bool live = mac_card_live(), folder = mac_card_folder();
-    for (NSMenuItem *i in m.itemArray) if (i.action == @selector(formatDrive:)) i.hidden = !live || folder; else if (i.action == @selector(format:) || i.isSectionHeader) i.hidden = live || folder;
+    if (![urls.firstObject.absoluteString isEqualToString:@"tapedeck:history"]) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
+        ui_wake();
+        ui_show_history();
+    });
 }
-- (BOOL)validateMenuItem:(NSMenuItem *)i
-{
-    if (i.action == @selector(formatDrive:)) return !recording() && mac_card_live();
-    if (i.action == @selector(format:)) { i.state = i.tag == mac_card_gb(); return !recording() && !mac_card_live() && !mac_card_folder(); }
-    if (i.action == @selector(useDrive:)) { i.state = mac_card_live(); return !recording(); }
-    if (i.action == @selector(useFolder:)) { i.state = mac_card_folder(); return !recording(); }
-    if (i.action == @selector(useFile:)) { i.state = !mac_card_live() && !mac_card_folder(); return !recording(); }
-    if (i.action == @selector(copyOut:) || i.action == @selector(copyIn:)) return !recording() && !mac_card_live() && !mac_card_folder();
-    if (i.action == @selector(showCard:)) { i.title = mac_card_folder() ? @"Show the Music Folder in the Finder" : @"Show the Card's File in the Finder"; return !mac_card_live(); }
-    int p; bool in;
-    const bool there = mac_battery_get(&p, &in);
-    if (i.action == @selector(plug:)) { i.state = in; return there; }
-    if (i.action == @selector(level:) && i.tag < 0) i.state = !there;
-    else if (i.action == @selector(level:)) {                               /* the nearest one: it charges and drains */
-        i.state = there;
-        for (NSMenuItem *o in i.menu.itemArray) if (o.action == i.action && o.tag >= 0 && labs(o.tag - p) < labs(i.tag - p)) i.state = NSControlStateValueOff;
-    }
-    return YES;
-}
-- (void)applicationWillTerminate:(NSNotification *)n { mac_drop_end(); mac_card_end(); }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 @end
 
@@ -343,7 +419,7 @@ int main(int argc, const char **argv)
         NSString *home = argc > 2 ? @(argv[2]) : [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:@"Tape Deck"];
         [NSFileManager.defaultManager createDirectoryAtPath:home withIntermediateDirectories:YES attributes:nil error:nil];
         if (![NSFileManager.defaultManager changeCurrentDirectoryPath:home]) return 1;
-        if (argc > 2) s_args = @[@"--in", home];
+        if (argc > 2) { s_args = @[@"--in", home]; mac_home_given = true; }
         const bool scripted = argc > 1 && !strcmp(argv[1], "--script");
         mac_scripted = scripted;
         if (!scripted) freopen("log.txt", "w", stderr);
@@ -359,40 +435,22 @@ int main(int argc, const char **argv)
         [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
         [m addItemWithTitle:@"Quit Tape Deck" action:@selector(terminate:) keyEquivalent:@"q"];
-        m = menu(@"Board");
+        m = menu(@"Music");
         [m addItemWithTitle:@"Volume Up" action:@selector(louder:) keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSUpArrowFunctionKey]];
         [m addItemWithTitle:@"Volume Down" action:@selector(quieter:) keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSDownArrowFunctionKey]];
         [m addItem:NSMenuItem.separatorItem];
-        [m addItemWithTitle:@"Press the BOOT Button" action:@selector(boot:) keyEquivalent:@"b"];
-        [m addItemWithTitle:@"Hold the BOOT Button" action:@selector(bootLong:) keyEquivalent:@"B"];
+        [m addItemWithTitle:@"Choose the Music Folder…" action:@selector(useFolder:) keyEquivalent:@"f"];
+        [m addItemWithTitle:@"Show the Music Folder in the Finder" action:@selector(showMusic:) keyEquivalent:@"o"];
         [m addItem:NSMenuItem.separatorItem];
-        [m addItemWithTitle:@"Show the Card's File in the Finder" action:@selector(showCard:) keyEquivalent:@"o"];
         [m addItemWithTitle:@"Take a Picture" action:@selector(picture:) keyEquivalent:@"s"];
-        m = menu(@"Music");
-        [m addItemWithTitle:@"Use a Folder on This Mac…" action:@selector(useFolder:) keyEquivalent:@"f"];
-        [m addItem:NSMenuItem.separatorItem];
-        [m addItemWithTitle:@"Use a Drive or Card…" action:@selector(useDrive:) keyEquivalent:@"u"];
-        [m addItemWithTitle:@"Use the Card File on This Mac" action:@selector(useFile:) keyEquivalent:@""];
-        [m addItem:NSMenuItem.separatorItem];
-        [m addItemWithTitle:@"Export to a Card…" action:@selector(copyOut:) keyEquivalent:@"e"];
-        [m addItemWithTitle:@"Import from a Card…" action:@selector(copyIn:) keyEquivalent:@"i"];
-        [m addItem:NSMenuItem.separatorItem];
-        [m addItem:[NSMenuItem sectionHeaderWithTitle:@"Format as"]];
-        for (NSNumber *g in @[@8, @16, @32, @64, @128, @256, @512, @1000, @2000])
-            [m addItemWithTitle:[size_name(g.intValue) stringByAppendingString:g.intValue > 32 ? @" SDXC, exFAT…" : @" SDHC, FAT32…"] action:@selector(format:) keyEquivalent:@""].tag = g.intValue;
-        [m addItemWithTitle:@"Format as FAT32…" action:@selector(formatDrive:) keyEquivalent:@""].tag = 32;
-        [m addItemWithTitle:@"Format as exFAT…" action:@selector(formatDrive:) keyEquivalent:@""].tag = 64;
-        m.delegate = (id<NSMenuDelegate>)NSApp.delegate;
-        m = menu(@"Battery");
-        [m addItemWithTitle:@"Plugged In" action:@selector(plug:) keyEquivalent:@"p"];
-        [m addItem:NSMenuItem.separatorItem];
-        for (NSNumber *p in @[@100, @75, @50, @20, @5]) [m addItemWithTitle:[p.stringValue stringByAppendingString:@" %"] action:@selector(level:) keyEquivalent:@""].tag = p.intValue;
-        [m addItemWithTitle:@"No Battery" action:@selector(level:) keyEquivalent:@""].tag = -1;
         for (NSMenuItem *top in NSApp.mainMenu.itemArray) for (NSMenuItem *i in top.submenu.itemArray) if ([app respondsToSelector:i.action]) i.target = app;
 
         const NSRect r = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + 2 * RIM);
-        NSWindow *w = [[NSWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+        NSWindow *w = [[DeckWindow alloc] initWithContentRect:r styleMask:NSWindowStyleMaskFullSizeContentView | NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
         w.title = @"Tape Deck";
+        w.titleVisibility = NSWindowTitleHidden;
+        w.titlebarAppearsTransparent = YES;
+        w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         w.releasedWhenClosed = NO;
         w.contentView = s_view = [[DeckView alloc] initWithFrame:r];
         [s_view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
@@ -410,6 +468,10 @@ int main(int argc, const char **argv)
         pthread_attr_setstacksize(&a, 1 << 20);
         pthread_create(&id, &a, deck, NULL);
         if (scripted) pthread_create(&id, &a, script, NULL); else mac_remote_start();
+#ifdef TD_NEARBY
+        if (!scripted || getenv("TD_NEARBY")) ios_nearby_start();
+#endif
+        [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *t) { (void)t; mic_mode(); }];
         [NSApp run];
     }
     return 0;

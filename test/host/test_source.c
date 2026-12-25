@@ -52,7 +52,7 @@ int main(int argc, char **argv)
     static const char *const names[] = { "Radio", "Music server", "Bluetooth", "Imported", "Live" };
     static const uint32_t many[] = { 1, 1, 2, 2, 2 };
     CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 5 && sh.n == 8);
-    for (uint32_t i = 0; i < 5; i++) { uint32_t n; CHECK(library_shelf_songs(&sh, i, &n) && n == many[i] && !strcmp(library_shelf_name(&sh, i), names[i])); }
+    for (uint32_t i = 0; i < 5; i++) { uint32_t n; CHECK(library_shelf_songs(&sh, i, &n) && n == many[i] && !strcmp(library_shelf_name(&sh, i, LIB_ROOM), names[i])); }
     library_shelf_free(&sh);
 
     CHECK(!library_init_at(s_lib, idx) && library_probe_count() == 0); all_right();                     /* from the index */
@@ -83,7 +83,7 @@ int main(int argc, char **argv)
     uint32_t kiis = 0, alone = 0;
     for (uint32_t i = 0; i < sh.ng; i++) {
         uint32_t k; const uint32_t *in = library_shelf_songs(&sh, i, &k);
-        if (strcmp(library_shelf_name(&sh, i), "KIIS")) continue;
+        if (strcmp(library_shelf_name(&sh, i, LIB_ROOM), "KIIS")) continue;
         if (k == 1) { alone++; continue; }
         kiis++; CHECK(k == 3 && in[0] == library_find(at("Two/KIIS/a.flac")) && in[1] == library_find(at("Three/KIIS/b.wav")) && in[2] == library_find(at("One/KIIS/c.flac")));
     }
@@ -93,7 +93,7 @@ int main(int argc, char **argv)
     /* soundscapes have a shelf of their own, also when the index had them as imported */
     f = fopen(at("x/y/sea.scape"), "wb"); CHECK(f && fputs("scene = surf\ntitle = Sea\nlength = 7 days\n", f) >= 0 && !fclose(f));
     CHECK(library_add(at("x/y/sea.scape")) != LIB_NONE && from("x/y/sea.scape") == FROM_SCAPE);
-    CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5), "Soundscapes")); library_shelf_free(&sh);
+    CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5, LIB_ROOM), "Soundscapes")); library_shelf_free(&sh);
     CHECK(!library_init_at(s_lib, idx));
     f = fopen(idx, "rb"); CHECK(f); const size_t m = fread(b, 1, sizeof b, f); fclose(f);
     int found = 0; for (size_t k = 0; k + 1 < m; k++) if (b[k] == MF_SCAPE && b[k + 2] == FROM_SCAPE) { b[k + 2] = FROM_IMPORTED; found++; break; }

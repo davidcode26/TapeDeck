@@ -87,7 +87,8 @@ bool printer_work(bool (*on_fn)(void *), void *ctx)
     if (id == LIB_NONE) {
         count();
         close_up();
-        if (!p.tidied && decks_ready()) { prints_tidy(wanted, on_fn, ctx); p.tidied = true; }
+        /* only once everything is known: this runs before the first scan, and before the lists of the other decks are read */
+        if (!p.tidied && st.whole && decks_ready()) { prints_tidy(wanted, on_fn, ctx); p.tidied = true; }
         return false;
     }
 

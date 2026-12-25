@@ -43,6 +43,15 @@ void net_release(net_hold_t *h)
     net_holds_changed();
 }
 
+bool net_wanted_by_others(const net_hold_t *me)
+{
+    bool yes = false;
+    lock();
+    for (int i = 0; i < NET_HOLDS; i++) yes |= s_h[i].used && &s_h[i] != me;
+    unlock();
+    return yes;
+}
+
 net_wanted_t net_wanted(void)
 {
     net_wanted_t w = { 0 };

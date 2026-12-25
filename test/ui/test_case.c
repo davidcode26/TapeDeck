@@ -20,7 +20,7 @@ static void covers(void)
     free(b);
 }
 
-bool library_look(uint32_t id, lib_track_t *t)
+bool library_get(uint32_t id, lib_track_t *t)
 {
     memset(t, 0, sizeof *t);
     if (id >= SONGS) return false;

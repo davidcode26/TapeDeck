@@ -98,7 +98,7 @@ static share_end_t meet(first_t first, long left, long bend)
         share_t *s = malloc(sizeof *s);
         bool news;
         wire_t w = { fd[1], left, bend };
-        share_answer(s, &(share_io_t){ get, put, by_chance, &w }, s_key, s_root, "deck-0001", &news);
+        share_answer(s, &(share_io_t){ get, put, by_chance, &w, NULL, NULL, NULL }, s_key, s_root, "deck-0001", &news);
         fflush(NULL);
         _exit(0);
     }
@@ -106,7 +106,7 @@ static share_end_t meet(first_t first, long left, long bend)
     share_t *s = malloc(sizeof *s);
     share_got_t got;
     wire_t w = { fd[0], -1, -1 };
-    const share_end_t e = share_ask(s, &(share_io_t){ get, put, by_chance, &w }, s_key, s_root, "deck-0002", false, &got);
+    const share_end_t e = share_ask(s, &(share_io_t){ get, put, by_chance, &w, NULL, NULL, NULL }, s_key, s_root, "deck-0002", false, &got);
     free(s);
     close(fd[0]);
     int st;

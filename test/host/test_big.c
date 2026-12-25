@@ -42,7 +42,7 @@ int main(int argc, char **argv)
             const uint32_t *ids = library_shelf_songs(&s, i, &n);
             total += n;
             for (uint32_t k = 0; k < n; k++) CHECK(ids[k] < 20000 && !seen[ids[k]]++);
-            if (i) CHECK(strcasecmp(library_shelf_name(&s, i - 1), library_shelf_name(&s, i)) <= 0);
+            if (i) CHECK(strcasecmp(library_shelf_name(&s, i - 1, LIB_ROOM), library_shelf_name(&s, i, LIB_ROOM)) <= 0);
         }
         CHECK(total == 20000);
         free(seen);
