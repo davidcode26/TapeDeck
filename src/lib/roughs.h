@@ -1,6 +1,6 @@
 #pragma once
 /*
- * The small prints (lib/rough.h) of the songs in lib/prints, under the same numbers, in two files beside it in TapeDeck/Tables/: thin.tbl, a
+ * The small prints (audioprints/rough.h) of the songs in lib/prints, under the same numbers, in two files beside it in TapeDeck/Tables/: thin.tbl, a
  * thirty-fifth of its size, which every search reads from front to back; and rough.tbl, three times as large, of which only the few songs are
  * read that the thin ones pick. Small and large libraries go the same way. Only a piece of each file is in the memory, and 2 bytes a song.
  * They are made by whoever goes through the prints anyway, and may be deleted. One task.

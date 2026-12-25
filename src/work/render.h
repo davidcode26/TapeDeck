@@ -5,7 +5,7 @@
  *   render_convert   WAV or FLAC ─▶ FLAC, bit for bit, or Opus. Every channel is kept: one or two make an ordinary file, more make
  *                    one with a mono stream for each (Ogg Opus mapping family 255).
  *   render_effects   any song ─▶ equalizer, compressor and reverb ─▶ Opus, 16-bit WAV or FLAC, at most stereo.
- *   render_print     any song ─▶ its print (lib/print.h), of the first `cap` steps. Writes nothing.
+ *   render_print     any song ─▶ its print (audioprints/print.h), of the first `cap` steps. Writes nothing.
  *   render_speech    any song ─▶ the noise reduction of audio/denoise ─▶ the same three, 16 kHz mono, exactly as long.
  */
 #include "dsp/effects.h"

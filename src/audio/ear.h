@@ -3,7 +3,7 @@
  * Hears music in the room and counts it. While the deck stands idle and this is switched on, its microphones listen; when they hear
  * a song of the library, playing from anything, it goes into the history as "heard nearby" and counts like one played here.
  *
- *     microphones ─ tones (dsp/tones.h), 8 values a second ─▶ this task: search (lib/print.h) in the prints on the card (lib/prints.h)
+ *     microphones ─ tones (audioprints/tones.h), 8 values a second ─▶ this task: search (audioprints/print.h) in the prints on the card (lib/prints.h)
  *                                                             found: whether it goes on like that song, value by value
  *                                                             over:  history_nearby, if 30 s were heard or half of a short song
  *

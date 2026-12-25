@@ -5,10 +5,10 @@
 #include "app/power.h"
 #include "audio/ear.h"
 #include "audio/mic.h"
-#include "dsp/tones.h"
+#include "audioprints/tones.h"
 #include "lib/history.h"
 #include "lib/library.h"
-#include "lib/print.h"
+#include "audioprints/print.h"
 #include "lib/prints.h"
 #include <math.h>
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)

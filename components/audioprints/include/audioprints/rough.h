@@ -1,6 +1,6 @@
 #pragma once
 /*
- * A rough print of a song, 3 bytes for each 0.96 s, some 750 for a song: made from its print (lib/print.h). A whole library's fits in the
+ * A rough print of a song, 3 bytes for each 0.96 s, some 750 for a song: made from its print (print.h). A whole library's fits in the
  * memory, and shows which few songs are worth reading from the card and comparing with the whole prints. By itself it names none.
  *
  * How it works: the 36 tones of an octave are taken apart into 12 waves around it, and of each wave only two signs are kept. Two sounds are
@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "lib/print.h"
+#include "audioprints/print.h"
 
 #define ROUGH_STEP   3                                       /* bytes */
 #define ROUGH_LEN(n) ((n) / 2 * ROUGH_STEP)                  /* bytes for a print of n steps */

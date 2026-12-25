@@ -1,14 +1,14 @@
 #pragma once
 /*
- * The print of a song's sound, and finding the song that is heard in the room (docs/SYNC.md, 2a).
+ * The print of a song's sound, and finding the song that is heard in the room.
  *
- * A print is 18 bytes for each 0.48 s: 36 tones (dsp/tones.h) in 16 levels. 4 minutes are 9 KB.
+ * A print is 18 bytes for each 0.48 s: 36 tones (tones.h) in 16 levels. 4 minutes are 9 KB.
  *
  * The search goes on while it listens. At first every song is possible. With each new block of sound the candidates kept so far,
  * places in songs of 12 bytes each, are compared with the new sound only, and the worst go. Until the next block comes, songs not
  * yet looked at are compared with all that was heard so far, each song only once; one gets in if it beats the worst candidate.
  * There is no answer before every song had its turn, and none if the best song isn't clearly ahead of all unrelated ones. After 49 s
- * the next search begins, with most of that (audio/ear.c).
+ * the next search begins, with most of that: whoever listens decides (in Tape Deck, src/audio/ear.c).
  *
  *     print_find_start
  *     while listening: print_find_heard, 8 times a second, from the same task as the rest
@@ -25,7 +25,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "dsp/tones.h"
+#include "audioprints/tones.h"
 
 #define PRINT_STEP  18                                       /* bytes */
 #define PRINT_FIRST 10                                       /* steps heard before the first part: 4.8 s */

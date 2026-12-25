@@ -14,6 +14,7 @@ CARD=$IOS
 [ "$SDK" = iphoneos ] && FOR=arm64-apple-ios17.0 || FOR=arm64-apple-ios17.0-simulator
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
+AP := $ROOT/components/audioprints
 LV := $LVGL
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
@@ -25,9 +26,9 @@ CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DL
 APP := ${TD_STORE:+-DTD_STORE }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
        -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -isystem \$(LV) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -I\$(AP)/include -isystem \$(LV) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
-O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)
+O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst \$(AP)/src/%.c,o/ap/%.o,\$(wildcard \$(AP)/src/*.c)) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 libdeck.a: \$(O) \$(LO)
 	@rm -f \$@; libtool -static -no_warning_for_no_symbols -o \$@ \$(O) \$(LO)
@@ -43,6 +44,8 @@ o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
+o/ap/%.o: \$(AP)/src/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@
 o/src/%.o: \$(S)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@
 o/mac/%.c.o: $HERE/%.c Makefile

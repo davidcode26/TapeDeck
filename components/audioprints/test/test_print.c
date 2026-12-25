@@ -1,5 +1,5 @@
 /* Songs of made-up tones: prints, and finding them again in noise, from the middle, at other sample rates and in small pieces */
-#include "lib/print.h"
+#include "audioprints/print.h"
 
 #include <assert.h>
 #include <math.h>

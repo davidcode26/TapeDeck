@@ -3,7 +3,7 @@
 #include "lib/library.h"
 #include "lib/prints.h"
 #include "lib/song_id.h"
-#include "dsp/tones.h"
+#include "audioprints/tones.h"
 #include "rec/recorder.h"
 #include "rec/wav_file.h"
 #include "work/printer.h"

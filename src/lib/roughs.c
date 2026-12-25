@@ -1,7 +1,7 @@
 #include "lib/roughs.h"
 #include "lib/bigfile.h"
 #include "lib/prints.h"
-#include "lib/rough.h"
+#include "audioprints/rough.h"
 
 #include <stdlib.h>
 #include <string.h>

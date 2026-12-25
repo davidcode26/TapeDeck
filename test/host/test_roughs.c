@@ -1,6 +1,6 @@
 /* The files of small prints: any song in any order, cut off at any byte, damaged, and after the prints have changed:  test_roughs DIR */
 #include "lib/prints.h"
-#include "lib/rough.h"
+#include "audioprints/rough.h"
 #include "lib/roughs.h"
 #include <stdio.h>
 #include <stdlib.h>

@@ -18,6 +18,7 @@ SDK=$(xcrun --sdk macosx --show-sdk-path) NEARBY=
 SWIFTLIB=$(dirname "$(dirname "$(xcrun -f swiftc)")")/lib/swift/macosx
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
+AP := $ROOT/components/audioprints
 LV := $LVGL
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
@@ -26,9 +27,9 @@ FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -isystem \$(LV) -isystem \$(FF) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(AP)/include -isystem \$(LV) -isystem \$(FF) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
-O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/activity.o}
+O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst \$(AP)/src/%.c,o/ap/%.o,\$(wildcard \$(AP)/src/*.c)) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/activity.o}
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 deck: \$(O) lvgl.a
 	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
@@ -45,6 +46,8 @@ lvgl.a: \$(LO)
 	@rm -f \$@; echo LVGL; ar rcs \$@ \$(LO)
 o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
+o/ap/%.o: \$(AP)/src/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@
 o/src/%.o: \$(S)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@
 o/ios/nearby.o: $ROOT/ios/nearby.m Makefile

@@ -1,4 +1,4 @@
-#include "lib/print.h"
+#include "audioprints/print.h"
 
 #include <math.h>
 #include <stdlib.h>

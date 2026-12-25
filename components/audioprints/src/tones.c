@@ -1,4 +1,4 @@
-#include "dsp/tones.h"
+#include "audioprints/tones.h"
 
 #include <math.h>
 #include <stdlib.h>

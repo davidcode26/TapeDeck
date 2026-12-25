@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Which tones are in a sound: 36 steps an octave, whatever the octave, 8 times a second. The start of recognizing a song
- * by its sound (docs/SYNC.md, 2a). No scale and no exact tuning is assumed. Portable C, made for the S31: about 40 KB while
+ * by its sound. No scale and no exact tuning is assumed. Portable C, made for the S31: about 40 KB while
  * it runs, no big tables in the flash, single precision only.
  */
 #include <stdbool.h>

@@ -152,7 +152,7 @@ The same prints can tell which song of one's own library is playing in the room.
 - **Songs that are only on a music server (not built):** recognizing them takes the print, not the file. **Decided:** the deck streams each song of the server once, makes its print and keeps only that, over Wi-Fi and at the lowest priority. The prints stay when the server is away. If the server is a deck, it is asked for its finished prints instead: a request of our own beside the ordinary Subsonic ones (*which prints are new since …*, then the prints, 11 KB a song), which other servers don't know and other apps don't use. Picked in the history, such a song is then streamed.
 - **Songs that were deleted (not built):** their prints are thrown out today when the file of prints is tidied. They could stay, at 11 KB a song, so that such a song is still named and counted when it plays nearby. For that a print has to carry the song's names and track ID, as it does for a server's songs, and *Erase all history* or a new setting has to be able to clear them.
 
-### As built for the board: `dsp/tones`, `lib/print`, `audio/ear`
+### As built for the board: `components/audioprints`, `audio/ear`
 
 The search and what makes the prints are in the firmware as plain C, and run the same on a Mac. This print is the one to go on with; the 32 bits below were the first try.
 
@@ -183,7 +183,7 @@ The search and what makes the prints are in the firmware as plain C, and run the
   Another song fits at such a place by chance in 3 of 100 cases, at some moment of the minute. When another song follows, the old one's name stays some seconds longer than it did, unless the new one is known first.
 - The display names the song as long as it is on. If a search ends without an answer it says so once, not again and again while people talk.
 - When the song is over, a line goes into the history, if it was heard for long enough to count (30 seconds, or half of a shorter one).
-- **Rough prints** (`lib/rough`, `lib/roughs`) keep the search off the card. Most searches find nothing, and those had to read every print. The rough one has 3 bytes for each second, some 800 for a song instead of 10,000: the 36 tones are taken apart into 12 waves around the octave, and of each only two signs are kept. They only pick songs; the whole prints of those are read and decide, as before.
+- **Rough prints** (`audioprints/rough`, `lib/roughs`) keep the search off the card. Most searches find nothing, and those had to read every print. The rough one has 3 bytes for each second, some 800 for a song instead of 10,000: the 36 tones are taken apart into 12 waves around the octave, and of each only two signs are kept. They only pick songs; the whole prints of those are read and decide, as before.
   - They are a file of their own, `Tables/rough.tbl`, some 45 MB for 50,000 songs. Of each second only the first of its 3 bytes is in a second file, `Tables/thin.tbl`, 280 bytes a song. Both are written by the first search, which goes through all prints.
   - **A search reads all of `thin.tbl`,** 0.3 MB for 1,000 songs, 4.5 for 16,000, 14 for 50,000. The thin prints pick 200 songs, whose rough prints are read, and those pick the 30.
   - **No print stays in the memory,** in a small library neither: all sizes go the same way, and the memory is for other things. What it takes is 2 bytes a song and two pieces of 64 KB. Phones and Macs keep the file in their own cache.

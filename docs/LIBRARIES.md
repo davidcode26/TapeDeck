@@ -1,6 +1,6 @@
 # The technologies in Tape Deck
 
-What the deck is made of that others could use too, and what it takes to make each piece a library of its own. This is a list to choose from: nothing has been split off yet. Names in **bold** are only suggestions.
+What the deck is made of that others could use too, and what it takes to make each piece a library of its own. This is a list to choose from: only AudioPrints has been split off so far, into a component inside this repository. Names in **bold** are only suggestions.
 
 All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and runs in the Mac and iPhone apps. Most of it is tested on a computer. None of it has run on a real board yet.
 
@@ -15,7 +15,7 @@ All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and ru
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
 | **StreamDB** | Tables on a card, and questions put to them as a graph of small steps: read, merge, sort, add up, branch off, pick, join. Rows have columns and flow through one at a time, so a million take as little memory as ten. Lists go by number, with a small index; changes are noted beside a table and merged in later. No SQL. A damaged table says so, and a new one takes the old one's place only once it is whole | `lib/flow` | `test_flow`, `test_plays` | **Ready:** it uses nothing else of the deck. Its functions may still change while [the library moves onto it](SYNC.md#the-library-on-the-card-for-50000-songs) |
-| **AudioPrints** | Knows a recording by its sound: which song of a library is playing in the room, and which files are the same recording. No internet, no service. 36 tones an octave, 10 KB a song | `dsp/tones` (sound to tones), `lib/print` (compare, search, follow), `lib/rough` (small prints that pick the few songs worth comparing) | `test_print` | **Ready:** these three need nothing else |
+| **AudioPrints** | Knows a recording by its sound: which song of a library is playing in the room, and which files are the same recording. No internet, no service. 36 tones an octave, 10 KB a song | `components/audioprints`: `tones` (sound to tones), `print` (compare, search, follow), `rough` (small prints that pick the few songs worth comparing) | `test_print` | **Done:** a component of its own, [components/audioprints](../components/audioprints/README.md), with a README, its tests and an example. Not a repository yet |
 | · its files | The prints of a whole library on the card, read in pieces | `lib/prints`, `lib/roughs` | `test_prints`, `test_roughs` | **Nearly:** need `lib/bigfile` |
 | · its listener | When to search, holding on to a song through talk, when it is over | `audio/ear` | `test_ear` | **Tied in:** microphones, library, history, power. The rules could become a part without them |
 
@@ -86,7 +86,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 
 ## What to do first
 
-1. **AudioPrints:** ready, and there is little like it for a microcontroller. Its trials are in [SYNC.md](SYNC.md).
+1. **AudioPrints:** done as a component. There is little like it for a microcontroller. Its trials are in [SYNC.md](SYNC.md).
 2. **StreamDB:** after its missing steps, which the library needs anyway.
 3. **Big files**, then the **recording writers**, which need it.
 4. **One small JSON and web address reader** out of `radio/stations` and `radio/air`. It unties the lyrics, the covers, the stations and Subsonic at once.

@@ -34,13 +34,13 @@ sed -e '/^ONLY IN THE FIRMWARE/,$d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
 exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${WIDE:+-DTD_ANY_WIDTH=$WIDE} -DTD_ROOT='"card"' \\
-  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$OUT/o" -isystem "$LVGL" "\$@"
+  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
 EOF
 chmod +x "$OUT/cc"
 
 echo "== the deck's code"
 export OUT
-(cd "$ROOT/src" && ls ui/*.c ui/fonts/*.c lib/*.c dsp/effects.c dsp/pcm_conv.c dsp/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c play/media_read.c dsp/scape.c dsp/surf.c dsp/rain.c dsp/brook.c dsp/synth.c dsp/scape_cover.c play/mp3_file.c \
+(cd "$ROOT/src" && ls ../components/audioprints/src/print.c ../components/audioprints/src/rough.c ui/*.c ui/fonts/*.c lib/*.c dsp/effects.c dsp/pcm_conv.c dsp/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c play/media_read.c dsp/scape.c dsp/surf.c dsp/rain.c dsp/brook.c dsp/synth.c dsp/scape_cover.c play/mp3_file.c \
    app/zones.c app/disk.c radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 

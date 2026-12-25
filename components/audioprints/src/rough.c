@@ -1,4 +1,4 @@
-#include "lib/rough.h"
+#include "audioprints/rough.h"
 
 #include <math.h>
 #include <stdbool.h>
