@@ -252,6 +252,21 @@ static bool film(NSData *plain, NSURL *to, bool turns)       /* if it doesn't tu
     return ok;
 }
 
+/* The cassette alone, square: the artwork of a song that has no cover. Without any artwork iOS doesn't ask for the moving one either */
+UIImage *ios_tape_art(NSString *title, NSString *artist)
+{
+    const double side = 460 * SCALE + 72;
+    UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat new];
+    f.scale = 1;
+    f.opaque = YES;
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side) format:f] imageWithActions:^(UIGraphicsImageRendererContext *x) {
+        box(0, 0, side, side, 0, 0x1A191D);
+        CGContextTranslateCTM(x.CGContext, (side - W) / 2, side / 2 - (TAPE_Y + 290 * SCALE / 2));
+        still(nil, title, artist);
+        hubs(0);
+    }];
+}
+
 /* On the main queue. key: another one for whatever looks different */
 void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool turns)
 {
@@ -266,10 +281,16 @@ void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString
             [NSFileManager.defaultManager removeItemAtPath:dir error:nil];      /* of the last time */
             [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         }
-        if (![MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:MPNowPlayingInfoProperty3x4AnimatedArtwork]) return;
+        if (![MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys containsObject:MPNowPlayingInfoProperty3x4AnimatedArtwork]) {
+            static bool said;
+            if (!said) ESP_LOGW(TAG, "iOS takes no tall moving cover here, only: %s", [MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys componentsJoinedByString:@" "].UTF8String ?: "");
+            said = true;
+            return;
+        }
         if (![its isEqualToString:key]) {
             its = key;
             static int n;
+            ESP_LOGI(TAG, "offered for %s%s", title.UTF8String ?: "", cover ? "" : ", without a cover");
             NSString *old = [dir stringByAppendingFormat:@"/%d", n++ - 2];      /* the ones before may still be on the screen */
             dispatch_async(q, ^{ for (NSString *x in @[@".mp4", @" still.mp4"]) [NSFileManager.defaultManager removeItemAtPath:[old stringByAppendingString:x] error:nil]; });
             __block NSMutableData *plain;               /* these on q */
@@ -279,7 +300,7 @@ void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString
                 NSURL *to = [NSURL fileURLWithPath:[dir stringByAppendingFormat:i ? @"/%d.mp4" : @"/%d still.mp4", n]];
                 __block bool made = false;
                 last[i] = [[MPMediaItemAnimatedArtwork alloc] initWithArtworkID:[key stringByAppendingString:i ? @"" : @" still"]
-                    previewImageRequestHandler:^(CGSize s, void (^done)(UIImage *)) { dispatch_async(q, ^{ draw(); done(one); }); }
+                    previewImageRequestHandler:^(CGSize s, void (^done)(UIImage *)) { dispatch_async(q, ^{ draw(); ESP_LOGI(TAG, "iOS asked for the first picture, %.0f x %.0f", s.width, s.height); done(one); }); }
                     videoAssetFileURLRequestHandler:^(CGSize s, void (^done)(NSURL *)) {
                         dispatch_async(q, ^{
                             if (!made) {

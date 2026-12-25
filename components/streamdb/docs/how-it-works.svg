@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1176" width="1200" height="1176" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" role="img" aria-labelledby="ttl dsc">
+<title id="ttl">How StreamDB works</title>
+<desc id="dsc">On the card a table is a file of rows kept in order, ending with a checksum. A row is a text and two numbers. Changes are added to a small file of notes beside the table. A question is a graph of small steps: the table, and the notes after sorting, are merged; the newest version of each thing is kept; a tee shows each row to a second branch that writes a new table; your loop draws one row at a time from the last step, and each step asks the one before it. Nothing is loaded first, so a million rows take as little memory as ten; only sorting needs room. A new table is written beside the old one, checked, and renamed into its place only then, so a power cut leaves the old table whole. A table with a small index gives any row by its number with one or two reads, and finds where a text begins.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d2a55"/></marker>
+<marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b23a1c"/></marker></defs>
+<rect width="1200" height="1176" rx="16" fill="#f2e8cf"/><rect width="1200" height="10" fill="#d9502f"/><rect y="10" width="1200" height="8" fill="#f0993a"/>
+<text x="48" y="74" font-size="38" fill="#1d2a55" font-weight="800" text-anchor="start">How StreamDB works</text>
+<text x="48" y="106" font-size="18" fill="#5d5a55" font-weight="400" text-anchor="start">Tables on an SD card, and questions put to them as a graph of small steps. No SQL, no server.</text>
+<text x="48" y="150" font-size="15" fill="#b23a1c" font-weight="700" text-anchor="start">1 · WHAT IS ON THE CARD</text>
+<line x1="48" y1="162" x2="1152" y2="162" stroke="#d3c6a4" stroke-width="1"/>
+<rect x="48" y="184" width="350" height="150" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="223.0" y="214" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">A table</text>
+<text x="223.0" y="238" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">a file of rows, kept in order</text>
+<text x="223.0" y="259" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle"></text>
+<text x="223.0" y="280" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">it ends with a checksum: a table</text>
+<text x="223.0" y="301" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">that was cut short says so</text>
+<rect x="425" y="184" width="350" height="150" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="600.0" y="214" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">A row</text>
+<text x="600.0" y="238" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">a text, which may be columns,</text>
+<text x="600.0" y="259" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">and two numbers:</text>
+<text x="600.0" y="280" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">how often, and when last</text>
+<rect x="802" y="184" width="350" height="150" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="977.0" y="214" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">Notes beside a table</text>
+<text x="977.0" y="238" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">changes, added at the end</text>
+<text x="977.0" y="259" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">as they happen</text>
+<text x="977.0" y="280" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle"></text>
+<text x="977.0" y="301" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">one cut off by a power cut is skipped</text>
+<text x="48" y="380" font-size="15" fill="#b23a1c" font-weight="700" text-anchor="start">2 · A QUESTION IS A GRAPH: ROWS ARE DRAWN THROUGH IT ONE AT A TIME</text>
+<line x1="48" y1="392" x2="1152" y2="392" stroke="#d3c6a4" stroke-width="1"/>
+<rect x="48" y="464" width="150" height="64" rx="32" fill="#1d2a55" stroke="#1d2a55" stroke-width="2"/>
+<text x="123.0" y="492" font-size="17" fill="#ffb648" font-weight="700" text-anchor="middle">table</text>
+<text x="123.0" y="512" font-size="13" fill="#dfe3f2" font-weight="400" text-anchor="middle">the file, in order</text>
+<rect x="48" y="574" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="123.0" y="602" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">notes</text>
+<text x="123.0" y="622" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">the changes</text>
+<rect x="238" y="574" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="313.0" y="602" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">sort</text>
+<text x="313.0" y="622" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">with 64 KB, say</text>
+<rect x="428" y="519" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="503.0" y="547" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">merge</text>
+<text x="503.0" y="567" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">two in order</text>
+<rect x="618" y="519" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="693.0" y="547" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">latest</text>
+<text x="693.0" y="567" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">newest of each</text>
+<rect x="808" y="519" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="883.0" y="547" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">tee</text>
+<text x="883.0" y="567" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">shows each row</text>
+<rect x="1002" y="519" width="150" height="64" rx="32" fill="#fbf5e4" stroke="#b23a1c" stroke-width="2"/>
+<text x="1077.0" y="547" font-size="17" fill="#1d2a55" font-weight="700" text-anchor="middle">your loop</text>
+<text x="1077.0" y="567" font-size="13" fill="#5d5a55" font-weight="400" text-anchor="middle">draws a row</text>
+<rect x="808" y="629" width="150" height="64" rx="32" fill="#1d2a55" stroke="#1d2a55" stroke-width="2"/>
+<text x="883.0" y="657" font-size="17" fill="#ffb648" font-weight="700" text-anchor="middle">new table</text>
+<text x="883.0" y="677" font-size="13" fill="#dfe3f2" font-weight="400" text-anchor="middle">beside the old</text>
+<line x1="200" y1="606" x2="230" y2="606" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M 200 496 H 388 V 539 H 420" fill="none" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M 390 606 H 388 V 563 H 420" fill="none" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<line x1="580" y1="551" x2="610" y2="551" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<line x1="770" y1="551" x2="800" y2="551" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<line x1="960" y1="551" x2="994" y2="551" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<line x1="883.0" y1="585" x2="883.0" y2="621" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M 1077.0 504 C 1002 442, 578 442, 503.0 504" fill="none" stroke="#b23a1c" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#ar)"/>
+<text x="790.0" y="430" font-size="15" fill="#b23a1c" font-weight="700" text-anchor="middle">&quot;next row, please&quot;: each step asks the one before it</text>
+<text x="48" y="714" font-size="16" fill="#1d2a55" font-weight="700" text-anchor="start">Nothing is loaded first. A step holds one row, so a million rows take as little memory as ten.</text>
+<text x="48" y="738" font-size="16" fill="#5d5a55" font-weight="400" text-anchor="start">Only sort needs room: it takes the memory you give it, and what does not fit goes to a few temporary files.</text>
+<text x="48" y="784" font-size="15" fill="#b23a1c" font-weight="700" text-anchor="start">3 · WHEN THE POWER GOES</text>
+<line x1="48" y1="796" x2="1152" y2="796" stroke="#d3c6a4" stroke-width="1"/>
+<rect x="48" y="818" width="258" height="104" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="177.0" y="848" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">The new table</text>
+<text x="177.0" y="872" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">is written beside the old one:</text>
+<text x="177.0" y="893" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">table.tmp</text>
+<rect x="330" y="818" width="258" height="104" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="459.0" y="848" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">Checked</text>
+<text x="459.0" y="872" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">all rows are in, and its</text>
+<text x="459.0" y="893" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">checksum is written at the end</text>
+<rect x="612" y="818" width="258" height="104" rx="10" fill="#1d2a55" stroke="#1d2a55" stroke-width="2"/>
+<text x="741.0" y="848" font-size="18" fill="#ffb648" font-weight="700" text-anchor="middle">Renamed</text>
+<text x="741.0" y="872" font-size="15" fill="#dfe3f2" font-weight="400" text-anchor="middle">only now it takes</text>
+<text x="741.0" y="893" font-size="15" fill="#dfe3f2" font-weight="400" text-anchor="middle">the old table&#x27;s place</text>
+<rect x="894" y="818" width="258" height="104" rx="10" fill="#fbf5e4" stroke="#b23a1c" stroke-width="2"/>
+<text x="1023.0" y="848" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">Cut off before that?</text>
+<text x="1023.0" y="872" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">the old table is still whole;</text>
+<text x="1023.0" y="893" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">the notes are merged in again</text>
+<line x1="309" y1="870" x2="323" y2="870" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<line x1="591" y1="870" x2="605" y2="870" stroke="#1d2a55" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="48" y="968" font-size="15" fill="#b23a1c" font-weight="700" text-anchor="start">4 · A LIST FOR A SCREEN</text>
+<line x1="48" y1="980" x2="1152" y2="980" stroke="#d3c6a4" stroke-width="1"/>
+<rect x="48" y="1002" width="350" height="104" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="223.0" y="1032" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">A table with a small index</text>
+<text x="223.0" y="1056" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">16 KB of memory at most,</text>
+<text x="223.0" y="1077" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">however long the table is</text>
+<rect x="425" y="1002" width="350" height="104" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="600.0" y="1032" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">Any row by its number</text>
+<text x="600.0" y="1056" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">forwards or backwards,</text>
+<text x="600.0" y="1077" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">one or two reads from the card</text>
+<rect x="802" y="1002" width="350" height="104" rx="10" fill="#fbf5e4" stroke="#1d2a55" stroke-width="2"/>
+<text x="977.0" y="1032" font-size="18" fill="#1d2a55" font-weight="700" text-anchor="middle">Where a text begins</text>
+<text x="977.0" y="1056" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">for jumping to a letter</text>
+<text x="977.0" y="1077" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="middle">in a list sorted by title</text>
+<text x="48" y="1148" font-size="15" fill="#5d5a55" font-weight="400" text-anchor="start">Measured on a Mac with 50,000 made-up songs. Not yet run on a real board.</text>
+<text x="1152" y="1148" font-size="15" fill="#1d2a55" font-weight="700" text-anchor="end">StreamDB · part of Tape Deck</text>
+</svg>

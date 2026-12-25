@@ -7,6 +7,7 @@
 typedef UIImage picture_t;
 void ios_play_soon(void);                                /* ios/voice.m */
 void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool turns);      /* ios/tape.m */
+UIImage *ios_tape_art(NSString *title, NSString *artist);
 #else
 #import <Cocoa/Cocoa.h>
 typedef NSImage picture_t;
@@ -38,6 +39,17 @@ static void show(void)
 #if TARGET_OS_IPHONE
     if (s_art_id == s_id) {
         NSString *t = s_info[MPMediaItemPropertyTitle], *a = s_info[MPMediaItemPropertyArtist];
+        if (!s_art) {                                   /* no cover: the cassette, drawn once for a song */
+            static MPMediaItemArtwork *plain;
+            static NSString *its;
+            NSString *key = [NSString stringWithFormat:@"%u %@ %@", s_id, t, a];
+            if (![its isEqualToString:key]) {
+                UIImage *i = ios_tape_art(t, a);
+                plain = [[MPMediaItemArtwork alloc] initWithBoundsSize:i.size requestHandler:^(CGSize s) { return i; }];
+                its = key;
+            }
+            s_info[MPMediaItemPropertyArtwork] = plain;
+        }
         ios_tape(s_info, [NSString stringWithFormat:@"%u %p %@ %@", s_id, s_cover, t, a], s_cover, t, a, s_plays);
     }
 #endif

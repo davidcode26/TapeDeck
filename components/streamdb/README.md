@@ -1,14 +1,19 @@
 # StreamDB
 
-Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file, made for a microcontroller with little memory and a slow card.
+Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file of 750 lines, made for a microcontroller with little memory and a slow card.
 
 It is part of [Tape Deck](../../README.md), which keeps its play counts and the titles of its library in it, and uses it every day in its Mac and iPhone apps. **It hasn't run on a real board yet.** Its functions may still change while more of Tape Deck's library moves onto it.
 
-```
-table ──┐
-        merge ── sum ── tee ── ...
-sort ───┘                └──── into a new table
-```
+![How StreamDB works. On the card a table is a file of rows in order that ends with a checksum; changes are added to a small file of notes beside it. A question is a graph of small steps: the table and the sorted notes are merged, the newest version of each thing is kept, a tee writes a new table beside the old one, and your loop draws one row at a time. A new table takes the old one's place only once it is whole. A table with a small index gives any row by its number](docs/how-it-works.svg)
+
+## How it works
+
+1. **A table is a file of rows, kept in order.** A row is a text, which may be made of columns, and two numbers: how often, and when last.
+2. **A question is a graph of small steps,** laid out in C: read a table, merge two, add up, join, keep the newest of each thing. Your loop asks the last step for a row; that step asks the one before it. Nothing is loaded first.
+3. **A change is a note,** added to a small file beside the table. The next question merges the notes in. Now and then the result is written as the new table, and the notes can go.
+4. **Nothing is changed in place.** A new table is written beside the old one and takes its place only once it is whole, so a power cut leaves either the old table or the new one.
+
+## How fast, and with how much memory
 
 Measured on a Mac with 50,000 made-up songs, by its own test:
 
@@ -22,6 +27,36 @@ Measured on a Mac with 50,000 made-up songs, by its own test:
 | Joining two tables and adding up counts | 209 ms | 104 KB | 6 |
 
 A board's card is much slower than a Mac's disk; how fast it is there is still to be measured.
+
+## Why not SQLite
+
+I tried SQLite first. It is as solid as its name, and what Tape Deck keeps (songs, files, plays, tapes) is linked the way a relational database likes it. For a board with 16 MB of memory, an SD card formatted as FAT, and a handful of questions that never change, it still came out second. Measured on a Mac with 50,000 songs and 365,000 plays, ten years of listening:
+
+| | SQLite, held to small settings | Tables that flow |
+|---|---|---|
+| *Most played*, the first 100 | 0.3 to 0.4 MB of memory | 9 KB |
+| Writing down one play | 24 KB in 15 writes, waiting for the card 4 times | a line of about 150 bytes added at the end |
+| Sorting everything once | 1.3 to 1.5 MB | 76 KB |
+| Its code in the firmware | 590 to 750 KB, by [its own figures](https://sqlite.org/footprint.html) | 12 KB, in the build for the board |
+
+The right column is from the 60-line trial that came before StreamDB; what StreamDB itself needs today is in the table further up. All of it was measured on a Mac, none on a board. The trials are written up in [Tape Deck's notes](../../docs/SYNC.md#text-files-or-sqlite).
+
+What decided it:
+
+- **Memory.** The deck's memory is for sound. A question that takes 9 KB instead of 400 can run while the deck records.
+- **Writes.** Every write wears an SD card and can be cut off. One play is one short line added at the end of a file, not 15 writes into the middle of one.
+- **Power cuts on FAT.** FAT has no journal. SQLite is only as safe there as the card is honest about what it has written ([how to corrupt a database](https://sqlite.org/howtocorrupt.html)). A file that only grows, and a table that is replaced whole, need much less from the card.
+- **The tables aren't what is kept.** In Tape Deck the lasting record is plain text files that only grow, which several devices can merge by adding lines. The tables are made from them and can be made again if one is damaged. Two SQLite databases can't simply be copied over each other.
+- **No SQL to read while the deck runs.** Nothing is taken apart, understood and planned. That saves the code and the memory for it.
+
+What SQLite does better, and StreamDB doesn't do at all:
+
+- **Any question, asked in a line of SQL.** Here each question is a graph written in C, and nobody picks the best way for you.
+- **Indexes.** A table here answers quickly only what its order answers. A question by another order needs a second table in that order.
+- **Changes in place, and several changes that hold or fail together.**
+- **Twenty-five years of testing** on every kind of machine. StreamDB is new, and has run on Macs and iPhones only.
+
+So: with memory to spare, a file system with a journal, or questions you can't name in advance, use SQLite. StreamDB is for the other case: a small machine, a slow card, and a few questions known when the firmware is written.
 
 ## What it does
 
