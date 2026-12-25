@@ -19,41 +19,40 @@ concurrency:                      # a newer push replaces one that is still runn
 env:
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer      # the Live Activity on the Mac needs the SDK of macOS 27.3
 
-jobs:
+jobs:                             # three Macs at once: GitHub gave up on jobs that waited for a fourth and more
   apps:
-    name: ${{ matrix.name }}
+    name: Apps
     runs-on: xcode-27
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false            # one can fail alone
-      matrix:
-        include:
-          - { name: Mac app, run: "sh mac/build.sh -n && sh mac/folder_test/test.sh" }
-          - { name: "Mac app, App Store", run: sh mac/build.sh store -n }
-          - { name: iPhone app, run: sh ios/build.sh check }
-          - { name: "iPhone app, App Store", run: sh ios/build.sh store check }
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - name: LVGL and the codecs' headers
         run: python3 tools/libs/fetch.py
-      - name: Build
-        run: ${{ matrix.run }}
+      - name: Mac app
+        run: sh mac/build.sh -n && sh mac/folder_test/test.sh
+      - name: Mac app, App Store
+        if: ${{ !cancelled() }}   # each is tried, whatever the one before did
+        run: sh mac/build.sh store -n
+      - name: iPhone app
+        if: ${{ !cancelled() }}
+        run: sh ios/build.sh check
+      - name: iPhone app, App Store
+        if: ${{ !cancelled() }}
+        run: sh ios/build.sh store check
 
   screens:
-    name: Screen tests (${{ matrix.wide }} wide)
+    name: Screen tests
     runs-on: xcode-27
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        wide: [800, 904]
     steps:
       - uses: actions/checkout@v7
-      - name: Test
-        run: |
-          LVGL=$(python3 tools/libs/fetch.py); export LVGL
-          if [ ${{ matrix.wide }} != 800 ]; then export WIDE=${{ matrix.wide }}; fi
-          sh test/ui/run.sh
+      - name: LVGL
+        run: echo "LVGL=$(python3 tools/libs/fetch.py)" >> "$GITHUB_ENV"
+      - name: 800 wide
+        run: sh test/ui/run.sh
+      - name: 904 wide
+        if: ${{ !cancelled() }}
+        run: WIDE=904 sh test/ui/run.sh
 
   tests:
     name: Tests

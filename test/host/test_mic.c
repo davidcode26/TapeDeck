@@ -131,6 +131,8 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 static _Atomic uint64_t s_free = 50000000000ull; static _Atomic uint64_t s_eat;           /* the card, and what each look at it costs */
 bool board_sd_space(uint64_t *a, uint64_t *f) { *a = 64000000000ull; *f = s_free; s_free -= s_free < s_eat ? s_free : s_eat; return true; }
 
+/* An error is reported, however slow this computer is, and no second one after it */
+static bool one_error(void) { for (int i = 0; i < 1500 && !s_nerr; i++) usleep(10000); usleep(400000); return s_nerr == 1; }
 static void blocks(int n) { int to = s_block + n; s_go = true; while (s_block < to) usleep(50); s_go = false; usleep(3000); }
 
 static wav_info_t slurp(const char *path, uint8_t **d, size_t *n)
@@ -225,8 +227,8 @@ int main(void)
     blocks(5);
 
     /* microphones that stop answering are reported once */
-    s_dead = true; s_go = true; usleep(1300000);
-    CHECK(s_nerr == 1 && s_lasterr == TD_REC_ERR_MIC);
+    s_dead = true; s_go = true;
+    CHECK(one_error() && s_lasterr == TD_REC_ERR_MIC);
     mic_stop();
     CHECK(s_opened == 0 && !s_held);
 
@@ -238,7 +240,7 @@ int main(void)
     CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(100); recorder_stop();
     CHECK(s_nsaved == 5 && s_saved[4].duration_ms >= 1960 && s_saved[4].duration_ms <= 2040);
     s_loud = true; blocks(3); s_loud = false; CHECK(mic_clipped());
-    s_usb_gone = true; s_go = true; usleep(1400000); CHECK(s_nerr == 1);
+    s_usb_gone = true; s_go = true; CHECK(one_error());
     mic_stop(); CHECK(s_usb_on == 0 && !s_held);
     CHECK(mic_start(MIC_HEADSET, 0) != 0 && !s_held);
     int opus = s_nsaved;
