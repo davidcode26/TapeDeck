@@ -1,0 +1,48 @@
+# Privacy policy
+
+*For Tape Deck on the Mac, on the iPhone, and as firmware for a board you put together yourself. December 25, 2026.*
+
+**Tape Deck collects nothing about you.** It has no accounts, no ads, no analytics and no tracking, and its developer runs no server that it could report to. Your music, recordings, history and settings stay on your own devices.
+
+## The microphone
+
+- **Recording:** the microphone is recorded only after you press REC. The recording is a file on your device and goes nowhere by itself.
+- **Recognizing music in the room:** if you switch this on, Tape Deck listens and compares what it hears with the songs in your own library. That is done on the device. The sound isn't kept and isn't sent to anybody, and neither is what was recognized. The song's name goes into the history on your device.
+
+## The camera
+
+On the iPhone and the Mac it is used only while you scan the QR code of your Tape Deck group. No picture is kept.
+
+## When Tape Deck uses the internet
+
+Only for what you ask it to do. As with every connection, the service at the other end sees your IP address, and its own privacy policy applies.
+
+| What you do | Who is contacted | What is sent |
+|---|---|---|
+| Search for a cover | [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), whose pictures are kept by the [Internet Archive](https://archive.org) | The artist and the album or song you search for |
+| Search for lyrics, in versions that have this | [LRCLIB](https://lrclib.net) | The song's artist and title |
+| Look for a radio station, or listen to one | [Radio Browser](https://www.radio-browser.info), a public directory, and the station itself | Your search words and the country you pick; which station from the directory you listen to, so that it can count listeners |
+| Use a music server | The server you enter | The login you gave for it, and which songs you play or copy |
+
+## Between your own devices
+
+If you put several Tape Decks into a group, they share tapes, history, play counts, covers and lyrics directly with each other over your local network. This is encrypted with the group's code. They can also play each other's songs; the songs themselves cross your local network without encryption. Nothing goes through a server on the internet.
+
+## On a board you assembled yourself
+
+The firmware for boards makes two more connections, which the Mac and iPhone apps don't:
+
+- It asks **GitHub** for new firmware when you tell it to. GitHub then sees your IP address.
+- It gets the time from the public time servers at **pool.ntp.org** while it is on Wi-Fi.
+
+## Deleting everything
+
+Everything Tape Deck knows is in its folder, on its memory card or in the app. Delete the app and its files, or erase the card, and it is gone. Backups you make of your devices, for example with iCloud, are made by Apple or by your backup program, not by Tape Deck.
+
+## Children
+
+Tape Deck collects nothing from anybody, children included.
+
+## Changes and questions
+
+If this policy changes, the new version will be here, and [its history](https://github.com/davidcode26/TapeDeck/commits/main/PRIVACY.md) shows what changed. Questions are welcome as an [issue on GitHub](https://github.com/davidcode26/TapeDeck/issues).
