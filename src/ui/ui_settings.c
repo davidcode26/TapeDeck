@@ -59,6 +59,7 @@ static const item_t k_items[] = {
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
+    { NULL, "Count music I hear nearby", TD_SET_NEARBY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
@@ -85,6 +86,7 @@ static int32_t current(td_setting_t w)
     case TD_SET_SOUNDS:         return c->sounds;
     case TD_SET_LED_MIRROR:     return c->led_mirror;
     case TD_SET_HISTORY:        return c->history;
+    case TD_SET_NEARBY:         return c->nearby;
     case TD_SET_PREREC:         return c->prerec_s;
     case TD_SET_SING_LEVEL:     return c->sing_level;
     case TD_SET_SING_ECHO:      return c->sing_echo;

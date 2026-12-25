@@ -20,6 +20,7 @@
 #include "lib/cover.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
+#include "lib/plays.h"
 #include "lib/thumbs.h"
 #include "lib/history.h"
 #include "app/clock.h"
@@ -27,6 +28,7 @@
 #include "rec/recorder.h"
 #include "server/server.h"
 #include "ui/ui.h"
+#include "audio/ear.h"
 #include "audio/deck_sounds.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
@@ -523,6 +525,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_SOUNDS:         cfg->sounds = (uint8_t)v; break;
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
+    case TD_SET_NEARBY:         cfg->nearby = v; break;                  /* audio/ear looks once a second */
     case TD_SET_KEEP_SERVED:    cfg->keep_served = v; break;
     case TD_SET_CLOCK: case TD_SET_ZONE: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: return;       /* have a page of their own */
     }
@@ -545,13 +548,26 @@ static void scan_tick(void)
     shown = s.added;
 }
 
+static void count_plays(void)
+{
+    if (plays_all(library_unheard, library_played)) {
+        plays_info_t i;
+        plays_last(&i);
+        ESP_LOGI(TAG, "plays of %u songs, %u new lines in %u files%s%s", (unsigned)i.rows, (unsigned)i.lines, (unsigned)i.files, i.anew ? ", counted anew" : "", i.written ? ", kept" : "");
+        return;
+    }
+    ESP_LOGW(TAG, "no table of plays: reading the whole history");
+    library_unheard();
+    history_played_all(library_heard, scan_tick);
+}
+
 static void scan_task(void *arg)
 {
-    history_played_all(library_heard, scan_tick);           /* for shuffle: the songs known from the index */
+    count_plays();                                          /* for shuffle and the play counts: the songs known from the index */
     library_scan(scan_tick);
     lib_status_t s;
     library_status(&s);
-    if (s.added) history_played_all(library_heard, scan_tick);          /* and the ones just found */
+    if (s.added) count_plays();                             /* and the ones just found */
     td_post(TD_EVT_LIBRARY_REBUILT, NULL, 0);
     awake_release(arg);
     vTaskDelete(NULL);
@@ -594,7 +610,8 @@ static void start_tape(void)
 /* The user's own .lrc file is never replaced, so with one there is nothing to look for */
 static ui_find_t words_find_state(uint32_t id, bool timed)
 {
-    const char *song = library_text(id, LIB_PATH);
+    char song[LIB_PATH_MAX];
+    library_path(id, song);
     if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
     return words_busy(song) ? FIND_BUSY : FIND_CAN;
 }
@@ -616,7 +633,7 @@ static void find_words(uint32_t id)
     s.ms = t.duration_ms;
     snprintf(s.title, sizeof s.title, "%s", t.title);
     snprintf(s.artist, sizeof s.artist, "%s", strcmp(t.artist, "Unknown Artist") ? t.artist : "");
-    words_find(library_text(id, LIB_PATH), !t.served, &s);
+    words_find(t.path, !t.served, &s);
     if (now != LIB_NONE) ui_set_find(words_find_state(now, s_timed));          /* a newer question takes the place of an older one */
     ui_details_find(id, UI_WORDS, FIND_BUSY, NULL);
 }
@@ -628,7 +645,7 @@ static void words_came(void)
     const words_state_t st = words_take(path, sizeof path, &text);
     if (st == WORDS_IDLE) return;
     const uint32_t now = player_current_id();
-    const bool plays = now != LIB_NONE && !strcmp(library_text(now, LIB_PATH), path);
+    const bool plays = now != LIB_NONE && library_is_at(now, path);
     const uint32_t id = plays ? now : library_find(path);
     lyrics_t words;
     if (text && lyrics_parse(text, &words)) {
@@ -648,7 +665,7 @@ static void words_came(void)
 /* ---- covers from the internet ---- */
 /* What the note says of a song's cover, and whether one can be looked for. A cover.jpg counts for all songs in its folder. */
 /* A song from the radio has the station for its album, and shares its folder with others: the song itself is looked for, and gets a cover of its own */
-static bool from_radio(uint32_t id) { static lib_track_t t; return library_get(id, &t) && t.from == FROM_RADIO; }
+static bool from_radio(uint32_t id) { static lib_track_t t; return library_look(id, &t) && t.from == FROM_RADIO; }
 static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
 {
     static lib_track_t t;                                   /* this task's */
@@ -693,7 +710,8 @@ static void take_art(int i)
     art_status_t a;
     art_status(&a);
     if (a.state == ART_IDLE) return;
-    const bool ok = i >= 0 && library_has(a.id) && art_save(i, library_text(a.id, LIB_PATH), from_radio(a.id));
+    char path[LIB_PATH_MAX];
+    const bool ok = i >= 0 && library_has(a.id) && *library_path(a.id, path) && art_save(i, path, from_radio(a.id));
     art_stop();
     art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
     if (!ok) return;
@@ -1115,10 +1133,10 @@ static void handle(int32_t id, void *data)
         s_last_ms = 0;
         s_kept = false;
         if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */
-        history_play_start(np->title, np->artist, np->album, library_text(np->id, LIB_PATH), np->duration_ms);
+        char song[LIB_PATH_MAX];
+        history_play_start(np->title, np->artist, np->album, library_path(np->id, song), np->duration_ms);
         ui_set_now_playing(np);
         lyrics_t words;
-        const char *song = library_text(np->id, LIB_PATH);
         const bool have = lyrics_load(song, &words);
         s_timed = have && words.timed;
         ui_set_lyrics(have ? &words : NULL, words_find_state(np->id, s_timed));
@@ -1235,12 +1253,16 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_UI_DETAILS: {
         const uint32_t id = *(const uint32_t *)data;
+        char path[LIB_PATH_MAX];
+        library_path(id, path);
         media_info_t *mi = malloc(sizeof *mi);
-        ui_details_read(id, mi && media_probe(library_text(id, LIB_PATH), mi) == 0 ? mi : NULL);
+        lib_origin_t o;
+        const bool origin = library_origin(id, &o);
+        ui_details_read(id, mi && media_probe(path, mi) == 0 ? mi : NULL, origin ? &o : NULL);
         free(mi);
         if (library_served(id)) break;
         lyrics_t words;
-        const bool have = lyrics_load(library_text(id, LIB_PATH), &words), timed = have && words.timed;
+        const bool have = lyrics_load(path, &words), timed = have && words.timed;
         if (have) lyrics_free(&words);
         ui_details_find(id, UI_WORDS, words_find_state(id, timed), timed ? "Timed" : have ? "Without times" : NULL);
         const char *text;
@@ -1258,7 +1280,7 @@ static void handle(int32_t id, void *data)
         } else if (d->tape) {
             snprintf(msg, sizeof msg, jobs_delete_tape(d->path) ? "%.60s and its songs are deleted" : "%.60s couldn't be deleted", d->path);
         } else {
-            const bool heard = now != LIB_NONE && !strcmp(library_text(now, LIB_PATH), d->path);
+            const bool heard = now != LIB_NONE && library_is_at(now, d->path);
             snprintf(msg, sizeof msg, "%s", !jobs_delete(d->path) ? "Couldn't delete it: try again" : heard ? "It's deleted when it has finished playing" : "Deleted");
         }
         ui_note(msg);
@@ -1301,6 +1323,17 @@ static void handle(int32_t id, void *data)
         s_tape_on = false;
         break;
     }
+    case TD_EVT_NEARBY: {
+        static lib_track_t t;
+        char b[200];
+        const bool idle = st == DECK_STOPPED || st == DECK_SPEAKER_PICK;
+        if (*(const uint32_t *)data == LIB_NONE) { ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); break; }
+        if (!idle || !library_look(*(const uint32_t *)data, &t)) break;
+        snprintf(b, sizeof b, "Heard nearby: %.90s by %.70s", t.title, t.artist);
+        ui_heard(b);
+        ui_set_nearby(t.title, t.artist, t.id);
+        break;
+    }
     case TD_EVT_JOBS: {
         const td_job_ev_t *e = data;
         if (e->library) ui_library_changed();
@@ -1314,6 +1347,7 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_CLEAR_HISTORY:
         ui_flash(history_clear() ? "History erased" : "Couldn't erase all of the history");
+        plays_forget();
         library_unheard();
         break;
     case TD_EVT_UI_SET_CLOCK:

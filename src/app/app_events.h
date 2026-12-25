@@ -86,6 +86,8 @@ typedef enum {
     TD_EVT_USB_SPK,                /* td_usb_spk_t: likewise, a speaker          */
     TD_EVT_BT_MIC,                 /* td_bt_mic_t: the headset being recorded    */
     TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
+    TD_EVT_NEARBY,                 /* uint32_t: this song of the library is on in the room; LIB_NONE: it is over */
+    TD_EVT_NEARBY_AT,              /* td_nearby_at_t: and now it is known where in it. After TD_EVT_NEARBY, and again if that was wrong */
     TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
     TD_EVT_UI_LEVELS,              /* set the microphone's level, seeing the meter */
     TD_EVT_UI_INPUT,               /* td_input_change_t                          */
@@ -218,7 +220,7 @@ typedef enum {
     TD_SET_SHUFFLE, TD_SET_REPEAT,
     TD_SET_SOUNDS, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
-    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED,
+    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
     TD_SET_ZONE,                   /* likewise: TD_EVT_UI_ZONE */
     TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
@@ -232,6 +234,7 @@ typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
 typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+typedef struct { uint32_t id, ms, when; } td_nearby_at_t;    /* when: ms since the start (esp_timer), at which the song was at ms */
 typedef struct { uint32_t id; char of[96]; } td_added_t;      /* of: the album or playlist, "" for one song alone */
 /* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */
 typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t got, failed; } td_server_ev_t;

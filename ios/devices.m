@@ -8,6 +8,7 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "app/volume.h"
+#include "audio/mic.h"
 #include "audio/spk_out.h"
 #include "ui/ui.h"
 #include "ui/ui_text.h"
@@ -35,9 +36,11 @@ void ios_session(bool in, bool on)
     AVAudioSession *a = AVAudioSession.sharedInstance;
     NSError *e = nil;
     NSString *want = s_mics ? AVAudioSessionCategoryPlayAndRecord : AVAudioSessionCategoryPlayback;
-    if ((on || in) && ![a.category isEqualToString:want])
-        [a setCategory:want mode:AVAudioSessionModeDefault
-               options:s_mics ? AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetoothA2DP | AVAudioSessionCategoryOptionAllowBluetoothHFP : 0 error:&e];
+    AVAudioSessionCategoryOptions o = s_mics ? AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetoothA2DP | AVAudioSessionCategoryOptionAllowBluetoothHFP : 0;
+    /* Only the ear (audio/ear.h): beside other apps' music. An app that has the sound to itself is what iOS shows its buttons for, with a
+     * pause button, as something runs: but nothing plays */
+    if (s_mics && mic_ear_on()) o |= AVAudioSessionCategoryOptionMixWithOthers;
+    if ((on || in) && (![a.category isEqualToString:want] || a.categoryOptions != o)) [a setCategory:want mode:AVAudioSessionModeDefault options:o error:&e];
     if (on && !e) [a setActive:YES error:&e];
     static int io = -1;                                 /* TD_IO=93: iOS asks for so many ms at once, as it does with the screen locked */
     if (io < 0) io = getenv("TD_IO") ? atoi(getenv("TD_IO")) : 0;

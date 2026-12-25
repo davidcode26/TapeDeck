@@ -1,4 +1,5 @@
 #pragma once
+#include "lib/library.h"
 /*
  * LVGL UI (800x480): the deck (record and play) and the browse screen (library
  * + speakers). All functions lock the display themselves and may be called
@@ -24,6 +25,7 @@ void      ui_devices_changed(void);
 void      ui_set_codec(const td_codec_info_t *c);
 void      ui_flash_saved(const char *msg, uint32_t id);   /* with a button to name that recording */
 void      ui_tape_named(const char *old, const char *name);
+void      ui_heard(const char *msg);                /* the song that is on in the room, while the deck stands idle. NULL: over */
 void      ui_notice(const char *msg);               /* stays until a key is pressed; short, two lines. NULL: gone */
 void      ui_flash(const char *msg);                /* message line, ~5 s */
 
@@ -63,7 +65,7 @@ void      ui_set_modes(bool shuffle, uint8_t repeat);
 
 typedef enum { FIND_CANT, FIND_CAN, FIND_BUSY } ui_find_t;                    /* on the internet: a song's timed lyrics, its album's cover */
 void      ui_set_lyrics(lyrics_t *l, ui_find_t find);    /* takes what's in it; NULL: none */
-void      ui_details_read(uint32_t id, const media_info_t *mi);     /* ui_details.c: what TD_EVT_UI_DETAILS asked for. mi NULL: the file can't be read */
+void      ui_details_read(uint32_t id, const media_info_t *mi, const lib_origin_t *origin);     /* ui_details.c: what TD_EVT_UI_DETAILS asked for. mi NULL: the file can't be read */
 void      ui_set_find(ui_find_t find);
 void      ui_set_find_art(ui_find_t find);               /* the same for a cover for the song that plays */
 /* ui_details.c, if that song's note is open: what it has, in a few words, and whether the rest can be looked for. text NULL: as it was */
@@ -91,6 +93,7 @@ void      ui_workbench_say(const char *msg);
 /* settings, screen */
 void      ui_show_settings(void);
 void      ui_show_history(void);
+void      ui_set_nearby(const char *title, const char *artist, uint32_t id);    /* this song plays in the room; title NULL: it is over */
 void      ui_net_changed(void);                          /* Wi-Fi */
 void      ui_server_changed(void);                       /* the music server */
 void      ui_settings_changed(void);                     /* after a setting changed */

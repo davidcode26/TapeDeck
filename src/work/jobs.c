@@ -1,6 +1,8 @@
 #include "work/jobs.h"
 #include "app/awake.h"
 #include "app/app_state.h"
+#include "app/disk.h"
+#include "app/power.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "play/media_read.h"
@@ -8,6 +10,7 @@
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "rec/tag_edit.h"
+#include "work/printer.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -32,11 +35,7 @@ static const char *TAG = "jobs";
 #endif
 #define DELETE_AT_ONCE 20                   /* songs of a tape, before looking at the messages again */
 #define DELETE_TRIES   60                   /* the file was busy, and nobody plays it */
-#ifndef LEAD_LOW                             /* the Mac and iPhone apps wait only when the sound is about to run out */
-#define LEAD_LOW  60                        /* ms: playback is being held up, perhaps by us */
-#define LEAD_OK   95
-#endif
-#define CALM_MS   3000                      /* this long in good order before going on */
+#define LOOK_AGAIN_MS 10000                 /* for songs without a print */
 #define STACK     (32 * 1024)               /* libopus */
 
 typedef enum { M_ADD, M_CANCEL, M_RETRY, M_CLEAR, M_PAUSE } msg_kind_t;
@@ -52,6 +51,7 @@ static _Atomic job_hold_t s_hold;
 static bool      s_dirty;                   /* the list on the card is out of date */
 static uint32_t  s_running;                 /* id, 0 = none */
 static bool      s_cancel;                  /* the running one has been taken off the list */
+static uint32_t  s_got;                     /* messages so far */
 
 static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
@@ -229,35 +229,33 @@ static void read_messages(TickType_t wait)
 {
     static awake_t *awake;
     msg_t m;
+    /* the idle task has to run now and then: the watchdog waits for it. (With its priority, 0, half of the free time would be its) */
+    static TickType_t slept;
+    if (!wait && xTaskGetTickCount() - slept >= pdMS_TO_TICKS(100)) wait = 1;
+    const bool sleeps = wait != 0;
     do awake_keep(&awake, "workbench", jobs_busy());        /* everything that changes it happens on this task */
-    while (xQueueReceive(s_msgs, &m, wait) == pdTRUE && (handle(&m), wait = 0, true));
+    while (xQueueReceive(s_msgs, &m, wait) == pdTRUE && (handle(&m), s_got++, wait = 0, true));
+    if (sleeps) slept = xTaskGetTickCount();
     save();
 }
 
 /* ---- keeping out of the way ---- */
-static job_hold_t in_the_way(void)
-{
-    deck_state_t st = app_state_get();
-    if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) return HOLD_RECORDING;
-    if (s_paused) return HOLD_PAUSED;
-    return player_lead_ms() < (s_hold == HOLD_PLAYBACK ? LEAD_OK : LEAD_LOW) ? HOLD_PLAYBACK : HOLD_NO;
-}
+/* The processor belongs to everybody else first, by priority. The card doesn't know of priorities: it is asked for small pieces, and
+ * not while it is busy. */
+static void card_is_free(void) { while (!disk_free() && !s_cancel) read_messages(pdMS_TO_TICKS(20)); }
 
 /* returns when there's nothing in the way. false: the job isn't wanted any more */
 static bool gate(void)
 {
     read_messages(0);
-    if (in_the_way() == HOLD_NO) return !s_cancel;
-    uint32_t calm = 0;
-    for (;;) {
-        job_hold_t h = in_the_way();
-        calm = h == HOLD_NO ? calm + 100 : 0;
-        if (s_cancel || calm > (s_hold == HOLD_PLAYBACK ? CALM_MS : 0)) break;
-        if (h != HOLD_NO && h != s_hold) { s_hold = h; tell(s_running, JOB_RUNNING, false); }
-        read_messages(pdMS_TO_TICKS(100));
+    if (s_paused && !s_cancel) {
+        s_hold = HOLD_PAUSED;
+        tell(s_running, JOB_RUNNING, false);
+        while (s_paused && !s_cancel) read_messages(pdMS_TO_TICKS(100));
+        s_hold = HOLD_NO;
+        tell(s_running, JOB_RUNNING, false);
     }
-    s_hold = HOLD_NO;
-    tell(s_running, JOB_RUNNING, false);
+    card_is_free();
     return !s_cancel;
 }
 
@@ -385,6 +383,7 @@ static void run(const job_t *job)
     if (rc == RN_STOPPED) { s_running = 0; save(); return; }
     bool ok = rc == RN_OK, deleted = false;
     if (ok && library_add(j.dst) == LIB_NONE) { ok = false; rc = RN_ERR_READ; }
+    if (ok) library_made_from(j.dst, j.src, j.kind == JOB_CONVERT);
     if (ok && j.kind == JOB_CONVERT && j.delete_source && rf_exists(j.src)) deleted = replace_source(&j);
     else if (ok && j.kind == JOB_CONVERT && j.delete_source) { library_remove(j.src); deleted = true; }
     /* named while it was being converted: that goes for the copy that stays */
@@ -403,7 +402,7 @@ static void run(const job_t *job)
 static bool delete_file(const char *path, bool *played)
 {
     const uint32_t id = player_current_id();
-    if (id != LIB_NONE && !strcmp(library_text(id, LIB_PATH), path)) { *played = true; return false; }
+    if (id != LIB_NONE && library_is_at(id, path)) { *played = true; return false; }
     library_remove(path);                                    /* a scan may have found it again */
     if (remove(path) == 0) library_remove(path);
     return !rf_exists(path);
@@ -520,9 +519,29 @@ static bool labels(void)
     return left;
 }
 
+/* ---- when there is nothing on the bench ---- */
+static bool print_on(void *ctx)
+{
+    const uint32_t *before = ctx;
+    read_messages(0);
+    while (!disk_free() && s_got == *before && !power_rest()) read_messages(pdMS_TO_TICKS(20));
+    return s_got == *before && !power_rest();
+}
+/* false: there is nothing to do there either */
+static bool prints(void)
+{
+    uint32_t before = s_got;
+    s_cancel = false;
+    power_work(true);
+    const bool more = printer_work(print_on, &before);
+    power_work(false);
+    return more;
+}
+
 static void jobs_task(void *arg)
 {
     (void)arg;
+    disk_back();
     for (;;) {
         const job_t *next = NULL;
         TickType_t wait = deletes();
@@ -531,7 +550,7 @@ static void jobs_task(void *arg)
         for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING && s_jobs[i].kind != JOB_LABEL && s_jobs[i].kind != JOB_DELETE) next = &s_jobs[i];
         s_hold = s_paused ? HOLD_PAUSED : HOLD_NO;
         if (next && !s_paused) run(next);
-        else read_messages(wait);
+        else if (s_paused || !prints()) read_messages(s_paused || wait < pdMS_TO_TICKS(LOOK_AGAIN_MS) ? wait : pdMS_TO_TICKS(LOOK_AGAIN_MS));
         read_messages(0);
     }
 }
@@ -550,8 +569,8 @@ bool jobs_init(void)
     s_msgs = xQueueCreate(16, sizeof(msg_t));
     if (!s_lock || !s_jobs || !s_msgs) return false;
     load();
-    /* The lowest priority there is, on the player's core: it only gets what nobody else wants. */
-    return xTaskCreatePinnedToCoreWithCaps(jobs_task, "jobs", STACK, NULL, 0, NULL, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+    /* The lowest priority but the idle task's, on the player's core: it only gets what nobody else wants. */
+    return xTaskCreatePinnedToCoreWithCaps(jobs_task, "jobs", STACK, NULL, 1, NULL, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 static bool send(msg_t m) { return s_msgs && xQueueSend(s_msgs, &m, pdMS_TO_TICKS(50)) == pdTRUE; }

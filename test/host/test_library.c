@@ -89,16 +89,16 @@ int main(int argc, char **argv)
     CHECK(library_at(2, &t));
     uint32_t start = t.id;
     n = library_queue(q, 8, false, 0, start);
-    CHECK(n == 5 && q[2] == start);            /* in its place, with the others round it */
-    for (uint32_t i = 0; i < n; i++) { lib_track_t u; CHECK(library_get(q[i], &u)); CHECK(library_pos_of(q[i]) == i); }
+    CHECK(n == 3 && q[1] == start);            /* in its place, with the others round it; two songs are there twice, and come once */
+    for (uint32_t i = 1; i < n; i++) CHECK(library_pos_of(q[i]) > library_pos_of(q[i - 1]));
     n = library_queue(q, 8, true, 1234, start);
-    CHECK(n == 5 && q[0] == start);
+    CHECK(n == 3 && q[0] == start);
     uint32_t seen = 0;
     for (uint32_t i = 0; i < n; i++) seen |= 1u << q[i];
-    CHECK(seen == 0x1F);                       /* a permutation */
+    CHECK(__builtin_popcount(seen) == 3);      /* a permutation */
     uint32_t q2[8];
     library_queue(q2, 8, true, 1234, start);
-    CHECK(!memcmp(q, q2, sizeof(uint32_t) * 5));   /* same seed, same order */
+    CHECK(!memcmp(q, q2, sizeof(uint32_t) * 3));   /* same seed, same order */
 
     /* shelves */
     lib_shelf_t sh, in;

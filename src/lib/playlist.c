@@ -338,6 +338,7 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
         break;
     }
     if (!f) return -1;
+    char at[LIB_PATH_MAX];
     const char *slash = strrchr(dir, '/');
     size_t up = slash ? (size_t)(slash - dir) : 0;             /* playlists sit beside the library folder */
     bool ok = fputs("#EXTM3U\n", f) >= 0;
@@ -345,7 +346,7 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
         lib_track_t *t = malloc(sizeof *t);
         /* a served one also while its server isn't connected; how long it is nobody knows then */
         if (library_served(ids[i])) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(ids[i], t) ? (int)(t->duration_ms / 1000) : -1, library_text(ids[i], LIB_ARTIST),
-                                                 library_text(ids[i], LIB_TITLE), library_text(ids[i], LIB_PATH), (unsigned long)library_served_by(ids[i])) > 0;
+                                                 library_text(ids[i], LIB_TITLE), library_path(ids[i], at), (unsigned long)library_served_by(ids[i])) > 0;
         else if (t && library_get(ids[i], t)) {
             bool rel = !strncmp(t->path, dir, up) && t->path[up] == '/';
             ok = fprintf(f, "#EXTINF:%u,%s - %s\n%s%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title,

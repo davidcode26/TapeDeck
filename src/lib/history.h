@@ -1,8 +1,10 @@
 #pragma once
 /*
- * What was heard, recorded and added, for life. One text file a month (History/2026-12.tsv: date, time,
- * played|recorded|played+recorded|added, seconds, title, artist, album, file; added: and of what), only ever added to, so it grows by a
- * few hundred KB a month, opens in any spreadsheet, and showing a month never reads more than that month.
+ * What was heard, recorded and added, for life. One text file a month (Sync/<device>/2026-12.tsv: date, time,
+ * played|recorded|played+recorded|added, seconds, title, artist, album, path, added: with what, track ID, file ID, its length in ms),
+ * only ever added to, so it grows by a few hundred KB a month, opens in any spreadsheet, and showing a month never reads more than
+ * that month. Each device writes to its own file (lib/device.h); all of them are shown together, with those in History/ from
+ * before there were devices, whose lines end with the path (added: with what it came with).
  * Entries carry their own names: they outlive the songs. Portable C.
  *
  * An entry is one thing that happened, with two facts about it: heard, recorded, or both. The radio's songs are
@@ -18,8 +20,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { HIST_HEARD = 1, HIST_RECORDED = 2, HIST_ADDED = 4 };    /* the first two: one or both */
-typedef enum { HIST_TITLE, HIST_ARTIST, HIST_ALBUM, HIST_PATH } hist_field_t;
+enum { HIST_HEARD = 1, HIST_RECORDED = 2, HIST_ADDED = 4, HIST_NEARBY = 8 };    /* the first two: one or both; NEARBY with HEARD: something else played it */
+typedef enum { HIST_TITLE, HIST_ARTIST, HIST_ALBUM, HIST_PATH, HIST_OF, HIST_TRACK, HIST_FILE } hist_field_t;      /* the last three: "" in old lines */
 typedef struct {
     uint32_t text;                  /* into hist_month_t.text */
     uint32_t at;                    /* seconds since midnight; without a date: since power-on */
@@ -27,6 +29,7 @@ typedef struct {
     uint8_t  day, kind;
     uint8_t  from;                  /* only while reading */
     bool     fresh;                 /* heard, and new on the card that day */
+    bool     ids;                   /* the line has them */
     uint32_t songs, list;           /* added together: how many, and where they are in hist_month_t.list; else 1 */
 } hist_entry_t;
 typedef struct {
@@ -47,6 +50,9 @@ void        history_play_start(const char *title, const char *artist, const char
 void        history_play_pos(uint32_t ms);               /* about once a second while playing */
 void        history_play_moved(uint32_t ms);             /* wound there: not heard */
 void        history_play_end(void);                      /* kept if heard for 30 s, or half of a short song */
+/* A song of the library was heard from something else in the room (audio/ear): it counts as if it had been played here. ago: seconds since
+ * it began to be heard. The line says "nearby" where one of a song that was added says what it came with. */
+void        history_nearby(const char *title, const char *artist, const char *album, const char *path, uint32_t duration_ms, uint32_t heard_ms, uint32_t ago);
 /* A recording is finished. heard_ms: how much of it was also heard as it was made. path "": it wasn't kept, only heard. */
 void        history_recorded(const char *title, const char *artist, const char *album, const char *path, uint32_t duration_ms, uint32_t heard_ms);
 /* A song that is new on the card. of: the album or playlist it came with; "": it came alone */
@@ -65,11 +71,22 @@ bool        history_range(int *y0, int *m0, int *y1, int *m1);        /* first a
 bool        history_has_undated(void);
 uint32_t    history_generation(void);                    /* changes with every entry */
 
-/* For shuffling what hasn't been heard lately. order: later is larger; 0 = just now, with no clock to
- * say when. path is a full one and may no longer exist. Don't call back into history from it. */
-typedef void (*hist_played_fn)(const char *path, uint32_t order);
+/* For the play counts, and for shuffling what hasn't been heard lately. order: later is larger; 0 = just now, with no clock to
+ * say when. path is a full one and may no longer exist, "" for the radio; track: the song's ID, or "". Don't call back into history from it. */
+typedef void (*hist_played_fn)(const char *path, const char *track, const char *artist, const char *title, uint32_t order);
+/* Who knows the IDs of the file at path; SONG_ID_TEXT and FILE_ID_TEXT long (lib/song_id.h) */
+typedef void (*hist_ids_fn)(const char *path, char *track, char *file);
+void        history_ids(hist_ids_fn fn);
 void        history_on_played(hist_played_fn fn);        /* told of every song as it is logged */
 void        history_played_all(hist_played_fn fn, void (*tick)(void));   /* the whole of it; slow. tick: between months */
+
+/* The files it is in, for lib/plays, which remembers how far it has read them. fn returns whether to go on; so does this. year 0: undated */
+typedef bool (*hist_file_fn)(void *arg, const char *file, int year, int month, uint32_t size);
+bool        history_files(hist_file_fn fn, void *arg);
+/* The songs of the library heard in one of them, from a line's beginning on. path: below the TapeDeck folder. Returns where the last
+ * whole line ends; UINT32_MAX: out of memory */
+typedef void (*hist_heard_fn)(void *arg, const char *path, const char *track, const char *artist, const char *title, uint32_t order);
+uint32_t    history_heard(const char *file, int year, int month, uint32_t from, hist_heard_fn fn, void *arg);
 
 int         hist_days_in(int year, int month);
 int         hist_weekday(int year, int month, int day);  /* 0 = Sunday */

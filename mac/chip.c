@@ -33,6 +33,7 @@ const char *esp_err_to_name(esp_err_t e)
 }
 
 uint32_t esp_random(void) { return arc4random(); }
+void esp_fill_random(void *p, size_t n) { arc4random_buf(p, n); }
 
 const esp_app_desc_t *esp_app_get_description(void)
 {
@@ -102,7 +103,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 1 << 20);
-    pthread_attr_set_qos_class_np(&a, prio >= 10 ? QOS_CLASS_USER_INTERACTIVE : prio ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
+    pthread_attr_set_qos_class_np(&a, prio >= 10 ? QOS_CLASS_USER_INTERACTIVE : prio > 1 ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
     pthread_t id;
     const int e = pthread_create(&id, &a, task_main, t);
     pthread_attr_destroy(&a);

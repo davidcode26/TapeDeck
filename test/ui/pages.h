@@ -212,7 +212,7 @@ static void clips(uint32_t id[3])
         char rel[200];
         snprintf(rel, sizeof rel, "../Library/Microphones/Tape 07/%s.opus", k[i]);
         rf_tape_append(TD_TAPE_DIR, 7, rel, 200, "Microphones", k[i]);
-        history_recorded(k[i], "Microphones", "Tape 07", library_text(id[i], LIB_PATH), 200000, 0);
+        history_recorded(k[i], "Microphones", "Tape 07", library_path(id[i], (char[LIB_PATH_MAX]){ 0 }), 200000, 0);
     }
 }
 

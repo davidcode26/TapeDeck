@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     lib_shelf_t sh;
     static const char *const names[] = { "Radio", "Music server", "Bluetooth", "Imported", "Live" };
     static const uint32_t many[] = { 1, 1, 2, 2, 2 };
-    CHECK(library_shelf_shown(LIB_BY_SOURCE, &sh) && sh.ng == 5 && sh.n == 8);
+    CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 5 && sh.n == 8);
     for (uint32_t i = 0; i < 5; i++) { uint32_t n; CHECK(library_shelf_songs(&sh, i, &n) && n == many[i] && !strcmp(library_shelf_name(&sh, i), names[i])); }
     library_shelf_free(&sh);
 
@@ -67,7 +67,7 @@ int main(int argc, char **argv)
     memcpy(o, b, 8); o[4] = 3;
     while (p < n) {
         CHECK(b[p] == 1);
-        memcpy(o + q, b + p, 1 + 31); p += 1 + 31 + 1; q += 1 + 31;
+        memcpy(o + q, b + p, 1 + 31); p += 1 + 31 + 1 + 28; q += 1 + 31;      /* without where from, and the IDs */
         for (int k = 0; k < 6; k++) { const size_t l = 1u + b[p]; memcpy(o + q, b + p, l); p += l; q += l; }
     }
     CHECK(p == n && (f = fopen(idx, "wb"))); CHECK(fwrite(o, 1, q, f) == q && !fclose(f));
@@ -93,7 +93,7 @@ int main(int argc, char **argv)
     /* soundscapes have a shelf of their own, also when the index had them as imported */
     f = fopen(at("x/y/sea.scape"), "wb"); CHECK(f && fputs("scene = surf\ntitle = Sea\nlength = 7 days\n", f) >= 0 && !fclose(f));
     CHECK(library_add(at("x/y/sea.scape")) != LIB_NONE && from("x/y/sea.scape") == FROM_SCAPE);
-    CHECK(library_shelf_shown(LIB_BY_SOURCE, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5), "Soundscapes")); library_shelf_free(&sh);
+    CHECK(library_shelf_shown(LIB_BY_ORIGIN, &sh) && sh.ng == 6 && !strcmp(library_shelf_name(&sh, 5), "Soundscapes")); library_shelf_free(&sh);
     CHECK(!library_init_at(s_lib, idx));
     f = fopen(idx, "rb"); CHECK(f); const size_t m = fread(b, 1, sizeof b, f); fclose(f);
     int found = 0; for (size_t k = 0; k + 1 < m; k++) if (b[k] == MF_SCAPE && b[k + 2] == FROM_SCAPE) { b[k + 2] = FROM_IMPORTED; found++; break; }

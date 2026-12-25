@@ -13,4 +13,7 @@ void ios_real_path(char *out, const char *path);        /* card.c: where a file 
 @class NSURL, NSArray;
 void ios_open(NSArray *urls);                           /* share.m: files other apps give us */
 #endif
+void ios_start(void);                                    /* main.m: the deck, if it isn't running. Without a screen, too */
+void ios_play_soon(void);                                /* voice.m: on with what was heard last */
 void ios_route_picker(void);                            /* iOS's list of speakers */
+void ios_nearby_start(void);              /* nearby.m: what the app hears in the room, on the lock screen. Main thread, once the deck has started */

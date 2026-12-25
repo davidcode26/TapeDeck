@@ -3,10 +3,12 @@
 #include "ui/ui_text.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
+#include "app/disk.h"
 #include "lib/library.h"
 #include "play/media_read.h"
 #include "play/player.h"
 #include "server/server.h"
+#include "work/printer.h"
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
@@ -32,7 +34,7 @@ static struct {
     /* jobs */
     up_list_t jl;
     struct { lv_obj_t *title, *sub, *bar, *btn, *btn_l; } jr[UL_ROWS];
-    lv_obj_t *empty, *hold, *pause, *pause_l, *clear;
+    lv_obj_t *empty, *hold, *prints, *pause, *pause_l, *clear;
     job_t    *jobs;
     uint32_t  nj;
     /* convert */
@@ -167,6 +169,20 @@ static void on_job(lv_event_t *e)
 static void on_pause(lv_event_t *e) { (void)e; jobs_pause(!jobs_paused()); }
 static void on_clear(lv_event_t *e) { (void)e; jobs_clear_done(); }
 
+/* The prints go on by themselves, without a word to the screen */
+static void prints_text(lv_timer_t *t)
+{
+    (void)t;
+    uint32_t n, all;
+    char s[64] = "";
+    if (!w.scr || w.v != V_JOBS || lv_screen_active() != w.scr) return;
+    if (printer_count(&n, &all)) {
+        if (n < all) snprintf(s, sizeof s, "Audio prints: %u of %u songs", (unsigned)n, (unsigned)all);
+        else snprintf(s, sizeof s, "Audio prints of all %u songs are made", (unsigned)all);
+    }
+    ui_label(w.prints, s);
+}
+
 static void tidy_text(void);
 void ui_workbench_refresh(void)
 {
@@ -177,12 +193,16 @@ void ui_workbench_refresh(void)
     lv_obj_set_hidden(w.empty, w.nj != 0);
     bool work = false, done = false;
     for (uint32_t i = 0; i < w.nj; i++) { if (w.jobs[i].state <= JOB_RUNNING) work = true; if (w.jobs[i].state == JOB_DONE) done = true; }
-    static const char *const why[] = { "", "Paused", "Waiting until the recording is over", "Making way for playback" };
-    ui_label(w.hold, jobs_paused() ? why[HOLD_PAUSED] : work ? why[jobs_hold()] : "");
+    static const char *const why[] = { "", "Paused", "Waiting until the song is over" };
+    disk_use_now_t card;
+    char use[64] = "";
+    if (work && disk_now(&card)) snprintf(use, sizeof use, "Card %u%% in use, %u%% of it here", (unsigned)(card.front + card.back), (unsigned)card.back);
+    ui_label(w.hold, jobs_paused() ? why[HOLD_PAUSED] : !work ? "" : jobs_hold() ? why[jobs_hold()] : use);
     ui_label(w.pause_l, jobs_paused() ? LV_SYMBOL_PLAY "  RESUME" : LV_SYMBOL_PAUSE "  PAUSE");
     up_lit(w.pause, w.pause_l, jobs_paused());
     lv_obj_set_hidden(w.pause, !work && !jobs_paused());
     lv_obj_set_hidden(w.clear, !done);
+    prints_text(NULL);
 }
 
 /* ---- convert ------------------------------------------------------------------------------------------ */
@@ -202,7 +222,7 @@ static void about(uint32_t id, char *s, size_t n, bool artist)
 {
     lib_track_t *t = malloc(sizeof *t);
     s[0] = 0;
-    if (t && library_get(id, t)) {
+    if (t && library_look(id, t)) {
         unsigned sec = t->duration_ms / 1000;
         if (artist) snprintf(s, n, "%s  \xE2\x80\xA2  %u:%02u", t->artist, sec / 60, sec % 60);
         else snprintf(s, n, "%s  \xE2\x80\xA2  %u:%02u  \xE2\x80\xA2  %.1f MB", t->album, sec / 60, sec % 60, (double)t->size / 1e6);
@@ -286,7 +306,7 @@ static void on_convert(lv_event_t *e)
         if (!w.picked[i]) continue;
         if (n >= room) { no++; continue; }
         j = (job_t){ .kind = JOB_CONVERT, .to = w.kbps ? RN_TO_OPUS : RN_TO_FLAC, .kbps = w.kbps, .delete_source = w.del_on };
-        snprintf(j.src, sizeof j.src, "%s", library_text(w.wav[i], LIB_PATH));
+        library_path(w.wav[i], j.src);
         if (jobs_add(&j)) n++; else no++;
     }
     show(V_JOBS);
@@ -318,7 +338,7 @@ static void copy_text(uint32_t id, char *s, size_t n)
 {
     lib_track_t *t = malloc(sizeof *t);
     s[0] = 0;
-    if (t && library_get(id, t)) {
+    if (t && library_look(id, t)) {
         unsigned sec = t->duration_ms / 1000;
         snprintf(s, n, "%s%.24s, %u:%02u %s", t->partial ? "partial, " : "", t->album, sec / 60, sec % 60, t->format == MF_M4A ? "m4a" : "Opus");
     }
@@ -371,8 +391,8 @@ static void on_delete(lv_event_t *e)
     for (uint32_t i = 0; i < w.ndbl; i++) {
         if (!w.out[i]) continue;
         j = (job_t){ .kind = JOB_DOUBLE };
-        snprintf(j.src, sizeof j.src, "%s", library_text(w.dbl[i].drop, LIB_PATH));
-        snprintf(j.dst, sizeof j.dst, "%s", library_text(w.dbl[i].keep, LIB_PATH));
+        library_path(w.dbl[i].drop, j.src);
+        library_path(w.dbl[i].keep, j.dst);
         if (n < JOBS_MAX - w.nj && jobs_add(&j)) n++; else no++;
     }
     show(V_JOBS);
@@ -630,7 +650,7 @@ static void on_save(lv_event_t *e)
     const bool speech = lv_event_get_user_data(e);           /* the other button: without the effects */
     static job_t j;
     j = (job_t){ .kind = speech ? JOB_SPEECH : JOB_EFFECTS, .kbps = app_settings()->opus_bitrate_kbps, .to = w.to, .fx = w.fx };
-    snprintf(j.src, sizeof j.src, "%s", library_text(w.song, LIB_PATH));
+    library_path(w.song, j.src);
     ui_workbench_note(jobs_add(&j) ? speech ? "Added: the voice without the noise, as a new song" : "Added: it is saved as a new song, the original stays" : "The workbench is full: clear some jobs first");
 }
 
@@ -757,13 +777,16 @@ lv_obj_t *ui_workbench_create(void)
     w.pause = up_button(v, 530 + UI_MORE, 8, 116, 52, "", &w.pause_l, on_pause, NULL);
     w.clear = up_button(v, 654 + UI_MORE, 8, 138, 52, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
     w.hold = up_text(v, 16, 68, 768 + UI_MORE, F14, C_AMBER, "");
+    w.prints = up_text(v, 400 + UI_MORE, 68, 384, F14, C_MUTED, "");
+    lv_obj_set_style_text_align(w.prints, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_timer_create(prints_text, 1000, NULL);
     up_list_init(&w.jl, v, 8, 92, 784 + UI_MORE, 340, 64, fill_job);
     for (int i = 0; i < UL_ROWS; i++) {
         row_texts(w.jl.row[i], 630 + UI_MORE, &w.jr[i].title, &w.jr[i].sub);
         w.jr[i].btn = up_button(w.jl.row[i], 660 + UI_MORE, 9, 112, 38, "", &w.jr[i].btn_l, on_job, (void *)(intptr_t)i);
         w.jr[i].bar = up_box(w.jl.row[i], 3, 53, 1, 3, C_AMBER, 1);
     }
-    w.empty = up_text(v, 60, 190, 0, F20, C_MUTED, "Nothing on the bench.\n\nJobs run in the background while you listen,\nand wait while you record.");
+    w.empty = up_text(v, 60, 190, 0, F20, C_MUTED, "Nothing on the bench.\n\nJobs run in the background while you listen\nand record.");
     lv_obj_set_width(w.empty, 680 + UI_MORE);
     lv_obj_set_style_text_align(w.empty, LV_TEXT_ALIGN_CENTER, 0);
 

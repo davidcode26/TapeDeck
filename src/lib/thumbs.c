@@ -2,6 +2,7 @@
 #include "rec/recorder.h"
 #include "lib/cover.h"
 #include "lib/library.h"
+#include "play/media_read.h"
 #include "lvgl.h"
 #include "src/libs/tjpgd/tjpgd.h"
 #include <stdio.h>
@@ -178,10 +179,11 @@ static _Atomic uint32_t s_gen;
 
 static uint64_t key_of(uint32_t id)
 {
-    const char *p = library_text(id, LIB_PATH), *a = library_text(id, LIB_ALBUM), *slash = strrchr(p, '/'), *dot = strrchr(p, '.');
+    const char *a = library_text(id, LIB_ALBUM), *p = library_text(id, LIB_FOLDER);
+    lib_track_t t;
     uint64_t h = 14695981039346656037ull;
-    if (dot && !strcasecmp(dot, ".scape")) slash = p + strlen(p);       /* they share an album, but each is painted for itself */
-    for (; slash && p < slash; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
+    if (library_look(id, &t) && t.format == MF_SCAPE) h = library_path_hash(id);      /* they share an album, but each is painted for itself */
+    else for (; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
     h *= 1099511628211ull;
     for (; *a; a++) h = (h ^ (uint8_t)*a) * 1099511628211ull;
     return h;

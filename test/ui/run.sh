@@ -40,7 +40,7 @@ chmod +x "$OUT/cc"
 echo "== the deck's code"
 export OUT
 (cd "$ROOT/src" && ls ui/*.c ui/fonts/*.c lib/*.c dsp/effects.c dsp/pcm_conv.c dsp/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c play/media_read.c dsp/scape.c dsp/surf.c dsp/rain.c dsp/brook.c dsp/synth.c dsp/scape_cover.c play/mp3_file.c \
-   app/zones.c radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find" \
+   app/zones.c app/disk.c radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 
 run() # test_$1.c, $2.c for what is called and not needed, and the objects

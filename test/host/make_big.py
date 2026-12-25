@@ -25,7 +25,7 @@ for a in range(400):
         d = f"{sys.argv[2]}/Library/{artist}/{album}"
         os.makedirs(d)
         for t in range(10):
-            fr = (frame(b"TIT2", two()) + frame(b"TPE1", artist) + frame(b"TALB", album) +
+            fr = (frame(b"TIT2", f"{two()} {t}") + frame(b"TPE1", artist) + frame(b"TALB", album) +
                   frame(b"TCON", genres[a % 8]) + frame(b"TRCK", f"{t + 1}/10"))
             size = bytes((len(fr) >> s) & 127 for s in (21, 14, 7, 0))
             with open(f"{d}/{t + 1:02d}.mp3", "wb") as f:

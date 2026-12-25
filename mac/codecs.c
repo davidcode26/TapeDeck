@@ -1,9 +1,11 @@
-/* Espressif's codec library on the Mac's own codecs: AAC, MP3 and Opus. SBC isn't among them, and only Bluetooth needs it. */
+/* Espressif's codec library on the Mac's own codecs: AAC, ALAC, MP3, Opus and Vorbis. SBC isn't among them, and only Bluetooth needs it. */
 #include "chip.h"
 #include "decoder/impl/esp_aac_dec.h"
+#include "decoder/impl/esp_alac_dec.h"
 #include "decoder/impl/esp_mp3_dec.h"
 #include "decoder/impl/esp_opus_dec.h"
 #include "decoder/impl/esp_sbc_dec.h"
+#include "decoder/impl/esp_vorbis_dec.h"
 #include "encoder/impl/esp_aac_enc.h"
 #include "encoder/impl/esp_opus_enc.h"
 #include "encoder/impl/esp_sbc_enc.h"
@@ -20,13 +22,17 @@ typedef struct {
     uint32_t len;
     AudioStreamPacketDescription d;
     uint8_t head[19];                                   /* encoder: "OpusHead" */
+    uint8_t *told;                                      /* ALAC, Vorbis: the file's own */
+    uint32_t told_len;
+    uint8_t bytes;                                      /* ALAC: of a sample; 0: 2, as all the others */
 } co_t;
 
-static AudioStreamBasicDescription pcm(uint32_t rate, uint8_t ch)
+static AudioStreamBasicDescription deep(uint32_t rate, uint8_t ch, uint8_t bytes)      /* of a sample */
 {
     return (AudioStreamBasicDescription){ .mSampleRate = rate, .mFormatID = kAudioFormatLinearPCM, .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-                                          .mBytesPerPacket = 2u * ch, .mFramesPerPacket = 1, .mBytesPerFrame = 2u * ch, .mChannelsPerFrame = ch, .mBitsPerChannel = 16 };
+                                          .mBytesPerPacket = (uint32_t)bytes * ch, .mFramesPerPacket = 1, .mBytesPerFrame = (uint32_t)bytes * ch, .mChannelsPerFrame = ch, .mBitsPerChannel = 8u * bytes };
 }
+static AudioStreamBasicDescription pcm(uint32_t rate, uint8_t ch) { return deep(rate, ch, 2); }
 
 /* ---- decoding ---- */
 static OSStatus one_packet(AudioConverterRef c, UInt32 *n, AudioBufferList *b, AudioStreamPacketDescription **d, void *arg)
@@ -69,9 +75,10 @@ static bool dec_make(co_t *o)
 {
     if (o->c) AudioConverterDispose(o->c);
     o->c = NULL;
-    const AudioStreamBasicDescription in = { .mSampleRate = o->rate, .mFormatID = o->id, .mFramesPerPacket = o->frames, .mChannelsPerFrame = o->ch }, out = pcm(o->rate, o->ch);
+    const AudioStreamBasicDescription in = { .mSampleRate = o->rate, .mFormatID = o->id, .mFramesPerPacket = o->frames, .mChannelsPerFrame = o->ch }, out = deep(o->rate, o->ch, o->bytes ? o->bytes : 2);
     OSStatus e = AudioConverterNew(&in, &out, &o->c);
-    if (!e && o->id != kAudioFormatMPEGLayer3 && o->id != kAudioFormatOpus) {
+    if (!e && o->told) e = AudioConverterSetProperty(o->c, kAudioConverterDecompressionMagicCookie, o->told_len, o->told);
+    else if (!e && o->id != kAudioFormatMPEGLayer3 && o->id != kAudioFormatOpus) {
         uint8_t k[40];
         const size_t n = aac_cookie(k, o->plus ? o->rate / 2 : o->rate, o->id == kAudioFormatMPEG4AAC_HE_V2 ? 1 : o->ch, o->plus);
         e = AudioConverterSetProperty(o->c, kAudioConverterDecompressionMagicCookie, (UInt32)n, k);
@@ -83,22 +90,23 @@ static bool dec_make(co_t *o)
 
 static esp_audio_err_t dec_run(co_t *o, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info)
 {
+    const uint32_t size = (o->bytes ? o->bytes : 2u) * o->ch;
     in->consumed = in->len;
     out->decoded_size = 0;
     if (!o->c) return ESP_AUDIO_ERR_FAIL;
     o->p = in->buffer;
     o->len = in->len;
-    UInt32 n = out->len / (2u * o->ch);
+    UInt32 n = out->len / size;
     AudioBufferList b = { 1, { { o->ch, out->len, out->buffer } } };
     const OSStatus e = AudioConverterFillComplexBuffer(o->c, one_packet, o, &n, &b, NULL);
     if (e && e != NO_MORE) { AudioConverterReset(o->c); return ESP_AUDIO_ERR_FAIL; }
-    out->decoded_size = n * 2 * o->ch;
+    out->decoded_size = n * size;
     info->sample_rate = o->rate;
     info->channel = o->ch;
     info->bits_per_sample = 16;
     return ESP_AUDIO_ERR_OK;
 }
-static esp_audio_err_t co_close(void *h) { co_t *o = h; if (o) { if (o->c) AudioConverterDispose(o->c); free(o); } return ESP_AUDIO_ERR_OK; }
+static esp_audio_err_t co_close(void *h) { co_t *o = h; if (o) { if (o->c) AudioConverterDispose(o->c); free(o->told); free(o); } return ESP_AUDIO_ERR_OK; }
 static esp_audio_err_t co_reset(void *h) { co_t *o = h; if (o->c) AudioConverterReset(o->c); return ESP_AUDIO_ERR_OK; }
 
 esp_audio_err_t esp_aac_dec_open(void *cfg, uint32_t sz, void **h)
@@ -134,6 +142,55 @@ esp_audio_err_t esp_mp3_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audi
 }
 esp_audio_err_t esp_mp3_dec_reset(void *h) { return co_reset(h); }
 esp_audio_err_t esp_mp3_dec_close(void *h) { return co_close(h); }
+
+/* As Espressif's: 16 bits as they are, 20 and 24 in 3 bytes, 32 in 4; and what it says is always 16 */
+esp_audio_err_t esp_alac_dec_open(void *cfg, uint32_t sz, void **h)
+{
+    (void)sz;
+    const esp_alac_dec_cfg_t *c = cfg;
+    const uint8_t *k = c->codec_spec_info;
+    if (!k || c->spec_info_len < 24) return ESP_AUDIO_ERR_INVALID_PARAMETER;
+    co_t *o = calloc(1, sizeof *o);
+    *o = (co_t){ .id = kAudioFormatAppleLossless, .rate = (uint32_t)k[20] << 24 | k[21] << 16 | k[22] << 8 | k[23], .ch = k[9],
+                 .frames = (uint32_t)k[0] << 24 | k[1] << 16 | k[2] << 8 | k[3], .told = malloc(24), .told_len = 24, .bytes = k[5] == 20 ? 3 : k[5] / 8 };
+    memcpy(o->told, k, 24);
+    if (!dec_make(o)) { co_close(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
+    *h = o;
+    return ESP_AUDIO_ERR_OK;
+}
+esp_audio_err_t esp_alac_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info)
+{
+    co_t *o = h;
+    const uint32_t need = o->frames * o->bytes * o->ch;
+    if (need > out->len) { out->needed_size = need; return ESP_AUDIO_ERR_BUFF_NOT_ENOUGH; }
+    return dec_run(o, in, out, info);
+}
+esp_audio_err_t esp_alac_dec_reset(void *h) { return co_reset(h); }
+esp_audio_err_t esp_alac_dec_close(void *h) { return co_close(h); }
+
+/* The Mac wants all three headers of Vorbis, as they are in the file, with the lengths of the first two before them */
+esp_audio_err_t esp_vorbis_dec_open(void *cfg, uint32_t sz, void **h)
+{
+    (void)sz;
+    const esp_vorbis_dec_cfg_t *c = cfg;
+    static const uint8_t none[] = "\3vorbis\0\0\0\0\0\0\0\0\1";         /* no comments */
+    enum { NONE = sizeof none - 1, A = 23 };
+    if (c->info_size != A) return ESP_AUDIO_ERR_INVALID_PARAMETER;
+    co_t *o = calloc(1, sizeof *o);
+    const uint8_t *i = c->info_header;
+    *o = (co_t){ .id = 'vorb', .rate = i[5] | i[6] << 8 | i[7] << 16 | (uint32_t)i[8] << 24, .ch = i[4], .told_len = 3 + 7 + A + NONE + 7 + c->setup_size };
+    uint8_t *p = o->told = malloc(o->told_len);
+    *p++ = 2; *p++ = 7 + A; *p++ = NONE;
+    memcpy(p, "\1vorbis", 7); memcpy(p + 7, i, A); p += 7 + A;
+    memcpy(p, none, NONE); p += NONE;
+    memcpy(p, "\5vorbis", 7); memcpy(p + 7, c->setup_header, c->setup_size);
+    if (!dec_make(o)) { co_close(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
+    *h = o;
+    return ESP_AUDIO_ERR_OK;
+}
+esp_audio_err_t esp_vorbis_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info) { return dec_run(h, in, out, info); }
+esp_audio_err_t esp_vorbis_dec_reset(void *h) { return co_reset(h); }
+esp_audio_err_t esp_vorbis_dec_close(void *h) { return co_close(h); }
 
 static uint32_t opus_frames(const uint8_t *p, uint32_t n)                    /* of the whole packet, at 48 kHz */
 {

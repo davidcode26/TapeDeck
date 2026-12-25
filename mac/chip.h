@@ -33,6 +33,7 @@ void chip_log(char level, const char *tag, const char *fmt, ...) __attribute__((
 #define BIT0 1u
 void     esp_restart(void);
 uint32_t esp_random(void);
+void esp_fill_random(void *p, size_t n);
 typedef struct { char version[32], time[16], date[16], idf_ver[32]; } esp_app_desc_t;
 const esp_app_desc_t *esp_app_get_description(void);
 #ifndef APP_KIND
@@ -46,6 +47,16 @@ enum { MALLOC_CAP_8BIT = 1, MALLOC_CAP_INTERNAL = 2, MALLOC_CAP_SPIRAM = 4, MALL
 #define heap_caps_malloc(n, c)      malloc(n)
 #define heap_caps_aligned_alloc(a, n, c) aligned_alloc(a, ((size_t)(n) + (a) - 1) / (a) * (a))
 #define heap_caps_calloc(a, b, c)   ((void)(c), calloc(a, b))
+#define heap_caps_malloc_prefer(n, k, ...)    malloc(n)
+#define heap_caps_calloc_prefer(a, b, k, ...) calloc(a, b)
+static inline void *heap_caps_aligned_calloc(size_t a, size_t n, size_t size, unsigned c)
+{
+    (void)c;
+    const size_t all = (n * size + a - 1) / a * a;
+    void *p = aligned_alloc(a, all);
+    if (p) memset(p, 0, all);
+    return p;
+}
 #define heap_caps_realloc(p, n, c)  realloc(p, n)
 #define heap_caps_free              free
 #define heap_caps_get_allocated_size(p) malloc_size(p)
@@ -92,6 +103,7 @@ typedef struct chip_queue *QueueHandle_t;
 QueueHandle_t xQueueCreate(size_t cap, size_t item);
 BaseType_t    xQueueSend(QueueHandle_t q, const void *p, TickType_t w);
 BaseType_t    xQueueReceive(QueueHandle_t q, void *p, TickType_t w);
+#define xQueueCreateWithCaps(cap, item, caps) xQueueCreate(cap, item)
 BaseType_t    xQueueReset(QueueHandle_t q);
 
 typedef struct chip_stream *StreamBufferHandle_t;

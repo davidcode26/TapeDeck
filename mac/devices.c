@@ -164,6 +164,25 @@ void mac_ui_label(lv_obj_t *l, const char *s)                    /* the screens 
     ui_label(l, s);
 }
 
+/* ---- the volume: the Mac's, where that output has one ---- */
+static const AudioObjectPropertyAddress k_vol = { kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput, 0 };
+static bool level(AudioObjectID o, int *v)
+{
+    Float32 f;
+    Boolean can = false;
+    if (!AudioObjectHasProperty(o, &k_vol) || AudioObjectIsPropertySettable(o, &k_vol, &can) || !can || !get(o, k_vol.mSelector, k_vol.mScope, &f, sizeof f)) return false;
+    *v = (int)lroundf(f * 127);
+    return true;
+}
+/* The deck makes the sound itself quieter only for an output without a volume. While it plays the output may become another one, and
+ * Bluetooth ones have none until they are ready: so this is looked at again and again. */
+static void own_volume(AudioObjectID o)
+{
+    static const vol_of_t here = { .kind = VOL_BOARD };
+    int v;
+    spk_out_volume(level(o, &v) ? 127 : volume_get(&here));
+}
+
 /* ---- how long until one hears what was sent: what waits in sound.c, and the device: some 30 ms
  * for the Mac's own speakers, 200 for a Bluetooth headset ---- */
 uint32_t mac_out_delay_ms(void);
@@ -175,6 +194,7 @@ uint32_t mac_out_delay_ms(void)
     if (t - at < 500000) return ms;                              /* asked for every bit of sound */
     at = t;
     const AudioObjectID o = now(false, NULL);
+    own_volume(o);
     const AudioObjectPropertyScope out = kAudioDevicePropertyScopeOutput, all = kAudioObjectPropertyScopeGlobal;
     AudioObjectID stream[8] = { 0 };
     UInt32 n = sizeof stream, device = 0, more = 0, safety = 0, buffer = 0;
@@ -192,16 +212,7 @@ uint32_t mac_out_delay_ms(void)
     return ms;
 }
 
-/* ---- the volume: the Mac's, where that output has one ---- */
-static const AudioObjectPropertyAddress k_vol = { kAudioHardwareServiceDeviceProperty_VirtualMainVolume, kAudioDevicePropertyScopeOutput, 0 };
-static bool level(AudioObjectID o, int *v)
-{
-    Float32 f;
-    Boolean can = false;
-    if (!AudioObjectHasProperty(o, &k_vol) || AudioObjectIsPropertySettable(o, &k_vol, &can) || !can || !get(o, k_vol.mSelector, k_vol.mScope, &f, sizeof f)) return false;
-    *v = (int)lroundf(f * 127);
-    return true;
-}
+/* ---- the volume ---- */
 uint8_t mac_volume_get(const vol_of_t *of);
 uint8_t mac_volume_get(const vol_of_t *of)
 {

@@ -55,6 +55,211 @@ static void compare_frames(const char *path, const char *records)
     free(rec);
 }
 
+/* ---- Apple Lossless and Vorbis: files of our own, with what the reader looks at and noise for the sound ---- */
+static uint8_t s_b[400000];
+static size_t s_n, s_bit;
+static void put(const void *p, size_t n) { memcpy(s_b + s_n, p, n); s_n += n; }
+static void u32(uint32_t v) { put((const uint8_t[]){ (uint8_t)(v >> 24), (uint8_t)(v >> 16), (uint8_t)(v >> 8), (uint8_t)v }, 4); }
+static void zero(size_t n) { memset(s_b + s_n, 0, n); s_n += n; }
+static size_t box(const char *type) { const size_t at = s_n; u32(0); put(type, 4); return at; }
+static void end_box(size_t at) { const size_t n = s_n; s_n = at; u32((uint32_t)(n - at)); s_n = n; }
+static void save(const char *path) { FILE *f = fopen(path, "wb"); CHECK(f && fwrite(s_b, 1, s_n, f) == s_n && !fclose(f)); }
+
+enum { FRAMES = 40, LAST = 1000 };
+static uint32_t size_of(int i) { return i == 3 ? 20000 : 500 + 37u * (uint32_t)i; }
+static void make_alac(const char *path, uint32_t rate, uint8_t bits, bool quicktime)
+{
+    s_n = 0;
+    const size_t moov = box("moov"), trak = box("trak"), mdia = box("mdia");
+    size_t b = box("mdhd"); zero(12); u32(rate); u32((FRAMES - 1) * 4096 + LAST); zero(4); end_box(b);
+    b = box("hdlr"); zero(8); put("soun", 4); zero(12); end_box(b);
+    const size_t minf = box("minf"), stbl = box("stbl"), stsd = box("stsd");
+    u32(0); u32(1);
+    const size_t ent = box("alac");
+    zero(8);
+    put((const uint8_t[]){ 0, (uint8_t)quicktime, 0, 0, 0, 0, 0, 0, 0, 2, 0, bits, 0, 0, 0, 0 }, 16);
+    u32(rate > 65535 ? 0 : rate << 16);
+    if (quicktime) zero(16);
+    const size_t wave = quicktime ? box("wave") : 0;
+    b = box("alac"); u32(0); u32(4096); put((const uint8_t[]){ 0, bits, 40, 10, 14, 2, 0, 255 }, 8); u32(20000); u32(0); u32(rate); end_box(b);
+    if (quicktime) end_box(wave);
+    end_box(ent); end_box(stsd);
+    b = box("stts"); u32(0); u32(2); u32(FRAMES - 1); u32(4096); u32(1); u32(LAST); end_box(b);
+    b = box("stsc"); u32(0); u32(1); u32(1); u32(FRAMES); u32(1); end_box(b);
+    b = box("stsz"); u32(0); u32(0); u32(FRAMES); for (int i = 0; i < FRAMES; i++) u32(size_of(i)); end_box(b);
+    b = box("stco"); u32(0); u32(1); const size_t where = s_n; u32(0); end_box(b);
+    end_box(stbl); end_box(minf); end_box(mdia); end_box(trak); end_box(moov);
+    b = box("mdat");
+    const size_t at = s_n;
+    s_n = where; u32((uint32_t)at); s_n = at;
+    for (int i = 0; i < FRAMES; i++) { memset(s_b + s_n, i + 1, size_of(i)); s_n += size_of(i); }
+    end_box(b);
+    save(path);
+}
+
+static void test_alac(const char *path)
+{
+    static uint8_t buf[MEDIA_FRAME_MAX];
+    static const struct { uint32_t rate, out; uint8_t bits; bool qt; } k[] = { { 44100, 44100, 16, false }, { 48000, 48000, 24, true }, { 96000, 48000, 24, false }, { 176400, 44100, 24, false } };
+    for (size_t i = 0; i < sizeof k / sizeof *k; i++) {
+        make_alac(path, k[i].rate, k[i].bits, k[i].qt);
+        const uint32_t div = k[i].rate / k[i].out, all = (FRAMES - 1) * 4096 + LAST;
+        media_info_t mi;
+        CHECK(media_probe(path, &mi) == 0 && mi.fmt == MF_ALAC && mi.sample_rate == k[i].out && mi.file_rate == k[i].rate && mi.bits == k[i].bits && mi.channels == 2);
+        CHECK(mi.total_samples == all / div && mi.duration_ms == (uint32_t)((uint64_t)all * 1000 / k[i].rate) && mi.max_frame == 20000 && media_playable(&mi));
+        media_reader_t *r = mr_open(path, &mi);
+        CHECK(r && mi.alac[5] == k[i].bits);
+        size_t len;
+        uint32_t samples;
+        for (int f = 0; f < FRAMES; f++) CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && len == size_of(f) && buf[0] == f + 1 && buf[len - 1] == f + 1 && samples == 4096 / div);
+        CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 0);
+        const uint32_t ms = mi.duration_ms / 2;
+        CHECK(mr_seek_ms(r, ms) == 0 && mr_read(r, buf, sizeof buf, &len, &samples) == 1);
+        CHECK(buf[0] == 1 + (uint64_t)ms * k[i].rate / 1000 / 4096 && mr_raw_samples(r) == (uint64_t)buf[0] * 4096 / div);
+        mr_close(r);
+    }
+    media_info_t mi;
+    make_alac(path, 0, 16, false);
+    CHECK(media_probe(path, &mi) != 0);
+    make_alac(path, 44100, 16, false);
+    puts("Apple Lossless: length, frames and seeks right, at 44.1 to 176.4 kHz");
+}
+
+static void page(uint8_t flags, uint64_t granule, const uint8_t *d, const size_t *len, int n)
+{
+    put("OggS\0", 5); put(&flags, 1);
+    for (int i = 0; i < 8; i++) s_b[s_n++] = (uint8_t)(granule >> (8 * i));
+    put("TAPE", 4); zero(8);
+    const size_t count = s_n++;
+    s_b[count] = 0;
+    size_t all = 0;
+    for (int i = 0; i < n; i++) {
+        size_t l = len[i];
+        for (; l >= 255; l -= 255) { s_b[s_n++] = 255; s_b[count]++; }
+        s_b[s_n++] = (uint8_t)l;
+        s_b[count]++;
+        all += len[i];
+    }
+    put(d, all);
+}
+static void bits(uint8_t *b, uint32_t v, int n) { for (int i = 0; i < n; i++, s_bit++) if (v >> i & 1) b[s_bit / 8] |= (uint8_t)(1 << (s_bit % 8)); }
+
+/* packets go long, long, short, short …; what the third header holds before its modes is of no interest */
+enum { PAGES = 60, PER = 10 };
+static bool is_long(int i) { return i % 5 < 2; }
+static uint32_t half(int i) { return is_long(i) ? 1024 : 128; }
+static uint64_t make_vorbis(const char *path, uint32_t rate, int modes, int junk)
+{
+    static uint8_t h[4096];
+    memset(h, 0, sizeof h);
+    s_n = 0;
+    memcpy(h, "\1vorbis", 7);
+    h[11] = 2;
+    for (int i = 0; i < 4; i++) h[12 + i] = (uint8_t)(rate >> (8 * i));
+    h[28] = 0xB8;                                        /* 256 and 2048 */
+    h[29] = 1;
+    page(2, 0, h, (const size_t[]){ 30 }, 1);
+    static const char say[] = "\3vorbis\4\0\0\0Test\2\0\0\0\x0b\0\0\0TITLE=Wind!\x0c\0\0\0LYRICS=la la";
+    uint8_t *setup = h + sizeof say - 1 + 1;
+    memset(h, 0, sizeof h);
+    memcpy(h, say, sizeof say - 1);
+    h[sizeof say - 1] = 1;
+    memcpy(setup, "\5vorbis", 7);
+    s_bit = 7 * 8;
+    for (int i = 0; i < junk; i++) bits(setup, (uint32_t)(i * 2654435761u >> 31), 1);
+    bits(setup, (uint32_t)modes - 1, 6);
+    for (int i = 0; i < modes; i++) { bits(setup, i == modes - 1, 1); bits(setup, 0, 32); bits(setup, (uint32_t)i, 8); }      /* only the last is long */
+    bits(setup, 1, 1);
+    page(0, 0, h, (const size_t[]){ sizeof say, (s_bit + 7) / 8 }, 2);
+    uint64_t made = 0;
+    for (int p = 0, i = 0; p < PAGES; p++) {
+        static uint8_t d[PER * 400];
+        size_t len[PER], n = 0;
+        for (int q = 0; q < PER; q++, i++) {
+            len[q] = is_long(i) ? 300 : 40;
+            memset(d + n, i & 255, len[q]);
+            d[n] = (uint8_t)((is_long(i) ? modes - 1 : 0) << 1);
+            n += len[q];
+            if (i) made += (half(i - 1) + half(i)) / 2;
+        }
+        page(p == PAGES - 1 ? 4 : 0, p == PAGES - 1 ? made - 50 : made, d, len, PER);                                        /* the last one ends early */
+    }
+    save(path);
+    return made - 50;
+}
+
+static void test_vorbis(const char *path)
+{
+    static uint8_t buf[MEDIA_FRAME_MAX];
+    static const struct { uint32_t rate; int modes, junk; } k[] = { { 44100, 2, 999 }, { 48000, 1, 1004 }, { 32000, 5, 1003 }, { 44100, 2, 1001 }, { 44100, 64, 1 } };
+    for (size_t t = 0; t < sizeof k / sizeof *k; t++) {
+        const bool one = k[t].modes == 1;                /* every block is long */
+        const uint64_t all = make_vorbis(path, k[t].rate, k[t].modes, k[t].junk);
+        media_info_t mi;
+        CHECK(media_probe(path, &mi) == 0 && mi.fmt == MF_VORBIS && mi.channels == 2 && mi.sample_rate == k[t].rate && !mi.vorbis[0]);
+        CHECK(mi.total_samples == all && mi.duration_ms == all * 1000 / k[t].rate && !strcmp(mi.title, "Wind!") && media_playable(&mi));
+        char *words = media_lyrics(path);
+        CHECK(words && !strcmp(words, "la la"));
+        free(words);
+        media_reader_t *r = mr_open(path, &mi);
+        CHECK(r && mi.vorbis_len[0] == 23 && mi.vorbis[0][4] == 2 && mi.vorbis_len[1] > 5);
+        if (one) { mr_close(r); continue; }
+        size_t len;
+        uint32_t samples;
+        uint64_t at = 0, begins[PAGES * PER];
+        for (int i = 0; i < PAGES * PER; i++) {
+            CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && len == (is_long(i) ? 300u : 40u) && samples == (i ? (half(i - 1) + half(i)) / 2 : 0));
+            begins[i] = at;
+            at += samples;
+            if (i < PAGES * PER - 1) CHECK(mr_raw_samples(r) == at);
+        }
+        CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 0);
+        for (uint32_t ms = 0; ms < mi.duration_ms; ms += 131) {
+            CHECK(mr_seek_ms(r, ms) == 0);
+            const uint64_t where = mr_raw_samples(r), want = (uint64_t)ms * k[t].rate / 1000;
+            CHECK(where <= want && want - where < 20000);
+            CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && samples == 0);          /* the first only starts the decoder */
+            int i = 0;                                   /* which one was that */
+            while (i < PAGES * PER && (i % PER || (i ? begins[i] + (half(i - 1) + half(i)) / 2 : 0) != where)) i++;
+            CHECK(i < PAGES * PER && len == (is_long(i) ? 300u : 40u));
+        }
+        mr_close(r);
+    }
+    puts("Vorbis: length, tags, lyrics, packets and seeks right, with 1 to 64 modes");
+}
+
+/* whatever is in the file: no crash, and it comes to an end */
+static void test_damaged(const char *path, const char *bad)
+{
+    static uint8_t buf[MEDIA_FRAME_MAX];
+    size_t n;
+    uint8_t *b = slurp(path, &n);
+    srand(7);
+    int opened = 0;
+    for (int t = 0; t < 600; t++) {
+        uint8_t was[4];
+        size_t at[4];
+        for (int i = 0; i < 4; i++) { at[i] = (size_t)rand() % (t & 1 ? 700 : n); was[i] = b[at[i]]; b[at[i]] = (uint8_t)rand(); }
+        FILE *f = fopen(bad, "wb");
+        CHECK(f && fwrite(b, 1, t % 3 ? n : (size_t)rand() % n, f) && !fclose(f));
+        for (int i = 3; i >= 0; i--) b[at[i]] = was[i];
+        media_info_t mi;
+        media_reader_t *r = mr_open(bad, &mi);
+        if (!r) continue;
+        opened++;
+        size_t len;
+        uint32_t samples;
+        int k = 0;
+        while (mr_read(r, buf, sizeof buf, &len, &samples) == 1) CHECK(++k < 100000);
+        mr_seek_ms(r, mi.duration_ms / 3);
+        mr_read(r, buf, sizeof buf, &len, &samples);
+        mr_close(r);
+    }
+    printf("  damaged in 600 ways: %d still open, none does harm\n", opened);
+    remove(bad);
+    free(b);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
@@ -113,6 +318,15 @@ int main(int argc, char **argv)
     CHECK(opus_packet_samples(silk60, 2) == 3 * 2880);
 
     CHECK(media_probe("/nonexistent.m4a", &mi) != 0);
+
+    snprintf(p, sizeof p, "%s/lossless.m4a", out);
+    snprintf(q, sizeof q, "%s/bad.m4a", out);
+    test_alac(p);
+    test_damaged(p, q);
+    snprintf(p, sizeof p, "%s/vorbis.ogg", out);
+    snprintf(q, sizeof q, "%s/bad.ogg", out);
+    test_vorbis(p);
+    test_damaged(p, q);
     puts("test_media OK");
     free(cover);
     return 0;

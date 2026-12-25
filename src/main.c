@@ -17,13 +17,16 @@
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "lib/history.h"
+#include "lib/plays.h"
 #include "app/clock.h"
 #include "app/power.h"
+#include "app/disk.h"
 #include "app/update.h"
 #include "server/server.h"
 #include "net/net_clock.h"
 #include "net/net_wifi.h"
 #include "play/player.h"
+#include "audio/ear.h"
 #include "audio/usb_client.h"
 #include "audio/usb_mic.h"
 #include "audio/usb_spk.h"
@@ -42,6 +45,7 @@ static void log_memory(void *arg)
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 1024), (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024));
+    disk_log();
 }
 
 static void put_on_card(const lib_track_t *t) { history_added(t->title, t->artist, t->album, t->path, t->duration_ms, t->album); }
@@ -73,6 +77,8 @@ void app_main(void)
         saved_init(TD_ROOT "/stations.m3u");
         labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
+        plays_init(TD_ROOT);
+        history_ids(library_ids);
         history_on_played(library_heard);
         library_on_new(put_on_card);
         history_enable(app_settings()->history);
@@ -80,6 +86,7 @@ void app_main(void)
     }
     player_init();
     if (sd_ok && !jobs_init()) ESP_LOGE(TAG, "no memory for the workbench");
+    if (sd_ok && !ear_init()) ESP_LOGE(TAG, "no memory for listening to the room");
 
     vTaskDelay(pdMS_TO_TICKS(1500));     /* let the reels turn once on the boot screen */
     ui_show_deck();

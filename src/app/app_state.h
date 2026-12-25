@@ -50,6 +50,7 @@ typedef struct {
     uint8_t    sing_level;            /* karaoke: 0..100, 50 = as it comes */
     bool       sing_echo;
     bool       keep_served;           /* copy what is played from a music server to the card */
+    bool       nearby;                /* audio/ear: listen to the room, and count its songs */
 } deck_settings_t;
 
 /* where playback stopped, saved in NVS so it survives a reboot */

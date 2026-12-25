@@ -70,6 +70,7 @@ static struct {
     bool      radio, taping, tape_waits; /* a station is on; and is recorded; and that is paused */
     uint16_t  fm;
     char      notice[96];
+    char      heard[200];                    /* ui_heard */
     lv_obj_t *find_btn, *find_l;        /* on words without times */
     ui_find_t find, find_art;
     lv_obj_t *art_btn, *art_l;          /* between LYRICS and SING, while the song has no cover */
@@ -318,13 +319,16 @@ static void reels(void)
     ui_cassette_set_spinning(u.cassette, on && u.wind ? 3 * u.wind : on);
 }
 
+static bool hears(void) { return u.heard[0] && (u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK); }
+static bool has_say(void) { return u.flash_until || u.notice[0] || hears(); }
+
 /* the message line when nothing passes by */
 static void msg_rest(void)
 {
     char saved[48];
     const unsigned n = recorder_saved_count();
     snprintf(saved, sizeof saved, "%u SONG%s SAVED ON THIS TAPE", n, n == 1 ? "" : "S");
-    ui_label(u.vfd_msg, u.notice[0] ? u.notice : recorder_saved_count() ? saved : "");
+    ui_label(u.vfd_msg, u.notice[0] ? u.notice : hears() ? u.heard : recorder_saved_count() ? saved : "");
 }
 
 #define SCREEN_OFF_MS 60000
@@ -472,7 +476,7 @@ static void refresh_case(void)
         .pos_ms = u.play_pos, .duration_ms = u.meta.duration_ms,
         .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
         .next = v.next != QUEUE_NONE ? library_text(v.next, LIB_TITLE) : NULL,
-        .say = u.flash_until || u.notice[0] ? lv_label_get_text(u.vfd_msg) : NULL,
+        .say = has_say() ? lv_label_get_text(u.vfd_msg) : NULL,
         .can_next = queue_next(repeat, true) != QUEUE_NONE, .stopped = case_rests(),
     };
     ui_case_now(&n);
@@ -491,8 +495,8 @@ static void photo_cb(lv_event_t *e)
 static const char *song_type(void)
 {
     lib_track_t t;
-    if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
-    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : "TYPE I";
+    if (u.song_id == LIB_NONE || !library_look(u.song_id, &t)) return "TYPE I";
+    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : "TYPE I";
 }
 
 static void refresh_type(void)
@@ -622,7 +626,7 @@ static void name_cb(lv_event_t *e) { (void)e; const uint32_t id = u.name_id; nam
 static void refresh_next(void)
 {
     bool play = u.state == DECK_PLAYING || u.state == DECK_PAUSED;
-    const bool list = play && u.queue_len && !u.radio, say = u.flash_until || u.notice[0];
+    const bool list = play && u.queue_len && !u.radio, say = has_say();
     bool line = list && !say;
     if (list && u.queue_gen != queue_generation()) {         /* the mix that plays has changed */
         u.queue_gen = queue_generation();
@@ -916,9 +920,21 @@ static void build_deck(void)
     lv_obj_align(u.src_l, LV_ALIGN_LEFT_MID, 22, -9);
     u.src_2 = label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER2, "");
     lv_obj_align(u.src_2, LV_ALIGN_LEFT_MID, 22, 9);
-    lv_obj_t *dot = panel(u.src_btn, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);
-    lv_obj_set_clickable(dot, false);
-    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 6, 0);
+    lv_obj_t *mic = panel(u.src_btn, 0, 0, 13, 20, C_AMBER, 0);            /* the font has no microphone, either */
+    lv_obj_set_style_bg_opa(mic, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(mic, false);
+    lv_obj_align(mic, LV_ALIGN_LEFT_MID, 5, 0);
+    lv_obj_set_clickable(panel(mic, 4, 0, 5, 11, C_AMBER, 2), false);
+    lv_obj_t *half = panel(mic, 0, 8, 13, 7, C_AMBER, 0);                  /* the lower half of a ring */
+    lv_obj_set_style_bg_opa(half, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(half, false);
+    lv_obj_t *cup = panel(half, 0, -6, 13, 13, C_AMBER, 6);
+    lv_obj_set_style_bg_opa(cup, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(cup, false);
+    lv_obj_set_style_border_width(cup, 2, 0);
+    lv_obj_set_style_border_color(cup, C_AMBER, 0);
+    lv_obj_set_clickable(panel(mic, 6, 15, 1, 3, C_AMBER, 0), false);
+    lv_obj_set_clickable(panel(mic, 3, 18, 7, 2, C_AMBER, 0), false);
     lv_obj_align(label(u.src_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     /* history and settings */
     for (int i = 0; i < 2; i++) {
@@ -953,7 +969,7 @@ static void build_deck(void)
     lv_obj_set_hidden(u.levels, true);
     lv_obj_set_style_pad_all(u.levels, 0, 0);
     lv_obj_align(levels_l, LV_ALIGN_LEFT_MID, 17, 0);
-    dot = panel(u.levels, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);          /* it is about what is recorded, too */
+    lv_obj_t *dot = panel(u.levels, 0, 0, 10, 10, C_RED, LV_RADIUS_CIRCLE);          /* it is about what is recorded, too */
     lv_obj_set_clickable(dot, false);
     lv_obj_align(dot, LV_ALIGN_LEFT_MID, 4, 0);
     u.spk_btn = up_button(bar, 360, 4, 320, 48, "", &u.spk_l, speakers_cb, NULL);
@@ -1118,6 +1134,7 @@ void ui_set_state(deck_state_t s)
     const bool other = s != u.state;
     if (other) ui_devices_pick(NULL, 0, 0, NULL, 0, NULL);            /* a list that is open is about before */
     u.state = s;
+    if (u.heard[0] && s != DECK_STOPPED && s != DECK_SPEAKER_PICK) { u.heard[0] = 0; if (!u.flash_until) msg_rest(); }
     /* only once: the first song says what it is before the deck has left DECK_SPEAKER_PICK */
     const bool stopped = s == DECK_STOPPED || s == DECK_SPEAKER_PICK;
     if (other && (stopped ? u.song_id == LIB_NONE : is_rec_role() && (u.song_id != LIB_NONE || u.station[0]))) {      /* a song or station stays in; REC takes a new tape */
@@ -1241,6 +1258,15 @@ void ui_flash(const char *msg)
     board_display_unlock();
 }
 
+void ui_heard(const char *msg)
+{
+    board_display_lock(0);
+    snprintf(u.heard, sizeof u.heard, "%s", msg ? msg : "");
+    if (!u.flash_until) msg_rest();
+    refresh_next();
+    board_display_unlock();
+}
+
 void ui_notice(const char *msg)
 {
     board_display_lock(0);
@@ -1344,7 +1370,7 @@ static void put_song(uint32_t id)
 {
     static lib_track_t t;                           /* large; the display is locked */
     memset(&u.meta, 0, sizeof u.meta);
-    u.song_id = library_get(id, &t) ? id : LIB_NONE;
+    u.song_id = library_look(id, &t) ? id : LIB_NONE;
     if (u.song_id == LIB_NONE) { u.queue_len = 0; u.play_pos = 0; set_art(NULL); return; }
     snprintf(u.meta.title, sizeof u.meta.title, "%s", t.title);
     snprintf(u.meta.artist, sizeof u.meta.artist, "%s", t.artist);
@@ -1409,6 +1435,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     if (u.radio) { static station_t st; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
     ui_browse_mark_playing(np->id);
     ui_history_mark_playing(np->id);
+    ui_history_now(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->radio ? LIB_NONE : np->id, false);
     refresh_state();
     ui_devices_drop_refresh();             /* the list of sources is another one for the radio */
     peek_now();
@@ -1419,7 +1446,7 @@ void ui_set_play_state(td_play_state_t st)
 {
     board_display_lock(0);
     u.play_state = st;
-    if (st == TD_PLAY_STOPPED) { ui_browse_mark_playing(LIB_NONE); ui_history_mark_playing(LIB_NONE); }
+    if (st == TD_PLAY_STOPPED) { ui_browse_mark_playing(LIB_NONE); ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); }
     refresh_state();
     board_display_unlock();
 }
@@ -1620,6 +1647,13 @@ void ui_show_settings(void)
     board_display_lock(0);
     ui_settings_refresh();
     lv_screen_load_anim(u.scr_settings, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 200, 0, false);
+    board_display_unlock();
+}
+
+void ui_set_nearby(const char *title, const char *artist, uint32_t id)
+{
+    board_display_lock(0);
+    ui_history_now(title, artist, id, true);
     board_display_unlock();
 }
 

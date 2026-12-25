@@ -66,7 +66,7 @@ void ui_delete_song(uint32_t id, void (*done)(uint32_t id))
     const uint32_t tapes = playlist_shared(TD_TAPE_DIR, "", &id, 1, &songs);
     char q[160], t[160], on[48] = "";
     s.what = (td_delete_t){ 0 };
-    snprintf(s.what.path, sizeof s.what.path, "%s", library_text(id, LIB_PATH));
+    library_path(id, s.what.path);
     s.id = id;
     s.done = done;
     snprintf(q, sizeof q, "Delete %.120s?", library_text(id, LIB_TITLE));

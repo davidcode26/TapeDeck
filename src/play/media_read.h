@@ -1,9 +1,10 @@
 #pragma once
 /*
  * Readers for the library's files. Portable C (stdio), host-tested.
- *   .m4a  MPEG-4 audio with AAC: tags from udta/meta/ilst, frames via stsz/stsc/stco
+ *   .m4a  MPEG-4 audio with AAC or Apple Lossless (ALAC): tags from udta/meta/ilst, frames via stsz/stsc/stco
  *   .mp3  MPEG Layer III: ID3v2/v1 tags, frames by header (mp3_file.c)
  *   .opus Ogg Opus: tags from OpusTags (incl. METADATA_BLOCK_PICTURE), packets from pages
+ *   .ogg  Opus too, or Vorbis
  *   .flac up to 8 channels and 24 bit (rec/flac_file.c): comes out as .wav does; tags as in Opus, covers
  *   .scape a soundscape, made while it is read (dsp/scape.h): 16 bit stereo at 48 kHz
  *   .wav  PCM of any depth and rate (rec/wav_file.c): comes out as 16 bit at 48 kHz or less
@@ -20,7 +21,9 @@
 extern "C" {
 #endif
 
-typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE } media_fmt_t;
+typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE, MF_ALAC, MF_VORBIS } media_fmt_t;     /* in the library's index: new ones at the end */
+
+#define MEDIA_FRAME_MAX (32 * 1024)      /* a buffer for mr_read that every frame fits in: ALAC's are the big ones, 4096 samples */
 
 #define MR_STR 128
 
@@ -48,6 +51,9 @@ typedef struct {
     uint8_t     asc[8];          /* m4a AudioSpecificConfig */
     uint8_t     asc_len;
     uint8_t     aac_object;      /* 2 = AAC-LC */
+    uint8_t     alac[24];        /* what the decoder of ALAC has to know */
+    const uint8_t *vorbis[2];    /* and that of Vorbis: its first and third header without their first 7 bytes, the reader's */
+    uint32_t    vorbis_len[2];
     uint16_t    pre_skip;        /* opus, mp3: decoded samples to drop at the start */
     char        title[MR_STR], artist[MR_STR], album[MR_STR], genre[64];
     char        source[64];      /* our own recordings: the phone or microphone it came from */
@@ -58,14 +64,14 @@ typedef struct {
     bool        partial;
     bool        has_cover;
     /* only to be shown */
-    uint32_t    file_rate;       /* wav, flac: in the file, sample_rate is what comes out; else 0 */
+    uint32_t    file_rate;       /* wav, flac, alac: in the file, sample_rate is what comes out; else 0 */
     uint16_t    kbps;            /* of the sound, on average; 0: unknown */
     bool        vbr;             /* mp3: it varies */
-    uint8_t     bits;            /* wav, flac */
+    uint8_t     bits;            /* wav, flac, alac */
     char        date[24];        /* as it is in the tags: a year, a day, or when it was recorded */
 } media_info_t;
 
-media_fmt_t media_fmt_from_path(const char *path);
+media_fmt_t media_fmt_from_path(const char *path);     /* the kind of file: MF_M4A may turn out to be ALAC, and MF_OPUS Vorbis */
 
 /* Tags and stream parameters, without reading the audio. 0 on success. */
 int  media_probe(const char *path, media_info_t *mi);
@@ -84,7 +90,7 @@ size_t opus_stream(const uint8_t *pkt, size_t len, size_t *at, bool last, uint8_
 typedef struct media_reader media_reader_t;
 
 media_reader_t *mr_open(const char *path, media_info_t *mi_out);
-/* Next AAC access unit / Opus packet / MP3 frame / block of PCM. Returns 1 with a frame, 0 at the end, -1 on error.
+/* Next AAC or ALAC access unit / Opus or Vorbis packet / MP3 frame / block of PCM. Returns 1 with a frame, 0 at the end, -1 on error.
  * *samples = its duration at mi.sample_rate. *len > cap means the frame was skipped (too big). */
 int  mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples);
 /* Seeks to the frame containing ms. Opus and MP3 land earlier, so the decoder can pre-roll:

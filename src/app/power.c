@@ -7,6 +7,7 @@
 #include "audio/usb_client.h"
 #include "board/board.h"
 #include "bt/bt_core.h"
+#include "lib/prints.h"
 #include "ui/ui.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -28,6 +29,8 @@ static EventGroupHandle_t s_flags;
 #define AWAKE BIT0
 static _Atomic bool       s_touched;
 static atomic_int         s_guests;         /* in the event loop just now */
+static atomic_int         s_work;           /* power_work */
+#define WORK_ENDS_MS 3000
 static esp_pm_lock_handle_t s_no_sleep;     /* held except while asleep, so automatic light sleep can stay set up */
 
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -93,6 +96,11 @@ static void sleep_now(void)
     xEventGroupClearBits(s_flags, AWAKE);
     /* someone may have come in just before that */
     if (atomic_load(&s_guests) || awake_held() || app_state_get() != DECK_STOPPED || !ui_is_dark()) { xEventGroupSetBits(s_flags, AWAKE); return; }
+    for (int ms = 0; atomic_load(&s_work); ms += 20) {
+        if (ms >= WORK_ENDS_MS) { ESP_LOGW(TAG, "somebody is still at work"); xEventGroupSetBits(s_flags, AWAKE); return; }
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    prints_rest();
     board_display_lock(0);                  /* the LVGL task waits for it from now on */
     board_display_tick(false);
     s_touched = false;
@@ -147,6 +155,18 @@ bool power_enter(void)
 }
 
 void power_leave(void) { atomic_fetch_sub(&s_guests, 1); }
+
+bool power_rest(void) { return s_ready && !(xEventGroupGetBits(s_flags) & AWAKE); }
+void power_work(bool on)
+{
+    if (!on) { atomic_fetch_sub(&s_work, 1); return; }
+    for (;;) {
+        atomic_fetch_add(&s_work, 1);       /* first this, then the look, as above */
+        if (!power_rest()) return;
+        atomic_fetch_sub(&s_work, 1);
+        xEventGroupWaitBits(s_flags, AWAKE, pdFALSE, pdTRUE, portMAX_DELAY);
+    }
+}
 
 static void power_task(void *arg)
 {

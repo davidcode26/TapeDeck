@@ -1,0 +1,11 @@
+#pragma once
+/*
+ * lib/disk_use for this deck's card: every read and write of it is timed, and every wait for it. Where there is no card of our own
+ * (the Mac and iPhone apps, the tests), the background is always free to go on and there are no numbers.
+ */
+#include "lib/disk_use.h"
+
+void disk_back(void);                       /* the calling task works in the background, for good */
+bool disk_free(void);                       /* before its next piece: false: wait 20 ms and ask again */
+bool disk_now(disk_use_now_t *out);         /* false: nothing is counted here */
+void disk_log(void);

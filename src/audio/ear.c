@@ -1,0 +1,572 @@
+#include "audio/ear.h"
+#include "app/app_events.h"
+#include "app/app_state.h"
+#include "app/awake.h"
+#include "app/disk.h"
+#include "app/power.h"
+#include "audio/mic.h"
+#include "audio/spk_out.h"
+#include "dsp/tones.h"
+#include "lib/history.h"
+#include "lib/library.h"
+#include "lib/print.h"
+#include "lib/prints.h"
+#include "lib/rough.h"
+#include "lib/roughs.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char *TAG = "ear";
+
+#define QUEUE    256                        /* values: 30 s, should the card take long */
+#define TICK_MS  250
+#define VALUE_MS (TONES_HOP * 1000 / TONES_RATE)      /* 120 */
+#define SECS(s)  ((s) * 1000u / VALUE_MS)
+#ifndef EAR_QUIET
+#define EAR_QUIET 20.0f                     /* below this level, -64 dB, it is silent. What isn't goes by tones_worth, not by how loud it is */
+#endif
+#define WORTH    SECS(10)                   /* so much of it is looked at, before the library is: is there anything to look for? */
+#define PART     6                          /* steps between two blocks of the search */
+#define FEW      30                         /* songs that the rough prints pick to be compared whole */
+#define MORE     100                        /* and before the search gives up, as far as they fit FIT well: */
+#define FIT      6.0f                       /* among 57,000 songs the right one had more in 97 of 100 clips, and a few hundred others */
+/* Songs that the thin prints pick, for their rough prints to be read. So many at first and before the search gives up. Before a song is named there are more: if the right one were left out, a remix of it could be named */
+#define PICK     200
+#define PICK_ALL 1000
+#define LESS     0.2f                       /* a place in the song that fits so much worse than the best one for GONE isn't it. Sooner, and the right one went in 11 of 595 tries */
+#define FILES    4                          /* that are followed: the one that is named, and others that fit about as well so far, such as an edit of it */
+#define PLACES   (PRINT_PLACES + 8)         /* in all of them */
+#define ANSWER   40                         /* steps, 19 s, that a song has to go on from where the listening began */
+#define NEAR     4                          /* steps: the same place in it, found again */
+#define DOUBT    SECS(1)                    /* so long nothing fits: the search for the next one begins */
+#define GONE     SECS(6)                    /* so long nothing fits, and there is nothing else to hear: it is over */
+#define HOLD     SECS(20)                   /* and so long if there is: somebody talks. As loud as the music that took 13 of 85 songs away after 6 s and 2 after 20 */
+#define TAIL     SECS(6)                    /* and so long it still seemed to fit, for the sound before */
+/* The tones heard last are kept, no sound: a search begins with them. It looks at 49 s in all, so a song that begins during one is
+ * whole in the next. Tried with 2,314 songs in rooms: with 20 s 2,015 were known and 8 wrongly, with 40 s 2,043 and 2 */
+#define LATE     SECS(40)
+#define ROUGH    SECS(29)                   /* the rough prints look at so much */
+#define LOST     SECS(60)                   /* so long its place is remembered: if it is still on after the talk, that shows within 2 s */
+
+typedef struct { float v[TONES]; float level; } value_t;
+
+/* the microphones' task */
+static struct { tones_t *t; float sum; uint32_t n; _Atomic uint32_t lost; } m;
+static QueueHandle_t s_q;
+static _Atomic bool s_on;
+
+static void on_tones(void *arg, uint32_t n, const float v[TONES])
+{
+    (void)arg; (void)n;
+    value_t x;
+    memcpy(x.v, v, sizeof x.v);
+    x.level = m.n ? sqrtf(m.sum / (float)m.n) : 0;
+    m.sum = 0;
+    m.n = 0;
+    if (xQueueSend(s_q, &x, 0) != pdTRUE) m.lost++;
+}
+static void on_sound(const int16_t *pcm, size_t frames)      /* 48 kHz stereo */
+{
+    for (size_t i = 0; i < frames * 2; i += 8) { m.sum += (float)pcm[i] * (float)pcm[i]; m.n++; }
+    tones_feed(m.t, pcm, frames);
+}
+
+/* the ear's own task */
+typedef enum { IDLE, SEARCH } phase_t;
+static struct {
+    phase_t       phase;
+    uint32_t      now;                      /* values since the microphones went on */
+    uint32_t      loud, still, from, wait_until;      /* loud: values since it was silent; still: silent ones since then */
+    int           part;                     /* steps heard at the last block, 0: none yet */
+    uint32_t      next, count, age, rough;  /* songs looked at; how many there are; how many had a rough print when the search began */
+    bool          all, fresh;
+    bool          again, sure, last_look;   /* looks a second time; before it names one: has done so; before giving up: has done so */
+    bool          name;                     /* this look is for a name */
+    rough_t       heard;
+    rough_thin_t *thin;
+    struct { uint32_t song; float fit; } few[MORE];          /* the best fits first */
+    int           fews, few_at;
+    struct { uint32_t song; float fit; } *pick;              /* PICK_ALL of them, likewise, by their thin prints */
+    int           picks, pick_at;
+    uint32_t      seen[3 * MORE];           /* compared whole in this search, of those that have a rough print */
+    int           seens;
+    float       (*late)[TONES];             /* a ring, by `now` */
+    uint32_t      since;                    /* what was before has been answered */
+    print_find_t *f;
+    uint8_t      *steps;
+    /* the song that is on */
+    bool          on;                       /* it fits, or did a moment ago: its name is shown. The search for the next one may run beside that */
+    bool          kept;                     /* its place is known, though it may not be on any more */
+    bool          have;                     /* it isn't written down yet */
+    uint32_t      song, begin, last;        /* its print; when it began (it may have been before the listening, so this wraps); when it was heard last */
+    uint32_t      first;
+    print_info_t  info;
+    uint8_t      *its;                      /* room for the steps of the first file; the others have their own */
+    /* where in it that may be: a song has its refrain more than once. Each place is followed, and goes when another fits clearly better. `begin` is the best one's */
+    struct { uint32_t begin, worse; float like; uint8_t file; print_go_t go; } at[PLACES];
+    int           places;
+    /* [is] is the one that is named, and `song`, `info` and `begin` are of it */
+    struct { uint32_t song; print_info_t info; uint8_t *its; int got; } file[FILES];
+    int           files, is;
+    uint32_t      told, told_begin;         /* the song whose place was told */
+    bool          placed;
+} e;
+
+static int read_some(void *arg, uint32_t song, int step, int n, uint8_t *out) { (void)arg; return prints_read(song, step, n, out, false); }
+static bool kin(void *arg, uint32_t a, uint32_t b)
+{
+    (void)arg;
+    print_info_t x, y;
+    return prints_get(a, &x) && prints_get(b, &y) && library_one_song(x.file, y.file);
+}
+
+/* its best file. false: it isn't in the library any more */
+static bool song_of(uint64_t file, lib_track_t *t)
+{
+    uint32_t *ids, id = library_of_file(file);
+    if (id == LIB_NONE) return false;
+    if (library_files(id, &ids)) id = ids[0];
+    free(ids);
+    return library_get(id, t);
+}
+
+/* what the display says: that song, as long as it is on */
+static void tell(uint32_t id) { td_post(TD_EVT_NEARBY, &id, sizeof id); }
+static void show(uint32_t id)
+{
+    static uint32_t shown = LIB_NONE;
+    if (id != shown) { shown = id; tell(id); }
+}
+
+/* that song is over, or somebody else wants the microphones */
+static void write_down(void)
+{
+    if (!e.have) return;
+    e.have = false;
+    const uint32_t ms = (e.last - e.first) * VALUE_MS, len = e.info.ms;
+    lib_track_t *t = malloc(sizeof *t);
+    if (t && song_of(e.info.file, t))
+        history_nearby(t->title, t->artist, t->album, t->path, t->duration_ms, len && ms > len ? len : ms, (e.now - e.first) * VALUE_MS / 1000);
+    free(t);
+}
+
+/* From the first song on, by what was heard up to now */
+static void look_at_all(void)
+{
+    const uint32_t n = e.now < ROUGH ? e.now : ROUGH, had = e.now - e.from < n ? e.now - e.from : n;
+    rough_heard(&e.heard, (const float (*)[TONES])e.late, LATE, e.now, (int)had);
+    if (e.rough) rough_thin_heard(e.thin, (const float (*)[TONES])e.late, LATE, e.now, (int)had);
+    e.next = 0;
+    e.fews = e.few_at = e.picks = e.pick_at = 0;
+    e.all = false;
+}
+
+/* With what is in the ring since it was silent, or since the last song ended: the next one is known that much sooner. As long as there is
+ * something to look for one search follows the other. If not, neither the card nor the songs are touched */
+static void search(void)
+{
+    uint32_t had = e.loud < LATE ? e.loud : LATE;
+    if ((int32_t)(e.now - e.since) < (int32_t)had) had = (int32_t)(e.now - e.since) > 0 ? e.now - e.since : 0;
+    const uint32_t n = had < WORTH ? had : WORTH;
+    if (!tones_worth((const float (*)[TONES])e.late, LATE, e.now - n, (int)n)) { if (n >= TONES_WORTH) e.wait_until = e.now + SECS(1); return; }
+    print_find_start(e.f);
+    print_find_old(e.f, (int)had / TONES_STEP - PRINT_FIRST);
+    e.phase = SEARCH;
+    e.from = e.now - had;
+    for (uint32_t i = e.from; i != e.now; i++) print_find_heard(e.f, e.late[i % LATE]);
+    e.part = 0;
+    e.fresh = e.again = e.sure = e.last_look = e.name = false;
+    e.seens = 0;
+    e.count = prints_count();
+    e.age = prints_age();
+    e.rough = roughs_count();                               /* reads its file once, after the prints have changed */
+    look_at_all();
+}
+static void idle_since(uint32_t since) { e.phase = IDLE; e.wait_until = e.now; e.since = since; }
+static void idle(uint32_t wait) { e.phase = IDLE; e.wait_until = e.since = e.now + wait; }
+
+/* what is on isn't that song any more */
+static void over(void)
+{
+    if (!e.on) return;
+    e.on = false;
+    const uint32_t since = e.last - e.first;
+    e.last -= since < TAIL ? since : TAIL;
+}
+
+static void forget_files(void)
+{
+    for (int i = 1; i < e.files; i++) heap_caps_free(e.file[i].its);
+    e.files = e.places = e.is = 0;
+    e.placed = false;
+}
+
+/* a file to follow, at every place where it fits */
+static void follow(const print_hit_t *h, const print_info_t *p)
+{
+    uint8_t *its = e.files ? heap_caps_malloc((size_t)p->steps * PRINT_STEP, MALLOC_CAP_SPIRAM) : e.its;
+    if (!its) return;
+    const int got = prints_read(h->song, 0, p->steps, its, false), n = e.files++;          /* once: from here on the card isn't needed */
+    e.file[n].song = h->song;
+    e.file[n].info = *p;
+    e.file[n].its = its;
+    e.file[n].got = got;
+    int at[PRINT_PLACES];
+    const int k = print_find_places(e.f, h, its, got, at);
+    for (int i = 0; i < k && e.places < PLACES; i++, e.places++) {
+        e.at[e.places].file = (uint8_t)n;
+        e.at[e.places].worse = 0;
+        e.at[e.places].begin = e.from - (uint32_t)(at[i] * TONES_STEP);
+        print_go_start(&e.at[e.places].go, e.f);
+    }
+}
+
+static void found(const print_hit_t *h)
+{
+    print_info_t p;
+    if (!prints_get(h->song, &p) || library_of_file(p.file) == LIB_NONE) { idle(SECS(30)); return; }
+    const uint32_t begin = e.from - (uint32_t)(h->at * TONES_STEP);
+    const bool again = e.have && library_one_song(p.file, e.info.file) && abs((int32_t)(begin - e.begin)) <= NEAR * TONES_STEP;
+    e.kept = false;
+    if (!again) {
+        over();
+        write_down();
+        e.have = true;
+        e.first = h->at + h->from < 0 ? begin : e.from + (uint32_t)(h->from * TONES_STEP);
+        ESP_LOGI(TAG, "a song of the library, from step %d, after %d steps", (int)h->at, print_find_steps(e.f));
+    }
+    lib_track_t *t = malloc(sizeof *t);
+    if (t && song_of(p.file, t)) show(t->id);                /* also when it is back after a pause */
+    free(t);
+    e.song = h->song;
+    e.info = p;
+    e.begin = begin;
+    e.last = e.now;
+    forget_files();
+    follow(h, &p);
+    print_hit_t near[PRINT_BEST];
+    const int n = print_find_best(e.f, near, NULL, NULL, NULL);
+    float like = 0;
+    for (int i = 0; i < n; i++) if (near[i].song == h->song) like = near[i].like;
+    for (int i = 0; i < n && e.files < FILES && like > 0; i++) {
+        if (near[i].song == h->song || near[i].like < PRINT_ABOUT * like || !prints_get(near[i].song, &p)) continue;
+        near[i].from = h->from;
+        follow(&near[i], &p);
+    }
+    e.on = e.kept = true;
+    idle(0);
+}
+
+static bool has_seen(uint32_t song) { for (int i = 0; i < e.seens; i++) if (e.seen[i] == song) return true; return false; }
+
+/* one of the few that fit best so far? */
+static void rank(uint32_t song, float fit)
+{
+    const int most = e.again ? MORE : FEW;
+    if ((e.fews >= FEW && fit < FIT) || (e.fews == most && fit <= e.few[most - 1].fit)) return;
+    int k = e.fews < most ? e.fews++ : most - 1;
+    for (; k && e.few[k - 1].fit < fit; k--) e.few[k] = e.few[k - 1];
+    e.few[k].song = song;
+    e.few[k].fit = fit;
+}
+
+static void pick(uint32_t song, float fit)
+{
+    const int most = e.name ? PICK_ALL : PICK;
+    if (e.picks == most && fit <= e.pick[most - 1].fit) return;
+    int k = e.picks < most ? e.picks++ : most - 1;
+    for (; k && e.pick[k - 1].fit < fit; k--) e.pick[k] = e.pick[k - 1];
+    e.pick[k].song = song;
+    e.pick[k].fit = fit;
+}
+
+/* the whole print, from the card */
+static void compare(uint32_t song, int steps)
+{
+    /* the first block has most of the work, before anything is ruled out: not with places so near the end that the song would be
+     * over before there is an answer */
+    const int end = steps > PRINT_LONG && e.part < ANSWER ? ANSWER - e.part : 0;
+    const int n = prints_read(song, 0, steps, e.steps, false);
+    if (n <= end) return;
+    print_find_song(e.f, song);
+    print_find_look(e.f, e.steps, (size_t)(n - end));
+}
+
+/* A piece of the search that fits between two values. The thin prints of all songs pick some, the rough prints of those pick a few, and
+ * only the whole prints of these are read. false:
+ * nothing to do until the next value comes */
+static bool look_on(void)
+{
+    if (e.phase != SEARCH || !e.part || e.all) return false;
+    if (e.age != prints_age()) { idle(SECS(1)); return false; }             /* the prints were put in another order */
+    print_info_t p;
+    for (int i = 0; i < 16 && e.next < e.count; i++) {
+        const uint32_t song = e.next;
+        if (song < e.rough) {
+            int steps;
+            if (!roughs_near(song) && !disk_free()) { vTaskDelay(pdMS_TO_TICKS(20)); return true; }
+            const uint8_t *thin = roughs_thin(song, &steps);
+            if (thin && prints_get(song, &p)) pick(song, rough_fit_thin(e.thin, thin, steps));
+            e.next++;
+            continue;
+        }
+        if (e.again) { e.next = e.count; break; }            /* those were compared whole already */
+        if (!disk_free()) { vTaskDelay(pdMS_TO_TICKS(20)); return true; }
+        const bool is = prints_get(song, &p) && p.steps;
+        if (is) compare(song, p.steps);
+        roughs_add(song, is ? e.steps : NULL, p.steps);
+        e.next++;
+        return true;
+    }
+    if (e.next < e.count) return true;
+    if (e.pick_at < e.picks) {
+        if (!disk_free()) { vTaskDelay(pdMS_TO_TICKS(20)); return true; }
+        for (int i = 0; i < 8 && e.pick_at < e.picks; i++) {
+            int steps;
+            const uint32_t song = e.pick[e.pick_at++].song;
+            const uint8_t *rough = roughs_get(song, &steps);
+            if (rough) rank(song, rough_fit(&e.heard, rough, steps));
+        }
+        return true;
+    }
+    while (e.few_at < e.fews && has_seen(e.few[e.few_at].song)) e.few_at++;
+    if (e.few_at < e.fews) {
+        if (!disk_free()) { vTaskDelay(pdMS_TO_TICKS(20)); return true; }
+        const uint32_t song = e.few[e.few_at++].song;
+        if (prints_get(song, &p)) compare(song, p.steps);
+        if (e.seens < (int)(sizeof e.seen / sizeof *e.seen)) e.seen[e.seens++] = song;
+        return true;
+    }
+    roughs_rest();
+    print_find_all(e.f);
+    e.all = e.fresh = true;
+    e.sure = e.name;
+    return true;
+}
+
+static void part(void)
+{
+    const int steps = print_find_steps(e.f);
+    if (steps < PRINT_FIRST || (e.part && (steps < e.part + PART || (steps < PRINT_LONG && steps % PART)))) return;
+    if (!print_find_part(e.f, read_some, NULL)) return;
+    e.part = steps;
+}
+
+static void searching(const value_t *x)
+{
+    print_hit_t h;
+    print_find_heard(e.f, x->v);
+    const int before = e.part;
+    part();
+    if (!e.count) { idle(SECS(60)); return; }
+    if (!e.all) return;
+    const bool end = print_find_steps(e.f) >= PRINT_LONG;
+    const bool ask = e.fresh || e.part != before || end;     /* at once when the last song was compared */
+    e.fresh = false;
+    if (ask && print_find_answer(e.f, &h, read_some, kin, NULL)) {
+        /* The songs were picked by what was heard at the beginning. The one that is on may have come later, and this one only sounds like
+         * it: so they are picked once more, by what is heard now, before one is named. Without that 3 of 1,872 were wrong, with it none */
+        if (e.sure) { found(&h); return; }
+        e.again = e.name = true;
+        look_at_all();
+        return;
+    }
+    e.sure = e.again = e.name = false;
+    if (!end || e.part < PRINT_LONG) return;
+    /* Before it gives up, what the rough prints left out is looked at again, further down the list */
+    if (!e.last_look) { e.last_look = e.again = true; look_at_all(); return; }
+    /* Some of this may have been the song before, or talk: again, from the newest both ways, for as long as it takes */
+    idle_since(e.now - LATE);
+}
+
+/* The file that was named doesn't fit any more, and another that did all along still does: it was that one. Still the same listen */
+static void instead(int file)
+{
+    const bool same = library_one_song(e.file[file].info.file, e.info.file);
+    e.is = file;
+    e.song = e.file[file].song;
+    e.info = e.file[file].info;
+    if (same) return;                                        /* only another file of it */
+    ESP_LOGI(TAG, "it is another song, much like it");
+    lib_track_t *t = malloc(sizeof *t);
+    if (t && e.on && song_of(e.info.file, t)) show(t->id);
+    free(t);
+}
+
+/* How well it fits where it fits best. Places that fit worse than that one for a while go, and so do those beyond the song's end, until one
+ * is left. Tried 595 times: from the best place alone 6 lost the song, from all of them none */
+static float places(const value_t *x)
+{
+    int best = 0, mine = -1;                                 /* mine: of the file that is named */
+    for (int i = 0; i < e.places; i++) {
+        const uint32_t at = e.now - 1 - e.at[i].begin, step = at / TONES_STEP;
+        const int f = e.at[i].file;
+        e.at[i].like = (int32_t)at >= 0 && step < (uint32_t)e.file[f].got ? print_go(&e.at[i].go, x->v, e.file[f].its + step * PRINT_STEP, at) : -1;
+        if (e.at[i].like > e.at[best].like) best = i;
+        if (f == e.is && (mine < 0 || e.at[i].like > e.at[mine].like)) mine = i;
+    }
+    const float like = e.at[best].like;
+    if (like >= PRINT_IS_BACK && (mine < 0 || e.at[mine].like < 0)) { mine = best; instead(e.at[best].file); }      /* also at its end */
+    if (mine >= 0) e.begin = e.at[mine].begin;
+    if (e.places > 1 && like >= PRINT_IS_BACK) {             /* not while somebody talks */
+        int n = 0;
+        for (int i = 0; i < e.places; i++) {
+            e.at[i].worse = e.at[i].like >= like - LESS ? 0 : e.at[i].worse + 1;
+            if (e.at[i].worse < GONE) e.at[n++] = e.at[i];
+        }
+        e.places = n;
+    }
+    return like;
+}
+
+/* Once only one place is left it is known where in the song the room is: for whoever wants to go along with it */
+static void tell_place(void)
+{
+    if (!e.on || e.places != 1 || e.at[0].file != e.is || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP)) return;
+    lib_track_t *t = malloc(sizeof *t);
+    if (t && song_of(e.info.file, t)) {
+        const td_nearby_at_t at = { t->id, (e.now - e.begin) * VALUE_MS, (uint32_t)(esp_timer_get_time() / 1000) };
+        td_post(TD_EVT_NEARBY_AT, &at, sizeof at);
+        e.placed = true;
+        e.told = e.song;
+        e.told_begin = e.begin;
+    }
+    free(t);
+}
+
+/* is there anything else than a fan, or silence? */
+static bool others(void) { return e.loud >= TONES_WORTH && tones_worth((const float (*)[TONES])e.late, LATE, e.now - TONES_WORTH, TONES_WORTH); }
+
+/* The match only gets longer: sound is contiguous, so what comes has to be the song's next step. Without a word to anybody, until it
+ * is over. When it can't be heard for a while its place goes on: it either comes back there, or not at all */
+static void following(const value_t *x)
+{
+    const float like = places(x);
+    const uint32_t at = e.now - 1 - e.begin, step = at / TONES_STEP;         /* this value's place in the song */
+    if ((int32_t)at < 0) return;                             /* it begins in a moment */
+    if (step >= e.info.steps && e.info.steps < PRINTS_LONG) {                /* that was its end */
+        if (e.now - e.last <= GONE) e.last = e.begin + (uint32_t)e.info.steps * TONES_STEP;
+        e.on = e.kept = false;
+        write_down();
+        show(LIB_NONE);
+        if (e.phase == IDLE) idle(0);
+        return;
+    }
+    /* beyond the 30 minutes there is a print of nobody can tell: it is taken to go on */
+    const uint32_t gap = e.now - e.last;
+    const bool fits = step < (uint32_t)e.file[e.is].got ? like >= (e.on && gap <= GONE ? PRINT_GOES_ON : PRINT_IS_BACK) : e.on && step >= PRINTS_LONG && at < e.info.ms / VALUE_MS;
+    if (fits) {
+        e.last = e.now;
+        idle(0);                                             /* a word in between: no search */
+        if (e.on) { tell_place(); return; }
+        e.on = true;
+        lib_track_t *t = malloc(sizeof *t);
+        if (t && song_of(e.info.file, t)) show(t->id);
+        free(t);
+    } else if (!e.on) return;
+    else if (gap == DOUBT && e.phase == IDLE) idle_since(e.now - DOUBT - TAIL / 2);        /* another one may be on since then */
+    else if (gap > HOLD || (gap > GONE && gap % SECS(1) == 0 && !others())) { over(); show(LIB_NONE); }
+}
+
+static void heard(const value_t *x)
+{
+    memcpy(e.late[e.now % LATE], x->v, sizeof e.late[0]);
+    e.now++;
+    if (x->level >= EAR_QUIET) { e.loud++; e.still = 0; }
+    else if (e.loud && ++e.still <= GONE) e.loud++;          /* a pause */
+    else { e.loud = 0; if (e.phase == SEARCH) idle(0); }
+    if (e.kept) following(x);
+    if (!e.on && e.now - e.last > LOST) { e.kept = false; write_down(); }
+    if (e.phase == SEARCH) searching(x);
+    else if (e.loud && (int32_t)(e.now - e.wait_until) >= 0 && (!e.on || e.now - e.last >= DOUBT)) search();
+}
+
+static void stop(void)
+{
+    forget_files();
+    mic_ear(NULL);
+    s_on = false;
+    write_down();
+    show(LIB_NONE);
+    print_find_destroy(e.f);
+    heap_caps_free(e.late);
+    heap_caps_free(e.steps);
+    heap_caps_free(e.its);
+    heap_caps_free(e.thin);
+    heap_caps_free(e.pick);
+    tones_destroy(m.t);
+    m.t = NULL;
+    memset(&e, 0, sizeof e);
+    power_work(false);
+}
+
+static bool start(void)
+{
+    power_work(true);                       /* waits here while the deck sleeps */
+    memset(&e, 0, sizeof e);
+    m.sum = 0;
+    m.n = 0;
+    m.lost = 0;
+    xQueueReset(s_q);
+    m.t = tones_create(48000, 2, on_tones, NULL);
+    e.f = print_find_create();
+    e.late = heap_caps_malloc(LATE * sizeof *e.late, MALLOC_CAP_SPIRAM);
+    e.steps = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
+    e.its = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
+    e.pick = heap_caps_malloc(PICK_ALL * sizeof *e.pick, MALLOC_CAP_SPIRAM);
+    e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);      /* 16 KB, read all the time */
+    if (!e.thin) e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_SPIRAM);
+    if (m.t && e.f && e.late && e.steps && e.its && e.pick && e.thin && mic_ear(on_sound) == ESP_OK) { ESP_LOGI(TAG, "listening"); return s_on = true; }
+    stop();
+    return false;
+}
+
+/* also with the library open or a tape stopped: the deck then keeps its speaker, but it is silent */
+static bool idles(void) { const deck_state_t s = app_state_get(); return s == DECK_STOPPED || (s == DECK_SPEAKER_PICK && !spk_out_running()); }
+
+static bool wanted(void)
+{
+    const deck_settings_t *c = app_settings();
+    const bool want = c->nearby && c->history && idles() && prints_count();
+#ifdef EAR_KEEPS_AWAKE                      /* the iPhone app: whoever switches it on wants it with the screen locked, too. The deck's battery is for music */
+    static awake_t *awake;
+    awake_keep(&awake, "listening", want);
+#endif
+    return want && !power_rest();
+}
+
+static void ear_task(void *arg)
+{
+    (void)arg;
+    static value_t x;
+    disk_back();
+    for (;;) {
+        if (!s_on) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            if (wanted() && !start()) vTaskDelay(pdMS_TO_TICKS(10000));
+            continue;
+        }
+        if (!mic_ear_on() || !wanted()) { stop(); vTaskDelay(pdMS_TO_TICKS(3000)); continue; }      /* somebody took them: he comes first */
+        if (m.lost) { ESP_LOGW(TAG, "the search was too slow"); m.lost = 0; if (e.phase != IDLE) idle(0); }
+        const bool more = look_on();
+        if (xQueueReceive(s_q, &x, more ? 0 : pdMS_TO_TICKS(TICK_MS)) == pdTRUE) heard(&x);
+    }
+}
+
+bool ear_listening(void) { return s_on; }
+
+bool ear_init(void)
+{
+    s_q = xQueueCreateWithCaps(QUEUE, sizeof(value_t), MALLOC_CAP_SPIRAM);
+    /* the core with the SIMD instructions; after everything else but the workbench */
+    return s_q && xTaskCreatePinnedToCoreWithCaps(ear_task, "ear", 10240, NULL, 2, NULL, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+}

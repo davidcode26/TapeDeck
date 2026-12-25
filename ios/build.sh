@@ -8,7 +8,7 @@ CACHE=$HOME/Library/Caches/tapedeck-ios
 stop() { echo "$1" >&2; exit 1; }
 mkdir -p "$CACHE"
 build() {
-  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" "$@" build > "$CACHE/build.log" 2>&1 && return
+  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" "$@" build > "$CACHE/build.log" 2>&1 && return
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }

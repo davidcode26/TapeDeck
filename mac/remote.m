@@ -5,6 +5,7 @@
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
 typedef UIImage picture_t;
+void ios_play_soon(void);                                /* ios/voice.m */
 void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool turns);      /* ios/tape.m */
 #else
 #import <Cocoa/Cocoa.h>
@@ -91,6 +92,9 @@ void bt_avrc_play_set_art(const uint8_t *img, size_t len, uint32_t id)       /* 
 
 static MPRemoteCommandHandlerStatus press(td_key_t k)
 {
+#if TARGET_OS_IPHONE                                     /* iOS may start the app just for this: a car that goes on with the last music */
+    if (!mac_ready) { if (k != TD_KEY_PLAY) return MPRemoteCommandHandlerStatusCommandFailed; ios_play_soon(); return MPRemoteCommandHandlerStatusSuccess; }
+#endif
     const deck_state_t st = app_state_get();
     if (k == TD_KEY_PLAY && st == DECK_STOPPED) { td_key(k, false); return MPRemoteCommandHandlerStatusSuccess; }
     const td_key_event_t e = { .key = k };

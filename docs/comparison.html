@@ -48,6 +48,7 @@ const ROWS = [
   ["Plays your music files from a memory card", "MP3, FLAC, Opus, M4A, WAV", "yyssss"],
   ["Plays thousands of internet radio stations", "", "ysnyny"],
   ["Streams from your home music server", "Subsonic or DLNA", "ysnsny"],
+  ["Identifies music in the room, offline", "songs of your library, by their sound, without the internet", "ynnnns"],
   ["Displays cover art", "and finds missing covers online", "yynsny"],
   ["Plays to Bluetooth speakers and headphones", "", "ysnsny"],
   ["Plays to USB speakers and audio interfaces", "", "ysnnny"],
@@ -81,6 +82,6 @@ document.querySelector("main").insertAdjacentHTML("beforeend",
   ROWS.map(r => typeof r == "string" ? row("part", `<span>${r}</span>`, ["", "", "", "", "", ""]) :
     row("", `<p><b>${r[0]}</b>${r[1]}</p>`, [...r[2]].map((c, i) => box(c, !i)))).join("") +
   `<footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models</span>${box("n")}<span>Not usually</span>Mobile phone: with apps, often a different one per job<b>github.com/davidcode26/TapeDeck</b></div>
-   <p>Tape Deck hasn’t been tested on a real board yet. Today it runs as a Mac app.</p></footer>`);
+   <p>Tape Deck hasn’t been tested on a real board yet. Today it runs as a Mac app and an iPhone app.</p></footer>`);
 </script>
 </html>

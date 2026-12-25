@@ -66,6 +66,7 @@ typedef struct {
     uint32_t  timescale;
     uint64_t  cover_off;     size_t cover_len;
     size_t    lyr_at, lyr_len;                 /* in moov */
+    uint32_t  per;                             /* samples a frame, as they come out */
 } mp4_t;
 
 /* finds child box `type` in [start, end) of buf; returns body offset, sets *body_end */
@@ -231,6 +232,31 @@ static void mp4_free(mp4_t *m)
     memset(m, 0, sizeof *m);
 }
 
+/* Box alac in the entry of that name: 4 bytes, then what the decoder wants: samples a frame, 0, bits, 3 numbers of its own, channels,
+ * longest run, largest frame, bit rate, sample rate */
+static bool alac_info(mp4_t *m, size_t kids, size_t end, media_info_t *mi)
+{
+    size_t e, we;
+    long at = box_find(m->moov, kids, end, "alac", &e);
+    if (at < 0) {                                         /* QuickTime */
+        const long wave = box_find(m->moov, kids, end, "wave", &we);
+        if (wave >= 0) at = box_find(m->moov, (size_t)wave, we, "alac", &e);
+    }
+    if (at < 0 || (size_t)at + 4 + sizeof mi->alac > e) return false;
+    memcpy(mi->alac, m->moov + at + 4, sizeof mi->alac);
+    const wav_fmt_t f = { .rate = be32(mi->alac + 20), .channels = mi->alac[9], .bits = mi->alac[5] };
+    const uint32_t div = pconv_div(&f), per = be32(mi->alac);
+    if (f.rate > 192000 || f.rate / div < 8000 || !f.channels || f.channels > CM_MAX || per < 64 || per > 16384 || per % div ||
+        (f.bits != 16 && f.bits != 20 && f.bits != 24 && f.bits != 32)) return false;
+    mi->fmt = MF_ALAC;
+    mi->channels = f.channels;
+    mi->bits = f.bits;
+    mi->file_rate = f.rate;
+    mi->sample_rate = f.rate / div;                       /* as it comes out of the deck's decoder (play/decoder.c) */
+    m->per = per / div;
+    return true;
+}
+
 /* Loads moov and parses it; tables only when want_tables. */
 static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
 {
@@ -291,7 +317,9 @@ static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
     long stsd = box_find(b, (size_t)stbl, stbl_end, "stsd", &e);
     if (stsd < 0 || (size_t)stsd + 8 + 36 > e) return -1;
     size_t ent = (size_t)stsd + 8, ent_end = ent + be32(b + ent);
-    if (memcmp(b + ent + 4, "mp4a", 4) || ent_end > e) return -1;
+    const bool alac = !memcmp(b + ent + 4, "alac", 4);
+    if ((!alac && memcmp(b + ent + 4, "mp4a", 4)) || ent_end > e) return -1;
+    m->per = 1024;
     uint16_t ver = be16(b + ent + 16);
     mi->channels = (uint8_t)be16(b + ent + 24);
     mi->sample_rate = be32(b + ent + 32) >> 16;
@@ -303,7 +331,8 @@ static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
         long wave = box_find(b, kids, ent_end, "wave", &we);
         if (wave >= 0) esds = box_find(b, (size_t)wave, we, "esds", &ee);
     }
-    if (esds >= 0) parse_esds(b + esds, b + ee, mi);
+    if (esds >= 0 && !alac) parse_esds(b + esds, b + ee, mi);
+    if (alac && !alac_info(m, kids, ent_end, mi)) return -1;
 
     long stts = box_find(b, (size_t)stbl, stbl_end, "stts", &e);
     if (stts >= 0) {
@@ -311,7 +340,7 @@ static int mp4_parse(bf_t *f, mp4_t *m, media_info_t *mi, bool want_tables)
         uint64_t total = 0;
         for (uint32_t i = 0; i < n && (size_t)stts + 8 + i * 8 + 8 <= e; i++)
             total += (uint64_t)be32(b + stts + 8 + i * 8) * be32(b + stts + 12 + i * 8);
-        mi->total_samples = m->timescale == mi->sample_rate ? total : total * mi->sample_rate / m->timescale;
+        mi->total_samples = m->timescale == mi->sample_rate ? total : (uint64_t)((double)total * mi->sample_rate / m->timescale + 0.5);
     }
     mi->duration_ms = (uint32_t)(dur * 1000 / m->timescale);
 
@@ -450,8 +479,12 @@ static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *le
 }
 
 typedef struct {
-    uint8_t  *tags;           /* OpusTags packet */
-    size_t    tags_len;
+    uint8_t  *tags;           /* OpusTags packet, or Vorbis's second */
+    size_t    tags_len, tags_at;              /* where they begin in it */
+    uint8_t  *head;           /* Vorbis: its first header, then its third */
+    uint16_t  block[2];       /* and the samples of a short and a long block, */
+    uint8_t   mode_bits;      /* which one it is, is in the first byte of a packet */
+    uint64_t  mode_long;
     uint64_t  audio_off;      /* first page after the headers */
     uint64_t  last_granule;
     bool      multi;          /* packets hold several streams, all but the last with their length */
@@ -554,9 +587,53 @@ static void parse_comments(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
     }
 }
 
-static void parse_opustags(const uint8_t *t, size_t n, media_info_t *mi, uint8_t **picture, size_t *pic_len)
+static void ogg_tags(const oggi_t *o, media_info_t *mi, uint8_t **picture, size_t *pic_len)
 {
-    if (n >= 16 && !memcmp(t, "OpusTags", 8)) parse_comments(t + 8, n - 8, mi, picture, pic_len);
+    if (o->tags_len > o->tags_at) parse_comments(o->tags + o->tags_at, o->tags_len - o->tags_at, mi, picture, pic_len);
+}
+
+/* ---- Vorbis: how long a packet is. It has the number of its mode, and the modes are at the very end of the third header, behind
+ * tables of any length. So that is read backwards: n bits that end `back` bits before the end */
+static uint32_t bits_back(const uint8_t *b, size_t bits, size_t *back, int n)
+{
+    uint32_t v = 0;
+    for (int i = 0; i < n; i++) {
+        const size_t at = bits - 1 - (*back)++;
+        v = v << 1 | (b[at / 8] >> (at % 8) & 1);
+    }
+    return v;
+}
+
+static bool vorbis_modes(oggi_t *o, const uint8_t *setup, size_t len)
+{
+    const size_t bits = len * 8;
+    size_t back = 0;
+    while (back < bits && !bits_back(setup, bits, &back, 1)) if (back > 8) return false;     /* the bit after the last */
+    /* a mode: 8 bits of mapping, 16 and 16 bits of 0, long or not. Before the first is how many there are, less one, in 6 bits */
+    int modes = 0;
+    size_t at = back;
+    for (int n = 1; n <= 64 && at + 41 + 6 <= bits; n++) {
+        if (bits_back(setup, bits, &at, 8) > 63 || bits_back(setup, bits, &at, 16) || bits_back(setup, bits, &at, 16)) break;
+        at++;
+        size_t look = at;
+        if (bits_back(setup, bits, &look, 6) + 1 == (uint32_t)n) modes = n;
+    }
+    if (!modes) return false;
+    for (int i = modes - 1; i >= 0; i--) {
+        back += 40;
+        if (bits_back(setup, bits, &back, 1)) o->mode_long |= 1ull << i;
+    }
+    while (1 << o->mode_bits < modes) o->mode_bits++;
+    return true;
+}
+
+/* 0: no sound. *last: the block before it, 0 after a seek: such a one only starts the decoder */
+static uint32_t vorbis_samples(const oggi_t *o, uint8_t first, uint16_t *last)
+{
+    if (first & 1) return 0;
+    const uint16_t now = o->block[o->mode_long >> (first >> 1 & ((1 << o->mode_bits) - 1)) & 1], was = *last;
+    *last = now;
+    return was ? (was + now) / 4u : 0;
 }
 
 static char *text_of(const uint8_t *v, size_t n)
@@ -588,6 +665,78 @@ static char *comment_lyrics(const uint8_t *t, size_t n)
     return best ? text_of(best, best_len) : NULL;
 }
 
+static void ogg_length(bf_t *f, oggi_t *o, media_info_t *mi)
+{
+    /* granule of the last page */
+    uint64_t size = bf_size(f), from = size > 65536 + 27 ? size - 65536 - 27 : 0;
+    uint8_t *tail = malloc((size_t)(size - from));
+    if (tail && bf_seek(f, from) == 0 && bf_read(f, tail, (size_t)(size - from)) == (size_t)(size - from)) {
+        for (long i = (long)(size - from) - 27; i >= 0; i--) {
+            if (!memcmp(tail + i, "OggS", 4) && tail[i + 4] == 0) {
+                uint64_t g = le64(tail + i + 6);
+                if (g != UINT64_MAX) { o->last_granule = g; break; }
+            }
+        }
+    }
+    free(tail);
+    if (o->last_granule > mi->pre_skip) {
+        mi->total_samples = o->last_granule - mi->pre_skip;
+        mi->duration_ms = (uint32_t)(mi->total_samples * 1000 / mi->sample_rate);
+        mi->kbps = kbps_of(size > o->audio_off ? size - o->audio_off : 0, mi->duration_ms);
+    }
+}
+
+/* a header that can be big (cover art): its size first, by walking the lacing. malloc'd */
+static uint8_t *whole_packet(ogg_cursor_t *c, size_t *len)
+{
+    ogg_cursor_t probe = *c;
+    size_t n;
+    if (ogg_next_packet(&probe, NULL, 0, &n, NULL) != 1 || n > 32u * 1024 * 1024) return NULL;
+    uint8_t *b = malloc(n ? n : 1);
+    if (b && ogg_next_packet(c, b, n, len, NULL) == 1) return b;
+    free(b);
+    return NULL;
+}
+
+static void ogg_free(oggi_t *o)
+{
+    free(o->tags);
+    free(o->head);
+    o->tags = o->head = NULL;
+}
+
+/* head: the first of its three headers */
+static int vorbis_parse(bf_t *f, ogg_cursor_t *c, oggi_t *o, const uint8_t *head, media_info_t *mi)
+{
+    enum { NAME = 7, FIRST = 30 - NAME };
+    mi->fmt = MF_VORBIS;
+    mi->channels = head[11];
+    mi->sample_rate = le32(head + 12);
+    o->block[0] = (uint16_t)(1u << (head[28] & 15));
+    o->block[1] = (uint16_t)(1u << (head[28] >> 4));
+    if (!mi->channels || mi->channels > CM_MAX || mi->sample_rate < 8000 || mi->sample_rate > 48000 || o->block[0] < 64 || o->block[1] > 8192 || o->block[0] > o->block[1]) return -1;
+    cm_default(&mi->map, mi->channels);
+    if (!(o->tags = whole_packet(c, &o->tags_len))) return -1;
+    o->tags_at = o->tags_len > 7 && !memcmp(o->tags, "\3vorbis", 7) ? 7 : o->tags_len;
+    size_t n = 0;
+    uint8_t *setup = whole_packet(c, &n);
+    bool ok = setup && n > NAME && n < 256 * 1024 && !memcmp(setup, "\5vorbis", 7) && vorbis_modes(o, setup + NAME, n - NAME) && (o->head = malloc(FIRST + n - NAME));
+    if (ok) {
+        memcpy(o->head, head + NAME, FIRST);
+        memcpy(o->head + FIRST, setup + NAME, n - NAME);
+        mi->vorbis[0] = o->head;
+        mi->vorbis_len[0] = FIRST;
+        mi->vorbis[1] = o->head + FIRST;
+        mi->vorbis_len[1] = (uint32_t)(n - NAME);
+    }
+    free(setup);
+    if (!ok) return -1;
+    o->audio_off = c->next_page;                         /* audio starts on a fresh page */
+    ogg_tags(o, mi, NULL, NULL);
+    ogg_length(f, o, mi);
+    return 0;
+}
+
 static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
 {
     memset(o, 0, sizeof *o);
@@ -595,9 +744,9 @@ static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
     if (ogg_cursor_page(&c, 0)) return -1;
     uint8_t head[21 + 255];
     size_t hl;
-    if (ogg_next_packet(&c, head, sizeof head, &hl, NULL) != 1 || hl < 19 || hl > sizeof head ||
-        memcmp(head, "OpusHead", 8))
-        return -1;
+    if (ogg_next_packet(&c, head, sizeof head, &hl, NULL) != 1 || hl < 19 || hl > sizeof head) return -1;
+    if (hl >= 30 && !memcmp(head, "\1vorbis", 7)) return vorbis_parse(f, &c, o, head, mi);
+    if (memcmp(head, "OpusHead", 8)) return -1;
     const uint8_t ch = mi->channels = head[9], family = head[18];
     cm_default(&mi->map, ch);
     if (family) {                                        /* streams, then how many of them are stereo */
@@ -620,36 +769,11 @@ static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
     mi->pre_skip = (uint16_t)(head[10] | head[11] << 8);
     mi->sample_rate = 48000;
 
-    /* OpusTags can be big (cover art): size it first by walking the lacing */
-    size_t cap = 0;
-    {
-        ogg_cursor_t probe = c;
-        size_t n;
-        if (ogg_next_packet(&probe, NULL, 0, &n, NULL) != 1) return -1;
-        cap = n;
-    }
-    o->tags = malloc(cap ? cap : 1);
-    if (!o->tags || ogg_next_packet(&c, o->tags, cap, &o->tags_len, NULL) != 1) return -1;
+    if (!(o->tags = whole_packet(&c, &o->tags_len))) return -1;
     o->audio_off = c.next_page;                          /* audio starts on a fresh page */
-    parse_opustags(o->tags, o->tags_len, mi, NULL, NULL);
-
-    /* duration: granule of the last page */
-    uint64_t size = bf_size(f), from = size > 65536 + 27 ? size - 65536 - 27 : 0;
-    uint8_t *tail = malloc((size_t)(size - from));
-    if (tail && bf_seek(f, from) == 0 && bf_read(f, tail, (size_t)(size - from)) == (size_t)(size - from)) {
-        for (long i = (long)(size - from) - 27; i >= 0; i--) {
-            if (!memcmp(tail + i, "OggS", 4) && tail[i + 4] == 0) {
-                uint64_t g = le64(tail + i + 6);
-                if (g != UINT64_MAX) { o->last_granule = g; break; }
-            }
-        }
-    }
-    free(tail);
-    if (o->last_granule > mi->pre_skip) {
-        mi->total_samples = o->last_granule - mi->pre_skip;
-        mi->duration_ms = (uint32_t)(mi->total_samples * 1000 / 48000);
-        mi->kbps = kbps_of(size > o->audio_off ? size - o->audio_off : 0, mi->duration_ms);
-    }
+    o->tags_at = o->tags_len >= 16 && !memcmp(o->tags, "OpusTags", 8) ? 8 : o->tags_len;
+    ogg_tags(o, mi, NULL, NULL);
+    ogg_length(f, o, mi);
     return 0;
 }
 
@@ -807,6 +931,8 @@ static int flac_info(bf_t *f, flac_info_t *fi, wav_info_t *w, media_info_t *mi)
     return 0;
 }
 
+static bool is_mp4(const media_info_t *mi) { return mi->fmt == MF_M4A || mi->fmt == MF_ALAC; }
+static bool is_ogg(const media_info_t *mi) { return mi->fmt == MF_OPUS || mi->fmt == MF_VORBIS; }
 static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt == MF_FLAC; }
 
 bool media_playable(const media_info_t *mi) { return mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
@@ -850,7 +976,8 @@ int media_probe(const char *path, media_info_t *mi)
     } else if (mi->fmt == MF_OPUS) {
         oggi_t o;
         rc = ogg_parse(f, &o, mi);
-        free(o.tags);
+        ogg_free(&o);
+        mi->vorbis[0] = mi->vorbis[1] = NULL;
     } else if (mi->fmt == MF_WAV) {
         wav_info_t w;
         rc = wav_info(f, &w, mi);
@@ -894,8 +1021,8 @@ char *media_lyrics(const char *path)
         free(b);
     } else {
         oggi_t o;
-        if (ogg_parse(f, &o, &mi) == 0 && o.tags_len >= 16) t = comment_lyrics(o.tags + 8, o.tags_len - 8);
-        free(o.tags);
+        if (ogg_parse(f, &o, &mi) == 0) t = comment_lyrics(o.tags + o.tags_at, o.tags_len - o.tags_at);
+        ogg_free(&o);
     }
     bf_close(f);
     return t;
@@ -927,10 +1054,10 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         oggi_t o;
         if (ogg_parse(f, &o, &mi) == 0) {
             media_info_t tmp = { 0 };
-            parse_opustags(o.tags, o.tags_len, &tmp, img, len);
+            ogg_tags(&o, &tmp, img, len);
             rc = *img ? 0 : -1;
         }
-        free(o.tags);
+        ogg_free(&o);
     } else if (mi.fmt == MF_SCAPE) {
         scape_t sc;
         rc = !scape_info(f, &sc, &mi) && scape_cover(&sc, img, len) ? 0 : -1;
@@ -988,6 +1115,7 @@ struct media_reader {
     /* opus */
     oggi_t       o;
     ogg_cursor_t c;
+    uint16_t     last;          /* vorbis: the block before */
     /* mp3 */
     mp3_t        p;
     /* soundscape */
@@ -998,7 +1126,7 @@ struct media_reader {
     wav_info_t   w;
     pconv_t     *pc;
     uint8_t     *raw;           /* one block as it is in the file */
-    uint64_t     pos_samples;   /* m4a: decoded samples; opus: 48 kHz incl. pre-skip; wav: frames in the file */
+    uint64_t     pos_samples;   /* m4a: decoded samples; opus: 48 kHz incl. pre-skip; vorbis: as they come out; wav: frames in the file */
 };
 
 static uint32_t per_chunk(media_reader_t *r)
@@ -1063,26 +1191,27 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         return *samples > 0;
     }
     if (r->mi.fmt == MF_MP3) return mp3_read(&r->p, buf, cap, len, samples);
-    if (r->mi.fmt == MF_M4A) {
+    if (is_mp4(&r->mi)) {
         if (r->sample >= r->m.nsamples) return 0;
         uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
         *len = sz;
         if (sz <= cap && (bf_seek(r->f, r->off) || bf_read(r->f, buf, sz) != sz)) return -1;
-        *samples = 1024;
+        *samples = r->m.per;
         r->off += sz;
         r->sample++;
-        r->pos_samples += 1024;
+        r->pos_samples += r->m.per;
         if (++r->in_chunk >= per_chunk(r)) {
             r->in_chunk = 0;
             if (++r->chunk < r->m.nchunks) r->off = r->m.chunks[r->chunk];
         }
         return 1;
     }
-    if (r->mi.fmt == MF_OPUS) {
+    if (is_ogg(&r->mi)) {
         uint64_t g;
         if (ogg_next_packet(&r->c, buf, cap, len, &g) != 1) return 0;
         if (r->o.multi && *len <= cap && !(*len = first_stream(buf, *len))) *len = cap + 1;
-        *samples = *len <= cap ? opus_packet_samples(buf, *len) : 960;
+        if (r->mi.fmt == MF_VORBIS) *samples = *len && cap ? vorbis_samples(&r->o, buf[0], &r->last) : 0;
+        else *samples = *len <= cap ? opus_packet_samples(buf, *len) : 960;
         r->pos_samples += *samples;
         if (g != UINT64_MAX) r->pos_samples = g;          /* resync on page ends */
         return 1;
@@ -1130,19 +1259,37 @@ static uint64_t ogg_bisect(media_reader_t *r, uint64_t want)
     return lo;
 }
 
+/* The first packet after a seek makes no sound, and nobody knows how much it would have made. But the page says where its last one ends */
+static void vorbis_landed(media_reader_t *r)
+{
+    r->last = 0;
+    if (!r->pos_samples) return;                          /* the first page of all */
+    ogg_cursor_t c = r->c;
+    uint16_t last = 0;
+    uint64_t made = 0, g;
+    uint8_t b[255];
+    size_t len;
+    for (int i = 0; i < 512 && ogg_next_packet(&c, b, sizeof b, &len, &g) == 1; i++) {
+        if (len) made += vorbis_samples(&r->o, b[0], &last);
+        if (g == UINT64_MAX) continue;
+        if (g >= made) r->pos_samples = g - made;
+        break;
+    }
+}
+
 int mr_seek_ms(media_reader_t *r, uint32_t ms)
 {
     if (r->scape) { scape_seek(r->scape, ms); r->pos_samples = scape_pos(r->scape); return 0; }
     if (r->mi.fmt == MF_MP3) return mp3_seek(&r->p, (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip);
-    if (r->mi.fmt == MF_M4A) {
-        uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 / 1024;
+    if (is_mp4(&r->mi)) {
+        uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 / r->m.per;
         if (target >= r->m.nsamples) target = r->m.nsamples ? r->m.nsamples - 1 : 0;
         m4a_rewind(r);
         while (r->sample < target) {
             uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
             r->off += sz;
             r->sample++;
-            r->pos_samples += 1024;
+            r->pos_samples += r->m.per;
             if (++r->in_chunk >= per_chunk(r)) {
                 r->in_chunk = 0;
                 if (++r->chunk < r->m.nchunks) r->off = r->m.chunks[r->chunk];
@@ -1150,10 +1297,10 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
         }
         return 0;
     }
-    if (r->mi.fmt == MF_OPUS) {
-        /* start on the page after the last one ending ≥ 80 ms before the target (decoder pre-roll) */
-        uint64_t target = (uint64_t)ms * 48 + r->mi.pre_skip;
-        uint64_t want = target > 3840 ? target - 3840 : 0;
+    if (is_ogg(&r->mi)) {
+        /* start on the page after the last one ending ≥ 80 ms before the target (decoder pre-roll); Vorbis: two of its blocks */
+        uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip, roll = r->mi.fmt == MF_VORBIS ? 2u * r->o.block[1] : 3840;
+        uint64_t want = target > roll ? target - roll : 0;
         uint64_t off = ogg_bisect(r, want), start = off, start_g = 0;
         ogg_page_t pg;
         while (ogg_read_page(r->f, off, &pg) == 0) {
@@ -1164,6 +1311,7 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
         }
         if (ogg_cursor_page(&r->c, start)) return -1;
         r->pos_samples = start_g;
+        if (r->mi.fmt == MF_VORBIS) vorbis_landed(r);
         return 0;
     }
     if (is_pcm(&r->mi)) {
@@ -1190,9 +1338,9 @@ uint32_t mr_pos_ms(const media_reader_t *r)
         uint64_t s = r->p.pos > r->mi.pre_skip ? r->p.pos - r->mi.pre_skip : 0;
         return (uint32_t)(s * 1000 / r->mi.sample_rate);
     }
-    if (r->mi.fmt == MF_OPUS) {
+    if (is_ogg(&r->mi)) {
         uint64_t s = r->pos_samples > r->mi.pre_skip ? r->pos_samples - r->mi.pre_skip : 0;
-        return (uint32_t)(s / 48);
+        return (uint32_t)(s * 1000 / r->mi.sample_rate);
     }
     if (is_pcm(&r->mi)) return (uint32_t)(r->pos_samples * 1000 / r->w.fmt.rate);
     return r->mi.sample_rate ? (uint32_t)(r->pos_samples * 1000 / r->mi.sample_rate) : 0;
@@ -1207,7 +1355,7 @@ void mr_close(media_reader_t *r)
     if (r->mp3) fclose(r->mp3);
     mp3_close(&r->p);
     mp4_free(&r->m);
-    free(r->o.tags);
+    ogg_free(&r->o);
     pconv_free(r->pc);
     free(r->raw);
     free(r);

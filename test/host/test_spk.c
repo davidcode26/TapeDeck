@@ -16,6 +16,8 @@ size_t xStreamBufferReceive(StreamBufferHandle_t s, void *p, size_t n, TickType_
 int xStreamBufferReset(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); s->n = 0; pthread_mutex_unlock(&s->m); return 1; }
 
 /* codec: ten times faster than life. The music is a count, so what comes out can be checked. */
+#include "audio/mic.h"
+esp_err_t mic_ear(mic_tap_t t) { (void)t; return 0; }
 static _Atomic int s_opened, s_held, s_vol = -1; static _Atomic long s_out, s_steps_bad; static _Atomic bool s_check = true, s_restart; static int s_last;
 static int x_dev; esp_codec_dev_handle_t board_codec(void) { return &x_dev; }
 bool deck_sounds_hold(bool h) { CHECK(s_held != h); s_held = h; return true; }

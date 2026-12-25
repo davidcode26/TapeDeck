@@ -1,0 +1,89 @@
+# The technologies in Tape Deck
+
+What the deck is made of that others could use too, and what it takes to make each piece a library of its own. This is a list to choose from: nothing has been split off yet. Names in **bold** are only suggestions.
+
+All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and runs in the Mac and iPhone apps. Most of it is tested on a computer. None of it has run on a real board yet.
+
+**How ready:**
+
+- **Ready:** plain C with nothing of the deck in it. Copy the files, add a README and an example.
+- **Nearly:** one or two ties to cut, named below.
+- **Tied in:** the idea is worth sharing, but the code is part of the deck.
+
+## The two large ones
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **StreamDB** | Tables on a card, and questions put to them as a graph of small steps: read, merge, sort, add up, branch off. Rows flow through one at a time, so a million take as little memory as ten. No SQL. A damaged table says so, and a new one takes the old one's place only once it is whole | `lib/flow` | `test_plays` | **Nearly.** It uses nothing else of the deck. A row is still a text and two numbers; more columns, picking, joining, the first 100 and a sparse index are [the next thing to be built](SYNC.md#the-library-on-the-card-for-50000-songs). Worth splitting off after that |
+| **AudioPrints** | Knows a recording by its sound: which song of a library is playing in the room, and which files are the same recording. No internet, no service. 36 tones an octave, 10 KB a song | `dsp/tones` (sound to tones), `lib/print` (compare, search, follow), `lib/rough` (small prints that pick the few songs worth comparing) | `test_print` | **Ready:** these three need nothing else |
+| · its files | The prints of a whole library on the card, read in pieces | `lib/prints`, `lib/roughs` | `test_prints`, `test_roughs` | **Nearly:** need `lib/bigfile` |
+| · its listener | When to search, holding on to a song through talk, when it is over | `audio/ear` | `test_ear` | **Tied in:** microphones, library, history, power. The rules could become a part without them |
+
+## Lyrics and covers
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **Timed lyrics** | Reads `.lrc` files and lyrics in tags, by line or by word, and says which line and word is due at a moment | `lib/lyrics` | `test_lyrics` | **Nearly:** the reading of tags (`play/media_read`) should come in from outside. It is asked for the time; one that calls back when the next line is due would be a small addition |
+| **Lyrics finder** | What to ask [lrclib.net](https://lrclib.net), and which answer is this song: names have to agree, and the length always | `lib/lyrics_find` | `test_words` | **Nearly:** shares a JSON reader (`radio/stations`) and web addresses (`radio/air`) with the radio. It doesn't fetch, whoever uses it does: here `radio/words` |
+| **Lyrics display** | Lines that glide, words that light up | `ui/ui_lyrics` | `test/ui/test_words` | **Tied in:** LVGL, and the deck's fonts and colors (`ui_parts`, `ui_text`). A widget of its own is possible |
+| **Cover finder** | What to ask MusicBrainz and the Cover Art Archive, and which albums can be the one | `lib/art_find` | `test_art` | **Nearly:** the same ties as the lyrics finder, and its comparing of names. The fetching is `radio/art` |
+| **Cover shrinker** | A JPEG of any size made small, in little memory, and two colors that suit it | `lib/artwork`, `lib/stripes` | `test_stripes` | `stripes` **ready**; `artwork` **nearly**, it uses the JPEG decoder in LVGL |
+
+The two finders, the station finder and the JSON reader belong together. One library, *finds things about music on the web*, may be better than four.
+
+## Audio files
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **Recordings that survive a power cut** | Writers for M4A, Ogg Opus, MP3, FLAC and WAV. The sound is only ever added to; after a power cut the rest is put right from what is there | `rec/m4a_writer`, `ogg_opus_writer`, `mp3_writer`, `flac_file`, `wav_file` | `test_m4a`, `test_ogg`, `test_mp3`, `test_flac`, `test_wav` | **Ready** (Opus and MP3 with `lib/bigfile`). M4A, Opus and MP3 take sound that is encoded already |
+| **FLAC, both ways** | Encoder and decoder without a library behind it, up to 8 channels and 24 bits | `rec/flac_file` | `test_flac` | **Ready** |
+| **Media reader** | Tags, covers, lyrics, length and the encoded packets of M4A, Opus, Vorbis, MP3, FLAC and WAV, with jumping | `play/media_read`, `play/mp3_file` | `test_media`, `test_mp3` | **Nearly:** the soundscapes have to come out |
+| **Tag editor** | Other tags and covers in a finished file | `rec/tag_edit` | `test_tags` | **Nearly:** goes with the two above |
+| **Big files** | Files over 2 GB on ESP-IDF, on exFAT cards | `lib/bigfile` | `test_bigfile`, `test_exfat` | **Nearly:** one line about the card's folder (`board/board`) |
+
+## Sound
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **Soundscapes** | Surf, rain and a brook, made while they play, from a few lines of text. No loops, no samples | `dsp/scape`, `synth`, `surf`, `rain`, `brook`, `scape_cover` (paints a cover) | `test_scape` | **Ready** |
+| **Resampler** | Any rate to any other, 8 to 192 kHz, up to 32 channels | `rec/resample` | `test_resample` | **Ready** |
+| **Clock drift** | Keeps two sound devices together whose clocks differ a little | `dsp/drift` | `test_monitor` | **Ready** |
+| **Effects** | Equalizer, compressor, reverb and limiter | `dsp/effects` | `test_effects` | **Ready** |
+| **Voice filter** | Takes steady noise out of speech, 48 kHz in and 16 kHz out | `audio/denoise` | `test_denoise` | **Ready** |
+| **Channel mixer** | Many channels to two, two to many, and sample formats | `dsp/chan_mix`, `dsp/pcm_conv` | `test_chan_mix` | **Ready** |
+| **USB sound descriptors** | Which formats a USB microphone or speaker can do, Audio Class 1 and 2 | `audio/usb_audio` | `test_usb_mic`, `test_usb_spk` | **Ready**; the drivers themselves (`usb_mic`, `usb_spk`) are for ESP-IDF |
+
+## Network
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **Radio stream** | Takes a station's stream apart: MP3 or AAC frames, titles, playlists, and where one song ends | `radio/air` | `test_radio` | **Nearly:** needs `play/mp3_file` |
+| **Station finder** | Asks radio-browser.info | `radio/stations` | `test_radio` | **Nearly:** see *Lyrics and covers* |
+| **Music servers** | Subsonic (Navidrome and others) and DLNA: what to ask, and reading the answers | `server/subsonic`, `server/dlna`, `net/mdns_ask` | `test_server`, `test_tuner` | `dlna` and `mdns_ask` **nearly** (a clock from ESP-IDF), `subsonic` **nearly** (`radio/air`). `server/server` is **tied in** |
+| **Wi-Fi only while needed** | Parts of a program hold the Wi-Fi while they need it; it goes off after the last. And which saved network to join when | `net/net_hold`, `net/net_brain` | `test_net` | **Ready.** The radio itself is in `net/net_wifi` |
+
+## Library and history
+
+| | What it does | Files | Tests | How ready |
+|---|---|---|---|---|
+| **Song IDs** | The same ID for the same song on every device, from its names | `lib/song_id` | `test_song_id` | **Ready** |
+| **Song search** | Finds songs while typing, whatever the accents | `lib/search` | `test_search` | **Nearly:** needs `lib/song_id` for the letters |
+| **Library** | Reads a card, and keeps songs by artist, album, genre and plays | `lib/library` | `test_library`, `test_big`, `test_paths` | **Tied in.** Is to be rebuilt on StreamDB, and may then be worth another look |
+| **History** | A line for each song played, in text files that several devices can share | `lib/history`, `lib/plays`, `lib/device` | `test_history`, `test_plays` | **Nearly:** needs `lib/song_id` and StreamDB |
+
+## Screen
+
+| | What it does | Files | How ready |
+|---|---|---|---|
+| **Cassette, case and carousel** | The turning cassette, the case with its cover, the rack | `ui/ui_cassette`, `ui_case`, `ui_browse` | **Tied in:** LVGL and the deck's look |
+| **Screens tested without a screen** | Taps and swipes on the real screens on a computer, with a picture of each | `test/ui` | **Tied in**, but the idea works for any LVGL program |
+| **ESP-IDF on a Mac and an iPhone** | Runs firmware as an app: tasks, queues, sound, Wi-Fi and a card made of a file | `mac`, `ios` | **Tied in:** it has what the deck uses, no more |
+
+## What to do first
+
+1. **AudioPrints:** ready, and there is little like it for a microcontroller. Its trials are in [SYNC.md](SYNC.md).
+2. **StreamDB:** after its missing steps, which the library needs anyway.
+3. **Big files**, then the **recording writers**, which need it.
+4. **One small JSON and web address reader** out of `radio/stations` and `radio/air`. It unties the lyrics, the covers, the stations and Subsonic at once.
+
+**How:** each piece becomes a folder in `components/` first, with its own header, README, tests and an example, and the deck uses it from there. That shows whether it really stands alone. A repository of its own can follow, and the [ESP component registry](https://components.espressif.com) then lists it for others.

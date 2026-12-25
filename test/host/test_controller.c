@@ -1,5 +1,6 @@
 /* What the deck does with its keys and with what happens: the real controller and state machine (src/app), with everything they
  * give orders to pretended. Each order is written down by name. Functions whose orders don't matter here: stubs_controller.c */
+#include "audio/ear.h"
 #include "fake.h"
 #include "app/app_controller.h"
 #include "app/app_events.h"
@@ -130,6 +131,9 @@ void ui_set_play_pos(uint32_t ms) { note("shows %u", ms); }
 /* ---- library, server ---- */
 uint32_t library_count(void) { return SONGS; }
 bool library_get(uint32_t id, lib_track_t *t) { if (id >= SONGS) return false; *t = (lib_track_t){ .id = id, .served = id >= SERVED }; return true; }
+bool library_look(uint32_t id, lib_track_t *t) { return library_get(id, t); }
+bool library_is_at(uint32_t id, const char *path) { return id < SONGS && !strcmp(path, "/a/song.mp3"); }
+const char *library_path(uint32_t id, char *out) { (void)id; return strcpy(out, "/a/song.mp3"); }
 bool library_at(uint32_t pos, lib_track_t *t) { return library_get(pos, t); }
 uint32_t library_pos_of(uint32_t id) { return id < SONGS ? id : LIB_NONE; }
 bool library_served(uint32_t id) { return id >= SERVED && id < SONGS; }
@@ -181,6 +185,8 @@ void ui_show_browse(void) { note("library"); s_deck = false; }
 void ui_show_deck_anim(void) { note("deck shows"); s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
+void ui_heard(const char *m) { note("hears %s", m ? m : "nothing"); }
+void ui_set_nearby(const char *title, const char *artist, uint32_t id) { (void)title; (void)artist; (void)id; }
 void ui_show_inputs(void) { note("inputs"); }
 void ui_show_levels(void) { note("levels"); }
 void ui_notice(const char *m) { if (m) note("says %s", m); }
@@ -411,6 +417,16 @@ void ui_update_changed(const char *why) { if (why) note("not now"); }
 bool jobs_busy(void) { return s_jobs; }
 void sv_get_info(get_info_t *o) { memset(o, 0, sizeof *o); o->busy = s_copying; }
 void esp_restart(void) { note("restart"); }
+/* a song in the room */
+static void nearby(void)
+{
+    if (app_state_get() != DECK_STOPPED) key(TD_KEY_STOP);
+    IS(DECK_STOPPED);
+    uint32_t id = 0;
+    clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears Heard nearby:  by "));
+    id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears nothing"));
+}
+
 static void firmware(void)
 {
     static const bool look = false, install = true;
@@ -461,6 +477,7 @@ int main(void)
     left_off();
     live_mix();
     eject();
+    nearby();
     skipping();
     winding();
     tapes();

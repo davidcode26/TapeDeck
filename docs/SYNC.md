@@ -1,0 +1,509 @@
+# Syncing Tape Decks: a plan
+
+*Step 1 (§8) is built, in the apps and the firmware. The rest is a proposal.*
+
+**Where step 1 differs from what is written below:** IDs are kept only in `Sync/<device>/songs.tsv`, not in the tags of the deck's own recordings. Tapes still name files. Songs of a single device are all there are, but the histories of others would be shown if their files were there.
+
+Several Tape Decks (boards, iPhones, iPads, Macs) form a **group**. Everything they know about the music is the same on all of them. The music itself is not: each has the songs it has room for. A song that isn't here is streamed from a board that has it, or skipped.
+
+## 1. What the deck keeps today
+
+### To be synced
+
+| What | Where it is now | What stands in the way |
+|---|---|---|
+| **History:** what was played, recorded and added, when, and for how long | `History/2026-12.tsv`, one line each | Points to songs by their file's path, which differs from device to device. Gets both IDs, §2 |
+| **Tapes and mixes:** names and the order of their songs | `Tapes/*.m3u8` | Paths again |
+| **Names given to recordings**, and their places | The recording's own tags | Only where the file is |
+| **Source:** radio, server, Bluetooth, imported, live, soundscape | The file's tags; `from-server.txt` | Says how the song got onto *this* device. Becomes *origin*, §3 |
+| **Radio stations** that were saved | `stations.m3u` | Nothing |
+| **Names and places** offered when labelling | `labels.txt` | Nothing |
+| **Covers and lyrics** found online | `cover.jpg`, `Song.jpg`, `Song.lrc` | Beside the file. Small enough to send along |
+| **Soundscapes** | `Library/Soundscapes/*.scape` | Nothing: a few hundred bytes, so every device can have them all |
+| **Song list:** title, artist, album, genre, track, length, format | The tags; `index.bin` | Each device knows only its own songs |
+| **Music server's address and login** | Flash (`server`) | A password: only between paired devices, and encrypted |
+
+New, and synced from the start: **how often each song was played** (§4).
+
+### Stays on each device
+
+| What | Why |
+|---|---|
+| Volumes, speaker, microphone and its level, recording format, deck sounds, lamp | They belong to the hardware |
+| Wi-Fi networks, paired phones and speakers | The same. A board gets its Wi-Fi once, on its own screen |
+| Shuffle, repeat, what plays, and where it stopped | Two people may be listening. "Go on where the other one stopped" could come later |
+| Time zone and clock | The phone and the Mac know them. A board may take the time from the group |
+| `index.bin`, small covers, copying and converting jobs, `power.csv` | Made by the device, for itself |
+
+## 2. Two IDs: the song, and the file
+
+| | **Track ID** | **File ID** |
+|---|---|---|
+| Stands for | A song, whichever file it is in | One file |
+| Made from | The sound decides. Until a song has its print, its tags stand in; never the file's name (below) | By chance, once |
+| Changes | Seldom: when two turn out to be the same song | Never |
+| Used for | Play counts, origin, tapes, finding the song elsewhere | History, a particular version on a tape, knowing a file whose name has changed |
+
+### Where the track ID comes from: the sound
+
+It works as in a fingerprint reader. The reader doesn't turn a thumb into the same number each time. It keeps a **print**, gives it a number, and later asks whether a thumb is close enough to print 12.
+
+- **The print:** the same one that recognizes a song in the room (§2a): 36 tones in 16 levels, each 0.48 s, 18 bytes. **9 KB for 4 minutes.** It is in `Tables/prints.tbl` on the card, together with the song's length.
+- **Limits:** a soundscape gets no print, since it has an ID in its file. Of anything else the first 30 minutes count.
+- **Which pairs are compared:** those whose lengths are within 11 seconds and whose tones are about as frequent over the whole song. Of 1,000 pairs of about one length that leaves 2, so nearly all of the prints stay unread.
+- **The check:** one print is laid over the other in pieces of 9.6 seconds, up to 11 seconds earlier or later. **It is the same recording if at least 80 % of the pieces fit, all at the same shift,** and it fits nowhere else nearly as well. Rain or a hum fits everywhere, so nobody can tell.
+- **Never joined,** whatever they sound like: the deck's own microphone recordings, and what the workbench changed (*edited*, *speech*).
+- **Tried** on all 32,566 pairs of about one length among 1,085 songs: 36 of 36 copies found, none wrong. The limits were chosen with the same songs, so another library may do a little worse.
+
+This is built: `work/printer` makes the prints when the workbench has nothing else to do, and joins the copies it finds.
+
+**The first try,** before that, had 32 bits five times a second and allowed for songs that run a little faster or slower:
+
+- at most 22 % of the bits may differ, and no 6 seconds by more than 25 points above the rest;
+- **The ends count little:** nothing in the first and last 2 seconds, all from 10 seconds on. Silence, a crossfade or a cut in another place doesn't make another song.
+- **One track ID can have several prints,** joined by hand: *these are the same song*.
+- All of it is made and compared on the group's own devices. No service, no internet.
+
+**Tried** with an even smaller print of 17 bits a second and 464 songs, mostly MP3s, among them many remixes, live versions and doubles (107,416 pairs), and with altered copies of them:
+
+| Compared with the original | Bits that differ, half of the songs below | 99 of 100 below |
+|---|---|---|
+| Opus / AAC at 64 kbit/s, MP3 at 80 | 3 to 4 % | 9 to 15 % |
+| 2.7 seconds missing in front | 5 % | 9 % |
+| "Remastered": more bass and treble, much louder | 8 % | 18 % |
+| 1 % faster | 15 % | 19 % |
+| **The 28 real pairs of one recording from two releases** | 12 % | 17 % at worst |
+| **A club mix and its instrumental** | 27 % | *not joined* |
+| **Different songs** | 45 % on average | |
+| The larger print, from Opus packets against the same song's sound | 17 to 19 % | *9 of 10 below 24 %* |
+
+- Opus's bands did better than 33 even ones at half the size. Finer steps than one bit didn't pay for their room.
+- Silence and crossfades of 5 seconds at both ends made no difference. Those were put in after the analysis, so it is an easy test.
+- A surround recording as WAV and FLAC was *not* recognized (32 %). Probably the test turned the two into mono differently. To be looked at.
+- One real instrumental is few, and the added voice is a stand-in for more of them.
+
+**What it can't do:** it knows a *recording*, not a composition. A live version, a cover or a new take has an ID of its own. A quiet voice in a loud mix may be missed. So there are *these are the same song* and *these are different songs* to be set by hand.
+
+### How a song gets its ID
+
+1. **A first ID at once, from the tags,** so that nothing has to wait: a print takes seconds a song, and a large library days. It is only a number to begin with, and what the tags say never overrules the sound. It is a UUID version 5 (a hash, RFC 9562) of artist, title, album and the length rounded to 10 seconds, without capitals, accents and punctuation. Most copies agree on every device already.
+   Without a title or an artist: of the recording's date and time in the tags, else by chance. **File names and folders play no part in it.**
+2. **Then the sound decides,** when there is time (`work/printer`). The print is compared with the others.
+   - It is like one of another ID: the two are one song from then on, whatever their tags say, with the ID of the one that was here first.
+   - Same tags, but another sound (a studio and a live version of about the same length): it gets an ID of its own. **Not built yet:** until then such a pair counts as one song.
+3. **The prints are synced,** so each song has to be worked out only once in the group. Every deck does it in the background, a board with what is left of its processor and card. (Syncing them isn't built yet.)
+
+**Nothing is compared twice.** Files found to be the same song share the ID, and the group remembers the print of each version it has met. Pairs that turned out to be different, though their names or lengths suggested otherwise, are to be written down too (not built). Only what is new has to be compared.
+
+Naming a recording changes neither its sound nor its date: **its ID stays**.
+
+### When a track ID does change
+
+When the sound joins two IDs, or later also takes one apart, or when somebody does so by hand (not built). A corrected title changes nothing once there is a print. The device writes a line: *file F is song B*. If one file called *Blue* turns out to be *Angel*, only
+what was played from that file moves over. The real *Blue*, on another device, keeps its plays.
+
+History therefore writes down both IDs, the names as they were, and the song's length. Nothing written earlier is ever rewritten: what a file is now is looked up while reading.
+
+### What is stored
+
+- **On each device,** a list of its files: file ID, track ID, path, format, length and size. `index.bin` has most of that, but it is thrown away and made again when it is damaged, and the file IDs would be lost with it. So the IDs
+  are in a small file of their own, to which lines are only added.
+- **Synced:** the songs (track ID, names, origin), and which device has which file of them, in which format. Not the paths: they mean nothing elsewhere. A board is asked for a song by its file ID.
+- **In the deck's own recordings** both IDs are also in the tags, so they survive moving, renaming and copying. Music from elsewhere is never written to. If such a file is moved, it is known again by its track ID, length and
+  size when the old path is gone.
+- Memory: about 16 bytes for each song.
+- **Old history** has no IDs. They are worked out from its names, with the length from the library. Where the song is gone, the line keeps its names and counts by artist and title.
+
+### Several files of one song
+
+A song can have any number of files, also several of one format: an MP3 at 128 and one at 320 kbit/s, or the same FLAC in two folders. They share the track ID and have a file ID each.
+
+- **The library shows the song once.** Its details list the files, here and on other devices, each with a PLAY of its own.
+- **Which one plays:** the one on this device, before one that has to be streamed; of several, lossless before the others, then the higher bitrate, then the one that has been there longest.
+- **Converted in the workbench:** the new file gets the track ID of the original, whatever its name. What *Effects* makes is another song.
+- **Shuffle and play counts** have it once. History knows which file it was.
+- Versions that sound nearly the same, such as a remaster or a stereo and a surround mix, are one song and told apart only by their files. That is one reason for the next part.
+
+### On tapes
+
+A line of a tape names the song, and the best file plays, on each device its own. It can also name **one file**: added from the list in the song's details, it is marked with what sets it apart from the song's other files: the format if that is enough (*FLAC*), else the bitrate, or the folder as well (*MP3 320*, *MP3 · Greatest Hits*). Then that file plays where it can be reached.
+Where it can't, another file of the song plays rather than none.
+
+Each device still writes ordinary `.m3u8` files with its own paths, so that other players can read them. The IDs are in comment lines, which those skip.
+
+## 2a. What is playing here?
+
+The same prints can tell which song of one's own library is playing in the room. **It should work on the board itself,** without a phone, a Mac or the internet.
+
+- **Nearly the same recording twice** (two transfers of one tape): neither can ever be far ahead of the other, so "clearly ahead of all others" would never name one. Only unrelated songs have to be left far behind. If two recordings are 80 % alike or more at that place, a small lead counts for more the more alike they are, and once 29 s were compared any lead does. Remixes are less alike than that and still need the full lead. In 2,168 clips from eight kinds of rooms this named 21 more and none wrongly.
+- **The next song:** the tones (no sound) of the last 40 s are kept. When the song that is on doesn't fit for a second, the search for the next one starts beside it, with what was heard since; the old one still counts as on for 6 to 20 s, in case somebody only talks.
+- **Both ways:** nobody knows when a song began, and what was heard before may be another one, or talk. So a search with sound that was kept starts with the newest 5 s, goes on with what comes, and for each good song goes back as far as it fits. There is no point at which it gives up: every 9 s or so the next search begins like that with the last 40 s, for as long as there is something to look for. Clips with 26 s of another track before the song: 310 of 530 known by the next search instead of 130.
+- **It only says what it hears,** when a song is recognized and when that is over. Not that it found nothing.
+- **On the iPhone** a Live Activity shows on the lock screen and in the Dynamic Island that it listens and what it hears (`ios/nearby.m`, `ios/nearby/`). iOS lets an app begin one only while it is on the screen, and ends it after 8 hours; opening the app brings it back.
+- It is switched on by hand: **Settings › Count music I hear nearby**. A song it hears is a play like any other, for the counts, *Most played* and the shuffle. The history only marks it *Nearby*.
+- **Not from another deck of the group (to be built with step 3).** What a deck of the group plays is in that deck's history already. So a *nearby* line doesn't count, and isn't shown, if another deck's line has the same track ID and the two overlap in time. If two decks both heard the same music from something else, it counts once.
+  - This is decided while reading, not while listening: the other deck's lines may arrive days later, and nothing written is ever changed. Clocks can differ, so two minutes either way are allowed for.
+  - The table of plays has to know when a *nearby* line was, not only how many there are. Today it only adds up.
+- Only the song's name and the time are kept, never the microphone's sound. It knows only songs that are on the card.
+- **All prints on all devices (wanted, to be built with the later steps):** a song's print is made once, by a device that has the file, and the others get it with the rest of what is shared: 10 KB a song, 570 MB for 50,000. Then every device can name every song of the group, also those it doesn't have. For that the print has to travel with the song's names and its track ID, and a play heard that way counts for the song wherever its file is. The rough prints aren't sent: each device makes them from the others.
+- **Songs that are only on a music server (not built):** recognizing them takes the print, not the file. **Decided:** the deck streams each song of the server once, makes its print and keeps only that, over Wi-Fi and at the lowest priority. The prints stay when the server is away. If the server is a deck, it is asked for its finished prints instead: a request of our own beside the ordinary Subsonic ones (*which prints are new since …*, then the prints, 11 KB a song), which other servers don't know and other apps don't use. Picked in the history, such a song is then streamed.
+- **Songs that were deleted (not built):** their prints are thrown out today when the file of prints is tidied. They could stay, at 11 KB a song, so that such a song is still named and counted when it plays nearby. For that a print has to carry the song's names and track ID, as it does for a server's songs, and *Erase all history* or a new setting has to be able to clear them.
+
+### As built for the board: `dsp/tones`, `lib/print`, `audio/ear`
+
+The search and what makes the prints are in the firmware as plain C, and run the same on a Mac. This print is the one to go on with; the 32 bits below were the first try.
+
+**The listening task** (`audio/ear`) has the on-board microphones while the deck is stopped and awake. Playing, recording or a USB microphone comes first and takes them away at once; deck sounds are off while it listens.
+
+- **When it searches:** all the time while there is something to recognize, one search after the other, with no pause and no giving up. Whether there is goes not by loudness but by the tones themselves (`tones_worth`), over the last 5 to 10 s: in music, talk or birdsong a few things move, each with many of the 36 tones; in hiss, hum, a fan or a quiet room each tone goes its own way. As long as it is only that, neither the card nor the prints are touched. Tried: white, pink and brown noise, hum and a fan with a wobble never open it; talk, typing, a brook and rain on a roof do. With it no more songs are missed than without, and beside noise it saves two thirds or more of the searches.
+- **How far back:** each search begins with the last 40 s and looks at up to 49. It was 20 and 29 before. Tried with 2,314 songs, each after unknown music, 1,872 of them on for 30 s and 442 for 90 s:
+
+  | Kept, compared at most | Known in clear rooms | Known in difficult rooms | Wrong names | Read from the card |
+  |---|---|---|---|---|
+  | 20 s, 29 s (before) | 1,107 of 1,157 | 908 of 1,157 | 8 | 40 to 44 KB/s |
+  | **40 s, 49 s** | **1,127** | **916** | **2** | 32 to 35 KB/s |
+  | 63 s, 72 s | 1,038 | 831 | 26 | 27 to 31 KB/s |
+
+  More isn't better: with 72 s a song that was on for 30 s is lost among what came before it. A lead isn't worth more for being longer than 29 s, and it has to be a little larger than before (0.29 instead of 0.27): that is what keeps wrong names away. An answer comes 1 to 2 s later. The read amounts are for 1,085 songs.
+- A song it found is followed: sound is contiguous, so each step that comes only has to be like the song's next step, and nothing is searched any more. The song is over at its end, or when nothing has fitted for 6 seconds and there is nothing else to hear; then the search begins anew. Of 1,886 clips from simulated rooms, 3 lost the right song by mistake. Found again within a minute, it is still one listen.
+- **Where in the song it is** can still be open when its name is known: a refrain comes more than once. So all places where the sound fits are followed, 8 at most, and each one goes when it has fitted clearly worse than the best for 6 s, until one is left. In 595 tries with 85 songs, 6 lost the song when only the best place was followed, and none with all of them; at the end the place was right in 594.
+- **Other files that fit about as well** are followed beside it, up to 3: another copy, or an edit that has nearly the same part. While two songs sound exactly alike, neither is named. If the named one drops out and another still fits, it was that one: its name is told at once, without a new search, and only that song goes into the history. If it is only another file of the same song, nobody has to be told.
+- **Two events inside the deck:** `TD_EVT_NEARBY` says which song it is, and `TD_EVT_NEARBY_AT` where in it, to about a tenth of a second, once only one place is left. So far nothing uses the second one.
+- **Talking** doesn't end it. While there is other sound the name stays for 20 s, and the song's place is remembered for a minute: if it is still on, it has to go on exactly there, so nothing has to be searched. To come back it has to fit better than to stay (0.35 instead of 0.25). Tried with 85 songs and a minute of computer voices over each, at once and without a pause:
+
+  | The voices are | Its name went away, before | Now | Back after they stop |
+  |---|---|---|---|
+  | as loud as the music | 13 of 85 | 6 | at once |
+  | 8 dB louder | 47 | 25 | 0.2 s |
+  | 16 dB louder | 83 | 77 | 0.9 s |
+
+  Another song fits at such a place by chance in 3 of 100 cases, at some moment of the minute. When another song follows, the old one's name stays some seconds longer than it did, unless the new one is known first.
+- The display names the song as long as it is on. If a search ends without an answer it says so once, not again and again while people talk.
+- When the song is over, a line goes into the history, if it was heard for long enough to count (30 seconds, or half of a shorter one).
+- **Rough prints** (`lib/rough`, `lib/roughs`) keep the search off the card. Most searches find nothing, and those had to read every print. The rough one has 3 bytes for each second, some 800 for a song instead of 10,000: the 36 tones are taken apart into 12 waves around the octave, and of each only two signs are kept. They only pick songs; the whole prints of those are read and decide, as before.
+  - They are a file of their own, `Tables/rough.tbl`, some 45 MB for 50,000 songs. Of each second only the first of its 3 bytes is in a second file, `Tables/thin.tbl`, 280 bytes a song. Both are written by the first search, which goes through all prints.
+  - **A search reads all of `thin.tbl`,** 0.3 MB for 1,000 songs, 4.5 for 16,000, 14 for 50,000. The thin prints pick 200 songs, whose rough prints are read, and those pick the 30.
+  - **No print stays in the memory,** in a small library neither: all sizes go the same way, and the memory is for other things. What it takes is 2 bytes a song and two pieces of 64 KB. Phones and Macs keep the file in their own cache.
+  - The best 30 are compared whole. Before a song is named they are picked once more by what is heard by then, as a relative of the right one may have been on the first list and the right one not: without that 3 of 1,872 names were wrong, with it none. At the end of a search it goes further down the list, to the best 100 of those that fit at all.
+  - Tried with 57,505 songs (the library in other keys and backwards): after 20 s the right one was among the first 30 in 57 of 58 clips, and always among the first 100. With 1,085 songs as many are found as when all are compared, for a fifteenth of the reading.
+  - In the S31 emulator a song of 4.5 minutes takes 0.15 ms with its thin print, 0.3 ms with its rough one and 1.6 ms with the whole one, on the core with SIMD.
+  - **The thin prints** aren't compared with signs of what was heard but with its full values: a table says beforehand how much each of the 256 bytes counts for each second heard. With 21,700 songs in noisy rooms that put the right one among the best 10 in 72 of 100 clips, with signs on both sides in 55.
+    - Before a song is named, 1,000 are picked instead of 200. Without that 4 of 952 names were wrong, all remixes and the like whose right song had been left out; with it none. In 476 clear clips as many were found as without thin prints (457), in 476 noisy ones 363 instead of 375. That was with 1,085 songs and proportionally fewer picks.
+    - With 49,910 songs, in keys of their own or backwards, the right one was among the 200 in 97 of 100 clear clips after 17 s and in all after 23 s; in noisy rooms in 77 and 84.
+  - **Tried and not built:**
+    - *An index:* pieces of 4 s sorted into 4,096 groups that sound alike, and only the likeliest 10 % opened. With 21,700 songs the right one was among the first 100 in 94 of 100 clear clips and 89 noisy ones after 28 s (reading everything: 100 and 96), with 86,800 songs in 95 and 77 (100 and 93). It would read far less for 50,000 songs, but is much more to build.
+    - *Every third second instead of a third of the bits:* the same size, and nearly as good.
+    - *256 typical patterns* instead of 8 signs: no better.
+    - *Packing without loss:* the prints would shrink to about 62 %, the thin and rough ones to 88 %, and they would have to be unpacked for each comparison.
+  - The search has 36 KB at hand that should be in the chip's own memory. In the emulator there wasn't so much in one piece, so then it takes PSRAM.
+- **50,000 songs on a board: recognition should work.** Going by the emulator and by tests with 49,910 songs:
+
+  | Songs | Read by one search | At 10 MB/s (assumed) | Computing | Right song among the 200 picked |
+  |---|---|---|---|---|
+  | 1,000 | 0.3 MB | under 0.1 s | 0.15 s | |
+  | 16,000 | 4.5 to 5 MB | 0.5 s | 2.4 s | |
+  | 50,000 | 14 to 15 MB | 1.5 s | 7.5 s | clear: 97 % after 17 s, all after 23 s. Noisy: 77 and 84 % |
+
+  - Besides that come the 200 to 1,000 rough prints that were picked and 30 to 130 whole ones, some 1 MB. Before a song is named, the library is searched a second time.
+  - So with 50,000 songs an answer comes some 10 to 20 s later than with 1,000, and in noisy rooms fewer are found. No names of 50,000 songs were tried from end to end, only whether the right one is picked.
+  - What still stands in the way is the memory for the library's own list: see [The library on the card](#the-library-on-the-card-for-50000-songs).
+- In the early blocks the last seconds of each song are left out: from there the song would be over before there is an answer. That saves 4 % of the comparing and changes next to nothing in what is found (1,823 instead of 1,824 of 2,168 clips).
+
+| | |
+|---|---|
+| The print | 36 tones an octave in 16 levels, each 0.48 s: 18 bytes. **9 KB for 4 minutes, about 0.5 GB for 50,000 songs** |
+| What 16 levels lose | Nothing that can be measured: 37 to 39 of 39 clips right, 36 to 38 with the full values. 4 levels lose one or two clips |
+| Tried with | 1,085 songs, among them many remixes, edits and live versions; 2,168 clips, a sound from each of 271 songs in eight places. The rooms and speakers are computed, not recorded. The settings were found with half of the songs; the other half came out about 3 points lower |
+| Found | **84 %, and never another song.** In a room with noise or talk 92 to 98 %, in a hall 92 %, from a tiny speaker 88 %, through a wall 64 %, from a boomy speaker with talk as well 50 % |
+| The song isn't in the library | "Not found" in 1,778 of 1,784 cases. The other 6 gave another version of the same song |
+| How long it listens | as long as there is something to recognize. Of those it found, half were found within 12 s and 9 of 10 within 22 s |
+| Memory while it listens and searches | about 110 KB, the same for ten songs and for 50,000 |
+
+**How the search goes.** At the start every song is possible. Songs are ruled out block by block while it listens, a new block every 2.4 s:
+
+1. **A new block thins out first.** It only has to fit where the earlier ones did, so it just adds to the scores of the candidates. The worst go. A candidate is a place in a song, 12 bytes; 1,000 are kept, at most 8 of one song.
+2. **Then come songs not yet looked at,** as many as fit in until the next block, compared with all that was heard so far. A song that wasn't looked at yet stays possible. A new one has to beat the worst candidate, and that gets harder with each block.
+3. Once every song had its turn, the candidates are halved with each block, down to 60.
+4. **No answer before every song had its turn.** Then the best one has to be clearly ahead of all others. How far ahead depends on the time: an early lead has to be larger. Copies of the best one, files with the same track ID, don't count as rivals, and the best of those files is taken. Another length or a mastering of its own does count, but there is a second look: if both prints are 80 % alike at the place that was heard, a small lead is enough, the smaller the more alike they are.
+
+- **Nothing has a deadline.** A slow card just gets through fewer songs between two blocks. What is left when a search has heard its 49 s is still read, and then there is an answer.
+- **It makes no difference how many blocks the library is spread over,** as long as rule 4 holds: 84 % found with the library read in one go or over four blocks, 83 % over ten, and never another song. Only the answer comes later, over ten blocks after 26 s. In an earlier test that could answer before all was read, a few answers were wrong.
+- **What weighs how much:** a room and a speaker make some tones louder all the time. So 80 % of each tone's average over what was heard is taken out, on the listening side only; the prints stay as they are. That was the largest step of all: in the same test without it 68 to 75 % instead of 86 to 90 %. More weight for changes, for loud moments or for tones that move brought nothing on top.
+- **Speed:** songs are taken to run at their normal speed. A song that is played faster or slower isn't found, and a remix at another speed isn't mistaken for the original.
+
+**What the card has to deliver:** the table above. Before there were small prints every search read the whole ones, 570 MB for 50,000 songs, which would have taken a minute.
+
+- **From Opus packets, without making sound of them (tried, not built in):** the packets are unpacked, and that is where it ends for 800 of a frame's 960 values. The lowest 160 go through one tiny transform, which gives just the 8 kHz the tones need. No full transform, no 48 kHz, no resampling. All songs were turned into Opus and their prints made that way: **38 of 39 clips right in all four noises, the same as from the sound** (with the first search, among 459 songs). On the Mac 68 ms instead of 108 ms for 68 s of music; 59 of them are the unpacking.
+  - What it needs: the codec's pitch filter has to be applied, and short blocks handled. Without the filter and with fewer values around each tone it was 34 to 37 of 39.
+  - What is in the way: the deck's decoder comes from Espressif as a finished library that gives only sound. The unpacking would have to come from the official Opus source (C, BSD licence).
+  - An Opus **encoder** as the way in for the microphone and other formats doesn't pay: for 10 s of sound 9 to 27 ms on the Mac, the tones by themselves 3 ms.
+- **Who gets the card:** a processor's time goes by priority, the card's doesn't. So the deck counts how long the card is busy, for the background and for everything else (`app/disk`). The background may use what is left up to 70 % in all; beyond that it waits. The numbers are in the workbench and in the log.
+- **Writing the prints:** in pieces of 128 KB, since small writes make a card move whole blocks around. A power cut loses at most the last piece, and those prints are made again.
+- **SIMD:** the S31 has it on core 1 only, where the background jobs run. The comparing is one long row of multiplying and adding, 16 values at a time. Elsewhere plain C does the same, and before SIMD is used the first time, both have to give the same sum.
+- **Expected on the board, not measured:** listening takes a few percent of one core.
+- **Which files are the same recording:** the print of one is laid over the other in pieces of 9.6 s, and it counts how many fit at one common shift. Tried on 1,394 pairs, those with the same title and those that sound alike anywhere:
+
+  | Fits at one shift | Pairs | What they are |
+  |---|---|---|
+  | 82 to 100 % | 37 | the same recording, often on another album, nine of them under quite another title. One was wrong: two test songs of our own, put together from the same few tones |
+  | 25 to 60 % | about 10 | edits, extended mixes and an instrumental of the same recording |
+  | below 25 % | all others | remixes, live versions, other songs |
+
+  So a track ID can be joined from about 80 % up, and mixes, instrumentals and live versions stay apart. Joined for the ID, edits stay separate; when a clip is looked for, a small lead over them is enough where they are the same.
+- **Copies have to be put together first** (§2). Otherwise two copies of a song are close to each other, and neither is ahead.
+- **Copies are linked, not deleted.** Every file stays on its album, so a compilation keeps all its songs. The copies share a track ID and count as one song for plays and recognition. The workbench's DUPLICATES stays what it is: a list for songs recorded from a phone more than once.
+- **Several files of the same recording are one match.** Then the best file is taken: lossless before lossy, then the higher bitrate. Edits, remixes and live versions remain songs of their own, and between those the sound decides. The library picks among files with the same track ID that way.
+
+### How it came to that
+
+**Tried** on a Mac: 39 clips of 10 seconds among 459 songs, with a pretended small speaker, room and noise. No real microphone has been used yet.
+
+| 10 seconds of a song, with | Right song first |
+|---|---|
+| a small speaker | 92 % |
+| and a living room, noise 10 dB below the music | 89 % |
+| noise as loud as the music | 92 % |
+| talk 5 dB below the music | 89 % |
+| talk as loud as the music | 84 % |
+
+With 50,000 songs instead of 459 there are more to mistake it for. Estimated from the same test: 88 % with noise 10 dB below, 70 % with talk as loud as the music.
+
+**How to search quickly.** The clip has to be laid over every place of every song.
+
+| Way | Time for 459 songs, one core of the Mac | Right song |
+|---|---|---|
+| Compare everything in full | 253 ms | 84 to 92 % |
+| A rough pass with half of the print, then the best tenth in full | about 95 ms | the right song is in that tenth for 89 to 97 of 100; not measured to the end |
+| Give up a place that can't beat the best one any more | 101 to 176 ms | exactly the same |
+| **Give up after a quarter of the clip where it fits badly** | **47 ms** | **the same, in all five tests** |
+| An alphabet of 256 typical moments, one letter (1 byte) for each moment instead of 4 bytes | 50 ms, before giving up early | 74 to 92 % first; in the best tenth 79 to 100 % |
+| Two letters for each moment (2 bytes) | 72 ms, before giving up early | 79 to 92 % first; in the best tenth 89 to 100 % |
+| An index of pieces of the print | 5 ms | 5 to 43 % |
+| A larger index: 8 tables, 3 GB for 50,000 songs | | 46 to 48 % |
+
+- **An index doesn't pay here.** Noise changes about a quarter of the bits, so each moment has to be looked up in many places. For 50,000 songs the large index means 30,000 separate reads and 630 MB from the card for each search. Reading all prints from end to end is 240 MB in one go, and finds more.
+- **The alphabet is for the first pass:** its scores are worked out once for each clip and then only looked up. With one letter 60 MB are read from the card instead of 240, with two 120 MB. The full prints are then needed only for the best few songs. *Together with giving up early, and with the full check after it, still to be tried.*
+- **A rainbow table doesn't fit:** it finds only what is exactly equal, and noise changes a quarter of the bits.
+- **Loops and choruses** save little. Leaving out places whose next 9 seconds nearly equal an earlier stretch (up to 25 % of the bits differ) leaves 90 % of the places, or 83 % if the stretches may start at any 20 ms. No song was lost by the first. A dictionary, as in a zip program, finds nothing, because two equal bars never give exactly equal prints. That doesn't make them random: about 30 % of each bit can be guessed from its neighbours and the best repeat.
+- **Real values instead of yes and no** recognize no more songs: 92, 89 and 84 % in the three noisiest tests, exactly as with single bits.
+- **Compressed from Opus's continuous loudness** (blocks of 1.6 s, transformed and rounded as a sound codec does, size worked out from the entropy):
+
+| 4 minutes in | Noise as loud | Talk 5 dB below | Talk as loud |
+|---|---|---|---|
+| 4.8 KB, single bits | 92 % | 89 % | 84 % |
+| 3.0 KB, compressed | 92 % | 92 % | 76 % |
+| 1.0 KB, compressed | 79 % | 74 % | 66 % |
+| 0.2 KB, compressed | 15 % | 20 % | 5 % |
+
+  Smaller, but not faster: compared without unpacking, the 3 KB take 349 ms, against 253 for the single bits, which fit the processor better. Good for sending prints between devices, and for the card if reading it is what takes the time.
+- **Prints in an order,** so that only the neighbourhood has to be searched. On a line, sorted by what differs most, looking at 28 % of it has the right song among the best 1 % for 43 to 69 % of the clips. In 1,024 groups of similar sounds, looking at the nearest 12 % has it for 56 to 84 %. Everything looked at in the same rough way: 69 to 87 %. So groups beat a line, but noise still puts too many clips into the wrong ones.
+- **For the print as it is, then:** single bits, read from end to end, and given up early.
+
+**A better print: the notes.** The one above hears loudness in 18 broad bands. Measured instead: how loud each of the 12 notes of the scale is, whatever the octave.
+
+| Right song first, of 39 clips | Noise 10 dB below | Noise as loud | Talk 5 dB below | Talk as loud |
+|---|---|---|---|---|
+| Today's print, 32 bits five times a second | 89 % | 92 % | 89 % | 84 % |
+| 12 notes, 12 bits five times a second (1.8 KB) | | 89 % | 89 % | 92 % |
+| Both together | | 92 % | 92 % | 94 % |
+| 12 notes, real values, one step each 0.48 s | 89 % | | 89 % | |
+| the same, **only stretches that hadn't come before in the song** (52 % of the places) | **94 %** | | **92 %** | |
+| the same for each beat of the music, all places | 79 % | | 82 % | |
+| 0.48 s, each step only one of 32 letters | 71 % | | 66 % | |
+
+- **Notes make repetition visible.** For 59 % of a song, the next 4 seconds or so closely match an earlier stretch of it. By the same measure another song, in the best fitting key, matches in 5 %. Cut at the beats and written in 32 letters, exact repeats of 4 beats and more cover 57 % (10 % between songs), and zip leaves 41 % of the size.
+- **No musical form is assumed.** Plain steps of 0.48 s did better than steps from beat to beat, since a beat is easily misheard in noise. A repeat is any stretch that is close enough to an earlier one. A song without repeats simply keeps everything.
+- **Phrases that return in another key:** a repeat was also looked for in all 12 keys, and kept as the phrase plus its shift. Only 1 % of the places in this library are such repeats, so it saves almost nothing here. Ignoring the key altogether finds 82 to 92 % of the clips instead of 84 to 94 %: one clip fewer in each test. That is a small price for finding a song played in another key, but it means 12 times the comparing.
+- **Tones between the 12 notes:** 36 steps an octave, a third of a semitone each, measured from 440 Hz up, with near repeats left out (about three quarters of the places kept): 94 % right with noise 10 dB below, 97 % with noise as loud, 94 % with talk 5 dB below and 94 % with talk as loud. The same measurement folded into 12 steps gave 87, 92, 89 and 92 %. It assumes no scale and no exact tuning, but takes three times the values. Moving the 12 steps to each song's own tuning did not help (84 to 89 %). Not tried: a recording played slightly too fast or slow.
+- **Not known yet:** how coarsely the 12 values can be stored (one of 32 letters is too coarse), how much room leaving out repeats saves (the places overlap, so it is less than half), how it does with 50,000 songs, with music that has hardly any notes, and with a real microphone. Differences of 3 to 5 % are only one or two of the 39 clips. The notes were measured from the decoded sound. Since then they have been read from Opus packets just as well, see above: the steps of 25 Hz are too coarse only within one packet, not over several.
+- **It doesn't replace the print for the track ID:** a mix and its instrumental have much the same notes, and are to stay apart.
+- **Listening all day** must not mean searching all day. Once a song is known, the next seconds are only checked against the place where they should be. As long as it isn't, each new second is added to the scores of the best candidates. A full search comes only when neither fits, and none in silence or talk. *Not tried yet.*
+- **For the board:** whole numbers instead of floating point, Espressif's DSP library for the spectrum, and the S31's SIMD instructions to compare many bits at once. How long a search takes there, most of it reading the card, can only be measured on one. A small library's prints could stay in its memory (1,000 songs: 5 MB of its 16).
+
+## 3. Origin instead of source
+
+One record for each song (track ID): **what** (radio, server, Bluetooth, imported, live, soundscape), **from** (the station, the phone, the server), **which device**, and **when**. It is written once, when the song first enters the group. If two devices claim it, the earlier one is right. Copying a song between devices never changes it.
+
+So the phone says *Recorded from WNYC on Kitchen Deck, December 22*, even when the phone doesn't have the file. The library's *Sources* shelf becomes *Origins*.
+
+## 4. How it is stored: nobody edits another's file
+
+Each device only adds lines to files of its own, and keeps copies of the others':
+
+```
+Sync/
+├── kitchen-3f2a/2026-12.tsv      written by the kitchen deck only
+├── iphone-91bc/2026-12.tsv       written by the phone only
+└── mac-07de/2026-12.tsv
+```
+
+- **Syncing is asking "what do you have after line 412?"** for each file. Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
+- **News travels through others.** A board that was off for a month gets it all from whichever device it meets first. No device is in charge.
+- **History** shows all files together, by time. An entry can say where it was played.
+- **Things that change** (a tape, a name, a station) are lines too: *this tape is now these songs*. The latest line wins. If a tape is changed on two devices before they meet, the later one stays, and the other is kept as "Road Trip (iPhone)" so that no work is lost.
+- **Deleting** is a line as well, or a device that was away would bring the thing back.
+- **Play counts** are added up from history while it is read at start-up, which happens already for the shuffle. That is about 4 bytes of memory for each song, and no new file. Everything written so far counts.
+- **Clocks:** a board without a coin cell forgets the time. A device never writes an earlier time than the latest it has seen, and boards take the time from the group.
+
+**Size:** about 150 bytes for each play, so 120 songs a day on all devices together are about 7 MB a year.
+
+### Text files, or SQLite?
+
+SQLite is as solid as its name, and songs, files, plays, tapes and origins are linked the way a relational database likes it. It was tried with 50,000 songs and 365,000 plays (10 years), its page memory held at 256 KB:
+
+| | Measured on the Mac |
+|---|---|
+| Memory for everyday questions | about 0.4 MB; 1.5 MB to count all plays |
+| Memory to add ten years of history at once and sort it | 36 MB: too much for a board, so it would have to be done in small steps |
+| The database on the card | 61 MB |
+| Writing down one play | 24 KB in 15 writes, waiting for the card 4 times. As a line of text: about 150 bytes |
+| A month of history | 336 KB read |
+| *Most played*, counted anew | 35 MB read, 1.8 MB written |
+| Its code | 590 to 750 KB by [its own figures](https://sqlite.org/footprint.html). The firmware has 3 MB to spare |
+
+- **It can compare prints:** a function of one's own in C, `ORDER BY print_match(print, :clip)`, worked at once. It goes through all prints, a row at a time, with little memory.
+- **It doesn't sync by itself.** Two databases can't simply be copied over each other; lines that are only added can.
+- **On a card without a journal of its own** (FAT) SQLite is safe only as far as the card tells the truth about what it has written ([how to corrupt a database](https://sqlite.org/howtocorrupt.html)).
+
+- **It would save memory.** The library is kept in memory, about 270 bytes a song on a board. 20,000 songs are 5.5 MB, but 50,000 would take 13.5 of its 16 MB. SQLite reads what it needs from the card.
+
+**Tried again, with less memory:** the 36 MB above came from the way that test was set up. With small settings SQLite added the same songs and plays with 0.3 to 0.4 MB, needed 1.3 to 1.5 MB to sort them for an index, and 0.3 to 0.4 MB for *Most played*. (The Mac's copy ignored the hard limit it was to be given.)
+
+### Or tables that flow together
+
+Each table is a file kept in order. A question is a graph, like the one sound flows through: the tables are its sources, and rows run through small steps that read, merge, add up, join or keep the first 100. Nothing is loaded first. One table feeding several branches at once has not been tried yet. Tried in 60 lines of C with the same 50,000 songs and 365,000 plays:
+
+| | Flowing tables | SQLite |
+|---|---|---|
+| *Most played*, the first 100 | **9 KB** of memory, 1.5 MB read | 0.3 to 0.4 MB |
+| One play more | a line added at the end; the next question merges it in, with 15 KB | 0.3 to 0.4 MB |
+| Sorting everything once | 76 KB | 1.3 to 1.5 MB |
+
+- **No SQL:** nothing is taken apart, understood and planned while the deck runs. Each question's graph is laid out in C. That saves the code and the memory for it, but nobody picks the best way by itself: fine for the handful of questions the deck has.
+- **What it costs:** *Most played* reads its two tables from end to end each time. A question by another order (by artist, by date) needs a second small file in that order.
+- **What exists already:** [EmbedDB](https://github.com/ubco-db/EmbedDB) (C, BSD licence, from 4 KB of memory) has just such steps: select, add up, join. Rows must go in in rising order, it doesn't merge several files, and it promises nothing about a power cut. [SQLite's LSM store](https://sqlite.org/src4/doc/trunk/www/lsmusr.wiki) merges and survives power cuts, but has no such steps and isn't offered by itself. [loxdb](https://github.com/Vanderhell/loxdb) has neither merging nor joining.
+
+**So:** the text files stay what is kept and synced, and can be read in 50 years. Beside them each device keeps tables that flow together, instead of SQLite. If one is damaged, it is made again from the text. The steps are our own: merging files, the heart of it, is what EmbedDB doesn't do.
+
+**Built: `lib/flow`, and with it the play counts, `lib/plays`.** Until now every start read the whole history. Now a table keeps the sums, and how far each of the history's files has been read:
+
+```
+plays.tbl ───────────────────┐
+new lines of the history ─ sort ─ merge ─ sum ─ tee ─ merge ─ sum ─ to the library
+                                            │      │
+                              new plays.tbl ┘      └─ sort ─ lines without a date
+```
+
+| Ten years: 365,000 lines, 56,000 songs, on a Mac | Whole history | From the table |
+|---|---|---|
+| Read from the card | 56 MB | 6.3 MB |
+| Memory | a line | about 110 KB; 930 KB the first time |
+| Time | 0.4 s | 0.03 to 0.08 s; 1.3 to 1.8 s the first time |
+
+- **The same counts** as from the whole history, after torn lines, zeros, files that were shortened, changed, deleted or came from another device, a table damaged in 120 places, and power cuts while it is replaced.
+- **A table is replaced only once the new one is whole,** and only after 16 KB of new lines, some 80 songs. Until then the few new lines are read again.
+- **If the card is full,** the deck reads the whole history, as before.
+- **The library puts *Most played* in order itself,** in memory, where its songs still are. The steps for picking, joining and the first 100 come with the first question that needs them.
+
+### The library on the card, for 50,000 songs
+
+**Begun: the paths are on the card.** The library's list of songs is the last large thing that is kept in memory whole, and it grows with every song:
+
+| In memory, for each song | With the paths | Now | Planned |
+|---|---|---|---|
+| Titles, artists, albums and numbers | about 270 bytes | about 205 bytes | a place in the file, a few flags: 20 to 30 bytes in all |
+| The list of prints | 48 bytes | 48 bytes | in its file |
+| Where the small prints are | 2 bytes | 2 bytes | 2 bytes |
+| **50,000 songs** | **16 MB** | **12.8 MB: more than there is** | **1 to 1.5 MB** (estimated) |
+
+A board has about 8.6 MB free with a small library, and 3 of them have to stay free for everything else. So it is full at some 22,000 songs, with the paths it was at 17,000 (worked out for a board; on a Mac 50,000 made-up songs went from 294 to 198 bytes each).
+
+**How the paths are kept** (`lib/library`):
+
+- They were in `index.bin` all along. Now a song has only the place in there, its folder, which it shares with the others in it, and a number of 64 bits made of its path. That number finds a song by its path without reading anything, so a start with 50,000 songs still only looks at the folders.
+- A path is read when a file is really opened: to play it, for its cover, lyrics, print or a tape. Lists on the screen don't need it.
+- New songs keep theirs in memory until the index has it, 200 at most while a card is read, and all of them only if the card can't be written to.
+- What is read is checked with that number. If the index is damaged or gone while the deck is on, a song has no path until the next start, but never a wrong one.
+- A music server's songs keep theirs in memory: they aren't in the index.
+
+- **The table on the card is the library,** not a copy of it. Memory holds a small index and the lines on the screen.
+- **Sorted lists are small files of their own,** one for each order: title, artist, album, genre, date added. `lib/flow` sorts and merges them with some 100 KB, as it does for the play counts. A list on the screen reads only the lines it shows, and a few before and after.
+- **Search** reads the names from end to end in pieces, as recognizing does with its prints. How long that takes on a real card is open; 50,000 songs have some 5 MB of names.
+- **A song that changes** is written as a new line and merged in later, so a power cut loses nothing.
+- **What has to change with it:** everything that now gets a name from memory at once (`library_text`) may have to wait for the card, as with the paths. That is most of the work: the lists, shuffling, tapes, the history and the Subsonic server.
+- **One engine for all of it, not a file format for each purpose:** `lib/flow`, the tables that flow together, which runs the play counts today. Memory goes to the rows on their way, never to the library. What it can do: read, merge, sort, add up, branch off. What has to come:
+
+  | Step | For |
+  |---|---|
+  | Rows with more columns than a text and two numbers | songs, files, prints, origins |
+  | Pick rows by any column | search, *only this genre*, *added this week* |
+  | Join two tables | plays with songs, files with their track IDs, tapes with what is still there |
+  | The first or next 100, and from a place on | every list on the screen, scrolling both ways |
+  | A sparse index: where each block of a table begins | to go to a letter or an ID without reading the rest |
+  | New rows and deleted ones in a small table, merged in later | changes at once, without writing everything anew |
+
+- **Joining track IDs is such a question, too.** That two songs are one is a row in a table, *song A is song B*. Files, plays and tapes keep the ID they had, and the join puts the one in place of the other while reading. So nothing is written anew when a pair is found, not even with 50,000 songs, and it can be undone. Between devices these rows are merged like all others.
+- **What it can't be:** as quick as memory. A sorted list needs its own small table, or each look at it would sort anew; the deck makes those in the background.
+- **How to go about it:** first the paths (done); then the missing steps of `lib/flow`, tested by themselves; then the list of prints and the names as tables; then the sorted lists and the search. Each step makes room for more songs and can be tested by itself, always with 50,000 made-up songs and with as little memory as a board has.
+
+## 5. Groups and pairing
+
+A group is a name and a long random **group key**. Whoever has the key belongs to it. Two groups on one Wi-Fi don't see each other's music, and can't wake each other's boards.
+
+- **A board joins:** *Settings → Tape Deck group → Pair* makes it visible over Bluetooth LE for two minutes. The app's settings list it. The board shows six digits, they are typed on the phone or the Mac, and the key goes over that encrypted link. This is what Bluetooth LE has built in (passkey entry).
+- **An iPhone, iPad or Mac joins:** one that is in the group shows a QR code with the key, and the camera reads it. For a Mac, the key can be typed.
+- **One pairing for each device**, not for each pair of them: any member can then wake and talk to all boards.
+- **Leaving:** taking a lost device out means a new key for the others.
+
+## 6. Waking a board's Wi-Fi
+
+As suggested, with a Bluetooth LE characteristic:
+
+1. A board in a group advertises a short tag made from the key, about once a second.
+2. The app connects and reads the *Wi-Fi* characteristic: on or off, the address if it is on, and a random number.
+3. It writes back *on, for ten minutes*, sealed with the group key and that number. A stranger can't make one, and an old one can't be sent again.
+4. The board joins the Wi-Fi and puts its address in the same characteristic. The app goes on over Wi-Fi.
+5. The board lets go of the Wi-Fi ten minutes after the last request, through the "who needs the Wi-Fi" list that is there already (`net/net_hold`).
+
+A board that is recording a phone over Bluetooth says *busy*, and is asked again later: Wi-Fi and Bluetooth share one radio, and a recording can't be repeated.
+
+Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple account, unlike the search for DLNA servers.
+
+## 7. Playing songs that are elsewhere
+
+- Each board runs a small **Subsonic server** for its card. The apps already speak Subsonic, so most of their side exists. Other Subsonic players can use it too, with a login of their own.
+- A song is looked for in this order: on this device; on a board whose Wi-Fi is on; on the house's music server; on a board that has to be woken; else it is **skipped**, with a short note.
+- The next song is looked for while the current one plays, so that waking a board makes no gap.
+- Songs that aren't here stand in the library on blue paper, as a server's do now, and faded when nobody can be reached.
+
+**In the car none of the boards can be reached.** What should play there has to be on the phone. *DOWNLOAD* on a tape does that today, and would work for a group's songs too.
+
+## 8. In what order
+
+| Step | What you get | Needs a board? |
+|---|---|---|
+| 1. Track and file IDs, songs shown once, a file for each device, origin, play counts | *Most played* in the library; better history | No |
+| 2. Prints: the same song by its sound (built, not tried on a board) | Copies with other tags, or none, become one song | No |
+| 3. Groups and syncing between the apps, and *nearby* songs that a deck of the group played left out | The iPhone, the iPad and the Macs agree | No |
+| 4. The Subsonic server in the deck, which also gives out its prints | Songs from one Mac or board on the phone | To be tried on one |
+| 5. Bluetooth LE pairing and waking | The boards join in | Yes |
+
+Recognizing what plays in the room (§2a) needs step 2, and nothing of the later ones. **It is built for the board first,** within the board's memory; the apps run the same code.
+
+Steps 1 to 4 can be written and tested before there is a board. Step 1 comes first because it changes how history is written: the sooner it is in, the less old history there is to match up.
+
+## 9. Not certain yet
+
+- How long a real board takes to make a print and to search 50,000 of them. The emulator says 9 s for a search with the card's part guessed; what the card really delivers beside everything else is open.
+- How fast lists and search are with the library on the card.
+- How well a song is recognized with a real microphone in a real room.
+- Whether a board manages Bluetooth sound, Bluetooth LE and Wi-Fi at the same time, and how much memory that leaves.
+- What advertising costs a board that runs on its battery.
+- iOS stops an app soon after it leaves the screen, unless it plays. So the phone syncs while Tape Deck is open or playing, not in the background.
+- The app is made for the iPhone. On an iPad it runs in an iPhone's window until it gets a layout of its own.
+
+## 10. To be decided
+
+1. **Deleting a song's file on one device:** it stays on the others, and so does another format of it on the same device. (Proposed)
+2. **Erasing history:** on all devices, after a question that says so. (Proposed)
+3. **Two people in one house:** two groups, or one history for both? Proposed: two groups. A board can then be in only one of them.

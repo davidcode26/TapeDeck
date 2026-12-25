@@ -259,6 +259,9 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
 }
 - (void)boot:(id)s { mac_boot_button(false); }
 - (void)bootLong:(id)s { mac_boot_button(true); }
+/* The volume keys of the keyboard are for the output that macOS uses, and the deck's may be another one */
+- (void)louder:(id)s { if (mac_ready) td_key(TD_KEY_VOL_UP, false); }
+- (void)quieter:(id)s { if (mac_ready) td_key(TD_KEY_VOL_DOWN, false); }
 - (void)plug:(id)s { int p; bool in; if (mac_battery_get(&p, &in)) mac_battery(p, !in); }
 - (void)level:(NSMenuItem *)s { int p; bool in; mac_battery_get(&p, &in); mac_battery((int)s.tag, in); }     /* plugged in it charges from there */
 - (void)showCard:(id)s { [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:@"Tape Deck Card.img"].absoluteURL]]; }        /* the Finder makes nothing of a relative one */
@@ -354,6 +357,9 @@ int main(int argc, const char **argv)
         [m addItemWithTitle:@"Hide" action:@selector(hide:) keyEquivalent:@"h"];
         [m addItemWithTitle:@"Quit Tape Deck Sim" action:@selector(terminate:) keyEquivalent:@"q"];
         m = menu(@"Board");
+        [m addItemWithTitle:@"Volume Up" action:@selector(louder:) keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSUpArrowFunctionKey]];
+        [m addItemWithTitle:@"Volume Down" action:@selector(quieter:) keyEquivalent:[NSString stringWithFormat:@"%C", (unichar)NSDownArrowFunctionKey]];
+        [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Press the BOOT Button" action:@selector(boot:) keyEquivalent:@"b"];
         [m addItemWithTitle:@"Hold the BOOT Button" action:@selector(bootLong:) keyEquivalent:@"B"];
         [m addItem:NSMenuItem.separatorItem];

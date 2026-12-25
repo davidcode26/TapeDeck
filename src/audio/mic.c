@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 
@@ -43,6 +44,8 @@ static _Atomic bool s_run, s_clip;
 static _Atomic bool s_voice;
 static mic_src_t s_src;                         /* which one, from mic_start to mic_stop */
 static bool s_auto = true;
+static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;      /* starting and stopping: audio/ear has a task of its own */
+static _Atomic mic_tap_t s_tap;
 static int  s_level = AUTO_PREAMP;
 static wav_fmt_t s_raw;                         /* .rate 0: not raw */
 
@@ -51,13 +54,14 @@ static void apply(void)
     if (s_src == MIC_USB) { usb_mic_set_level(s_auto, s_level); return; }
     if (s_src == MIC_HEADSET) { bt_mic_set_level(s_auto, s_level); return; }
     int rc = 0;
-    if (s_auto) {
+    const bool automatic = s_auto || s_tap;
+    if (automatic) {
         rc |= esp_codec_dev_write_reg(s_dev, REG_ALC1, ALC1);
         rc |= esp_codec_dev_write_reg(s_dev, REG_ALC3, ALC3);
         rc |= esp_codec_dev_write_reg(s_dev, REG_ALC4, ALC4);
     }
-    rc |= esp_codec_dev_write_reg(s_dev, REG_ALC2, s_auto ? ALC2_ON : 0);
-    rc |= esp_codec_dev_set_in_gain(s_dev, 3.5f + 3.0f * (float)(s_auto ? AUTO_PREAMP : s_level));
+    rc |= esp_codec_dev_write_reg(s_dev, REG_ALC2, automatic ? ALC2_ON : 0);
+    rc |= esp_codec_dev_set_in_gain(s_dev, 3.5f + 3.0f * (float)(automatic ? AUTO_PREAMP : s_level));
     if (rc) ESP_LOGW(TAG, "could not set the microphone level");
 }
 
@@ -65,7 +69,7 @@ void mic_set_level(bool automatic, int level)
 {
     s_auto = automatic;
     s_level = level < 0 ? 0 : level >= MIC_LEVELS ? MIC_LEVELS - 1 : level;
-    if (s_run) apply();
+    if (s_run && !s_tap) apply();
 }
 
 void mic_set_voice(bool on) { s_voice = on; }
@@ -105,7 +109,7 @@ static void mic_task(void *arg)
                     : esp_codec_dev_read(s_dev, buf, BYTES) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
         if (e == ESP_ERR_NOT_FINISHED) continue;            /* a headset still connecting */
         if (e != ESP_OK) {
-            if (++bad == 50) {
+            if (++bad == 50 && !s_tap) {
                 td_rec_error_t err = TD_REC_ERR_MIC;
                 td_post(TD_EVT_REC_ERROR, &err, sizeof err);
             }
@@ -113,6 +117,8 @@ static void mic_task(void *arg)
             continue;
         }
         bad = 0;
+        const mic_tap_t tap = s_tap;
+        if (tap) { tap(buf, FRAMES); continue; }
         if (raw) {
             raw_levels((const uint8_t *)buf, (int16_t *)(void *)((uint8_t *)buf + ((raw + 3) & ~(size_t)3)));
             recorder_push_raw(buf, raw);
@@ -135,9 +141,9 @@ static void mic_task(void *arg)
     vTaskDelete(NULL);
 }
 
-esp_err_t mic_start(mic_src_t src, uint32_t raw_max_rate)
+static esp_err_t begin(mic_src_t src, uint32_t raw_max_rate, mic_tap_t tap)      /* s_lock held */
 {
-    if (s_run) return ESP_OK;
+    s_tap = tap;
     s_src = src;
     s_raw = (wav_fmt_t){ 0 };
     if (!s_done && !(s_done = xSemaphoreCreateBinary())) return ESP_ERR_NO_MEM;
@@ -155,7 +161,7 @@ esp_err_t mic_start(mic_src_t src, uint32_t raw_max_rate)
         board_amp_off();                    /* opening the codec switched it on: it would hiss at the mics */
         apply();
     }
-    vu_reset();
+    if (!tap) vu_reset();
     s_clip = false;
     /* raw: 10 ms as it comes, and behind it the same for the meters */
     buf = heap_caps_malloc(BYTES + s_raw.rate / 100 * wav_frame_bytes(&s_raw), MALLOC_CAP_SPIRAM);
@@ -173,7 +179,7 @@ fail:
     return ESP_FAIL;
 }
 
-void mic_stop(void)
+static void end(void)                        /* s_lock held */
 {
     if (!s_run) return;
     s_run = false;
@@ -181,6 +187,34 @@ void mic_stop(void)
     if (s_src == MIC_USB) usb_mic_stop();
     else if (s_src == MIC_HEADSET) bt_mic_stop();
     else esp_codec_dev_close(s_dev);
-    vu_reset();
+    if (!s_tap) vu_reset();
+    s_tap = NULL;
     deck_sounds_hold(false);
 }
+
+esp_err_t mic_start(mic_src_t src, uint32_t raw_max_rate)
+{
+    pthread_mutex_lock(&s_lock);
+    if (s_tap) end();
+    const esp_err_t e = s_run ? ESP_OK : begin(src, raw_max_rate, NULL);
+    pthread_mutex_unlock(&s_lock);
+    return e;
+}
+
+void mic_stop(void)
+{
+    pthread_mutex_lock(&s_lock);
+    if (!s_tap) end();
+    pthread_mutex_unlock(&s_lock);
+}
+
+esp_err_t mic_ear(mic_tap_t tap)
+{
+    esp_err_t e = ESP_OK;
+    pthread_mutex_lock(&s_lock);
+    if (!tap) { if (s_tap) end(); }
+    else if (s_run || (e = begin(MIC_BOARD, 0, tap)) != ESP_OK) { if (!s_run) s_tap = NULL; e = ESP_FAIL; }
+    pthread_mutex_unlock(&s_lock);
+    return e;
+}
+bool mic_ear_on(void) { return s_tap != NULL; }

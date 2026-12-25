@@ -101,6 +101,8 @@ typedef pthread_mutex_t portMUX_TYPE;
 /* queue */
 typedef struct { pthread_mutex_t m; size_t item, cap, n; uint8_t d[]; } *QueueHandle_t;
 static inline QueueHandle_t xQueueCreate(size_t cap, size_t item) { QueueHandle_t q = calloc(1, sizeof *q + cap * item); pthread_mutex_init(&q->m, NULL); q->item = item; q->cap = cap; return q; }
+#define xQueueCreateWithCaps(cap, item, caps) xQueueCreate(cap, item)
+static inline void xQueueReset(QueueHandle_t q) { pthread_mutex_lock(&q->m); q->n = 0; pthread_mutex_unlock(&q->m); }
 static inline int xQueueSend(QueueHandle_t q, const void *p, TickType_t w)
 {
     for (TickType_t t = 0;; t++) {
@@ -167,6 +169,16 @@ esp_audio_err_t esp_opus_dec_reset(void *h);
 #define esp_mp3_dec_decode esp_aac_dec_decode
 #define esp_mp3_dec_close esp_aac_dec_close
 #define esp_mp3_dec_reset(h) ((void)(h))
+#define esp_alac_dec_open esp_aac_dec_open
+#define esp_alac_dec_decode esp_aac_dec_decode
+#define esp_alac_dec_close esp_aac_dec_close
+#define esp_alac_dec_reset(h) ((void)(h))
+#define esp_vorbis_dec_open esp_aac_dec_open
+#define esp_vorbis_dec_decode esp_aac_dec_decode
+#define esp_vorbis_dec_close esp_aac_dec_close
+#define esp_vorbis_dec_reset(h) ((void)(h))
+typedef struct { uint8_t *codec_spec_info; uint32_t spec_info_len; } esp_alac_dec_cfg_t;
+typedef struct { uint8_t *info_header; uint32_t info_size; uint8_t *setup_header; uint32_t setup_size; } esp_vorbis_dec_cfg_t;
 #define ESP_SBC_MODE_STD 0
 #define ESP_SBC_MODE_MSBC 1
 esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h);

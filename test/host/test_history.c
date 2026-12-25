@@ -15,7 +15,7 @@ static void pass(uint32_t s) { hist_test_up += s; if (hist_test_now) hist_test_n
 
 static uint32_t s_n, s_last, s_back;
 static char s_path[400];
-static void told(const char *p, uint32_t order) { if (order && order < s_last) s_back++; s_last = order; s_n++; snprintf(s_path, sizeof s_path, "%s", p); }
+static void told(const char *p, const char *track, const char *artist, const char *title, uint32_t order) { (void)track; (void)artist; (void)title; if (order && order < s_last) s_back++; s_last = order; s_n++; snprintf(s_path, sizeof s_path, "%s", p); }
 static char root[300], path[400];
 static void play(const char *title, uint32_t dur_s, uint32_t heard_s)
 {
@@ -185,7 +185,7 @@ int main(int argc, char **argv)
     history_month_free(&m);
 
     /* a line cut off by a power failure costs only itself; a clock put back still sorts */
-    snprintf(p, sizeof p, "%s/History/2027-02.tsv", root);
+    snprintf(p, sizeof p, "%s/Sync/kitchen-3f2a/2027-02.tsv", root);
     FILE *f = fopen(p, "ab");
     fputs("2027-02-14\t13:0", f);
     fclose(f);
@@ -254,6 +254,13 @@ int main(int argc, char **argv)
     uint32_t before = s_last, n0 = s_n;
     play("Skip", 200, 10); play("Bonus", 200, 200); history_play_end();
     CHECK(s_n == n0 + 1 && s_last > before && !strcmp(s_path, path) && strstr(path, "Bonus"));
+    /* from something else in the room: a play like any other, at the time it began, and the line says so */
+    pass(60); n0 = s_n; before = s_last;
+    history_nearby("Bonus", "Björk", "Post", path, 200000, 3000, 20); CHECK(s_n == n0);          /* only for a moment */
+    history_nearby("Bonus", "Björk", "Post", path, 200000, 150000, 170); CHECK(s_n == n0 + 1 && s_last && !strcmp(s_path, path));
+    CHECK(history_month(2106, 12, &m));
+    { int k = 0; for (uint32_t i = 0; i < m.n; i++) if (m.e[i].kind & HIST_NEARBY) { CHECK(m.e[i].kind == (HIST_HEARD | HIST_NEARBY) && !strcmp(history_text(&m, i, HIST_TITLE), "Bonus")); k++; } CHECK(k == 1); }
+    history_month_free(&m);
     history_on_played(NULL);
     CHECK(history_clear() && !history_range(&y0, &m0, &y1, &m1));
 

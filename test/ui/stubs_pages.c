@@ -65,3 +65,8 @@ bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap)
     snprintf(about, cap, "%d  •  Album", 1994 + i);
     return true;
 }
+
+#include <stdbool.h>
+uint32_t s_printed, s_toprint;
+bool printer_count(uint32_t *done, uint32_t *all);
+bool printer_count(uint32_t *done, uint32_t *all) { *done = s_printed; *all = s_toprint; return s_toprint != 0; }

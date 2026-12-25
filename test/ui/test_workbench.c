@@ -1,12 +1,14 @@
 /* The workbench: its jobs, converting, duplicates, effects and the equalizer. */
 #include "pages.h"
 
+extern uint32_t s_printed, s_toprint;
 static void jobs(void)
 {
     static const struct { const char *file; job_kind_t kind; job_state_t state; } k[] = {
         { "Tape 12 - Rain on the roof.wav", JOB_CONVERT, JOB_DONE }, { "Interview.wav", JOB_CONVERT, JOB_RUNNING }, { "Choir.wav", JOB_CONVERT, JOB_WAITING },
         { "Song.opus", JOB_EFFECTS, JOB_WAITING }, { "Broken.wav", JOB_CONVERT, JOB_FAILED } };
-    ui_show_workbench(); run(500); shot("work_empty");
+    ui_show_workbench(); run(500); OK(!sees("Audio prints"));
+    s_printed = 320; s_toprint = 1085; run(1200); OK(sees("Audio prints: 320 of 1085")); shot("work_empty");      /* by itself */
     for (int i = 0; i < 5; i++) {
         job_t j = { .kind = k[i].kind, .state = k[i].state, .kbps = 160, .delete_source = i < 2, .source_deleted = i == 0, .permille = i == 1 ? 420 : 0, .error = RN_ERR_READ, .fx = FX_DEFAULTS };
         snprintf(j.src, sizeof j.src, TD_LIB_DIR "/%s", k[i].file);
@@ -14,6 +16,7 @@ static void jobs(void)
     }
     ui_workbench_changed(); run(300); shot("work_jobs");
     OK(sees("Interview") && sees("RETRY"));
+    s_printed = 1085; run(1200); OK(sees("Audio prints of all 1085 songs"));
 }
 
 /* WAV recordings, ticked */

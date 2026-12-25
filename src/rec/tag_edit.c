@@ -383,7 +383,7 @@ te_result_t tag_edit(const char *path, const char *journal, const char *title, c
     if (!f) return TE_BUSY;
     plan_t p = { .size = bf_size(f) };
     te_result_t rc = fmt == MF_OPUS ? plan_opus(f, &p, t, pl) : fmt == MF_FLAC ? plan_flac(f, &p, t, pl)
-                   : fmt == MF_M4A ? plan_m4a(f, &p, t, pl) : fmt == MF_WAV ? plan_wav(f, &p, t, pl)
+                   : fmt == MF_M4A || fmt == MF_ALAC ? plan_m4a(f, &p, t, pl) : fmt == MF_WAV ? plan_wav(f, &p, t, pl)
                    : fmt == MF_MP3 ? plan_mp3(f, &p, t, pl) : TE_NOT_OURS;
     if (rc == TE_OK && !journal_write(journal, path, &p)) rc = TE_ERROR;
     bool wrote = false;

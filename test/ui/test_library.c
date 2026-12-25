@@ -8,9 +8,9 @@
 /* from the list under the button at the top */
 static void view(const char *name)
 {
-    static const char *const all[] = { "ARTISTS", "ALBUMS", "GENRES", "SONGS", "SOURCES", "TAPES" };
+    static const char *const all[] = { "ARTISTS", "ALBUMS", "GENRES", "SONGS", "MOST PLAYED", "ORIGINS", "TAPES" };
     tap(218, 24); run(200);
-    for (int i = 0; i < 6; i++) if (!strcmp(name, all[i])) tap(218, 48 + 25 + 48 * i);
+    for (int i = 0; i < 7; i++) if (!strcmp(name, all[i])) tap(218, 48 + 25 + 46 * i);
 }
 
 /* a soundscape of one's own: a scene, sliders, a length, a name */
@@ -49,7 +49,7 @@ static void scapes(void)
     }
     OK(memcmp(s[0], s[1], sizeof s[0]) && memcmp(s[1], s[2], sizeof s[0]));
     ui_library_changed(); view("ALBUMS"); run(500); view("SONGS"); run(500); covers(); shot("scape_songs");
-    view("SOURCES"); run(500); covers(); shot("scape_source"); OK(sees("Soundscapes") && sees("Imported"));
+    view("ORIGINS"); run(500); covers(); shot("scape_source"); OK(sees("Soundscapes") && sees("Imported"));
     for (int i = 2; i >= 0; i--) { char p[200]; snprintf(p, sizeof p, TD_LIB_DIR "/Soundscapes/%s.scape", scene[i]); remove(p); }
 }
 
@@ -59,8 +59,16 @@ static void shelves(void)
     OK(!net_wanted().need);
     view("ARTISTS"); run(500); covers(); shot("lib_artists");
     OK(sees("Seafoam Sister") && sees("Winter Parade"));
-    tap(218, 24); run(300); OK(sees("SOURCES") && sees("TAPES")); shot("lib_views"); tap(600, 300); run(200); OK(quiet() && !sees("SOURCES"));       /* beside the list: away with it */
-    view("SOURCES"); run(500); covers(); shot("lib_sources"); OK(sees("Imported"));
+    tap(218, 24); run(300); OK(sees("ORIGINS") && sees("TAPES")); shot("lib_views"); tap(600, 300); run(200); OK(quiet() && !sees("ORIGINS"));       /* beside the list: away with it */
+    view("ORIGINS"); run(500); covers(); shot("lib_sources"); OK(sees("Imported"));
+    view("MOST PLAYED"); run(500); OK(sees("Nothing has been played yet") && !sees("A single")); shot("lib_unplayed");
+    {
+        const uint32_t a = library_find_song("Winter Parade", "Copper Harbour"), b = library_find_song("Analog Hearts", "Echo Park"); lib_track_t t;
+        NEED(library_get(a, &t)); for (uint32_t i = 1; i < 13; i++) library_heard(t.path, "", "", "", 100 + i);
+        if (b != LIB_NONE && library_get(b, &t)) library_heard(t.path, "", "", "", 300);
+        view("SONGS"); run(300); view("MOST PLAYED"); run(500); covers(); shot("lib_plays"); OK(sees("12 plays") && !sees("Nothing has been played yet"));
+        library_unheard();
+    }
     view("GENRES"); run(500);
     OK(sees("Synthwave") && sees("2 songs"));
     tap_text("Indie"); run(500); OK(sees("Echo Park") && sees("Vetrarn") && !sees("Synthwave") && sees("ADD ALL")); shot("lib_genre");
@@ -157,18 +165,18 @@ static void details(uint32_t clip)
     const uint32_t id = *WITH(uint32_t);
     NEED(library_get(id, &t) && sees(t.title)); shot("info_opens");
     NEED(media_probe(t.path, &mi) == 0);
-    ui_details_read(clip == id ? id + 1 : clip, &mi); OK(!sees("RECORDED") && !sees("DATE"));      /* of another song: too late */
-    ui_details_read(id, &mi); run(100); shot("info_read");
+    ui_details_read(clip == id ? id + 1 : clip, &mi, NULL); OK(!sees("RECORDED") && !sees("DATE"));      /* of another song: too late */
+    ui_details_read(id, &mi, NULL); run(100); shot("info_read");
     OK(sees("RECORDED") || sees("DATE"));
-    ui_details_read(id, NULL); OK(sees("It can't be read"));
+    ui_details_read(id, NULL, NULL); OK(sees("It can't be read"));
     tap_text("CLOSE"); run(100); OK(!ui_details_shown() && quiet());
-    ui_details_read(id, &mi);                                        /* it has been closed */
+    ui_details_read(id, &mi, NULL);                                        /* it has been closed */
     view("ALBUMS"); run(500);
     ui_details_open(clip); run(100); NEED(library_get(clip, &t));
     s_last = -1;
     snprintf(mi.date, sizeof mi.date, "2026-12-22T20:55:11"); snprintf(mi.source, sizeof mi.source, "KFJC 89.7");
     mi.kbps = 320; mi.vbr = true; mi.sample_rate = 44100; mi.has_cover = true;
-    ui_details_read(clip, &mi); run(100); shot("info_recording");
+    ui_details_read(clip, &mi, NULL); run(100); shot("info_recording");
     OK(!t.ours || sees("2026-12-22 20:55"));
     tap_text("NAME IT"); run(200); OK(!ui_details_shown() && ui_name_open());
     tap_text("CANCEL"); run(100);
@@ -178,6 +186,27 @@ static void details(uint32_t clip)
 
 /* FIND ART and FIND LYRICS on that note, and the covers to pick from */
 extern art_status_t test_art;
+/* a song with two files: the note is about one of them */
+static void twins(void)
+{
+    static media_info_t mi; static lib_track_t t; char c[700], to[300];
+    const uint32_t one = library_find_song("Winter Parade", "Copper Harbour");
+    NEED(library_get(one, &t));
+    snprintf(to, sizeof to, "%s/twin%s", TD_LIB_DIR, strrchr(t.path, '.')); snprintf(c, sizeof c, "cp '%s' '%s'", t.path, to);
+    NEED(system(c) == 0); const uint32_t two = library_add(to); NEED(two != LIB_NONE && media_probe(to, &mi) == 0);
+    uint32_t *f; NEED(library_files(one, &f) == 2); free(f);
+    ui_details_open(two); run(100); OK(sees("FILE 2 OF 2") && sees("PLAY"));
+    const lib_origin_t o = { .what = FROM_RADIO, .from = "WNYC", .when = "2026-12-22T20:55:11", .device = "deck-3f2a" };
+    library_heard(to, "", "", "", 50); library_heard(to, "", "", "", 90);
+    ui_details_read(two, &mi, &o); run(100); OK(sees("ORIGIN") && sees("Radio: WNYC,  2026-12-22"));
+    tap_text("FILE 2 OF 2"); run(100); OK(sees("FILE 1 OF 2") && posted(TD_EVT_UI_DETAILS) && *WITH(uint32_t) == one);
+    ui_details_read(one, &mi, &o); run(100); covers(); run(300); shot("info_two_files"); OK(sees("2 times") && sees("COPIES") && sees("Library/"));
+    tap_text("COPIES"); run(100); OK(sees("FILE 2 OF 2")); tap_text("FILE 2 OF 2"); run(100);          /* the list has the other one, and opens it */
+    tap_text("FILE 1 OF 2"); run(100); s_last = -1; tap_text(LV_SYMBOL_PLAY "  PLAY"); run(100); OK(posted(TD_EVT_UI_PLAY_TRACK) && *WITH(uint32_t) == two && !ui_details_shown());
+    library_unheard(); library_remove(to); remove(to); ui_library_changed(); run(200);
+    ui_details_open(one); run(100); OK(!sees("FILE 1") && !sees("COPIES")); tap_text("CLOSE"); run(100);
+}
+
 static void finding(uint32_t clip)
 {
     static media_info_t mi;
@@ -187,7 +216,7 @@ static void finding(uint32_t clip)
     ui_details_open(with); run(100); covers(); run(300); shot("info_cover"); OK(!sees("no cover")); tap_text("CLOSE"); run(100);
     ui_details_open(clip); run(100); covers(); run(300); OK(sees("no cover")); OK(!sees("FIND ART") && !sees("FIND LYRICS"));        /* not known yet */
     NEED(library_get(clip, &t) && media_probe(t.path, &mi) == 0);
-    ui_details_read(clip, &mi);
+    ui_details_read(clip, &mi, NULL);
     ui_details_find(clip + 1, UI_ART, FIND_CAN, NULL); run(100); OK(!sees("FIND ART"));       /* another song's */
     ui_details_find(clip, UI_WORDS, FIND_CANT, "Timed"); run(100); OK(sees("Timed") && !sees("FIND LYRICS"));
     ui_details_find(clip, UI_WORDS, FIND_CAN, "none"); ui_details_find(clip, UI_ART, FIND_CAN, NULL); run(100); shot("find_both");
@@ -339,6 +368,7 @@ int main(void)
     ui_library_changed();
     details(mic[2]);
     finding(mic[2]);
+    twins();
     names(mic[2]);
     deleting();
     several();

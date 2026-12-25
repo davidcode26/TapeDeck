@@ -40,19 +40,21 @@ static const char *const MONTHS[] = { "January", "February", "March", "April", "
 static const char *const DAYS[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
 typedef struct { lv_obj_t *box, *num, *mark, *hours, *dot; } cell_t;
-typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *rec_l, *pen; uint32_t i, id; } line_t;     /* pen: names the recording */
+typedef struct { lv_obj_t *row, *time, *title, *sub, *rec, *rec_l, *pen; uint32_t i, id; } line_t;     /* pen: names the recording; i: of the day's entries */
 
 static struct {
     lv_obj_t *scr, *onoff, *onoff_l, *back_l;
     bool      library;                       /* opened from there */
     lv_obj_t *month_l, *year_l, *total, *extra, *extra_l, *circle;
     cell_t    c[42];
-    lv_obj_t *day_l, *sum_l, *list, *space, *blank, *play;
+    lv_obj_t *day_l, *sum_l, *list, *space, *blank, *play, *recent, *recent_l;
     line_t    r[ROWS];
     hist_month_t m, loose;                   /* the month on the wall; the entries without a date */
     int       year, month, day;              /* day 0: showing the loose entries */
+    bool      latest;                        /* RECENT: the last of the day on top */
     uint32_t  gen;
     uint32_t  playing;                       /* library id */
+    struct { bool on, nearby; uint32_t id, at; char title[TD_META_STR], artist[TD_META_STR]; } now;      /* at: seconds since midnight */
 } h = { .playing = LIB_NONE };
 
 /* ---- small parts ----------------------------------------------------------------------------- */
@@ -143,7 +145,34 @@ static uint32_t library_id(const hist_month_t *m, uint32_t i)
     }
     history_full_path(m, i, p, sizeof p);
     const uint32_t id = library_find_any(p);                 /* gone: another copy of the song will do */
-    return id != LIB_NONE ? id : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
+    if (id != LIB_NONE) return id;
+    const uint32_t same = library_find_track(history_text(m, i, HIST_TRACK));
+    return same != LIB_NONE ? same : library_find_song(history_text(m, i, HIST_ARTIST), history_text(m, i, HIST_TITLE));
+}
+
+/* It came that day, and was played here. Not when it was only heard nearby: that would look as if hearing it had added it */
+static bool is_new(const hist_entry_t *e) { return e->fresh && !(e->kind & HIST_NEARBY); }
+
+/* The page has one line more than what is written down: the last one, what is on now */
+static bool has_now(void)
+{
+    struct tm t;
+    return h.now.on && h.day && app_settings()->history && today(&t) && t.tm_year + 1900 == h.year && t.tm_mon + 1 == h.month && t.tm_mday == h.day;
+}
+
+static void now_line(line_t *r)
+{
+    char t[16], sub[TD_META_STR + 40];
+    lv_obj_set_hidden(r->pen, true);
+    lv_obj_set_hidden(r->rec, true);
+    lv_obj_set_width(r->title, UI_MORE + 228);
+    lv_obj_set_width(r->sub, UI_MORE + 228);
+    clock_time(t, sizeof t, h.now.at);
+    ui_label(r->time, t);
+    ui_label(r->title, h.now.title);
+    snprintf(sub, sizeof sub, "%s%s%s", h.now.nearby ? "Nearby now" : "Playing now", *h.now.artist ? "  \xE2\x80\xA2  " : "", h.now.artist);
+    ui_label(r->sub, sub);
+    lv_obj_set_style_text_color(r->title, C_REC, 0);
 }
 
 static uint32_t page_lines(uint32_t n) { return n < 6 ? 6 : n; }          /* rule the page to the bottom */
@@ -152,23 +181,27 @@ static void diary_lines(void)
 {
     uint32_t first, n;
     const hist_month_t *m = page(&first, &n);
+    const uint32_t written = n;
+    n += has_now();
     int32_t y = lv_obj_get_scroll_y(h.list);
     uint32_t top = y > 0 ? (uint32_t)(y / ROW_H) : 0;
     for (uint32_t k = 0; k < ROWS; k++) {
         line_t *r = &h.r[k];
-        r->i = top + k;
-        const bool there = r->i < n, ruled = r->i < page_lines(n);
+        const uint32_t at = top + k;
+        const bool there = at < n, ruled = at < page_lines(n);
+        r->i = there && h.latest ? n - 1 - at : at;
         lv_obj_set_hidden(r->row, !ruled);                  /* below the end it would make the page longer, and so on for ever */
-        lv_obj_set_y(r->row, ruled ? (int32_t)(r->i * ROW_H) : 0);
+        lv_obj_set_y(r->row, ruled ? (int32_t)(at * ROW_H) : 0);
         lv_obj_set_hidden(r->time, !there);
         lv_obj_set_hidden(r->title, !there);
         lv_obj_set_hidden(r->sub, !there);
+        if (there && r->i == written) { r->id = LIB_NONE; now_line(r); continue; }
         const uint32_t id = r->id = there ? library_id(m, first + r->i) : LIB_NONE;
         const bool added = there && m->e[first + r->i].kind == HIST_ADDED, pen = there && !added && ui_name_can(id);
         lv_obj_set_hidden(r->pen, !pen);
         lv_obj_set_width(r->title, UI_MORE + (pen ? 186 : 228));
         lv_obj_set_width(r->sub, UI_MORE + (pen ? 186 : 228));
-        const bool blue = added || (there && m->e[first + r->i].fresh);       /* what came that day, also where it was played */
+        const bool blue = added || (there && is_new(&m->e[first + r->i]));    /* what came that day, also where it was played */
         lv_obj_set_hidden(r->rec, !there || !(blue || m->e[first + r->i].kind & HIST_RECORDED));
         if (!there) continue;                               /* an empty ruled line */
         const hist_entry_t *e = &m->e[first + r->i];
@@ -187,7 +220,7 @@ static void diary_lines(void)
         char sub[220];
         const char *artist = history_text(m, first + r->i, HIST_ARTIST);
         if (several) snprintf(sub, sizeof sub, "%u songs%s%s", (unsigned)e->songs, history_same_artist(m, first + r->i) ? "  \xE2\x80\xA2  " : "", history_same_artist(m, first + r->i) ? artist : "");
-        else snprintf(sub, sizeof sub, "%s%s%s", artist, *place ? "  \xE2\x80\xA2  " : "", place);
+        else snprintf(sub, sizeof sub, "%s%s%s%s", e->kind & HIST_NEARBY ? "Nearby  \xE2\x80\xA2  " : "", artist, *place ? "  \xE2\x80\xA2  " : "", place);
         ui_label(r->sub, sub);
         /* songs no longer in the library have faded */
         lv_obj_set_style_text_color(r->title, id == LIB_NONE ? C_FADED : id == h.playing && !added ? C_REC : C_INK, 0);
@@ -214,8 +247,12 @@ static void diary_show(void)
     if (taped) k += snprintf(b + k, sizeof b - (size_t)k, "%s%u %s", k ? (songs && taped && added ? " • " : "  •  ") : "", (unsigned)taped, songs && added ? "rec" : "recorded");
     if (added) snprintf(b + k, sizeof b - (size_t)k, "%s%u added", k ? (songs && taped && added ? " • " : "  •  ") : "", (unsigned)added);
     ui_label(h.sum_l, b);
+    n += has_now();
     lv_obj_set_hidden(h.blank, n > 0);
     lv_obj_set_hidden(h.play, !songs && !taped);
+    lv_obj_set_hidden(h.recent, n < 2);
+    lv_obj_set_style_bg_color(h.recent, h.latest ? C_MARKER : C_PAPER, 0);
+    lv_obj_set_style_text_color(h.recent_l, h.latest ? C_INK : C_PENCIL, 0);
     lv_obj_set_height(h.space, (int32_t)(page_lines(n) * ROW_H));
     lv_obj_update_layout(h.list);
     lv_obj_scroll_to_y(h.list, 0, LV_ANIM_OFF);
@@ -223,6 +260,7 @@ static void diary_show(void)
 }
 
 static void on_scroll(lv_event_t *e) { (void)e; diary_lines(); }
+static void on_recent(lv_event_t *e) { (void)e; h.latest = !h.latest; diary_show(); }
 
 static void play_these(td_list_req_t *r)
 {
@@ -260,7 +298,7 @@ static uint32_t came_with(const hist_month_t *m, uint32_t first, uint32_t n, uin
 {
     char p[400];
     const uint32_t id = library_id(m, first + i);
-    if (!m->e[first + i].fresh || id == LIB_NONE) return UINT32_MAX;
+    if (!is_new(&m->e[first + i]) || id == LIB_NONE) return UINT32_MAX;
     for (uint32_t a = first; a < first + n; a++) {
         if (m->e[a].kind != HIST_ADDED || m->e[a].songs < 2) continue;
         for (uint32_t k = 0; k < m->e[a].songs; k++) {
@@ -271,7 +309,8 @@ static uint32_t came_with(const hist_month_t *m, uint32_t first, uint32_t n, uin
     return UINT32_MAX;
 }
 
-/* plays the day in the order it was heard, from the tapped song on; each song once */
+/* plays the day in the order it was heard, also when it is shown the other way round: an album must not run backwards. From the
+ * tapped song on; each song once */
 static void play_from(uint32_t start)
 {
     uint32_t first, n;
@@ -296,6 +335,11 @@ static void on_line(lv_event_t *e)
     const line_t *r = lv_event_get_user_data(e);
     uint32_t first, n;
     const hist_month_t *m = page(&first, &n);
+    if (r->i == n && has_now()) {                            /* it is on: to the deck. What plays in the room can be played here */
+        if (!h.now.nearby) td_post(TD_EVT_UI_DECK, NULL, 0);
+        else if (h.now.id != LIB_NONE) td_post(TD_EVT_UI_PLAY_TRACK, &h.now.id, sizeof h.now.id);
+        return;
+    }
     if (r->i >= n) return;
     if (m->e[first + r->i].kind == HIST_ADDED) { play_added(m, first + r->i, LIB_NONE); return; }
     const uint32_t with = came_with(m, first, n, r->i);      /* it says ADDED as well: on with its album, not with the day */
@@ -379,20 +423,26 @@ static int good_day(int year, int month)
     return h.m.n ? h.m.e[h.m.n - 1].day : 1;
 }
 
-static void on_turn(lv_event_t *e)
+/* today begins with what was just heard, any other day with its morning */
+static void turn_to(int day)
 {
-    int v = h.year * 12 + h.month - 1 + (int)(intptr_t)lv_event_get_user_data(e);
-    go(v / 12, v % 12 + 1, 1);
-    h.day = good_day(h.year, h.month);
+    struct tm t;
+    h.day = day;
+    h.latest = day && today(&t) && t.tm_year + 1900 == h.year && t.tm_mon + 1 == h.month && t.tm_mday == day;
     place_circle();
     diary_show();
 }
 
+static void on_turn(lv_event_t *e)
+{
+    int v = h.year * 12 + h.month - 1 + (int)(intptr_t)lv_event_get_user_data(e);
+    go(v / 12, v % 12 + 1, 1);
+    turn_to(good_day(h.year, h.month));
+}
+
 static void on_day(lv_event_t *e)
 {
-    h.day = (int)(intptr_t)lv_event_get_user_data(e) - hist_weekday(h.year, h.month, 1) + 1;
-    place_circle();
-    diary_show();
+    turn_to((int)(intptr_t)lv_event_get_user_data(e) - hist_weekday(h.year, h.month, 1) + 1);
 }
 
 static void on_extra(lv_event_t *e)
@@ -401,9 +451,7 @@ static void on_extra(lv_event_t *e)
     if (!clock_is_set()) { ui_clock_open(h.scr); return; }
     history_month_free(&h.loose);
     if (!history_month(0, 0, &h.loose)) return;
-    h.day = 0;
-    place_circle();
-    diary_show();
+    turn_to(0);
 }
 
 /* ---- top bar ------------------------------------------------------------------------------------------- */
@@ -435,11 +483,15 @@ static void on_timer(lv_timer_t *t)
     (void)t;
     if (lv_screen_active() != h.scr || h.gen == history_generation() || lv_obj_is_scrolling(h.list)) return;
     int32_t y = lv_obj_get_scroll_y(h.list);
+    uint32_t first, was, n;
+    page(&first, &was);
     if (!h.day) {
         history_month_free(&h.loose);
         if (!history_month(0, 0, &h.loose)) history_month_free(&h.loose);
     }
     go(h.year, h.month, h.day);
+    page(&first, &n);
+    if (h.latest && y > 0 && n > was) y += (int32_t)((n - was) * ROW_H);      /* new ones came in above */
     lv_obj_scroll_to_y(h.list, y, LV_ANIM_OFF);             /* stay on the line being read */
 }
 
@@ -447,6 +499,31 @@ void ui_history_mark_playing(uint32_t id)
 {
     h.playing = id;
     if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines();
+}
+
+void ui_history_now(const char *title, const char *artist, uint32_t id, bool nearby)
+{
+    if (!title && h.now.nearby != nearby) return;
+    const bool had = has_now();
+    /* the radio says it again when it knows more about it: that is still the same song */
+    const bool same = title && h.now.on && id == LIB_NONE && h.now.id == id && !strcmp(title, h.now.title) && !strcmp(artist, h.now.artist);
+    h.now.on = title != NULL;
+    h.now.nearby = nearby;
+    if (title && !same) {
+        struct tm t;
+        h.now.id = id;
+        h.now.at = today(&t) ? (uint32_t)(t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec) : 0;
+        snprintf(h.now.title, sizeof h.now.title, "%s", title);
+        snprintf(h.now.artist, sizeof h.now.artist, "%s", artist);
+    }
+    if (!h.scr || !h.year || lv_screen_active() != h.scr) return;
+    const int more = (int)has_now() - (int)had;
+    if (!more || lv_obj_is_scrolling(h.list)) { diary_lines(); return; }
+    int32_t y = lv_obj_get_scroll_y(h.list);
+    diary_show();
+    if (h.latest && y > 0) y += more * ROW_H;                /* it is the one on top */
+    lv_obj_scroll_to_y(h.list, y > 0 ? y : 0, LV_ANIM_OFF);
+    diary_lines();
 }
 
 void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() == h.scr) diary_lines(); }
@@ -460,13 +537,12 @@ void ui_history_open(bool library)
     if (today(&t)) { y = t.tm_year + 1900; m = t.tm_mon + 1; }
     else if (!history_range(&y0, &m0, &y, &m)) { y = 2026; m = 1; }
     go(y, m, 1);
-    h.day = good_day(h.year, h.month);
+    int day = good_day(h.year, h.month);
     if (!clock_is_set() && history_has_undated()) {
         history_month_free(&h.loose);
-        if (history_month(0, 0, &h.loose)) h.day = 0;
+        if (history_month(0, 0, &h.loose)) day = 0;
     }
-    place_circle();
-    diary_show();
+    turn_to(day);
 }
 
 /* ---- build ------------------------------------------------------------------------------------------------- */
@@ -556,7 +632,10 @@ static void build_diary(void)
         lv_obj_center(text(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_TEXT_ALIGN_CENTER, LV_SYMBOL_EDIT));
     }
     h.blank = text(p, 86, 74, 228 + UI_MORE, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
-    h.play = button(p, 78, 354, 166, 34, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  PLAY THIS DAY", NULL, on_play, NULL);
+    h.play = button(p, 14, 354, 166, 34, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  PLAY THIS DAY", NULL, on_play, NULL);
+    h.recent = button(p, 204 + UI_MORE, 354, 104, 34, C_PAPER, C_PENCIL, &lv_font_montserrat_14, "RECENT", &h.recent_l, on_recent, NULL);
+    lv_obj_set_style_border_width(h.recent, 1, 0);
+    lv_obj_set_style_border_color(h.recent, C_FADED, 0);
     /* ribbon bookmark */
     box(h.scr, 754 + UI_MORE, 54, 14, 58, lv_color_hex(0xB3231D), 0);
     box(h.scr, 764 + UI_MORE, 54, 4, 58, lv_color_hex(0x8C1A15), 0);

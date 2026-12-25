@@ -26,7 +26,7 @@ int main(int argc, char **argv)
     t0 = now();
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 20000 && library_probe_count() == 0);
     printf("next start %.0f ms (index + looking at every folder)\n", now() - t0);
-    CHECK((heap() - h0) / 20000 < 280);           /* 272 with 64-bit pointers; about 30 less on the board */
+    CHECK((heap() - h0) / 20000 < 235);           /* with 64-bit pointers; less on the board */
 
     lib_shelf_t s, in;
     static const char *const nm[] = { "artists", "albums", "genres", "songs" };
@@ -66,7 +66,7 @@ int main(int argc, char **argv)
     /* shuffle, with every other song heard, higher ids later: unheard ones first, the latest far back */
     char *paths = malloc(20000 * 256);
     for (uint32_t i = 0; i < 20000; i++) { lib_track_t t; CHECK(library_get(i, &t)); snprintf(paths + i * 256, 256, "%s", t.path); }
-    for (uint32_t i = 0; i < 20000; i += 2) library_heard(paths + i * 256, 1000 + i);
+    for (uint32_t i = 0; i < 20000; i += 2) library_heard(paths + i * 256, "", "", "", 1000 + i);
     t0 = now();
     CHECK(library_queue(q, 20000, true, 9, LIB_NONE) == 20000);
     printf("and by when they were heard in %.1f ms\n", now() - t0);
@@ -83,8 +83,8 @@ int main(int argc, char **argv)
     CHECK(early == 0 && first > 10000);
     for (int i = 0; i < 3; i++) CHECK(sum[i] / cnt[i] < sum[i + 1] / cnt[i + 1]);
     /* everything heard, one just now: a small list keeps it back too, whatever the seed */
-    for (uint32_t i = 1; i < 20000; i += 2) library_heard(paths + i * 256, 500 + i);
-    library_heard(paths + 40 * 256, 0);
+    for (uint32_t i = 1; i < 20000; i += 2) library_heard(paths + i * 256, "", "", "", 500 + i);
+    library_heard(paths + 40 * 256, "", "", "", 0);
     uint32_t firsts = 0;
     for (uint32_t s = 1; s <= 200; s++) {
         for (uint32_t i = 0; i < 80; i++) q[i] = i;

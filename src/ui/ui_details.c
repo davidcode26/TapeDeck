@@ -8,6 +8,7 @@
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define C_NOTE   lv_color_hex(0xF7F1E1)      /* the paper of ui_delete.c */
@@ -16,6 +17,7 @@
 #define NOTE_W 620
 #define NOTE_H 432
 #define ROW_H 22
+#define COPY_H 32                            /* to be tapped */
 #define BTN_W 134
 #define VAL_X 96
 #define PIC_X (NOTE_W - 24 - THUMB_L)      /* the cover, right of the first rows */
@@ -93,6 +95,20 @@ static void close_it(void)
     s.over = s.rows = s.text[0] = s.text[1] = NULL;
 }
 static void on_close(lv_event_t *e) { (void)e; close_it(); }
+static void on_play(lv_event_t *e) { (void)e; const uint32_t id = s.id; close_it(); td_post(TD_EVT_UI_PLAY_TRACK, &id, sizeof id); }
+static void on_copy(lv_event_t *e) { const uint32_t id = (uint32_t)(uintptr_t)lv_event_get_user_data(e); close_it(); ui_details_open(id); }
+static void on_next(lv_event_t *e)                          /* the song's next file */
+{
+    (void)e;
+    uint32_t *f, at = 0;
+    const uint32_t n = library_files(s.id, &f);
+    while (at < n && f[at] != s.id) at++;
+    const uint32_t id = n ? f[(at + 1) % n] : LIB_NONE;
+    free(f);
+    if (id == LIB_NONE || id == s.id) return;
+    close_it();
+    ui_details_open(id);
+}
 static void on_name(lv_event_t *e) { (void)e; close_it(); ui_name_song(s.id); }
 
 /* v "": the file doesn't say */
@@ -107,10 +123,15 @@ static lv_obj_t *row(const char *what, const char *v, bool wrap)
     return l;
 }
 
-static void sound(char *out, size_t cap, const media_info_t *mi)
+static const char *format_name(uint8_t f)
 {
     static const char *const names[] = { "", "AAC (M4A)", "Opus", "MP3", "WAV", "FLAC" };
-    int k = snprintf(out, cap, "%s", s.t.format < sizeof names / sizeof *names ? names[s.t.format] : "");
+    return f < sizeof names / sizeof *names ? names[f] : "";
+}
+
+static void sound(char *out, size_t cap, const media_info_t *mi)
+{
+    int k = snprintf(out, cap, "%s", format_name(s.t.format));
     if (!mi) return;
 #define MORE(...) do { if ((size_t)k < cap) k += snprintf(out + k, cap - (size_t)k, "  •  " __VA_ARGS__); } while (0)
     if (mi->kbps) MORE("%u kbps%s", (unsigned)mi->kbps, mi->vbr ? " on average" : "");
@@ -125,7 +146,57 @@ static void sound(char *out, size_t cap, const media_info_t *mi)
 #undef MORE
 }
 
-static void fill(const media_info_t *mi, bool failed)
+/* how it came here first; else what this file says of itself */
+static void origin_row(const media_info_t *mi, const lib_origin_t *o)
+{
+    static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Made by the deck" };
+    const uint8_t k = o && o->what ? o->what : s.t.from < FROM_KINDS ? s.t.from : 0;
+    const char *of = o && o->from[0] ? o->from : mi->source;
+    char b[200], when[24] = "";
+    if (o) { snprintf(when, sizeof when, "%s", o->when); if (strlen(when) > 10) when[10] = 0; }
+    if (!k && !of[0]) return;
+    snprintf(b, sizeof b, "%s%s%s%s%s", how[k], k && of[0] ? ": " : "", of, when[0] ? ",  " : "", when);
+    row("ORIGIN", b, false);
+}
+
+static int length(char *b, size_t cap, const lib_track_t *t)
+{
+    int k = (int)strlen(ui_clock(b, cap, t->duration_ms));
+    if (t->size && t->size < 1000000) k += snprintf(b + k, cap - (size_t)k, "  •  %u KB", (unsigned)(t->size / 1000));
+    else if (t->size) k += snprintf(b + k, cap - (size_t)k, "  •  %u.%u MB", (unsigned)(t->size / 1000000), (unsigned)(t->size / 100000 % 10));
+    return k;
+}
+
+/* The other files of this recording, found by their sound or their ID. A tap opens one */
+static void copies(void)
+{
+    uint32_t *f;
+    const uint32_t n = library_files(s.id, &f);
+    lib_track_t *t = n > 1 ? malloc(sizeof *t) : NULL;
+    bool first = true;
+    for (uint32_t i = 0; t && i < n; i++) {
+        if (f[i] == s.id || !library_look(f[i], t)) continue;
+        char b[320];
+        const bool other = strcmp(t->title, s.t.title) != 0;                  /* it is called something else there */
+        int k = snprintf(b, sizeof b, "%s%s%s  •  %s  •  ", other ? t->title : "", other ? "  •  " : "", t->album[0] ? t->album : "No album", t->served ? "Music server" : format_name(t->format));
+        if (k < (int)sizeof b - 40) length(b + k, sizeof b - (size_t)k, t);
+        const int w = s.y < THUMB_L ? PIC_X - 24 - 8 : NOTE_W - 48;            /* beside the cover */
+        lv_obj_t *r = up_box(s.rows, 0, s.y, w, COPY_H, C_PENCIL, 4);
+        lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(r, LV_OPA_30, LV_STATE_PRESSED);
+        lv_obj_set_clickable(r, true);
+        lv_obj_add_event_cb(r, on_copy, LV_EVENT_CLICKED, (void *)(uintptr_t)f[i]);
+        if (first) up_text(r, 0, 8, VAL_X - 4, &lv_font_montserrat_14, C_PENCIL, "COPIES");
+        up_text(r, VAL_X, 8, w - VAL_X - 24, &lv_font_montserrat_14, C_INK, b);
+        up_text(r, w - 18, 8, 16, &lv_font_montserrat_14, C_PENCIL, LV_SYMBOL_RIGHT);
+        first = false;
+        s.y += COPY_H;
+    }
+    free(t);
+    free(f);
+}
+
+static void fill(const media_info_t *mi, const lib_origin_t *origin, bool failed)
 {
     const lib_track_t *t = &s.t;
     char b[200];
@@ -141,41 +212,40 @@ static void fill(const media_info_t *mi, bool failed)
         snprintf(b, sizeof b, "%s", mi->date);
         if (strlen(b) > 10) { if (t->ours && b[10] == 'T') { b[10] = ' '; b[16] = 0; } else b[10] = 0; }     /* 2026-12-22T20:55:11 */
         row(t->ours ? "RECORDED" : "DATE", b, false);
-        static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Made by the deck" };
-        char from[90];
-        const uint8_t k = t->from < FROM_KINDS ? t->from : 0;
-        if (k || mi->source[0]) { snprintf(from, sizeof from, "%s%s%s", how[k], k && mi->source[0] ? ": " : "", mi->source); row("FROM", from, false); }
+        origin_row(mi, origin);
     }
     if (t->place[0] && !t->served) row("PLACE", t->place, false);
+    if (t->plays) { snprintf(b, sizeof b, "%u time%s", (unsigned)t->plays, t->plays == 1 ? "" : "s"); row("PLAYED", b, false); }
     if (t->partial) row("NOTE", "Only a part of the song", false);
     sound(b, sizeof b, mi);
     row("FORMAT", b, false);
-    const int k = (int)strlen(ui_clock(b, sizeof b, t->duration_ms));
-    if (t->size && t->size < 1000000) snprintf(b + k, sizeof b - (size_t)k, "  •  %u KB", (unsigned)(t->size / 1000));
-    else if (t->size) snprintf(b + k, sizeof b - (size_t)k, "  •  %u.%u MB", (unsigned)(t->size / 1000000), (unsigned)(t->size / 100000 % 10));
+    length(b, sizeof b, t);
     row("LENGTH", b, false);
+    copies();
     if (mi) {
         s.text[UI_ART] = row("COVER", mi->has_cover ? "In the file" : "", false);
         s.text[UI_WORDS] = row("LYRICS", "", false);
     }
     if (t->served) row("FILE", "On the music server", false);
     else if (failed) row("FILE", "It can't be read", false);
-    else {
+    else if (t->path[0]) {                                   /* it comes with the rest, from the card */
         const char *p = strstr(t->path, "/Library/");
         row("FILE", p ? p + 1 : t->path, true);
     }
 }
 
-/* the buttons at the bottom, from the left; CLOSE stays on the right */
-static lv_obj_t *button(lv_obj_t *note, int at, const char *t, lv_obj_t **l, lv_event_cb_t cb, void *arg)
+static lv_obj_t *key(lv_obj_t *note, int x, int y, int w, const char *t, lv_obj_t **l, lv_event_cb_t cb, void *arg)
 {
-    lv_obj_t *b = up_button(note, 24 + at * (BTN_W + 12), 376, BTN_W, 42, t, l, cb, arg);
+    lv_obj_t *b = up_button(note, x, y, w, 42, t, l, cb, arg);
     lv_obj_set_style_bg_color(b, C_INK, 0);
     lv_obj_set_style_bg_color(b, C_PENCIL, LV_STATE_DISABLED);
     lv_obj_set_style_border_width(b, 0, 0);
     lv_obj_set_style_text_color(*l, C_NOTE, 0);
     return b;
 }
+
+/* the buttons at the bottom, from the left; CLOSE stays on the right */
+static lv_obj_t *button(lv_obj_t *note, int at, const char *t, lv_obj_t **l, lv_event_cb_t cb, void *arg) { return key(note, 24 + at * (BTN_W + 12), 376, BTN_W, t, l, cb, arg); }
 
 static void on_find(lv_event_t *e)
 {
@@ -197,7 +267,7 @@ void ui_details_find(uint32_t id, ui_what_t what, ui_find_t find, const char *te
 
 void ui_details_open(uint32_t id)
 {
-    if (s.over || !library_get(id, &s.t)) return;
+    if (s.over || !library_look(id, &s.t)) return;
     s.id = id;
     s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
     lv_obj_move_to_index(s.over, 0);                         /* under the dark screen */
@@ -206,11 +276,25 @@ void ui_details_open(uint32_t id)
     lv_obj_add_event_cb(s.over, on_close, LV_EVENT_CLICKED, NULL);       /* beside the note puts it away, too */
     lv_obj_t *note = up_box(s.over, (UI_W - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
     lv_obj_set_clickable(note, true);
-    up_text(note, 24, 18, NOTE_W - 48, &lv_font_montserrat_20, C_INK, s.t.title);
-    up_text(note, 24, 46, NOTE_W - 48, &lv_font_montserrat_14, C_PENCIL, s.t.artist[0] ? s.t.artist : "Unknown Artist");
+    /* a song with several files: the note is about one of them, with a key for the next, and one to play just this one */
+    uint32_t *f, nf = library_files(id, &f), nth = 0;
+    while (nth < nf && f[nth] != id) nth++;
+    free(f);
+    if (nf > 1) {
+        char b[40];
+        lv_obj_t *l;
+        snprintf(b, sizeof b, "FILE %u OF %u  " LV_SYMBOL_RIGHT, (unsigned)(nth + 1), (unsigned)nf);
+        key(note, NOTE_W - 24 - 254, 18, 150, b, &l, on_next, NULL);
+        key(note, NOTE_W - 24 - 92, 18, 92, LV_SYMBOL_PLAY "  PLAY", &l, on_play, NULL);
+    }
+    const int names = NOTE_W - 48 - (nf > 1 ? 266 : 0);
+    up_text(note, 24, 18, names, &lv_font_montserrat_20, C_INK, s.t.title);
+    up_text(note, 24, 46, names, &lv_font_montserrat_14, C_PENCIL, s.t.artist[0] ? s.t.artist : "Unknown Artist");
     up_box(note, 24, 72, NOTE_W - 48, 1, lv_color_hex(0xC9BBA0), 0);
     s.rows = up_box(note, 24, 82, NOTE_W - 48, 286, C_NOTE, 0);
-    lv_obj_set_clickable(s.rows, false);
+    lv_obj_set_scrollable(s.rows, true);                     /* a song with many files */
+    lv_obj_set_scroll_dir(s.rows, LV_DIR_VER);
+    lv_obj_set_clickable(s.rows, true);
     picture_make(note);
     lv_obj_t *l;
     int at = 0;
@@ -219,13 +303,18 @@ void ui_details_open(uint32_t id)
     s.find[UI_WORDS] = button(note, at, "FIND LYRICS", &s.find_l[UI_WORDS], on_find, (void *)(intptr_t)UI_WORDS);
     for (int i = 0; i < 2; i++) { lv_obj_set_hidden(s.find[i], true); s.can[i] = FIND_CANT; }      /* until the song has been looked at */
     button(note, 3, "CLOSE", &l, on_close, NULL);
-    fill(NULL, false);
+    fill(NULL, NULL, false);
     if (!s.t.served) td_post(TD_EVT_UI_DETAILS, &id, sizeof id);
 }
 
-void ui_details_read(uint32_t id, const media_info_t *mi)
+void ui_details_read(uint32_t id, const media_info_t *mi, const lib_origin_t *origin)
 {
+    char path[LIB_PATH_MAX];
+    library_path(id, path);
     board_display_lock(0);
-    if (s.over && s.id == id) fill(mi, !mi);                 /* it may be closed again, or another's */
+    if (s.over && s.id == id) {                              /* it may be closed again, or another's */
+        if (!s.t.served) snprintf(s.t.path, sizeof s.t.path, "%s", path);
+        fill(mi, origin, !mi);
+    }
     board_display_unlock();
 }

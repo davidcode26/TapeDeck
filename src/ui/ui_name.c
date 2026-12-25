@@ -28,7 +28,7 @@ static struct {
 bool ui_name_can(uint32_t id)
 {
     static lib_track_t t;                    /* under the display lock */
-    return id != LIB_NONE && library_get(id, &t) && t.ours;
+    return id != LIB_NONE && library_look(id, &t) && t.ours;
 }
 
 /* a title the recorder made up: "2026-12-22 19.30.05", "Track 07" */

@@ -1,7 +1,7 @@
+# 16 MB: all of it for the two firmwares, of which one runs while an update goes into the other. The bootloader (0x2000) and this
+# table (0x8000) come first; an app can only begin at a multiple of 0x10000. nvs: settings, Wi-Fi, paired devices. otadata: which one runs
 # Name,    Type, SubType,  Offset,   Size,    Flags
 nvs,       data, nvs,      0x9000,   0x6000,
 otadata,   data, ota,      0xF000,   0x2000,
-phy_init,  data, phy,      0x11000,  0x1000,
-ota_0,     app,  ota_0,    0x20000,  0x500000,
-ota_1,     app,  ota_1,    0x520000, 0x500000,
-assets,    data, littlefs, 0xA20000, 0x5E0000,
+ota_0,     app,  ota_0,    0x20000,  0x7F0000,
+ota_1,     app,  ota_1,    0x810000, 0x7F0000,

@@ -142,6 +142,24 @@ static wav_info_t slurp(const char *path, uint8_t **d, size_t *n)
     return w;
 }
 
+/* audio/ear listens in: no meters, no recorder, no monitor, and it gives way */
+static _Atomic int s_taps;
+static void tap(const int16_t *pcm, size_t frames) { (void)pcm; CHECK(frames == 960 || frames == 480); s_taps++; }
+static void ear(void)
+{
+    const int off = s_amp_off;
+    CHECK(mic_ear(tap) == 0 && mic_ear_on() && s_opened == 1 && s_held && s_amp_off == off + 1 && mic_ear(tap) != 0);
+    s_loud = true; blocks(20); s_loud = false;
+    CHECK(s_taps >= 19 && !s_vu && !mic_clipped());
+    s_go = true; mic_stop(); CHECK(mic_ear_on());                             /* whoever stops recording doesn't mean the ear */
+    mic_ear(NULL); mic_ear(NULL); CHECK(!mic_ear_on() && !s_opened && !s_held);
+    CHECK(mic_ear(tap) == 0 && mic_start(MIC_BOARD, 0) == 0 && !mic_ear_on() && s_opened == 1);
+    const int n = s_taps; s_go = false; usleep(3000); blocks(20); CHECK(s_taps == n && mic_ear(tap) != 0 && !mic_ear_on());
+    mic_ear(NULL); CHECK(s_opened == 1);
+    s_go = true; mic_stop(); CHECK(!s_opened && !s_held);
+    s_go = false; s_amp_off = 0; s_vu = 0;
+}
+
 int main(void)
 {
     s_go = false;
@@ -161,6 +179,7 @@ int main(void)
     return 0;
 #endif
 
+    ear();
     /* ready to record: meters move, nothing is written, the level can be set either way */
     mic_set_level(true, 0);
     CHECK(mic_start(MIC_BOARD, 0) == 0 && s_opened == 1 && s_amp_off == 1);

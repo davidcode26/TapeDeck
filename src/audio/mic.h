@@ -5,6 +5,8 @@
  * the speaker amplifier is off.
  */
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 #include "rec/wav_file.h"
 
@@ -16,6 +18,11 @@ typedef enum { MIC_BOARD, MIC_USB, MIC_HEADSET } mic_src_t;
 esp_err_t mic_start(mic_src_t src, uint32_t raw_max_rate);
 wav_fmt_t mic_raw_format(void);
 void      mic_stop(void);
+/* The on-board microphones for audio/ear: 48 kHz stereo to tap, from the microphones' task, and nothing to the meters or the recorder.
+ * Not while they are used, and mic_start takes them away, as the speaker does with mic_ear(NULL). NULL: no more */
+typedef void (*mic_tap_t)(const int16_t *pcm, size_t frames);
+esp_err_t mic_ear(mic_tap_t tap);
+bool      mic_ear_on(void);
 /* automatic: the codec chip (others: audio/usb_pcm) rides the gain. Otherwise it stays at `level`. Works while running. */
 void      mic_set_level(bool automatic, int level);
 /* Noise reduction for speech (audio/denoise): the recorder then gets 16 kHz mono. Not while a tape runs. */

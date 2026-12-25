@@ -14,7 +14,7 @@ python3 -I "$ROOT/tools/version/stamp.py"
 # a header of each name the code asks for, all leading to chip.h
 for h in esp_app_desc esp_check esp_codec_dev esp_crt_bundle esp_err esp_event esp_heap_caps esp_idf_version esp_log esp_netif esp_netif_sntp esp_ota_ops esp_partition \
          esp_pm esp_random esp_sleep esp_system esp_timer esp_tls esp_wifi nvs nvs_flash driver/gpio freertos/FreeRTOS freertos/task freertos/semphr freertos/queue \
-         freertos/ringbuf freertos/stream_buffer freertos/event_groups freertos/idf_additions; do
+         freertos/ringbuf freertos/stream_buffer freertos/event_groups freertos/idf_additions soc/soc_caps; do
   mkdir -p "$OUT/chip/$(dirname $h)"
   [ -f "$OUT/chip/$h.h" ] || printf '#pragma once\n#include "%s/chip.h"\n' "$HERE" > "$OUT/chip/$h.h"
 done

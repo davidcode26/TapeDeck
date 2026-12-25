@@ -20,6 +20,17 @@ static void keys(void)
     tap_text("RADIO"); OK(posted(TD_EVT_UI_RADIO));
 }
 
+/* the song that is on in the room: its name stays, under what passes by, until it is over */
+static void heard(void)
+{
+    ui_heard("Heard nearby: Paper Lanterns by Juniper Heights"); run(7000); OK(sees("Paper Lanterns")); shot("deck_heard");
+    ui_flash("VOLUME 50%"); run(300); OK(sees("VOLUME 50%") && !sees("Paper Lanterns")); run(6000); OK(sees("Paper Lanterns"));
+    ui_heard(NULL); run(300); OK(!sees("Paper Lanterns"));
+    ui_heard("Heard nearby: Paper Lanterns by Juniper Heights"); run(300);
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_show_browse(); run(400); ui_show_deck_anim(); run(400); OK(sees("Heard nearby: Paper Lanterns"));      /* to the library and back */
+    state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(!sees("Paper Lanterns")); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("Paper Lanterns"));
+}
+
 /* another speaker, without leaving the deck */
 static void speaker(void)
 {
@@ -449,6 +460,7 @@ int main(void)
 {
     start();
     keys();
+    heard();
     speaker();
     source();
     key_lights(); repeat_key();

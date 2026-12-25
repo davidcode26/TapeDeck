@@ -122,7 +122,8 @@ so the percentage may be off until it matches the battery.
 | `stations` | 0 | 3 | Asks the station directory |
 | `lyrics` | 0 | 3 | Fetches timed lyrics |
 | `libscan`, `sounds`, `power` | 0 | 2 | Library scan, deck sounds, when to sleep |
-| `jobs` | 1 | 0 | Workbench: converting and effects, only with time nobody else wants |
+| `ear` | 1 | 2 | Listens to the room and looks up the song, if that is switched on |
+| `jobs` | 1 | 1 | Workbench, and the prints of the songs: only with time nobody else wants. (Not 0: that is the idle task's, and the two would take turns) |
 
 The operating system is FreeRTOS as it comes with ESP-IDF, on both cores, with strict priorities.
 
@@ -364,7 +365,12 @@ default).
 │       ├── 01 <Title>.tdmeta.json     (optional sidecar, see §10.3)
 │       └── cover.jpg
 ├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions, "Tape NN Name" once named | mixes saved on the carousel)
-├── History/2026-12.tsv                 (what was played and recorded, one file a month, §6.7)
+├── device.txt                         (this deck's name for its files, such as deck-3f2a)
+├── Sync/<device>/2026-12.tsv          (what was played and recorded, one file a month, §6.7)
+├── Sync/<device>/songs.tsv            (the IDs of the songs and files, and how each came here, §6.8)
+├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
+├── Tables/prints.tbl                 (what each song sounds like, about 11 KB a song; deleted, it is made again, which takes long)
+├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
 ├── Stems/                              (reserved for the separation companion, §10.3)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
@@ -400,7 +406,7 @@ default).
   ever added to, so a power cut costs at most the last entry. At boot it is loaded, then a
   background scan compares it with the card and reads the tags of new or changed files only.
   Playing and browsing work meanwhile; the scan waits while recording. In memory a song takes about
-  270 bytes (names shared by many songs are stored once), and 3 MB of PSRAM is always left free;
+  205 bytes (names shared by many songs are stored once; paths stay on the card, in `index.bin`), and 3 MB of PSRAM is always left free;
   if a library doesn't fit, the deck says how many songs it holds. Measured on a Mac with 20,000
   MP3s; speed on the board is not measured yet.
 - **Source:** every song is from the radio, a music server, Bluetooth, imported, or live (on-board, USB or headset microphone). Recordings carry it as a tag (`TAPEDECK_FROM`, `TXXX:FROM`,
@@ -496,8 +502,10 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
   plays it and nothing is recorded, before any other job and also when the list is paused. Taken off the list before that, it comes back. A tape with its songs is one job: its
   playlist moves to `.jobs/tapeN.m3u8` first, so what is recorded on a tape of that name afterwards is safe, and each song leaves that list as it is deleted. A power cut
   resumes it. A file that can't be deleted within five minutes is reported and shown again.
-- **Out of the way:** lowest priority. It stops while recording, and while playback has less queued than it should,
-  resuming once playback has been well for a while.
+- **Out of the way:** lowest priority, so it goes on while the deck plays and records with whatever they leave. The card has no priorities: `app/disk` counts
+  how long it is busy for the background and for the rest, and the background waits when that is more than 70 % together. Labels and deleting still wait for the end of a recording.
+- **Prints** (`work/printer`): with nothing on the list the same task makes the print of each song, for finding copies and for *nearby* (`docs/SYNC.md` §2). The workbench shows how far it is: *Audio prints: 320 of 1085 songs*.
+  Copies become one song of the library: plays are counted together and the best file plays. Every file stays, on its album.
 - **Power cuts:** work happens in `/TapeDeck/.jobs/` and moves into place when done; an interrupted job starts again.
 
 ---
@@ -581,7 +589,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 - **Copying** (`server/server`): `download` gives the original file. Refused, `stream` with `format=raw` gives the same, and the deck stops asking for downloads until the next login or restart.
   What the deck doesn't play comes as MP3 from `stream` with `format=mp3`. An error in place of a file is recognised by its first bytes, and every file is opened and looked through before it goes into the library.
 - **Interrupted**, it goes on with an HTTP `Range`, or from the beginning if the server doesn't know those; five tries without getting further end it. A file whose length was announced must have that length.
-- **In the background:** one task at low priority, which stops while recording and while the player's lead is short (as the workbench does), and leaves 32 MB on the card. Files grow in `.get/` and are renamed into `Library/<Artist>/<Album>/`.
+- **In the background:** one task at low priority, which stops while recording and while the player's lead is short, and leaves 32 MB on the card. Files grow in `.get/` and are renamed into `Library/<Artist>/<Album>/`.
   A song is there already if that name is, with any of the deck's file types. The list, up to 100 albums or songs, is in memory only.
 - **The way into the house** stays shut (`radio/fetch`): a server out there can't redirect the deck to an address at home.
 - **To check on hardware:** speed to the card, streaming and copying while playing to a Bluetooth speaker (one antenna), and free internal memory with https.
@@ -658,9 +666,11 @@ A six-sided cassette rack on a turntable, seen from the front, seven tapes to a 
 - **DECK** at the top left goes to the deck from anywhere in the library, **BACK** one step.
 - **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
 - **History** goes back to the library when it was opened there, else to the deck.
-- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, SOURCES, or TAPES (recording sessions and saved mixes), chosen from one list. Upper
+- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, MOST PLAYED, ORIGINS, or TAPES (recording sessions and saved mixes), chosen from one list. Upper
   and lower case and a leading "The" don't matter. Songs with no artist, album or genre tag take the
   folder's name or come last.
+- **MOST PLAYED** has every song that was ever played, the most often first, with its plays; of equals the one heard last. **ORIGINS** says how a song first came to the deck, whatever became of its file.
+- **A song is shown once,** however many files it has (§6.8).
 - **An album** is its name plus its folder, so two "Greatest Hits" stay apart. Radio recordings lie in their artists' folders and have the station for their album:
   for them the name is enough. An open case with several artists says each song's.
 - **Each tape** shows the cover, the name in ink and a line below (artist, or how many songs). No cover:
@@ -700,7 +710,7 @@ Play position and queue survive reboot ("the tape stays where you left it").
 **Shuffle (as built).** Songs never heard come first, in random order, then the others from the longest ago to the
 latest. Then the order is loosened: each song can come up to a quarter of the list early, and an eighth more to keep an artist
 from playing twice running. In a long list, what you heard last stays out of the first half. The library keeps the time each song was last heard in
-memory, read from History in the background after start-up and updated as songs are logged (30 s heard, or half of a short song).
+memory, read in the background after start-up from a table that is kept beside History (`lib/plays`) and updated as songs are logged (30 s heard, or half of a short song).
 Songs played with History off, erased from it, or renamed since, count as never heard.
 
 **Up next (as built).** While playing, the display window shows the next song, following shuffle and repeat, or *End of the
@@ -757,7 +767,8 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
 - **What:** every song played for 30 s (or half its length, if shorter) and every song recorded, with start
   time, seconds heard, title, artist, album and file. Seeking doesn't count as listening, pausing doesn't split
   an entry, and a repeat is a new one. An entry is *heard*, *recorded* or both, not one of two types. Entries carry their own names, so they outlive the files.
-- **Where:** `History/YYYY-MM.tsv`, tab-separated text, only ever added to and synced after each song. A power
+- **Where:** `Sync/<device>/YYYY-MM.tsv`, tab-separated text, only ever added to and synced after each song. Every device writes only to its own folder; all of them, and the older `History/`, are shown together.
+  Each line also has the song's and the file's ID and its length. A power
   cut loses at most the song playing. About 130 bytes each: 6 MB a year at 120 songs a day.
 - **Heard while recorded:** the radio always; a phone for as long as the monitor was on (the recorder measures it, by the same 30 s
   rule); a microphone never. The third column says `played`, `recorded` or `played+recorded`; the seconds are those heard, or the
@@ -779,9 +790,22 @@ speaker accepts the 1.6 record; reverting to stock is deleting `components/bt` a
   Korvo-1: lost at power-off.
 - **Erasing** all of it is in Settings, behind a question, away from the buttons used every day.
 - **Screen:** a day's highlighter stroke grows up to 8 hours, a red dot means something was recorded, a blue one that something was added, faded titles
-  are no longer on the card. Tapping a song plays the day on from there, each song once, without the added ones; tapping those plays just them.
+  are no longer on the card. **RECENT**, when it is marked, has the last song on top; else the day begins with its morning. Today starts marked, other days don't, and turning to another day forgets it. The music plays in the order it was heard either way.
+  Tapping a song plays the day on from there, each song once, without the added ones; tapping those plays just them.
 
 ---
+
+### 6.8 Songs and files (as built)
+
+The first step of `docs/SYNC.md`; everything else in that plan is still to come.
+
+- **Two IDs:** a *track ID* for the song and a random *file ID* for each file (`lib/song_id`). The track ID is a hash (UUID version 5) of artist, title, album and the length to 10 seconds, without capitals, accents and punctuation; for the deck's own recordings also of their date.
+  Without names it is made by chance. File names and folders play no part in it. Lengths within 3 seconds count as the same, also across a rounding step.
+- **Kept in** `Sync/<device>/songs.tsv`, to which lines are only added. So the IDs outlive `index.bin`. A file that was moved or renamed is known again by its size, length and names when its old place is empty; a copy gets a file ID of its own.
+- **Which file plays:** the card's before a server's, a whole one before a partial one, then lossless, then the higher bitrate, then the one that was there first. The song's **i** shows its files one after the other, each with a **PLAY** for exactly that one. Shuffle has a song once.
+- **The workbench** gives a converted file the song of its original. What *Effects* makes is another song.
+- **Origin:** radio, music server, Bluetooth, imported, live or made by the deck; from where; when. It is that of the song's first line, so converting, copying or deleting the first file doesn't change it.
+- **Plays** are added up from the history at start-up. All files of a song share them. Lines from before there were IDs count by path, or by artist and title when that file is gone.
 
 ### 6.8 Lyrics and karaoke (as built)
 
@@ -969,7 +993,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 - Settings → *Web access* holds the Wi-Fi (§9.2) and starts an HTTP
   server with mDNS name `tapedeck.local`.
-- A single-page web app (served from the `assets` LittleFS partition) for: browsing the library
+- A single-page web app (built into the firmware) for: browsing the library
   with art, editing tags, renaming/deleting tracks, building and reordering **mixtapes**
   (`.m3u8`), uploading/downloading files, and a REST API (`/api/tracks`, `/api/tapes`).
 - Wi-Fi 6 + BT coexistence is handled by the IDF coexistence scheduler. Web access is

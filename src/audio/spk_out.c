@@ -1,5 +1,6 @@
 #include "audio/spk_out.h"
 #include "audio/deck_sounds.h"
+#include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/voice_mix.h"
 #include "board/board.h"
@@ -153,6 +154,7 @@ bool spk_out_start(void)
 {
     if (!s_selected) return false;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (!s_running) mic_ear(NULL);          /* one codec for both */
     if (s_selected && !s_running && deck_sounds_hold(true)) {
         esp_codec_dev_sample_info_t fs = { .bits_per_sample = 16, .channel = 2, .sample_rate = SPK_RATE };
         bool open = esp_codec_dev_open(board_codec(), &fs) == ESP_CODEC_DEV_OK;

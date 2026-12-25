@@ -20,3 +20,7 @@
 void power_init(void);                  /* last at boot */
 bool power_enter(void);                 /* wakes the deck if need be, and then it stays awake. True: it was asleep */
 void power_leave(void);
+/* A task that works while nobody needs the deck: that keeps nobody awake. on: waits until the deck is awake; between the two the card
+ * is there. power_rest: it is about to sleep, so close the files and be quick to say power_work(false). */
+void power_work(bool on);
+bool power_rest(void);

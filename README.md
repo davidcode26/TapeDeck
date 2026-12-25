@@ -12,7 +12,7 @@
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing, and it keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing. It identifies songs of your library that play in the room without the internet, which only some phones can. It keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
 
 ## What it does
 
@@ -37,7 +37,7 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 
 | Play from | Formats |
 |---|---|
-| The card: your recordings, and any music you copy to it | MP3, M4A (AAC), Opus, FLAC, WAV |
+| The card: your recordings, and any music you copy to it | MP3, M4A (AAC, or Apple Lossless up to 24 bits and 192 kHz), Opus, Vorbis, FLAC, WAV |
 | Internet radio, from all over the world | MP3, AAC |
 | A music server at home (Subsonic, Navidrome, DLNA) | MP3; a Subsonic server turns everything else into it |
 
@@ -47,6 +47,9 @@ microphone, with reverb if you like.
 **The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. Pull out a few to make a mix, and
 save it as a tape. The library also remembers: its **history** is a calendar and a diary of every song you played, recorded or added, also from
 the radio. Tap a song to hear it again, or play a whole day; a radio song only if you recorded it.
+
+It **identifies music offline:** when a song of your library plays in the room, on a record player or a neighbor's radio, the deck knows it by its sound and adds it to the history. No internet, no account, and no sound
+leaves the deck.
 
 A **workbench** converts recordings, adds an equalizer, compression or reverb, filters noise out of speech and finds duplicates.
 
@@ -290,7 +293,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    then a song. The library stays open, with the song that plays in red, so you can try another; **BACK** at the top goes one step back, **DECK** beside it straight to the cassette. The three keys at the bottom go back, play or pause, and go on to the next song.
 4. **SEARCH** finds artists, albums and songs while you type. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
    Tap a song to play it, an artist or an album to open it, or a **+** for your mix. The words are still there the next time; the cross clears them.
-5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS** or **SOURCES**: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
+5. The list at the top sorts the tapes by **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS**, **MOST PLAYED** or **ORIGINS**, which is how they came to the deck: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. The **+** on a tape pulls it out
    into your mix (an album or one song; with an artist or genre open, **ADD ALL** takes all its albums); then the **play** key, **SHUFFLE** or
    **SAVE TAPE** at the bottom. While your mix plays, it changes with you: a song you add comes at its end, one you put back is gone. Saved mixes and recording sessions are under **TAPES** in the same list.
 6. To delete, tap the **bin** at the right edge of the library. Every song and tape gets a red bin, also in an opened album or tape; tap the
@@ -323,7 +326,7 @@ the list by name. Music goes there from then on, unless a song is already playin
 - Stereo stays on the front pair of a surround set.
 - Recordings whose channels aren't tied to speakers, such as those from an 8-input interface, go one to one to an output with
   as many channels and no speaker layout of its own, and otherwise alternate left and right.
-- **AAC (`.m4a`) with more than two channels can't be played**: the decoder doesn't do it. The deck skips the song and says so.
+- **AAC and Apple Lossless (`.m4a`) and Vorbis with more than two channels can't be played**. The deck skips the song and says so.
 - USB hubs aren't supported. On the Waveshare the device needs the same cable as a USB microphone.
 
 ## Lyrics and karaoke
@@ -363,8 +366,8 @@ with **This device** as the speaker, because Bluetooth is too late to sing to. I
 
 ## The workbench
 
-**Settings › WORKBENCH** does slow jobs in the background. They continue after a power cut, make way for playback and stop
-while you record. A phone or a Mac has power to spare: in the apps they hardly ever have to wait for playback.
+**Settings › WORKBENCH** does slow jobs in the background. They continue after a power cut and go on while you play or record,
+with whatever that leaves of the processor and the card.
 
 - **Convert:** pick WAV or FLAC recordings, choose FLAC or an Opus bitrate, and whether the originals are deleted once the new files are safely
   stored. Playlists follow. Nothing is converted unless you ask.
@@ -376,6 +379,9 @@ while you record. A phone or a Mac has power to spare: in the apps they hardly e
 - **Duplicates:** the same song recorded twice over Bluetooth. It lists recordings with the same artist and title and nearly the same
   length, and partial ones where a complete one exists, and suggests which to keep. Songs on different albums are listed but
   not ticked. Nothing is deleted until you confirm; playlists and the history then play the copy that stays.
+
+With nothing on its list, the deck works out what each of your songs sounds like. **Copies of one recording,** on an album and a compilation for
+example, then count as one song: their plays are added up and the best file plays. No file is changed or deleted, and every album stays complete.
 
 ## What a song is
 
@@ -407,7 +413,7 @@ last, or type. Leaving the name empty keeps the old one.
 
 ## Your own music
 
-Copy MP3, `.m4a` (AAC), `.opus`, `.flac` or `.wav` files into `TapeDeck/Library/` on the card, in any folders you like (up to
+Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Vorbis or Opus), `.flac` or `.wav` files into `TapeDeck/Library/` on the card, in any folders you like (up to
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
@@ -432,17 +438,41 @@ to play on from there, or play the whole day again. It stays open while you do, 
 - **New songs** get a blue **ADDED** tag and a blue dot on the calendar: those copied from a music server, and those a computer put
   on the card, which the deck finds when it next starts or with **Rebuild library**. A playlist or album is one line; tap it to play it. Its songs have the tag as well where you played them that day; tapping one goes on with its album instead of the day. **PLAY THIS DAY** leaves
   them out, since you haven't heard them yet. The first look at a card full of music isn't written down.
+- **What plays now** is at the top of today's page, and so is a song heard nearby. It is written down when it is over, if it counts.
 - A song counts once you've heard 30 seconds of it, or half of a shorter one.
 - **Streamed music is written down too**, recorded or not. A music server's songs play again from here while the deck is connected to it.
   Radio songs can't, unless you recorded them: then the line plays the recording.
+- **Music you hear nearby** can count, too, marked *Nearby* and never **ADDED**: see [What is playing here?](#what-is-playing-here)
 - **It needs the clock.** Pick your **Time zone** in the settings and Wi-Fi sets it, or set it by hand under **Settings › Clock** or on the calendar. On the Waveshare board a
   CR927 coin cell keeps it through power-offs; the Korvo-1 has no clock chip and asks again after each one, unless it
   can get the time over [Wi-Fi](#wi-fi). Songs heard
   before you set the clock are kept, and those since the last power-on get their dates after all.
 - **Turn it off** with **WRITING: ON/OFF**. To delete every entry, use **Settings › Erase all history**; it asks first.
-- It's kept for life in plain text, one file a month (`TapeDeck/History/2026-12.tsv`), which any
+- It's kept for life in plain text, one file a month (`TapeDeck/Sync/<this deck>/2026-12.tsv`; older entries are in `TapeDeck/History`), which any
   spreadsheet opens. Seven hours a day comes to about 6 MB a year. In a test with 80 years of that (3.5 million
   songs) a month still opened in 2 ms on a Mac.
+
+## What is playing here?
+
+The deck recognizes songs of your own library by their sound: a record in the living room, a neighbor's radio. It needs no internet and no
+service; the board itself does it, and so do the apps.
+
+1. **Prints first.** The deck listens through each of your songs once, in the background, and keeps an *audio print*: which tones there are, twice a second, whatever
+   the octave. It takes about 10 KB a song. **Settings › WORKBENCH** shows how far it is. Soundscapes get none, and of very long files only the first 30 minutes count.
+2. Switch on **Settings › Count music I hear nearby**. From then on the deck listens with its own microphones while it is stopped and awake. Its sounds are off meanwhile.
+3. When it knows the song, usually after 10 to 20 seconds, its name is on the display until it is over. It goes into the history marked *Nearby*, and counts like a song you
+   played here if it was on for 30 seconds, or for half of a shorter one.
+
+- **It never gives up.** As long as there is something to recognize, one search follows the other, and each begins with the 40 seconds before it. A fan, hiss, hum or a quiet room starts none.
+- **Talking doesn't throw it off.** Once it knows the song it knows what has to come next, so it holds on through talk as loud as the music. A refrain that comes twice doesn't confuse it: it follows both
+  places until only one still fits. If the talk drowns the music, it remembers the place for a minute and is back a second or two after the talking stops.
+- **It would rather say nothing than something wrong.** A song has to be clearly ahead of all others. Remixes, edits and live versions are songs of their own. Of nearly the same recording twice, such as two
+  transfers of one tape, it takes the one that fits better.
+- **Made for large libraries:** small prints of 1 and 3 bytes a second pick the few songs whose whole prints are worth comparing. They are read from the card, so they take next to no memory. In a trial with
+  50,000 songs that picked the right one in 97 of 100 clear clips after 17 seconds, and in all after 23; in noisy rooms in 84. How fast a real board is with that many is still to be measured.
+- **It only knows what is in your library,** at the speed it was recorded. Music from a server has no prints unless its songs are on the card.
+- Nothing the microphones hear is kept, only the tones of the last 40 seconds, in memory. Nothing leaves the deck.
+- The same prints find **copies of one recording** on several albums. The **(i)** window of a song lists them, with album, format and size, and a tap opens one. See also [the workbench](#the-workbench).
 
 ## Internet radio
 
@@ -605,7 +635,7 @@ microphone and the local network, after a rebuild perhaps again.
   Mac's own file system are never offered. **Not tried yet with a real drive:** the copying is tested on plain files (`mac/drive/test.sh`), the password and the settings page aren't.
 - **A card for the real deck** that you erase in Disk Utility needs *Master Boot Record* as the scheme. The app reads GUID ones too; the deck can't.
 - **Sound** is the Mac's. The list of speakers has its outputs and the list of sources its inputs, by name. Until you pick one the deck uses what macOS does; a pick
-  is for the deck only. The volume keys set the volume of that output, as the Mac's own keys do. An output that doesn't start within 5 seconds is given up, and the
+  is for the deck only. VOL- and VOL+, or ⌘↓ and ⌘↑, set the volume of that output. The keyboard's own volume keys set that of the output macOS uses, which may be another one. An output that doesn't start within 5 seconds is given up, and the
   deck goes back to the Mac's.
 - **Now Playing:** the Control Center and the lock screen show the song and its cover. Their buttons, the media keys on the keyboard and those on headphones play, pause and skip.
 - **Wi-Fi** shows one network, "This Mac", which is the Mac's own connection. Radio, lyrics and music servers are the real ones. If the deck uses the
@@ -613,7 +643,7 @@ microphone and the local network, after a rebuild perhaps again.
 - **Battery menu:** plugged in or not, and how full. Plugged in it charges from the level you choose, and the tick is at the nearest one; the deck takes up to 10 seconds to notice, as a real one does. On battery the screen goes dark and the deck sleeps by its own rules; a click wakes it. *Board* has the BOOT button.
 - **Clock:** the Mac's, and at first its time zone, if the deck's list has it or one like it.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
-- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, MP3 and Opus are done by the Mac's codecs, as Espressif's run only on its
+- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3, Opus and Vorbis are done by the Mac's codecs, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
 
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
@@ -660,6 +690,12 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
+- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
+  lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
+  after 8 hours: opening Tape Deck brings it back. Music that another app plays aloud on the phone may be recognized, too.
+- **In the car:** CarPlay's *Now Playing* shows the song, with play, pause and skip. To start the music without touching the phone, say to Siri *Start Tape Deck*, which goes on with what you
+  heard last, or *Find music in Tape Deck*; Siri asks what, and an artist, an album, a tape or a song will do. The deck needn't be open. Both are in the Shortcuts app too, so that an automation can start the music when CarPlay connects.
+  A screen of its own in CarPlay needs Apple's leave.
   With iOS 26 the lock screen's large picture is the cover with the cassette before it, its reels turning: a loop of 4 seconds that iOS plays by itself. While paused they stand still. The deck's own screen is off while the app isn't in front.
 - **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
 - **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
@@ -724,26 +760,27 @@ test/host/bigfile.sh fat32
 | `boards/` | PlatformIO board definitions, one per board |
 | `src/board` | Everything that differs between the boards: display, touch, SD, speaker and microphones, buttons, LED, battery |
 | `sdkconfig.defaults` | Bluetooth Classic (A2DP/AVRCP + cover art, HFP for headset microphones), Wi-Fi, PSRAM, FatFs LFN, LVGL |
-| `partitions.csv` | 2 × 5 MB OTA slots + 6 MB LittleFS for UI assets / web app |
+| `partitions.csv` | 2 × 7.9 MB for the firmware: the one that runs, and the one an update goes into |
 | `src/app` | Event bus and deck state machine, `power` (sleep) with `power_rule` and `power_log`, `awake` (who needs the deck awake), `clock`, `inputs` (gains and input choice, remembered per USB device), `volume` (one for each speaker) |
 | `src/bt` | A2DP sink (record), A2DP source (play), AVRCP: metadata & cover art in from phones (`bt_sink`), out to speakers (`bt_avrc_play`), `bt_mic` (headset microphone) |
 | `src/rec` | Recorder: ring buffer + task, `m4a_writer` (MP4 + iTunes tags + journal), `ogg_opus_writer`, `wav_file`, `flac_file` (our own FLAC writer and reader), `mp3_writer` (tags around a station's own frames), `resample` (any rate to any other, 8–192 kHz), `rec_files` (naming, playlists), `tag_edit` (another name and place in a finished file) |
 | `mac` | The deck as a Mac app: `chip` (FreeRTOS and ESP-IDF on threads), `net`, `card` (FatFs on a file), `sound`, `devices` (the Mac's inputs, outputs and volume), `codecs`, `board`, `main.m` (window and menus), `drop.m` (songs from the Mac), `remote.m` (Now Playing and media keys), `drives.m` and `drive.c` (questions about real drives, and reading and writing them), `drive` (the helper that opens them, and its test), `icon.m` (draws the icon) |
-| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
+| `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `nearby.m` and `nearby` (the Live Activity: what is playing here), `voice.m` (Siri and Shortcuts), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
-| `src/play` | `media_read` (.m4a/.opus/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
-| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / source, shuffle), `playlist` (.m3u8), `history` (what was played and recorded), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/play` | `media_read` (.m4a/.opus/.ogg/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
+| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / plays / origin, shuffle), `song_id` and `device` (which song a file is, and which deck this is), `print` (what a song sounds like in 18 bytes per half second, and finding a clip from the room among all of them), `prints` (the file of them), `rough` and `roughs` (rough ones, which pick the songs worth comparing), `playlist` (.m3u8), `history` (what was played and recorded), `flow` (tables on the card, and questions put to them as a graph of small steps), `plays` (how often each song was played, kept that way), `prints` (the file with the prints of all songs), `disk_use` (how busy the card is), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it), `words` (fetches timed lyrics) |
 | `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
-| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter). It deletes songs and tapes, too. Duplicates are found by `library` |
-| `src/dsp` | `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates) |
+| `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter), `printer` (prints, and which songs are copies). It deletes songs and tapes, too. Duplicates are found by `library` |
+| `src/dsp` | `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates), `tones` (which tones are in a sound, for `lib/print`) |
 | `src/ui` | LVGL screens: deck (VU meter, lyrics, this tape), workbench, inputs, browse (tape carousel, mixes, tuning dial), history (calendar and diary), name (names, places and the keyboard), radio, music server, Wi-Fi, settings, the cassette widget and the tape's case |
-| `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
+| `src/audio` | `vu` (level meter, side-decoding AAC), `mic`, `usb_client` (the USB port, shared), `usb_mic` and `usb_spk` (USB microphone and speaker drivers, with `usb_audio` and `usb_pcm`), `hfp_pcm` (headset call audio), `monitor` (hearing the recording), `spk_out` and `voice_mix` (the board's speaker, karaoke voice), `denoise` (noise reduction for speech), `ear` (which song plays in the room), `deck_sounds` (synthesized key clunks, whirr, auto-stop) |
 | `tools/fatfs_patch` | Generates `components/fatfs` (git-ignored): ESP-IDF's FAT driver with exFAT switched on |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
 | `docs/FEATURES.md` | Full feature specification |
+| `docs/LIBRARIES.md` | The technologies in Tape Deck, and what it takes to make each a library of its own |
 | `docs/comparison.html` | Source of the checklist at the top; `sh docs/comparison.sh` makes the picture, with Chrome |
 | `docs/screens/` | The pictures above, taken with `mac/click.py` and the screen tests. The one that moves is made by `test/ui/film.sh` |
 
@@ -758,7 +795,7 @@ Tape Deck builds on:
 | Project | Used for | License |
 |---------|----------|---------|
 | [ESP-IDF](https://github.com/espressif/esp-idf) | SDK, Bluedroid Bluetooth stack (patched by `tools/bt_patch`) | Apache-2.0 |
-| [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec) | AAC, SBC and Opus encoders/decoders | Espressif Modified MIT: prebuilt libraries, use only with Espressif chips |
+| [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec) | AAC, SBC and Opus encoders/decoders, and those for MP3, Apple Lossless and Vorbis | Espressif Modified MIT: prebuilt libraries, use only with Espressif chips |
 | [esp_muxer](https://components.espressif.com/components/espressif/esp_muxer) | Component dependency | Espressif Modified MIT |
 | [LVGL](https://lvgl.io) | User interface | MIT |
 | [ESP32-S31-Korvo-1 BSP](https://components.espressif.com/components/espressif/esp32_s31_korvo_1), [esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | Display, touch, SD, buttons, LED, audio codec | Apache-2.0 |

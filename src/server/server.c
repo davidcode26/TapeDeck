@@ -413,7 +413,8 @@ static sv_state_t dl_albums(sv_list_t what, const char *words)
         const char *title = library_text(ids[i], LIB_TITLE), *artist = library_text(ids[i], LIB_ARTIST), *name = library_text(ids[i], LIB_ALBUM);
         const bool hit = what == SV_SEARCH && has_words(title, words);
         if (what == SV_SEARCH && !hit && !has_words(artist, words) && !has_words(name, words)) continue;
-        path_parts(library_text(ids[i], LIB_PATH), album, song);
+        char at[LIB_PATH_MAX];
+        path_parts(library_path(ids[i], at), album, song);
         int k = n - 1;                                         /* mostly the one before; the songs of a sampler are all over the place */
         while (k >= 0 && strcmp(s_albums[k].id, album)) k--;
         if (k < 0) {
@@ -449,7 +450,8 @@ static int dl_known(const sub_album_t *a, sub_song_t *out, int max)
     int n = 0;
     for (uint32_t i = 0; i < ns && n < max; i++) {
         memset(&out[n], 0, sizeof out[n]);
-        path_parts(library_text(ids[i], LIB_PATH), out[n].album_id, out[n].id);
+        char at[LIB_PATH_MAX];
+        path_parts(library_path(ids[i], at), out[n].album_id, out[n].id);
         if (out[n].id[0] && (a->list || !strcmp(out[n].album_id, a->id))) n++;
     }
     free(ids);
@@ -1020,13 +1022,13 @@ static int cmp_line(const void *a, const void *b) { return strcmp(((const playli
 /* where it is now: "Artist - Title" can have more than one " - " */
 static char *moved_to(const char *text)
 {
-    char artist[128], p[300];
+    char artist[128], p[300], at[LIB_PATH_MAX];
     for (const char *d = strstr(text, " - "); d; d = strstr(d + 1, " - ")) {
         snprintf(artist, sizeof artist, "%.*s", (int)(d - text), text);
         const uint32_t id = library_find_song(artist, d + 3);
         if (id == LIB_NONE) continue;
-        if (library_served(id)) snprintf(p, sizeof p, "%s#%08lx", library_text(id, LIB_PATH), (unsigned long)library_served_by(id));
-        else snprintf(p, sizeof p, "%s", library_text(id, LIB_PATH));
+        if (library_served(id)) snprintf(p, sizeof p, "%s#%08lx", library_path(id, at), (unsigned long)library_served_by(id));
+        else { if (!*library_path(id, at)) return NULL; snprintf(p, sizeof p, "%s", at); }
         return strdup(p);
     }
     return NULL;
@@ -1545,7 +1547,8 @@ static bool get_one(getter_t *g, get_t *w)
         uint32_t id = LIB_NONE;
         if (r == GOT) r = get_song(g, &in, s, &had, &id);
         if (r == STOPPED) return false;
-        if (r == GOT && id != LIB_NONE && listed && path[0] && playlist_replace(TD_TAPE_DIR, path, library_text(id, LIB_PATH)) < 0) r = CARD;
+        char at[LIB_PATH_MAX];
+        if (r == GOT && id != LIB_NONE && listed && path[0] && (!*library_path(id, at) || playlist_replace(TD_TAPE_DIR, path, at) < 0)) r = CARD;
         if (r != GOT && path[0]) id = library_find(path);      /* a tape made of these has it as the server's */
         if (id != LIB_NONE) g->ids[nids++] = id;
         lock();
@@ -2038,7 +2041,8 @@ bool sv_keep(uint32_t id)
     if (!s_on || !library_served(id)) return false;
     sub_album_t a = { .list = true };        /* so its own words say whose it is; they are asked for */
     sub_song_t s = { 0 };
-    path_parts(library_text(id, LIB_PATH), s.album_id, s.id);
+    char at[LIB_PATH_MAX];
+    path_parts(library_path(id, at), s.album_id, s.id);
     return s.id[0] && sv_get(&a, &s);
 }
 

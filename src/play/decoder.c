@@ -2,6 +2,8 @@
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_opus_dec.h"
 #include "decoder/impl/esp_mp3_dec.h"
+#include "decoder/impl/esp_alac_dec.h"
+#include "decoder/impl/esp_vorbis_dec.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <string.h>
@@ -16,7 +18,11 @@ void decoder_close(decoder_t *d)
         if (d->fmt == MF_M4A) esp_aac_dec_close(d->h);
         else if (d->fmt == MF_OPUS) esp_opus_dec_close(d->h);
         else if (d->fmt == MF_MP3) esp_mp3_dec_close(d->h);
+        else if (d->fmt == MF_ALAC) esp_alac_dec_close(d->h);
+        else if (d->fmt == MF_VORBIS) esp_vorbis_dec_close(d->h);
     }
+    pconv_free(d->conv);
+    d->conv = NULL;
     for (int i = 1; i < d->streams; i++) if (d->more[i]) esp_opus_dec_close(d->more[i]);
     memset(d->more, 0, sizeof d->more);
     d->streams = 0;
@@ -57,11 +63,20 @@ static bool aac_open(decoder_t *d)
     return esp_aac_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
 }
 
+static uint32_t key_of(const media_info_t *mi)
+{
+    uint32_t k = 2166136261u;
+    if (mi->fmt == MF_ALAC) for (size_t i = 0; i < sizeof mi->alac; i++) k = (k ^ mi->alac[i]) * 16777619u;
+    if (mi->fmt == MF_VORBIS) for (int p = 0; p < 2; p++) for (uint32_t i = 0; i < mi->vorbis_len[p]; i++) k = (k ^ mi->vorbis[p][i]) * 16777619u;
+    return k;
+}
+
 bool decoder_open(decoder_t *d, const media_info_t *mi)
 {
+    const uint32_t key = key_of(mi);
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
     if (!media_playable(mi)) { ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
-    if (d->fmt == mi->fmt && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
+    if (d->fmt == mi->fmt && d->key == key && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
         (!d->streams || !memcmp(d->map, mi->stream_map, d->ch))) {
         if (d->fmt != MF_M4A) decoder_reset(d);
         return true;
@@ -73,11 +88,23 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
     }
     d->rate = d->in_rate = rate;
     d->ch = mi->channels;
+    d->key = key;
     bool ok = true;
     if (mi->fmt == MF_M4A) {
         ok = aac_open(d);
     } else if (mi->fmt == MF_MP3) {
         ok = esp_mp3_dec_open(NULL, 0, &d->h) == ESP_AUDIO_ERR_OK;
+    } else if (mi->fmt == MF_ALAC) {
+        d->file_rate = mi->file_rate;
+        d->bits = mi->bits == 20 ? 24 : mi->bits;
+        uint8_t told[sizeof mi->alac];
+        memcpy(told, mi->alac, sizeof told);
+        esp_alac_dec_cfg_t c = { .codec_spec_info = told, .spec_info_len = sizeof told };
+        ok = esp_alac_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
+    } else if (mi->fmt == MF_VORBIS) {
+        esp_vorbis_dec_cfg_t c = { .info_header = (uint8_t *)(uintptr_t)mi->vorbis[0], .info_size = mi->vorbis_len[0],
+                                   .setup_header = (uint8_t *)(uintptr_t)mi->vorbis[1], .setup_size = mi->vorbis_len[1] };
+        ok = mi->vorbis[0] && esp_vorbis_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
     } else if (mi->fmt == MF_OPUS) {
         d->coupled = mi->coupled;
         ok = opus_open(!mi->streams ? mi->channels : mi->coupled ? 2 : 1, &d->h);
@@ -103,6 +130,8 @@ void decoder_reset(decoder_t *d)
         for (int i = 1; i < d->streams; i++) esp_opus_dec_reset(d->more[i]);
     }
     else if (d->fmt == MF_MP3) esp_mp3_dec_reset(d->h);
+    else if (d->fmt == MF_VORBIS) esp_vorbis_dec_reset(d->h);
+    else if (d->fmt == MF_ALAC) { esp_alac_dec_reset(d->h); if (d->conv) pconv_reset(d->conv); }
     else if (d->fmt == MF_M4A) {
         esp_aac_dec_close(d->h);
         if (!aac_open(d)) { d->h = NULL; d->fmt = MF_UNKNOWN; }
@@ -162,6 +191,23 @@ static int run_streams(decoder_t *d, const uint8_t *data, size_t len, decoder_ou
     return 0;
 }
 
+/* ALAC as deep and as fast as it is in the file, to what the deck works with */
+static int give_deep(decoder_t *d, size_t bytes, decoder_out_t give, void *ctx)
+{
+    const wav_fmt_t f = { .rate = d->file_rate, .channels = d->ch, .bits = d->bits };
+    if (!d->conv && !(d->conv = pconv_new(&f, 0, d->ch))) return -1;
+    const size_t frames = bytes / wav_frame_bytes(&f), need = (frames + 1) * 2 * d->ch;
+    if (need > d->mix_cap) {
+        int16_t *nb = heap_caps_realloc(d->mix, need, MALLOC_CAP_SPIRAM);
+        if (!nb) return -1;
+        d->mix = nb;
+        d->mix_cap = need;
+    }
+    const size_t n = pconv_run(d->conv, d->pcm, frames, d->mix);
+    if (n) give(ctx, d->mix, n, d->ch);
+    return 0;
+}
+
 int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
 {
     if (d->fmt == MF_WAV || d->fmt == MF_FLAC || d->fmt == MF_SCAPE) {                                       /* PCM already; the buffer may be written to */
@@ -176,6 +222,8 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         esp_audio_dec_info_t info = { 0 };
         esp_audio_err_t rc = d->fmt == MF_M4A ? esp_aac_dec_decode(d->h, &in, &out, &info)
                            : d->fmt == MF_MP3 ? esp_mp3_dec_decode(d->h, &in, &out, &info)
+                           : d->fmt == MF_ALAC ? esp_alac_dec_decode(d->h, &in, &out, &info)
+                           : d->fmt == MF_VORBIS ? esp_vorbis_dec_decode(d->h, &in, &out, &info)
                                               : esp_opus_dec_decode(d->h, &in, &out, &info);
         if (rc == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > d->cap) {
             int16_t *nb = heap_caps_realloc(d->pcm, out.needed_size, MALLOC_CAP_SPIRAM);
@@ -187,8 +235,9 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         if (rc != ESP_AUDIO_ERR_OK) return -1;
         uint8_t ch = info.channel ? info.channel : d->ch;
         if (d->fmt == MF_M4A && info.sample_rate) d->rate = info.sample_rate;
+        if (d->fmt == MF_ALAC && (d->bits != 16 || d->file_rate != d->rate)) return out.decoded_size ? give_deep(d, out.decoded_size, give, ctx) : 0;
         if (out.decoded_size) give(ctx, d->pcm, out.decoded_size / (2u * ch), ch);
-        if (d->fmt != MF_M4A || !in.consumed || in.consumed > in.len) break;              /* Opus, MP3: one packet per call */
+        if (d->fmt != MF_M4A || !in.consumed || in.consumed > in.len) break;              /* the others: one packet per call */
         in.buffer += in.consumed;
         in.len -= in.consumed;
     }

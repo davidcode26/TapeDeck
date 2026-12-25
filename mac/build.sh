@@ -31,7 +31,7 @@ o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get
 o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
-o/src/work/jobs.o o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
+o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 lvgl.a: \$(LO)

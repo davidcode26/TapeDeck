@@ -115,29 +115,88 @@ cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undef
 mkdir -p "$OUT/tags" && "$OUT/test_tags" "$OUT/tags" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT/wav/big.wav"
 rm -rf "$OUT/tags" "$OUT/wav/big.wav"
 
+echo "== track IDs: always the same ones, and right by Python's uuid too"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/print.c" "$ROOT/src/dsp/tones.c" "$HERE/test_print.c" -o "$OUT/test_print" -lm
+"$OUT/test_print"
+
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/song_id.c" "$HERE/test_song_id.c" -o "$OUT/test_song_id"
+"$OUT/test_song_id" > "$OUT/ids.txt"
+python3 -I - > "$OUT/ids2.txt" <<'PY'
+import uuid
+n = uuid.UUID("7c1e520b-93d4-4f68-a537-0ec961f28d14")
+x = "x" * 159
+for t in ("bjork\nhoppipolla\nvetrarnott\n\n24", "Перо\n愛\naero oeuvre\n2026 12 22t10 30 05\n214748", "\n".join([x[:L]] * 4) + "\n0" if (L := 155) else ""): print(uuid.uuid5(n, t))
+PY
+cmp "$OUT/ids.txt" "$OUT/ids2.txt"
+grep -qx 07f2fce4-7a22-56e1-ac57-e6d6a5565c63 "$OUT/ids.txt"
+
 echo "== build and run library test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
    "$HERE/test_library.c" -o "$OUT/test_library" -lm
 "$OUT/test_library" "$OUT"
 
 echo "== where songs are from: radio, server, Bluetooth, imported, live"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
    "$HERE/test_source.c" -o "$OUT/test_source" -lm
 rm -rf "$OUT/source"; mkdir -p "$OUT/source" && "$OUT/test_source" "$OUT/source"
 rm -rf "$OUT/source"
 
+echo "== where the songs are: only in the index, read while it changes, damaged; and 50,000 of them"
+for x in thread address,undefined; do
+  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -I"$ROOT/src" \
+     "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+     "$HERE/test_paths.c" -o "$OUT/test_paths" -lm
+  rm -rf "$OUT/paths"; mkdir -p "$OUT/paths" && "$OUT/test_paths" "$OUT/paths" > "$OUT/paths.log" || { tail -3 "$OUT/paths.log"; exit 1; }
+  tail -1 "$OUT/paths.log"
+done
+rm -rf "$OUT/paths"; mkdir -p "$OUT/paths" && "$OUT/test_paths" "$OUT/paths" 50000
+rm -rf "$OUT/paths"
+
+echo "== the file of prints: replaced songs, power cuts, damage; and how busy a card is"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/prints.c" "$ROOT/src/lib/print.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/disk_use.c" "$HERE/test_prints.c" -o "$OUT/test_prints" -lm
+rm -rf "$OUT/prints"; mkdir -p "$OUT/prints" && "$OUT/test_prints" "$OUT/prints"
+rm -rf "$OUT/prints"
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/lib/prints.c" "$ROOT/src/lib/print.c" "$ROOT/src/lib/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/src/lib/bigfile.c" "$HERE/test_roughs.c" -o "$OUT/test_roughs" -lm
+rm -rf "$OUT/roughs"; mkdir -p "$OUT/roughs" && "$OUT/test_roughs" "$OUT/roughs"
+rm -rf "$OUT/roughs"
+
+echo "== copies: found by their sound, one song from then on, and still on every album"
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/copies\"" -I"$HERE/fake" -I"$ROOT/src" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$ROOT/src/work/printer.c" "$ROOT/src/lib/prints.c" "$ROOT/src/lib/print.c" "$ROOT/src/dsp/tones.c" \
+   "$HERE/test_printer.c" -o "$OUT/test_printer" -lm
+"$OUT/test_printer"
+rm -rf "$OUT/copies"
+
+echo "== listening to the room: found, followed, written down"
+for x in address,undefined thread; do
+  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DEAR_KEEPS_AWAKE -I"$HERE/fake" -I"$ROOT/src" \
+     "$ROOT/src/audio/ear.c" "$ROOT/src/app/disk.c" "$ROOT/src/lib/prints.c" "$ROOT/src/lib/print.c" "$ROOT/src/lib/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/dsp/tones.c" \
+     "$HERE/test_ear.c" -o "$OUT/test_ear" -lm
+  rm -rf "$OUT/ear"; mkdir -p "$OUT/ear" && "$OUT/test_ear" "$OUT/ear"
+done
+rm -rf "$OUT/ear"
+
+echo "== one song, several files: IDs, play counts, origins, history of several devices"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/plays.c" "$ROOT/src/lib/flow.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$HERE/test_twins.c" -o "$OUT/test_twins" -lm
+rm -rf "$OUT/twins"; mkdir -p "$OUT/twins" && TZ=UTC "$OUT/test_twins" "$OUT/twins"
+rm -rf "$OUT/twins"
+
 echo "== searching the library"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/search.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/search.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
    "$HERE/test_search.c" -o "$OUT/test_search" -lm
 rm -rf "$OUT/search"; mkdir -p "$OUT/search" && "$OUT/test_search" "$OUT/search"
 rm -rf "$OUT/search"
 
 echo "== a music server's songs among those of the card"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/library.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
+   "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" \
    "$HERE/test_served.c" -o "$OUT/test_served" -lm
 "$OUT/test_served" "$OUT"
 
@@ -149,8 +208,15 @@ done
 
 echo "== listening history: clock set late, power cuts, 80 years of entries"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
-   "$ROOT/src/lib/history.c" "$HERE/test_history.c" -o "$OUT/test_history"
+   "$ROOT/src/lib/history.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$HERE/test_history.c" -o "$OUT/test_history"
+rm -rf "$OUT/hist"; mkdir -p "$OUT/hist/History" && echo kitchen-3f2a > "$OUT/hist/device.txt"
 TZ=UTC "$OUT/test_history" "$OUT"
+
+echo "== the table of plays, against the whole history: torn lines, damaged tables, power cuts, ten years"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" \
+   "$ROOT/src/lib/plays.c" "$ROOT/src/lib/flow.c" "$ROOT/src/lib/history.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$HERE/test_plays.c" -o "$OUT/test_plays"
+rm -rf "$OUT/plays"; mkdir -p "$OUT/plays/History" && echo kitchen-3f2a > "$OUT/plays/device.txt"
+TZ=UTC "$OUT/test_plays" "$OUT"
 
 echo "== lyrics in the tags of MP3, M4A and Opus files, then 6,000 damaged ones"
 mkdir -p "$OUT/lyrics" && python3 -I "$HERE/make_lyrics.py" "$OUT/ref.m4a" "$OUT/lyrics"
@@ -178,7 +244,7 @@ print("MP3 frames identical to the file:", len(b), "bytes")' "$OUT/cbr.mp3" "$M/
 
   echo "== a library of 20,000 MP3s"
   python3 -I "$HERE/make_big.py" "$OUT/cbr.mp3" "$OUT/big"
-  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/library.c" \
+  cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Werror -I"$ROOT/src" "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" \
      "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_big.c" -o "$OUT/test_big" -lm
   "$OUT/test_big" "$OUT/big"
   rm -rf "$OUT/big"
@@ -310,7 +376,7 @@ echo "== a music server: what it says, finding one, and copying from one that re
 for s in address,undefined thread; do
   mkdir -p "$OUT/server_$s"
   cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCALM_US=100000 -DAGAIN_MS=50 -DTD_ROOT="\"$OUT/server_$s\"" -I"$HERE/fake" -I"$ROOT/src" \
-     "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" \
+     "$ROOT/src/server/server.c" "$ROOT/src/server/subsonic.c" "$ROOT/src/server/dlna.c" "$ROOT/src/net/mdns_ask.c" "$ROOT/src/net/net_hold.c" "$ROOT/src/radio/fetch.c" "$ROOT/src/radio/air.c" "$ROOT/src/lib/library.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/song_id.c" "$ROOT/src/lib/bigfile.c" "$ROOT/src/lib/playlist.c" \
      "$ROOT/src/rec/rec_files.c" "$ROOT/src/rec/flac_file.c" "$ROOT/src/rec/wav_file.c" "$ROOT/src/play/media_read.c" "$ROOT/src/dsp/scape.c" "$ROOT/src/dsp/surf.c" "$ROOT/src/dsp/rain.c" "$ROOT/src/dsp/brook.c" "$ROOT/src/dsp/synth.c" "$ROOT/src/dsp/scape_cover.c" "$ROOT/src/play/mp3_file.c" "$ROOT/src/dsp/pcm_conv.c" "$ROOT/src/dsp/chan_mix.c" "$HERE/test_server.c" -o "$OUT/test_server_$s" -lm
   "$OUT/test_server_$s"
 done

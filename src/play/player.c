@@ -37,7 +37,7 @@ static const char *TAG = "player";
 #define SPK_LEAD_US    70000    /* the board's own speaker: 100 ms fit, and sliders answer sooner */
 #endif
 #define USB_LEAD_US    100000   /* a USB one: 100 ms fit too, and another 20 or 30 are on the way */
-#define FRAME_MAX      8192     /* largest compressed input frame we read */
+#define FRAME_MAX      MEDIA_FRAME_MAX
 #define FIFO_FRAMES    16384    /* PCM FIFO, at 48 kHz: 120 ms of a decoder's sound have to fit in one go */
 #define POS_EVERY_MS   1000
 
@@ -253,7 +253,7 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
     char in[20];
-    int k = snprintf(in, sizeof in, "%s%s", t->net ? "\xEF\x87\xAB " : "", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_FLAC ? "FLAC" : t->mi.fmt == MF_SCAPE ? "Synth" : "AAC");
+    int k = snprintf(in, sizeof in, "%s%s", t->net ? "\xEF\x87\xAB " : "", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_FLAC ? "FLAC" : t->mi.fmt == MF_SCAPE ? "Synth" : t->mi.fmt == MF_ALAC ? "ALAC" : t->mi.fmt == MF_VORBIS ? "Vorbis" : "AAC");
     if (t->mi.channels > 2) { in[k++] = ' '; cm_name(&t->mi.map, in + k, sizeof in - (size_t)k); }
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
     if (l == &k_spk) snprintf(out, cap, "%s \xE2\x86\x92 this device", in);

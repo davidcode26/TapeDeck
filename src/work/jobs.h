@@ -5,8 +5,9 @@
  * and deleting copies of one; and deleting songs, and tapes with theirs.
  *
  * One task of the lowest priority works through it. The list belongs to that task: the functions here
- * put a message in its queue and return, and jobs_list hands out a copy. It keeps out of the way:
- * nothing moves while recording, and it steps back for a few seconds whenever playback's lead shrinks.
+ * put a message in its queue and return, and jobs_list hands out a copy. It works while the deck plays and
+ * records, with what the processor has left, and waits only while the card is busy (app/disk.h).
+ * With nothing on the list it makes the prints of the songs (work/printer.h).
  *
  * Nothing is lost by a power cut: the list is on the card, output is written to /TapeDeck/.jobs and
  * moved next to its source only when complete, and a source is deleted last of all.
@@ -20,7 +21,7 @@
 
 typedef enum { JOB_CONVERT, JOB_EFFECTS, JOB_DOUBLE, JOB_SPEECH, JOB_LABEL, JOB_DELETE } job_kind_t;   /* DOUBLE: src goes, dst takes its place in the playlists */
 typedef enum { JOB_WAITING, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_GONE } job_state_t;    /* GONE: only in events */
-typedef enum { HOLD_NO, HOLD_PAUSED, HOLD_RECORDING, HOLD_PLAYBACK } job_hold_t;
+typedef enum { HOLD_NO, HOLD_PAUSED, HOLD_PLAYBACK } job_hold_t;     /* PLAYBACK: the file is being played */
 
 typedef struct {
     uint32_t    id;                         /* given by the list */

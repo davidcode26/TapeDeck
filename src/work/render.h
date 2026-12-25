@@ -5,6 +5,7 @@
  *   render_convert   WAV or FLAC ─▶ FLAC, bit for bit, or Opus. Every channel is kept: one or two make an ordinary file, more make
  *                    one with a mono stream for each (Ogg Opus mapping family 255).
  *   render_effects   any song ─▶ equalizer, compressor and reverb ─▶ Opus, 16-bit WAV or FLAC, at most stereo.
+ *   render_print     any song ─▶ its print (lib/print.h), of the first `cap` steps. Writes nothing.
  *   render_speech    any song ─▶ the noise reduction of audio/denoise ─▶ the same three, 16 kHz mono, exactly as long.
  */
 #include "dsp/effects.h"
@@ -20,4 +21,5 @@ typedef bool (*rn_tick_t)(void *ctx, uint32_t permille);
 /* kbps: for stereo; a file of more channels gets half of it for each. */
 rn_result_t render_convert(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);
 rn_result_t render_effects(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx);
+rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx);      /* RN_ERR_KIND: no sound that has one */
 rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);

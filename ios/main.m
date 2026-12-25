@@ -21,6 +21,37 @@ void app_main(void);
 @interface Deck : UIViewController
 @end
 static DeckView *s_view;
+static _Atomic bool s_away = true;                      /* not in front: iOS ends apps that go on drawing there */
+
+/* The deck runs once, whoever wants it first: the screen, or Siri while there is none. Then it is as wide as it was the last time */
+static void start_deck(void)
+{
+    static bool started;                                /* on the main thread only */
+    if (started) return;
+    started = true;
+    pthread_t id;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 1 << 20);
+    pthread_create(&id, &a, (void *(*)(void *))(void *)app_main, NULL);
+    [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+        if (!mac_ready) return;
+        [t invalidate];
+        if (s_away) ui_away(true);
+    }];
+}
+static bool s_wide;                                     /* its width is settled */
+void ios_start(void)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!s_wide) {
+            const NSInteger w = [NSUserDefaults.standardUserDefaults integerForKey:@"wide"];
+            if (w >= 800 && w <= LCD_MOST) ui_width = (int)w;
+            s_wide = true;
+        }
+        start_deck();
+    });
+}
 
 @implementation DeckView { CALayer *_mid, *_left, *_right; bool _started; UITouch *_finger; CGPoint _from; }
 - (instancetype)initWithFrame:(CGRect)r
@@ -44,9 +75,11 @@ static DeckView *s_view;
     if (s.width <= s.height) return;                    /* it is still being turned */
     const UIEdgeInsets in = self.safeAreaInsets;
     const CGFloat room = s.width - 2 * MAX(in.left, in.right);
-    if (!_started) {
+    if (!s_wide) {
         const int w = (int)(LCD_H * room / s.height) & ~1;
         ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
+        s_wide = true;
+        [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
     }
     const CGFloat k = MIN(s.height / LCD_H, room / ui_width), w = ui_width * k, h = LCD_H * k, x = (s.width - w) / 2, y = (s.height - h) / 2;
     _mid.frame = CGRectMake(x, y, w, h);
@@ -57,11 +90,7 @@ static DeckView *s_view;
     if (_started) return;
     _started = true;
     fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide\n", s.width, s.height, MAX(in.left, in.right), ui_width);
-    pthread_t id;
-    pthread_attr_t a;
-    pthread_attr_init(&a);
-    pthread_attr_setstacksize(&a, 1 << 20);
-    pthread_create(&id, &a, (void *(*)(void *))(void *)app_main, NULL);
+    start_deck();
     if (!ios_new) return;                               /* the first time, what this is */
     [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
         if (!mac_ready) return;
@@ -82,7 +111,6 @@ static DeckView *s_view;
         CGDataProviderRelease(p); CFRelease(d); CGColorSpaceRelease(s);
     }
     _mid.contents = _left.contents = _right.contents = i;
-    UIApplication.sharedApplication.idleTimerDisabled = mac_lit;        /* the deck darkens by itself, and then the phone may lock */
 }
 - (void)touch:(BOOL)down
 {
@@ -114,7 +142,6 @@ static DeckView *s_view;
 @end
 
 /* ---- what the deck asks of the app ---- */
-static _Atomic bool s_away;                             /* in the background: iOS ends apps that go on drawing there */
 void mac_redraw(void)
 {
     static _Atomic bool asked;
@@ -175,7 +202,16 @@ bool board_battery_read(board_battery_t *o)
     [self.window makeKeyAndVisible];
     if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
 }
-- (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)c { ios_open([c.allObjects valueForKey:@"URL"]); }
+- (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)c
+{
+    NSArray<NSURL *> *urls = [c.allObjects valueForKey:@"URL"];
+    if (![urls.firstObject.scheme isEqualToString:@"tapedeck"]) { ios_open(urls); return; }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{       /* the Live Activity was tapped */
+        for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
+        ui_wake();
+        ui_show_history();
+    });
+}
 - (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) ui_away(true); }
 - (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) ui_away(false); }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
@@ -208,6 +244,7 @@ int main(int argc, char **argv)
         ios_files_start();
         ios_devices_start();
         mac_remote_start();
+        ios_nearby_start();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));
     }
 }

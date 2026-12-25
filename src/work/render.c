@@ -1,7 +1,9 @@
 #include "work/render.h"
 #include "audio/denoise.h"
 #include "dsp/pcm_conv.h"
+#include "dsp/tones.h"
 #include "lib/bigfile.h"
+#include "lib/print.h"
 #include "play/decoder.h"
 #include "rec/ogg_opus_writer.h"
 #include "rec/resample.h"
@@ -343,7 +345,7 @@ static void take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
 /* fx NULL: the speech filter */
 static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
 {
-    enum { FRAME = 8192 };
+    enum { FRAME = MEDIA_FRAME_MAX };
     fxjob_t *j = calloc(1, sizeof *j);
     media_info_t *mi = malloc(sizeof *mi);
     decoder_t dec = { 0 };
@@ -449,4 +451,78 @@ rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned 
 {
     (void)kbps;                                              /* speech needs what it needs */
     return render_song(in, out, to, 0, NULL, tick, ctx);
+}
+
+/* ---- prints ---- */
+typedef struct { tones_t *t; uint8_t *steps; int cap, n; uint8_t in_ch, ch; cm_t cm; int16_t *mixed; size_t mixed_cap; bool bad; } printjob_t;
+
+static void print_tone(void *arg, uint32_t n, const float v[TONES])
+{
+    printjob_t *j = arg;
+    if (n % TONES_STEP || n / TONES_STEP >= (uint32_t)j->cap) return;
+    print_pack(v, j->steps + n / TONES_STEP * PRINT_STEP);
+    j->n = (int)(n / TONES_STEP) + 1;
+}
+
+static void print_take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
+{
+    printjob_t *j = ctx;
+    if (j->bad || ch != j->in_ch) return;
+    if (ch != j->ch) {
+        if (n > j->mixed_cap) {
+            int16_t *b = heap_caps_realloc(j->mixed, n * j->ch * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+            if (!b) { j->bad = true; return; }
+            j->mixed = b;
+            j->mixed_cap = n;
+        }
+        cm_run(&j->cm, pcm, n, j->mixed);
+        pcm = j->mixed;
+    }
+    tones_feed(j->t, pcm, n);
+}
+
+rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
+{
+    enum { FRAME = MEDIA_FRAME_MAX };
+    printjob_t *j = calloc(1, sizeof *j);
+    media_info_t *mi = malloc(sizeof *mi);
+    decoder_t dec = { 0 };
+    uint8_t *frame = ps_malloc(FRAME);
+    *n = 0;
+    media_reader_t *r = j && mi && frame ? mr_open(in, mi) : NULL;
+    rn_result_t rc = j && mi && frame ? RN_ERR_READ : RN_ERR_MEM;
+    if (!r) goto done;
+    rc = RN_ERR_KIND;
+    if (!mi->channels || mi->sample_rate < 8000 || mi->sample_rate > 192000) goto done;
+    j->steps = steps;
+    j->cap = cap;
+    j->in_ch = mi->channels;
+    j->ch = mi->channels > 2 ? 2 : mi->channels;
+    if (j->ch != j->in_ch) {
+        cm_map_t two;
+        cm_default(&two, 2);
+        cm_setup(&j->cm, &mi->map, &two, mi->sample_rate);
+    }
+    rc = RN_ERR_CODEC;
+    if (!decoder_open(&dec, mi)) goto done;
+    rc = RN_ERR_MEM;
+    if (!(j->t = tones_create(mi->sample_rate, j->ch, print_tone, j))) goto done;
+    size_t len;
+    uint32_t samples;
+    int got, bad = 0;
+    while (j->n < cap && (got = mr_read(r, frame, FRAME, &len, &samples)) == 1) {
+        if (!tick(ctx, 0)) { rc = RN_STOPPED; goto done; }
+        if ((len > FRAME || decoder_run(&dec, frame, len, print_take, j) < 0) && ++bad > 50) { rc = RN_ERR_CODEC; j->n = 0; goto done; }
+        if (j->bad) goto done;
+    }
+    rc = j->n < cap && got < 0 ? RN_ERR_READ : RN_OK;
+    *n = j->n;
+done:
+    if (j) { tones_destroy(j->t); heap_caps_free(j->mixed); }
+    decoder_free(&dec);
+    mr_close(r);
+    heap_caps_free(frame);
+    free(mi);
+    free(j);
+    return rc;
 }

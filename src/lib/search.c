@@ -1,48 +1,9 @@
 #include "lib/search.h"
-#include <ctype.h>
+#include "lib/song_id.h"
 #include <string.h>
 
 #define WORDS 8
 #define TEXT  160
-
-/* small letters without accents, a space for whatever else is between them */
-static void plain(char *out, size_t cap, const char *in)
-{
-    static const char latin[] = "aaaaaaaceeeeiiiidnooooo ouuuuyts" "aaaaaaaceeeeiiiidnooooo ouuuuyty";              /* U+00C0 to U+00FF */
-    static const char more[] = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";      /* U+0100 to U+017F */
-    size_t n = 0;
-    for (const uint8_t *p = (const uint8_t *)in; *p && n + 5 < cap; p++) {
-        char c = ' ';
-        if (isalnum(*p)) c = (char)tolower(*p);
-        else if (*p == '\'' || *p == '.' || *p == '`') continue;
-        else if (*p >= 0xC2 && p[1] >= 0x80 && p[1] < 0xC0) {
-            const uint32_t u = (uint32_t)(*p & 0x1F) << 6 | (p[1] & 0x3F);
-            if (*p < 0xE0) {
-                p++;
-                if (u == 0xDF || u == 0xC6 || u == 0xE6 || u == 0x152 || u == 0x153) {                       /* two letters in one */
-                    memcpy(out + n, u == 0xDF ? "ss" : u < 0x100 ? "ae" : "oe", 2);
-                    n += 2;
-                    continue;
-                }
-                if (u >= 0x300 && u < 0x370) continue;                                                       /* an accent of its own */
-                if (u >= 0xC0 && u < 0x100) c = latin[u - 0xC0];
-                else if (u >= 0x100 && u < 0x180) c = more[u - 0x100];
-                else if (u >= 0x180) { out[n++] = (char)p[-1]; out[n++] = (char)*p; continue; }
-            } else if (*p == 0xE2 && p[1] == 0x80 && p[2]) {                                                 /* dashes, quotes; ’ is an apostrophe */
-                const bool drop = p[2] == 0x98 || p[2] == 0x99;
-                p += 2;
-                if (drop) continue;
-            } else {                                                                                         /* another script: as it is */
-                out[n++] = (char)*p;
-                while ((p[1] & 0xC0) == 0x80 && n + 2 < cap) out[n++] = (char)*++p;
-                continue;
-            }
-        }
-        if (c != ' ' || (n && out[n - 1] != ' ')) out[n++] = c;
-    }
-    while (n && out[n - 1] == ' ') n--;
-    out[n] = 0;
-}
 
 static bool begins(const char *t, const char *w, size_t l)
 {
@@ -63,7 +24,7 @@ static bool has(const char *t, const char *w, size_t l)
 typedef struct { char text[TEXT]; const char *w[WORDS]; size_t len[WORDS]; int n; } words_t;
 static void split(words_t *o, const char *words)
 {
-    plain(o->text, sizeof o->text, words);
+    text_plain(o->text, sizeof o->text, words);
     o->n = 0;
     for (const char *p = o->text; *p && o->n < WORDS; ) {
         const size_t l = strcspn(p, " ");
@@ -79,7 +40,7 @@ static uint32_t which(const words_t *w, const char *name)
     char t[TEXT];
     uint32_t bits = 0;
     if (!*name) return 0;
-    plain(t, sizeof t, name);
+    text_plain(t, sizeof t, name);
     for (int i = 0; i < w->n; i++) if (has(t, w->w[i], w->len[i])) bits |= 1u << i;
     return bits;
 }

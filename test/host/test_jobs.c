@@ -3,6 +3,7 @@
  * "crash MS": works on them and is gone after MS. "finish": the rest, and nothing may be lost or doubled. */
 #include "fake.h"
 #include "app/app_state.h"
+#include "app/power.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "play/decoder.h"
@@ -22,10 +23,10 @@
 
 /* ---- the rest of the deck ---- */
 static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(void) { return s_deck; }
-static _Atomic int32_t s_lead = INT32_MAX; int32_t player_lead_ms(void) { return s_lead; }
+static _Atomic int s_at_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_at_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
+uint32_t recorder_radio(void) { return 0; }
 static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; }
 static _Atomic int s_done, s_failed, s_events;
-uint32_t recorder_radio(void) { return 0; }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 { const td_job_ev_t *e = d; CHECK(id == TD_EVT_JOBS && n == sizeof *e); s_events++; if (e->state == JOB_DONE) s_done++; if (e->state == JOB_FAILED) s_failed++; return 0; }
 
@@ -82,7 +83,10 @@ static bool exists(const char *p) { return rf_exists(p); }
 static void add(job_kind_t k, const char *src, bool del, int to) { job_t j = { .kind = (uint8_t)k, .delete_source = del, .to = (uint8_t)to, .kbps = 160, .fx = FX_DEFAULTS }; snprintf(j.src, sizeof j.src, "%s", src); CHECK(jobs_add(&j)); }
 static void until(_Atomic int *v, int n) { for (int i = 0; *v < n; i++) { CHECK(i < 20000); usleep(1000); } }
 static uint32_t list(job_t *l) { return jobs_list(l, JOBS_MAX); }
-static void start(void) { CHECK(rf_mkdirs(DIR_MIC) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0); CHECK(library_init_at(TD_LIB_DIR, TD_ROOT "/index.bin") == 0 && jobs_init()); }
+static void start(void) { CHECK(rf_mkdirs(DIR_MIC) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0); rf_playlists_repair(TD_TAPE_DIR);        /* as the recorder does at the start */
+    CHECK(library_init_at(TD_LIB_DIR, TD_ROOT "/index.bin") == 0 && jobs_init()); }
+/* nobody has a codec open for good: the prints are made at the same time */
+static bool all_closed(void) { for (int i = 0; s_open && i < 10000; i++) usleep(1000); return !s_open; }
 static bool tmp_empty(void) { return !exists(TD_ROOT "/.jobs/work.opus") && !exists(TD_ROOT "/.jobs/work.wav") && !exists(TD_ROOT "/.jobs/work.flac"); }
 
 /* another task looking at everything all the time, as the screen does */
@@ -117,7 +121,7 @@ static int crash_test(int argc, char **argv)
             last = st.size_in_use; if (round == 20) first = last;
         }
         printf("180 jobs: %zu bytes in use after 60, %zu after 180\n", first, last);
-        CHECK(last < first + 16384 && s_open == 0);
+        CHECK(last < first + 16384 && all_closed());
         return 0;
     }
     if (!strcmp(argv[1], "doom")) {                      /* a tape to be deleted, and a song on it and another tape that isn't */
@@ -133,7 +137,7 @@ static int crash_test(int argc, char **argv)
     if (!strcmp(argv[1], "doomed")) {
         start(); static job_t l[JOBS_MAX]; for (int i = 0; list(l); i++) { CHECK(i < 20000); usleep(1000); }
         CHECK(library_count() == 2 && !exists(TD_ROOT "/.jobs/tape1.m3u8") && !exists(TD_TAPE_DIR "/Tape 01.m3u8"));
-        uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 02", &ids) == 1); CHECK(exists(library_text(ids[0], LIB_PATH)));
+        uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 02", &ids) == 1); CHECK(exists(library_path(ids[0], (char[LIB_PATH_MAX]){ 0 })));
         char **q; CHECK(playlist_paths(TD_TAPE_DIR, TD_TAPE_DIR "/Tape 02.m3u8", &q) == 1 && !strcmp(q[0], DIR_MIC "/r200.wav"));
         puts("the tape and its songs are gone, the others are there");
         return 0;
@@ -146,7 +150,7 @@ static int crash_test(int argc, char **argv)
     CHECK(library_count() == n);
     for (uint32_t i = 0; i < n; i++) { CHECK(l[i].source_deleted && !exists(l[i].src) && !strstr(l[i].dst, "(2)")); media_info_t mi; CHECK(media_probe(l[i].dst, &mi) == 0 && mi.duration_ms == 1000 && !strcmp(mi.artist, "Microphones")); named += !strcmp(mi.title, "Named") && !strcmp(mi.place, "Here"); }
     CHECK(named == (n + 2) / 3 && !exists(TD_ROOT "/.jobs/label.bin"));
-    uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 01", &ids) == n); for (uint32_t i = 0; i < n; i++) CHECK(strstr(library_text(ids[i], LIB_PATH), ".opus"));
+    uint32_t *ids; CHECK(playlist_load(TD_TAPE_DIR, "Tape 01", &ids) == n); for (uint32_t i = 0; i < n; i++) CHECK(strstr(library_path(ids[i], (char[LIB_PATH_MAX]){ 0 }), ".opus"));
     CHECK(tmp_empty());
     printf("%u recordings converted once each, in spite of the crashes\n", n);
     return 0;
@@ -169,11 +173,8 @@ int main(int argc, char **argv)
     uint32_t *ids; CHECK(library_of_format(MF_WAV, &ids) == 4); free(ids);
 
     /* stereo, and the WAV goes: tags, length, playlist and library follow. Asked twice, done once. */
-    s_deck = DECK_RECORDING;                             /* not a stroke while recording */
+    s_deck = DECK_RECORDING;                             /* it goes on beside a recording, with what is left of the processor */
     add(JOB_CONVERT, DIR_MIC "/a.wav", true, false); add(JOB_CONVERT, DIR_MIC "/a.wav", true, false);
-    usleep(400000);
-    n = list(l); CHECK(n == 1 && s_done == 0 && tmp_empty() && jobs_hold() == HOLD_RECORDING);
-    s_deck = DECK_PLAYING;
     until(&s_done, 1);
     n = list(l); CHECK(n == 1 && l[0].state == JOB_DONE && l[0].source_deleted && l[0].permille == 1000 && s_kbps == 160);
     CHECK(!exists(DIR_MIC "/a.wav") && !strcmp(l[0].dst, DIR_MIC "/a.opus") && media_probe(l[0].dst, &mi) == 0);
@@ -213,12 +214,10 @@ int main(int argc, char **argv)
     CHECK(!strcmp(l[4].dst, DIR_MIC "/d (edited).wav") && media_probe(l[4].dst, &mi) == 0 && mi.sample_rate == 44100 && mi.duration_ms >= 2000 && !strcmp(mi.title, "d (edited)") && exists(DIR_MIC "/d.wav"));
     CHECK(!strcmp(l[5].dst, DIR_MIC "/a (edited).opus") && media_probe(l[5].dst, &mi) == 0 && mi.duration_ms >= 3300 && !strcmp(mi.title, "a (edited)") && exists(DIR_MIC "/a.opus"));
 
-    /* playback in trouble: hands off until it has been well for a while */
-    make(DIR_MIC "/e.wav", (wav_fmt_t){ 48000, 2, 16, false }, 20); CHECK(library_add(DIR_MIC "/e.wav") != LIB_NONE);
-    s_slow = 200; add(JOB_CONVERT, DIR_MIC "/e.wav", true, false); usleep(60000);
-    s_lead = 30; usleep(150000); CHECK(jobs_hold() == HOLD_PLAYBACK); s_lead = 120; usleep(1000000); CHECK(jobs_hold() == HOLD_PLAYBACK);
-    for (int i = 0; jobs_hold() != HOLD_NO; i++) { CHECK(i < 4000); usleep(1000); }
     /* taken off the list half way: no trace, and the recording is still there */
+    make(DIR_MIC "/e.wav", (wav_fmt_t){ 48000, 2, 16, false }, 20); CHECK(library_add(DIR_MIC "/e.wav") != LIB_NONE);
+    s_deck = DECK_PLAYING; s_slow = 200; add(JOB_CONVERT, DIR_MIC "/e.wav", true, false);
+    for (int i = 0; !exists(TD_ROOT "/.jobs/work.opus"); i++) { CHECK(i < 10000); usleep(1000); }
     CHECK(exists(TD_ROOT "/.jobs/work.opus"));
     n = list(l); CHECK(n == 7 && l[6].state == JOB_RUNNING); jobs_cancel(l[6].id); usleep(300000);
     CHECK(list(l) == 6 && tmp_empty() && exists(DIR_MIC "/e.wav") && !exists(DIR_MIC "/e.opus"));
@@ -236,7 +235,7 @@ int main(int argc, char **argv)
     jobs_pause(true); remove(DIR_MIC "/bad.wav"); make(DIR_MIC "/bad.wav", (wav_fmt_t){ 8000, 1, 16, false }, 1);
     jobs_retry(l[n - 1].id); usleep(300000); CHECK(jobs_paused() && jobs_hold() == HOLD_PAUSED && s_done == 7);
     jobs_pause(false); until(&s_done, 8);
-    jobs_clear_done(); usleep(100000); CHECK(list(l) == 0 && s_open == 0);
+    jobs_clear_done(); usleep(100000); CHECK(list(l) == 0 && all_closed());
 
     /* to FLAC, bit for bit; from FLAC to Opus; effects to FLAC; and what FLAC can't hold */
     add(JOB_CONVERT, DIR_MIC "/b.wav", false, RN_TO_FLAC); add(JOB_CONVERT, DIR_MIC "/d.wav", false, RN_TO_FLAC); until(&s_done, 10);
@@ -246,7 +245,7 @@ int main(int argc, char **argv)
     n = list(l); CHECK(!exists(DIR_MIC "/b.flac") && media_probe(l[n - 2].dst, &mi) == 0 && mi.channels == 6 && mi.duration_ms == 1500 && !strcmp(mi.title, "b"));
     CHECK(!strcmp(l[n - 1].dst, DIR_MIC "/d (edited).flac") && media_probe(l[n - 1].dst, &mi) == 0 && mi.fmt == MF_FLAC && mi.duration_ms >= 2000 && mi.sample_rate == 44100);
     make(DIR_MIC "/m.wav", (wav_fmt_t){ 48000, 12, 24, false }, 1); n = (uint32_t)s_failed + 1; add(JOB_CONVERT, DIR_MIC "/m.wav", true, RN_TO_FLAC); until(&s_failed, (int)n);
-    n = list(l); CHECK(l[n - 1].error == RN_ERR_KIND && exists(DIR_MIC "/m.wav") && tmp_empty() && s_open == 0);
+    n = list(l); CHECK(l[n - 1].error == RN_ERR_KIND && exists(DIR_MIC "/m.wav") && tmp_empty() && all_closed());
 
     /* the speech filter, on whatever there is: 16 kHz mono, as long as the original to the sample, and in time with it: hiss, and a
      * tone from 1.000 to 1.200 s. The hiss goes down, the tone stays where it was. */
@@ -266,7 +265,7 @@ int main(int argc, char **argv)
             CHECK(exists(src) && media_probe(dst, &mi) == 0 && !strcmp(mi.title, "s (speech)"));
         }
         const int want = s_done + 2; add(JOB_SPEECH, DIR_MIC "/s0.wav", false, RN_TO_OPUS); add(JOB_SPEECH, DIR_MIC "/s1.wav", false, RN_TO_FLAC); until(&s_done, want);
-        CHECK(s_kbps == 32 && media_probe(DIR_MIC "/s0 (speech).opus", &mi) == 0 && mi.channels == 1 && mi.duration_ms >= 2499 && mi.duration_ms <= 2503 && media_probe(DIR_MIC "/s1 (speech).flac", &mi) == 0 && mi.sample_rate == 16000 && s_open == 0);
+        CHECK(s_kbps == 32 && media_probe(DIR_MIC "/s0 (speech).opus", &mi) == 0 && mi.channels == 1 && mi.duration_ms >= 2499 && mi.duration_ms <= 2503 && media_probe(DIR_MIC "/s1 (speech).flac", &mi) == 0 && mi.sample_rate == 16000 && all_closed());
     }
 
     /* names for recordings: seen at once, in the file when nobody uses it; paused or not; the last one counts */
@@ -288,7 +287,7 @@ int main(int argc, char **argv)
         /* named while it is being converted and the original goes: the copy has the name in the end */
         s_slow = 200; add(JOB_CONVERT, L("3.wav"), true, RN_TO_OPUS); usleep(60000); CHECK(jobs_label(L("3.wav"), "Long one", "Outdoors")); s_slow = 0;
         for (int i = 0; ; i++) { CHECK(i < 20000); usleep(1000); if (exists(L("3.wav")) || media_probe(L("3.opus"), &mi)) continue; if (!strcmp(mi.title, "Long one")) break; }
-        usleep(200000); CHECK(!strcmp(mi.place, "Outdoors") && library_get(library_find_any(L("3.wav")), &t) && !strcmp(t.title, "Long one") && mi.duration_ms == 20000 && s_open == 0);
+        usleep(200000); CHECK(!strcmp(mi.place, "Outdoors") && library_get(library_find_any(L("3.wav")), &t) && !strcmp(t.title, "Long one") && mi.duration_ms == 20000 && all_closed());
         /* the converted copy of a labelled one keeps both */
         const int want = s_done + 1; add(JOB_CONVERT, L("0.wav"), false, RN_TO_FLAC); until(&s_done, want); CHECK(media_probe(L("0.flac"), &mi) == 0 && !strcmp(mi.title, "Rehearsal") && !strcmp(mi.place, "Kitchen"));
         /* not one of ours: says so, and the library shows what the file says */
@@ -308,11 +307,11 @@ int main(int argc, char **argv)
     song(FM "/x1.opus", "Song", "Other", 10, false); song(FM "/u1.opus", "News", "Unknown Artist", 5, false); song(FM "/u2.opus", "News", "Unknown Artist", 5, false);
     rf_m3u_append(TD_TAPE_DIR "/Tape 02.m3u8", "../Library/The Band/FM/s2.opus", 3, "x", "a");
     n = library_doubles(&db);
-    for (uint32_t i = 0; i < n; i++) fprintf(stderr, "delete %s, keep %s\n", library_text(db[i].drop, LIB_PATH), library_text(db[i].keep, LIB_PATH));
+    for (uint32_t i = 0; i < n; i++) fprintf(stderr, "delete %s, keep %s\n", library_path(db[i].drop, (char[LIB_PATH_MAX]){ 0 }), library_path(db[i].keep, (char[LIB_PATH_MAX]){ 0 }));
     /* the 4 s are part of the 30 s as well: the largest complete one takes its place */
     CHECK(n == 2 && library_find(FM "/s2.opus") == db[0].drop + db[1].drop - library_find(FM "/s1.opus") && db[0].keep != db[1].keep);
     jobs_clear_done(); usleep(50000); int was = s_done;
-    for (uint32_t i = 0; i < n; i++) { job_t j = { .kind = JOB_DOUBLE }; snprintf(j.src, sizeof j.src, "%s", library_text(db[i].drop, LIB_PATH)); snprintf(j.dst, sizeof j.dst, "%s", library_text(db[i].keep, LIB_PATH)); CHECK(jobs_add(&j) && jobs_add(&j)); }
+    for (uint32_t i = 0; i < n; i++) { job_t j = { .kind = JOB_DOUBLE }; snprintf(j.src, sizeof j.src, "%s", library_path(db[i].drop, (char[LIB_PATH_MAX]){ 0 })); snprintf(j.dst, sizeof j.dst, "%s", library_path(db[i].keep, (char[LIB_PATH_MAX]){ 0 })); CHECK(jobs_add(&j) && jobs_add(&j)); }
     free(db); until(&s_done, was + 2); usleep(50000);
     CHECK(s_done == was + 2 && !exists(FM "/s1.opus") && !exists(FM "/s2.opus") && exists(FM "/s3.opus") && exists(FM "/s4.opus") && library_doubles(&db) == 0); free(db);
     CHECK(playlist_load(TD_TAPE_DIR, "Tape 02", &ids) == 1 && ids[0] == library_find(FM "/s4.opus")); free(ids);
