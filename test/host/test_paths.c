@@ -99,10 +99,10 @@ static void many(uint32_t n)
     for (uint32_t k = 0; k < n; k++) {
         snprintf(title, sizeof title, "%02u Song %u", k % 11, k); snprintf(artist, sizeof artist, "Artist %02u", k / 97); snprintf(album, sizeof album, "Album of %u, with a long name", k / 11);
         const shared_t of = { .artist = artist, .album = album, .genre = "Rock", .place = "", .sample_rate = 44100, .channels = 2, .format = MF_MP3, .from = FROM_IMPORTED };
-        entry_t e = { .of = &of, .duration_ms = 200000 + k, .track_no = (uint16_t)(k % 11 + 1), .file = k + 1 };
-        more_t m = { .size = 9000000 + k, .origin = 1 };
+        entry_t e = { .of = &of, .track_no = (uint16_t)(k % 11 + 1) };
+        more_t m = { .size = 9000000 + k, .origin = 1, .duration_ms = 200000 + k, .file = k + 1 };
         snprintf(m.title, sizeof m.title, "%s", title); is_at(k, m.path);
-        song_id_of(&m.track, title, artist, album, "", e.duration_ms);
+        song_id_of(&m.track, title, artist, album, "", m.duration_ms);
         CHECK(put_row(row, k, 0, &e, &m));
         row->r.n = k + 1;
         CHECK(flow_put(o, &row->r));
@@ -160,7 +160,7 @@ static void once(uint32_t n)
         CHECK(seen[i] == (E(i)->flags & F_DEAD ? 0 : 3));
         if (!seen[i]) continue;
         library_ids(library_path(i, p), track, file);
-        CHECK(E(i)->file && *track && library_find_track(track) != LIB_NONE);
+        CHECK(file_of(i) && *track && library_find_track(track) != LIB_NONE);
     }
     free(seen);
 }
@@ -273,8 +273,8 @@ int main(int argc, char **argv)
         CHECK(old_index_begin(&o, q, 5));
         for (uint32_t i = 0; i < n; i++) {
             const bool is = library_get(i, &s) && more_of(i, &m);
-            song[i] = is ? E(i)->song : 0; file[i] = is ? E(i)->file : 0;
-            old_index_song(&o, is ? &s : NULL, &m.track, E(i)->file, m.origin);
+            song[i] = is ? E(i)->song : 0; file[i] = is ? file_of(i) : 0;
+            old_index_song(&o, is ? &s : NULL, &m.track, file_of(i), m.origin);
         }
         CHECK(old_index_end(&o));
         songs_forget(idx); CHECK(!rename(q, idx));
@@ -286,7 +286,7 @@ int main(int argc, char **argv)
             CHECK(!access(idx, F_OK));
         }
         CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && s_slots == n && library_probe_count() == 0 && !in_memory() && titled() == 451);
-        for (uint32_t i = 0; i < n; i++) CHECK(alive(i) ? E(i)->song == song[i] && E(i)->file == file[i] && more_of(i, &m) && m.origin : !song[i]);
+        for (uint32_t i = 0; i < n; i++) CHECK(alive(i) ? E(i)->song == song[i] && file_of(i) == file[i] && more_of(i, &m) && m.origin : !song[i]);
         CHECK(access(idx, F_OK) && !access(stbl, F_OK) && access(notes, F_OK));
         CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && s_slots == n && library_probe_count() == 0 && !in_memory());
         free(song); free(file);

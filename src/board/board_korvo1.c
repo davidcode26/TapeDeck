@@ -64,7 +64,7 @@ esp_codec_dev_handle_t board_codec(void)
 typedef struct { td_key_t short_key, long_key; } btn_map_t;
 static const btn_map_t k_map[BSP_BUTTON_NUM] = {
     [BSP_BUTTON_SET]  = { TD_KEY_REC,      TD_KEY_SPLIT },
-    [BSP_BUTTON_MODE] = { TD_KEY_PLAY,     TD_KEY_STOP  },
+    [BSP_BUTTON_MODE] = { TD_KEY_TOGGLE,   TD_KEY_STOP  },
     [BSP_BUTTON_VOLP] = { TD_KEY_VOL_UP,   TD_KEY_FF    },
     [BSP_BUTTON_VOLM] = { TD_KEY_VOL_DOWN, TD_KEY_REW   },
 };

@@ -281,19 +281,19 @@ static void live_mix(void)
     mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2, 3 }, 3); OK(!did("play ")); IS(DECK_PLAYING);     /* it does already */
     key(TD_KEY_STOP); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 1, 3 }, 2); clear(); key(TD_KEY_PLAY); OK(did("play 1 at 5000 of 1,3,"));
     mixes(TD_EVT_UI_MIX, NULL, 0); OK(!did("change") && !did("tape")); IS(DECK_PLAYING);        /* all put back: the tape goes on */
-    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change 1,3,0,") && did("tape 1,3,0,"));     /* pulled out while a tape plays: it comes after that one's songs */
-    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 1 }, 2); OK(!did("change"));                          /* one it has already: once */
-    mixes(TD_EVT_UI_MIX, NULL, 0); OK(did("change 1,3,"));                                     /* and leaves with it */
-    picks((uint32_t[]){ 1, 6 }, 2, 1); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 2 }, 2); OK(did("change 1,6,0,2,"));          /* an album plays, a tape is added: it is on what plays */
-    /* a tape from Tapes/ is played by its name, so that it is what the tape has then; what is pulled out comes after it */
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change 0,") && did("tape 0,"));     /* pulled out while another tape plays: the mix is the tape now, and what plays is heard to its end */
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 1 }, 2); OK(did("change 0,1,"));
+    mixes(TD_EVT_UI_MIX, NULL, 0); OK(!did("change")); IS(DECK_PLAYING);                         /* all put back: what plays goes on */
+    picks((uint32_t[]){ 1, 6 }, 2, 1); mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0, 2 }, 2); OK(did("change 0,2,") && did("tape 0,2,"));          /* an album plays: the mix takes its place */
+    /* a tape from Tapes/ is played by its name, so that it is what the tape has then; a mix takes its place */
     { td_list_req_t r = { .ids = malloc(8), .n = 2, .first = 1 }; r.ids[0] = 1; r.ids[1] = 2; snprintf(r.tape, sizeof r.tape, "Summer");
       stop(); clear(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); OK(did("play 1 at 0 of tape:Summer,") && did("tape tape:Summer,")); s_deck = true; }
-    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change tape:Summer,0,") && did("tape tape:Summer,0,"));
-    mixes(TD_EVT_UI_MIX, NULL, 0); OK(did("change tape:Summer,"));
+    mixes(TD_EVT_UI_MIX, (uint32_t[]){ 0 }, 1); OK(did("change 0,") && did("tape 0,"));
+    mixes(TD_EVT_UI_MIX, NULL, 0); OK(!did("change"));
     /* all of an artist on the mix: it goes as that, after the songs, and is heard while the mix plays */
     { td_list_req_t r = { .ids = malloc(8), .n = 1, .first = LIB_NONE, .mix = true, .picks = calloc(1, sizeof(pick_t)), .npicks = 1 }; r.ids[0] = 1;
       r.picks[0].by = PICK_ARTIST; r.picks[0].text = strdup("Adele");
-      clear(); event(TD_EVT_UI_MIX, &r, sizeof r); OK(did("change tape:Summer,1,artist:Adele,")); }
+      clear(); event(TD_EVT_UI_MIX, &r, sizeof r); OK(did("change 1,artist:Adele,")); }
     { td_list_req_t r = { .ids = malloc(8), .n = 0, .first = LIB_NONE, .mix = true, .picks = calloc(1, sizeof(pick_t)), .npicks = 1 };
       r.picks[0].by = PICK_ARTIST; r.picks[0].text = strdup("Adele");
       stop(); clear(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); OK(did("of artist:Adele,") && did("tape artist:Adele,")); s_deck = true;
@@ -567,6 +567,10 @@ static void others(void)
     play(1); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(did("player pauses") && !did("player stops") && !did("library"));
     clear(); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(!did("player goes on"));
     remote(TD_KEY_PLAY); IS(DECK_PLAYING);
+    /* PLAY is no toggle: while it plays it does nothing, paused it goes on. A board's one button does both */
+    clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(!did("player pauses") && !strstr(s_log, "play "));
+    key(TD_KEY_PAUSE); IS(DECK_PAUSED); clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(did("player goes on"));
+    clear(); key(TD_KEY_TOGGLE); IS(DECK_PAUSED); OK(did("player pauses")); key(TD_KEY_TOGGLE); IS(DECK_PLAYING);
     /* the press that wakes the deck does nothing else */
     clear(); s_slept = true; key(TD_KEY_STOP); s_slept = false; IS(DECK_PLAYING); OK(!s_log[0]);
 }

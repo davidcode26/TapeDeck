@@ -291,9 +291,13 @@ static void tab_look(lv_obj_t *tab, int in)
     lv_obj_set_style_bg_color(tab, b.bin ? lv_color_hex(0xB3231D) : lit ? C_AMBER : C_MANILA, 0);
 }
 
-/* ALL: the whole library is on the mix, or the whole music server, and what is named besides is taken out of it */
+/* ALL: the whole library is on the mix, or the whole music server, and what is named besides is taken out of it. With the filter on
+ * it is all that the filter shows: that pick stands first, and s_all is a copy of it to know it by */
+static pick_t *s_all;
+static bool all_shown(void) { return s_all && b.npicks && !b.picks[0].except && pick_same(&b.picks[0], s_all); }
 static bool all_on(void)
 {
+    if (all_shown()) return true;
     for (uint32_t k = 0; k < b.npicks; k++) if ((b.picks[k].by == PICK_ALL || b.picks[k].by == PICK_SERVER) && !b.picks[k].except) return true;
     return false;
 }
@@ -1591,11 +1595,11 @@ static void on_mix_save(lv_event_t *e)
 static void on_everything(lv_event_t *e)
 {
     (void)e;
-    const bool was = all_on();
+    const bool was = all_on(), shown = all_shown();
     uint32_t w = 0;
     for (uint32_t k = 0; k < b.npicks; k++) {
         pick_t *p = &b.picks[k];
-        if (p->by == PICK_ALL || p->by == PICK_SERVER) { pick_drop(p); continue; }
+        if (p->by == PICK_ALL || p->by == PICK_SERVER || (shown && !k)) { pick_drop(p); continue; }
         p->except = !p->except;
         b.picks[w++] = *p;
     }
@@ -1606,9 +1610,11 @@ static void on_everything(lv_event_t *e)
         if (!p) return;
         memmove(b.picks + 1, b.picks, b.npicks * sizeof *b.picks);
         memset(&b.picks[0], 0, sizeof *b.picks);
-        if (!pick_named(&b.picks[0], library_shown() == LIB_SERVER ? PICK_SERVER : PICK_ALL, NULL, NULL)) { memmove(b.picks, b.picks + 1, b.npicks * sizeof *b.picks); return; }
+        if (!shown_pick(&b.picks[0])) { memmove(b.picks, b.picks + 1, b.npicks * sizeof *b.picks); return; }      /* with the filter on: all that it shows */
         b.npicks++;
     }
+    pick_free(s_all, s_all ? 1 : 0);
+    s_all = !was && b.filtering ? pick_copy(&b.picks[0], 1) : NULL;
     if (!mix_gives()) mix_clear();
     mix_changed();
     b.note_until = 0;

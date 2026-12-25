@@ -113,7 +113,11 @@ private struct Words: View {
  * always-on screen iOS draws once a minute, and dashes for the seconds */
 private struct Progress: View {
     let span: ClosedRange<Date>
+#if os(macOS)                                       // a Mac writes the time and the length beside the bar whatever the labels are: nothing there
+    var body: some View { EmptyView() }
+#else
     var body: some View { ProgressView(timerInterval: span, countsDown: false, label: { EmptyView() }, currentValueLabel: { EmptyView() }).tint(amber) }
+#endif
 }
 
 private let today = URL(string: "tapedeck:history")     // both main.m: a tap opens today's page of the history

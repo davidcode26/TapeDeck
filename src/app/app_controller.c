@@ -899,6 +899,10 @@ static void on_key(const td_key_event_t *k)
 {
     ui_wake();
     if (update_installing()) return;
+    td_key_event_t as = *k;
+    const bool toggle = as.key == TD_KEY_TOGGLE;
+    if (toggle) as.key = TD_KEY_PLAY;
+    k = &as;
     deck_state_t st = app_state_get();
     bool play = is_play_state(st);
     const bool radio = play && player_radio_on(), taping = recorder_radio();
@@ -929,7 +933,7 @@ static void on_key(const td_key_event_t *k)
             recorder_pause(p);
             ui_set_taping(true, p);
         }
-        else if (st == DECK_PLAYING) player_pause(true);
+        else if (st == DECK_PLAYING) { if (k->key == TD_KEY_PAUSE || toggle) player_pause(true); }      /* PLAY while it plays: nothing */
         else if (st == DECK_PAUSED) player_pause(false);
         else if (k->key == TD_KEY_PLAY && (st == DECK_STOPPED || st == DECK_SPEAKER_PICK)) play_resume();
         break;
@@ -1352,34 +1356,7 @@ static void handle(int32_t id, void *data)
         const td_list_req_t *r = data;
         const bool on = s_tape_on;
         const deck_state_t now = app_state_get();
-        if (!s_tape_mix && s_ntape && (now == DECK_PLAYING || now == DECK_PAUSED)) {      /* another tape plays: what is pulled out comes after its songs, and leaves with them */
-            const uint32_t nb = s_nbase;
-            td_list_req_t q = *r;
-            q.n = 0;
-            q.tape[0] = 0;
-            for (uint32_t i = 0; i < r->n; i++) {            /* without those it has */
-                bool in = false;
-                for (uint32_t j = 0; j < nb && !in; j++) in = pick_takes(&s_tape[j], r->ids[i]);
-                if (!in) q.ids[q.n++] = r->ids[i];
-            }
-            uint32_t m;
-            pick_t *more = req_picks(&q, &m), *all = calloc(nb + m + 1, sizeof *all), *base = pick_copy(s_tape, nb);
-            if (all && base) {
-                memcpy(all, base, nb * sizeof *all);
-                if (m) memcpy(all + nb, more, m * sizeof *all);
-                free(base); free(more);                      /* what they hold is all's now */
-                bool same = nb + m == s_ntape;
-                for (uint32_t i = nb; same && i < nb + m; i++) same = pick_same(&all[i], &s_tape[i]);
-                if (!same) {
-                    tape_is(all, nb + m);
-                    s_nbase = nb;
-                    s_tape_on = on;
-                    if (on) player_change_picks(pick_copy(all, nb + m), nb + m);
-                } else pick_free(all, nb + m);
-            } else { free(all); pick_free(base, nb); pick_free(more, m); }
-            break;
-        }
-        /* Else the mix is the tape that is in, from its first song on: the library has no PLAY of its own, the deck's key plays it */
+        /* The mix is the tape that is in, whatever was in before, from its first song on; a song that plays is heard to its end first: the library has no PLAY of its own, the deck's key plays it */
         if (!r->n && !r->npicks) {                           /* nothing on it: back on the shelves, and what plays goes on, as a tape by itself */
             if (s_tape_mix) s_tape_mix = false;
             free(r->ids);

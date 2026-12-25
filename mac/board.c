@@ -267,7 +267,7 @@ esp_err_t board_display_start(void)
 void board_amp_off(void) {}
 void board_buttons_init(void) {}
 bool board_has_volume_keys(void) { return false; }
-void mac_boot_button(bool held) { td_key(held ? TD_KEY_STOP : TD_KEY_PLAY, held); }
+void mac_boot_button(bool held) { td_key(held ? TD_KEY_STOP : TD_KEY_TOGGLE, held); }
 esp_err_t board_rec_led_init(void) { return ESP_OK; }
 void board_rec_led_set(bool on) { mac_led = on; mac_redraw(); }
 bool board_rtc_write(const struct tm *t) { (void)t; return true; }

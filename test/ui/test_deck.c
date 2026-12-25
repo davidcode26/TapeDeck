@@ -1,6 +1,14 @@
 /* The deck with the other pages behind it: its keys, microphones, phones, what plays next, an interface's inputs, the screen going dark. */
 #include "pages.h"
 
+/* the middle of each key: three sizes, in groups (ui.c) */
+#define K_MORE ((W - 800) / 8)
+#define K_SM (68 + K_MORE)
+#define K_MD (98 + K_MORE)
+#define K_LG (150 + K_MORE + (W - 800) % 8)
+enum { REC = 16 + K_SM / 2, PAUSE = REC + K_SM + 4, REW = PAUSE + K_SM + 12, PLAY = REW + K_SM / 2 + 4 + K_LG / 2, FF = PLAY + K_LG / 2 + 4 + K_SM / 2,
+       REPEAT = FF + K_SM / 2 + 12 + K_MD + 12 + K_MD / 2 };
+
 static const td_setting_change_t *setting(void) { return WITH(td_setting_change_t); }
 
 static void keys(void)
@@ -12,9 +20,9 @@ static void keys(void)
     tap(RIGHT(734), 24); OK(posted(TD_EVT_UI_SETTINGS));
     tap_nth(LV_SYMBOL_PLAY, 0); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);
     tap_text(LV_SYMBOL_EJECT); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_STOP);
-    tap(66, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
-    s_last = -1; tap(66, 433); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);        /* on its light */
-    s_last = -1; tap(174, 421); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);      /* a finger just above it */
+    tap(REC, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
+    s_last = -1; tap(REC, 433); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);        /* on its light */
+    s_last = -1; tap(PLAY, 421); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);      /* a finger just above it */
     OK(!sees("F.FWD") && !sees("PAUSE") && !sees("EJECT") && !sees("SPLIT") && sees(LV_SYMBOL_SHUFFLE));       /* SPLIT only while recording */
     ui_set_speaker("Kitchen Speaker", true); run(200);
     tap_text("RADIO"); OK(posted(TD_EVT_UI_RADIO));
@@ -98,8 +106,6 @@ static lv_color_t light(int x) { return pixel(x, 433); }
 static bool red(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green < 100; }
 static bool green(int x) { const lv_color_t c = light(x); return c.green > 200 && c.red < 100; }
 static bool amber(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green > 150; }
-#define KEY(i) (58 + 93 * (i) + (W - 800) / 8 * (i) + (W - 800) / 16)
-enum { REC = KEY(0), PLAY = KEY(1), REW = KEY(2), FF = KEY(3), PAUSE = KEY(5), REPEAT = KEY(6) };
 static bool dark_all(void) { return !red(REC) && !green(PLAY) && !amber(REW) && !amber(FF) && !amber(PAUSE); }
 /* seen on and off within a second */
 static bool blinks(bool (*f)(int), int x) { int on = 0; for (int i = 0; i < 8; i++) { run(125); on += f(x); } return on > 1 && on < 7; }
@@ -363,7 +369,7 @@ static void next(void)
     OK(sees("NEXT"));
     const uint8_t from = app_settings()->rec_source;
     app_settings()->rec_source = REC_SRC_MIC; ui_set_now_playing(&np); run(400); OK(sees("TYPE II") && sees("TAPE") && sees("PLAYING"));       /* the song's, not what REC would take */
-    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(400); OK(!sees("TYPE II") && sees("MICROPHONES") && sees("REC READY")); shot("type_mic");
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(400); OK(!sees("TYPE II") && sees("MICROPHONES") && sees("REC PAUSED")); shot("type_mic");
     app_settings()->rec_source = from; state(DECK_PLAYING, TD_PLAY_PLAYING); ui_set_now_playing(&np); run(400);
     tap_text("NEXT"); run(400); shot("next_list");
     OK(sees("THIS TAPE"));

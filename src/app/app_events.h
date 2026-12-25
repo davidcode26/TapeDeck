@@ -281,6 +281,7 @@ typedef enum {
     TD_KEY_REC, TD_KEY_PLAY, TD_KEY_STOP, TD_KEY_PAUSE, TD_KEY_SPLIT,
     TD_KEY_REW, TD_KEY_FF, TD_KEY_VOL_UP, TD_KEY_VOL_DOWN,
     TD_KEY_MODE,                   /* the next source: phone > microphones     */
+    TD_KEY_TOGGLE,                 /* a board's one button for both: PLAY, and PAUSE while it plays */
 } td_key_t;
 typedef struct { td_key_t key; bool long_press; } td_key_event_t;
 

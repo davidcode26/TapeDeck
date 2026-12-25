@@ -338,7 +338,7 @@ esp_codec_dev_handle_t board_codec(void)
 }
 
 /* ---- the one usable button, BOOT: short PLAY / pause / resume, long STOP ----------------- */
-static void btn_short(void *h, void *arg) { (void)h; (void)arg; td_key(TD_KEY_PLAY, false); }
+static void btn_short(void *h, void *arg) { (void)h; (void)arg; td_key(TD_KEY_TOGGLE, false); }
 static void btn_long(void *h, void *arg)  { (void)h; (void)arg; td_key(TD_KEY_STOP, true); }
 
 void board_buttons_init(void)

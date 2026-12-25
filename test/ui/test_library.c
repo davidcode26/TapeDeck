@@ -171,8 +171,10 @@ static void searching(void)
     view("SONGS"); run(500);
     tap_text("FILTER"); run(300); type_in("Title", "porch"); tap_text(LV_SYMBOL_OK "  FILTER"); run(500);                /* the words had stayed: both have to be so */
     OK(sees("Porch Light") && !sees("Midnight Static") && sees("Title: \"porch\"") && sees("Artist: \"dial\"")); shot("filter_two");
-    tap_text("ALL / none"); run(300);                        /* everything is the whole library, whatever the lists show */
-    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks == 1 && WITH(td_list_req_t)->picks[0].by == PICK_ALL);
+    tap_text("ALL / none"); run(300);                        /* with the filter on, everything is what the lists show: two blanks, so its songs */
+    OK(posted(TD_EVT_UI_MIX) && WITH(td_list_req_t)->npicks == 1 && WITH(td_list_req_t)->picks[0].by == PICK_SONGS && WITH(td_list_req_t)->picks[0].n >= 1);
+    tap_text("ALL / none"); run(300); OK(posted(TD_EVT_UI_MIX) && !WITH(td_list_req_t)->npicks);        /* and none again */
+    tap_text("ALL / none"); run(300);
     tap_text("CLEAR"); run(300);
     tap_text("Title: \"porch\""); run(400);
     tap_text("FILTER"); run(300); tap_text(LV_SYMBOL_CLOSE "  EMPTY"); run(100);

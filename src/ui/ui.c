@@ -766,6 +766,7 @@ static void refresh_sign(void)
     const bool radio = radio_on() || rests_radio();
     const char *now = big[u.state];
     if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) now = u.radio ? "TUNING" : "WAITING";
+    if (u.state == DECK_REC_STANDBY && mic_source()) now = "REC PAUSED";       /* a microphone is on already: PAUSE lets the tape go. A phone is waited for */
     if (u.state == DECK_SPEAKER_PICK && !u.speaker_connected && !rests() && !rests_radio()) now = "NO SPEAKER";
     if (radio_on() && u.state == DECK_PLAYING && u.taping) now = u.tape_waits ? "REC PAUSED" : "RECORDING";
     const bool red = u.state == DECK_RECORDING || (radio_on() && u.state == DECK_PLAYING && u.taping && !u.tape_waits);
@@ -1118,14 +1119,17 @@ static void build_deck(void)
     for (int i = 0; i < VU_SEGS; i++) u.vu_seg[i] = panel(u.vu, 9 + UI_MORE % VU_STEP / 2 + i * VU_STEP, 5, 12, 16, i >= VU_TOP ? C_VU_REC_OFF : C_VU_PLAY_OFF, 1);
     u.vu_db = -60.0f;
 
-    const int wider = UI_MORE / 8, split = 672 + 7 * wider, step = 93 + wider, wide = 85 + wider;      /* what each key gets of a longer screen */
-    u.keys[K_REC]      = key(u.scr_deck, 16 + 0 * step, wide, NULL, NULL, TD_KEY_REC);
-    u.keys[K_PLAY]     = key(u.scr_deck, 16 + 1 * step, wide, LV_SYMBOL_PLAY, NULL, TD_KEY_PLAY);
-    u.keys[K_REW]      = key(u.scr_deck, 16 + 2 * step, wide, LV_SYMBOL_PREV, NULL, TD_KEY_REW);
-    u.keys[K_FF]       = key(u.scr_deck, 16 + 3 * step, wide, LV_SYMBOL_NEXT, NULL, TD_KEY_FF);
-    u.keys[K_STOP]     = key(u.scr_deck, 16 + 4 * step, wide, LV_SYMBOL_STOP "  " LV_SYMBOL_EJECT, NULL, TD_KEY_STOP);
-    u.keys[K_PAUSE]    = key(u.scr_deck, 16 + 5 * step, wide, LV_SYMBOL_PAUSE, NULL, TD_KEY_PAUSE);
-    u.keys[K_REPEAT]   = key(u.scr_deck, 16 + 6 * step, wide, LV_SYMBOL_LOOP, NULL, TD_KEY_PLAY);
+    /* Three sizes, in groups: REC PAUSE | REW PLAY FF | STOP | REPEAT SHUFFLE. What a longer screen has more goes to each alike */
+    const int wider = UI_MORE / 8, sm = 68 + wider, md = 98 + wider, lg = 150 + wider + UI_MORE % 8, in = 4, gap = 12;
+    const int x_rec = 16, x_pause = x_rec + sm + in, x_rew = x_pause + sm + gap, x_play = x_rew + sm + in, x_ff = x_play + lg + in,
+              x_stop = x_ff + sm + gap, x_rep = x_stop + md + gap, split = x_rep + md + in;
+    u.keys[K_REC]      = key(u.scr_deck, x_rec, sm, NULL, NULL, TD_KEY_REC);
+    u.keys[K_PLAY]     = key(u.scr_deck, x_play, lg, LV_SYMBOL_PLAY, NULL, TD_KEY_PLAY);
+    u.keys[K_REW]      = key(u.scr_deck, x_rew, sm, LV_SYMBOL_PREV, NULL, TD_KEY_REW);
+    u.keys[K_FF]       = key(u.scr_deck, x_ff, sm, LV_SYMBOL_NEXT, NULL, TD_KEY_FF);
+    u.keys[K_STOP]     = key(u.scr_deck, x_stop, md, LV_SYMBOL_STOP "  " LV_SYMBOL_EJECT, NULL, TD_KEY_STOP);
+    u.keys[K_PAUSE]    = key(u.scr_deck, x_pause, sm, LV_SYMBOL_PAUSE, NULL, TD_KEY_PAUSE);
+    u.keys[K_REPEAT]   = key(u.scr_deck, x_rep, md, LV_SYMBOL_LOOP, NULL, TD_KEY_PLAY);
     lv_obj_remove_event_cb(u.keys[K_REPEAT], key_cb);     /* a setting, not the transport */
     lv_obj_add_event_cb(u.keys[K_REPEAT], repeat_cb, LV_EVENT_CLICKED, NULL);
     u.keys[K_SPLIT] = key(u.scr_deck, split, UI_W - 16 - split, LV_SYMBOL_CUT, "SPLIT", TD_KEY_SPLIT);
