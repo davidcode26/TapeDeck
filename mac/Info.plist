@@ -11,6 +11,8 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>To record with the deck's microphones, which are the Mac's here.</string>
-  <key>NSLocalNetworkUsageDescription</key><string>To find and play from music servers in the house.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>To find your other Tape Decks and the music servers in the house.</string>
+  <key>NSCameraUsageDescription</key><string>To scan the QR code of your Tape Deck group.</string>
+  <key>NSBonjourServices</key><array><string>_tapedeck._tcp</string></array>
   <key>NSRemovableVolumesUsageDescription</key><string>To use a drive or card you pick as the deck's card, or to copy one.</string>
 </dict></plist>

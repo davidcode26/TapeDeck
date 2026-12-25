@@ -19,13 +19,13 @@ MAC := \$(filter-out %/icon.m,\$(wildcard $HERE/*.c $HERE/*.m))
 FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
-CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1
+CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -isystem \$(LV) -isystem \$(FF) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) o/ff/ff.o o/ff/ffunicode.o
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 deck: \$(O) lvgl.a
-	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework UniformTypeIdentifiers -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework Security
+	clang \$(F) -o \$@ \$(O) lvgl.a -framework Cocoa -framework UniformTypeIdentifiers -framework AVFoundation -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
@@ -33,10 +33,11 @@ o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
+o/src/ui/ui.o: C += -DSCREEN_OFF_MS=UINT32_MAX
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 lvgl.a: \$(LO)
 	@rm -f \$@; echo LVGL; ar rcs \$@ \$(LO)
-o/lv/%.o: \$(LV)/src/%.c
+o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
 o/ff/%.o: \$(FF)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w -std=gnu11 -include sys/param.h -I$OUT/chip -c \$< -o \$@
@@ -52,6 +53,8 @@ cmp -s "$OUT/Makefile.new" "$OUT/Makefile" || mv "$OUT/Makefile.new" "$OUT/Makef
 make -s -C "$OUT" -j "$(getconf _NPROCESSORS_ONLN)" deck
 
 APP="$OUT/Tape Deck Sim.app"
+# macOS refuses the microphone to an app whose files were replaced while it runs, without a word
+if pgrep -qf "^$APP/Contents/MacOS/"; then echo "Tape Deck is open, so it wasn't replaced. Quit it and run this again." >&2; exit 3; fi
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 [ -d "$CACHE/songs/Library" ] || python3 "$HERE/demo_songs.py" "$CACHE/songs/Library"
 cp -cR "$CACHE/songs/Library" "$APP/Contents/Resources/"

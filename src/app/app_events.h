@@ -113,8 +113,10 @@ typedef enum {
     TD_EVT_UI_SAVE_STATION,        /* station_t: into the saved ones, or out     */
 
     TD_EVT_ADDED,                  /* td_added_t: a song was copied from a music server */
+    TD_EVT_GROUP,                  /* uint8_t: the group's state changed; 1: plays or songs have come from another Tape Deck, 2: covers or lyrics, 3: both */
     TD_EVT_SERVER,                 /* td_server_ev_t: a music server has answered, or something was copied from it */
 
+    TD_EVT_UI_GROUP,               /* text: a group's code to join; "": a new group, "!": sync now, "-": leave it */
     TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
     TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
     TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
@@ -222,6 +224,7 @@ typedef enum {
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
     TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
+    TD_SET_GROUP,                  /* has a page of its own: TD_EVT_UI_GROUP */
     TD_SET_ZONE,                   /* likewise: TD_EVT_UI_ZONE */
     TD_SET_DEVICES,                /* likewise: TD_EVT_UI_FORGET */
     TD_SET_WIFI,                   /* likewise: TD_EVT_UI_WIFI */

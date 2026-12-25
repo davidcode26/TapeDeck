@@ -52,6 +52,7 @@ static struct {
     bool (*song)(int);
     artwork_t *art;
     char title[160], artist[160], album[160], track[24];
+    bool heard;
     lv_draw_buf_t *pic;                      /* the whole case, drawn once: moving it is copying */
     move_t   move;
     int      dir;                            /* where the case went: -1 left, 1 right */
@@ -169,7 +170,7 @@ static void insert(lv_obj_t *c, const stripes_t *st)
     lv_obj_t *side = up_box(p, 20, 18, 32, 32, C_PAPER, 4);
     lv_obj_set_style_border_width(side, 2, 0);
     lv_obj_set_style_border_color(side, C_INK, 0);
-    lv_obj_center(up_text(side, 0, 0, 0, &ui_marker_22, C_INK, "A"));
+    lv_obj_center(k.heard ? up_mic(side, C_INK, C_PAPER) : up_text(side, 0, 0, 0, &ui_marker_22, C_INK, "A"));
     lv_obj_t *no = up_text(p, 70, 26, PAPER_W - 88, F14, C_SMALL, k.track);
     lv_obj_set_style_text_align(no, LV_TEXT_ALIGN_RIGHT, 0);
     marker(p, 20, 66, w, 100, C_INK, k.title, big, 3);
@@ -588,11 +589,12 @@ void ui_case_set_art(artwork_t *a)
 
 void ui_case_set_label(const case_label_t *l)
 {
-    if (!strcmp(k.title, l->title) && !strcmp(k.artist, l->artist) && !strcmp(k.album, l->album) && !strcmp(k.track, l->track)) return;
+    if (!strcmp(k.title, l->title) && !strcmp(k.artist, l->artist) && !strcmp(k.album, l->album) && !strcmp(k.track, l->track) && k.heard == l->heard) return;
     snprintf(k.title, sizeof k.title, "%s", l->title);
     snprintf(k.artist, sizeof k.artist, "%s", l->artist);
     snprintf(k.album, sizeof k.album, "%s", l->album);
     snprintf(k.track, sizeof k.track, "%s", l->track);
+    k.heard = l->heard;
     k.stale = k.song_new = true;
     k.due_at = lv_tick_get() + ART_MS;                                /* its cover is on its way */
 }

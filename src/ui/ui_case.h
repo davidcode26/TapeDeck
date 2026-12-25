@@ -13,6 +13,7 @@
 
 typedef struct {
     const char *title, *artist, *album, *track;      /* "3 / 12" */
+    bool        heard;               /* in the room: a microphone in place of the side */
 } case_label_t;
 
 typedef struct {

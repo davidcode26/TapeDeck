@@ -17,11 +17,11 @@ S := $ROOT/src
 LV := $LVGL
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := chip.c board.c sound.c codecs.c net.c no_bluetooth.c zone.m remote.m
+MAC := chip.c board.c sound.c codecs.c net.c bonjour.c no_bluetooth.c scan.m zone.m remote.m
 IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
-CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1
+CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
 APP := -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DMAC_SSID='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
        -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500
@@ -41,7 +41,7 @@ o/src/ui/ui_browse.o o/src/ui/ui_search.o o/src/ui/ui_next.o: C += -DTD_SEND=ios
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
-o/lv/%.o: \$(LV)/src/%.c
+o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
 o/src/%.o: \$(S)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -include $OUT/chip/deck.h -MMD -MP -c \$< -o \$@

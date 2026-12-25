@@ -217,7 +217,7 @@ static void store(snd_t *s, size_t frames)
 /* ---- the board's codec ----
  * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
  * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
-struct chip_codec { snd_t *out, *in; uint32_t picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
+struct chip_codec { snd_t *out, *in; uint32_t picked, in_picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
 esp_codec_dev_handle_t board_codec(void);
 esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c = { .automatic = true }; return &c; }
 
@@ -270,15 +270,19 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
     return -1;
 }
 static float mic_db(esp_codec_dev_handle_t d) { return d->automatic ? 0 : d->gain - 18.5f; }      /* what the Mac's own level comes to */
+static void open_in(esp_codec_dev_handle_t d)
+{
+    char uid[128];
+    d->in_picked = mac_in_picked;
+    const bool picked = mac_device(true, uid);
+    d->in = snd_in(d->f.sample_rate, picked ? uid : NULL);
+    if (!d->in && picked) { mac_device_dead(true); d->in = snd_in(d->f.sample_rate, NULL); }
+    if (d->in) snd_gain(d->in, mic_db(d));
+}
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db)
 {
     d->gain = db;
-    char uid[128];
-    if (d->open && !d->in) {
-        const bool picked = mac_device(true, uid);
-        d->in = snd_in(d->f.sample_rate, picked ? uid : NULL);
-        if (!d->in && picked) { mac_device_dead(true); d->in = snd_in(d->f.sample_rate, NULL); }
-    }
+    if (d->open && !d->in) open_in(d);
     if (d->in) snd_gain(d->in, mic_db(d));
     return 0;
 }
@@ -288,6 +292,11 @@ int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
     int16_t *o = p;
     const size_t frames = (size_t)n / 2 / d->f.channel;
     if (!d->open) return -1;
+    if (d->in && d->in_picked != mac_in_picked) {       /* another microphone was picked while this one is on */
+        snd_close(d->in);
+        d->in = NULL;
+        open_in(d);
+    }
     if (d->in) {
         if (!snd_read(d->in, o, frames, 500)) return -1;
         for (size_t i = frames; i--;) for (int c = d->f.channel; c--;) o[i * d->f.channel + (size_t)c] = o[i];

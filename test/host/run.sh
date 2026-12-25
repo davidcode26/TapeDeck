@@ -218,6 +218,19 @@ cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undef
 rm -rf "$OUT/plays"; mkdir -p "$OUT/plays/History" && echo kitchen-3f2a > "$OUT/plays/device.txt"
 TZ=UTC "$OUT/test_plays" "$OUT"
 
+echo "== a group's devices: its encryption against RFC 8439, and meetings that break off or are tampered with"
+SHARE="-std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I$ROOT/src"
+# shellcheck disable=SC2086
+cc $SHARE "$HERE/test_seal.c" "$ROOT/src/net/seal.c" -o "$OUT/test_seal"
+"$OUT/test_seal"
+# shellcheck disable=SC2086
+sed '/give_extra(s, f, n)/d' "$ROOT/src/net/share.c" > "$OUT/old_share.c"          # one from before covers and lyrics
+# shellcheck disable=SC2086
+cc $SHARE -Wno-unused-function -Dshare_answer=old_answer -Dshare_ask=old_ask -Dshare_tag=old_tag -Dshare_code_read=old_read -Dshare_code_new=old_new -c "$OUT/old_share.c" -o "$OUT/old_share.o"
+# shellcheck disable=SC2086
+cc $SHARE "$HERE/test_share.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$OUT/old_share.o" -lpthread -o "$OUT/test_share"
+rm -rf "$OUT/share"; mkdir -p "$OUT/share"; "$OUT/test_share" "$OUT/share"
+
 echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
 for v in "1000 -O1 -g -fsanitize=address,undefined" "50000 -O2"; do
   n=${v%% *}; rm -rf "$OUT/flow"; mkdir -p "$OUT/flow"

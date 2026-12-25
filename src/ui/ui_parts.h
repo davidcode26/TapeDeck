@@ -16,6 +16,7 @@
 #define C_SERVED lv_color_hex(0xCFE0EE)      /* the paper of what is on a music server, not on the card */
 
 lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int radius);
+lv_obj_t *up_mic(lv_obj_t *p, lv_color_t ink, lv_color_t paper);      /* a microphone, 24 x 24: none of the fonts has one */
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s);   /* w 0: as wide as it is; else one line, "…" */
 lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_obj_t **label, lv_event_cb_t cb, void *arg);
 void      up_lit(lv_obj_t *button, lv_obj_t *label, bool on);      /* a switched-on button is filled */

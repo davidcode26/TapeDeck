@@ -3,6 +3,11 @@
 #import <AVKit/AVKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
+#include "app/app_state.h"
+#include "rec/recorder.h"
+#include "audio/ear.h"
+#include "net/group.h"
+#include "app/app_events.h"
 #include "ios.h"
 #include "mac.h"
 #include "board/board.h"
@@ -23,6 +28,25 @@ void app_main(void);
 static DeckView *s_view;
 static _Atomic bool s_away = true;                      /* not in front: iOS ends apps that go on drawing there */
 
+/* iOS stops the whole app soon after it has left the screen, unless it has sound going in or out. Until then it stays in its group: what it
+ * wrote last has some seconds to get to the others. Then it says goodbye, or they would go on calling it. Once a second, on the main thread */
+static void group_look_out(void)
+{
+    static int quiet;
+    static UIBackgroundTaskIdentifier more;
+    static bool has;
+    void (^enough)(void) = ^{ if (has) { has = false; [UIApplication.sharedApplication endBackgroundTask:more]; } };
+    if (!mac_ready) return;
+    const deck_state_t st = app_state_get();
+    if (!s_away || st == DECK_PLAYING || st == DECK_RECORDING || recorder_radio() || ear_listening()) { quiet = 0; group_rest(false); enough(); return; }
+    if (++quiet == 1) {
+        has = true;
+        more = [UIApplication.sharedApplication beginBackgroundTaskWithExpirationHandler:^{ group_rest(true); enough(); }];
+    }
+    if (quiet == 12) group_rest(true);
+    if (quiet == 14) enough();
+}
+
 /* The deck runs once, whoever wants it first: the screen, or Siri while there is none. Then it is as wide as it was the last time */
 static void start_deck(void)
 {
@@ -38,6 +62,7 @@ static void start_deck(void)
         if (!mac_ready) return;
         [t invalidate];
         if (s_away) ui_away(true);
+        [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *each) { (void)each; group_look_out(); }];
     }];
 }
 static bool s_wide;                                     /* its width is settled */
@@ -202,18 +227,44 @@ bool board_battery_read(board_battery_t *o)
     [self.window makeKeyAndVisible];
     if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
 }
+/* The QR code of another Tape Deck's group, by the Camera app. The link may come from anywhere: only the user joins */
+- (void)join:(NSString *)code
+{
+    uint8_t key[SEAL_KEY];
+    char tidy[SHARE_CODE];
+    if (!share_code_read(code.UTF8String, key, tidy)) return;
+    NSString *good = @(tidy);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
+        ui_wake();
+        group_info_t g;
+        group_info(&g);
+        if ([good isEqualToString:@(g.code)]) { ui_flash("This iPhone is in that group already"); return; }
+        const bool leaves = g.state != GROUP_NONE;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Join this Tape Deck group?"
+                message:[NSString stringWithFormat:@"%@\n\nIts Tape Decks will get this iPhone's listening history, and it gets theirs. Only join if the code is from one of yours.%@", good, leaves ? @" This iPhone leaves the group it is in." : @""]
+                preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+            [a addAction:[UIAlertAction actionWithTitle:@"Join" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { (void)x; td_post(TD_EVT_UI_GROUP, good.UTF8String, strlen(good.UTF8String) + 1); }]];
+            [self.window.rootViewController presentViewController:a animated:YES completion:nil];
+        });
+    });
+}
 - (void)scene:(UIScene *)s openURLContexts:(NSSet<UIOpenURLContext *> *)c
 {
     NSArray<NSURL *> *urls = [c.allObjects valueForKey:@"URL"];
     if (![urls.firstObject.scheme isEqualToString:@"tapedeck"]) { ios_open(urls); return; }
+    NSString *link = urls.firstObject.absoluteString;
+    if ([link hasPrefix:@GROUP_QR]) { [self join:[link substringFromIndex:strlen(GROUP_QR)]]; return; }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{       /* the Live Activity was tapped */
         for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
         ui_wake();
         ui_show_history();
     });
 }
-- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) ui_away(true); }
-- (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) ui_away(false); }
+- (void)sceneDidEnterBackground:(UIScene *)s { s_away = true; if (mac_ready) ui_away(true); group_look_out(); }
+- (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); mac_zone_look(); group_look_out(); } }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
 @end
 
@@ -225,6 +276,7 @@ bool board_battery_read(board_battery_t *o)
     UIDevice.currentDevice.batteryMonitoringEnabled = YES;
     for (NSString *n in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification])
         [NSNotificationCenter.defaultCenter addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { read_battery(); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSSystemTimeZoneDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { (void)m; if (mac_ready) mac_zone_look(); }];
     read_battery();
     return YES;
 }

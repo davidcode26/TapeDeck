@@ -13,7 +13,7 @@ CC=${CC:-cc}
 [ -f "$LVGL/lvgl.h" ] || { echo "LVGL isn't at $LVGL. Build the firmware once, or set LVGL to its folder." >&2; exit 1; }
 
 # as in sdkconfig, but with the computer's own memory functions
-CONF="-DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1"
+CONF="-DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_TJPGD=1 -DLV_USE_QRCODE=1"
 
 # LVGL takes a minute, so it is kept until it or its options change
 KEY=$( { "$CC" --version; echo "$LVGL $CONF"; cat "$LVGL/lv_version.h"; } | cksum | cut -d' ' -f1)
@@ -40,7 +40,7 @@ chmod +x "$OUT/cc"
 echo "== the deck's code"
 export OUT
 (cd "$ROOT/src" && ls ui/*.c ui/fonts/*.c lib/*.c dsp/effects.c dsp/pcm_conv.c dsp/chan_mix.c net/net_hold.c net/net_brain.c play/play_queue.c play/media_read.c dsp/scape.c dsp/surf.c dsp/rain.c dsp/brook.c dsp/synth.c dsp/scape_cover.c play/mp3_file.c \
-   app/zones.c app/disk.c radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find" \
+   app/zones.c app/disk.c radio/stations.c radio/air.c rec/rec_files.c rec/wav_file.c rec/flac_file.c rec/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 
 run() # test_$1.c, $2.c for what is called and not needed, and the objects
@@ -54,9 +54,14 @@ for f in ui_cassette ui_details ui_lyrics ui_next ui_parts ui_stripes ui_text ui
 TESTS="case words"; PAGES="deck library history settings radio workbench"
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
+if [ "$(uname)" = Darwin ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
+  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/src/net/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/library.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
+     mkdir -p "$OUT/run/extras" && "$OUT/run/test_extras" "$OUT/run/extras" "$HERE/covers"; } > "$OUT/run/extras.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/extras.rc") &
+  LAST=extras
+fi
 wait
 bad=0
-for t in $TESTS $PAGES; do
+for t in $TESTS $PAGES ${LAST:-}; do
   grep -v "songs (.* read, " "$OUT/run/$t.log" || true
   [ ! -f "$OUT/run/$t/fail.ppm" ] || mv "$OUT/run/$t/fail.ppm" "$OUT/pictures/fail_$t.ppm"
   [ "$(cat "$OUT/run/$t.rc")" = 0 ] || { grep -q "^$t: FAILED" "$OUT/run/$t.log" || echo "$t: FAILED, stopped early"; bad=1; }

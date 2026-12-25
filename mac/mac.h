@@ -29,7 +29,7 @@ void   snd_close(snd_t *s);
 
 /* devices.c: which of the Mac's inputs and outputs */
 #define MAC_INPUTS 16
-extern _Atomic uint32_t mac_out_picked;                 /* goes up when another output is */
+extern _Atomic uint32_t mac_out_picked, mac_in_picked;  /* goes up when another output, or input, is */
 bool   mac_device(bool in, char uid[128]);              /* false: none was picked, or it isn't there */
 void   mac_device_dead(bool in);                       /* the one that was picked doesn't start: back to the Mac's */
 int    mac_inputs(const char *name[MAC_INPUTS], int *in_use);
@@ -41,6 +41,7 @@ void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, 
 long   mac_deck_zone(long otherwise);
 bool   mac_zone_id(char id[40]);                       /* zone.m: the Mac's time zone, if the deck knows it or one like it */
 void   mac_zone_start(void);                           /* first of all */
+void   mac_zone_look(void);                            /* the system's may have changed: on the main thread, once the deck runs */
 
 void   mac_remote_start(void);                         /* remote.m: Now Playing, media keys, buttons on headphones */
 void   mac_remote_press(int key);                      /* a td_key_t, for scripts */

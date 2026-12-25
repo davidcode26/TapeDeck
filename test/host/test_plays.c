@@ -41,6 +41,7 @@ static void times(const char *path, const char *track, const char *artist, const
 static void once(const char *path, const char *track, const char *artist, const char *title, uint32_t order) { times(path, track, artist, title, order, 1); }
 static void begin(void) { s_begun++; memset(s_b, 0, sizeof s_b); }
 
+static bool s_back_ok;
 static int cmp(const void *a, const void *b) { return memcmp(a, b, sizeof(sum_t)); }
 static plays_info_t same(void)
 {
@@ -49,9 +50,11 @@ static plays_info_t same(void)
     history_played_all(once, NULL);
     s_to = s_b; s_begun = 0;
     CHECK(plays_all(begin, times) && s_begun);
+    for (uint32_t k = 0; k < SLOTS; k++) { if (!s_a[k].n) s_a[k] = (sum_t){ 0 }; if (!s_b[k].n) s_b[k] = (sum_t){ 0 }; }
     qsort(s_a, SLOTS, sizeof *s_a, cmp);
     qsort(s_b, SLOTS, sizeof *s_b, cmp);
-    CHECK(!memcmp(s_a, s_b, sizeof s_a));
+    /* a count that was taken back may leave a last moment that is a little later */
+    for (uint32_t i = 0; i < SLOTS; i++) CHECK(s_a[i].key == s_b[i].key && s_a[i].n == s_b[i].n && (s_a[i].at == s_b[i].at || (s_back_ok && s_a[i].at < s_b[i].at)));
     plays_last(&i);
     return i;
 }
@@ -151,6 +154,63 @@ static void steps(const char *dir)
     remove(tab);
 }
 
+/* Decks of a group, one of which plays while others hear it. Their files grow in any order, each a few lines at a time, and after every
+ * few the table has to agree with the whole history; and both with who really listened to what. */
+#define DECKS 4
+static void group(const char *dir)
+{
+    static char text[DECKS][400000];
+    static const char *const name[DECKS] = { "kitchen-3f2a", "iphone-1a2b", "mac-3c4d", "ws43c-0001" };
+    char p[500];
+    size_t len[DECKS] = { 0 }, sent[DECKS] = { 0 };
+    uint32_t real = 0;
+    for (int at = 0; at < 27 * 86400;) {
+        const uint32_t song = chance(60), who = chance(DECKS), secs = 40 + chance(300);
+        const bool elsewhere = chance(4) == 0;                           /* a radio in the room, no deck of the group */
+        uint32_t heard = 0;
+        for (uint32_t d = 0; d < DECKS; d++) {
+            const bool plays = !elsewhere && d == who;
+            if (!plays && chance(3)) continue;
+            heard++;
+            const int t = at + (plays ? 0 : (int)chance(20));
+            const bool other_id = !plays && chance(5) == 0;               /* its file of the song has another ID, but the title */
+            len[d] += (size_t)snprintf(text[d] + len[d], sizeof text[d] - len[d], "2030-05-%02d\t%02d:%02d:%02d\tplayed\t%u\tSong %u\tArtist\tAlbum\tLibrary/%u/%u.opus\t%s\t%08x-0000-5000-8000-%012x\t0123456789abcdef\t400000\n",
+                t / 86400 + 1, t % 86400 / 3600, t % 3600 / 60, t % 60, secs - (plays ? 0 : chance(15)), song, d, song, plays ? "" : "nearby", song, other_id ? d + 1 : 0);
+        }
+        real += heard > 0;
+        at += (int)secs + 200 + (int)chance(6000);
+    }
+    for (int d = 0; d < DECKS; d++) { snprintf(p, sizeof p, "%s/Sync/%s", dir, name[d]); mkdir(p, 0775); }
+    s_back_ok = true;
+    int kept = 0, went_on = 0;
+    for (;;) {
+        bool more = false;
+        for (uint32_t k = chance(4); k < DECKS; k++) {
+            const uint32_t d = chance(DECKS);
+            size_t n = len[d] - sent[d];
+            if (n > 6000) n = 1 + chance(chance(4) ? 900 : 6000);          /* also in the middle of a line */
+            snprintf(p, sizeof p, "%s/Sync/%s/2030-05.tsv", dir, name[d]);
+            FILE *f = fopen(p, "ab"); CHECK(f && fwrite(text[d] + sent[d], 1, n, f) == n); fclose(f);
+            sent[d] += n;
+        }
+        for (int d = 0; d < DECKS; d++) more |= sent[d] < len[d];
+        const plays_info_t i = same();
+        went_on += !i.anew; kept += i.written;
+        if (!more) break;
+    }
+    CHECK(went_on > 20 && kept > 3);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < SLOTS; i++) n += s_b[i].n;
+    hist_month_t m;
+    CHECK(history_month(2030, 5, &m));
+    printf("%u listenings by a group of %d, %zu lines' bytes: %u counted, %u shown; %d meetings, the table kept %d times\n", real, DECKS, len[0] + len[1] + len[2] + len[3], n, m.n, went_on, kept);
+    CHECK(n == real && m.n == real);
+    history_month_free(&m);
+    s_back_ok = false;
+    CHECK(history_clear());
+    plays_forget();
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
@@ -239,6 +299,8 @@ int main(int argc, char **argv)
     plays_forget();
     CHECK(stat(tab, &st));
     i = same(); CHECK(!i.rows);
+
+    group(dir);
 
     /* ten years, 365,000 plays of up to 50,000 songs */
     for (int m = 0; m < 120; m++) { sync_name(p, dir, "kitchen-3f2a", m); lines(p, m, 3042, 50000); }

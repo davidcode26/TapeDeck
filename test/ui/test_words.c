@@ -57,6 +57,27 @@ int main(void)
     ui_lyrics_at(1000); OK(lv_label_get_text_selection_end(now) == 8);                          /* wound back */
     ui_lyrics_at(21000); OK(says(now, "By the line") && lv_label_get_text_selection_end(now) == LV_LABEL_TEXT_SELECTION_OFF); shot("words_by_line");
 
+    /* long lines: whole, in smaller type if need be, and the next one below them */
+    static const char *const LONG[] = { "Short one", "Three rows of the large type are what this one here takes",
+        "This line goes on for so long that the large type has no room for the end of it, which was cut off by the next one",
+        ("And there are some who write a whole verse into one single line, with all that is in it, one thing after another, and then they add some more words to it, "
+        "since nobody ever told them to stop, and so it goes on and on, until the very last word of it, which has to be read as well as the first: end") };
+    for (int i = 0; i < 4; i++) {
+        char t[600];
+        snprintf(t, sizeof t, "[00:00.00]Before\n[00:05.00]%s\n[00:10.00]The next line\n", LONG[i]);
+        words(t, FIND_CANT);
+        lv_obj_t *next = lv_obj_get_child(lv_obj_get_child(u.words, 0), 3);
+        s_heard = 6000; run(900);
+        lv_point_t size;
+        lv_text_get_size(&size, lv_label_get_text(now), lv_obj_get_style_text_font(now, 0), 0, lv_obj_get_style_text_line_space(now, 0), lv_obj_get_width(now), LV_TEXT_FLAG_NONE);
+        OK(says(now, LONG[i]) && lv_obj_get_height(now) >= size.y && y_of(next) >= y_of(now) + size.y && says(next, "The next line"));
+        OK(y_of(now) + size.y < 260);
+        char name[20]; snprintf(name, sizeof name, "words_long_%d", i); shot(name);
+    }
+    OK(lv_obj_get_style_text_font(now, 0) != &lv_font_montserrat_40);
+    words("[00:00.00]Short again\n", FIND_CANT); s_heard = 1000; run(600); OK(lv_obj_get_style_text_font(now, 0) == &lv_font_montserrat_40);
+    s_heard = 0;
+
     /* the next line glides up into its place; it doesn't jump */
     words("[00:00.00]Line one\n[00:04.00]Line two\n[00:08.00]Line three is long enough to need more than a single row\n[00:12.00]\n[00:14.00]Line five\n"
           "[00:18.00]Line six\n[00:22.00]Line seven\n[00:26.00]Line eight\n[00:30.00]Line nine\n[00:34.00]Line ten\n[00:38.00]Line eleven\n", FIND_CANT);

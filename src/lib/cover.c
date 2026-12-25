@@ -33,6 +33,9 @@ cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len)
     return there > 0 && from_file(p, img, len) ? COVER_HERE : there ? COVER_NONE : COVER_LATER;
 }
 
+static uint8_t *(*s_elsewhere)(const char *song, size_t *len);
+void cover_elsewhere(uint8_t *(*find)(const char *song, size_t *len)) { s_elsewhere = find; }
+
 bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
 {
     *img = NULL;
@@ -50,5 +53,5 @@ bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
         snprintf(slash + 1, sizeof p - (size_t)(slash + 1 - p), "%s", names[i]);
         if (from_file(p, img, len)) return true;
     }
-    return false;
+    return s_elsewhere && (*img = s_elsewhere(t->path, len));
 }

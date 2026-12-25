@@ -12,12 +12,13 @@
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing. It identifies songs of your library that play in the room without the internet, which only some phones can. It keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
+![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio, a Bluetooth speaker and a mobile phone. Only Tape Deck records what your phone is playing. It identifies songs of your library that play in the room without the internet, which only some phones can, and shows their lyrics in time with the room, which none of the others usually do. It keeps recordings, music files and a home server in one library with shared playlists and one calendar of everything played and recorded. It runs on a battery with the Waveshare board. It has no hi-fi speakers, and isn't ready to use out of the box, but can be tried on a Mac first. It hasn't been tested on a real board yet.](docs/comparison.png)
 
 ## What it does
 
 Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
+Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16.
 
 **The same firmware also builds as a Mac app**, *Tape Deck Sim*, so you can use the deck without a board: the real screens and the code behind them in a window, with the Mac's
 microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
@@ -64,6 +65,7 @@ None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
 | · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
 | · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
+| · Planned: **Guition ESP32-S31 4.3" IPS touch display board** and **ESP32-S31-NRV16** (Wi-Fi 6 and Bluetooth LE development board) | Both are ordered. The firmware doesn't support them yet. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
@@ -336,7 +338,7 @@ plays. Lyrics inside the song's own
 tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
 the lines glide up as the song goes on; plain text scrolls by hand.
 
-**FIND LYRICS** is there instead when a song has none. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
+**FIND LYRICS** is there instead when a song has none, also with the tape stopped. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
 account, shows them at once and saves them as a `.lrc` file next to the song, so the next time they are there without Wi-Fi. On words without
 time stamps the button is **FIND TIMED LYRICS**.
 
@@ -348,7 +350,7 @@ time stamps the button is **FIND TIMED LYRICS**.
 **What is this song?** The **i** in a circle, on the deck and beside each song in the library, shows its cover, its tags and file, and whether it has lyrics and of
 which kind. What is missing can be looked for there, with **FIND LYRICS** and **FIND ART**.
 
-**FIND ART**, also on the deck while a song without a cover plays, asks [MusicBrainz](https://musicbrainz.org) for the album and the [Cover Art Archive](https://coverartarchive.org) for its cover. Neither needs an account.
+**FIND ART**, also on the deck for a song without a cover, asks [MusicBrainz](https://musicbrainz.org) for the album and the [Cover Art Archive](https://coverartarchive.org) for its cover. Neither needs an account.
 
 - If one album fits for certain, its cover is taken at once. If several could be it, their covers come up side by side: tap the right one, or **NONE OF THEM**.
 - A song recorded from the radio has its station as the album, so the song itself is looked for, and its cover is saved for it alone, as `Song.jpg` beside `Song.m4a`.
@@ -480,6 +482,22 @@ service; the board itself does it, and so do the apps.
 - **It only knows what is in your library,** at the speed it was recorded. Music from a server has no prints unless its songs are on the card.
 - Nothing the microphones hear is kept, only the tones of the last 40 seconds, in memory. Nothing leaves the deck.
 - The same prints find **copies of one recording** on several albums. The **(i)** window of a song lists them, with album, format and size, and a tap opens one. See also [the workbench](#the-workbench).
+
+## Sharing between your Tape Decks
+
+Your Macs and iPhones with Tape Deck can form a **group** and keep the same history. Go to **Settings › Tape Deck group** and start one; the others
+join with its code of 16 letters and digits, or by scanning the QR code beside it.
+
+- **What is shared:** the history, how often each song was played, and the covers and lyrics one of them found. So a cover you look for on
+  the phone is on the Mac as well. The songs themselves are never sent, and neither are recordings.
+- **By itself:** they find each other on the same Wi-Fi and exchange what is new, at once or within a minute. Tape Deck has to be running on both. The phone's is
+  there while it is open, or plays, records or listens in the background.
+- **Without a server:** they talk only to each other, never to the internet, and everything is encrypted with a key made from the code. Whoever has the code can read along, so treat it
+  like a password. It is kept on the device, not encrypted.
+- Every device writes only its own file, so nothing gets lost when two change something at once. A song that one of them plays and another hears nearby counts once.
+- **Not yet:** tapes, and the boards. They will join over Bluetooth.
+
+How it works, and what is planned: [docs/SYNC.md](docs/SYNC.md).
 
 ## Internet radio
 
@@ -775,9 +793,9 @@ test/host/bigfile.sh fat32
 | `ios` | The deck as an iPhone app, with most of `mac` in it: `card` (the phone's own files as the card), `files.m` (notices new songs), `devices.m` (sound), `share.m` (songs from and to other apps), `tape.m` (the moving cover on the lock screen), `nearby.m` and `nearby` (the Live Activity: what is playing here), `voice.m` (Siri and Shortcuts), `main.m` (screen and touch), `lib.sh` (compiles it all for the small Xcode project), `build.sh` |
 | `test/host` | Host tests for the portable recorder code (`run.sh`) and the exFAT driver (`exfat.sh`) |
 | `src/play` | `media_read` (.m4a/.opus/.ogg/.mp3/.flac/.wav demux + tags + cover), `mp3_file`, `player` (queue, AAC passthrough or decode → resample → SBC/AAC, pacing, gapless) |
-| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / plays / origin, shuffle), `song_id` and `device` (which song a file is, and which deck this is), `print` (what a song sounds like in 18 bytes per half second, and finding a clip from the room among all of them), `prints` (the file of them), `rough` and `roughs` (rough ones, which pick the songs worth comparing), `playlist` (.m3u8), `history` (what was played and recorded), `flow` (tables on the card, and questions put to them as a graph of small steps), `plays` (how often each song was played, kept that way), `prints` (the file with the prints of all songs), `disk_use` (how busy the card is), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
+| `src/lib` | `library` (index, background scan, shelves by artist / album / genre / song / plays / origin, shuffle), `song_id` and `device` (which song a file is, and which deck this is), `print` (what a song sounds like in 18 bytes per half second, and finding a clip from the room among all of them), `prints` (the file of them), `rough` and `roughs` (rough ones, which pick the songs worth comparing), `playlist` (.m3u8), `history` (what was played and recorded), `flow` (tables on the card, and questions put to them as a graph of small steps), `extras` (covers and lyrics from and for other devices), `plays` (how often each song was played, kept that way), `prints` (the file with the prints of all songs), `disk_use` (how busy the card is), `cover`, `thumbs` (cover thumbnails), `artwork` (the cover of the song that plays, large and small), `stripes` (the label's colours, from the cover), `bigfile` (files over 2 GB), `labels` (names and places used lately) |
 | `src/radio` | Internet radio: `air` (takes a station's answer apart), `fetch` (http and https), `radio` (the tuner: keeps ahead, tries again), `stations` (the saved list, the directory's answers), `directory` (asks it), `words` (fetches timed lyrics) |
-| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
+| `src/net` | Wi-Fi: `net_hold` (who needs it), `net_brain` (which network, when to try again), `net_wifi` (the radio), `net_clock` (the time from the internet), `group` and `share` (what the devices of a group tell each other) with `seal` (its encryption), `mdns_ask` (who in the house announces something, and where a `.local` name is) |
 | `src/server` | Music from a server: `subsonic` and `dlna` (what each kind is asked and answers), `server` (connecting, its songs for the library, the lists, and copying to the card). `radio/radio.c` streams the songs |
 | `src/work` | The workbench: `jobs` (the list and the task that works through it), `render` (convert, effects, speech filter), `printer` (prints, and which songs are copies). It deletes songs and tapes, too. Duplicates are found by `library` |
 | `src/dsp` | `surf`, `rain`, `brook`, `scape` (the sea, the rain, a brook, and the files that ask for them), `synth` (what they share), `scape_cover`, `chan_mix` (any number of channels to any other), `in_strip` (gain, meter and choice of inputs), `drift` (between two clocks), `effects` (equalizer, compressor, reverb), `pcm_conv` (sample formats and rates), `tones` (which tones are in a sound, for `lib/print`) |

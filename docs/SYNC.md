@@ -32,7 +32,7 @@ New, and synced from the start: **how often each song was played** (§4).
 | Volumes, speaker, microphone and its level, recording format, deck sounds, lamp | They belong to the hardware |
 | Wi-Fi networks, paired phones and speakers | The same. A board gets its Wi-Fi once, on its own screen |
 | Shuffle, repeat, what plays, and where it stopped | Two people may be listening. "Go on where the other one stopped" could come later |
-| Time zone and clock | The phone and the Mac know them. A board may take the time from the group |
+| Time zone and clock | The phone and the Mac follow the system's (`mac/zone.m`). A board takes both from the group (step 5) |
 | `index.bin`, small covers, copying and converting jobs, `power.csv` | Made by the device, for itself |
 
 ## 2. Two IDs: the song, and the file
@@ -141,9 +141,11 @@ The same prints can tell which song of one's own library is playing in the room.
 - **It only says what it hears,** when a song is recognized and when that is over. Not that it found nothing.
 - **On the iPhone** a Live Activity shows on the lock screen and in the Dynamic Island that it listens and what it hears (`ios/nearby.m`, `ios/nearby/`). iOS lets an app begin one only while it is on the screen, and ends it after 8 hours; opening the app brings it back.
 - It is switched on by hand: **Settings › Count music I hear nearby**. A song it hears is a play like any other, for the counts, *Most played* and the shuffle. The history only marks it *Nearby*.
-- **Not from another deck of the group (to be built with step 3).** What a deck of the group plays is in that deck's history already. So a *nearby* line doesn't count, and isn't shown, if another deck's line has the same track ID and the two overlap in time. If two decks both heard the same music from something else, it counts once.
-  - This is decided while reading, not while listening: the other deck's lines may arrive days later, and nothing written is ever changed. Clocks can differ, so two minutes either way are allowed for.
-  - The table of plays has to know when a *nearby* line was, not only how many there are. Today it only adds up.
+- **Not from another deck of the group (built).** What a deck of the group plays is in that deck's history already. So a *nearby* line doesn't count, and isn't shown, if another deck's line has the same track ID or title and the two overlap in time, or are less than a minute apart. If two decks both heard the same music from something else, it counts once.
+  - It is decided wherever the history is read (`lib/history`). No line is held back or changed, so it also works for lines that arrive days later, and for those from before.
+  - The table of plays only adds up. When a new line shows that a *nearby* one counted before was another deck's, one play is taken away again, once.
+  - The clocks have to agree to about a minute, and both decks have to be in the same time zone, since the lines have local time. Until the other's line arrives, the song counts. The phone and the Mac follow the system's zone; one picked by hand in the settings stays until the system's changes.
+  - **For the boards (to be built with step 5):** a phone or a Mac tells its time and its time zone at each sync, by the zone's name, so that summer time is right as well. A board takes them over, unless a zone was picked on it by hand. In the field, that is also how a board without the internet gets its clock set.
 - Only the song's name and the time are kept, never the microphone's sound. It knows only songs that are on the card.
 - **All prints on all devices (wanted, to be built with the later steps):** a song's print is made once, by a device that has the file, and the others get it with the rest of what is shared: 10 KB a song, 570 MB for 50,000. Then every device can name every song of the group, also those it doesn't have. For that the print has to travel with the song's names and its track ID, and a play heard that way counts for the song wherever its file is. The rough prints aren't sent: each device makes them from the others.
 - **Songs that are only on a music server (not built):** recognizing them takes the print, not the file. **Decided:** the deck streams each song of the server once, makes its print and keeps only that, over Wi-Fi and at the lowest priority. The prints stay when the server is away. If the server is a deck, it is asked for its finished prints instead: a request of our own beside the ordinary Subsonic ones (*which prints are new since …*, then the prints, 11 KB a song), which other servers don't know and other apps don't use. Picked in the history, such a song is then streamed.
@@ -337,20 +339,23 @@ Sync/
 └── mac-07de/2026-12.tsv
 ```
 
-- **Syncing is asking "what do you have after line 412?"** for each file. Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
+- **Syncing (built, `net/share` and `net/group`: history and play counts between the apps) is asking "what do you have after byte 41200?"** for each file. A device asks once a minute, and tells the others at once when it has written something. It takes 4 KB of memory. iOS stops an app some seconds after it has left the screen, unless it plays, records or listens: the iPhone app then leaves the network, so that nobody waits for it, and asks at once when it is back.  Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
 - **News travels through others.** A board that was off for a month gets it all from whichever device it meets first. No device is in charge.
 - **History** shows all files together, by time. An entry can say where it was played.
 - **Things that change** (a tape, a name, a station) are lines too: *this tape is now these songs*. The latest line wins. If a tape is changed on two devices before they meet, the later one stays, and the other is kept as "Road Trip (iPhone)" so that no work is lost.
+- **Erasing the history (built)** gives the device's folder a new *edition*. Whoever has copies of an older one throws them away, so a device that was off doesn't bring them back.
 - **Deleting** is a line as well, or a device that was away would bring the thing back.
 - **Play counts** are added up from history while it is read at start-up, which happens already for the shuffle. That is about 4 bytes of memory for each song, and no new file. Everything written so far counts.
 - **Clocks:** a board without a coin cell forgets the time. A device never writes an earlier time than the latest it has seen, and boards take the time from the group.
 
-- **Covers and lyrics go along.** They are files, not lines, so the device that has one writes a line: *this track has this cover, so many bytes, with this checksum*. Whoever lacks it asks for the file, one at a time and in the
-  background, with a small buffer and no queue in memory: the lines say what is still missing. Cut off halfway, that file is asked for again.
-  - With the song on the device it is saved beside it, as if it had been found there; else in `Known/` (§7). One that is there already is never replaced.
-  - Only those *found online* or lying beside a song are sent. A cover inside a song's file is made small first (some 10 to 40 KB), if another device knows the song but doesn't have it.
-  - Timed lyrics go before plain ones. They fit only a file as long to within a second, so the length is in the line.
-  - So a cover or lyrics looked for once, on any device, are there on all of them.
+- **Covers and lyrics go along (built: `lib/extras`, `net/share`; not tried on a board).** After the lines, whoever asks goes through the songs the other device has written down (`songs.tsv`, and `extras.tsv` for what it found online later) and asks for what it lacks itself, one thing at a time and in pieces of 4 KB. How far it got is kept (`Known/.<device>.at`), so each line is looked at once.
+  - The sender takes the cover from the song's file, else the one beside it (`Song.jpg`, or `cover.jpg` in the album's folder). Up to 40 KB it goes as it is. A larger one is made small and sent as a JPEG of its own, by the encoder the machine has: the S31's hardware, or that of macOS and iOS.
+  - If the receiver has the song, it is saved beside it as if it had been found there, and one that is there is never replaced. Else it goes to `Known/` (§7).
+  - The answer names size and checksum first. If the same picture has just come for another song of the album, it isn't sent again.
+  - Timed lyrics go before plain ones, and to a file only if it is as long to within a second. For a song the other doesn't have, the length is written into the lyrics.
+  - What comes is written to a file of its own, read back and compared with its checksum, and only then given its name. If it breaks off, that one is asked for again.
+  - At most 100 at a time, then the history has its turn again, so plays never wait long for a large library's covers.
+  - So a cover or lyrics looked for once, on any device, are there on all of them. **Not covered:** a cover put beside a song by hand after its line was gone through; and a device passes on only its own songs' covers, not a third one's.
 
 **Size:** about 150 bytes for each play, so 120 songs a day on all devices together are about 7 MB a year.
 
@@ -472,9 +477,25 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 A group is a name and a long random **group key**. Whoever has the key belongs to it. Two groups on one Wi-Fi don't see each other's music, and can't wake each other's boards.
 
 - **A board joins:** *Settings → Tape Deck group → Pair* makes it visible over Bluetooth LE for two minutes. The app's settings list it. The board shows six digits, they are typed on the phone or the Mac, and the key goes over that encrypted link. This is what Bluetooth LE has built in (passkey entry).
-- **An iPhone, iPad or Mac joins:** one that is in the group shows a QR code with the key, and the camera reads it. For a Mac, the key can be typed.
+- **An iPhone, iPad or Mac joins (built):** *Settings › Tape Deck group* starts a group and shows its code, 16 letters and digits (80 bits by chance), also as a QR code. The others type it, or scan it with *SCAN ITS QR CODE*. The iPhone's own Camera app
+  reads it, too: the code is a link, and since any web page can have such a link, Tape Deck asks before it joins.
+- **On the network (built):** the devices find each other with Bonjour under a name made of the key, which doesn't give the key away. Everything they say is sealed with ChaCha20-Poly1305 (`net/seal`), under a key made anew for each connection from the group's
+  key and a random number of each side.
 - **One pairing for each device**, not for each pair of them: any member can then wake and talk to all boards.
 - **Leaving:** taking a lost device out means a new key for the others.
+
+### In the field: a board makes its own Wi-Fi (planned, not built)
+
+Without a router or the internet, a board can be the network the others meet on.
+
+- **Switched on by hand**, on the group's page, or by a device of the group over Bluetooth LE (§6). The board makes a Wi-Fi access point with WPA2 or WPA3, and its DHCP server gives the others their addresses. ESP-IDF has both parts; the access point is left out of the build today (`CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n`), so what it costs in flash and internal memory is to be measured.
+- **Joining:** the page shows a second QR code, the usual kind for a Wi-Fi network, which the iPhone's Camera app can join by. The name and password can also be read and typed. Other boards of the group need neither, if both are made from the group key: they know the name when they see it.
+- **On a usual Wi-Fi, too:** the board knows that one's name and password as well, so the same page can show its QR code, to bring a phone or a guest onto it. Only after a tap: whoever scans it has the password.
+- **Finding each other:** the apps have Bonjour from the system. A board has to ask and answer by itself; `net/mdns_ask` can ask already, answering is to be written. The boards need that on any Wi-Fi, so it comes first.
+- **Syncing is the same** as on any other Wi-Fi, sealed with the group key. Being on the board's network alone gives nobody anything.
+- **One board makes the network, the others join.** To begin with, that board leaves its usual Wi-Fi meanwhile, so no radio or music server on it.
+- **It goes off by itself** once nobody has been on it for some minutes, to save the battery, and the board goes back to its usual Wi-Fi.
+- **To be tried on a board and an iPhone:** whether the phone stays on a network without internet, how many devices fit, and Wi-Fi beside Bluetooth sound.
 
 ## 6. Waking a board's Wi-Fi
 
@@ -484,6 +505,8 @@ As suggested, with a Bluetooth LE characteristic:
 2. The app connects and reads the *Wi-Fi* characteristic: on or off, the address if it is on, and a random number.
 3. It writes back *on, for ten minutes*, sealed with the group key and that number. A stranger can't make one, and an old one can't be sent again.
 4. The board joins the Wi-Fi and puts its address in the same characteristic. The app goes on over Wi-Fi.
+   - **Which Wi-Fi** the request says, too: the shared one, or, if the two can't get on the same one, the board's own (§5, *In the field*). Then the board starts its access point and answers with its name and password, sealed like the request, so the phone can join it.
+   - An app may ask for the board's own right away, or only if the shared one doesn't work within some seconds. Whether an app with a free Apple account may join a Wi-Fi by itself is to be found out; if not, the user joins with the QR code or by typing the password.
 5. The board lets go of the Wi-Fi ten minutes after the last request, through the "who needs the Wi-Fi" list that is there already (`net/net_hold`).
 
 A board that is recording a phone over Bluetooth says *busy*, and is asked again later: Wi-Fi and Bluetooth share one radio, and a recording can't be repeated.
@@ -504,7 +527,7 @@ Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple acc
 *Not built.* With the prints of all devices a deck recognizes songs it has no file of. Today it names only songs whose files are on it. To show such a song like any other it needs:
 
 - **Its name and length,** from the synced song list: title, artist, album, by track ID.
-- **Its cover and lyrics,** in a place that needs no file: `Known/<track ID>.jpg` and `.lrc`. Files on the card keep theirs beside them, as other programs look for them there. If a song has neither beside it, this is the second place to look.
+- **Its cover and lyrics,** in a place that needs no file: `Known/<track ID>.jpg` and `.lrc`. Files on the card keep theirs beside them, as other programs look for them there. If a song has neither beside it, this is the second place to look. **Built,** in 256 folders by the ID's first two characters. Nothing shows them yet for a song without a file: that comes with the prints of other devices' songs. A song whose file comes later finds them. Each takes at least one block of the card, up to 128 KB on large exFAT cards, so 10,000 of them can take over 1 GB there.
 - **Finding them online,** which works without the file as it is: covers are asked for by artist and album, lyrics by title, artist and length.
 - **The right moment for the lyrics.** The place in the song is that of the file the print was made from. Lyrics found for the song's length fit it; those of a file with a longer pause at the beginning don't, so the length goes along with them.
 - **What it can't do:** be played, unless a device that has it is there to stream it. In the library it doesn't show up, only in the history and while it is heard.
@@ -520,6 +543,7 @@ A cover for the screen has some 10 to 40 KB and lyrics have 2 to 4 KB (estimated
 | 3. Groups and syncing between the apps, covers and lyrics included, and *nearby* songs that a deck of the group played left out | The iPhone, the iPad and the Macs agree | No |
 | 4. The Subsonic server in the deck, which also gives out its prints | Songs from one Mac or board on the phone | To be tried on one |
 | 5. Bluetooth LE pairing and waking | The boards join in | Yes |
+| 6. A board's own Wi-Fi, with DHCP (§5) | Syncing in the field, without a router or the internet | Yes |
 
 Recognizing what plays in the room (§2a) needs step 2, and nothing of the later ones. **It is built for the board first,** within the board's memory; the apps run the same code.
 

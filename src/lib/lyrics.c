@@ -6,7 +6,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#define MAX_BYTES (256 * 1024)
+#define MAX_BYTES LYRICS_MOST
 
 /* "[mm:ss.xx]" or "<mm:ss.xx>" at p: its end, or NULL */
 static const char *stamp(const char *p, char open, char close, uint32_t *ms)
@@ -167,13 +167,35 @@ static char *lrc_beside(const char *song)
     return fit ? fit : t;
 }
 
+static char *(*s_elsewhere)(const char *song);
+void lyrics_elsewhere(char *(*find)(const char *song)) { s_elsewhere = find; }
+
 bool lyrics_load(const char *song, lyrics_t *out)
 {
     memset(out, 0, sizeof *out);
     char *t = lrc_beside(song);                          /* the user's own wins */
     if (t && lyrics_parse(t, out)) return true;
     t = media_lyrics(song);
-    return t && lyrics_parse(t, out);
+    const bool have = t && lyrics_parse(t, out);
+    if (have && out->timed) return true;
+    lyrics_t other = { 0 };
+    t = s_elsewhere ? s_elsewhere(song) : NULL;
+    if (!t || !lyrics_parse(t, &other)) return have;
+    if (have && !other.timed) { lyrics_free(&other); return true; }
+    if (have) lyrics_free(out);
+    *out = other;
+    return true;
+}
+
+char *lyrics_text(const char *song)
+{
+    char *t = lrc_beside(song);
+    if (!t) t = media_lyrics(song);
+    if (t && lyrics_stamped(t)) return t;
+    char *other = s_elsewhere ? s_elsewhere(song) : NULL;
+    if (!other || (t && !lyrics_stamped(other))) { free(other); return t; }
+    free(t);
+    return other;
 }
 
 void lyrics_free(lyrics_t *l)

@@ -478,6 +478,17 @@ static void in_the_room(void)
     ui_set_find_art(FIND_BUSY); run(200); OK(sees("LOOKING")); ui_set_find_art(FIND_CANT); run(200); OK(!sees("FIND ART") && sees("RADIO"));
     ui_set_nearby(n.title, n.artist, n.id); ui_set_find_art(FIND_CAN); run(200); shot("near_art"); OK(sees("FIND ART") && sees("RADIO") && !sees("LYRICS"));
     ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); run(300); shot("near_over"); OK(sees("Hoppipolla") && !sees("NEARBY") && !sees("LYRICS") && sees("PLAY  from 1:18"));
+    /* the stopped tape's own song: the same two searches, beside RADIO; with neither RADIO has the row again */
+    OK(sees("RADIO") && !sees("FIND ART") && !sees("FIND LYRICS"));
+    ui_set_find(FIND_CAN); ui_set_find_art(FIND_CAN); run(200); shot("rest_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && !sees("RADIO") && sees("PLAY  from 1:18"));
+    s_last = -1; tap_text("FIND ART"); OK(posted(TD_EVT_UI_FIND_ART) && *WITH(uint32_t) == t.id);
+    s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS) && *WITH(uint32_t) == t.id);
+    ui_set_find(FIND_BUSY); ui_set_find_art(FIND_BUSY); run(200); OK(sees("SEARCHING") && sees("LOOKING"));
+    ui_set_find_art(FIND_CANT); ui_set_find(FIND_CAN); run(200); shot("rest_words"); OK(!sees("FIND ART") && sees("FIND LYRICS") && sees("RADIO"));
+    /* plain words are there already: none are shown, timed ones are looked for */
+    { lyrics_t p; NEED(lyrics_parse(strdup("Plain words\n"), &p)); ui_set_lyrics(&p, FIND_CAN); ui_show_lyrics(); run(200); }
+    OK(!sees("Plain words") && sees("FIND LYRICS")); s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS));
+    ui_set_lyrics(NULL, FIND_CANT); run(200); OK(sees("RADIO") && !sees("FIND LYRICS"));
     /* a station comes back, too. PLAY goes on with the tape that is in, REC takes a new one */
     ui_set_last_station("KFJC", 897); ui_set_nearby(n.title, n.artist, n.id); run(200); OK(!sees("KFJC") && sees(n.title));
     ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(sees("KFJC") && sees("89.7 FM"));

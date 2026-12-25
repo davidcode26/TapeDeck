@@ -335,6 +335,7 @@ int main(int argc, const char **argv)
 {
     @autoreleasepool {
         mac_zone_start();
+        [NSNotificationCenter.defaultCenter addObserverForName:NSSystemTimeZoneDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { (void)m; if (mac_ready) mac_zone_look(); }];
         signal(SIGPIPE, SIG_IGN);
 
         NSString *home = argc > 2 ? @(argv[2]) : [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES)[0] stringByAppendingPathComponent:@"Tape Deck"];

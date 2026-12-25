@@ -16,6 +16,7 @@
 #include "radio/directory.h"
 #include "lib/library.h"
 #include "lib/thumbs.h"
+#include "lib/extras.h"
 #include "lib/history.h"
 #include "lib/plays.h"
 #include "app/clock.h"
@@ -25,6 +26,7 @@
 #include "server/server.h"
 #include "net/net_clock.h"
 #include "net/net_wifi.h"
+#include "net/group.h"
 #include "play/player.h"
 #include "audio/ear.h"
 #include "audio/usb_client.h"
@@ -77,6 +79,7 @@ void app_main(void)
         saved_init(TD_ROOT "/stations.m3u");
         labels_init(TD_ROOT "/labels.txt");
         history_init(TD_ROOT);
+        extras_init(TD_ROOT);
         plays_init(TD_ROOT);
         history_ids(library_ids);
         history_on_played(library_heard);
@@ -96,6 +99,7 @@ void app_main(void)
     uc_run();
     net_init();
     sv_init();
+    if (sd_ok) group_init(TD_ROOT);
     net_clock_init();
     if (!sd_ok) ui_flash("No SD card: insert one (exFAT or FAT32)");
     esp_timer_handle_t t;

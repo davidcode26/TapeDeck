@@ -21,6 +21,9 @@ bool     lyrics_parse(char *text, lyrics_t *out);        /* takes text (malloc),
 bool     lyrics_stamped(const char *text);               /* has it time stamps lyrics_parse can read? */
 bool     lyrics_beside(const char *song_path);           /* is there an .lrc file? */
 bool     lyrics_load(const char *song_path, lyrics_t *out);    /* false: there are none */
+#define LYRICS_MOST (256 * 1024)                         /* bytes of an .lrc file */
+char    *lyrics_text(const char *song_path);             /* the same as they are written; malloc'd, NULL: none */
+void     lyrics_elsewhere(char *(*find)(const char *song_path));      /* where else to look: another device's (lib/extras) */
 void     lyrics_free(lyrics_t *l);
 int32_t  lyrics_at(const lyrics_t *l, uint32_t ms);      /* the line being sung; -1 before the first */
 uint32_t lyrics_sung(const lyric_t *l, uint32_t ms);     /* how much of its text has begun, in bytes: all of it without word times */

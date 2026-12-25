@@ -94,6 +94,17 @@ so the percentage may be off until it matches the battery.
 
 ---
 
+### 2.3 Planned boards
+
+Ordered in December 2026, to be supported besides the two above. No code for them yet: their pins, displays and sound chips
+have to be looked up first.
+
+- **Guition ESP32-S31 4.3" IPS touch display board.**
+- **ESP32-S31-NRV16**, a Wi-Fi 6 and Bluetooth LE development board (DM Electronic Factory Store). To find out: what display
+  and sound it has or needs.
+
+What differs between boards is in `src/board`, with a definition in `boards/`, an environment in `platformio.ini` and an sdkconfig file each.
+
 ## 3. Software platform
 
 | Layer | Choice |
@@ -156,7 +167,7 @@ Tape Deck works like a real deck. It is **either recording or playing, never bot
 
 | State | What the user sees | Bluetooth |
 |-------|--------------------|-----------|
-| STOPPED | Cassette at rest, "Press REC or PLAY". The song that was played last stays on the tape, with its cover and the reels where it stopped, also after a restart; REC takes a new tape | Idle |
+| STOPPED | Cassette at rest, "Press REC or PLAY". The song that was played last stays on the tape, with its cover and the reels where it stopped, also after a restart; REC takes a new tape. What it lacks can be looked for: FIND ART, FIND LYRICS | Idle |
 | REC STANDBY | REC blinking, "Waiting for" and the Bluetooth symbol, PAIR A NEW PHONE | Sink connectable; discoverable only while pairing |
 | RECORDING | REC lit, reels turning, times running, label fills in as metadata arrives | Sink streaming |
 | REC PAUSED | REC and PAUSE lit, reels stopped, "REC PAUSED" | Sink connected; audio discarded |

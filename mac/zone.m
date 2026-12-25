@@ -3,6 +3,8 @@
 #include "chip.h"
 #include "mac.h"
 #include "app/app_state.h"
+#include "app/app_events.h"
+#include <unistd.h>
 #include "app/zones.h"
 #include "net/net_brain.h"
 #undef time
@@ -10,9 +12,8 @@
 long mac_zone;                                          /* s east of Greenwich */
 static char s_mac_zone[40];
 bool mac_zone_id(char id[40]) { strcpy(id, s_mac_zone); return id[0]; }
-static void find_zone(void)                             /* by its name, else one whose clocks show the same for a year */
+static void find_zone(NSTimeZone *own)                  /* by its name, else one whose clocks show the same for a year */
 {
-    NSTimeZone *own = NSTimeZone.localTimeZone;
     const zone_t *found = zone_find(own.name.UTF8String);
     const int64_t t = time(NULL);
     for (int i = 0; i < zones_n && !found; i++) {
@@ -28,9 +29,38 @@ void mac_zone_start(void)
     struct tm tm;
     localtime_r(&t, &tm);
     mac_zone = tm.tm_gmtoff;
-    find_zone();
+    find_zone(NSTimeZone.localTimeZone);
     setenv("TZ", "UTC0", 1);                            /* as on the board: its clock holds local time, and it knows no zones */
     tzset();
+}
+
+/* Is the system's zone another than when the deck last looked? One picked by hand stays until then */
+static bool zone_moved(nvs_handle_t h)
+{
+    char was[40], is[40];
+    size_t n = sizeof was;
+    const bool known = nvs_get_str(h, "tz_sys", was, &n) == ESP_OK;
+    if (!mac_zone_id(is) || (known && !strcmp(was, is))) return false;
+    nvs_set_str(h, "tz_sys", is);
+    nvs_commit(h);
+    return known;
+}
+/* While the app runs: from the system's own link, since TZ says something else in here */
+void mac_zone_look(void)
+{
+    char to[200];
+    ssize_t n = readlink("/etc/localtime", to, sizeof to - 1);
+    if (n > 0 && n < (ssize_t)sizeof to && !memmem(to, (size_t)n, "zoneinfo/", 9)) n = readlink("/var/db/timezone/localtime", to, sizeof to - 1);
+    if (n <= 0) return;
+    to[n] = 0;
+    const char *name = strstr(to, "zoneinfo/");
+    NSTimeZone *own = name ? [NSTimeZone timeZoneWithName:@(name + 9)] : nil;
+    nvs_handle_t h;
+    if (!own || nvs_open("deck", NVS_READWRITE, &h) != ESP_OK) return;
+    s_mac_zone[0] = 0;
+    find_zone(own);
+    if (zone_moved(h)) td_post(TD_EVT_UI_ZONE, s_mac_zone, strlen(s_mac_zone) + 1);
+    nvs_close(h);
 }
 
 void mac_state_init(void);
@@ -42,7 +72,8 @@ void mac_state_init(void)                                        /* for app_stat
     size_t n = sizeof id;
     nvs_handle_t h;
     if (nvs_open("deck", NVS_READWRITE, &h) != ESP_OK) return;
-    if (nvs_get_str(h, "tz", id, &n) != ESP_OK && mac_zone_id(id)) {       /* none was picked: the Mac's */
+    const bool none = nvs_get_str(h, "tz", id, &n) != ESP_OK, moved = zone_moved(h);
+    if ((none || moved) && mac_zone_id(id)) {                    /* none was picked, or the Mac has been taken somewhere else since: the Mac's */
         nvs_set_str(h, "tz", id);
         nvs_set_i32(h, "zone", zone_offset(zone_find(id), clock_gettime_nsec_np(CLOCK_REALTIME) / 1000000000));
         nvs_commit(h);

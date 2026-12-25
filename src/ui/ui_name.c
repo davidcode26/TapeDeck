@@ -293,6 +293,15 @@ void ui_name_server(const char *text, void (*done)(const char *))
     ui_label(n.save_l, LV_SYMBOL_OK "  NEXT");
 }
 
+void ui_name_group(void (*done)(const char *))
+{
+    if (n.over) return;
+    s_search = done;
+    build("JOIN A GROUP", "The code is on the other Tape Deck: Settings, Tape Deck group", "", "ABCD-EFGH-IJKL-MNOP", 24, NULL);
+    ui_label(n.what[0], "CODE");
+    ui_label(n.save_l, LV_SYMBOL_OK "  JOIN");
+}
+
 void ui_name_wifi(const char *ssid)
 {
     if (n.over) return;

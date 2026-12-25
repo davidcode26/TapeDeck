@@ -4,6 +4,7 @@
  * station lists are the deck's own code. Pretended are Bluetooth, Wi-Fi, the player, the recorder and the workbench: a test sets
  * what they say, and looks at what was posted to them.
  */
+#include "net/group.h"
 #include "screen.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -78,6 +79,10 @@ const zone_t *clock_picked(void)    { return s_picked; }
 bool        clock_greenwich(int64_t *u) { *u = 1798000000; return s_greenwich; }      /* 2026-12-23 04:26 */
 void        clock_text(char *o, size_t n) { snprintf(o, n, "Wed Nov 25 2026, 10:00 AM"); }
 bool        board_battery_read(board_battery_t *b) { *b = (board_battery_t){ .percent = 84, .on_battery = s_on_battery }; return true; }
+static group_info_t s_group;
+void        group_info(group_info_t *o) { *o = s_group; }
+bool        group_can_scan(void) { return true; }
+void        group_scan(void) { s_group.n = 77; }
 bool        board_sd_space(uint64_t *a, uint64_t *f) { *a = 128000000000; *f = 92000000000; return true; }
 uint32_t    recorder_ready_ms(void) { return 5000; }
 uint16_t    recorder_tape_no(void)  { return 7; }

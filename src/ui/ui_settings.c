@@ -6,6 +6,7 @@
 #include "ui/ui_history.h"
 #include "ui/ui_wifi.h"
 #include "ui/ui_zone.h"
+#include "ui/ui_group.h"
 #include "ui/ui_server.h"
 #include "server/server.h"
 #include "ui/ui_devices.h"
@@ -57,6 +58,7 @@ static const item_t k_items[] = {
     { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
     { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
+    { NULL, "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Count music I hear nearby", TD_SET_NEARBY, 2, { "Off", "On" }, { 0, 1 } },
@@ -108,6 +110,7 @@ static void on_item(lv_event_t *e)
     const item_t *it = lv_event_get_user_data(e);
     if (it->which == TD_SET_CLOCK) { ui_clock_open(s.scr); return; }
     if (it->which == TD_SET_ZONE) { ui_zone_open(s.scr); return; }
+    if (it->which == TD_SET_GROUP) { ui_group_open(s.scr); return; }
     if (it->which == TD_SET_DEVICES) { ui_devices_open(s.scr); return; }
     if (it->which == TD_SET_WIFI) { ui_wifi_open(s.scr, false); return; }
     if (it->which == TD_SET_SERVER) { ui_server_open(s.scr); return; }
@@ -134,6 +137,7 @@ void ui_settings_refresh(void)
         int i = index_of(&k_items[k]);
         char b[40], server[22];
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
+        else if (k_items[k].which == TD_SET_GROUP) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, ui_group_line());
         else if (k_items[k].which == TD_SET_ZONE) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, clock_picked() ? clock_picked()->name : "Pick one");
         else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? "On, when needed" : "Off");
         else if (k_items[k].which == TD_SET_SERVER) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, !sv_server(server, sizeof server, NULL) ? "Stream or copy from it" : sv_connected() ? "Connected" : "Not connected");

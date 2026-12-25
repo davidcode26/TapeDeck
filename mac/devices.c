@@ -16,7 +16,7 @@
 typedef struct { AudioObjectID id; char uid[128], name[64]; } dev_t_;
 static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
 static struct { char uid[128]; bool read; } s_want[2];          /* picked here, by input or not; "": what the Mac uses */
-_Atomic uint32_t mac_out_picked;
+_Atomic uint32_t mac_out_picked, mac_in_picked;
 
 static bool get(AudioObjectID o, UInt32 what, UInt32 scope, void *p, UInt32 n)
 {
@@ -104,7 +104,7 @@ static void pick(bool in, const dev_t_ *d)
     if (nvs_open("mac", NVS_READWRITE, &h) == ESP_OK) { nvs_set_str(h, in ? "input" : "output", s_want[in].uid); nvs_commit(h); nvs_close(h); }
     pthread_mutex_unlock(&s_m);
     chip_log('I', "mac", "%s: %s", in ? "input" : "output", d->name);
-    if (!in) mac_out_picked++;                                   /* what plays goes over to it */
+    if (in) mac_in_picked++; else mac_out_picked++;              /* what listens or plays goes over to it */
 }
 
 void mac_device_dead(bool in)

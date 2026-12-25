@@ -167,10 +167,31 @@ static void about(void)
     ui_about_open(lv_screen_active(), opened); run(300); OK(sees("open source")); tap_text("BACK"); run(300); OK(!sees("open source"));
 }
 
+/* the Tape Deck group: none, alone in one, with others */
+static void group(void)
+{
+    const char *said = (const char *)WITH(char);
+    ui_settings_changed(); OK(row("Tape Deck group") && sees("Off"));
+    tap_text("Tape Deck group"); run(300); shot("group_none"); OK(sees("START A GROUP") && !sees("SYNC NOW"));
+    s_last = -1; tap_text("START A GROUP"); OK(posted(TD_EVT_UI_GROUP) && !said[0]);
+    tap_text("SCAN ITS QR CODE"); OK(s_group.n == 77);
+    tap_text("JOIN WITH A CODE"); run(300); shot("group_join"); OK(sees("JOIN A GROUP")); tap_text("CANCEL"); run(300);
+    s_group = (group_info_t){ .state = GROUP_ALONE, .code = "K7QM-2XFP-9DTR-HW4C", .me = "mac-07de", .ago_s = UINT32_MAX };
+    ui_group_news(); run(200); shot("group_alone"); OK(sees("K7QM-2XFP-9DTR-HW4C") && !sees("START A GROUP") && sees("None of the others"));
+    s_group.state = GROUP_FINE; s_group.n = 2; s_group.ago_s = 20; strcpy(s_group.name[0], "iphone-91bc"); strcpy(s_group.name[1], "mac-1111");
+    ui_group_news(); run(200); shot("group"); OK(sees("iphone-91bc, mac-1111") && sees("Up to date"));
+    s_last = -1; tap_text("SYNC NOW"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "!"));
+    s_last = -1; tap_text("LEAVE THE GROUP"); run(100); OK(quiet() && sees("REALLY LEAVE?"));
+    tap_text("REALLY LEAVE?"); OK(posted(TD_EVT_UI_GROUP) && !strcmp(said, "-"));
+    s_group = (group_info_t){ 0 };
+    ui_group_news(); run(100); OK(sees("START A GROUP")); tap_text("BACK"); run(300); OK(!sees("START A GROUP"));
+}
+
 int main(void)
 {
     start();
     settings();
+    group();
     zone();
     firmware();
     devices();

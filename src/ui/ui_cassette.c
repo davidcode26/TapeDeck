@@ -1,4 +1,5 @@
 #include "ui/ui_cassette.h"
+#include "ui/ui_parts.h"
 #include "ui/ui_stripes.h"
 #include "ui/ui_text.h"
 #include <math.h>
@@ -199,15 +200,7 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_set_style_border_color(side_box, C_INK, 0);
     c->side = text(side_box, 0, 0, 0, &ui_marker_22, C_INK, "A");
     lv_obj_center(c->side);
-    c->mic = box(side_box, 0, 0, 24, 24, C_LABEL, 0);
-    box(c->mic, 9, 2, 6, 11, C_INK, 3);
-    lv_obj_t *cup = box(c->mic, 6, 6, 12, 11, C_LABEL, 6);
-    lv_obj_set_style_bg_opa(cup, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(cup, 2, 0);
-    lv_obj_set_style_border_color(cup, C_INK, 0);
-    lv_obj_set_style_border_side(cup, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
-    box(c->mic, 11, 17, 2, 3, C_INK, 0);
-    box(c->mic, 8, 20, 8, 2, C_INK, 0);
+    c->mic = up_mic(side_box, C_INK, C_LABEL);
     lv_obj_set_hidden(c->mic, true);
 
     c->title = text(label, 52, TITLE_Y, TITLE_W, &ui_marker_28, C_INK, "");
@@ -221,7 +214,7 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     c->art_empty = box(frame, 0, 0, 80, 80, C_LABEL, 0);
     lv_obj_set_style_border_width(c->art_empty, 2, 0);
     lv_obj_set_style_border_color(c->art_empty, C_RULE, 0);
-    lv_obj_t *hint = text(c->art_empty, 0, 0, 0, &lv_font_montserrat_14, C_SMALL, "art\ngoes here");
+    lv_obj_t *hint = text(c->art_empty, 0, 0, 0, &lv_font_montserrat_14, C_SMALL, "no cover");
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(hint);
     c->art = lv_image_create(frame);

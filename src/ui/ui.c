@@ -6,6 +6,7 @@
 #include "ui/ui_settings.h"
 #include "ui/ui_wifi.h"
 #include "ui/ui_server.h"
+#include "ui/ui_group.h"
 #include "ui/ui_devices.h"
 #include "ui/ui_radio.h"
 #include "radio/radio.h"
@@ -286,6 +287,7 @@ static bool source_fixed(void) { return u.state == DECK_RECORDING || u.state == 
 /* the tape stays in the deck when it is stopped: PLAY goes on there */
 static bool rests(void) { return (u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) && u.song_id != LIB_NONE; }
 static bool rests_radio(void) { return (u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) && u.station[0]; }
+static bool rests_song(void) { return rests() && !rests_radio() && !u.near; }          /* the tape's own, not one from the room */
 static bool radio_on(void) { return u.radio && (u.state == DECK_PLAYING || u.state == DECK_PAUSED); }
 
 /* while a station plays it is all REC can record */
@@ -334,7 +336,9 @@ static void msg_rest(void)
     ui_label(u.vfd_msg, u.notice[0] ? u.notice : hears() ? u.heard : recorder_saved_count() ? saved : "");
 }
 
+#ifndef SCREEN_OFF_MS                       /* the Mac app: never, a window needn't go dark (mac/build.sh) */
 #define SCREEN_OFF_MS 60000
+#endif
 #define PEEK_MS       10000                  /* on a dark screen, each new song is shown for this long */
 
 static _Atomic bool s_dark;                /* the power task asks */
@@ -610,7 +614,7 @@ static void refresh_label(void)
     if (!plays && (played || !case_rests())) case_away();
     played = plays;
     if (!plays && !case_rests()) return;
-    const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot };
+    const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot, .heard = u.near };
     ui_case_set_label(&l);
 }
 
@@ -676,8 +680,8 @@ static void refresh_level(void)
     ui_label(u.find_l, u.find == FIND_BUSY ? "SEARCHING" : "FIND TIMED LYRICS");
     lv_obj_set_state(u.find_btn, LV_STATE_DISABLED, u.find == FIND_BUSY);
     up_lit(u.words_btn, u.words_l, have && u.words_on);
-    const bool near = u.near_placed && (have || ask);        /* beside RADIO, as it is beside SING while a tape plays */
-    const bool cover = u.near && u.find_art != FIND_CANT, both = near && cover;
+    const bool near = (u.near_placed || rests_song()) && (have || ask);       /* beside RADIO, as it is beside SING while a tape plays */
+    const bool cover = (u.near || rests_song()) && u.find_art != FIND_CANT, both = near && cover;
     lv_obj_set_x(u.radio_btn, both ? 6 : 12);
     lv_obj_set_width(u.radio_btn, both ? 54 + UI_MORE / 3 : near || cover ? 114 + UI_MORE / 2 : 238 + UI_MORE);
     ui_label(u.radio_l, both ? LV_SYMBOL_WIFI : LV_SYMBOL_WIFI "  RADIO");
@@ -887,7 +891,7 @@ static void find_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_WORDS, &u.s
 static void art_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_FIND_ART, &u.song_id, sizeof u.song_id); }
 static void words_cb(lv_event_t *e)
 {
-    if (!ui_lyrics_have()) { find_cb(e); return; }
+    if (!ui_lyrics_have() || rests_song()) { find_cb(e); return; }       /* a stopped tape shows none: looked for only */
     u.words_on = !u.words_on;
     refresh_level();
 }
@@ -1760,6 +1764,14 @@ void ui_net_changed(void)
 {
     board_display_lock(0);
     ui_wifi_changed();
+    board_display_unlock();
+}
+
+void ui_group_news(void)
+{
+    board_display_lock(0);
+    ui_group_changed();
+    ui_settings_refresh();
     board_display_unlock();
 }
 

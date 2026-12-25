@@ -22,6 +22,7 @@
 #include "lib/playlist.h"
 #include "lib/plays.h"
 #include "lib/thumbs.h"
+#include "lib/extras.h"
 #include "lib/history.h"
 #include "app/clock.h"
 #include "rec/rec_files.h"
@@ -39,6 +40,7 @@
 #include "app/awake.h"
 #include "net/net_wifi.h"
 #include "net/net_clock.h"
+#include "net/group.h"
 #include "app/volume.h"
 #include "bt/bt_core.h"
 #include "bt/bt_known.h"
@@ -55,6 +57,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -351,6 +354,7 @@ static void play_from(uint32_t id) { play_from_at(id, 0); }
 
 static uint32_t s_near = LIB_NONE, s_near_begin;   /* the song that is on in the room, which the deck shows as its tape, though PLAY goes on with the one that is in; when it began, by esp_timer in ms */
 static bool     s_near_placed;                      /* that is known */
+static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on the tape that is in; the one the deck offers searches for while it is stopped */
 
 /* PLAY with nothing chosen: the station, or the song and spot, from last time */
 static void play_resume(void)
@@ -530,7 +534,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
     case TD_SET_NEARBY:         cfg->nearby = v; break;                  /* audio/ear looks once a second */
     case TD_SET_KEEP_SERVED:    cfg->keep_served = v; break;
-    case TD_SET_CLOCK: case TD_SET_ZONE: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: return;       /* have a page of their own */
+    case TD_SET_CLOCK: case TD_SET_ZONE: case TD_SET_DEVICES: case TD_SET_WIFI: case TD_SET_SERVER: case TD_SET_GROUP: return;       /* have a page of their own */
     }
     app_settings_save();
     ui_settings_changed();
@@ -551,7 +555,8 @@ static void scan_tick(void)
     shown = s.added;
 }
 
-static void count_plays(void)
+static pthread_mutex_t s_count = PTHREAD_MUTEX_INITIALIZER;
+static void count_plays_now(void)
 {
     if (plays_all(library_unheard, library_played)) {
         plays_info_t i;
@@ -562,6 +567,25 @@ static void count_plays(void)
     ESP_LOGW(TAG, "no table of plays: reading the whole history");
     library_unheard();
     history_played_all(library_heard, scan_tick);
+}
+static void count_plays(void) { pthread_mutex_lock(&s_count); count_plays_now(); pthread_mutex_unlock(&s_count); }
+
+/* what was played on the other devices of the group counts here, too */
+static _Atomic bool s_recounts;
+static void recount_task(void *arg)
+{
+    count_plays();
+    s_recounts = false;
+    ui_library_changed();
+    awake_release(arg);
+    vTaskDelete(NULL);
+}
+static void recount(void)
+{
+    if (s_recounts) return;
+    s_recounts = true;
+    awake_t *h = awake_acquire("counting plays");
+    if (xTaskCreatePinnedToCore(recount_task, "plays", 8192, h, 2, NULL, 0) != pdPASS) { s_recounts = false; awake_release(h); }
 }
 
 static void scan_task(void *arg)
@@ -619,6 +643,13 @@ static ui_find_t words_find_state(uint32_t id, bool timed)
     return words_busy(song) ? FIND_BUSY : FIND_CAN;
 }
 
+/* the song a stopped deck shows, unless that is one from the room */
+static uint32_t resting(void)
+{
+    const deck_state_t st = app_state_get();
+    return (st == DECK_STOPPED || st == DECK_SPEAKER_PICK) && player_current_id() == LIB_NONE && s_near == LIB_NONE ? s_rest : LIB_NONE;
+}
+
 static bool s_timed;                                        /* the song that plays has timed ones */
 static const char *offline(void) { return !net_on() ? "Wi-Fi is off in Settings" : !net_known() ? "This needs Wi-Fi: see Settings" : NULL; }
 
@@ -638,7 +669,7 @@ static void find_words(uint32_t id)
     snprintf(s.artist, sizeof s.artist, "%s", strcmp(t.artist, "Unknown Artist") ? t.artist : "");
     words_find(t.path, !t.served, &s);
     if (now != LIB_NONE) ui_set_find(words_find_state(now, s_timed));          /* a newer question takes the place of an older one */
-    else if (id == s_near && s_near_placed) ui_set_find(FIND_BUSY);
+    else if ((id == s_near && s_near_placed) || id == resting()) ui_set_find(FIND_BUSY);
     ui_details_find(id, UI_WORDS, FIND_BUSY, NULL);
 }
 
@@ -675,19 +706,22 @@ static void words_came(void)
     const uint32_t now = player_current_id();
     const bool plays = now != LIB_NONE && library_is_at(now, path);
     const bool near = now == LIB_NONE && s_near != LIB_NONE && s_near_placed && library_is_at(s_near, path);
-    const uint32_t id = plays ? now : near ? s_near : library_find(path);
+    const bool rests = resting() != LIB_NONE && library_is_at(resting(), path);
+    const uint32_t id = plays ? now : near ? s_near : rests ? resting() : library_find(path);
     lyrics_t words;
     if (text && lyrics_parse(text, &words)) {
+        if (st == WORDS_FOUND) extras_found(id, true);
         const char *bad = st == WORDS_NOT_SAVED ? "These lyrics couldn't be saved on the card" : NULL;
         if (plays) { s_timed = true; ui_set_lyrics(&words, FIND_CANT); ui_show_lyrics(); }
         else if (near) { ui_set_heard_words(&words, FIND_CANT, near_ms()); ui_show_lyrics(); }
         else lyrics_free(&words);                           /* its file is there for when it plays */
+        if (rests) { ui_show_lyrics(); ui_set_find(bad ? FIND_CAN : FIND_CANT); ui_flash("Timed lyrics found: they come with PLAY"); }
         ui_details_find(id, UI_WORDS, FIND_CANT, bad ? "Found, but not saved" : "Timed, beside the song");
         if (bad) ui_flash(bad);
         return;
     }
     ui_details_find(id, UI_WORDS, st == WORDS_NONE ? FIND_CANT : FIND_CAN, st == WORDS_NONE ? "No timed ones found" : st == WORDS_NO_WIFI ? "The deck can't get online" : "No proper answer: try again");
-    if (!plays && !near) return;
+    if (!plays && !near && !rests) return;
     ui_set_find(FIND_CAN);
     ui_flash(st == WORDS_NONE ? "No timed lyrics found for this song" : st == WORDS_NO_WIFI ? "No lyrics: the deck can't get online" : "The lyrics service didn't answer properly");
 }
@@ -715,14 +749,31 @@ static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
     return a.state == ART_BUSY && a.id == id ? FIND_BUSY : FIND_CAN;
 }
 
-/* in the note about the song, and on the deck if it plays, or is heard in the room. flash: on the deck only */
+/* in the note about the song, and on the deck if it plays, is heard in the room, or is on the stopped tape. flash: on the deck only */
 static void art_says(uint32_t id, ui_find_t find, const char *text, const char *flash)
 {
     ui_details_find(id, UI_ART, find, text);
     const uint32_t now = player_current_id();               /* the heard one's only while none plays: "over" comes a moment after PLAY */
-    if (id == LIB_NONE || (now != LIB_NONE ? id != now : id != s_near)) return;
+    if (id == LIB_NONE || id != (now != LIB_NONE ? now : s_near != LIB_NONE ? s_near : resting())) return;
     ui_set_find_art(find);
     if (flash) ui_flash(flash);
+}
+
+/* The tape stays in when it is stopped, and what its song lacks can be looked for then, too. After every event: it may have come to rest */
+static void rest_finds(void)
+{
+    const uint32_t id = resting();
+    if (id == s_rest_told) return;
+    s_rest_told = id;
+    if (id == LIB_NONE) return;
+    char song[LIB_PATH_MAX];
+    const char *text;
+    bool artists, timed = false;
+    lyrics_t words;
+    const bool here = library_has(id) && !library_served(id);
+    if (here && lyrics_load(library_path(id, song), &words)) { timed = words.timed; lyrics_free(&words); }
+    ui_set_find(here ? words_find_state(id, timed) : FIND_CANT);
+    ui_set_find_art(art_find_state(id, &text, &artists));
 }
 
 static void find_art(uint32_t id)
@@ -736,6 +787,15 @@ static void find_art(uint32_t id)
     art_says(id, FIND_BUSY, NULL, NULL);
 }
 
+static void covers_came(void)
+{
+    thumbs_retry_missing();
+    ui_covers_changed();
+    player_cover_came();
+    if (s_near != LIB_NONE) player_cover(s_near);           /* the cassette shows it, though it doesn't play */
+    else if (resting() != LIB_NONE) player_cover(resting());
+}
+
 static void take_art(int i)
 {
     art_status_t a;
@@ -746,10 +806,23 @@ static void take_art(int i)
     art_stop();
     art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
     if (!ok) return;
-    thumbs_retry_missing();
-    ui_covers_changed();
-    player_cover_came();
-    if (a.id == s_near) player_cover(a.id);                 /* the cassette shows it, though it doesn't play */
+    covers_came();
+    extras_found(a.id, false);
+}
+
+/* covers and lyrics have come from another device */
+static void extras_came(void)
+{
+    covers_came();
+    s_rest_told = LIB_NONE;
+    const uint32_t now = player_current_id();
+    if (now == LIB_NONE) { if (s_near != LIB_NONE && s_near_placed) near_words(s_near); return; }
+    char song[LIB_PATH_MAX];
+    lyrics_t words;
+    if (s_timed || library_served(now) || !lyrics_load(library_path(now, song), &words)) return;
+    if (!words.timed) { lyrics_free(&words); return; }
+    s_timed = true;
+    ui_set_lyrics(&words, FIND_CANT);
 }
 
 static void art_came(void)
@@ -1149,6 +1222,7 @@ static void handle(int32_t id, void *data)
         const td_now_playing_t *np = data;
         if (np->radio) {
             s_kept = true;                                      /* its positions are no song's */
+            s_rest = LIB_NONE;
             static char last[2 * TD_META_STR];                  /* it is said again when the way it plays is known */
             char now[2 * TD_META_STR];
             snprintf(now, sizeof now, "%s\n%s", np->album, np->title);
@@ -1161,7 +1235,7 @@ static void handle(int32_t id, void *data)
             break;
         }
         app_station_set(NULL);
-        s_last_id = np->id;
+        s_last_id = s_rest = np->id;
         s_last_ms = 0;
         s_kept = false;
         if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */
@@ -1469,6 +1543,7 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_LIBRARY_REBUILT:
         s_scanning = false;
+        s_rest_told = LIB_NONE;
         /* fall through */
     case TD_EVT_LIBRARY_PROGRESS:
         ui_library_changed();
@@ -1530,6 +1605,20 @@ static void handle(int32_t id, void *data)
         free(t);
         break;
     }
+    case TD_EVT_GROUP:
+        if (*(const uint8_t *)data & 1) { history_came(); recount(); }
+        if (*(const uint8_t *)data & 2) extras_came();
+        ui_group_news();
+        break;
+    case TD_EVT_UI_GROUP: {
+        const char *code = data;
+        if (!strcmp(code, "!")) group_now();
+        else if (!strcmp(code, "-")) group_leave();
+        else if (!group_join(code)) ui_flash("That isn't a group's code: 16 letters and digits");
+        else if (!net_on()) ui_flash("The group needs Wi-Fi: it is off in Settings");
+        ui_group_news();
+        break;
+    }
     case TD_EVT_SERVER: {
         const td_server_ev_t *e = data;
         if (e->save) sv_save();
@@ -1587,6 +1676,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     const bool slept = power_enter();
     if (slept && id == TD_EVT_KEY) ui_wake();           /* the press that wakes it does nothing else */
     else handle(id, data);
+    const deck_state_t st = app_state_get();
+    if (st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED) s_rest = LIB_NONE;      /* a new tape */
+    rest_finds();
     power_leave();
 }
 
@@ -1609,6 +1701,6 @@ void app_controller_init(void)
     app_resume_get(&r);
     static station_t st;
     if (app_station_get(&st)) ui_set_last_station(st.name, st.fm);
-    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
+    else if (r.id != LIB_NONE && library_pos_of(r.id) != LIB_NONE) { s_rest = r.id; ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
     start_scan();
 }

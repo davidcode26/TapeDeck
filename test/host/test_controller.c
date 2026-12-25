@@ -1,6 +1,7 @@
 /* What the deck does with its keys and with what happens: the real controller and state machine (src/app), with everything they
  * give orders to pretended. Each order is written down by name. Functions whose orders don't matter here: stubs_controller.c */
 #include "radio/art.h"
+#include "radio/words.h"
 #include "audio/ear.h"
 #include "fake.h"
 #include "app/app_controller.h"
@@ -131,7 +132,8 @@ void ui_set_play_pos(uint32_t ms) { note("shows %u", ms); }
 
 /* ---- library, server ---- */
 uint32_t library_count(void) { return SONGS; }
-bool library_get(uint32_t id, lib_track_t *t) { if (id >= SONGS) return false; *t = (lib_track_t){ .id = id, .served = id >= SERVED }; return true; }
+bool library_has(uint32_t id) { return id < SONGS; }
+bool library_get(uint32_t id, lib_track_t *t) { if (id >= SONGS) return false; *t = (lib_track_t){ .id = id, .served = id >= SERVED, .album = "Album" }; return true; }
 bool library_look(uint32_t id, lib_track_t *t) { return library_get(id, t); }
 bool library_is_at(uint32_t id, const char *path) { return id < SONGS && !strcmp(path, "/a/song.mp3"); }
 const char *library_path(uint32_t id, char *out) { (void)id; return strcpy(out, "/a/song.mp3"); }
@@ -445,6 +447,40 @@ static void nearby(void)
     id = LIB_NONE; event(TD_EVT_NEARBY, &id, sizeof id); stop();
 }
 
+/* what the song on a stopped tape lacks can be looked for */
+static bool s_album; static words_state_t s_words; static const char *s_wpath;
+bool net_on(void) { return true; }
+bool net_known(void) { return true; }
+bool library_own_folder(uint32_t id, bool *artists) { (void)id; *artists = false; return s_album; }
+void ui_set_find(ui_find_t f) { note("words %d", (int)f); }
+void ui_show_lyrics(void) { note("shows words"); }
+void art_find(uint32_t id, const char *album, const char *artist) { (void)album; (void)artist; note("looks for art %u", id); }
+void words_find(const char *path, bool keep, const lf_song_t *s) { (void)path; (void)keep; (void)s; note("looks for words"); }
+words_state_t words_take(char *path, size_t cap, char **text) { snprintf(path, cap, "%s", s_wpath); *text = s_words == WORDS_FOUND ? "x" : NULL; return s_words; }
+bool lyrics_parse(char *t, lyrics_t *l) { (void)t; memset(l, 0, sizeof *l); l->timed = true; return true; }
+static void comes_to_rest(void) { clear(); for (int i = 0; i < 3 && app_state_get() != DECK_STOPPED; i++) key(TD_KEY_STOP); IS(DECK_STOPPED); }      /* stop() clears the log */
+static void resting_tape(void)
+{
+    s_album = true;
+    play(1); comes_to_rest(); OK(times("words 1") == 1 && times("art 1") == 1);
+    clear(); event(TD_EVT_JOBS, &(td_job_ev_t){ 0 }, sizeof(td_job_ev_t)); OK(!strstr(s_log, "words ") && !strstr(s_log, "art "));       /* said once */
+    uint32_t id = 1;
+    clear(); event(TD_EVT_UI_FIND_ART, &id, sizeof id); OK(did("looks for art 1") && did("art 2"));
+    s_art = (art_status_t){ .state = ART_DONE, .id = 1 }; clear(); event(TD_EVT_ART, NULL, 0); OK(did("art 0")); s_art = (art_status_t){ 0 };
+    clear(); event(TD_EVT_UI_FIND_WORDS, &id, sizeof id); OK(did("looks for words") && did("words 2"));
+    s_wpath = "/a/song.mp3"; s_words = WORDS_NONE; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("words 1"));
+    s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("words 0") && did("shows words"));
+    s_wpath = "/a/other.mp3"; clear(); event(TD_EVT_WORDS, NULL, 0); OK(!strstr(s_log, "words "));                       /* not for this one */
+    s_words = WORDS_IDLE;
+    /* a song from the room takes its place for a while */
+    id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(!did("words 1"));
+    id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words 1") && did("art 1"));
+    /* one on a server, and a new tape: nothing */
+    play(SERVED); comes_to_rest(); OK(did("words 0") && did("art 0"));
+    play(1); stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); key(TD_KEY_PAUSE); IS(DECK_RECORDING); comes_to_rest(); OK(!strstr(s_log, "words ") && !strstr(s_log, "art "));
+    stop(); s_album = false;
+}
+
 static void firmware(void)
 {
     static const bool look = false, install = true;
@@ -496,6 +532,7 @@ int main(void)
     live_mix();
     eject();
     nearby();
+    resting_tape();
     skipping();
     winding();
     tapes();

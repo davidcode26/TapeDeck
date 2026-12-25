@@ -9,6 +9,7 @@
 #define LINES (PREV + 1 + NEXT)
 #define APART 16
 #define NOW_Y 56
+#define NOW_H 138                            /* three rows of the large type */
 #define GLIDE_MS 350
 #define C_WAIT lv_color_hex(0x7D5E30)        /* amber, not lit yet */
 #define GAP_MS 5000                          /* a pause this long gets a count-in */
@@ -43,13 +44,24 @@ static void glide_cb(void *var, int32_t off)
 
 static int32_t middle(int k) { return y.top[k] + lv_obj_get_height(y.at[k]) / 2; }
 
+/* The line being sung in the largest type that has room for all of it */
+static void fit(void)
+{
+    static const lv_font_t *const f[] = { &lv_font_montserrat_40, &lv_font_montserrat_28, &lv_font_montserrat_20 };
+    for (int i = 0; i < 3; i++) {
+        if (lv_obj_get_style_text_font(y.now, 0) != f[i]) lv_obj_set_style_text_font(y.now, f[i], 0);
+        lv_obj_update_layout(y.box);
+        if (lv_obj_get_height(y.now) <= NOW_H) return;
+    }
+}
+
 /* Which lines are shown has changed. One that was there before starts from where it was; after a long jump there is none. */
 static void arrange(const int32_t is[LINES])
 {
     int32_t was[LINES], old[LINES];
     for (int k = 0; k < LINES; k++) { was[k] = y.is[k]; old[k] = middle(k) + y.off; y.is[k] = is[k]; }
     for (int k = 0; k < LINES; k++) if (k != PREV) ui_label(y.at[k], is[k] < 0 ? "" : y.l.line[is[k]].text);
-    lv_obj_update_layout(y.box);
+    fit();
     y.top[PREV] = NOW_Y;
     for (int k = PREV - 1; k >= 0; k--) y.top[k] = y.top[k + 1] - APART - lv_obj_get_height(y.at[k]);
     for (int k = PREV + 1; k < LINES; k++) y.top[k] = y.top[k - 1] + lv_obj_get_height(y.at[k - 1]) + APART;
@@ -82,7 +94,6 @@ lv_obj_t *ui_lyrics_create(lv_obj_t *p)
     y.at[PREV] = y.now = line(&lv_font_montserrat_40, C_AMBER);
     lv_obj_set_style_text_color(y.now, C_AMBER, LV_PART_SELECTED);           /* what has been sung, of a line timed word by word */
     lv_obj_set_style_bg_color(y.now, lv_color_hex(0x0E0D10), LV_PART_SELECTED);
-    lv_obj_set_style_max_height(y.now, 138, 0);        /* three lines */
     for (int i = 0; i < NEXT; i++) y.at[PREV + 1 + i] = line(&lv_font_montserrat_20, i ? C_MUTED : C_TEXT);
     for (int k = 0; k < LINES; k++) y.is[k] = -1;
     y.plain_box = up_box(p, 0, 0, lv_pct(100), lv_pct(100), lv_color_hex(0x0E0D10), 12);

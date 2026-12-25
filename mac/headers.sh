@@ -5,7 +5,7 @@ lib() {
   h=$(awk -v n="  $1:" '$0 == n { f = 1 } f && /component_hash:/ { print substr($2, 1, 8); exit }' "$ROOT/dependencies.lock")
   ls -d "$HOME/Library/Caches/Espressif/ComponentManager"/*/"$(echo "$1" | sed 's#/#__#')_"*"_$h" 2>/dev/null | head -1
 }
-LVGL=$(lib lvgl/lvgl)
+LVGL=${LVGL:-$(lib lvgl/lvgl)}
 CODEC=$(lib espressif/esp_audio_codec)
 [ -n "$LVGL" ] && [ -n "$CODEC" ] || { echo "Build the firmware once first (pio run -e ws43c): the libraries come with it" >&2; exit 1; }
 mkdir -p "$OUT/o" "$OUT/chip"

@@ -20,6 +20,16 @@ static void covers(void)
     free(b);
 }
 
+bool library_look(uint32_t id, lib_track_t *t)
+{
+    memset(t, 0, sizeof *t);
+    if (id >= SONGS) return false;
+    snprintf(t->title, sizeof t->title, "%s", k_song[id].title);
+    snprintf(t->artist, sizeof t->artist, "%s", k_song[id].artist);
+    snprintf(t->album, sizeof t->album, "%s", k_song[id].album);
+    return true;
+}
+
 int main(void)
 {
     covers();
@@ -143,6 +153,14 @@ int main(void)
     OK(ui_case_is_open());
     deck(DECK_STOPPED, TD_PLAY_STOPPED); run(500);
     OK(!ui_case_is_open());
+
+    /* a song heard in the room: a microphone in place of the A, as on the label; the A again for the tape that is in */
+    ui_set_nearby(k_song[1].title, k_song[1].artist, 1); art("sunset"); run(300);
+    tap_on(ui_cassette_photo(u.cassette)); run(900);
+    OK(ui_case_is_open() && k.heard && !strcmp(k.title, k_song[1].title)); shot("case_heard");
+    ui_set_nearby(NULL, "", LIB_NONE); art("grey"); run(900);
+    OK(ui_case_is_open() && !k.heard && !strcmp(k.title, k_song[3].title)); shot("case_heard_over");
+    tap(400, 200); run(900); OK(!ui_case_is_open());
 
     /* nor while recording */
     ui_set_state(DECK_RECORDING); OK(!k.art); art("sunset"); run(300);

@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #define ROOM  (256 * 1024)                  /* for sorting new lines: some 1,500. Only the first time are there more */
+#define VERSION 2                           /* 1 counted songs heard from another device of the group */
 #define FILES 4096                          /* 10 devices for 30 years */
 #define WORTH 16384                        /* bytes of new lines, some 80 songs, before the table is written again */
 #define NEAR  64                            /* bytes before where reading ended: changed, if the file was */
@@ -42,7 +43,7 @@ void plays_forget(void)
 }
 
 /* ---- the history's files ------------------------------------------------------------------------- */
-typedef struct { char *path; uint32_t size, from; int y, m; } todo_t;
+typedef struct { char *path; uint32_t size, from; int y, m; } todo_t;                /* by month */
 typedef struct { todo_t *f; uint32_t n, cap; bool ok; } list_t;
 
 static bool list_one(void *arg, const char *path, int y, int m, uint32_t size)
@@ -61,6 +62,7 @@ static bool list_one(void *arg, const char *path, int y, int m, uint32_t size)
     return true;
 }
 
+static int by_month(const void *a, const void *b) { const todo_t *x = a, *y = b; return (x->y * 12 + x->m) - (y->y * 12 + y->m); }
 static void list_free(list_t *l) { for (uint32_t i = 0; i < l->n; i++) free(l->f[i].path); free(l->f); }
 
 static uint64_t name_key(const char *path) { const size_t r = strlen(s_root); return flow_key(path + r, strlen(path + r)); }
@@ -99,20 +101,21 @@ static bool compare(list_t *l, const head_t *h)
 typedef struct {
     const list_t *l;
     head_t       *head;                     /* gets how far it was read; NULL for the lines without a date */
-    uint32_t      at, lines, files;
+    uint32_t      at, lines, files, month;  /* month: up to here x is good */
+    hist_echo_t  *x;                        /* what in it was heard from another device; NULL: it has nothing new */
     char         *b;                        /* rows: order, length, text */
     size_t        len, cap, pos;
     bool          bad;
 } new_t;
 
-static void keep_line(void *arg, const char *path, const char *track, const char *artist, const char *title, uint32_t order)
+static void keep_line(void *arg, const char *path, const char *track, const char *artist, const char *title, uint32_t order, int times)
 {
     new_t *w = arg;
     const char *const part[] = { path, track, artist, title };
     size_t n = 0;
     for (int i = 0; i < 4; i++) n += strlen(part[i]) + 1;
     if (n > FLOW_TEXT || w->bad) return;                               /* no line is that long: see LINE_CAP in history.c */
-    if (w->len + 6 + n > w->cap) {
+    if (w->len + 7 + n > w->cap) {
         const size_t cap = (w->cap ? w->cap * 2 : 16384) + n;
         char *b = realloc(w->b, cap);
         if (!b) { w->bad = true; return; }
@@ -122,9 +125,27 @@ static void keep_line(void *arg, const char *path, const char *track, const char
     const uint16_t len = (uint16_t)n;
     memcpy(w->b + w->len, &order, 4);
     memcpy(w->b + w->len + 4, &len, 2);
-    w->len += 6;
+    w->b[w->len + 6] = times < 0;
+    w->len += 7;
     for (int i = 0; i < 4; i++) { const size_t k = strlen(part[i]) + 1; memcpy(w->b + w->len, part[i], k); w->len += k; }
     w->lines++;
+}
+
+static uint32_t read_to(void *arg, const char *file)
+{
+    const list_t *l = ((const new_t *)arg)->l;
+    for (uint32_t i = 0; i < l->n; i++) if (!strcmp(l->f[i].path, file)) return l->f[i].from;
+    return UINT32_MAX;
+}
+/* A new line in one file may show that an old one in another was the same music: all files of a month are looked at together */
+static void month_from(new_t *w, uint32_t i)
+{
+    const todo_t *f = w->l->f;
+    bool grown = false;
+    history_echoes_free(w->x);
+    w->x = NULL;
+    for (w->month = i; w->month < w->l->n && f[w->month].y == f[i].y && f[w->month].m == f[i].m; w->month++) grown |= f[w->month].size > f[w->month].from;
+    if (grown && !(w->x = history_echoes(f[i].y, f[i].m, read_to, w))) w->bad = true;
 }
 
 static bool new_row(void *arg, flow_row_t *r)
@@ -135,9 +156,11 @@ static bool new_row(void *arg, flow_row_t *r)
         const todo_t *t = &w->l->f[w->at++];
         if (!t->y != !w->head) continue;
         w->pos = w->len = 0;
+        if (t->y && w->at > w->month) month_from(w, w->at - 1);
+        if (w->bad) return false;
         uint32_t to = t->from;
-        if (t->size > t->from) {
-            to = history_heard(t->path, t->y, t->m, t->from, keep_line, w);
+        if (t->y ? w->x != NULL : t->size > 0) {
+            to = history_heard(t->path, t->y, t->m, w->x, t->from, keep_line, w);
             if (to == UINT32_MAX) { w->bad = true; return false; }
             w->files += to > t->from;
         }
@@ -148,9 +171,9 @@ static bool new_row(void *arg, flow_row_t *r)
     uint16_t len;
     memcpy(&order, w->b + w->pos, 4);
     memcpy(&len, w->b + w->pos + 4, 2);
-    const char *text = w->b + w->pos + 6;
-    *r = (flow_row_t){ flow_key(text, len), 1, order, len, text };
-    w->pos += 6 + (size_t)len;
+    const char *text = w->b + w->pos + 7;
+    *r = (flow_row_t){ flow_key(text, len), w->b[w->pos + 6] ? (uint32_t)-1 : 1, order, len, text };       /* -1: sums go round, so that takes one away */
+    w->pos += 7 + (size_t)len;
     return true;
 }
 
@@ -173,7 +196,7 @@ static flow_t *open_table(head_t **head)
 {
     FILE *f = fopen(s_path, "rb");
     uint32_t v[4];                                                     /* what every table begins with (flow.c), then version and n */
-    const bool ok = f && fread(v, 1, sizeof v, f) == sizeof v && v[2] == 1 && v[3] <= FILES && v[1] == head_size(v[3]);
+    const bool ok = f && fread(v, 1, sizeof v, f) == sizeof v && v[2] == VERSION && v[3] <= FILES && v[1] == head_size(v[3]);
     if (f) fclose(f);
     *head = ok ? calloc(1, v[1]) : NULL;
     return *head ? flow_table(s_path, *head, v[1]) : NULL;
@@ -191,7 +214,7 @@ static bool run(list_t *l, bool use, plays_fn fn)
 
     head_t *head = calloc(1, head_size(l->n));
     if (!head) { flow_free(table); free(old); return false; }
-    head->version = 1;
+    head->version = VERSION;
     uint32_t more = 0;
     for (uint32_t i = 0; i < l->n; i++) if (l->f[i].y) more += l->f[i].size - l->f[i].from;
 
@@ -215,7 +238,7 @@ static bool run(list_t *l, bool use, plays_fn fn)
         for (; k < 4 && p < end; k++) { part[k] = p; p += strnlen(p, (size_t)(end - p)) + 1; }
         if (k < 4 || p != end || r.text[r.len - 1]) continue;
         snprintf(full, sizeof full, "%s/%s", s_root, part[0]);
-        fn(full, part[1], part[2], part[3], r.at, r.n);
+        if (r.n) fn(full, part[1], part[2], part[3], r.at, r.n);
         s_info.rows++;
     }
     const bool ok = flow_ok(f) && !dated.bad && !loose.bad;
@@ -223,6 +246,7 @@ static bool run(list_t *l, bool use, plays_fn fn)
     s_info.files = dated.files + loose.files;
     flow_free(f);                                                      /* the old table is closed before the new one takes its place */
     s_info.written = save.out && flow_done(save.out, ok);
+    history_echoes_free(dated.x);
     free(dated.b);
     free(loose.b);
     free(head);
@@ -238,6 +262,7 @@ bool plays_all(void (*begin)(void), plays_fn fn)
     mkdir(s_dir, 0775);
     list_t l = { .ok = true };
     bool ok = history_files(list_one, &l) && l.ok;
+    if (ok && l.n) qsort(l.f, l.n, sizeof *l.f, by_month);
     if (ok) {
         begin();
         ok = run(&l, true, fn);

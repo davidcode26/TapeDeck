@@ -15,6 +15,20 @@ lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int rad
     return o;
 }
 
+lv_obj_t *up_mic(lv_obj_t *p, lv_color_t ink, lv_color_t paper)
+{
+    lv_obj_t *m = up_box(p, 0, 0, 24, 24, paper, 0);
+    up_box(m, 9, 2, 6, 11, ink, 3);
+    lv_obj_t *cup = up_box(m, 6, 6, 12, 11, paper, 6);
+    lv_obj_set_style_bg_opa(cup, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(cup, 2, 0);
+    lv_obj_set_style_border_color(cup, ink, 0);
+    lv_obj_set_style_border_side(cup, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+    up_box(m, 11, 17, 2, 3, ink, 0);
+    up_box(m, 8, 20, 8, 2, ink, 0);
+    return m;
+}
+
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s)
 {
     lv_obj_t *l = lv_label_create(p);

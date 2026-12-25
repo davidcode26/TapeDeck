@@ -14,7 +14,7 @@
 #include "ui/ui_text.h"
 
 static const char *TAG = "sound";
-_Atomic uint32_t mac_out_picked;                        /* goes up when the sound has to be started anew */
+_Atomic uint32_t mac_out_picked, mac_in_picked;         /* goes up when the sound has to be started anew. The microphone changes by itself: iOS moves it */
 
 /* ---- iOS lends the sound ----
  * With the microphone only while something listens to it: Bluetooth headphones sound like a telephone as long as it is on. */
