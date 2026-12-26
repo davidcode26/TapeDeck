@@ -4,6 +4,7 @@
  */
 #define CHIP_NET
 #include "chip.h"
+#include <Network/Network.h>
 #include <Security/SecureTransport.h>
 #include <arpa/inet.h>
 #include <errno.h>
@@ -57,15 +58,43 @@ int chip_socket(int d, int t, int p)
 }
 
 /* ---- the Wi-Fi chip ---- */
+/* The one that others on the Wi-Fi or the cable know it by. An iPhone has more, and the first is the mobile network's; a VPN has one, too */
+static int near_by(const struct ifaddrs *i)
+{
+    if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || i->ifa_flags & IFF_LOOPBACK || !(i->ifa_flags & IFF_RUNNING)) return 0;
+    const uint32_t a = ntohl(((const struct sockaddr_in *)(const void *)i->ifa_addr)->sin_addr.s_addr);
+    if (i->ifa_flags & IFF_POINTOPOINT || !(i->ifa_flags & IFF_BROADCAST)) return 1;
+    if (a >> 16 == 0xa9fe) return 2;         /* 169.254: made up, as nobody gave it one */
+    return strncmp(i->ifa_name, "en", 2) ? 3 : 4;        /* 3: its own hotspot, bridges */
+}
 static uint32_t my_address(void)
 {
     struct ifaddrs *all = NULL;
     uint32_t a = htonl(INADDR_LOOPBACK);
+    int best = 0;
     if (!getifaddrs(&all))
         for (struct ifaddrs *i = all; i; i = i->ifa_next)
-            if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && !(i->ifa_flags & IFF_LOOPBACK) && i->ifa_flags & IFF_RUNNING) { a = ((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr.s_addr; break; }
+            if (near_by(i) > best) { best = near_by(i); a = ((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr.s_addr; }
     if (all) freeifaddrs(all);
     return a;
+}
+static _Atomic uint32_t s_told;
+static void tell_address(void)
+{
+    const ip_event_got_ip_t e = { .ip_info.ip.addr = s_told = my_address() };
+    chip_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &e, sizeof e);
+}
+/* A phone goes from one Wi-Fi to another while the app is open */
+static void watch(void)
+{
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        static nw_path_monitor_t m;
+        m = nw_path_monitor_create();
+        nw_path_monitor_set_queue(m, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        nw_path_monitor_set_update_handler(m, ^(nw_path_t p) { (void)p; if (s_online && my_address() != s_told) tell_address(); });
+        nw_path_monitor_start(m);
+    });
 }
 esp_err_t esp_wifi_init(const wifi_init_config_t *c) { (void)c; return ESP_OK; }
 esp_err_t esp_wifi_deinit(void) { return ESP_OK; }
@@ -77,9 +106,9 @@ static void connect_task(void *arg)
     (void)arg;
     vTaskDelay(600);
     if (s_radio && !strcmp(s_want, TD_NET)) {
-        const ip_event_got_ip_t e = { .ip_info.ip.addr = my_address() };
         s_online = true;
-        chip_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &e, sizeof e);
+        tell_address();
+        watch();
     } else if (s_radio) {
         const wifi_event_sta_disconnected_t e = { WIFI_REASON_NO_AP_FOUND };
         chip_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &e, sizeof e);

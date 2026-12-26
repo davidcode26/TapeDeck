@@ -37,7 +37,7 @@ LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 include \$(OP)/opus_sources.mk \$(OP)/celt_sources.mk \$(OP)/silk_sources.mk
 OO := \$(patsubst %.c,o/op/%.o,\$(OPUS_SOURCES) \$(OPUS_SOURCES_FLOAT) \$(CELT_SOURCES) \$(SILK_SOURCES) \$(SILK_SOURCES_FLOAT))
 deck: \$(O) lvgl.a opus.a
-	clang \$(F) -o \$@ \$(O) lvgl.a opus.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreBluetooth -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -weak_framework AppIntents -weak_framework MediaIntents -weak_framework CoreSpotlight -Xlinker -dependency_info -Xlinker o/deck.dat -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
+	clang \$(F) -o \$@ \$(O) lvgl.a opus.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreBluetooth -framework Network -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -weak_framework AppIntents -weak_framework MediaIntents -weak_framework CoreSpotlight -Xlinker -dependency_info -Xlinker o/deck.dat -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
