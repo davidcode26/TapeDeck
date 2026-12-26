@@ -576,6 +576,7 @@ static void live_reset(void)                                 /* other sound foll
 {
     if (s_live && s_live_held) vocals_reset(s_vox);
     s_live_held = 0;
+    s_live_hushed = stems_hush(s_voice);                     /* it begins as loud as it is to be */
 }
 static bool live_wanted(void) { return !s_radio && !s_cur.mi.stems && (s_voice < 100 || s_live_hushed > 0); }
 

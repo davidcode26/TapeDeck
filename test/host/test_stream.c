@@ -236,6 +236,10 @@ static void sung(void)
     player_voice(0); usleep(300000); SOON(without()); player_voice(100); usleep(300000); SOON(with());
     begin(SUNG, 20000); SOON(enough(24000)); even(20000, 10);
 
+    /* an app finds the voice itself, and the song goes on without a break */
+    begin(OPUS, 10000); SOON(enough(24000)); player_voice(0); SOON(without()); CHECK(player_copy_id() == LIB_NONE);
+    pthread_mutex_lock(&s_m); for (size_t i = 4800; i < s_n; i++) CHECK(abs(s_out[i] - s_out[i - 1]) < 12); pthread_mutex_unlock(&s_m);
+    stop(); player_voice(100); s_board = true;               /* a board takes the server's copy */
     begin(OPUS, 10000); SOON(enough(48000)); even(10000, 10); CHECK(player_copy_id() == LIB_NONE);
     player_voice(0); SOON(player_copy_id() == SUNG); SOON(without());
     pthread_mutex_lock(&s_m);                             /* over into it at the same spot */
@@ -257,7 +261,7 @@ static void sung(void)
         player_voice(0); begin(OPUS, 10000); SOON(enough(24000)); CHECK(s_song == OPUS && !s_cant && player_copy_id() == LIB_NONE); stop();
         if (k) CHECK(!rename(away, was));
     }
-    s_sung = SUNG; player_voice(100); begin(WAV, 0); SOON(enough(48000)); SOON(with()); stop(); puts("  the voice ok");
+    s_sung = SUNG; player_voice(100); begin(WAV, 0); SOON(enough(48000)); SOON(with()); stop(); s_board = false; puts("  the voice ok");
 }
 
 int main(int argc, char **argv)

@@ -116,7 +116,8 @@ void esp_sbc_enc_close(void *h) { (void)h; }
 #define VOX_LATE 6000
 struct vocals { int16_t q[2 * VOX_LATE]; uint32_t at, held; };
 static _Atomic int s_vox_open;
-bool vocals_here(void) { return true; }
+static _Atomic bool s_board;                 /* it can't tell a voice from the music */
+bool vocals_here(void) { return !s_board; }
 vocals_t *vocals_open(uint32_t rate) { CHECK(rate == 48000); usleep(300000); s_vox_open++; return calloc(1, sizeof(vocals_t)); }
 void vocals_close(vocals_t *v) { if (v) s_vox_open--; free(v); }
 void vocals_reset(vocals_t *v) { v->at = v->held = 0; }
