@@ -514,7 +514,7 @@ For every scene:
 ## The deck on a Mac
 
 Tape Deck as a Mac app has the same screens and the same code as on a board, with the mouse
-as the finger. It needs some of the firmware's libraries: build the firmware once first, or get only those with
+as the finger. It needs some libraries first: get them with
 `python3 tools/libs/fetch.py`. Then:
 
 ```bash
@@ -551,7 +551,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - **Pictures:** *Music › Take a Picture* saves the deck's screen and shows it in the Finder.
 - **Clock:** the Mac's, and at first its time zone, if the deck's list has it or one like it.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
-- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3, Opus and Vorbis are done by the Mac's codecs, as Espressif's run only on its
+- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3 and Vorbis are done by the Mac's codecs, and Opus by libopus, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
 
 `sh mac/build.sh store` leaves out what isn't meant for the App Store: recording internet radio, looking for lyrics online, keeping the server songs you play, and letting music players outside your group play your songs. `sh ios/build.sh store` does the same for the iPhone. **Neither app is in the store yet.**

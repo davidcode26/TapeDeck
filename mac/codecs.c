@@ -1,4 +1,4 @@
-/* Espressif's codec library on the Mac's own codecs: AAC, ALAC, MP3, Opus and Vorbis. SBC isn't among them, and only Bluetooth needs it. */
+/* Espressif's codec library on the Mac's own codecs: AAC, ALAC, MP3 and Vorbis; and on libopus. SBC isn't among them, and only Bluetooth needs it. */
 #include "chip.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_alac_dec.h"
@@ -10,6 +10,7 @@
 #include "encoder/impl/esp_opus_enc.h"
 #include "encoder/impl/esp_sbc_enc.h"
 #include <AudioToolbox/AudioToolbox.h>
+#include <opus.h>
 
 #define NO_MORE 1                                       /* from the callback: the rest comes with the next call */
 
@@ -21,7 +22,6 @@ typedef struct {
     const uint8_t *p;                                   /* what is to go in, for one call */
     uint32_t len;
     AudioStreamPacketDescription d;
-    uint8_t head[19];                                   /* encoder: "OpusHead" */
     uint8_t *told;                                      /* ALAC, Vorbis: the file's own */
     uint32_t told_len;
     uint8_t bytes;                                      /* ALAC: of a sample; 0: 2, as all the others */
@@ -78,7 +78,7 @@ static bool dec_make(co_t *o)
     const AudioStreamBasicDescription in = { .mSampleRate = o->rate, .mFormatID = o->id, .mFramesPerPacket = o->frames, .mChannelsPerFrame = o->ch }, out = deep(o->rate, o->ch, o->bytes ? o->bytes : 2);
     OSStatus e = AudioConverterNew(&in, &out, &o->c);
     if (!e && o->told) e = AudioConverterSetProperty(o->c, kAudioConverterDecompressionMagicCookie, o->told_len, o->told);
-    else if (!e && o->id != kAudioFormatMPEGLayer3 && o->id != kAudioFormatOpus) {
+    else if (!e && o->id != kAudioFormatMPEGLayer3) {
         uint8_t k[40];
         const size_t n = aac_cookie(k, o->plus ? o->rate / 2 : o->rate, o->id == kAudioFormatMPEG4AAC_HE_V2 ? 1 : o->ch, o->plus);
         e = AudioConverterSetProperty(o->c, kAudioConverterDecompressionMagicCookie, (UInt32)n, k);
@@ -192,34 +192,40 @@ esp_audio_err_t esp_vorbis_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_a
 esp_audio_err_t esp_vorbis_dec_reset(void *h) { return co_reset(h); }
 esp_audio_err_t esp_vorbis_dec_close(void *h) { return co_close(h); }
 
-static uint32_t opus_frames(const uint8_t *p, uint32_t n)                    /* of the whole packet, at 48 kHz */
-{
-    if (!n) return 0;
-    const int c = p[0] >> 3, k = p[0] & 3;
-    const uint32_t one = c >= 16 ? 120u << (c & 3) : c >= 12 ? 480u << (c & 1) : (c & 3) == 3 ? 2880 : 480u << (c & 3);
-    return one * (k == 0 ? 1 : k < 3 ? 2 : n > 1 ? p[1] & 63 : 0);
-}
+/* ---- Opus ---- libopus, as on a board. Apple's encoder is always in the mode for speech, which takes away what is below 70 Hz (5 dB at
+ * 48 Hz, 11 at 32), and can't be told otherwise; Apple's decoder drops the first 2.5 ms, which the player counts on. */
+typedef struct { OpusEncoder *e; OpusDecoder *d; uint32_t rate; uint8_t ch, head[19]; } op_t;
+static void op_close(op_t *o) { if (!o) return; if (o->e) opus_encoder_destroy(o->e); if (o->d) opus_decoder_destroy(o->d); free(o); }
+
 esp_audio_err_t esp_opus_dec_open(void *cfg, uint32_t sz, void **h)
 {
     (void)sz;
     const esp_opus_dec_cfg_t *c = cfg;
-    co_t *o = calloc(1, sizeof *o);
-    *o = (co_t){ .id = kAudioFormatOpus, .rate = c->sample_rate, .ch = c->channel, .frames = 960 };
-    if (!dec_make(o)) { free(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
+    op_t *o = calloc(1, sizeof *o);
+    *o = (op_t){ .d = opus_decoder_create((opus_int32)c->sample_rate, c->channel, NULL), .rate = c->sample_rate, .ch = c->channel };
+    if (!o->d) { op_close(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
     *h = o;
     return ESP_AUDIO_ERR_OK;
 }
 esp_audio_err_t esp_opus_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info)
 {
-    co_t *o = h;
-    const uint32_t n = opus_frames(in->buffer, in->len);
-    if (!n || n > 5760) return ESP_AUDIO_ERR_FAIL;
-    if (n * 2 * o->ch > out->len) { out->needed_size = n * 2 * o->ch; return ESP_AUDIO_ERR_BUFF_NOT_ENOUGH; }
-    if (n != o->frames) { o->frames = n; if (!dec_make(o)) return ESP_AUDIO_ERR_FAIL; }
-    return dec_run(o, in, out, info);
+    op_t *o = h;
+    in->consumed = in->len;
+    out->decoded_size = 0;
+    const int n = in->len ? opus_decoder_get_nb_samples(o->d, in->buffer, (opus_int32)in->len) : 0;
+    if (n <= 0) return ESP_AUDIO_ERR_FAIL;
+    const uint32_t size = (uint32_t)n * 2 * o->ch;
+    if (size > out->len) { out->needed_size = size; return ESP_AUDIO_ERR_BUFF_NOT_ENOUGH; }
+    const int got = opus_decode(o->d, in->buffer, (opus_int32)in->len, (opus_int16 *)out->buffer, n, 0);
+    if (got <= 0) return ESP_AUDIO_ERR_FAIL;
+    out->decoded_size = (uint32_t)got * 2 * o->ch;
+    info->sample_rate = o->rate;
+    info->channel = o->ch;
+    info->bits_per_sample = 16;
+    return ESP_AUDIO_ERR_OK;
 }
-esp_audio_err_t esp_opus_dec_reset(void *h) { return co_reset(h); }
-esp_audio_err_t esp_opus_dec_close(void *h) { return co_close(h); }
+esp_audio_err_t esp_opus_dec_reset(void *h) { op_t *o = h; opus_decoder_ctl(o->d, OPUS_RESET_STATE); return ESP_AUDIO_ERR_OK; }
+esp_audio_err_t esp_opus_dec_close(void *h) { op_close(h); return ESP_AUDIO_ERR_OK; }
 
 /* ---- encoding ---- */
 static OSStatus some_pcm(AudioConverterRef c, UInt32 *n, AudioBufferList *b, AudioStreamPacketDescription **d, void *arg)
@@ -241,13 +247,6 @@ static esp_audio_err_t enc_open(uint32_t id, uint32_t rate, uint8_t ch, uint32_t
     const OSStatus e = AudioConverterNew(&in, &out, &o->c);
     if (e) { chip_log('E', "codecs", "no encoder for %u Hz %u ch: %d", rate, ch, (int)e); free(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
     if (bps && AudioConverterSetProperty(o->c, kAudioConverterEncodeBitRate, sizeof bps, &bps)) chip_log('W', "codecs", "%u bps: the encoder picks its own", bps);
-    AudioConverterPrimeInfo prime = { 0 };
-    AudioConverterGetProperty(o->c, kAudioConverterPrimeInfo, &(UInt32){ sizeof prime }, &prime);
-    const uint32_t skip = prime.leadingFrames ? prime.leadingFrames * (48000 / rate) : 312;
-    memcpy(o->head, "OpusHead\1", 9);
-    o->head[9] = ch;
-    o->head[10] = (uint8_t)skip;
-    o->head[11] = (uint8_t)(skip >> 8);
     *h = o;
     return ESP_AUDIO_ERR_OK;
 }
@@ -264,18 +263,43 @@ static esp_audio_err_t enc_run(co_t *o, esp_audio_enc_in_frame_t *in, esp_audio_
     if (n) out->encoded_bytes = d.mDataByteSize;                             /* none: it still looks ahead */
     return ESP_AUDIO_ERR_OK;
 }
-static esp_audio_err_t enc_size(co_t *o, int *in, int *out) { *in = (int)(o->frames * 2 * o->ch); *out = o->id == kAudioFormatOpus ? 1500 * o->ch : 768 * o->ch; return ESP_AUDIO_ERR_OK; }
+static esp_audio_err_t enc_size(co_t *o, int *in, int *out) { *in = (int)(o->frames * 2 * o->ch); *out = 768 * o->ch; return ESP_AUDIO_ERR_OK; }
 
 esp_audio_err_t esp_opus_enc_open(void *cfg, uint32_t sz, void **h)
 {
     (void)sz;
     const esp_opus_enc_config_t *c = cfg;
-    return enc_open(kAudioFormatOpus, (uint32_t)c->sample_rate, (uint8_t)c->channel, (uint32_t)c->sample_rate / 50, (uint32_t)c->bitrate, h);
+    int e = OPUS_OK;
+    op_t *o = calloc(1, sizeof *o);
+    *o = (op_t){ .rate = (uint32_t)c->sample_rate, .ch = (uint8_t)c->channel };
+    o->e = opus_encoder_create(c->sample_rate, c->channel, c->application_mode == ESP_OPUS_ENC_APPLICATION_VOIP ? OPUS_APPLICATION_VOIP : OPUS_APPLICATION_AUDIO, &e);
+    if (!o->e || opus_encoder_ctl(o->e, OPUS_SET_BITRATE(c->bitrate)) != OPUS_OK) {
+        chip_log('E', "codecs", "no Opus encoder for %d Hz %d ch, %d bps: %d", c->sample_rate, c->channel, c->bitrate, e);
+        op_close(o);
+        return ESP_AUDIO_ERR_NOT_SUPPORT;
+    }
+    opus_encoder_ctl(o->e, OPUS_SET_COMPLEXITY(10));                         /* what the deck asks for is what a board can do */
+    opus_encoder_ctl(o->e, OPUS_SET_VBR(c->enable_vbr));
+    opus_int32 ahead = 0;
+    opus_encoder_ctl(o->e, OPUS_GET_LOOKAHEAD(&ahead));
+    const uint32_t skip = (uint32_t)ahead * (48000 / o->rate);
+    memcpy(o->head, "OpusHead\1", 9);
+    o->head[9] = o->ch;
+    o->head[10] = (uint8_t)skip;
+    o->head[11] = (uint8_t)(skip >> 8);
+    *h = o;
+    return ESP_AUDIO_ERR_OK;
 }
-esp_audio_err_t esp_opus_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o) { return enc_run(h, i, o); }
-esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { return enc_size(h, in, out); }
-esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { co_t *o = h; i->codec_spec_info = o->head; i->spec_info_len = sizeof o->head; return ESP_AUDIO_ERR_OK; }
-void esp_opus_enc_close(void *h) { co_close(h); }
+esp_audio_err_t esp_opus_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *out)
+{
+    op_t *o = h;
+    const int n = opus_encode(o->e, (const opus_int16 *)i->buffer, (int)(i->len / (2u * o->ch)), out->buffer, (opus_int32)out->len);
+    out->encoded_bytes = n > 0 ? (uint32_t)n : 0;
+    return n > 0 ? ESP_AUDIO_ERR_OK : ESP_AUDIO_ERR_FAIL;
+}
+esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { const op_t *o = h; *in = (int)(o->rate / 50 * 2 * o->ch); *out = 1500 * o->ch; return ESP_AUDIO_ERR_OK; }
+esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { op_t *o = h; i->codec_spec_info = o->head; i->spec_info_len = sizeof o->head; return ESP_AUDIO_ERR_OK; }
+void esp_opus_enc_close(void *h) { op_close(h); }
 
 esp_audio_err_t esp_aac_enc_open(void *cfg, uint32_t sz, void **h)
 {

@@ -216,6 +216,7 @@ Tape Deck builds on:
 | [ESP-IDF](https://github.com/espressif/esp-idf) | SDK, Bluedroid Bluetooth stack (patched by `tools/bt_patch`) | Apache-2.0 |
 | [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec) | AAC, SBC and Opus encoders/decoders, and those for MP3, Apple Lossless and Vorbis | Espressif Modified MIT: prebuilt libraries, use only with Espressif chips |
 | [esp_muxer](https://components.espressif.com/components/espressif/esp_muxer) | Component dependency | Espressif Modified MIT |
+| [Opus](https://opus-codec.org) | Its encoder and decoder in the Mac and iPhone apps | BSD-3-Clause |
 | [LVGL](https://lvgl.io) | User interface | MIT |
 | [ESP32-S31-Korvo-1 BSP](https://components.espressif.com/components/espressif/esp32_s31_korvo_1), [esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | Display, touch, SD, buttons, LED, audio codec | Apache-2.0 |
 | [esp_lcd_touch_gt911](https://components.espressif.com/components/espressif/esp_lcd_touch_gt911) | Touch on the Waveshare board | Apache-2.0 |

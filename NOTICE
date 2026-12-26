@@ -21,6 +21,12 @@ LVGL (https://lvgl.io), Copyright (c) 2025 LVGL Kft. MIT License. In it:
   Free (https://fontawesome.com), Copyright (c) Fonticons, Inc. Both under the
   SIL Open Font License 1.1, converted to pictures.
 
+Opus (https://opus-codec.org), Copyright 2001-2023 Xiph.Org, Skype Limited,
+Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark
+Borgerding, Erik de Castro Lopo, Mozilla, Amazon. BSD License, 3 clauses, below;
+its "author" is there the Internet Society, IETF or IETF Trust, and the
+contributors.
+
 FatFs, Copyright (C) 2025, ChaN. Free to use, without any warranty. (Not in the
 iPhone app.)
 
@@ -43,6 +49,30 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+BSD License, 3 clauses
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. The name of the author may not be used to endorse or promote products
+   derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED
+WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
+SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
+OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
+IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
 
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 
@@ -148,7 +178,7 @@ https://docs.espressif.com/projects/esp-idf/en/latest/COPYRIGHT.html, among it
 FreeRTOS, Copyright (C) 2021 Amazon.com, Inc. or its affiliates, MIT License; Mbed
 TLS, Apache License, Version 2.0; lwIP, Copyright (c) 2001, 2002 Swedish Institute
 of Computer Science, and wpa_supplicant, Copyright (c) 2002-2022, Jouni Malinen
-and contributors, both under the BSD license below.
+and contributors, both under the BSD license above.
 
 esp_audio_codec, Copyright (c) 2025, and esp_muxer, Copyright (c) 2026, Espressif
 Systems (Shanghai) CO., LTD. These two are not open source: their license, the
@@ -162,28 +192,4 @@ products. The apps don't contain them. Espressif names as their sources
 - Opus, Copyright 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin,
   Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro
   Lopo; Vorbis, Copyright (c) 2002-2020 Xiph.org Foundation. Both under the BSD
-  license below.
-
-BSD License, 3 clauses
-
-Redistribution and use in source and binary forms, with or without modification,
-are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice,
-   this list of conditions and the following disclaimer.
-2. Redistributions in binary form must reproduce the above copyright notice,
-   this list of conditions and the following disclaimer in the documentation
-   and/or other materials provided with the distribution.
-3. The name of the author may not be used to endorse or promote products
-   derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR IMPLIED
-WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT
-SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
-EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT
-OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
-INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
-CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING
-IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
-OF SUCH DAMAGE.
+  license above.
