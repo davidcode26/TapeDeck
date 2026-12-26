@@ -64,7 +64,7 @@ static struct {
     up_list_t sl;
     struct { lv_obj_t *title, *sub; } sr[UL_ROWS];
     lib_shelf_t shelf;
-    lv_obj_t *letters;
+    lv_obj_t *letters, *why;                 /* why: another song has to be picked */
     /* effects */
     uint32_t  song;
     fx_params_t fx;
@@ -95,6 +95,7 @@ static void show(int v)
     static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER", "SERVER SONGS THAT ARE GONE" };
     if (v != V_FX && v != V_EQ) hear(false);
     w.v = v;
+    if (v != V_SONGS) ui_label(w.why, "");
     for (int i = 0; i < V_COUNT; i++) lv_obj_set_hidden(w.view[i], i != v);
     ui_label(w.title, t[v]);
 }
@@ -453,16 +454,39 @@ static void on_letters(lv_event_t *e)
     if (w.shelf.n) up_list_to(&w.sl, library_shelf_letter(&w.shelf, k <= 0 ? '#' : (char)('A' + (k > 26 ? 26 : k) - 1)));
 }
 
-static void on_pick_song(lv_event_t *e)
+/* Only songs with a file here: the others can't be worked on. why: what is wrong with the one there was, or "" */
+static void let_pick(const char *why)
 {
-    (void)e;
     library_shelf_free(&w.shelf);
     memset(&w.shelf, 0, sizeof w.shelf);
     if (!library_shelf(LIB_BY_SONG, NULL, 0, &w.shelf)) w.shelf.n = 0;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < w.shelf.n; i++) if (!library_served(w.shelf.ids[i])) w.shelf.ids[n++] = w.shelf.ids[i];
+    w.shelf.n = w.shelf.ng = n;
     up_list_set(&w.sl, w.shelf.n);
     up_list_to(&w.sl, 0);
     show(V_SONGS);
-    if (!w.shelf.n) ui_workbench_note("No songs yet");
+    ui_label(w.why, why);
+    if (!w.shelf.n) ui_workbench_note("No songs on this device yet");
+    else if (*why) ui_workbench_note("Pick a song that is on this device");
+}
+static void on_pick_song(lv_event_t *e) { (void)e; let_pick(""); }
+
+/* Whether there is a song to work on, for all that is done with one. If not, it says why and lets another be picked */
+static bool song_here(void)
+{
+    if (w.song != LIB_NONE && library_served(w.song)) {      /* the same song may be here, too */
+        const uint32_t id = library_elsewhere(w.song);
+        if (id != LIB_NONE) w.song = id;
+    }
+    if (w.song != LIB_NONE && library_in(w.song) && !library_served(w.song)) return true;
+    char title[LIB_TITLE_MAX], s[LIB_TITLE_MAX + 60] = "";
+    if (w.song != LIB_NONE && library_has(w.song) && library_served(w.song))
+        snprintf(s, sizeof s, "%s is on %s", library_title(w.song, title), library_lent(w.song) ? "another device" : "the music server");
+    else if (w.song != LIB_NONE) snprintf(s, sizeof s, "The song isn't here any more");
+    w.song = LIB_NONE;
+    let_pick(s);
+    return false;
 }
 
 /* ---- the equalizer ------------------------------------------------------------------------------------- */
@@ -607,10 +631,10 @@ static void fx_show(void)
 
 static void on_open_fx(lv_event_t *e)
 {
+    (void)e;
     uint32_t id = player_current_id();                       /* what's playing, or the last one worked on */
     if (id != LIB_NONE) w.song = id;
-    if (w.song == LIB_NONE || !library_in(w.song)) on_pick_song(e);
-    else fx_show();
+    if (song_here()) fx_show();
 }
 
 static void on_fader(lv_event_t *e)
@@ -640,6 +664,7 @@ static void on_switch(lv_event_t *e)
 static void on_hear(lv_event_t *e)
 {
     (void)e;
+    if (!w.hearing && !song_here()) return;
     hear(!w.hearing);                                        /* off: the same song without, to compare */
     td_fx_req_t r = { .id = w.song };
     if (w.hearing) td_post(TD_EVT_UI_FX, &r, sizeof r);
@@ -650,6 +675,7 @@ static void on_fmt(lv_event_t *e) { (void)e; w.to = (uint8_t)((w.to + 1) % 3); f
 static void on_save(lv_event_t *e)
 {
     const bool speech = lv_event_get_user_data(e);           /* the other button: without the effects */
+    if (!song_here()) return;
     static job_t j;
     j = (job_t){ .kind = speech ? JOB_SPEECH : JOB_EFFECTS, .kbps = app_settings()->opus_bitrate_kbps, .to = w.to, .fx = w.fx };
     library_path(w.song, j.src);
@@ -659,10 +685,8 @@ static void on_save(lv_event_t *e)
 static void on_vocals(lv_event_t *e)
 {
     (void)e;
+    if (!song_here()) return;
     static job_t j;
-    lib_track_t t;
-    if (!library_get(w.song, &t)) return;
-    if (t.served) { ui_workbench_note("Only from songs that are here: save it first"); return; }
     if (library_karaoke(w.song) != LIB_NONE) { ui_workbench_note("There is a karaoke copy of it already"); return; }
     j = (job_t){ .kind = JOB_VOCALS };
     library_path(w.song, j.src);
@@ -782,6 +806,7 @@ lv_obj_t *ui_workbench_create(void)
     lv_obj_t *bar = up_box(w.scr, 0, 0, UI_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     w.title = up_text(bar, 132, 12, 400, F20, C_TEXT, "WORKBENCH");
+    w.why = up_text(bar, 310, 15, 440 + UI_MORE, F14, C_AMBER, "");
 
     /* jobs */
     lv_obj_t *v = mk_view(V_JOBS);

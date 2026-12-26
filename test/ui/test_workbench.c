@@ -39,9 +39,31 @@ static void duplicates(void)
     s_njobs = 0;
 }
 
+/* The song that plays is on another device: that is said at once, and only songs with a file here can be worked on */
+static void elsewhere(void)
+{
+    static const lib_track_t far = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "Aardvark", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1, .format = MF_WAV };
+    static const lib_track_t served = { .path = LIB_SERVED "7/42", .title = "Abacus", .artist = "The House Server", .album = "Shelf", .duration_ms = 200000, .served = true, .mtime = 77, .format = MF_WAV };
+    library_lend_begin(); OK(library_serve(&far, 1) == 1); library_lend_end();
+    library_serve_begin(); OK(library_serve(&served, 1) == 1); library_serve_end(); ui_library_changed(); run(200);
+    s_njobs = 0;
+    tap_text("CONVERT"); run(400); OK(!sees("Aardvark") && !sees("Abacus")); tap_text("BACK"); run(200);
+    s_current = library_find(served.path); OK(s_current != LIB_NONE);
+    tap_text("EFFECTS"); run(400); OK(sees("PICK A SONG") && sees("Abacus is on the music server")); tap_text("BACK"); run(200);
+    s_current = library_find(far.path); OK(s_current != LIB_NONE);
+    tap_text("EFFECTS"); run(400); shot("work_elsewhere");
+    OK(sees("PICK A SONG") && sees("Aardvark is on another device") && sees("Pick a song that is on this device") && !sees("Somebody Else") && !sees("The House Server") && !sees("SPEECH FILTER"));
+    tap_text("Analog Hearts"); run(300); OK(sees("SPEECH FILTER") && !sees("Aardvark"));
+    tap(MID(270), 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH && strstr(s_jobs[0].src, "Analog Hearts"));
+    /* picked by hand, nothing is said */
+    tap_text("ANOTHER SONG"); run(300); OK(!sees("is on another")); tap_text("Analog Hearts"); run(300);
+    tap_text("BACK"); run(200); s_njobs = 0; s_current = LIB_NONE;
+    library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); run(200);
+}
+
 static void effects(void)
 {
-    tap_text("EFFECTS"); run(400); shot("work_songs");
+    tap_text("EFFECTS"); run(400); tap_text("ANOTHER SONG"); run(400); shot("work_songs");
     tap_text("Analog Hearts"); run(300); shot("work_effects");
     OK(!s_fx_on);
     s_last = -1;
@@ -93,6 +115,7 @@ int main(void)
     jobs();
     convert();
     duplicates();
+    elsewhere();
     effects();
     return done("workbench");
 }

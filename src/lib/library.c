@@ -3120,7 +3120,7 @@ uint32_t library_of_format(uint8_t format, uint32_t **ids)
     mend();
     cur_t *c = cur_new(BY_ORDER, s_sorted, s_nx, true);
     *ids = malloc((COUNT() + 1) * sizeof **ids);
-    while (*ids && c && cur_next(c, &id, NULL)) if (E(id)->of->format == format) (*ids)[n++] = id;
+    while (*ids && c && cur_next(c, &id, NULL)) if (E(id)->of->format == format && !(E(id)->flags & F_SERVED)) (*ids)[n++] = id;
     cur_free(c);
     UNLOCK();
     return n;

@@ -252,6 +252,9 @@ with whatever that leaves of the processor and the card.
 With nothing on its list, the deck works out what each of your songs sounds like. **Copies of one recording,** on an album and a compilation for
 example, then count as one song: their plays are added up and the best file plays. No file is changed or deleted, and every album stays complete.
 
+The workbench needs the song's file. If the song that plays is on another device or a music server, **EFFECTS** says so at once and shows the songs that are on this
+device, to pick another one. **CONVERT** lists only what is on this device, too.
+
 ## What a song is
 
 An **i** in a circle opens a page about a song: album, track, genre, date, format, bit rate, sample rate, length, size, whether it has a cover and lyrics, and of which kind, and where

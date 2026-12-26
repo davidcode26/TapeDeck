@@ -118,7 +118,8 @@ static uint32_t s_heard, s_jump_at = QUEUE_NONE, s_jump_id;
 static bool s_fx_on;
 static fx_params_t s_fx;
 uint32_t player_heard_ms(void)      { return s_heard; }
-uint32_t player_current_id(void)    { return LIB_NONE; }
+static uint32_t s_current = LIB_NONE;
+uint32_t player_current_id(void)    { return s_current; }
 __attribute__((unused)) static int s_wind;
 int      player_winding(void)       { return s_wind; }
 void     player_look(uint32_t at, uint32_t rows) { queue_look(at, rows); }
