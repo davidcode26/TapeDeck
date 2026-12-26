@@ -103,7 +103,9 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 1 << 20);
-    pthread_attr_set_qos_class_np(&a, prio >= 10 ? QOS_CLASS_USER_INTERACTIVE : prio > 1 ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
+    /* The player (9) and whatever is above it go before everything else: with the iPhone locked and an import and the library's scan at
+     * work beside it, it woke some 7 ms late each time, the sound ran dry, and iOS then put the app to sleep as one that plays nothing */
+    pthread_attr_set_qos_class_np(&a, prio >= 8 ? QOS_CLASS_USER_INTERACTIVE : prio > 1 ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
     pthread_t id;
     const int e = pthread_create(&id, &a, task_main, t);
     pthread_attr_destroy(&a);

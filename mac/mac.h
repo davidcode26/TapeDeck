@@ -13,8 +13,10 @@
 typedef struct snd snd_t;
 #define SND_QUEUE_MS 60                                 /* of the deck's speaker, and what CoreAudio has of it besides */
 #ifdef TD_PLAIN_FILES                                   /* the iPhone: with Bluetooth headphones it fetches in bursts, and 20 ms in store weren't enough */
-#define SND_AHEAD_MS 80
-#define SND_KEEP_MS 200                                 /* in store while a song plays */
+/* With the screen off iOS fetches some 90 ms at once, to wake the iPhone up less often. Twice that is with CoreAudio then: with 80 ms
+ * there each fetch came up short, and the sound was chopped */
+#define SND_AHEAD_MS 200
+#define SND_KEEP_MS 100                                 /* in store while a song plays */
 #else
 #define SND_AHEAD_MS 40
 #define SND_KEEP_MS 10

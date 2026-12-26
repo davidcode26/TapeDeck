@@ -552,10 +552,9 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_KEEP_PARTIAL:   cfg->keep_partial_tracks = v; break;
     case TD_SET_SHUFFLE:        cfg->shuffle = v; player_set_shuffle(v); break;
     case TD_SET_REPEAT:         cfg->repeat = (uint8_t)v; break;
-    case TD_SET_SOUNDS:         break;                    /* not used any more */
+    case TD_SET_SOUNDS: case TD_SET_NEARBY: break;        /* not used any more */
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
-    case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
-    case TD_SET_NEARBY:         cfg->nearby = v; break;                  /* audio/ear looks once a second */
+    case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;       /* and audio/ear listens to the room, or not: it looks once a second */
 #ifdef TD_STORE
     case TD_SET_KEEP_SERVED: case TD_SET_GROUP_ONLY: return;             /* always off, always on: app_state.c */
 #else

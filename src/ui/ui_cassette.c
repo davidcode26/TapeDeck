@@ -27,7 +27,7 @@ LV_FONT_DECLARE(ui_marker_15)
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
-    lv_obj_t *side, *mic, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
+    lv_obj_t *side, *mic, *radio, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
     uint16_t *art_px;                        /* 80 x 80 */
@@ -202,6 +202,9 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_center(c->side);
     c->mic = up_mic(side_box, C_INK, C_LABEL);
     lv_obj_set_hidden(c->mic, true);
+    c->radio = up_radio(side_box, C_INK, C_LABEL);
+    lv_obj_center(c->radio);
+    lv_obj_set_hidden(c->radio, true);
 
     c->title = text(label, 52, TITLE_Y, TITLE_W, &ui_marker_28, C_INK, "");
     box(label, 52, 40, 262, 1, C_RULE, 0);
@@ -277,6 +280,7 @@ void ui_cassette_set_side(lv_obj_t *cas, char side)
     ui_label(c->side, s);
 }
 
+void ui_cassette_set_radio(lv_obj_t *cas, bool on) { lv_obj_set_hidden(((cassette_t *)lv_obj_get_user_data(cas))->radio, !on); }
 void ui_cassette_set_heard(lv_obj_t *cas, bool on) { lv_obj_set_hidden(((cassette_t *)lv_obj_get_user_data(cas))->mic, !on); }
 
 void ui_cassette_set_footer(lv_obj_t *cas, const char *footer)

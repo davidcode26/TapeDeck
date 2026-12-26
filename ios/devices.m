@@ -40,10 +40,13 @@ void ios_session(bool in, bool on)
     /* Only the ear (audio/ear.h): beside other apps' music. An app that has the sound to itself is what iOS shows its buttons for, with a
      * pause button, as something runs: but nothing plays */
     if (s_mics && mic_ear_on()) o |= AVAudioSessionCategoryOptionMixWithOthers;
+    /* "Hey Siri" isn't heard while the microphone is open, whatever its mode (measurement was tried): the side button's Siri is */
     if ((on || in) && (![a.category isEqualToString:want] || a.categoryOptions != o)) [a setCategory:want mode:AVAudioSessionModeDefault options:o error:&e];
     if (on && !e) [a setActive:YES error:&e];
     static int io = -1;                                 /* TD_IO=93: iOS asks for so many ms at once, as it does with the screen locked */
     if (io < 0) io = getenv("TD_IO") ? atoi(getenv("TD_IO")) : 0;
+    /* Not asked for otherwise: some seconds after the screen goes off iOS takes some 90 ms at once, to wake the iPhone up less often and
+     * save its battery. Enough is kept ready for that, see SND_AHEAD_MS */
     if (io) [a setPreferredIOBufferDuration:io / 1000.0 error:nil];
     if (on) ESP_LOGI(TAG, "iOS takes %.0f ms at once", a.IOBufferDuration * 1000);
     pthread_mutex_unlock(&s_m);
@@ -63,6 +66,19 @@ static void *held(void *arg)
     return arg;
 }
 
+/* The sound goes to a car's CarPlay, or comes from it. A car that is only a Bluetooth speaker can't be told from any other one */
+static _Atomic bool s_car;
+bool ios_in_car(void);
+bool ios_in_car(void) { return s_car; }
+static void look_for_car(void)
+{
+    AVAudioSessionRouteDescription *r = AVAudioSession.sharedInstance.currentRoute;
+    bool car = false;
+    for (AVAudioSessionPortDescription *p in [r.outputs arrayByAddingObjectsFromArray:r.inputs]) if ([p.portType isEqualToString:AVAudioSessionPortCarAudio]) car = true;
+    if (car != s_car) ESP_LOGI(TAG, "%s", car ? "in a car: it doesn't listen for music there, so that \"Hey Siri\" is heard" : "out of the car");
+    s_car = car;
+}
+
 static void pause_deck(void) { if (app_state_get() == DECK_PLAYING) td_key(TD_KEY_PAUSE, false); }
 void ios_devices_start(void)
 {
@@ -74,11 +90,31 @@ void ios_devices_start(void)
     }];
     [c addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {       /* pulled out: not on to the loudspeaker */
         if ([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) pause_deck();
+        look_for_car();
     }];
+    look_for_car();
     for (NSNotificationName n in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification, AVAudioSessionMediaServicesWereLostNotification,
                                    AVAudioSessionRouteChangeNotification, UIApplicationProtectedDataWillBecomeUnavailable, NSProcessInfoPowerStateDidChangeNotification])
         [c addObserverForName:n object:nil queue:nil usingBlock:^(NSNotification *x) {
-            ESP_LOGI(TAG, "%s %d", x.name.UTF8String, [x.userInfo[AVAudioSessionRouteChangeReasonKey] intValue]);
+            {
+                /* with how the sound is set up then: music was said to stop in the background while the deck still says that it plays */
+                AVAudioSession *a = AVAudioSession.sharedInstance;
+                ESP_LOGI(TAG, "%s %d; %s, options %lx, %d microphones, the deck %s", x.name.UTF8String, [x.userInfo[AVAudioSessionRouteChangeReasonKey] intValue],
+                         a.category.UTF8String, (unsigned long)a.categoryOptions, s_mics, app_state_name(app_state_get()));
+                /* Out of sight nobody waits for a slider or a key: the sound may come and go in large pieces, the microphone's too, which
+                 * wakes the iPhone up less often. By itself iOS does that for a speaker alone, some seconds after the screen went off;
+                 * with a microphone open it is asked to. Room for it: SND_AHEAD_MS, and the 200 ms of snd_in() */
+                if (!getenv("TD_IO")) {
+                    if ([x.name isEqualToString:UIApplicationDidEnterBackgroundNotification]) [a setPreferredIOBufferDuration:0.093 error:nil];
+                    if ([x.name isEqualToString:UIApplicationWillEnterForegroundNotification]) [a setPreferredIOBufferDuration:0.021 error:nil];
+                    /* what iOS made of the wish, also some seconds later: by itself it takes its time with it */
+                    if ([x.name isEqualToString:UIApplicationDidEnterBackgroundNotification] || [x.name isEqualToString:UIApplicationWillEnterForegroundNotification])
+                    for (NSNumber *after in @[@1, @12])
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, after.intValue * (int64_t)NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                            ESP_LOGI(TAG, "iOS takes %.0f ms at once, %d s after %s", AVAudioSession.sharedInstance.IOBufferDuration * 1000, after.intValue, x.name.UTF8String);
+                        });
+                }
+            }
         }];
     pthread_attr_t at;
     pthread_attr_init(&at);
@@ -157,6 +193,10 @@ uint32_t mac_out_delay_ms(void)
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{      /* iOS may take its time to answer, and the song must go on */
         AVAudioSession *a = AVAudioSession.sharedInstance;
         const double sum = SND_KEEP_MS + SND_AHEAD_MS + (a.outputLatency + a.IOBufferDuration) * 1000;
+        static int was;
+        const int io = (int)lround(a.IOBufferDuration * 1000);
+        if (io != was) ESP_LOGI(TAG, "iOS takes %d ms at once now, it was %d", io, was);
+        was = io;
         ms = sum > 600 ? 600 : (uint32_t)sum;
     });
     return ms;

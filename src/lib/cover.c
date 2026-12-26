@@ -24,6 +24,36 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
     return false;
 }
 
+/* Where the folder tells "Folder.jpg" from "folder.jpg" (the iPhone app, not a card): a picture beside the song that is called
+ * cover, folder, front or album, in that order, whatever else its name has. On a card the two names above find it, and no folder is read through for it */
+#ifdef TD_PLAIN_FILES
+#include <dirent.h>
+#include <strings.h>
+static bool beside(const char *song, uint8_t **img, size_t *len)
+{
+    char dir[300], best[300] = "";
+    snprintf(dir, sizeof dir, "%s", song);
+    char *slash = strrchr(dir, '/');
+    if (!slash) return false;
+    *slash = 0;
+    DIR *d = opendir(dir);
+    if (!d) return false;
+    int rank = 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        const char *x = strrchr(e->d_name, '.');
+        if (e->d_name[0] == '.' || !x || (strcasecmp(x, ".jpg") && strcasecmp(x, ".jpeg") && strcasecmp(x, ".png"))) continue;
+        static const char *const names[] = { "cover", "folder", "front", "album" };
+        int r = 0;                              /* not any picture: in a folder of many albums that is some other one's */
+        for (int i = 0; i < 4; i++) if (strcasestr(e->d_name, names[i])) r = 5 - i;
+        if (r > rank && strlen(dir) + strlen(e->d_name) + 2 <= sizeof best) { rank = r; snprintf(best, sizeof best, "%s/%s", dir, e->d_name); }
+    }
+    closedir(d);
+    return best[0] && from_file(best, img, len);
+}
+#else
+static bool beside(const char *song, uint8_t **img, size_t *len) { (void)song; (void)img; (void)len; return false; }
+#endif
+
 static uint8_t *(*s_elsewhere)(const char *song, size_t *len);
 
 cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len)
@@ -59,5 +89,6 @@ bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
         snprintf(slash + 1, sizeof p - (size_t)(slash + 1 - p), "%s", names[i]);
         if (from_file(p, img, len)) return true;
     }
+    if (beside(t->path, img, len)) return true;
     return s_elsewhere && (*img = s_elsewhere(t->path, len));
 }

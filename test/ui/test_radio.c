@@ -1,4 +1,5 @@
 /* The radio's page, which goes to the Wi-Fi page when there is none; and a station on the deck, listened to and taped. */
+#include "ui/ui_parts.h"
 #include "pages.h"
 
 static station_t station(const char *name, const char *place, const char *tags, const char *codec, uint16_t kbps)
@@ -158,7 +159,7 @@ static void on_the_deck(void)
     tap_text("STATIONS"); OK(posted(TD_EVT_UI_RADIO));
     ui_show_radio(); run(900); shot("radio_page_on"); OK(sees("ON AIR"));
     ui_show_deck(); s_radio = RADIO_OFF; state(DECK_STOPPED, TD_PLAY_STOPPED);
-    OK(sees("STOPPED") && sees(LV_SYMBOL_WIFI "  RADIO"));
+    OK(sees("STOPPED") && sees(UP_AIR "  RADIO"));
 }
 
 int main(void)

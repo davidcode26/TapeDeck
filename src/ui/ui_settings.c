@@ -63,7 +63,6 @@ static const item_t k_items[] = {
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
 #endif
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
-    { NULL, "Count music I hear nearby", TD_SET_NEARBY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
@@ -89,7 +88,6 @@ static int32_t current(td_setting_t w)
     case TD_SET_REPEAT:         return c->repeat;
     case TD_SET_LED_MIRROR:     return c->led_mirror;
     case TD_SET_HISTORY:        return c->history;
-    case TD_SET_NEARBY:         return c->nearby;
     case TD_SET_PREREC:         return c->prerec_s;
     case TD_SET_SING_LEVEL:     return c->sing_level;
     case TD_SET_SING_ECHO:      return c->sing_echo;
@@ -355,7 +353,12 @@ lv_obj_t *ui_settings_create(void)
         lv_obj_set_clickable(row, true);
         lv_obj_set_scrollable(row, false);
         lv_obj_add_event_cb(row, on_item, LV_EVENT_CLICKED, (void *)it);
-        txt(row, 16, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_TEXT, it->name);
+        lv_obj_t *name = txt(row, 16, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_TEXT, it->name);
+        if (it->which == TD_SET_HISTORY) {              /* it listens for that: to what plays in the room, too (audio/ear.h) */
+            lv_obj_t *mic = up_mic(row, C_AMBER, C_ROW);
+            lv_obj_update_layout(name);
+            lv_obj_align_to(mic, name, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
+        }
         s.val[k] = txt(row, 308, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_AMBER, "");
         lv_obj_set_width(s.val[k], 460 + UI_MORE);     /* room for "Wed Nov 25 2026, 10:00 AM" */
         lv_obj_set_style_text_align(s.val[k], LV_TEXT_ALIGN_RIGHT, 0);

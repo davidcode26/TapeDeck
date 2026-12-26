@@ -90,9 +90,23 @@ static void say(NSString *name, bool now)
     note(m);
 }
 
+/* While the iPhone is locked the files of a cloud drive can't be opened: iOS has put the keys to them away, and gives an app no way to keep
+ * them. So the import waits until it is unlocked, and counts none of that as a failure */
+static _Atomic bool s_locked;
+static bool wait_unlocked(void)
+{
+    if (!s_locked) return true;
+    ESP_LOGI(TAG, "the iPhone is locked: waiting");
+    note("The import waits while the iPhone is locked");
+    while (s_locked && !s_stop) usleep(500000);
+    if (!s_stop) ESP_LOGI(TAG, "unlocked: going on");
+    return !s_stop;
+}
+
 /* One file. False: it makes no sense to go on (no room, or nothing can be fetched any more) */
 static bool fetch(NSURL *u, NSString *to, NSString *name)
 {
+    if (!wait_unlocked()) return false;
     NSFileManager *m = NSFileManager.defaultManager;
     NSNumber *size = nil;
     [u getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
@@ -110,9 +124,12 @@ static bool fetch(NSURL *u, NSString *to, NSString *name)
         [m removeItemAtPath:to error:nil];              /* an older one of another size */
         NSError *x = nil;
         if (![m moveItemAtPath:part toPath:to error:&x]) e = x;
+        /* a copy keeps the protection its cloud drive gave it, which may be that it can't be read with the iPhone locked: and then not played */
+        else [m setAttributes:@{ NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication } ofItemAtPath:to error:nil];
     }
     if (none || e) {
         [m removeItemAtPath:part error:nil];
+        if (s_locked) return wait_unlocked() && fetch(u, to, name);         /* it was locked meanwhile: this one again, later */
         ESP_LOGW(TAG, "%s: %s", u.lastPathComponent.UTF8String, (none ?: e).localizedDescription.UTF8String);
         s_failed++;
         if (++s_row >= 8) { note("The import waits: the files can't be fetched now. It goes on when Tape Deck is opened again"); return false; }
@@ -165,19 +182,25 @@ static void run(NSURL *root)
         s_songs = s_failed = s_row = 0;
         s_bytes = 0;
         const bool lent = [root startAccessingSecurityScopedResource];
+        if (mac_ready) ui_keep_lit(true);                /* the deck's own screen, which goes dark after a minute otherwise */
         say(name, true);
         const bool all = walk(root, [@(ios_docs) stringByAppendingPathComponent:name], name, 0);
         if (lent) [root stopAccessingSecurityScopedResource];
         const bool stopped = s_stop;
-        if (all && !s_failed) [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK];     /* else it is gone through again next time */
+        if (mac_ready) ui_keep_lit(false);
+        /* Through all of it, and either every file came or nothing new did: then what is left never comes (a file its drive can't give),
+         * and the folder is forgotten, not gone through at every start for good. Else once more next time */
+        const bool complete = all && (!s_failed || !s_songs);
+        if (complete) [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK];
         scan();
         char msg[200];
         if (all) {
-            if (s_failed) snprintf(msg, sizeof msg, "Imported %u songs; %u files couldn't be fetched. They are tried again when Tape Deck is opened", (unsigned)s_songs, (unsigned)s_failed);
+            if (s_failed && !complete) snprintf(msg, sizeof msg, "Imported %u songs; %u files couldn't be fetched. They are tried again when Tape Deck is opened", (unsigned)s_songs, (unsigned)s_failed);
+            else if (s_failed) snprintf(msg, sizeof msg, "The import of \"%.40s\" is complete. %u files couldn't be fetched", name.UTF8String, (unsigned)s_failed);
             else snprintf(msg, sizeof msg, "Imported \"%.40s\": %u new songs, %.1f GB", name.UTF8String, (unsigned)s_songs, (double)s_bytes / 1e9);
             note(msg);
         } else if (stopped) note("The import stopped. It goes on when Tape Deck is opened again");
-        ESP_LOGI(TAG, "%s: %u songs, %u failed, %s", name.UTF8String, (unsigned)s_songs, (unsigned)s_failed, all ? "all gone through" : "stopped");
+        ESP_LOGI(TAG, "%s: %u songs, %u failed, %s%s", name.UTF8String, (unsigned)s_songs, (unsigned)s_failed, all ? "all gone through" : "stopped", complete ? ": the folder is forgotten" : "");
         dispatch_sync(dispatch_get_main_queue(), ^{
             UIApplication.sharedApplication.idleTimerDisabled = NO;
             [UIApplication.sharedApplication endBackgroundTask:bg];
@@ -185,7 +208,7 @@ static void run(NSURL *root)
         s_runs = false;
         void (^done)(bool) = s_done;
         s_done = nil;
-        if (done) done(all && !s_failed);
+        if (done) done(complete);
         later();
     });
 }
@@ -238,9 +261,42 @@ static bool again(void (^done)(bool))
 }
 
 /* At the start: one that didn't get to its end goes on; and iOS is told what to call when it has time for it */
+/* Files copied from a cloud drive kept that drive's protection: readable only while the iPhone is unlocked. Ten seconds after it was
+ * locked a song of them couldn't be read any more, and the music stopped. Every file of ours gets the protection iOS gives an app's
+ * files by itself: readable once the iPhone was unlocked after it was switched on. Once through all of them, while it is unlocked */
+static void unlock_files(void)
+{
+    if (s_locked) return;
+    NSFileManager *m = NSFileManager.defaultManager;
+    unsigned seen = 0, changed = 0, failed = 0;
+    for (NSNumber *where in @[@(NSDocumentDirectory), @(NSApplicationSupportDirectory)]) {
+        NSURL *root = [m URLsForDirectory:where.unsignedIntegerValue inDomains:NSUserDomainMask].firstObject;
+        if (!root) continue;
+        NSDirectoryEnumerator<NSURL *> *all = [m enumeratorAtURL:root includingPropertiesForKeys:@[NSURLFileProtectionKey] options:0 errorHandler:nil];
+        for (NSURL *u in all) {
+            NSString *is = nil;
+            [u getResourceValue:&is forKey:NSURLFileProtectionKey error:nil];
+            seen++;
+            if (!is || [is isEqualToString:NSURLFileProtectionCompleteUntilFirstUserAuthentication] || [is isEqualToString:NSURLFileProtectionNone]) continue;
+            if (s_locked) { ESP_LOGI(TAG, "locked while the files' protection was looked at: the rest next time"); return; }
+            if ([u setResourceValue:NSURLFileProtectionCompleteUntilFirstUserAuthentication forKey:NSURLFileProtectionKey error:nil]) changed++; else failed++;
+        }
+    }
+    ESP_LOGI(TAG, "%u files and folders: %u could only be read with the iPhone unlocked and can always be now, %u couldn't be changed", seen, changed, failed);
+}
+
 void ios_import_start(void)
 {
     s_q = dispatch_queue_create("import", DISPATCH_QUEUE_SERIAL);
+    NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
+    [c addObserverForName:UIApplicationProtectedDataWillBecomeUnavailable object:nil queue:nil usingBlock:^(NSNotification *n) { s_locked = true; }];
+    [c addObserverForName:UIApplicationProtectedDataDidBecomeAvailable object:nil queue:nil usingBlock:^(NSNotification *n) { s_locked = false; }];
+    /* the screen stays on for as long as a folder is taken in: said again whenever the app comes to the front, as it may have been started out of sight */
+    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { UIApplication.sharedApplication.idleTimerDisabled = s_runs; }];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        s_locked = !UIApplication.sharedApplication.protectedDataAvailable;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unlock_files(); });
+    });
     [BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:LATER usingQueue:nil launchHandler:^(BGTask *t) {
         t.expirationHandler = ^{ s_stop = true; };           /* iOS wants the time back: the file in hand is finished, the rest is for the next time */
         /* after the copying, the songs are listed and get their AudioPrints: the deck does that by itself as long as the app runs */
@@ -257,4 +313,9 @@ void ios_import_start(void)
         else if (!again(then)) then(true);
     }];
     again(nil);
+    /* Left for another app, iOS stops it within half a minute, and it stayed stopped when the app came back: the screen then went dark as
+     * always, with nothing taken in. Coming to the front, one that isn't through goes on. (One the user stopped has no folder any more) */
+    [c addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        if (!s_runs && again(nil)) ESP_LOGI(TAG, "back in front: the import goes on");
+    }];
 }

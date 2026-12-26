@@ -98,7 +98,7 @@ static stripes_t colours(UIImage *cover)
 }
 
 /* All that stands still. In pixels, the origin at the top left */
-static void still(UIImage *cover, NSString *title, NSString *artist)
+static void still(UIImage *cover, NSString *title, NSString *artist, bool radio)
 {
     CGContextRef c = UIGraphicsGetCurrentContext();
     const stripes_t st = cover ? colours(cover) : STRIPES_PLAIN;
@@ -143,7 +143,12 @@ static void still(UIImage *cover, NSString *title, NSString *artist)
     side.lineWidth = 2;
     [rgb(0x1F2A5C) setStroke];
     [side stroke];
-    text(@"A", @"MarkerFelt-Wide", 21, 21, 0x1F2A5C, 33, 45, 26, NSTextAlignmentCenter);
+    if (radio) {                                        /* a station has no sides: on the air, where the A is */
+        UIImage *set = [[UIImage systemImageNamed:@"dot.radiowaves.left.and.right" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold]]
+                        imageWithTintColor:rgb(0x1F2A5C) renderingMode:UIImageRenderingModeAlwaysOriginal];
+        const double w = 22, h = set.size.width > 0 ? w * set.size.height / set.size.width : w;
+        [set drawInRect:CGRectMake(33 + (26 - w) / 2, 25 + (26 - h) / 2, w, h)];
+    } else text(@"A", @"MarkerFelt-Wide", 21, 21, 0x1F2A5C, 33, 45, 26, NSTextAlignmentCenter);
     text(title, @"MarkerFelt-Wide", 30, 17, 0x1F2A5C, 72, 49, 356, NSTextAlignmentLeft);
     box(72, 56, 356, 1, 0, 0xC9BBA0);
     text(artist, @"MarkerFelt-Wide", 20, 14, 0x3A4373, 72, 79, 356, NSTextAlignmentLeft);
@@ -189,11 +194,11 @@ static CGContextRef canvas(void *px, size_t stride)
 }
 
 /* The first picture. Its pixels are the ones all others begin with, but for the hubs */
-static UIImage *first(UIImage *cover, NSString *title, NSString *artist, NSMutableData *plain)
+static UIImage *first(UIImage *cover, NSString *title, NSString *artist, bool radio, NSMutableData *plain)
 {
     CGContextRef c = canvas(plain.mutableBytes, W * 4);
     UIGraphicsPushContext(c);
-    still(cover, title, artist);
+    still(cover, title, artist, radio);
     NSData *kept = [NSData dataWithData:plain];
     hubs(0);
     UIGraphicsPopContext();
@@ -253,7 +258,7 @@ static bool film(NSData *plain, NSURL *to, bool turns)       /* if it doesn't tu
 }
 
 /* The cassette alone, square: the artwork of a song that has no cover. Without any artwork iOS doesn't ask for the moving one either */
-UIImage *ios_tape_art(NSString *title, NSString *artist)
+UIImage *ios_tape_art(NSString *title, NSString *artist, bool radio)
 {
     const double side = 460 * SCALE + 72;
     UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat new];
@@ -262,13 +267,13 @@ UIImage *ios_tape_art(NSString *title, NSString *artist)
     return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side, side) format:f] imageWithActions:^(UIGraphicsImageRendererContext *x) {
         box(0, 0, side, side, 0, 0x1A191D);
         CGContextTranslateCTM(x.CGContext, (side - W) / 2, side / 2 - (TAPE_Y + 290 * SCALE / 2));
-        still(nil, title, artist);
+        still(nil, title, artist, radio);
         hubs(0);
     }];
 }
 
 /* On the main queue. key: another one for whatever looks different */
-void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool turns)
+void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString *title, NSString *artist, bool radio, bool turns)
 {
     if (@available(iOS 26.0, *)) {
         static MPMediaItemAnimatedArtwork *last[2];          /* still, turning */
@@ -295,7 +300,7 @@ void ios_tape(NSMutableDictionary *info, NSString *key, UIImage *cover, NSString
             dispatch_async(q, ^{ for (NSString *x in @[@".mp4", @" still.mp4"]) [NSFileManager.defaultManager removeItemAtPath:[old stringByAppendingString:x] error:nil]; });
             __block NSMutableData *plain;               /* these on q */
             __block UIImage *one;
-            void (^draw)(void) = ^{ if (!one) one = first(cover, title, artist, plain = [NSMutableData dataWithLength:W * H * 4]); };
+            void (^draw)(void) = ^{ if (!one) one = first(cover, title, artist, radio, plain = [NSMutableData dataWithLength:W * H * 4]); };
             for (int i = 0; i < 2; i++) {
                 NSURL *to = [NSURL fileURLWithPath:[dir stringByAppendingFormat:i ? @"/%d.mp4" : @"/%d still.mp4", n]];
                 __block bool made = false;

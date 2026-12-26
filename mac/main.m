@@ -426,6 +426,9 @@ int main(int argc, const char **argv)
         setvbuf(stderr, NULL, _IOLBF, 0);
 
         [NSApplication sharedApplication];
+#ifdef TD_NEARBY
+        if (!scripted) { void ios_voice_index(void); ios_voice_index(); }       /* ios/Voice.swift: what the library has, for Siri */
+#endif
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
         App *app = [App new];
         NSApp.delegate = app;

@@ -1,5 +1,6 @@
 /* Tape Deck for the iPhone: the display, the finger, the phone's battery. The deck runs in threads of its own, app_main() as on
  * the board. What the phone's screen is longer than the board's, the deck's pages use. */
+#import <CoreSpotlight/CoreSpotlight.h>
 #import <AVKit/AVKit.h>
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
@@ -10,6 +11,7 @@
 #include "net/near.h"
 #include "app/app_events.h"
 #include "ios.h"
+#include "voice.h"
 #include "mac.h"
 #include "board/board.h"
 #include "ui/ui.h"
@@ -261,6 +263,14 @@ bool board_battery_read(board_battery_t *o)
     self.window.rootViewController = [Deck new];
     [self.window makeKeyAndVisible];
     if (o.URLContexts.count) [self scene:s openURLContexts:o.URLContexts];
+    for (NSUserActivity *u in o.userActivities) [self scene:s continueUserActivity:u];
+}
+/* An artist, an album, a song, a tape or a station that the iPhone's search found was tapped (ios/Voice.swift): it plays */
+- (void)scene:(UIScene *)s continueUserActivity:(NSUserActivity *)u
+{
+    void ios_voice_opened(const char *what);
+    NSString *what = [u.activityType isEqualToString:CSSearchableItemActionType] ? u.userInfo[CSSearchableItemActivityIdentifier] : nil;
+    if ([what isKindOfClass:NSString.class]) ios_voice_opened(what.UTF8String);
 }
 /* The QR code of another Tape Deck's group, by the Camera app. The link may come from anywhere: only the user joins */
 - (void)join:(NSString *)code
@@ -354,6 +364,7 @@ int main(int argc, char **argv)
         ios_files_start();
         ios_devices_start();
         ios_import_start();
+        ios_voice_index();
         mac_remote_start();
         ios_nearby_start();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));

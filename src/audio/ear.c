@@ -447,7 +447,8 @@ static void tell_place(void)
      * was heard already, and a value comes when all of its time is over */
     const uint32_t values = e.now - e.begin + (m.sent - e.now) + TONES_STEP - 1;
     const td_nearby_at_t at = { library_of_file(e.info.file), values * VALUE_MS, (uint32_t)(esp_timer_get_time() / 1000) };
-    if (at.id == LIB_NONE) return;
+    if (at.id == LIB_NONE) { ESP_LOGW(TAG, "its place is known, but its file isn't in the library"); return; }
+    ESP_LOGI(TAG, "the room is %u s into it", (unsigned)(at.ms / 1000));
     td_post(TD_EVT_NEARBY_AT, &at, sizeof at);
     e.placed = true;
     e.told = e.song;
@@ -547,7 +548,12 @@ static bool idles(void) { const deck_state_t s = app_state_get(); return s == DE
 static bool wanted(void)
 {
     const deck_settings_t *c = app_settings();
-    const bool want = c->nearby && c->history && idles() && prints_count();
+    bool want = c->history && idles() && prints_count();        /* who has the deck write down what they listen to has it listen */
+#ifdef EAR_KEEPS_AWAKE
+    /* In a car (CarPlay) it doesn't listen: "Hey Siri" isn't heard while an app has the microphones, and there it is what one has */
+    extern bool ios_in_car(void);           /* ios/devices.m */
+    if (ios_in_car()) want = false;
+#endif
 #ifdef EAR_KEEPS_AWAKE                      /* the iPhone app: whoever switches it on wants it with the screen locked, too. The deck's battery is for music */
     static awake_t *awake;
     awake_keep(&awake, "listening", want);

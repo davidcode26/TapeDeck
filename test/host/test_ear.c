@@ -24,6 +24,7 @@ static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(vo
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
 static _Atomic bool s_awake; void awake_keep(awake_t **h, const char *n, bool on) { (void)h; (void)n; s_awake = on; }      /* the iPhone app's */
 static _Atomic int s_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
+bool ios_in_car(void); bool ios_in_car(void) { return false; }          /* the iPhone app's: no car here */
 static _Atomic bool s_sounds; bool spk_out_running(void) { return s_sounds; }
 static uint32_t of(uint64_t f) { return (uint32_t)f - 1 == 10 ? 11 : (uint32_t)f - 1; }
 static _Atomic(mic_tap_t) s_tap; esp_err_t mic_ear(mic_tap_t t) { s_tap = t; return ESP_OK; } bool mic_ear_on(void) { return s_tap != NULL; }
@@ -81,9 +82,9 @@ int main(int argc, char **argv)
     for (int v = 0; v < 3; v++) for (int n = 220 / (v + 1); n <= 371 / (v + 1); n++) if (n % 8) s_f[1][v][n] = s_f[8][v][n];      /* 1 and 8 are nearly the same from 62 to 104 s, and have the same beat */
 #if __has_feature(thread_sanitizer)                          /* the settings are read without a lock, as everywhere in the deck */
 #define SWITCH(on) (s_deck = (on) ? DECK_STOPPED : DECK_REC_STANDBY)
-    s_set.nearby = true;
+    s_set.history = true;
 #else
-#define SWITCH(on) (s_set.nearby = (on))
+#define SWITCH(on) (s_set.history = (on))
 #endif
     SWITCH(false);
     CHECK(ear_init());

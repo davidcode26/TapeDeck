@@ -16,6 +16,7 @@
 #define C_SERVED lv_color_hex(0xCFE0EE)      /* the paper of what is on a music server, not on the card */
 
 lv_obj_t *up_box(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int radius);
+lv_obj_t *up_radio(lv_obj_t *p, lv_color_t ink, lv_color_t paper);    /* on the air: the sender, 24 x 24 */
 lv_obj_t *up_mic(lv_obj_t *p, lv_color_t ink, lv_color_t paper);      /* a microphone, 24 x 24: none of the fonts has one */
 /* Montserrat 14 with one more sign: a sender, as the phone's Live Activity shows. It marks what another Tape Deck of the group has;
  * LV_SYMBOL_WIFI what a music server has */

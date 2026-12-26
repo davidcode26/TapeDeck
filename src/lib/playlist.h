@@ -44,6 +44,8 @@ int      playlist_rename(const char *dir, const char *old, const char *name, pla
 const char *playlist_title(const char *name);
 /* Saves as the next free "Mix NN" and gives its name. A server's songs are saved also while it isn't connected. 0 on success. */
 int      playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made);
+/* One more song at the end of a tape that is there. 0 on success. */
+int      playlist_add(const char *dir, const char *name, uint32_t id);
 /* dir + "/" + a path as a playlist has it, with "." and ".." worked out. false: too long */
 bool     playlist_resolve(char *out, size_t cap, const char *dir, const char *p);
 /* length of "Tape 07" at the start of a name, 0 = it isn't a recorded tape */

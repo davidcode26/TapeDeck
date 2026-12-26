@@ -351,6 +351,48 @@ int playlist_rename(const char *dir, const char *old, const char *name, playlist
     return rc;
 }
 
+/* A song's lines, as a tape has them */
+static bool put_song(FILE *f, const char *dir, uint32_t id)
+{
+    char at[LIB_PATH_MAX];
+    const char *slash = strrchr(dir, '/');
+    size_t up = slash ? (size_t)(slash - dir) : 0;             /* playlists sit beside the library folder */
+    bool ok = true;
+    lib_track_t *t = malloc(sizeof *t);
+    /* a served one also while its server isn't connected; how long it is nobody knows then */
+    char track[64];
+    if (library_lent(id)) ok = !library_track(id, track) || !t || !library_get(id, t) || fprintf(f, "#EXTINF:%u,%s - %s\n" PLAYLIST_SONG "%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title, track) > 0;
+    else if (library_served(id)) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(id, t) ? (int)(t->duration_ms / 1000) : -1, library_text(id, LIB_ARTIST),
+                                             library_title(id, LIB_ROOM), library_path(id, at), (unsigned long)library_served_by(id)) > 0;
+    else if (t && library_get(id, t)) {
+        bool rel = !strncmp(t->path, dir, up) && t->path[up] == '/';
+        ok = fprintf(f, "#EXTINF:%u,%s - %s\n%s%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title,
+                     rel ? ".." : "", rel ? t->path + up : t->path) > 0;
+    }
+    free(t);
+    return ok;
+}
+
+int playlist_add(const char *dir, const char *name, uint32_t id)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s" EXT, dir, name);
+    rf_playlists_lock(true);
+    FILE *f = access(path, F_OK) == 0 ? fopen(path, "r+b") : NULL;
+    bool ok = f != NULL;
+    if (ok && fseek(f, 0, SEEK_END) == 0 && ftell(f) > 0) {             /* its last line may have no end */
+        ok = fseek(f, -1, SEEK_END) == 0;
+        const int last = ok ? fgetc(f) : '\n';
+        ok = ok && fseek(f, 0, SEEK_END) == 0 && (last == '\n' || fputc('\n', f) != EOF);
+    }
+    ok = ok && put_song(f, dir, id);
+    if (f && (fflush(f) != 0 || fsync(fileno(f)) != 0)) ok = false;
+    if (f && fclose(f) != 0) ok = false;
+    rf_playlists_lock(false);
+    playlist_touched();
+    return ok ? 0 : -1;
+}
+
 int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist_t *made)
 {
     char path[300];
@@ -363,24 +405,8 @@ int playlist_save_mix(const char *dir, const uint32_t *ids, uint32_t n, playlist
         break;
     }
     if (!f) return -1;
-    char at[LIB_PATH_MAX];
-    const char *slash = strrchr(dir, '/');
-    size_t up = slash ? (size_t)(slash - dir) : 0;             /* playlists sit beside the library folder */
     bool ok = fputs("#EXTM3U\n", f) >= 0;
-    for (uint32_t i = 0; ok && i < n; i++) {
-        lib_track_t *t = malloc(sizeof *t);
-        /* a served one also while its server isn't connected; how long it is nobody knows then */
-        char track[64];
-        if (library_lent(ids[i])) ok = !library_track(ids[i], track) || !t || !library_get(ids[i], t) || fprintf(f, "#EXTINF:%u,%s - %s\n" PLAYLIST_SONG "%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title, track) > 0;
-        else if (library_served(ids[i])) ok = fprintf(f, "#EXTINF:%d,%s - %s\n%s#%08lx\n", t && library_get(ids[i], t) ? (int)(t->duration_ms / 1000) : -1, library_text(ids[i], LIB_ARTIST),
-                                                 library_title(ids[i], LIB_ROOM), library_path(ids[i], at), (unsigned long)library_served_by(ids[i])) > 0;
-        else if (t && library_get(ids[i], t)) {
-            bool rel = !strncmp(t->path, dir, up) && t->path[up] == '/';
-            ok = fprintf(f, "#EXTINF:%u,%s - %s\n%s%s\n", (unsigned)(t->duration_ms / 1000), t->artist, t->title,
-                         rel ? ".." : "", rel ? t->path + up : t->path) > 0;
-        }
-        free(t);
-    }
+    for (uint32_t i = 0; ok && i < n; i++) ok = put_song(f, dir, ids[i]);
     if (fflush(f) != 0 || fsync(fileno(f)) != 0) ok = false;
     if (fclose(f) != 0) ok = false;
     if (!ok) remove(path);

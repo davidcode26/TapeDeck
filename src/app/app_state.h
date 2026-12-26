@@ -50,7 +50,7 @@ typedef struct {
     uint8_t    sing_level;            /* karaoke: 0..100, 50 = as it comes */
     bool       sing_echo;
     bool       keep_served;           /* copy what is played from a music server to the card */
-    bool       nearby;                /* audio/ear: listen to the room, and count its songs */
+    bool       nearby;                /* not used any more: `history` says it. The saved settings keep their shape */
     bool       others_play;           /* server/own: music players that aren't in the group may play the songs here, too */
     /* new ones go here, at the end, with 0 as what they are at first: settings saved before there were some are read, too */
 } deck_settings_t;

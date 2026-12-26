@@ -320,7 +320,7 @@ service; the board itself does it, and so do the apps.
 
 1. **Prints first.** The deck listens through each of your songs once, in the background, and keeps an *audio print*: which tones there are, twice a second, whatever
    the octave. It takes about 10 KB a song. **Settings › WORKBENCH** shows how far it is. Soundscapes get none, and of very long files only the first 30 minutes count.
-2. Switch on **Settings › Count music I hear nearby**. From then on the deck listens with its own microphones while it is stopped and awake. Its sounds are off meanwhile.
+2. Switch on **Settings › Write down what I listen to**. From then on the deck listens with its own microphones while it is stopped and awake. Its sounds are off meanwhile.
 3. When it knows the song, usually after 10 to 20 seconds, its name is on the display until it is over. It goes into the history marked *Nearby*, and counts like a song you
    played here if it was on for 30 seconds, or for half of a shorter one.
 
@@ -543,7 +543,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
   is for the deck only. VOL- and VOL+, or ⌘↓ and ⌘↑, set the volume of that output. The keyboard's own volume keys set that of the output macOS uses, which may be another one. An output that doesn't start within 5 seconds is given up, and the
   deck goes back to the Mac's.
 - **Now Playing:** the Control Center and the lock screen show the song and its cover. Their buttons, the media keys on the keyboard and those on headphones play, pause and skip.
-- **Live Activity:** with [Count music I hear nearby](#what-is-playing-here) on, a cassette near the clock in the menu bar shows that the deck listens. It turns into the cover of the song it hears, and the song's title is in the menu bar, too, as an item of its own: drag it with ⌘ held to where you want it. macOS may hide it when the menu bar is full. Clicked, the title opens today's page of the history. The cover, clicked, shows it larger, with a progress bar and the time left, as on the iPhone.
+- **Live Activity:** with [Write down what I listen to](#what-is-playing-here) on, a cassette near the clock in the menu bar shows that the deck listens. It turns into the cover of the song it hears, and the song's title is in the menu bar, too, as an item of its own: drag it with ⌘ held to where you want it. macOS may hide it when the menu bar is full. Clicked, the title opens today's page of the history. The cover, clicked, shows it larger, with a progress bar and the time left, as on the iPhone.
   Click that for today's page of the history. It is there from macOS 27.3, if the app was built with Xcode 27.3 or its command line tools; older ones leave it out. macOS lets an app begin one only while it is in front, and ends it after 8 hours: a click on Tape Deck's window brings it back. It goes when you quit the app.
 - **Network:** the deck uses the Mac's own connection. There is no Wi-Fi to switch on in the settings, and the same goes for the iPhone. Radio, lyrics and music servers are the real ones. If the deck uses the
   network without having asked for it first, the app stops with an assertion: on the board that would be a bug.
@@ -605,7 +605,7 @@ The cable is only for the first time. After that the command finds the phone ove
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.
 - **Lock screen and Control Center** show the song and its cover, with play, pause and skip; the buttons on headphones do the same.
-- **What is playing here?** With [Count music I hear nearby](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
+- **What is playing here?** With [Write down what I listen to](#what-is-playing-here) on, the app goes on listening with the screen locked or another app in front. That takes battery. A **Live Activity** on the
   lock screen and in the Dynamic Island shows that it listens, and the song it hears with its cover and a progress bar; between songs it stays, as *Listening for music*. Tap it for today's page of the history. iOS lets an app begin one only while it is open, and ends it
   after 8 hours: opening Tape Deck brings it back. Music that another app plays aloud on the phone may be recognized, too.
   While another of your devices plays songs from the phone, it has a small icon for that, too.

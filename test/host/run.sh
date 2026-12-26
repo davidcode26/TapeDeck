@@ -268,6 +268,10 @@ echo "== news for the group's others: when a device goes after them, and who hol
 cc -std=c11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" "$ROOT/src/net/unsent.c" "$ROOT/src/net/reach.c" "$HERE/test_unsent.c" -o "$OUT/test_unsent"
 "$OUT/test_unsent"
 
+echo "== a need: asked for, told once, waited for with others"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -Dusleep=fake_usleep -include unistd.h -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/need.c" "$HERE/test_need.c" -o "$OUT/test_need"
+"$OUT/test_need"
+
 echo "== the clock: time zones and summer time"
 cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DCLOCK_TEST -Dtime=fake_time -Dsettimeofday=fake_settimeofday -include sys/time.h -include time.h -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" "$ROOT/src/app/clock.c" "$ROOT/src/app/zones.c" "$HERE/test_clock.c" -o "$OUT/test_clock"
 "$OUT/test_clock"

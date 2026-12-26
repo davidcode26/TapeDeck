@@ -486,6 +486,21 @@ static void mix_toggle_all(pick_by_t by, const char *name, bool in)
     mix_said();
 }
 
+/* One more on the mix, from somebody who isn't looking at the library (a request by voice): all of an artist, an album or a tape as
+ * that, or one song. What is on it already stays as it is */
+void ui_browse_mix_add(pick_by_t by, const char *name, uint32_t song)
+{
+    if (!b.scr) return;
+    if (song != LIB_NONE) { if (!mix_add(song)) return; }
+    else {
+        for (uint32_t k = 0; k < b.npicks; k++) if (b.picks[k].by == by && !b.picks[k].except && !strcmp(b.picks[k].text ? b.picks[k].text : "", name)) return;
+        pick_t *p = mix_room();
+        if (!p || !pick_named(p, by, name, NULL)) return;
+        b.npicks++;
+    }
+    mix_said();
+}
+
 static void mix_toggle(const uint32_t *ids, uint32_t n)
 {
     const bool all = mix_state(ids, n) == 2;

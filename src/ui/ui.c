@@ -338,12 +338,14 @@ static void msg_rest(void)
     ui_label(u.vfd_msg, u.notice[0] ? u.notice : hears() ? u.heard : recorder_saved_count() ? saved : "");
 }
 
-#ifndef SCREEN_OFF_MS                       /* the Mac app: never, a window needn't go dark (mac/build.sh) */
+#ifndef SCREEN_OFF_MS                       /* the Mac app: never, a window needn't go dark (mac/build.sh). The iPhone app: never, iOS darkens its screen itself (ios/lib.sh) */
 #define SCREEN_OFF_MS 60000
 #endif
 #define PEEK_MS       10000                  /* on a dark screen, each new song is shown for this long */
 
 static _Atomic bool s_dark;                /* the power task asks */
+static _Atomic bool s_lit;                 /* something goes on that is watched, such as the iPhone app taking in a folder: it stays on */
+void ui_keep_lit(bool on) { s_lit = on; }
 
 static bool s_away;                        /* the iPhone app isn't in front: nothing lights the screen */
 
@@ -651,6 +653,7 @@ static void refresh_label(void)
     else snprintf(foot, sizeof foot, "TAPE %02u", (unsigned)recorder_tape_no());
     ui_cassette_set_label(u.cassette, title, sub);
     ui_cassette_set_footer(u.cassette, foot);
+    ui_cassette_set_radio(u.cassette, !u.near && (radio_on() || rests_radio()));
     refresh_type();
     refresh_stripes();
     /* put away when the tape ends or is stopped; one that was opened after that stays, also while PLAY looks for the speaker */
@@ -729,7 +732,7 @@ static void refresh_level(void)
     const bool cover = (u.near || rests_song()) && u.find_art != FIND_CANT, both = near && cover;
     lv_obj_set_x(u.radio_btn, both ? 6 : 12);
     lv_obj_set_width(u.radio_btn, both ? 54 + UI_MORE / 3 : near || cover ? 114 + UI_MORE / 2 : 238 + UI_MORE);
-    ui_label(u.radio_l, both ? LV_SYMBOL_WIFI : LV_SYMBOL_WIFI "  RADIO");
+    ui_label(u.radio_l, both ? UP_AIR : UP_AIR "  RADIO");
     lv_obj_set_hidden(u.near_art, !cover);
     lv_obj_set_x(u.near_art, both ? 64 + UI_MORE / 3 : 136 + UI_MORE / 2);
     lv_obj_set_width(u.near_art, both ? 84 + UI_MORE / 3 : 114 + UI_MORE / 2);
@@ -833,6 +836,7 @@ static void tick_cb(lv_timer_t *t)
      * tape stopped or the power was unplugged, whichever is later. */
     static uint32_t busy_at;
     bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || (u.near_placed && (!lv_obj_is_hidden(u.words) || ui_case_is_open()))) && !u.on_battery;
+    if (s_lit) busy = true;
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
@@ -1095,7 +1099,7 @@ static void build_deck(void)
     lv_obj_set_hidden(u.play_row, true);
     u.stations_btn = up_button(u.play_row, 12, 3, 114 + UI_MORE / 2, 38, "STATIONS", NULL, radio_cb, NULL);
     u.radio_row = up_box(vfd, 0, 258, 262 + UI_MORE, 46, lv_color_hex(0x0B0A0C), 0);
-    u.radio_btn = up_button(u.radio_row, 12, 3, 238 + UI_MORE, 38, LV_SYMBOL_WIFI "  RADIO", &u.radio_l, radio_cb, NULL);
+    u.radio_btn = up_button(u.radio_row, 12, 3, 238 + UI_MORE, 38, UP_AIR "  RADIO", &u.radio_l, radio_cb, NULL);
     u.near_art = up_button(u.radio_row, 64, 3, 84, 38, "FIND ART", &u.near_art_l, art_cb, NULL);
     u.near_btn = up_button(u.radio_row, 136 + UI_MORE / 2, 3, 114 + UI_MORE / 2, 38, LV_SYMBOL_LIST "  LYRICS", &u.near_l, words_cb, NULL);
     ui_next_create(vfd, 132, bay);                          /* the card goes over the words */
@@ -1372,6 +1376,13 @@ void ui_radio_changed(void)
     board_display_lock(0);
     refresh_state();
     ui_radio_refresh();
+    board_display_unlock();
+}
+
+void ui_mix_add(pick_by_t by, const char *name, uint32_t song)
+{
+    board_display_lock(0);
+    ui_browse_mix_add(by, name, song);
     board_display_unlock();
 }
 

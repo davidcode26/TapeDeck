@@ -219,7 +219,7 @@ static void store(snd_t *s, size_t frames)
 /* ---- the board's codec ----
  * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
  * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
-struct chip_codec { snd_t *out, *in; uint32_t picked, in_picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic; };
+struct chip_codec { snd_t *out, *in; uint32_t picked, in_picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic, wants_in; int64_t in_tried; };
 esp_codec_dev_handle_t board_codec(void);
 esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c = { .automatic = true }; return &c; }
 
@@ -235,7 +235,7 @@ int esp_codec_dev_close(esp_codec_dev_handle_t d)
     snd_close(d->out);
     snd_close(d->in);
     d->out = d->in = NULL;
-    d->open = false;
+    d->open = d->wants_in = false;
     return 0;
 }
 static float s_vol = 90;
@@ -301,6 +301,7 @@ static void open_in(esp_codec_dev_handle_t d)
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db)
 {
     d->gain = db;
+    d->wants_in = d->open;
     if (d->open && !d->in) open_in(d);
     if (d->in) snd_gain(d->in, mic_db(d));
     return 0;
@@ -320,6 +321,12 @@ int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
         if (!snd_read(d->in, o, frames, 500)) return -1;
         for (size_t i = frames; i--;) for (int c = d->f.channel; c--;) o[i * d->f.channel + (size_t)c] = o[i];
         return 0;
+    }
+    /* It didn't start: iOS lets no app open a microphone that isn't on the screen, such as one started while the iPhone is locked. The
+     * ear thought it listened, nothing held the app awake, and iOS put it to sleep. Tried again now and then, until it is there */
+    if (d->wants_in && esp_timer_get_time() - d->in_tried > 10000000) {
+        d->in_tried = esp_timer_get_time();
+        open_in(d);
     }
     memset(p, 0, (size_t)n);
     if (d->out) {                                       /* the speaker's clock */

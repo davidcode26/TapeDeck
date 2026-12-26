@@ -69,6 +69,17 @@ const lv_font_t *up_font_14(void)
     if (!f.line_height) { f = lv_font_montserrat_14; f.get_glyph_dsc = glyph; f.get_glyph_bitmap = bitmap; f.static_bitmap = 0; }
     return &f;
 }
+/* on the air: the sender, on a patch that hides what is below */
+lv_obj_t *up_radio(lv_obj_t *p, lv_color_t ink, lv_color_t paper)
+{
+    lv_obj_t *m = up_box(p, 0, 0, 24, 24, paper, 0);
+    lv_obj_t *l = lv_label_create(m);
+    lv_obj_set_style_text_font(l, up_font_14(), 0);
+    lv_obj_set_style_text_color(l, ink, 0);
+    lv_label_set_text(l, UP_AIR);
+    lv_obj_center(l);
+    return m;
+}
 const char *up_sign(uint32_t id) { return !library_served(id) ? "" : library_lent(id) ? UP_AIR "  " : LV_SYMBOL_WIFI "  "; }
 
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s)
@@ -91,7 +102,7 @@ lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_o
     lv_obj_set_style_opa(b, LV_OPA_60, LV_STATE_PRESSED);
     lv_obj_set_style_opa(b, LV_OPA_40, LV_STATE_DISABLED);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, arg);
-    lv_obj_t *l = up_text(b, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, s);
+    lv_obj_t *l = up_text(b, 0, 0, 0, up_font_14(), C_AMBER, s);        /* with the sender in it */
     lv_obj_center(l);
     if (label) *label = l;
     return b;

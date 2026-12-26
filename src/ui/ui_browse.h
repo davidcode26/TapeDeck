@@ -10,6 +10,7 @@
 #include "app/app_events.h"
 
 lv_obj_t *ui_browse_create(void);                 /* screen object */
+void      ui_browse_mix_add(pick_by_t by, const char *name, uint32_t song);     /* one more on the mix: name, or a song (then LIB_NONE isn't it) */
 void      ui_browse_reload(void);                 /* library changed */
 void      ui_browse_covers(void);                 /* those without a cover ask again */
 void      ui_browse_server(void);                 /* the music server was connected or disconnected */

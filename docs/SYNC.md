@@ -141,7 +141,7 @@ The same prints can tell which song of one's own library is playing in the room.
 - **It only says what it hears,** when a song is recognized and when that is over. Not that it found nothing.
 - **On the iPhone** a Live Activity shows on the lock screen and in the Dynamic Island that it listens and what it hears (`ios/nearby.m`, `ios/nearby/`). iOS lets an app begin one only while it is on the screen, and ends it after 8 hours; opening the app brings it back.
 - **On a Mac** the same code shows it in the menu bar, from macOS 27.3. There it is taken away when the app quits.
-- It is switched on by hand: **Settings › Count music I hear nearby**. A song it hears is a play like any other, for the counts, *Most played* and the shuffle. The history only marks it *Nearby*.
+- It is switched on by hand: **Settings › Write down what I listen to**. A song it hears is a play like any other, for the counts, *Most played* and the shuffle. The history only marks it *Nearby*.
 - **Not from another deck of the group (built).** What a deck of the group plays is in that deck's history already. So a *nearby* line doesn't count, and isn't shown, if another deck's line has the same track ID or title and the two overlap in time, or are less than a minute apart. If two decks both heard the same music from something else, it counts once.
   - It is decided wherever the history is read (`lib/history`). No line is held back or changed, so it also works for lines that arrive days later, and for those from before.
   - The table of plays only adds up. When a new line shows that a *nearby* one counted before was another deck's, one play is taken away again, once.

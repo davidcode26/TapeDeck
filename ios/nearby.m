@@ -23,6 +23,8 @@ static const char *TAG = "nearby";
 
 /* all on the main queue */
 static uint32_t s_song = LIB_NONE;
+uint32_t ios_nearby_song(void);
+uint32_t ios_nearby_song(void) { return s_song; }          /* the one that is heard in the room; LIB_NONE: none. For ios/voice.m */
 static NSString *s_title = @"", *s_artist = @"";
 static NSData *s_cover;
 static double s_begin, s_length;                       /* when it began, in seconds since 1970, 0: not known; how long it is */
@@ -94,6 +96,7 @@ static void placed(void *arg, esp_event_base_t b, int32_t ev, void *data)
     lib_track_t *t = malloc(sizeof *t);
     const double length = t && library_get(a.id, t) ? t->duration_ms / 1000.0 : 0;
     free(t);
+    if (length <= 0) fprintf(stderr, "nearby: the song's length isn't known, so there is no bar\n");
     dispatch_async(dispatch_get_main_queue(), ^{
         if (s_song == LIB_NONE || (s_begin > 0 && fabs(begin - s_begin) < 1 && length == s_length)) return;
         s_begin = begin;

@@ -1,5 +1,6 @@
 #pragma once
 #include "lib/library.h"
+#include "lib/pick.h"
 /*
  * LVGL UI (800x480): the deck (record and play) and the browse screen (library
  * + speakers). All functions lock the display themselves and may be called
@@ -34,6 +35,7 @@ void      ui_show_browse(void);
 void      ui_show_deck_anim(void);
 bool      ui_browse_visible(void);
 void      ui_library_changed(void);
+void      ui_mix_add(pick_by_t by, const char *name, uint32_t song);      /* any task: one more on the mix, see ui_browse_mix_add */
 void      ui_skipped(int by);                       /* the light in REW (-1) or F.FWD (1) blinks */
 void      ui_note(const char *msg);                 /* like ui_flash, and on the library screen too */
 void      ui_set_now_playing(const td_now_playing_t *np);
@@ -105,3 +107,4 @@ void      ui_wake(void);                                 /* a hardware key un-bl
 void ui_away(bool away);          /* dark at once, whatever happens, until it is back: the iPhone app in the background */
 void ui_wake_by_touch(void);       /* likewise; the finger that is still there presses nothing */
 bool ui_is_dark(void);
+void ui_keep_lit(bool on);         /* the screen doesn't go dark by itself meanwhile */

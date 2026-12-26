@@ -227,7 +227,7 @@ typedef enum {
     TD_SET_SHUFFLE, TD_SET_REPEAT,
     TD_SET_SOUNDS /* not used any more: the others keep their numbers */, TD_SET_LED_MIRROR, TD_SET_HISTORY,
     TD_SET_REC_SOURCE, TD_SET_MIC_AUTO, TD_SET_MIC_VOICE, TD_SET_MIC_LEVEL, TD_SET_MIC_WAV, TD_SET_USB_KHZ, TD_SET_PREREC,
-    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY, TD_SET_GROUP_ONLY,
+    TD_SET_SING_LEVEL, TD_SET_SING_ECHO, TD_SET_KEEP_SERVED, TD_SET_NEARBY /* not used any more: TD_SET_HISTORY says it */, TD_SET_GROUP_ONLY,
     TD_SET_CLOCK,                  /* only a row on the settings screen: see TD_EVT_UI_SET_CLOCK */
     TD_SET_GROUP,                  /* has a page of its own: TD_EVT_UI_GROUP */
     TD_SET_ZONE,                   /* likewise: TD_EVT_UI_ZONE */
