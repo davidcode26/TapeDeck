@@ -23,6 +23,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <strings.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -159,6 +160,11 @@ const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *
 const char *library_shelf_name(const lib_shelf_t *s, uint32_t i, char *out);      /* out: LIB_TITLE_MAX. Returns it */
 /* First item under a letter ('A'..'Z') or after it; anything else = the start. */
 uint32_t library_shelf_letter(const lib_shelf_t *s, char letter);
+
+/* Names are filed like in record shops: The Cure under Cure. An artist who is spelled both ways in the tags, or in other capitals, is one
+ * artist, and library_text, library_get and the shelves say the name the way most of the songs have it. The tags stay as they are. */
+static inline const char *library_file_under(const char *name) { return strncasecmp(name, "the ", 4) ? name : name + 4; }
+static inline bool library_same_name(const char *a, const char *b) { return a == b || !strcasecmp(library_file_under(a), library_file_under(b)); }
 
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
 typedef enum { LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVER } lib_text_t;      /* FOLDER: its file's, without the / at the end. COVER: a served one's */

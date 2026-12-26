@@ -176,6 +176,8 @@ static void deck_a(void)
     song_file("Ann & \"Bob\"", "Tea < Time", "Kettle > Cup", 20);
     song_file("Both", "Shared", "On both", 11);
     song_file("Zed", "Long", "Big one", 200);
+    { FILE *f = fopen(TD_LIB_DIR "/Zed/Long/Big one.lrc", "wb"); CHECK(f && fputs("[00:01.00]One\n[00:05.00]Two\n", f) >= 0 && !fclose(f)); }
+    { FILE *f = fopen(TD_LIB_DIR "/Both/Shared/On both.lrc", "wb"); CHECK(f && fputs("One\nTwo\n", f) >= 0 && !fclose(f)); }
     sung_file("Zed", "Long", "Big one", 200);
     for (int i = 0; i < MANY; i++) { char t[20], al[20]; snprintf(t, sizeof t, "Song %03d", i); snprintf(al, sizeof al, "Set %d", i / 20); song_file("Many", al, t, 1); }
     FILE *c = fopen(TD_LIB_DIR "/Zed/Long/cover.jpg", "wb"); fwrite("\xFF\xD8picture", 1, 9, c); fclose(c);
@@ -282,6 +284,12 @@ int main(int argc, char **argv)
     get("nonsense", "", ""); CHECK(said("status=\"failed\""));
     char id[80], al[80], ar[80];
     get("search3", "&query=big+ONE", ""); CHECK(said("title=\"Big one\"") && !said("Kettle")); between("<song id=\"", id, sizeof id);
+    /* whether songs have lyrics: timed, just text, none; and a file nobody has is passed over */
+    { char q[200] = "", f[24], want[80]; static const char *const s[] = { "&query=big+ONE", "&query=on+both", "&query=kettle" };
+      for (int i = 0; i < 3; i++) { get("search3", s[i], ""); between(" file=\"", f, sizeof f); snprintf(q + strlen(q), sizeof q - strlen(q), "&f=%s", f); }
+      strcat(q, "&f=0000000000000001"); get("tapeDeckLyrics", q, ""); CHECK(said("text/plain") && said("\r\n\r\nTDlyrics1\n") && !said("0000000000000001 "));
+      for (int i = 0; i < 3; i++) { snprintf(want, sizeof want, "%.16s %d\n", q + 3 + i * 19, 2 - i); CHECK(said(want)); }
+      get("tapeDeckLyrics", "", ""); CHECK(said("Content-Length: 10\r\n")); }
     get("search3", "&query=kettle", ""); CHECK(said("Kettle &gt; Cup") && said("Ann &amp; &quot;Bob&quot;") && said("Tea &lt; Time") && said("suffix=\"wav\"") && said("duration=\"20\""));
     get("search3", "&query=&songCount=5&songOffset=422&albumCount=0", ""); CHECK(said("<song ") && !said("<album"));
     get("getScanStatus", "", ""); CHECK(said("count=\"424\""));

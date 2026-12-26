@@ -66,12 +66,14 @@ static pthread_mutex_t s_lock, s_file, s_read;       /* real ones here too: the 
 
 enum { F_ART = 1, F_PARTIAL = 2, F_DEAD = 4, F_OURS = 8, F_SERVED = 16, F_TWIN = 32, F_HERE = 64, F_CARD = 128 };      /* TWIN: there is a better file of the same song; HERE: and on the same album. CARD: its path is in songs.tbl */
 
-/* What the songs of an album have in common, once for all of them. Never changed: a song that differs gets another one */
+/* What the songs of an album have in common, once for all of them. Never changed but for the last two: a song that differs gets another one */
 typedef struct {
     const char *artist, *album, *genre, *place, *dir;        /* dir: the folder. All interned: equal text is the same pointer */
     uint32_t sample_rate;
     uint16_t track_total;
     uint8_t  channels, format, from;
+    uint32_t songs;                                          /* as of the last one_spelling, which also says how the artist is spelled here */
+    _Atomic(const char *) shown;
 } shared_t;
 
 /* What is rarely asked for. It is in songs.tbl, with the path and the title; in memory only until it is there. Served: always in memory */
@@ -237,6 +239,7 @@ static const shared_t *share(const shared_t *s)
     shared_t *n = piece(sizeof *n, _Alignof(shared_t));
     if (!n) return NULL;
     *n = *s;
+    n->shown = n->artist;                         /* until one_spelling */
     s_shared.n++;
     return t[j] = n;
 }
@@ -808,7 +811,7 @@ static void free_all(void)
 }
 
 /* ---- browse order ------------------------------------------------------------------ */
-static const char *file_under(const char *s) { return strncasecmp(s, "the ", 4) ? s : s + 4; }   /* like record shops */
+#define file_under library_file_under
 
 static int cmp_str(const char *a, const char *b) { return a == b ? 0 : strcasecmp(file_under(a), file_under(b)); }
 
@@ -1392,7 +1395,7 @@ static uint32_t take(const lib_track_t *t, take_how_t how, uint32_t at) { return
 /* The next id is taken by nothing: of a song that is gone */
 static bool hole(void)
 {
-    static const shared_t nothing = { .artist = "", .album = "", .genre = "", .place = "", .dir = "" };
+    static const shared_t nothing = { .artist = "", .album = "", .genre = "", .place = "", .dir = "", .shown = "" };
     entry_t **b = &s_blk[s_slots / BLOCK % MAX_BLOCKS];
     if (!room(s_slots) || (!*b && !(*b = malloc(BLOCK * sizeof **b)))) return false;
     *E(s_slots++) = (entry_t){ .of = &nothing, .flags = F_DEAD | F_CARD };
@@ -1496,10 +1499,42 @@ static int cmp_tracks(const void *pa, const void *pb)
     return ia < ib ? -1 : 1;
 }
 
+static int cmp_spelling(const void *pa, const void *pb)
+{
+    const char *a = (*(shared_t *const *)pa)->artist, *b = (*(shared_t *const *)pb)->artist;
+    const int c = cmp_str(a, b);
+    return c ? c : a < b ? -1 : a > b;
+}
+/* "Cure" and "The Cure" are one artist: all of their songs show the name that most of them have, of two as common the one with The.
+ * Lock held */
+static void one_spelling(void)
+{
+    shared_t *const *all = s_shared.slot, **s = BIG((s_shared.n + 1) * sizeof *s);
+    uint32_t n = 0;
+    if (!s) return;                               /* it stays as it was */
+    for (uint32_t i = 0; i < s_shared.cap; i++) if (all[i]) { all[i]->songs = 0; s[n++] = all[i]; }
+    for (uint32_t i = 0; i < s_slots; i++) if (!(E(i)->flags & F_DEAD)) ((shared_t *)E(i)->of)->songs++;
+    for (uint32_t i = 0; i < s_served_slots; i++) if (!(E(SERVED_ID + i)->flags & F_DEAD)) ((shared_t *)E(SERVED_ID + i)->of)->songs++;
+    qsort(s, n, sizeof *s, cmp_spelling);
+    for (uint32_t i = 0, j; i < n; i = j) {
+        const char *best = s[i]->artist;
+        uint32_t most = 0;
+        for (j = i; j < n && !cmp_str(s[j]->artist, s[i]->artist);) {
+            const char *a = s[j]->artist;
+            uint32_t k = 0;
+            for (; j < n && s[j]->artist == a; j++) k += s[j]->songs;
+            if (k > most || (k == most && file_under(a) != a && file_under(best) == best)) { best = a; most = k; }
+        }
+        for (uint32_t k = i; k < j; k++) if (s[k]->shown != best) s[k]->shown = best;
+    }
+    free(s);
+}
+
 static void find_twins(void)                      /* lock held */
 {
     mend();
     if (!s_twins_old) return;
+    one_spelling();
     uint32_t *t = realloc(s_tracks, (s_nx + 1) * sizeof *t);
     if (!t) return;
     s_tracks = t;
@@ -2895,6 +2930,7 @@ static void init_tables(const char *lib_dir, const char *index_path)
     s_st.whole = false;
     free_all();
     load_index();
+    one_spelling();
     UNLOCK();
 }
 
@@ -2923,7 +2959,7 @@ static void copy_out(uint32_t id, lib_track_t *o)
     const entry_t *e = E(id);
     o->id = id;
     o->path[0] = o->title[0] = 0;
-    snprintf(o->artist, sizeof o->artist, "%s", e->of->artist);
+    snprintf(o->artist, sizeof o->artist, "%s", e->of->shown);
     snprintf(o->album, sizeof o->album, "%s", e->of->album);
     snprintf(o->genre, sizeof o->genre, "%s", e->of->genre);
     o->track_no = e->track_no;
@@ -3156,7 +3192,7 @@ static bool song_named(uint32_t i, void *arg)
     named_t *w = arg;
     char t[LIB_TITLE_MAX];
     const entry_t *e = E(i);
-    if (!strcmp(e->of->artist, w->artist) && !strcasecmp(title_of(i, t), w->title) && (w->id == LIB_NONE || !(e->flags & F_SERVED))) w->id = i;
+    if (!cmp_str(e->of->artist, w->artist) && !strcasecmp(title_of(i, t), w->title) && (w->id == LIB_NONE || !(e->flags & F_SERVED))) w->id = i;
     return w->id == LIB_NONE || w->id >= SERVED_ID;       /* rather the one on the card */
 }
 static bool first_named(uint32_t i, void *arg) { *(uint32_t *)arg = i; return false; }
@@ -3220,8 +3256,7 @@ uint32_t library_doubles(lib_double_t **out)
             for (uint32_t a = 0; a < k && k > 1; a++) { const bool got = more_of(g[a].id, &m); g[a].size = got ? m.size : 0; g[a].ms = got ? m.duration_ms : 0; }
             for (uint32_t a = 0; a < k; a++)
                 while (g[a].id != LIB_NONE) {
-#define ALIKE(x, y) (g[y].id != LIB_NONE && !strcasecmp(g[y].title, g[x].title) && !strcasecmp(E(g[y].id)->of->artist, by))
-                    const char *by = E(g[a].id)->of->artist;
+#define ALIKE(x, y) (g[y].id != LIB_NONE && !strcasecmp(g[y].title, g[x].title))
                     uint32_t best = a;
                     for (uint32_t b = a + 1; b < k; b++) if (ALIKE(a, b) && better(E(g[b].id), g[b].size, E(g[best].id), g[best].size)) best = b;
                     const uint32_t keep = g[best].id, keep_ms = g[best].ms;
@@ -3398,7 +3433,7 @@ const char *library_text(uint32_t id, lib_text_t what)
     if (!known(id)) return "";
     const entry_t *e = E(id);
     switch (what) {
-    case LIB_ARTIST: return e->of->artist;
+    case LIB_ARTIST: return e->of->shown;
     case LIB_ALBUM:  return e->of->album;
     case LIB_GENRE:  return e->of->genre;
     case LIB_PLACE:  return e->flags & F_SERVED ? "" : e->of->place;
@@ -3428,7 +3463,7 @@ bool library_own_folder(uint32_t id, bool *artists)
         const entry_t *e = E(i);
         if ((e->flags & F_DEAD) || e->of->dir != me->of->dir) continue;
         own = !strcasecmp(e->of->album, me->of->album);
-        *artists |= strcasecmp(e->of->artist, me->of->artist) != 0;
+        *artists |= cmp_str(e->of->artist, me->of->artist) != 0;
     }
     UNLOCK();
     return own;
@@ -3492,6 +3527,7 @@ static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_fro
     memset(out, 0, sizeof *out);
     out->by = by;
     LOCK();
+    if (s_twins_old) one_spelling();              /* songs came or went since */
     if (by == LIB_BY_ALBUM || by == LIB_BY_PLAYS) rank_begin();
     uint32_t total = within ? n_in : COUNT(), n = 0, nr = 0, cap = 0;
     uint32_t *in = malloc((total + 1) * sizeof *in), *ids = NULL;
@@ -3964,11 +4000,11 @@ uint32_t library_arrange(uint32_t *ids, uint32_t total, bool shuffle, uint32_t s
         by_heard(ids, n, &s);
         /* Avoid the same artist twice in a row where a later swap can fix it. */
         for (uint32_t i = 1; i + 1 < n; i++) {
-            if (E(ids[i])->of->artist != E(ids[i - 1])->of->artist) continue;
+            if (E(ids[i])->of->shown != E(ids[i - 1])->of->shown) continue;
             /* not far: it would bring back what was just heard, and a huge one-artist tail takes long */
             const uint32_t far = n / 8 < 500 ? n / 8 + 2 : 500;
             for (uint32_t k = i + 1; k < n && k < i + far; k++) {
-                if (E(ids[k])->of->artist != E(ids[i - 1])->of->artist) {
+                if (E(ids[k])->of->shown != E(ids[i - 1])->of->shown) {
                     uint32_t t = ids[i]; ids[i] = ids[k]; ids[k] = t;
                     break;
                 }

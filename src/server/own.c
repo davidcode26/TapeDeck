@@ -3,6 +3,7 @@
 #include "audiofiles/bigfile.h"
 #include "lib/cover.h"
 #include "lib/library.h"
+#include "lib/lyrics.h"
 #include "lib/playlist.h"
 #include "lib/prints.h"
 #include "songid/song_id.h"
@@ -181,7 +182,11 @@ static const char *read_request(ask_t *a)
 static uint64_t hash(uint64_t h, const char *s) { for (; ; s++) { h = (h ^ (uint8_t)*s) * 1099511628211u; if (!*s) return h; } }
 #define SEED 14695981039346656037u
 static uint64_t album_of(uint32_t id)  { const char *al = library_text(id, LIB_ALBUM); return *al ? hash(hash(SEED, al), library_text(id, LIB_FOLDER)) : 0; }
-static uint64_t artist_of(uint32_t id) { return hash(SEED, library_text(id, LIB_ARTIST)); }
+static uint64_t artist_of(uint32_t id)          /* the same for "Cure" and "The Cure" */
+{
+    uint64_t h = SEED;
+    for (const char *s = library_file_under(library_text(id, LIB_ARTIST)); ; s++) { h = (h ^ (uint8_t)tolower((unsigned char)*s)) * 1099511628211u; if (!*s) return h; }
+}
 static void key(ask_t *a, const char *name, const char *kind, uint64_t h) { say(a, " %s=\"%s%08lx%08lx\"", name, kind, (unsigned long)(h >> 32), (unsigned long)(h & 0xffffffff)); }
 static uint64_t key_of(const char *id, const char *kind) { const size_t n = strlen(kind); return strncmp(id, kind, n) ? 0 : strtoull(id + n, NULL, 16); }
 
@@ -364,7 +369,7 @@ static void artists(ask_t *a)
     char at = 0;
     for (uint32_t i = 0, k; i < s.ng && a->ok; i++) {
         const uint32_t first = library_shelf_songs(&s, i, &k)[0];
-        const char *name = library_text(first, LIB_ARTIST), *sorted = strncasecmp(name, "The ", 4) ? name : name + 4;
+        const char *name = library_text(first, LIB_ARTIST), *sorted = library_file_under(name);
         const char c = isalpha((unsigned char)*sorted) ? (char)toupper((unsigned char)*sorted) : '#';
         if (c != at) { say(a, "%s<index name=\"%c\">", at ? "</index>" : "", c); at = c; }
         say(a, "<artist");
@@ -532,6 +537,26 @@ static void prints(ask_t *a)
     flush(a);
     free(b);
 }
+/* which songs have lyrics: the library doesn't know, so each file is looked at */
+static void lyrics(ask_t *a)
+{
+    char out[sizeof OWN_WORDS + OWN_LYRICS * 20] = OWN_WORDS, path[LIB_PATH_MAX];
+    size_t k = strlen(out);
+    int n = 0;
+    for (int i = 0; i < a->params && n < OWN_LYRICS; i++) {
+        const uint64_t file = strcmp(a->key[i], "f") ? 0 : strtoull(a->val[i], NULL, 16);
+        const uint32_t id = file ? library_of_file(file) : LIB_NONE;
+        if (id == LIB_NONE || library_served(id) || !*library_path(id, path)) continue;
+        a->io->calm(a->io->arg);
+        char *text = lyrics_text(path);
+        k += (size_t)snprintf(out + k, sizeof out - k, "%08lx%08lx %d\n", (unsigned long)(file >> 32), (unsigned long)(file & 0xffffffff), !text || !*text ? 0 : lyrics_stamped(text) ? 2 : 1);
+        free(text);
+        n++;
+    }
+    say(a, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", (unsigned long)k);
+    put(a, out, k);
+    flush(a);
+}
 
 unsigned own_stamp(unsigned *songs)
 {
@@ -561,7 +586,7 @@ bool own_answer(const own_io_t *io, const char *pass, const char *name)
     static const struct { const char *method; void (*answer)(ask_t *); } k[] = {
         { "ping", ping }, { "getLicense", license }, { "getOpenSubsonicExtensions", ping }, { "getMusicFolders", folders }, { "getScanStatus", status }, { "search3", search },
         { "getAlbumList2", album_list }, { "getAlbum", one_album }, { "getArtists", artists }, { "getArtist", one_artist }, { "getSong", one_song }, { "getPlaylists", tapes },
-        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckPrints", prints } };
+        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckPrints", prints }, { "tapeDeckLyrics", lyrics } };
     ask_t *a = calloc(1, sizeof *a);
     if (!a) return false;
     a->io = io;

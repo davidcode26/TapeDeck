@@ -258,6 +258,12 @@ static bool mix_has(uint32_t id)
     }
     return in;
 }
+/* An artist may be spelled another way than when it went on the mix, with The or without; a tape's name is just its name */
+static bool called(const pick_t *p, const char *name)
+{
+    const char *is = p->text ? p->text : "";
+    return p->by == PICK_ARTIST || p->by == PICK_GENRE ? library_same_name(is, name) : !strcmp(is, name);
+}
 /* An artist's or a genre's row shows what the mix says of it, not what its songs are in: on it by its name, or with everything and
  * not taken out of that. 2 or 0, as mix_state */
 static int named_state(pick_by_t by, const char *name)
@@ -266,14 +272,14 @@ static int named_state(pick_by_t by, const char *name)
     for (uint32_t k = 0; k < b.npicks; k++) {
         const pick_t *p = &b.picks[k];
         if (p->by == PICK_ALL && !p->except) every = true;
-        if (p->by == by && !strcmp(p->text ? p->text : "", name)) return p->except ? 0 : 2;
+        if (p->by == by && called(p, name)) return p->except ? 0 : 2;
     }
     return every ? 2 : 0;
 }
 /* a tape, or the like, is on the mix by its name */
 static bool mix_named(pick_by_t by, const char *name)
 {
-    for (uint32_t k = 0; k < b.npicks; k++) if (b.picks[k].by == by && !b.picks[k].except && !strcmp(b.picks[k].text ? b.picks[k].text : "", name)) return true;
+    for (uint32_t k = 0; k < b.npicks; k++) if (b.picks[k].by == by && !b.picks[k].except && called(&b.picks[k], name)) return true;
     return false;
 }
 
@@ -475,7 +481,7 @@ static void mix_said(void)
 static void mix_toggle_all(pick_by_t by, const char *name, bool in)
 {
     uint32_t k = 0;
-    while (k < b.npicks && !(b.picks[k].by == by && !strcmp(b.picks[k].text ? b.picks[k].text : "", name))) k++;
+    while (k < b.npicks && !(b.picks[k].by == by && called(&b.picks[k], name))) k++;
     if (k < b.npicks) mix_drop(k);                          /* it was put on, or taken out: neither any more */
     else {
         pick_t *p = mix_room();
@@ -493,7 +499,7 @@ void ui_browse_mix_add(pick_by_t by, const char *name, uint32_t song)
     if (!b.scr) return;
     if (song != LIB_NONE) { if (!mix_add(song)) return; }
     else {
-        for (uint32_t k = 0; k < b.npicks; k++) if (b.picks[k].by == by && !b.picks[k].except && !strcmp(b.picks[k].text ? b.picks[k].text : "", name)) return;
+        for (uint32_t k = 0; k < b.npicks; k++) if (b.picks[k].by == by && !b.picks[k].except && called(&b.picks[k], name)) return;
         pick_t *p = mix_room();
         if (!p || !pick_named(p, by, name, NULL)) return;
         b.npicks++;

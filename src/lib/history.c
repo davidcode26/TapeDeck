@@ -1,5 +1,6 @@
 #include "lib/history.h"
 #include "lib/device.h"
+#include "lib/library.h"
 #include "songid/song_id.h"
 #include <dirent.h>
 #include <pthread.h>
@@ -941,7 +942,7 @@ const char *history_song_text(const hist_month_t *m, uint32_t i, uint32_t song, 
 bool history_same_artist(const hist_month_t *m, uint32_t i)
 {
     const hist_entry_t *e = &m->e[i];
-    for (uint32_t k = 1; k < e->songs; k++) if (strcmp(history_song_text(m, i, k, HIST_ARTIST), history_text(m, i, HIST_ARTIST))) return false;
+    for (uint32_t k = 1; k < e->songs; k++) if (!library_same_name(history_song_text(m, i, k, HIST_ARTIST), history_text(m, i, HIST_ARTIST))) return false;
     return true;
 }
 

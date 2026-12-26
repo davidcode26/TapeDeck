@@ -8,6 +8,8 @@
  *
  * Beside Subsonic's own requests there is one for the other decks: tapeDeckPrints?f=<file ID>&f=... gives the prints of up to OWN_PRINTS
  * files (lib/prints.h), those it has: OWN_MAGIC, then of each an own_print_t and its steps. Songs also say their file ID and exact length.
+ * And tapeDeckLyrics?f=<file ID>&f=... says of up to OWN_LYRICS files whether they have lyrics, beside them or in their tags: OWN_WORDS,
+ * then a line for each one that is here: its ID and 0: none, 1: just text, 2: timed.
  *
  * One request for each connection. Portable C; the connection comes from outside (net/group.c). About 6 KB of stack.
  */
@@ -24,6 +26,8 @@ typedef struct {
 
 #define OWN_PRINTS 16
 #define OWN_MAGIC  "TDprint1"
+#define OWN_LYRICS 16
+#define OWN_WORDS  "TDlyrics1\n"
 typedef struct { uint64_t file; uint32_t ms; uint16_t steps, none; } own_print_t;
 
 #define OWN_USER "tapedeck"

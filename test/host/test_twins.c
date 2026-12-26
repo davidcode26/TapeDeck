@@ -206,6 +206,24 @@ int main(int argc, char **argv)
     CHECK(library_files(library_find(so[0].path), &g) == 2); free(g);
     CHECK(library_karaoke(library_find(so[0].path)) == library_find(so[1].path)); CHECK(library_aside(library_find(so[1].path)));
     CHECK(history_clear() && history_month(2026, 12, &m) && !m.n); history_month_free(&m);
+    /* "Cure" and "The Cure" are one artist, named the way most of the songs have it: as they come, from the tables, and when that changes */
+    make("t/1.wav", false, 24000, T("One", "Cure", "Wish")); make("t/2.wav", false, 24000, T("Two", "The Cure", "Wish")); make("u/3.wav", false, 24000, T("Three", "The Cure", "Faith"));
+    make("u/4.wav", false, 24000, T("Four", "Curettes", "Faith")); make("u/5.wav", false, 24000, T("Five", "The The", "Dusk"));
+    CHECK(library_scan(NULL) == 0);
+    for (int k = 0; k < 3; k++) {
+        const uint32_t one = library_find(at("t/1.wav")), two = library_find(at("t/2.wav"));
+        const char *is = k < 2 ? "The Cure" : "Cure";
+        lib_shelf_t s; int cures = 0; uint32_t in = 0; lib_track_t *u = malloc(sizeof *u);
+        if (k < 2) CHECK(library_shelf_shown(LIB_BY_ARTIST, &s)); else CHECK(library_shelf(LIB_BY_ARTIST, NULL, 0, &s));
+        for (uint32_t i = 0; i < s.ng; i++) if (library_same_name(library_shelf_name(&s, i, LIB_ROOM), "cure")) { cures++; library_shelf_songs(&s, i, &in); CHECK(!strcmp(library_shelf_name(&s, i, LIB_ROOM), is)); }
+        library_shelf_free(&s);
+        CHECK(cures == 1 && in == (k < 2 ? 3u : 5u) && library_text(one, LIB_ARTIST) == library_text(two, LIB_ARTIST) && !strcmp(library_text(one, LIB_ARTIST), is));
+        CHECK(library_get(one, u) && !strcmp(u->artist, is) && library_together(LIB_BY_ARTIST, one, two)); free(u);
+        CHECK(library_find_song("Cure", "Two") == two && library_find_song("The Cure", "One") == one && library_find_song("The Cure", "Four") == LIB_NONE);
+        CHECK(!strcmp(library_text(library_find(at("u/4.wav")), LIB_ARTIST), "Curettes") && !strcmp(library_text(library_find(at("u/5.wav")), LIB_ARTIST), "The The"));
+        if (!k) { CHECK(library_init_at(lib, idx) == 0 && !library_probe_count()); CHECK(!strcmp(library_text(library_find(at("t/1.wav")), LIB_ARTIST), is)); }
+        else if (k == 1) { make("t/6.wav", false, 24000, T("Six", "Cure", "Wish")); make("t/7.wav", false, 24000, T("Seven", "Cure", "Wish")); CHECK(library_scan(NULL) == 0); }
+    }
     puts("test_twins OK");
     return 0;
 }

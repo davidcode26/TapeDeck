@@ -84,8 +84,7 @@ bool pick_same(const pick_t *a, const pick_t *b)
            (!a->n || !memcmp(a->ids, b->ids, a->n * sizeof *a->ids));
 }
 
-static const char *under(const char *s) { return strncasecmp(s, "the ", 4) ? s : s + 4; }      /* as the shelves file it */
-static bool is(const pick_t *p, const char *name) { return p->part ? search_same(name, T(p->text)) : !strcasecmp(under(name), under(T(p->text))); }
+static bool is(const pick_t *p, const char *name) { return p->part ? search_same(name, T(p->text)) : library_same_name(name, T(p->text)); }
 
 /* by what the song has; not for tapes and lists */
 static bool takes(const pick_t *p, uint32_t id)
