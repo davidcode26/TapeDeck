@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #endif
@@ -275,6 +276,65 @@ int wav_parse(bf_t *f, wav_info_t *wi)
     if (!wi->fmt.rate || !wi->data_off) return -1;
     wi->frames = data / wav_frame_bytes(&wi->fmt);
     return 0;
+}
+
+/* ---- AIFF: the same samples in Apple's wrapping, all of it big endian ---------------------------- */
+static uint32_t b32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+int aiff_parse(bf_t *f, wav_info_t *wi)
+{
+    memset(wi, 0, sizeof *wi);
+    uint8_t h[24];
+    const uint64_t size = bf_size(f);
+    uint64_t at = 12, data = 0, frames = 0;
+    if (bf_seek(f, 0) || bf_read(f, h, 12) != 12 || memcmp(h, "FORM", 4) || memcmp(h + 8, "AIF", 3) || (h[11] != 'F' && h[11] != 'C')) return -1;
+    const bool c = h[11] == 'C';
+    for (int i = 0; i < 64 && at + 8 <= size; i++) {
+        if (bf_seek(f, at) || bf_read(f, h, 8) != 8) break;
+        uint64_t len = b32(h + 4), body = at + 8;
+        if (!memcmp(h, "COMM", 4) && len >= (c ? 22 : 18)) {
+            const size_t n = c ? 22 : 18;
+            if (bf_read(f, h, n) != n) return -1;
+            const uint32_t ch = (uint32_t)h[0] << 8 | h[1], bits = (uint32_t)h[6] << 8 | h[7], e = (uint32_t)(h[8] & 0x7F) << 8 | h[9], m = b32(h + 10);
+            frames = b32(h + 2);
+            wi->big = true;
+            wi->fmt = (wav_fmt_t){ .channels = (uint8_t)ch, .bits = (uint8_t)((bits + 7) / 8 * 8) };      /* 20 bits are at the top of 24 */
+            if (e >= 16383 && e < 16383 + 31) wi->fmt.rate = m >> (31 - (e - 16383));                      /* an 80-bit float */
+            if (c && !memcmp(h + 18, "sowt", 4)) wi->big = false;
+            else if (c && !strncasecmp((char *)h + 18, "fl32", 4)) wi->fmt.is_float = true;
+            else if (c && memcmp(h + 18, "NONE", 4) && memcmp(h + 18, "twos", 4) && memcmp(h + 18, "in24", 4) && memcmp(h + 18, "in32", 4)) return -1;
+            if (!ch || ch > WAV_MAX_CH || !wi->fmt.rate || bits > 32 || wi->fmt.bits < 16 || (wi->fmt.is_float && bits != 32)) return -1;
+        } else if (!memcmp(h, "SSND", 4) && len >= 8 && !wi->data_off) {
+            if (bf_read(f, h, 8) != 8) return -1;
+            const uint64_t skip = 8 + (uint64_t)b32(h);
+            if (len > size - body) len = size - body;             /* cut off */
+            if (skip > len) return -1;
+            wi->data_off = body + skip;
+            data = len - skip;
+            if (bf_far(f) && wi->fmt.rate) break;
+        } else if (!memcmp(h, "ID3 ", 4)) {
+            wi->id3_at = body;
+        } else if (!memcmp(h, "NAME", 4) || !memcmp(h, "AUTH", 4)) {
+            uint8_t b[128];
+            const bool name = h[0] == 'N';
+            const size_t n = bf_read(f, b, len < sizeof b ? (size_t)len : sizeof b);
+            if (name) info_text(wi->title, sizeof wi->title, b, n); else info_text(wi->artist, sizeof wi->artist, b, n);
+        }
+        if (len > size - body) break;
+        at = body + len + (len & 1);
+    }
+    if (!wi->fmt.rate || !wi->data_off) return -1;
+    wi->frames = data / wav_frame_bytes(&wi->fmt);
+    if (frames && frames < wi->frames) wi->frames = frames;
+    return 0;
+}
+
+void aiff_turn(const wav_info_t *wi, uint8_t *p, size_t frames)
+{
+    if (!wi->big) return;
+    const size_t b = wi->fmt.bits / 8;
+    for (uint8_t *end = p + frames * wav_frame_bytes(&wi->fmt); p < end; p += b)
+        for (size_t i = 0; i < b / 2; i++) { const uint8_t t = p[i]; p[i] = p[b - 1 - i]; p[b - 1 - i] = t; }
 }
 
 int wav_recover(const char *path, const rec_tags_t *tags, uint32_t *duration_ms)

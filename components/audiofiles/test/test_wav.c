@@ -35,6 +35,42 @@ static uint8_t *tone(const wav_fmt_t *m, size_t frames)
     return b;
 }
 
+/* the same samples as AIFF, and as AIFF-C with `kind`, behind a tag as iTunes writes it: what comes out is what the WAV gives */
+static size_t be(uint8_t *p, uint32_t v, int n) { for (int i = 0; i < n; i++) p[i] = (uint8_t)(v >> 8 * (n - 1 - i)); return (size_t)n; }
+static void aiff(const char *dir, const char *wav, const wav_fmt_t *m, const uint8_t *b, size_t n, const char *kind, bool before)
+{
+    char p[600]; snprintf(p, sizeof p, "%s/a.aif%s", dir, kind ? "c" : "f");
+    const size_t fb = wav_frame_bytes(m), bytes = m->bits / 8, size = n * fb;
+    uint8_t *d = malloc(size + 1), comm[64], tag[128];
+    for (size_t i = 0; i < size; i += bytes) for (size_t j = 0; j < bytes; j++) d[i + j] = b[i + (kind && !strcmp(kind, "sowt") ? j : bytes - 1 - j)];
+    d[size] = 0;
+    size_t k = be(comm, m->channels, 2); k += be(comm + k, (uint32_t)n, 4); k += be(comm + k, m->bits, 2);
+    int e = 31; uint32_t r = m->rate; while (!(r >> 31)) { r <<= 1; e--; }
+    k += be(comm + k, (uint32_t)(16383 + e), 2); k += be(comm + k, r, 4); k += be(comm + k, 0, 4);
+    if (kind) { memcpy(comm + k, kind, 4); k += 4; k += be(comm + k, 0, 2); }
+    size_t t = 0; memcpy(tag, "ID3\3\0\0\0\0\0", 10); t = 10;
+    static const char *const f[][2] = { { "TIT2", "Uit de tag" }, { "TPE1", "Someone" }, { "TALB", "A record" }, { "TRCK", "7/9" } };
+    for (int i = 0; i < 4; i++) { const size_t l = strlen(f[i][1]) + 1; memcpy(tag + t, f[i][0], 4); be(tag + t + 4, (uint32_t)l, 4); tag[t + 8] = tag[t + 9] = tag[t + 10] = 0; memcpy(tag + t + 11, f[i][1], l - 1); t += 10 + l; }
+    tag[9] = (uint8_t)(t - 10); if (t & 1) tag[t] = 0;
+    FILE *o = fopen(p, "wb"); uint8_t h[16]; CHECK(o);
+    memcpy(h, "FORM", 4); be(h + 4, (uint32_t)(4 + 8 + k + 16 + size + (size & 1) + 8 + t + (t & 1) + 14), 4); memcpy(h + 8, kind ? "AIFC" : "AIFF", 4); fwrite(h, 1, 12, o);
+    fwrite("NAME\0\0\0\5Other\0", 1, 14, o);
+    for (int i = 0; i < 2; i++) if (!i == before) { memcpy(h, "ID3 ", 4); be(h + 4, (uint32_t)t, 4); fwrite(h, 1, 8, o); fwrite(tag, 1, t + (t & 1), o); }
+                                else { memcpy(h, "COMM", 4); be(h + 4, (uint32_t)k, 4); fwrite(h, 1, 8, o); fwrite(comm, 1, k, o); memcpy(h, "SSND", 4); be(h + 4, (uint32_t)size + 8, 4); memset(h + 8, 0, 8); fwrite(h, 1, 16, o); fwrite(d, 1, size + (size & 1), o); }
+    CHECK(!fclose(o)); free(d);
+    media_info_t mi, wi; media_reader_t *x = mr_open(p, &mi), *y = mr_open(wav, &wi); CHECK(x && y && mi.fmt == MF_AIFF && media_playable(&mi));
+    CHECK(mi.total_samples == wi.total_samples && mi.sample_rate == wi.sample_rate && mi.channels == wi.channels && mi.duration_ms == wi.duration_ms && mi.file_rate == m->rate);
+    CHECK(!strcmp(mi.title, "Uit de tag") && !strcmp(mi.artist, "Someone") && !strcmp(mi.album, "A record") && mi.track_no == 7 && !mi.ours);
+    static uint8_t u[8192], v[8192]; size_t lu, lv; uint32_t su, sv; int a, c;
+    for (int go = 0; go < 2; go++) {
+        while (a = mr_read(x, u, sizeof u, &lu, &su), c = mr_read(y, v, sizeof v, &lv, &sv), a == 1 && c == 1) CHECK(lu == lv && su == sv && !memcmp(u, v, lu));
+        CHECK(a == 0 && c == 0 && !mr_seek_ms(x, 400) && !mr_seek_ms(y, 400));
+    }
+    mr_close(x); mr_close(y);
+    CHECK(!truncate(p, 300)); media_probe(p, &mi); CHECK(!truncate(p, 40)); CHECK(media_probe(p, &mi) != 0);        /* cut off */
+    remove(p);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2);
@@ -60,6 +96,9 @@ int main(int argc, char **argv)
         uint8_t *r = malloc(n * fb);
         CHECK(bf_seek(f, wi.data_off) == 0 && bf_read(f, r, n * fb) == n * fb && !memcmp(r, b, n * fb));    /* bit for bit */
         bf_close(f);
+
+        aiff(argv[1], p, m, b, n, NULL, false);
+        aiff(argv[1], p, m, b, n, m->bits == 16 ? "sowt" : m->bits == 24 ? "in24" : "in32", true);
 
         /* what the deck hears */
         media_info_t mi;

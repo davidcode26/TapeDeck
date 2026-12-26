@@ -1,6 +1,6 @@
 # AudioFiles
 
-Reads and writes sound files on an SD card, in plain C, for a microcontroller: recordings that survive a power cut, a reader for the tags and sound of six kinds of file, and a FLAC encoder and decoder with no library behind them.
+Reads and writes sound files on an SD card, in plain C, for a microcontroller: recordings that survive a power cut, a reader for the tags and sound of seven kinds of file, and a FLAC encoder and decoder with no library behind them.
 
 It is part of [Tape Deck](../../README.md), whose Mac and iPhone apps use it every day. **It hasn't run on a real board yet.**
 
@@ -10,7 +10,7 @@ It is part of [Tape Deck](../../README.md), whose Mac and iPhone apps use it eve
 |---|---|---|
 | **Recording writers** | `wav_file`, `flac_file`, `m4a_writer`, `ogg_opus_writer`, `mp3_writer` | The sound is only ever added to. After a power cut, `…_recover` puts the rest right from what is there. WAV goes over 4 GB as RF64. M4A, Opus and MP3 take packets that are already encoded: the encoders aren't here |
 | **FLAC, both ways** | `flac_file` | Encoder and decoder, 16 or 24 bits, up to 8 channels and 192 kHz. About half the size of a WAV; checked bit for bit against the real `flac` in both directions |
-| **Media reader** | `media_read`, `mp3_file` | Tags, cover, lyrics and length of M4A (AAC and Apple Lossless), Opus, Vorbis, MP3, FLAC and WAV, and their sound, with jumping to any moment. FLAC and WAV come as samples; the others as packets for a decoder, which isn't here |
+| **Media reader** | `media_read`, `mp3_file` | Tags, cover, lyrics and length of M4A (AAC and Apple Lossless), Opus, Vorbis, MP3, FLAC, WAV and AIFF, and their sound, with jumping to any moment. FLAC, WAV and AIFF come as samples; the others as packets for a decoder, which isn't here |
 | **Tag editor** | `tag_edit` | Another title and place in a finished recording, without copying the sound. A journal makes it safe against power cuts |
 | **Channels and samples** | `chan_mix`, `pcm_conv` | Any number of channels to any other, each going to the speaker it is for; and any sample format to 16 bits |
 | **Big files** | `bigfile` | Files over 2 GB on ESP-IDF, where `fopen` stops there: straight to FatFs, so exFAT cards take whole recordings. Elsewhere it is `fopen`. Or a source of your own, such as a file on a server (`bf_from`); `mr_open_from` reads music from it |

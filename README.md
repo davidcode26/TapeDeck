@@ -38,7 +38,7 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 
 | Play from | Formats |
 |---|---|
-| The card: your recordings, and any music you copy to it | MP3, M4A (AAC, or Apple Lossless up to 24 bits and 192 kHz), Opus, Vorbis, FLAC, WAV |
+| The card: your recordings, and any music you copy to it | MP3, M4A (AAC, or Apple Lossless up to 24 bits and 192 kHz), Opus, Vorbis, FLAC, WAV, AIFF |
 | Internet radio, from all over the world | MP3, AAC |
 | A music server at home (Subsonic, Navidrome, DLNA) | The same as from the card, as the files are; a Subsonic server turns anything else into MP3 |
 

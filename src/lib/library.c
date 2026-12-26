@@ -975,7 +975,7 @@ static bool in_batch(uint32_t id);
 static bool s_lists_bad;                          /* a table couldn't be read: see mend */
 
 static bool listed(uint32_t id) { return id < s_slots && E(id)->name && !(E(id)->flags & F_DEAD); }
-static bool lossless(const entry_t *e) { return e->of->format == MF_FLAC || e->of->format == MF_WAV || e->of->format == MF_ALAC; }
+static bool lossless(const entry_t *e) { const int f = e->of->format; return f == MF_FLAC || f == MF_WAV || f == MF_ALAC || f == MF_AIFF; }
 
 static bool apart(const entry_t *e) { return e->of->from == FROM_KARAOKE; }                 /* music and voice */
 
@@ -1492,7 +1492,7 @@ static int cmp_tracks(const void *pa, const void *pb)
     if ((a->flags ^ b->flags) & F_SERVED) return a->flags & F_SERVED ? 1 : -1;
     if (apart(a) != apart(b)) return apart(a) ? 1 : -1;
     if ((a->flags ^ b->flags) & F_PARTIAL) return a->flags & F_PARTIAL ? 1 : -1;
-    const bool la = a->of->format == MF_FLAC || a->of->format == MF_WAV || a->of->format == MF_ALAC, lb = b->of->format == MF_FLAC || b->of->format == MF_WAV || b->of->format == MF_ALAC;
+    const bool la = lossless(a), lb = lossless(b);
     if (la != lb) return la ? -1 : 1;
     const uint16_t ka = waiting_kbps(ia), kb = waiting_kbps(ib);
     if (ka != kb) return ka > kb ? -1 : 1;

@@ -234,7 +234,7 @@ static int give_deep(decoder_t *d, size_t bytes, decoder_out_t give, void *ctx)
 
 int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
 {
-    if (d->fmt == MF_WAV || d->fmt == MF_FLAC || d->fmt == MF_SCAPE) {                                       /* PCM already; the buffer may be written to */
+    if (d->fmt == MF_WAV || d->fmt == MF_AIFF || d->fmt == MF_FLAC || d->fmt == MF_SCAPE) {                                       /* PCM already; the buffer may be written to */
         give(ctx, (int16_t *)(uintptr_t)data, len / (2u * d->ch), d->ch);
         return 0;
     }

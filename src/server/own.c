@@ -210,7 +210,7 @@ static uint32_t song_of(const char *track)
 }
 static const struct { const char *end, *type; } k_kind[] = {
     [MF_UNKNOWN] = { "", "application/octet-stream" }, [MF_M4A] = { "m4a", "audio/mp4" }, [MF_OPUS] = { "opus", "audio/ogg" }, [MF_MP3] = { "mp3", "audio/mpeg" }, [MF_WAV] = { "wav", "audio/wav" },
-    [MF_FLAC] = { "flac", "audio/flac" }, [MF_SCAPE] = { "scape", "text/plain" }, [MF_ALAC] = { "m4a", "audio/mp4" }, [MF_VORBIS] = { "ogg", "audio/ogg" } };
+    [MF_FLAC] = { "flac", "audio/flac" }, [MF_SCAPE] = { "scape", "text/plain" }, [MF_ALAC] = { "m4a", "audio/mp4" }, [MF_VORBIS] = { "ogg", "audio/ogg" }, [MF_AIFF] = { "aiff", "audio/aiff" } };
 
 static void song(ask_t *a, const char *tag, uint32_t id, lib_track_t *t)
 {

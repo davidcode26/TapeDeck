@@ -285,7 +285,7 @@ last, or type. Leaving the name empty keeps the old one.
 
 ## Your own music
 
-Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Vorbis or Opus), `.flac` or `.wav` files into `TapeDeck/Library/` on the card, in any folders you like (up to
+Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Vorbis or Opus), `.flac`, `.wav` or `.aiff` files into `TapeDeck/Library/` on the card, in any folders you like (up to
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
@@ -615,7 +615,7 @@ The cable is only for the first time. After that the command finds the phone ove
   - It goes on by itself where it left off when the app is opened again, and passes over what is there already. Tap the button again while it runs to stop it for good.
   - With the phone on the charger and a network, iOS may let it go on at night with the app closed, and make the songs' AudioPrints. When and for how long is up to iOS: for a large library, leave Tape Deck open on the charger.
   - Not tried with a library of hundreds of gigabytes.
-- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
+- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
   library from then on, and is played, or only added while the deck records.
 - **To other apps:** hold a finger on a song in an open case or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.

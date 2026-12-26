@@ -254,7 +254,7 @@ static bool dl_address(talk_t *t, const char *url) { return dl_join(t->url, size
 /* ---- where a song goes, and whether it is there ---- */
 static bool on_card(const char *dir, const char *stem, char p[256])
 {
-    static const char *const e[] = { "mp3", "m4a", "opus", "flac", "wav" };       /* the workbench may have converted it */
+    static const char *const e[] = { "mp3", "m4a", "opus", "flac", "wav", "aiff" };       /* the workbench may have converted it */
     for (size_t i = 0; i < sizeof e / sizeof *e; i++) if ((size_t)snprintf(p, 256, "%s/%s.%s", dir, stem, e[i]) < 256 && rf_exists(p)) return true;
     return false;
 }
@@ -541,7 +541,7 @@ static lib_track_t *s_put;                   /* SERVE of them: the asker's */
 
 static uint8_t format_of(const char *suffix)
 {
-    static const struct { const char *s; uint8_t f; } k[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "mp4", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV } };
+    static const struct { const char *s; uint8_t f; } k[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "mp4", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV }, { "aif", MF_AIFF }, { "aiff", MF_AIFF }, { "aifc", MF_AIFF } };
     for (size_t i = 0; i < sizeof k / sizeof *k; i++) if (!strcasecmp(suffix, k[i].s)) return k[i].f;
     return MF_UNKNOWN;
 }

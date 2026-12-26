@@ -174,7 +174,7 @@ static const char *suffix_of(const char *proto)
 {
     static const struct { const char *mime, *s; } k[] = {
         { "audio/mpeg", "mp3" }, { "audio/mp3", "mp3" }, { "audio/x-mp3", "mp3" }, { "audio/x-mpeg", "mp3" }, { "audio/mp4", "m4a" }, { "audio/x-m4a", "m4a" }, { "audio/m4a", "m4a" }, { "audio/flac", "flac" }, { "audio/x-flac", "flac" },
-        { "audio/ogg", "ogg" }, { "audio/x-ogg", "ogg" }, { "application/ogg", "ogg" }, { "audio/opus", "opus" }, { "audio/wav", "wav" }, { "audio/x-wav", "wav" }, { "audio/wave", "wav" }, { "audio/vnd.wave", "wav" } };
+        { "audio/ogg", "ogg" }, { "audio/x-ogg", "ogg" }, { "application/ogg", "ogg" }, { "audio/opus", "opus" }, { "audio/wav", "wav" }, { "audio/x-wav", "wav" }, { "audio/wave", "wav" }, { "audio/vnd.wave", "wav" }, { "audio/aiff", "aiff" }, { "audio/x-aiff", "aiff" } };
     if (strncasecmp(proto, "http-get:", 9)) return NULL;
     const char *m = strchr(proto + 9, ':');
     if (!m) return NULL;

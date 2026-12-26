@@ -533,3 +533,7 @@ char *mp3_lyrics(bf_t *f)
     while (!w.timed && (n = id3v2(f, off, NULL, NULL, NULL, &w))) off += n;
     return w.text;
 }
+
+void id3_names(bf_t *f, uint32_t at, media_info_t *mi) { id3v2(f, at, mi, NULL, NULL, NULL); }
+int id3_cover(bf_t *f, uint32_t at, uint8_t **img, size_t *len) { id3v2(f, at, NULL, img, len, NULL); return *img ? 0 : -1; }
+char *id3_lyrics(bf_t *f, uint32_t at) { words_t w = { 0 }; id3v2(f, at, NULL, NULL, NULL, &w); return w.text; }

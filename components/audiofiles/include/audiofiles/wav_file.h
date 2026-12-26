@@ -47,6 +47,10 @@ typedef struct {
     char      title[128], artist[128], album[128], genre[64], recorded[32], source[64], place[64], from[16];
     bool      ours;              /* made by this deck */
     uint16_t  track_no;
+    bool      big;               /* AIFF: the samples are the other way round, see aiff_turn */
+    uint64_t  id3_at;            /* AIFF: where its ID3 tag is, 0: none */
 } wav_info_t;
 
 int      wav_parse(bf_t *f, wav_info_t *wi);           /* 0 = a WAV file we can read */
+int      aiff_parse(bf_t *f, wav_info_t *wi);          /* the same for AIFF, and AIFF-C that isn't compressed */
+void     aiff_turn(const wav_info_t *wi, uint8_t *samples, size_t frames);     /* as read from the file, to little endian */

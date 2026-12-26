@@ -50,6 +50,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!strcasecmp(dot, ".opus") || !strcasecmp(dot, ".ogg")) return MF_OPUS;
     if (!strcasecmp(dot, ".mp3")) return MF_MP3;
     if (!strcasecmp(dot, ".wav")) return MF_WAV;
+    if (!strcasecmp(dot, ".aif") || !strcasecmp(dot, ".aiff") || !strcasecmp(dot, ".aifc")) return MF_AIFF;
     if (!strcasecmp(dot, ".flac")) return MF_FLAC;
     if (s_made && !strcasecmp(dot, s_made->ext)) return MF_SCAPE;
     return MF_UNKNOWN;
@@ -869,7 +870,8 @@ static int pcm_info(const wav_info_t *w, media_info_t *mi)
 
 static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
 {
-    if (wav_parse(f, w) || pcm_info(w, mi)) return -1;
+    const bool aiff = mi->fmt == MF_AIFF;
+    if ((aiff ? aiff_parse(f, w) : wav_parse(f, w)) || pcm_info(w, mi)) return -1;
     if (w->placed) cm_from_mask(&mi->map, mi->channels, w->mask);
     else cm_default(&mi->map, mi->channels);
     memcpy(mi->title, w->title, sizeof mi->title);
@@ -882,6 +884,7 @@ static int wav_info(bf_t *f, wav_info_t *w, media_info_t *mi)
     mi->ours = w->ours;
     from_tag(mi, w->from, strlen(w->from));
     mi->track_no = w->track_no;
+    if (w->id3_at && w->id3_at < UINT32_MAX) id3_names(f, (uint32_t)w->id3_at, mi);
     return 0;
 }
 
@@ -942,7 +945,7 @@ static int flac_info(bf_t *f, flac_info_t *fi, wav_info_t *w, media_info_t *mi)
 
 static bool is_mp4(const media_info_t *mi) { return mi->fmt == MF_M4A || mi->fmt == MF_ALAC; }
 static bool is_ogg(const media_info_t *mi) { return mi->fmt == MF_OPUS || mi->fmt == MF_VORBIS; }
-static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt == MF_FLAC; }
+static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt == MF_AIFF || mi->fmt == MF_FLAC; }
 
 bool media_playable(const media_info_t *mi) { return mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
 
@@ -966,7 +969,7 @@ int media_probe(const char *path, media_info_t *mi)
         rc = ogg_parse(f, &o, mi);
         ogg_free(&o);
         mi->vorbis[0] = mi->vorbis[1] = NULL;
-    } else if (mi->fmt == MF_WAV) {
+    } else if (mi->fmt == MF_WAV || mi->fmt == MF_AIFF) {
         wav_info_t w;
         rc = wav_info(f, &w, mi);
     } else if (mi->fmt == MF_FLAC) {
@@ -989,10 +992,13 @@ char *media_lyrics(const char *path)
 {
     media_info_t mi = { .fmt = media_fmt_from_path(path) };
     char *t = NULL;
-    bf_t *f = mi.fmt == MF_MP3 || mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC ? bf_open(path, BF_READ) : NULL;
+    bf_t *f = mi.fmt == MF_MP3 || mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC || mi.fmt == MF_AIFF ? bf_open(path, BF_READ) : NULL;
     if (!f) return NULL;
     if (mi.fmt == MF_MP3) {
         t = mp3_lyrics(f);
+    } else if (mi.fmt == MF_AIFF) {
+        wav_info_t w;
+        if (!aiff_parse(f, &w) && w.id3_at && w.id3_at < UINT32_MAX) t = id3_lyrics(f, (uint32_t)w.id3_at);
     } else if (mi.fmt == MF_M4A) {
         mp4_t m;
         if (mp4_parse(f, &m, &mi, false) == 0 && m.lyr_len) t = text_of(m.moov + m.lyr_at, m.lyr_len);
@@ -1044,6 +1050,9 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         rc = s_made && s_made->cover(f, img, len) ? 0 : -1;
     } else if (mi.fmt == MF_MP3) {
         rc = mp3_cover(f, img, len);
+    } else if (mi.fmt == MF_AIFF) {
+        wav_info_t w;
+        if (!aiff_parse(f, &w) && w.id3_at && w.id3_at < UINT32_MAX) rc = id3_cover(f, (uint32_t)w.id3_at, img, len);
     } else if (mi.fmt == MF_FLAC) {
         flac_info_t fi;
         uint8_t *b = NULL;
@@ -1141,7 +1150,7 @@ media_reader_t *mr_open_from(bf_t *f, media_fmt_t fmt, media_info_t *mi_out)
         r->c.f = r->f;
         if (ogg_cursor_page(&r->c, r->o.audio_off)) goto fail;
     } else if (is_pcm(&r->mi)) {
-        if (r->mi.fmt == MF_WAV ? wav_info(r->f, &r->w, &r->mi) : flac_info(r->f, &r->fi, &r->w, &r->mi)) goto fail;
+        if (r->mi.fmt != MF_FLAC ? wav_info(r->f, &r->w, &r->mi) : flac_info(r->f, &r->fi, &r->w, &r->mi)) goto fail;
         r->pc = pconv_new(&r->w.fmt, 0, r->mi.channels);
         r->raw = malloc(WAV_BLOCK * pconv_div(&r->w.fmt) * wav_frame_bytes(&r->w.fmt));
         if (!r->pc || !r->raw) goto fail;
@@ -1207,6 +1216,7 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         if (n > left) n = (size_t)left;
         n = !n ? 0 : r->fl ? flac_read(r->fl, r->raw, n) : bf_read(r->f, r->raw, n * fb) / fb;
         if (!n) return left && !r->fl ? -1 : 0;
+        if (!r->fl) aiff_turn(&r->w, r->raw, n);
         r->pos_samples += n;
         *samples = (uint32_t)pconv_run(r->pc, r->raw, n, (int16_t *)(void *)buf);
         *len = *samples * r->mi.channels * sizeof(int16_t);

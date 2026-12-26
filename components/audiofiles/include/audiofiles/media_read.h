@@ -8,6 +8,7 @@
  *   .flac up to 8 channels and 24 bit (flac_file.c): comes out as .wav does; tags as in Opus, covers
  *   and one kind more whose sound is made while it is read, if the program has one (media_read_made below)
  *   .wav  PCM of any depth and rate (wav_file.c): comes out as 16 bit at 48 kHz or less
+ *   .aif  or .aiff, .aifc: the same in Apple's wrapping; tags, cover and lyrics from its ID3 tag
  * All channels of a file come out, with the speaker each is for (chan_mix.h mixes them to whatever
  * there is). Except ambisonics in Opus: only the first stream; and AAC with more than two, which the
  * decoder can't do: media_playable says so.
@@ -23,7 +24,7 @@
 extern "C" {
 #endif
 
-typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE, MF_ALAC, MF_VORBIS } media_fmt_t;     /* in the library's index: new ones at the end */
+typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE, MF_ALAC, MF_VORBIS, MF_AIFF } media_fmt_t;     /* in the library's index: new ones at the end */
 
 #define MEDIA_FRAME_MAX (32 * 1024)      /* a buffer for mr_read that every frame fits in: ALAC's are the big ones, 4096 samples */
 
@@ -74,7 +75,7 @@ typedef struct {
     bool        partial;
     bool        has_cover;
     /* only to be shown */
-    uint32_t    file_rate;       /* wav, flac, alac: in the file, sample_rate is what comes out; else 0 */
+    uint32_t    file_rate;       /* wav, aiff, flac, alac: in the file, sample_rate is what comes out; else 0 */
     uint16_t    kbps;            /* of the sound, on average; 0: unknown */
     bool        vbr;             /* mp3: it varies */
     uint8_t     bits;            /* wav, flac, alac */

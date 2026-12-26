@@ -551,7 +551,7 @@ static const char *song_type(void)
 {
     lib_track_t t;
     if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
-    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : "TYPE I";
+    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_AIFF ? "AIFF" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : "TYPE I";
 }
 
 static void refresh_type(void)
