@@ -559,6 +559,7 @@ static void parse_comments(const uint8_t *t, size_t n, media_info_t *mi, uint8_t
         else if (KEY("GENRE")) copy_str(mi->genre, sizeof mi->genre, v, val_len);
         else if (KEY("TAPEDECK_RECORDED") || (KEY("DATE") && !mi->date[0])) copy_str(mi->date, sizeof mi->date, v, val_len);
         else if (KEY("LOCATION")) copy_str(mi->place, sizeof mi->place, v, val_len);
+        else if (KEY("TAPEDECK_STEMS")) mi->stems = val_len == 12 && !memcmp(v, "music,vocals", 12);
         else if (KEY("TAPEDECK_FROM")) from_tag(mi, (const char *)v, val_len);
         else if (KEY("TAPEDECK_SOURCE")) copy_str(mi->source, sizeof mi->source, v, val_len);
         else if (KEY("TRACKNUMBER") || KEY("TRACKTOTAL") || KEY("TOTALTRACKS")) {
@@ -776,6 +777,11 @@ static int ogg_parse(bf_t *f, oggi_t *o, media_info_t *mi)
     o->audio_off = c.next_page;                          /* audio starts on a fresh page */
     o->tags_at = o->tags_len >= 16 && !memcmp(o->tags, "OpusTags", 8) ? 8 : o->tags_len;
     ogg_tags(o, mi, NULL, NULL);
+    if ((mi->stems = mi->stems && mi->channels == 4 && mi->streams == 2 && mi->coupled == 2)) {
+        mi->channels = 2;
+        mi->file_channels = 4;
+        cm_default(&mi->map, 2);
+    }
     ogg_length(f, o, mi);
     return 0;
 }

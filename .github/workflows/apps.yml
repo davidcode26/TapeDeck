@@ -28,10 +28,10 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
       - uses: actions/checkout@v7
         with:
           submodules: true                  # AudioPrints, in components/audioprints
-      - name: LVGL and the codecs' headers
+      - name: LVGL, the codecs' headers and Opus
         run: python3 tools/libs/fetch.py
       - name: Mac app
-        run: sh mac/build.sh -n && sh mac/folder_test/test.sh
+        run: sh mac/build.sh -n && sh mac/folder_test/test.sh && sh mac/opus_test/test.sh
       - name: Mac app, App Store
         if: ${{ !cancelled() }}   # each is tried, whatever the one before did
         run: sh mac/build.sh store -n

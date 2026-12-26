@@ -35,6 +35,7 @@ size_t   oo_tags_size(const rec_tags_t *tags);
 /* input_rate is informational (OpusHead), pre_skip = encoder lookahead in 48 kHz
  * samples. The OpusTags packet is padded to max(oo_tags_size(tags), tags_reserve), plus
  * OO_LABEL_ROOM for a name given later (tag_edit.h).
+ * tags->stems and 4 channels: two stereo streams (family 1), else
  * channels > 2: one mono stream per channel, with no particular place in the room (mapping family 255);
  * oo_write_packet then takes packets joined with oo_join. */
 oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, uint16_t pre_skip,

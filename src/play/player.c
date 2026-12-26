@@ -43,6 +43,7 @@ static const char *TAG = "player";
 #define POS_EVERY_MS   1000
 
 #include <stdatomic.h>
+#include "play/vocals.h"
 static _Atomic uint32_t s_looks = QUEUE_NONE;     /* the row asked for with player_look and not read yet */
 typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE, C_AGAIN, C_LOOK } cmd_kind_t;
 /* picks: C_PLAY and C_CHANGE, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
@@ -113,6 +114,7 @@ static int64_t      s_art_due;               /* its cover is to be read: once en
 static bool         s_art_later;             /* it has no cover, so far */
 
 static _Atomic bool s_file;                  /* the song that plays is read from a file, so it can be wound */
+static _Atomic bool s_stems;                 /* it has the voice apart */
 static uint32_t     s_lent_for = LIB_NONE;   /* the song during which the next one was asked for */
 static uint8_t      s_lent_bad;              /* songs in a row that no other Tape Deck gave out */
 
@@ -156,6 +158,23 @@ static fx_params_t  s_fx_now;
 static fx_t        *s_fx; static uint32_t s_fx_rate; static uint8_t s_fx_ch;
 static bool         s_fx_on;
 
+/* The voice, turned down: a file that has it apart does it in its decoder. A song that has a copy like that goes over into the copy. In the
+ * apps the voice of every other song is found while it plays, last thing before the effects: there the rate is always the same, and the
+ * sound goes on from one song to the next */
+static _Atomic uint8_t s_voice = 100;        /* the fader */
+static _Atomic uint32_t s_copy = LIB_NONE;   /* of the song that plays, on this card */
+static _Atomic uint32_t s_copy_on = LIB_NONE;            /* it is the file that is open */
+typedef enum { VOX_NONE, VOX_BUSY, VOX_HERE, VOX_CANT } vox_state_t;
+static _Atomic vox_state_t s_vox_state;      /* BUSY: vox_task has the two below */
+static vocals_t *s_vox; static uint32_t s_vox_rate;
+static bool      s_live;                     /* the sound goes through it */
+static uint32_t  s_live_held;                /* frames that are in there */
+static float     s_live_hushed;
+static bool      s_mix_same;                 /* what fades in is the same sound as what fades out */
+static int64_t   s_live_last;                /* when it was last needed */
+static int16_t  *s_live_voice; static size_t s_live_voice_cap;
+#define VOX_KEEP_US 60000000                 /* 110 MB: not for longer than that */
+
 /* ---- where it goes: a Bluetooth speaker, a USB one, or the one on the board ------------ */
 static const bt_src_link_t k_spk = { .codec = TD_CODEC_UNKNOWN, .sample_rate = SPK_RATE, .channels = 2 };
 static bt_src_link_t s_usb = { .codec = TD_CODEC_UNKNOWN };                /* filled in once it runs */
@@ -189,7 +208,7 @@ static uint32_t heard_in_ms(void)
 {
     const int64_t ahead = ahead_us();
     return (uint32_t)((ahead > 0 ? ahead / 1000 : 0) + SPEAKER_DELAY_MS +
-                      (s_out_rate ? s_fifo_n * 1000 / s_out_rate : 0));
+                      (s_out_rate ? (s_fifo_n + s_live_held) * 1000 / s_out_rate : 0));
 }
 
 static void post_state(td_play_state_t st)
@@ -296,8 +315,9 @@ static void load_art(const lib_track_t *t)
 static void close_track(void)
 {
     mr_close(s_cur.r);
-    s_file = false;
+    s_file = s_stems = false;
     s_cur_id = 0xFFFFFFFFu;
+    s_copy = s_copy_on = LIB_NONE;
     memset(&s_cur, 0, sizeof s_cur);
 }
 
@@ -313,7 +333,9 @@ static bool net_file(const lib_track_t *t, bool made, uint32_t from_ms, uint32_t
 static bool net_tune(uint32_t from_ms, uint32_t at)
 {
     static radio_file_t f;
-    if (!net_file(&s_cur.t, s_cur.made, from_ms, at, &f)) return false;
+    static lib_track_t t;
+    if (s_copy_on != LIB_NONE && !library_get(s_copy_on, &t)) return false;
+    if (!net_file(s_copy_on != LIB_NONE ? &t : &s_cur.t, s_cur.made, from_ms, at, &f)) return false;
     s_net_next = LIB_NONE;
     s_net_fresh = true;
     s_net_at = at;
@@ -325,11 +347,31 @@ static bool net_tune(uint32_t from_ms, uint32_t at)
     return true;
 }
 
+/* The song's copy with the voice apart, if its file is on this card; or the music server's, of a song that comes from there too */
+static uint32_t copy_of(uint32_t id)
+{
+    const uint32_t k = library_karaoke(id);
+    if (k == LIB_NONE || !library_served(k)) return k;
+    return k != id && library_served(id) && !library_lent(id) ? k : LIB_NONE;
+}
+
+/* The server's copy can't be had, or hasn't got the voice apart: the song itself, then */
+static bool copy_left(void)
+{
+    if (!s_cur.net || s_copy_on == LIB_NONE) return false;
+    s_copy = s_copy_on = LIB_NONE;
+    s_cur.made = s_cur.mi.stems = s_stems = false;
+    return net_tune(s_pos_ms, 0);
+}
+
 /* The next song, while this one still plays: then there is no gap */
 static void net_ahead(void)
 {
     if (s_radio || s_net_next != LIB_NONE || (s_cur.net ? radio_state() != RADIO_DONE : !s_cur.mi.duration_ms || s_pos_ms + NET_AHEAD_MS < s_cur.mi.duration_ms)) return;
-    const uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
+    const uint32_t p = queue_next(app_settings()->repeat, false);
+    uint32_t id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
+    const uint32_t copy = s_voice < 100 && id != LIB_NONE ? copy_of(id) : LIB_NONE;
+    if (copy != LIB_NONE) id = copy;                          /* if that is a file it isn't the tuner's */
     static lib_track_t t;
     static radio_file_t f;
     if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, false, 0, 0, &f)) return;
@@ -360,6 +402,19 @@ static void lent_ahead(void)
 
 static void tail_out(void);
 
+static bool open_copy(void)
+{
+    static lib_track_t t;
+    if (s_copy == LIB_NONE || library_served(s_copy)) return false;
+    s_copy_on = s_copy;                                       /* said before looking, as s_cur_id is */
+    if (library_get(s_copy, &t) && (s_cur.r = mr_open(t.path, &s_cur.mi)) && s_cur.mi.stems) { net_off(); return true; }
+    mr_close(s_cur.r);
+    s_cur.r = NULL;
+    s_cur.mi = (media_info_t){ 0 };
+    s_copy = s_copy_on = LIB_NONE;
+    return false;
+}
+
 /* opens queue entry qpos; false if unreadable */
 static bool open_track(uint32_t qpos, bool announce)
 {
@@ -374,12 +429,15 @@ static bool open_track(uint32_t qpos, bool announce)
      * this one, then deletes the file */
     s_cur_id = id;
     if (!library_get(id, &s_cur.t)) { close_track(); return false; }
-    if (s_cur.t.served && !library_lent(id)) {
+    s_copy = copy_of(id);
+    if (s_voice < 100 && open_copy()) { }
+    else if (s_cur.t.served && !library_lent(id)) {
         s_cur.net = true;
+        if (s_voice < 100) s_copy_on = s_copy;                /* the server's: no other is left here */
         /* what it really is shows when it comes */
         s_cur.mi = (media_info_t){ .fmt = s_cur.t.format ? (media_fmt_t)s_cur.t.format : MF_MP3, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
         cm_default(&s_cur.mi.map, 2);
-        if (s_net_next == id && !s_net_busy) {                /* it is on its way already */
+        if (s_net_next == (s_copy_on != LIB_NONE ? s_copy_on : id) && !s_net_busy) {                /* it is on its way already */
             s_net_next = LIB_NONE;
             s_net_at = 0;
             s_net_fresh = s_net_busy = true;
@@ -413,6 +471,7 @@ static bool open_track(uint32_t qpos, bool announce)
     }
     const bt_src_link_t *l = out_link();
     s_file = s_cur.r != NULL;
+    s_stems = s_cur.mi.stems;
     if (s_file) s_lent_bad = 0;
     s_cur.pass = can_pass(&s_cur.mi, l);
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
@@ -475,6 +534,7 @@ static void plan(uint8_t ch)
     if (in->n != ch) { cm_default(&odd, ch); in = &odd; }        /* the decoder knows better: mono AAC with a hidden stereo part */
     cm_map_t mid;
     if (s_fx) cm_default(&mid, s_fx_ch);
+    else if (s_live) cm_default(&mid, 2);
     else mid = in->n <= s_out_map.n ? *in : s_out_map;           /* resample as few as possible */
     if (s_planned && cm_same(in, &s_in_map) && cm_same(&mid, &s_mid_map)) return;
     s_in_map = *in;
@@ -489,9 +549,9 @@ static void mix_tail(int16_t *b, size_t frames)
 {
     const size_t in = s_out_rate / 1000 * FADE_IN_MS;
     for (; frames && s_mix_at < s_mix_n; frames--, s_mix_at++) {
-        const float up = s_mix_at < in ? (float)s_mix_at / (float)in : 1;
+        float up = s_mix_at < in ? (float)s_mix_at / (float)in : 1;
         float down = s_mix_at < s_tail_n ? 1 - (float)s_mix_at / (float)s_tail_n : 0;
-        down *= down;
+        if (s_mix_same) up = 1 - down; else down *= down;
         const int16_t *old = s_tail + s_mix_at * s_out_ch;
         for (int c = 0; c < s_out_ch; c++, b++) {
             const float v = (float)*b * up + (down > 0 ? (float)old[c] * down : 0);
@@ -501,14 +561,54 @@ static void mix_tail(int16_t *b, size_t frames)
     if (s_mix_at >= s_mix_n) s_mix_n = 0;
 }
 
-/* in the middle layout, at the output rate; may be changed */
-static void fifo_push(int16_t *pcm, size_t frames)
+static void fifo_put(int16_t *pcm, size_t frames)
 {
     if (s_fifo_n + frames > s_fifo_cap) frames = s_fifo_cap - s_fifo_n;
     if (s_fx) fx_process(s_fx, pcm, frames);
     cm_run(s_cm_out, pcm, frames, s_fifo + s_fifo_n * s_out_ch);
     if (s_mix_n && !s_swap) mix_tail(s_fifo + s_fifo_n * s_out_ch, frames);
     s_fifo_n += frames;
+}
+
+/* ---- the voice of a song that hasn't got it apart ---- */
+static void live_reset(void)                                 /* other sound follows */
+{
+    if (s_live && s_live_held) vocals_reset(s_vox);
+    s_live_held = 0;
+}
+static bool live_wanted(void) { return !s_radio && !s_cur.mi.stems && (s_voice < 100 || s_live_hushed > 0); }
+
+static void live_push(int16_t *pcm, size_t frames)
+{
+    if (!grow(&s_live_voice, &s_live_voice_cap, frames * 2)) { s_live = false; s_live_held = 0; fifo_put(pcm, frames); return; }
+    const size_t got = vocals_split(s_vox, pcm, frames, pcm, s_live_voice);
+    s_live_held += (uint32_t)(frames - got);
+    stems_mix(pcm, s_live_voice, 2, got, s_out_rate, stems_hush(s_voice), &s_live_hushed, pcm);
+    if (got) fifo_put(pcm, got);
+}
+/* What is in there still comes out: as much silence goes in */
+static void live_flush(void)
+{
+    static int16_t none[2 * 512];
+    if (!s_live || !s_live_held) return;
+    for (uint32_t left = vocals_late(s_vox), n; left; left -= n) {
+        n = left < 512 ? left : 512;
+        memset(none, 0, sizeof none);
+        live_push(none, n);
+        if (!s_live) return;
+    }
+    live_reset();
+}
+
+/* in the middle layout, at the output rate; may be changed */
+static void fifo_push(int16_t *pcm, size_t frames)
+{
+    if (s_live && !s_wind_dir) {
+        if (live_wanted()) { live_push(pcm, frames); return; }
+        live_flush();
+        s_live = false;
+    }
+    fifo_put(pcm, frames);
 }
 
 /* PCM at that rate → resample → FIFO */
@@ -716,15 +816,18 @@ static void net_info(const radio_info_t *i)
 {
     const uint32_t ms = s_cur.mi.duration_ms;
     s_net_fresh = false;
+    if (!i->mi.stems && copy_left()) return;
     s_cur.mi = i->mi;
     if (!s_cur.mi.duration_ms) s_cur.mi.duration_ms = ms;
     s_cur.rate = s_cur.mi.sample_rate;
     s_cur.end = s_cur.mi.total_samples;
     landed(i->from_ms, i->raw, i->exact, i->at_ms);
     s_air.rate = 0;                                           /* should an MP3 come after all */
-    if (decoder_open(&s_dec, &s_cur.mi)) return;
+    s_stems = s_cur.mi.stems;
+    if (decoder_open(&s_dec, &s_cur.mi) || copy_left()) return;
     ESP_LOGW(TAG, "no decoder for this song: as an MP3");
     s_cur.made = true;
+    s_stems = false;
     net_tune(s_pos_ms, 0);
 }
 
@@ -746,9 +849,12 @@ static radio_got_t net_take(void)
     s_net_bad = 0;
     if (f.codec != AIR_NONE && (s_net_fresh || f.codec != s_air.codec || f.rate != s_air.rate || f.ch != s_air.ch)) {
         const bool other = !s_net_fresh && s_air.rate && f.rate != s_air.rate;
+        if (copy_left()) return RADIO_NOTHING;
         s_net_fresh = false;
         s_cur.made = true;
         s_air = f;
+        s_cur.mi.stems = s_stems = false;
+        s_cur.mi.streams = 0;
         s_cur.mi.fmt = f.codec == AIR_MP3 ? MF_MP3 : MF_M4A;
         s_cur.mi.sample_rate = f.rate;
         s_cur.mi.channels = s_cur.mi.file_channels = f.ch;
@@ -790,6 +896,7 @@ static void wind_start(int dir)
         flush_pkt();
     }
     s_fifo_n = 0;
+    live_reset();
     s_wind_from = s_pos_ms;
     s_wind_dir = (int8_t)dir;
 }
@@ -843,6 +950,19 @@ static bool wind_pump(void)
     return true;
 }
 
+/* The end of the tape */
+static void last_out(void)
+{
+    live_flush();
+    while (s_fifo_n > s_enc_frame_samples) encode_one();
+    if (s_fifo_n) {                                           /* pad the final frame with silence */
+        memset(s_fifo + s_fifo_n * s_out_ch, 0, (s_enc_frame_samples - s_fifo_n) * s_out_ch * sizeof(int16_t));
+        s_fifo_n = s_enc_frame_samples;
+        encode_one();
+    }
+    flush_pkt();
+}
+
 /* Produce and send roughly one packet's worth. Returns false at the end of the queue. */
 static bool pump(void)
 {
@@ -867,11 +987,12 @@ static bool pump(void)
             const radio_got_t got = net_take();
             if (got == RADIO_END) {
                 s_net_busy = false;
-                if (!advance(false)) { flush_pkt(); return false; }
+                if (!advance(false)) { last_out(); return false; }
                 if (s_cur.pass) s_fifo_n = 0;
                 if (!s_cur.net) return true;                  /* a file, or one that is waited for */
                 if (!radio_any() && radio_state() == RADIO_OFF) return true;      /* the loop says why */
             } else if (got == RADIO_NOTHING) {
+                live_flush();
                 flush_pkt();
                 s_radio_go = false;
                 s_radio_need = RADIO_AGAIN_MS;
@@ -915,16 +1036,10 @@ static bool pump(void)
         (void)prev_mode;
         if (!advance(false)) {
             if (s_swap) swap_in();
-            while (s_fifo_n > s_enc_frame_samples) encode_one();
-            if (s_fifo_n) {                                   /* pad the final frame with silence */
-                memset(s_fifo + s_fifo_n * s_out_ch, 0, (s_enc_frame_samples - s_fifo_n) * s_out_ch * sizeof(int16_t));
-                s_fifo_n = s_enc_frame_samples;
-                encode_one();
-            }
-            flush_pkt();
+            last_out();
             return false;
         }
-        if (s_cur.net || s_cur.wait) return true;
+        if (s_cur.net || s_cur.wait) { if (s_cur.wait) live_flush(); return true; }
         if (s_cur.pass) {                                     /* next file can pass through */
             s_fifo_n = 0;                                     /* (drops < 1 frame of the previous tail) */
             return true;
@@ -1000,8 +1115,11 @@ static void reset_output(void)
 }
 
 /* Before another song, or another place in this one: while it plays, the output goes on as if nothing had happened, and
- * the next fractions of a second are kept to fade out. AAC that goes to the speaker as it is can't be: it is just cut. */
-static void leave_song(void)
+ * the next fractions of a second are kept to fade out. AAC that goes to the speaker as it is can't be: it is just cut.
+ * soon: what waits at the board's own speaker isn't waited for */
+static void leave_song_as(bool soon);
+static void leave_song(void) { s_mix_same = false; leave_song_as(true); live_reset(); }
+static void leave_song_as(bool soon)
 {
     if (s_state != TD_PLAY_PLAYING || !s_have_enc || s_restarted || !out_streaming() || s_radio) { reset_output(); return; }
     if (s_swap) { s_fifo_n = 0; vu_reset(); if (s_rs) rs_reset(s_rs); return; }              /* skipped before it was heard: the one before still waits there */
@@ -1025,7 +1143,7 @@ static void leave_song(void)
     s_fifo_n = 0;
     s_mix_at = 0;
     s_mix_n = want;
-    s_swap = s_local && spk_out_selected() && !usb_spk_selected();
+    s_swap = soon && s_local && spk_out_selected() && !usb_spk_selected();
     if (s_swap) vu_reset();
     if (s_rs) rs_reset(s_rs);
 }
@@ -1061,6 +1179,7 @@ static void halt(void)
     decoder_close(&s_dec);
     if (s_fx) fx_reset(s_fx);
     reset_output();
+    live_reset();
     out_stop();
     s_pos_ms = 0;
 }
@@ -1074,6 +1193,7 @@ static void stop_all(void)
 static void net_seek(uint32_t ms, uint32_t at)
 {
     reset_output();
+    live_reset();
     s_cur.skip = s_cur.end = 0;
     s_cur.in_samples = (uint64_t)ms * s_cur.rate / 1000;
     decoder_reset(&s_dec);
@@ -1095,6 +1215,7 @@ static void seek_to(uint32_t ms)
     if (s_cur.wait) s_pos_ms = ms;                            /* it begins there */
     if (!s_cur.r) return;
     reset_output();
+    live_reset();
     seek_song(ms);
 }
 
@@ -1119,6 +1240,63 @@ static void seek_song(uint32_t ms)                           /* a file; what was
     uint32_t p = s_pos_ms;
     td_post(TD_EVT_PLAYBACK_POS, &p, sizeof p);
 }
+
+/* ---- the voice, turned down ---------------------------------------------------------------- */
+/* Over into the copy that has it apart, where the sound that is made next belongs. That is a while before it is heard, so nothing jumps.
+ * The server's copy has to come first: a jump, to where what is made already ends */
+static void to_copy(void)
+{
+    const uint32_t made = s_out_rate ? (uint32_t)((s_fifo_n + s_live_held) * 1000 / s_out_rate) : 0, at = s_pos_ms > made ? s_pos_ms - made : 0;
+    if (library_served(s_copy)) {
+        flush_pkt();
+        s_copy_on = s_copy;
+        s_cur.made = s_live = false;
+        seek_to(at);
+        return;
+    }
+    leave_song_as(false);
+    s_mix_same = true;
+    live_reset();
+    s_live = false;
+    if (!open_track(queue_pos(), false)) { if (!advance(true)) stop_all(); return; }
+    if (s_cur.r) seek_song(at); else seek_to(at);
+}
+
+static void vox_task(void *arg)                              /* it takes up to a second */
+{
+    const uint32_t rate = (uint32_t)(uintptr_t)arg;
+    vocals_close(s_vox);
+    s_vox_rate = rate;
+    s_vox = rate ? vocals_open(rate) : NULL;
+    s_vox_state = s_vox ? VOX_HERE : rate ? VOX_CANT : VOX_NONE;
+    vTaskDelete(NULL);
+}
+static void vox_ask(uint32_t rate)                           /* 0: not needed any more */
+{
+    const vox_state_t was = s_vox_state;
+    s_vox_state = VOX_BUSY;
+    if (xTaskCreatePinnedToCore(vox_task, "vocals", 4096, (void *)(uintptr_t)rate, 3, NULL, 0) != pdPASS) s_vox_state = was;
+}
+
+static void voice_poll(void)
+{
+    decoder_voice(&s_dec, s_voice);
+    const bool song = has_track() && !s_cur.wait && !s_wind_dir && s_state != TD_PLAY_STOPPED;
+    if (s_voice < 100 && song && s_copy != LIB_NONE && s_copy_on == LIB_NONE && !s_cur.mi.stems) to_copy();
+    if (!vocals_here() || s_vox_state == VOX_BUSY) return;
+    const bool want = song && s_voice < 100 && !s_radio && !s_cur.mi.stems && s_out_ch >= 2 && s_out_rate;
+    const int64_t now = esp_timer_get_time();
+    if (song && (want || s_live)) s_live_last = now;
+    if (s_live && s_vox_rate != s_out_rate) { s_live = false; s_live_held = 0; }      /* another speaker */
+    if (want && !s_live) {
+        if (s_vox_state == VOX_NONE || s_vox_rate != s_out_rate) vox_ask(s_out_rate);
+        else if (s_vox_state == VOX_HERE) { vocals_reset(s_vox); s_live_held = 0; s_live_hushed = 0; s_live = true; }
+    } else if (!want && s_vox_state == VOX_HERE && now - s_live_last > VOX_KEEP_US) { s_live = false; s_live_held = 0; vox_ask(0); }
+}
+
+void player_voice(int level) { s_voice = (uint8_t)(level < 0 ? 0 : level > 100 ? 100 : level); }
+bool player_can_voice(void) { return s_stems || s_copy != LIB_NONE || (vocals_here() && !s_radio && s_vox_state != VOX_CANT); }
+uint32_t player_copy_id(void) { return s_copy_on; }
 
 /* ---- effects ------------------------------------------------------------------------------ */
 static void fx_ready(void)                                   /* one for the output as it is now */
@@ -1314,6 +1492,7 @@ static void handle(const cmd_t *c)
         break;
     case C_AGAIN:                                 /* the library has other songs: those the tape takes come in, those that are gone leave */
         if (has_track()) s_leaves = !change_queue();
+        if (has_track() && s_copy_on == LIB_NONE) s_copy = copy_of(s_cur.t.id);
         break;
     case C_CHANGE:
         if (!has_track() || !s_list) { pick_free(c->picks, c->n); break; }
@@ -1344,6 +1523,7 @@ static void net_gave_up(void)
     strlcpy(no.title, s_cur.t.title, sizeof no.title);
     reset_output();
     s_net_busy = false;
+    if (copy_left()) return;
     no.over = !on || ++s_net_bad >= 5 || !advance(false);     /* not a whole library the server can't convert */
     if (no.over) { s_net_bad = 0; stop_all(); }
     td_post(TD_EVT_PLAYBACK_CANT, &no, sizeof no);
@@ -1388,10 +1568,11 @@ static void player_task(void *arg)
         if (!s_wind_want) wind_end();
         bool playing = (has_track() || s_radio) && s_state != TD_PLAY_PAUSED && s_state != TD_PLAY_STOPPED;
         if (fx_poll()) s_have_enc = false;
+        voice_poll();
         if (s_restarted) { s_restarted = false; s_have_enc = false; }
         bool streaming = out_streaming();
         const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
-        TickType_t wait = portMAX_DELAY;
+        TickType_t wait = vocals_here() && s_vox_state != VOX_NONE && s_vox_state != VOX_CANT ? pdMS_TO_TICKS(1000) : portMAX_DELAY;
         if (playing && s_cur.wait) {
             s_lead_ms = INT32_MAX;
             if (lent_came()) continue;

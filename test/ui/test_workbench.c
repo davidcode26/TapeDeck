@@ -71,6 +71,10 @@ static void effects(void)
     tap_text("BACK"); run(300);
     s_njobs = 0;
     tap(MID(270), 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH); shot("work_speech");
+#ifdef TD_VOCALS
+    s_njobs = 0;
+    tap_text("KARAOKE"); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_VOCALS && strstr(s_jobs[0].src, "Analog Hearts")); shot("work_karaoke");
+#endif
 
     ui_show_deck(); run(400); OK(!s_fx_on);                          /* not heard once one has left */
     ui_show_workbench(); run(500);

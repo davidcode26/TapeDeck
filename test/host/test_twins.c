@@ -180,6 +180,31 @@ int main(int argc, char **argv)
     library_serve_begin(); CHECK(library_serve(&sv, 1) == 1); library_serve_end();
     CHECK(songs(LIB_BY_SONG, NULL) == n && library_files(library_find(at("z/b.flac")), &g) == 4 && library_served(g[3])); free(g);
     { lib_track_t *u = malloc(sizeof *u); CHECK(library_get(library_find(sv.path), u) && u->plays == before); free(u); }
+    /* a karaoke copy: the same song, known by its names; beside it nowhere but on its own shelf, and it plays when it is asked for or alone */
+    n = songs(LIB_BY_SONG, NULL);
+    const uint32_t albums = songs(LIB_BY_ALBUM, NULL), from = songs(LIB_BY_ORIGIN, NULL);
+    make("c/Blue live.karaoke.flac", true, 60010, OURS("Blue", "Miles", "Kind" MEDIA_KARAOKE, .from = "karaoke")); make("k/Solo.karaoke.flac", true, 24000, OURS("Solo", "Miles", "Kind" MEDIA_KARAOKE, .from = "karaoke"));
+    CHECK(library_scan(NULL) == 0 && !strcmp(track("c/Blue live.wav"), track("c/Blue live.karaoke.flac")) && strcmp(track("z/b.flac"), track("c/Blue live.karaoke.flac")));
+    for (int k = 0; k < 2; k++) {                                              /* as it came, and from the tables */
+        const uint32_t live = library_find(at("c/Blue live.wav")), sung = library_find(at("c/Blue live.karaoke.flac")), solo = library_find(at("k/Solo.karaoke.flac"));
+        CHECK(library_files(live, &g) == 2 && g[0] == live && g[1] == sung); free(g);
+        CHECK(library_karaoke(live) == sung && library_karaoke(sung) == sung && library_karaoke(library_find(at("z/b.flac"))) == LIB_NONE && library_aside(sung) && !library_aside(solo) && !library_aside(live));
+        CHECK(!strcmp(library_from_name(sung), "Karaoke") && !strcmp(library_from_name(live), "Imported"));
+        CHECK(songs(LIB_BY_SONG, NULL) == n + 1 && songs(LIB_BY_ALBUM, NULL) == albums + 1 && songs(LIB_BY_ORIGIN, NULL) == from + 2);
+        lib_all_t *a = library_by(LIB_BY_ORIGIN); uint32_t id, nk = 0; while (library_all_next(a, &id)) nk += !strcmp(library_from_name(id), "Karaoke"); library_all_free(a); CHECK(nk == 2);
+        a = library_by(LIB_BY_ALBUM); nk = 0; while (library_all_next(a, &id)) nk += !strcmp(library_from_name(id), "Karaoke"); library_all_free(a); CHECK(nk == 1);
+        n = library_queue(q, 16, false, 0, sung); nk = 0; for (uint32_t i = 0; i < n; i++) nk += q[i] == live || q[i] == sung; CHECK(nk == 1); n = songs(LIB_BY_SONG, NULL) - 1;
+        library_unserve(); CHECK(library_init_at(lib, idx) == 0);
+        library_serve_begin(); CHECK(library_serve(&sv, 1) == 1); library_serve_end();
+    }
+    CHECK(!remove(at("c/Blue live.wav")) && library_scan(NULL) == 0 && !library_aside(library_find(at("c/Blue live.karaoke.flac"))) && songs(LIB_BY_SONG, NULL) == n + 1);
+    /* a server's, known by the name of its album: beside the server's own song */
+    lib_track_t so[2] = { sv, sv }; so[0].mtime = so[1].mtime = 100; so[1].format = MF_OPUS; so[1].size = 9; snprintf(so[1].path, sizeof so[1].path, LIB_SERVED "k/2");
+    for (int i = 0; i < 2; i++) { snprintf(so[i].title, sizeof so[i].title, "Far"); snprintf(so[i].album, sizeof so[i].album, "Off%s", i ? MEDIA_KARAOKE : ""); so[i].path[strlen(so[i].path) - 1] += 5; }
+    library_serve_begin(); CHECK(library_serve(so, 2) == 2); library_serve_end();
+    CHECK(library_find(so[0].path) != LIB_NONE && library_find(so[1].path) != LIB_NONE); CHECK(!strcmp(library_from_name(library_find(so[1].path)), "Karaoke"));
+    CHECK(library_files(library_find(so[0].path), &g) == 2); free(g);
+    CHECK(library_karaoke(library_find(so[0].path)) == library_find(so[1].path)); CHECK(library_aside(library_find(so[1].path)));
     CHECK(history_clear() && history_month(2026, 12, &m) && !m.n); history_month_free(&m);
     puts("test_twins OK");
     return 0;

@@ -91,6 +91,8 @@ static bool is(const pick_t *p, const char *name) { return p->part ? search_same
 static bool takes(const pick_t *p, uint32_t id)
 {
     char t[LIB_TITLE_MAX], all[3 * LIB_TITLE_MAX + 4];
+    /* a karaoke copy beside its song: only who asks for those, for its own album, or for this very one */
+    if ((p->by == PICK_ALL || p->by == PICK_ARTIST || p->by == PICK_GENRE || p->by == PICK_TITLE || p->by == PICK_ANY || (p->by == PICK_ALBUM && p->part)) && library_aside(id)) return false;
     switch (p->by) {
     case PICK_ALL:    return true;
     case PICK_ARTIST: return is(p, library_text(id, LIB_ARTIST));
@@ -202,7 +204,8 @@ static bool whole_takes(const pick_t *p, uint32_t n, const bits_t *b, const ex_t
     for (uint32_t k = 0; k < n; k++) if (!p[k].except && !named(&p[k]) && takes(&p[k], id)) return true;
     return false;
 }
-static lib_all_t *ordered(const pick_t *p, uint32_t n) { return n && p[0].order ? library_by((lib_by_t)(p[0].order - 1)) : NULL; }
+static lib_all_t *every(void) { lib_all_t *a = library_all(false, LIB_NONE); library_all_aside(a); return a; }      /* takes() has the say */
+static lib_all_t *ordered(const pick_t *p, uint32_t n) { lib_all_t *a = n && p[0].order ? library_by((lib_by_t)(p[0].order - 1)) : NULL; library_all_aside(a); return a; }
 
 struct picked { const pick_t *p; uint32_t n, at, i, nl, one; bool open; ex_t ex; bits_t bits; lib_all_t *all; uint32_t *list; uint8_t *had, *has; uint32_t room; };      /* had: a bit for each song of the picks before this one; has: of this one */
 
@@ -260,7 +263,7 @@ bool picked_next(void *picked, uint32_t *id)
             else if (p->by == PICK_SONGS) { c->list = p->ids; c->nl = p->n; }
             else if (loaded(p)) c->nl = songs_of(p, &c->list);
             else if (one(p)) { c->one = one_of(p); c->list = &c->one; c->nl = c->one != LIB_NONE; }
-            else c->all = library_all(false, LIB_NONE);
+            else c->all = every();
         }
         if (c->all) {
             library_reading(true);
@@ -286,7 +289,7 @@ pick_view_t *pick_view(const pick_t *p, bool reverse)
     if (!pick_named(&v->p, (pick_by_t)p->by, p->text, p->dir)) { free(v); return NULL; }
     v->p.part = p->part;
     v->p.key = p->key;                  /* by what songs have; a list or a tape is one already */
-    if (!(v->all = library_all(false, LIB_NONE))) { pick_drop(&v->p); free(v); return NULL; }
+    if (!(v->all = every())) { pick_drop(&v->p); free(v); return NULL; }
     if (reverse) library_all_end(v->all);
     return v;
 }
@@ -345,7 +348,7 @@ static void view_at(picks_view_t *v, uint32_t k, bool end)
     if (k >= v->n) return;
     if (end) at_back(v); else at_front(v);
     if (lst(v, k)) { v->i = end ? v->nl[k] : 0; return; }      /* one that leaves out is gone through as a list of none */
-    if ((v->all = v->ord ? ordered(v->p, v->pn) : library_all(false, LIB_NONE)) && end) library_all_end(v->all);
+    if ((v->all = v->ord ? ordered(v->p, v->pn) : every()) && end) library_all_end(v->all);
 }
 
 picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse)
@@ -582,6 +585,7 @@ pick_rows_t *pick_rows(lib_by_t by, const pick_t *all, uint32_t n)
     v->n = n;
     if (n && !(v->all = pick_copy(all, n))) { free(v); return NULL; }
     if (!(v->a = library_by(by))) { pick_free(v->all, n); free(v); return NULL; }
+    if (n) library_all_aside(v->a);
     return v;
 }
 

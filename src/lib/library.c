@@ -962,7 +962,7 @@ static void sorted_insert(uint32_t id)
  * searched and merged without a look at the songs. Songs that came or changed since the tables were written are in the three lists
  * in memory, and their rows in the tables, if they have any, are passed over: a song is in the tables if it has a name (entry_t.name,
  * its row in titles.tbl). All three are written together, and say so with the same number at their head. */
-#define LISTS_HEAD 0x364C4454u                    /* "TDL6" */
+#define LISTS_HEAD 0x374C4454u                    /* "TDL7" */
 #define LISTS_MOST(n) (32 + (n) / 64)             /* so many songs wait in memory before the lists are written anew */
 #define RUN_MAX 32                                /* files of one song that are looked at */
 static const char *const s_list_file[LISTS] = { "order.tbl", "titles.tbl", "tracks.tbl", "albums.tbl", "genres.tbl", "origins.tbl", "files.tbl", "paths.tbl" };
@@ -973,6 +973,8 @@ static bool s_lists_bad;                          /* a table couldn't be read: s
 
 static bool listed(uint32_t id) { return id < s_slots && E(id)->name && !(E(id)->flags & F_DEAD); }
 static bool lossless(const entry_t *e) { return e->of->format == MF_FLAC || e->of->format == MF_WAV || e->of->format == MF_ALAC; }
+
+static bool apart(const entry_t *e) { return e->of->from == FROM_KARAOKE; }                 /* music and voice */
 
 static void add_name(flow_new_t *x, const char *s)           /* as cmp_str reads it */
 {
@@ -1000,6 +1002,7 @@ static void list_row(int kind, uint32_t id, const char *title, flow_new_t *x)
     flow_new(x, 0, id, 0);
     if (kind == BY_TRACK) {                       /* cmp_tracks */
         flow_add_num(x, (e->flags & F_SERVED) != 0);
+        flow_add_num(x, apart(e));
         flow_add_num(x, (e->flags & F_PARTIAL) != 0);
         flow_add_num(x, !lossless(e));
         flow_add_num(x, (uint64_t)UINT16_MAX - waiting_kbps(id));
@@ -1357,7 +1360,7 @@ static uint32_t take_as(const lib_track_t *t, take_how_t how, uint32_t at, uint3
     entry_t e = { .track_no = t->track_no,
                   .flags = (uint8_t)((t->has_art ? F_ART : 0) | (t->partial ? F_PARTIAL : 0) | (t->ours ? F_OURS : 0) | (t->served ? F_SERVED : 0) | (at ? F_CARD : 0)), .seen = t->served ? s_serve_pass : s_pass };
     shared_t of = { .sample_rate = t->sample_rate, .track_total = t->track_total, .channels = t->channels, .format = t->format,
-                    .from = t->served ? FROM_SERVER : t->format == MF_SCAPE ? FROM_SCAPE : t->from };      /* older indexes have them as imported */
+                    .from = t->served ? t->format == MF_OPUS && t->album[media_album_len(t->album)] ? FROM_KARAOKE : FROM_SERVER : t->format == MF_SCAPE ? FROM_SCAPE : t->from };      /* older indexes have them as imported */
     _Atomic uint32_t *slots = t->served ? &s_served_slots : &s_slots;
     const uint32_t id = as != LIB_NONE ? as : *slots + (t->served ? SERVED_ID : 0);
     entry_t **b = &s_blk[id / BLOCK % (2 * MAX_BLOCKS)];
@@ -1438,6 +1441,13 @@ static void set_track(uint32_t id, const song_id_t *track, uint32_t origin)
     put_more(id, &m);
 }
 
+/* The album a song is of: a karaoke copy is the same song as the one it was made from */
+static const char *album_of(const entry_t *e, char *b)
+{
+    snprintf(b, LIB_TITLE_MAX, "%.*s", apart(e) ? (int)media_album_len(e->of->album) : LIB_TITLE_MAX, e->of->album);
+    return b;
+}
+
 /* one of the same names that is the same song: the first such */
 typedef struct { uint32_t id; } twin_t;
 static bool twin_of(uint32_t other, void *arg)
@@ -1445,7 +1455,8 @@ static bool twin_of(uint32_t other, void *arg)
     const twin_t *w = arg;
     const entry_t *e = E(w->id), *b = E(other);
     more_t m;
-    if (other == w->id || cmp_str(b->of->album, e->of->album)) return true;
+    char x[LIB_TITLE_MAX], y[LIB_TITLE_MAX];
+    if (other == w->id || cmp_str(album_of(b, x), album_of(e, y))) return true;
     if (no_track(b) || b->of->format == MF_SCAPE || (b->flags & F_OURS && b->of->from == FROM_LIVE)) return true;
     if (!(b->song == e->song || (!((b->flags | e->flags) & F_PARTIAL) && as_long(other, w->id)))) return true;
     if (more_of(other, &m)) join_song(w->id, &m);
@@ -1457,12 +1468,13 @@ static void give_track(uint32_t id, const char *when)
 {
     const entry_t *e = E(id);
     more_t m;
+    char al[LIB_TITLE_MAX];
     if (!more_of(id, &m)) return;
     const bool ours = e->flags & F_OURS, name = named(e, m.title);
     if (!ours || (name && e->of->from != FROM_LIVE)) when = "";                    /* two takes of one song by its name are two recordings */
     const bool chance = e->of->format == MF_SCAPE || !(name || when[0] || (ours && m.title[0] == '2' && m.title[4] == '-') || e->flags & F_SERVED);
     if (chance) song_id_random(&m.track);
-    else song_id_of(&m.track, m.title, name || !(e->flags & F_SERVED) ? e->of->artist : m.path, e->of->album, when, m.duration_ms);
+    else song_id_of(&m.track, m.title, name || !(e->flags & F_SERVED) ? e->of->artist : m.path, album_of(e, al), when, m.duration_ms);
     if (!put_more(id, &m) || chance || !name || when[0]) return;
     /* the length may just have been rounded the other way */
     twin_t w = { .id = id };
@@ -1475,6 +1487,7 @@ static int cmp_tracks(const void *pa, const void *pb)
     const entry_t *a = E(ia), *b = E(ib);
     if (a->song != b->song) return a->song < b->song ? -1 : 1;
     if ((a->flags ^ b->flags) & F_SERVED) return a->flags & F_SERVED ? 1 : -1;
+    if (apart(a) != apart(b)) return apart(a) ? 1 : -1;
     if ((a->flags ^ b->flags) & F_PARTIAL) return a->flags & F_PARTIAL ? 1 : -1;
     const bool la = a->of->format == MF_FLAC || a->of->format == MF_WAV || a->of->format == MF_ALAC, lb = b->of->format == MF_FLAC || b->of->format == MF_WAV || b->of->format == MF_ALAC;
     if (la != lb) return la ? -1 : 1;
@@ -1500,7 +1513,7 @@ static void find_twins(void)                      /* lock held */
     while (c && cur_next(c, &id, NULL)) {
         entry_t *e = E(id);
         if (!nr || e->song != song) { nr = 0; song = e->song; }
-        uint8_t f = nr ? F_TWIN : 0;
+        uint8_t f = !nr ? 0 : apart(e) ? F_TWIN | F_HERE : F_TWIN;      /* a karaoke copy beside the song: on no album of its own */
         for (uint32_t k = 0; k < nr; k++) if (!cmp_str(e->of->album, E(run[k])->of->album)) { f |= F_HERE; break; }
         e->flags = (uint8_t)((e->flags & (uint8_t)~(F_TWIN | F_HERE)) | f);
         if (nr < RUN_MAX) run[nr++] = id;
@@ -2347,6 +2360,24 @@ uint32_t library_files(uint32_t id, uint32_t **ids)
     return n;
 }
 
+uint32_t library_karaoke(uint32_t id)
+{
+    uint32_t run[RUN_MAX], n, is = LIB_NONE;
+    LOCK();
+    if (alive(id) && (n = run_of(E(id)->song, run)))
+        for (uint32_t i = 0; i < n && is == LIB_NONE; i++) if (apart(E(run[i])) && !lent(E(run[i]))) is = run[i];
+    UNLOCK();
+    return is;
+}
+static bool aside(const entry_t *e) { return apart(e) && e->flags & F_TWIN; }
+bool library_aside(uint32_t id)
+{
+    LOCK();
+    const bool is = alive(id) && apart(E(id)) && (find_twins(), aside(E(id)));
+    UNLOCK();
+    return is;
+}
+
 uint32_t library_elsewhere(uint32_t id)
 {
     uint32_t run[RUN_MAX], n, is = LIB_NONE;
@@ -3021,7 +3052,7 @@ uint32_t library_add_copied(const char *path)
     }
     const uint32_t id = library_add(path);
     LOCK();
-    if (alive(id) && E(id)->of->from != FROM_SERVER) now_from(id, FROM_SERVER);
+    if (alive(id) && E(id)->of->from != FROM_SERVER && !apart(E(id))) now_from(id, FROM_SERVER);
     UNLOCK();
     if (id != LIB_NONE && !s_st.scanning) flush_index();
     return id;
@@ -3183,7 +3214,7 @@ uint32_t library_doubles(lib_double_t **out)
         const entry_t *e = NULL;
         if (cur_next(c, &sid, NULL)) {
             e = E(sid);
-            if ((e->of->format != MF_M4A && e->of->format != MF_OPUS) || e->flags & F_SERVED || !named(e, title_of(sid, t))) continue;
+            if ((e->of->format != MF_M4A && e->of->format != MF_OPUS) || e->flags & F_SERVED || apart(e) || !named(e, title_of(sid, t))) continue;
         }
         if (k && (!e || cmp_str(g[0].title, t) || cmp_str(E(g[0].id)->of->artist, e->of->artist))) {
             for (uint32_t a = 0; a < k && k > 1; a++) { const bool got = more_of(g[a].id, &m); g[a].size = got ? m.size : 0; g[a].ms = got ? m.duration_ms : 0; }
@@ -3378,7 +3409,7 @@ const char *library_text(uint32_t id, lib_text_t what)
 static uint8_t from_of(uint32_t id) { const uint8_t f = known(id) ? E(id)->of->from : 0; return f && f < FROM_KINDS ? f : FROM_IMPORTED; }
 static const char *label(lib_by_t by, uint32_t id)          /* not of songs */
 {
-    static const char *const from[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Soundscapes" };
+    static const char *const from[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Soundscapes", "Karaoke" };
     if (by == LIB_BY_ORIGIN) return from[from_of(id)];
     return library_text(id, by == LIB_BY_ARTIST ? LIB_ARTIST : by == LIB_BY_ALBUM ? LIB_ALBUM : LIB_GENRE);
 }
@@ -3433,12 +3464,13 @@ static int cmp_in_album(const void *pa, const void *pb)
 
 #define LIB_FILES ((lib_from_t)8)                 /* every file on the card */
 /* twin: F_TWIN, each song once; F_HERE, once on each album. Lock held; may be in place */
-static uint32_t only(uint32_t *ids, const uint32_t *from, uint32_t n, lib_from_t want, uint8_t twin)
+static uint32_t only(uint32_t *ids, const uint32_t *from, uint32_t n, lib_from_t want, uint8_t twin, bool all)
 {
     if (want != LIB_FILES) find_twins();
     uint32_t k = 0;
     for (uint32_t i = 0; i < n; i++) {
-        const uint8_t f = E(from[i])->flags;
+        uint8_t f = E(from[i])->flags;
+        if (all && aside(E(from[i]))) f &= (uint8_t)~twin;
         if (f & F_SERVED ? want == LIB_SERVER || (want == LIB_BOTH && !(f & twin)) : want == LIB_FILES || (want != LIB_SERVER && !(f & twin))) ids[k++] = from[i];
     }
     return k;
@@ -3466,7 +3498,7 @@ static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_fro
     for (uint32_t i = 0; ok && within && i < total; i++) if (alive(within[i])) in[n++] = within[i];
     if (ok && !within) n = all_in(by == LIB_BY_SONG || by == LIB_BY_PLAYS ? BY_TITLE : BY_ORDER, in, total);
     if (!ok) goto done;
-    if (!within) n = only(in, in, n, want, by == LIB_BY_SONG || by == LIB_BY_PLAYS ? F_TWIN : F_HERE);
+    if (!within) n = only(in, in, n, want, by == LIB_BY_SONG || by == LIB_BY_PLAYS ? F_TWIN : F_HERE, by == LIB_BY_ORIGIN);
     if (by == LIB_BY_PLAYS) {
         uint32_t k = 0, nt = 0;
         hot_t *all = n > 64 ? heard_table(&nt) : NULL;
@@ -3698,7 +3730,7 @@ static void by_heard(uint32_t *ids, uint32_t n, uint32_t *seed)
 }
 
 /* ---- for the tape that plays (play/play_queue.h): the songs one after another, and a place for each when they are shuffled ---- */
-struct lib_all { cur_t *c; uint32_t *x, first; lib_from_t from; uint8_t twin; bool swap, shuffle; };
+struct lib_all { cur_t *c; uint32_t *x, first; lib_from_t from; uint8_t twin; bool swap, shuffle, aside; };
 
 lib_all_t *library_all(bool shuffle, uint32_t first)
 {
@@ -3733,6 +3765,7 @@ lib_all_t *library_by(lib_by_t by)
     a->twin = kind == BY_TITLE ? F_TWIN : F_HERE;      /* songs: each once. Else each once on every album */
     a->from = s_from;
     a->first = LIB_NONE;
+    a->aside = by == LIB_BY_ORIGIN;
     if ((a->x = malloc((s_nx + 1) * sizeof *a->x))) {
         const uint32_t *src = kind == BY_TITLE ? s_titles : s_sorted;
         for (uint32_t i = 0; i < s_nx; i++) if (!(E(src[i])->flags & F_DEAD)) a->x[n++] = src[i];
@@ -3743,6 +3776,7 @@ lib_all_t *library_by(lib_by_t by)
     if (!a->c) { free(a->x); free(a); return NULL; }
     return a;
 }
+void library_all_aside(lib_all_t *a) { if (a) a->aside = true; }
 /* Where it stands, to come back to: good as long as the list is open */
 lib_at_t library_all_tell(const lib_all_t *a) { return (lib_at_t){ a->c->ei, a->c->ej }; }
 void library_all_seek(lib_all_t *a, lib_at_t at)
@@ -3832,7 +3866,7 @@ static bool all_step(lib_all_t *a, uint32_t *id, bool back)
     uint32_t x;
     while (back ? cur_prev(a->c, &x) : cur_next(a->c, &x, NULL)) {
         const entry_t *e = E(x);
-        const uint8_t f = e->flags;
+        const uint8_t f = a->aside && aside(e) ? (uint8_t)(e->flags & ~a->twin) : e->flags;
         if (!(f & F_SERVED ? a->from == LIB_SERVER || (a->from == LIB_BOTH && !(f & a->twin)) : a->from != LIB_SERVER && !(f & a->twin))) continue;
         if (a->swap && e->song == E(a->first)->song && (a->shuffle || !cmp_str(e->of->album, E(a->first)->of->album))) { x = a->first; a->swap = false; }
         *id = x;
@@ -3904,7 +3938,7 @@ uint32_t library_queue(uint32_t *ids, uint32_t cap, bool shuffle, uint32_t seed,
     LOCK();
     uint32_t n = all_in(BY_ORDER, ids, cap);
     const uint8_t twin = shuffle ? F_TWIN : F_HERE;                                  /* in order: one album after another, and all of each */
-    n = only(ids, ids, n, s_from, twin);
+    n = only(ids, ids, n, s_from, twin, false);
     if (first != LIB_NONE && alive(first) && E(first)->flags & twin)                /* this very file was asked for: it plays instead of the best */
         for (uint32_t i = 0; i < n; i++)
             if (E(ids[i])->song == E(first)->song && (shuffle || !cmp_str(E(ids[i])->of->album, E(first)->of->album))) { ids[i] = first; break; }

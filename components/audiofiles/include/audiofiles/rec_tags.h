@@ -16,6 +16,8 @@ typedef struct {
     const char *recorded;         /* ISO-8601 local time, "" if the clock is unset */
     uint16_t    track_no, track_total;
     bool        partial;          /* joined mid-song or recovered after power loss */
+    bool        stems;            /* .opus of 4 channels: two stereo streams, the music and the voice */
+    const char *lyrics;           /* .opus; LRC if they are timed */
     const uint8_t *cover_jpeg;    /* front cover, may be NULL */
     size_t      cover_len;
 } rec_tags_t;

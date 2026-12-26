@@ -7,6 +7,7 @@
 #include "lib/library.h"
 #include "audiofiles/media_read.h"
 #include "play/player.h"
+#include "play/vocals.h"
 #include "server/server.h"
 #include "work/printer.h"
 #include "work/jobs.h"
@@ -141,6 +142,7 @@ static void fill_job(int r, uint32_t i)
     }
     else if (j->kind == JOB_LABEL) snprintf(what, sizeof what, "Write the name into the file");
     else if (j->kind == JOB_SPEECH) snprintf(what, sizeof what, "Speech filter");
+    else if (j->kind == JOB_VOCALS) snprintf(what, sizeof what, "Karaoke copy");
     else snprintf(what, sizeof what, "Effects: %s%s%s%s%s", j->fx.eq ? "equalizer" : "", j->fx.eq && (j->fx.comp || j->fx.reverb) ? " + " : "", j->fx.comp ? "compressor" : "", j->fx.comp && j->fx.reverb ? " + " : "", j->fx.reverb ? "reverb" : "");
     static const char *const err[] = { [RN_ERR_READ] = "the file can't be read", [RN_ERR_WRITE] = "the card is full, or can't be written", [RN_ERR_CODEC] = "a codec error", [RN_ERR_MEM] = "not enough memory",
                                        [RN_ERR_KIND] = "FLAC holds up to 8 channels of 24 bit" };
@@ -654,6 +656,19 @@ static void on_save(lv_event_t *e)
     ui_workbench_note(jobs_add(&j) ? speech ? "Added: the voice without the noise, as a new song" : "Added: it is saved as a new song, the original stays" : "The workbench is full: clear some jobs first");
 }
 
+static void on_vocals(lv_event_t *e)
+{
+    (void)e;
+    static job_t j;
+    lib_track_t t;
+    if (!library_get(w.song, &t)) return;
+    if (t.served) { ui_workbench_note("Only from songs that are here: save it first"); return; }
+    if (library_karaoke(w.song) != LIB_NONE) { ui_workbench_note("There is a karaoke copy of it already"); return; }
+    j = (job_t){ .kind = JOB_VOCALS };
+    library_path(w.song, j.src);
+    ui_workbench_note(jobs_add(&j) ? "Added: a karaoke copy, with a fader for the voice" : "The workbench is full: clear some jobs first");
+}
+
 /* ---- build ------------------------------------------------------------------------------------------------- */
 static void row_texts(lv_obj_t *row, int width, lv_obj_t **title, lv_obj_t **sub)
 {
@@ -872,9 +887,11 @@ lv_obj_t *ui_workbench_create(void)
     up_button(g, 0, 150, 224, 48, LV_SYMBOL_EDIT "  ADJUST", NULL, on_open_eq, NULL);
     group(v, 272, "COMPRESSOR", "Evens out loud and quiet", &w.comp, &w.comp_l, (void *)1, S_THRESHOLD, cn);
     group(v, 536, "REVERB", "Puts it in a room", &w.rev, &w.rev_l, (void *)2, S_SIZE, rn);
-    up_button(v, 186, 366, 170, 56, "SPEECH FILTER", NULL, on_save, (void *)1);
-    w.hear = up_button(v, 8, 366, 170, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
-    up_button(v, 408, 366, 150, 56, "", &w.fmt_l, on_fmt, NULL);
+    const bool vox = vocals_here();                         /* one more button: the others make room */
+    if (vox) up_button(v, 298, 366, 120, 56, "KARAOKE", NULL, on_vocals, NULL);
+    up_button(v, vox ? 138 : 186, 366, vox ? 152 : 170, 56, "SPEECH FILTER", NULL, on_save, (void *)1);
+    w.hear = up_button(v, 8, 366, vox ? 122 : 170, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
+    up_button(v, vox ? 426 : 408, 366, vox ? 134 : 150, 56, "", &w.fmt_l, on_fmt, NULL);
     w.save = up_button(v, 566, 366, 226, 56, LV_SYMBOL_SAVE "  SAVE AS A NEW SONG", NULL, on_save, NULL);
     const int32_t init[S_COUNT] = { w.fx.threshold, w.fx.ratio, w.fx.gain, w.fx.size, w.fx.tone, w.fx.mix };
     for (int i = 0; i < S_COUNT; i++) lv_slider_set_value(w.fader[i], init[i], LV_ANIM_OFF);

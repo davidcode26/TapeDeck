@@ -27,7 +27,7 @@ bool decks_ready(void) { return true; }                  /* no other Tape Decks 
 static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(void) { return s_deck; }
 static _Atomic int s_at_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_at_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
 uint32_t recorder_radio(void) { return 0; }
-static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; }
+static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; } uint32_t player_copy_id(void) { return LIB_NONE; }
 static _Atomic int s_done, s_failed, s_events;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 { const td_job_ev_t *e = d; CHECK(id == TD_EVT_JOBS && n == sizeof *e); s_events++; if (e->state == JOB_DONE) s_done++; if (e->state == JOB_FAILED) s_failed++; return 0; }
@@ -50,6 +50,27 @@ esp_audio_err_t esp_opus_dec_reset(void *h) { (void)h; return 0; }
 esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; (void)h; return -1; }
 esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; return -1; }
 esp_audio_err_t esp_aac_dec_close(void *h) { (void)h; return 0; }
+
+/* the voice: a quarter of what there is, and it comes 100 frames late */
+#include "play/vocals.h"
+struct vocals { int16_t held[200]; uint32_t n; };
+bool vocals_here(void) { return true; }
+vocals_t *vocals_open(uint32_t rate) { (void)rate; s_open++; return calloc(1, sizeof(vocals_t)); }
+void vocals_close(vocals_t *v) { if (v) s_open--; free(v); }
+void vocals_reset(vocals_t *v) { v->n = 0; }
+uint32_t vocals_late(const vocals_t *v) { (void)v; return 100; }
+size_t vocals_split(vocals_t *v, const int16_t *pcm, size_t n, int16_t *music, int16_t *voice)
+{
+    size_t out = 0;
+    for (size_t i = 0; i < n; i++) {
+        int16_t in[2] = { pcm[2 * i], pcm[2 * i + 1] }, *h = v->held + 2 * (v->n % 100);
+        if (v->n >= 100) { for (int c = 0; c < 2; c++) { voice[2 * out + (size_t)c] = h[c] / 4; music[2 * out + (size_t)c] = (int16_t)(h[c] - h[c] / 4); } out++; }
+        memcpy(h, in, 4); v->n++;
+    }
+    return out;
+}
+static double s_two; static size_t s_ntwo;
+static void two(void *ctx, int16_t *pcm, size_t frames, uint8_t ch) { (void)ctx; CHECK(ch == 2); for (size_t i = 0; i < frames; i++) s_two += pcm[2 * i]; s_ntwo += frames; }
 
 static size_t s_six;
 static void six(void *ctx, int16_t *pcm, size_t frames, uint8_t ch) { (void)ctx; CHECK(ch == 6); for (size_t i = 0; i < frames * 6; i++) if (pcm[i]) CHECK(abs(pcm[i] - 1000 * (int)(i % 6 + 1)) < 700); s_six += frames; }
@@ -268,6 +289,30 @@ int main(int argc, char **argv)
         }
         const int want = s_done + 2; add(JOB_SPEECH, DIR_MIC "/s0.wav", false, RN_TO_OPUS); add(JOB_SPEECH, DIR_MIC "/s1.wav", false, RN_TO_FLAC); until(&s_done, want);
         CHECK(s_kbps == 32 && media_probe(DIR_MIC "/s0 (speech).opus", &mi) == 0 && mi.channels == 1 && mi.duration_ms >= 2499 && mi.duration_ms <= 2503 && media_probe(DIR_MIC "/s1 (speech).flac", &mi) == 0 && mi.sample_rate == 16000 && all_closed());
+    }
+
+    /* a karaoke copy, of stereo and of mono: two stereo streams that add up, the same song, the album's name with a word more, and its lyrics */
+    {
+        rf_write_file(DIR_MIC "/d.lrc", "[00:01.00]la", 12);
+        const int want = s_done + 2; add(JOB_VOCALS, DIR_MIC "/d.wav", false, 0); add(JOB_VOCALS, DIR_MIC "/c.wav", false, 0); until(&s_done, want);
+        const char *const made[] = { DIR_MIC "/d.karaoke.opus", DIR_MIC "/c.karaoke.opus" };
+        for (int i = 0; i < 2; i++) {
+            CHECK(media_probe(made[i], &mi) == 0 && mi.stems && mi.channels == 2 && mi.file_channels == 4 && mi.duration_ms == 2000 && mi.from == FROM_KARAOKE && !strcmp(mi.album, "Tape 01 (Karaoke)") && !strcmp(mi.title, i ? "c" : "d"));
+            const uint32_t src = library_find(i ? DIR_MIC "/c.wav" : DIR_MIC "/d.wav"), is = library_find(made[i]);
+            CHECK(src != LIB_NONE && library_song_key(src) == library_song_key(is) && library_karaoke(src) == is && library_aside(is));
+            double level[2];
+            for (int down = 0; down < 2; down++) {
+                decoder_t dec = { 0 }; media_reader_t *mr = mr_open(made[i], &mi); decoder_voice(&dec, down ? 0 : 100); CHECK(mr && decoder_open(&dec, &mi) && dec.streams == 2);
+                uint8_t pk[4096]; size_t len; uint32_t smp; s_two = 0; s_ntwo = 0;
+                while (mr_read(mr, pk, sizeof pk, &len, &smp) == 1) CHECK(decoder_run(&dec, pk, len, two, NULL) == 0);
+                level[down] = s_two / (double)s_ntwo; mr_close(mr); decoder_free(&dec);
+            }
+            fprintf(stderr, "karaoke: %.0f, without the voice %.0f\n", level[0], level[1]);
+            CHECK(level[0] > 900 && level[0] < 1010 && fabs(level[1] / level[0] - 0.75) < 0.03);
+        }
+        char *words = media_lyrics(made[0]); CHECK(words && !strcmp(words, "[00:01.00]la") && !media_lyrics(made[1])); free(words);
+        const int bad = s_failed + 1; add(JOB_VOCALS, made[0], false, 0); until(&s_failed, bad); n = list(l); CHECK(l[n - 1].error == RN_ERR_KIND && tmp_empty() && all_closed());
+        add(JOB_EFFECTS, made[0], false, 0); until(&s_done, want + 1); n = list(l); CHECK(media_probe(l[n - 1].dst, &mi) == 0 && !mi.stems && mi.channels == 2 && mi.from != FROM_KARAOKE && !strcmp(mi.album, "Tape 01"));
     }
 
     /* names for recordings: seen at once, in the file when nobody uses it; paused or not; the last one counts */

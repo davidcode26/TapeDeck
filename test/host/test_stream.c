@@ -220,6 +220,46 @@ static void mp3_instead(uint32_t song, uint32_t ms, const char *why)
     stop(); s_skip = skip; printf("  %s: as an MP3\n", why);
 }
 
+/* The voice of songs that come from the server: of a karaoke file, and of a song that has a copy like that there */
+static double part(void)                                 /* how much of the last 100 ms is there, compared with all of the sound; the position is a little behind it */
+{
+    pthread_mutex_lock(&s_m); double d = 0; const size_t n = s_n;
+    if (n > 9600) d = (double)(s_out[n - 1] - s_out[n - 4801]) / 50;      /* it goes up by 50 in 100 ms, by three quarters of that without the voice */
+    pthread_mutex_unlock(&s_m); return d;
+}
+static bool without(void) { const double p = part(); return p > 0.70 && p < 0.80; }
+static bool with(void) { const double p = part(); return p > 0.95 && p < 1.05; }
+static void sung(void)
+{
+    s_all_served |= 1u << SUNG;
+    player_voice(100); begin(SUNG, 0); SOON(enough(24000)); even(0, 2); CHECK(player_can_voice() && !s_mp3s);
+    player_voice(0); usleep(300000); SOON(without()); player_voice(100); usleep(300000); SOON(with());
+    begin(SUNG, 20000); SOON(enough(24000)); even(20000, 10);
+
+    begin(OPUS, 10000); SOON(enough(48000)); even(10000, 10); CHECK(player_copy_id() == LIB_NONE);
+    player_voice(0); SOON(player_copy_id() == SUNG); SOON(without());
+    pthread_mutex_lock(&s_m);                             /* over into it at the same spot */
+    size_t at = 0; for (size_t i = 4800; i < s_n; i++) if (s_out[i] - s_out[i - 1] < -600) { at = i; break; }
+    CHECK(at); const int before = s_out[at - 1]; size_t j = at; while (j < s_n && s_out[j] < 1000) j++;
+    j += 480; CHECK(j < s_n);
+    const double after = s_out[j] / 0.75 - 5; printf("  the server's copy: from %d ms on to %.0f ms\n", before * 2, after * 2);
+    CHECK(fabs(after - before) < 25); pthread_mutex_unlock(&s_m);
+    CHECK(s_song == OPUS && !s_mp3s && s_state == TD_PLAY_PLAYING);
+    player_pause(true); SOON(s_state == TD_PLAY_PAUSED); player_pause(false); forget(); SOON(enough(24000)); SOON(without()); CHECK(player_copy_id() == SUNG);
+    player_voice(100); usleep(300000); SOON(with()); stop();
+    /* the fader is down already; and paused when it goes down */
+    player_voice(0); begin(OPUS, 0); SOON(enough(24000)); SOON(without()); CHECK(s_raws <= 3); stop();
+    player_voice(100); begin(OPUS, 10000); SOON(enough(24000)); player_pause(true); SOON(s_state == TD_PLAY_PAUSED); player_voice(50); usleep(600000); CHECK(s_state == TD_PLAY_PAUSED);
+    player_voice(0); forget(); player_pause(false); SOON(enough(24000)); SOON(without()); CHECK(player_copy_id() == SUNG); stop();
+    /* the copy isn't one, or is gone: the song itself */
+    for (int k = 0; k < 2; k++) {
+        s_sung = k ? SUNG : MP3; char was[300]; strcpy(was, s_path[SUNG]); char away[320]; snprintf(away, sizeof away, "%s.away", was); if (k) CHECK(!rename(was, away));
+        player_voice(0); begin(OPUS, 10000); SOON(enough(24000)); CHECK(s_song == OPUS && !s_cant && player_copy_id() == LIB_NONE); stop();
+        if (k) CHECK(!rename(away, was));
+    }
+    s_sung = SUNG; player_voice(100); begin(WAV, 0); SOON(enough(48000)); SOON(with()); stop(); puts("  the voice ok");
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc >= 2); snprintf(s_dir, sizeof s_dir, "%s", argv[1]); setvbuf(stdout, NULL, _IOLBF, 0);
@@ -237,7 +277,7 @@ int main(int argc, char **argv)
     s_not_lent = true;
     enum { FLAC = SCAPE, FLAC_A = LENT, FLAC_B = GONE };
 
-    same("four.opus"); same("0.wav"); same("1.opus"); same("2.mp3"); same("3.m4a"); same("5.flac");
+    same("four.opus"); same("12.opus"); same("0.wav"); same("1.opus"); same("2.mp3"); same("3.m4a"); same("5.flac");
     for (int i = 2; i < argc; i++) {                        /* what else there is: Apple Lossless, Vorbis, tags with a cover, a rate that varies */
         const char *n = strrchr(argv[i], '/'); CHECK(n);
         char to[420]; snprintf(to, sizeof to, "%s/x%s", s_dir, n + 1); FILE *in = fopen(argv[i], "rb"), *out = fopen(to, "wb"); CHECK(in && out);
@@ -251,6 +291,7 @@ int main(int argc, char **argv)
     s_all_served = 1u << WAV | 1u << OPUS | 1u << MP3 | 1u << AAC | 1u << FLAC | 1u << FLAC_A | 1u << FLAC_B | 1u << WAV_B | 1u << OPUS_A | 1u << OPUS_B;
     CHECK(player_init() == ESP_OK);
     plays(WAV, "WAV"); plays(FLAC, "FLAC"); plays(OPUS, "Opus"); plays(AAC, "AAC"); plays(MP3, "MP3");
+    sung();
     s_raws = s_mp3s = 0;
     gapless(OPUS_A, OPUS_B, "Opus to Opus"); gapless(FLAC_A, FLAC_B, "FLAC to FLAC"); gapless(FLAC_B, OPUS_A, "FLAC to Opus"); gapless(WAV_A, WAV_B, "the card's WAV to one of the server's"); gapless(FLAC_A, WAV_A, "a FLAC of the server to the card's WAV");
     CHECK(s_raws && !s_mp3s); s_ended = 0;

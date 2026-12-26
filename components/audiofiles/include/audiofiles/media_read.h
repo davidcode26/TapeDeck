@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,11 +31,18 @@ typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAP
 
 /* How a song got here. In a tag of what the deck records and makes; the rest came from somewhere else. The numbers are in the
  * library's index, and in the order the library shows them. */
-typedef enum { FROM_UNKNOWN, FROM_RADIO, FROM_SERVER, FROM_BLUETOOTH, FROM_IMPORTED, FROM_LIVE, FROM_SCAPE, FROM_KINDS } media_from_t;
+typedef enum { FROM_UNKNOWN, FROM_RADIO, FROM_SERVER, FROM_BLUETOOTH, FROM_IMPORTED, FROM_LIVE, FROM_SCAPE, FROM_KARAOKE, FROM_KINDS } media_from_t;
+#define MEDIA_KARAOKE " (Karaoke)"         /* behind the album of a copy with the voice apart */
 static inline const char *media_from_word(int f)     /* as in the tag: "radio". "" if unknown */
 {
-    static const char *const w[FROM_KINDS] = { "", "radio", "server", "bluetooth", "imported", "live", "soundscape" };
+    static const char *const w[FROM_KINDS] = { "", "radio", "server", "bluetooth", "imported", "live", "soundscape", "karaoke" };
     return f > 0 && f < FROM_KINDS ? w[f] : "";
+}
+
+static inline size_t media_album_len(const char *album)       /* without that */
+{
+    const size_t n = strlen(album), k = sizeof MEDIA_KARAOKE - 1;
+    return n >= k && !strcmp(album + n - k, MEDIA_KARAOKE) ? n - k : n;
 }
 
 typedef struct {
@@ -44,6 +52,7 @@ typedef struct {
     uint8_t     file_channels;   /* in the file, if more */
     cm_map_t    map;             /* what they are */
     uint8_t     streams, coupled;    /* opus with more than one stream to a packet; the first `coupled` are stereo */
+    bool        stems;           /* opus: the first stream is the music, the second the voice. channels: 2, as the decoder adds them up */
     uint8_t     stream_map[CM_MAX];  /* … and which decoded channel each channel is, 255 = silence */
     uint32_t    duration_ms;
     uint64_t    total_samples;   /* at sample_rate, excludes pre-skip; 0 = unknown (some MP3s) */

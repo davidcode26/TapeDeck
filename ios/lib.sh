@@ -17,22 +17,26 @@ S := $ROOT/src
 P := $ROOT/components
 PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/minimdns/src/*.c)
 LV := $LVGL
+OP := $OPUS
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := chip.c board.c sound.c codecs.c net.c bonjour.c no_bluetooth.c scan.m near.m zone.m remote.m
+MAC := chip.c board.c sound.c codecs.c net.c bonjour.c no_bluetooth.c scan.m near.m zone.m remote.m vocals.m
 IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
-APP := ${TD_STORE:+-DTD_STORE }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DMAC_NAME='"the iPhone"' -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
+APP := ${TD_STORE:+-DTD_STORE }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DMAC_NAME='"the iPhone"' -DTD_VOCALS -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
        -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DSCREEN_OFF_MS=UINT32_MAX
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/minimdns/include -isystem \$(LV) \
-     -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder
+     -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
-libdeck.a: \$(O) \$(LO)
-	@rm -f \$@; libtool -static -no_warning_for_no_symbols -o \$@ \$(O) \$(LO)
+# Opus, as its own project builds it for a computer without the parts written for one processor
+include \$(OP)/opus_sources.mk \$(OP)/celt_sources.mk \$(OP)/silk_sources.mk
+OO := \$(patsubst %.c,o/op/%.o,\$(OPUS_SOURCES) \$(OPUS_SOURCES_FLOAT) \$(CELT_SOURCES) \$(SILK_SOURCES) \$(SILK_SOURCES_FLOAT))
+libdeck.a: \$(O) \$(LO) \$(OO)
+	@rm -f \$@; libtool -static -no_warning_for_no_symbols -o \$@ \$(O) \$(LO) \$(OO)
 # ios/devices.m stands in for these, as mac/devices.c does in the Mac app
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/audio/ear.o: C += -DEAR_KEEPS_AWAKE
@@ -43,6 +47,8 @@ o/src/ui/ui_browse.o o/src/ui/ui_search.o o/src/ui/ui_next.o: C += -DTD_SEND=ios
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
+o/op/%.o: \$(OP)/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) -O2 -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@
 o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
 o/p/%.o: \$(P)/%.c Makefile

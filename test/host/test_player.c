@@ -14,6 +14,7 @@
 #include "play/play_queue.h"
 #include "play/player.h"
 #include "server/decks.h"
+#include "play/vocals.h"
 #include "play/wind.h"
 #include "radio/radio.h"
 #include "audiofiles/m4a_writer.h"
@@ -26,18 +27,18 @@
 #define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
 
 /* ---- songs ---- */
-enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPUS_B, SONGS };          /* _A, _B: two short ones, for the join between two songs */
+enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPUS_B, SUNG, SONGS };          /* _A, _B: two short ones, for the join between two songs */
 #define SHORT_MS 2000
 /* LENT: another Tape Deck's; GONE: one that nobody gives out */
 static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS };
+static uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS, MF_OPUS };       /* SUNG: OPUS with the voice apart */
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
 static void make(const char *dir)
 {
-    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape", NULL, NULL, "wav", "wav", "opus", "opus" };
+    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape", NULL, NULL, "wav", "wav", "opus", "opus", "opus" };
     for (int i = 0; i < SONGS; i++) snprintf(s_path[i], sizeof s_path[i], "%s/%d.%s", dir, i, ext[i]);
     FILE *t = fopen(s_path[SCAPE], "w"); CHECK(t && fputs("scene = surf\nlength = 60 s\nseed = 3\nfade = 0\n", t) >= 0 && !fclose(t));
     const wav_fmt_t f = { 48000, 2, 16, false };
@@ -54,6 +55,14 @@ static void make(const char *dir)
     oo_writer_t *o = oo_open(s_path[OPUS], 2, 48000, 312, &(rec_tags_t){ 0 }, 0); CHECK(o);
     for (int32_t i = 0; i < LONG_MS / 20 + 1; i++) { uint8_t p[60] = { 0xfc }; memcpy(p + 1, &i, 4); CHECK(!oo_write_packet(o, p, sizeof p, 960)); }
     CHECK(!oo_close(o, &(rec_tags_t){ 0 }, LONG_MS * 48, NULL));
+    const rec_tags_t apart = { .stems = true };
+    CHECK((o = oo_open(s_path[SUNG], 4, 48000, 312, &apart, 0)));
+    for (int32_t i = 0; i < LONG_MS / 20 + 1; i++) {
+        uint8_t p[130]; size_t n = 0;
+        for (int k = 0; k < 2; k++) { uint8_t q[60] = { 0xfc }; memcpy(q + 1, &i, 4); q[10] = k ? 1 : 3; n += oo_join(p + n, q, sizeof q, k); }
+        CHECK(!oo_write_packet(o, p, n, 960));
+    }
+    CHECK(!oo_close(o, &apart, LONG_MS * 48, NULL));
     FILE *m = fopen(s_path[MP3], "wb"); CHECK(m);
     for (int32_t i = 0; i < LONG_MS * 441 / 11520; i++) {
         const size_t n = (size_t)((i + 1) * 18432000LL / 44100 - i * 18432000LL / 44100);       /* 128 kbit/s, some padded */
@@ -74,7 +83,11 @@ static esp_audio_err_t sound(esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame
     int32_t k;
     memcpy(&k, in->buffer + at, 4);
     CHECK(o->len >= (uint32_t)n * 4);
-    for (int i = 0; i < n; i++) ((int16_t *)o->buffer)[2 * i] = ((int16_t *)o->buffer)[2 * i + 1] = at_ms(((double)k * n + i - s_skip) * 1000 / rate);
+    const int part = at == 1 && rate == 48000 ? in->buffer[10] : 0;         /* the music, or the voice: a quarter of the sound */
+    for (int i = 0; i < n; i++) {
+        const int16_t v = at_ms(((double)k * n + i - s_skip) * 1000 / rate);
+        ((int16_t *)o->buffer)[2 * i] = ((int16_t *)o->buffer)[2 * i + 1] = part == 3 ? v - v / 4 : part == 1 ? v / 4 : v;
+    }
     o->decoded_size = (uint32_t)n * 4;
     in->consumed = in->len;
     f->channel = 2;
@@ -98,6 +111,28 @@ esp_audio_err_t esp_sbc_enc_open(void *c, uint32_t n, void **h) { (void)c; (void
 esp_audio_err_t esp_sbc_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o) { (void)h; (void)i; (void)o; return -1; }
 esp_audio_err_t esp_sbc_enc_get_frame_size(void *h, int *in, int *out) { (void)h; (void)in; (void)out; return -1; }
 void esp_sbc_enc_close(void *h) { (void)h; }
+
+/* ---- the voice of any song: a quarter of it, and it comes out late ---- */
+#define VOX_LATE 6000
+struct vocals { int16_t q[2 * VOX_LATE]; uint32_t at, held; };
+static _Atomic int s_vox_open;
+bool vocals_here(void) { return true; }
+vocals_t *vocals_open(uint32_t rate) { CHECK(rate == 48000); usleep(300000); s_vox_open++; return calloc(1, sizeof(vocals_t)); }
+void vocals_close(vocals_t *v) { if (v) s_vox_open--; free(v); }
+void vocals_reset(vocals_t *v) { v->at = v->held = 0; }
+uint32_t vocals_late(const vocals_t *v) { (void)v; return VOX_LATE; }
+size_t vocals_split(vocals_t *v, const int16_t *pcm, size_t n, int16_t *music, int16_t *voice)
+{
+    size_t out = 0;
+    for (size_t i = 0; i < n; i++) {
+        int16_t *q = v->q + 2 * v->at; const int16_t l = q[0], r = q[1];
+        q[0] = pcm[2 * i]; q[1] = pcm[2 * i + 1];
+        if (++v->at == VOX_LATE) v->at = 0;
+        if (v->held < VOX_LATE) { v->held++; continue; }
+        voice[2 * out] = l / 4; voice[2 * out + 1] = r / 4; music[2 * out] = l - l / 4; music[2 * out + 1] = r - r / 4; out++;
+    }
+    return out;
+}
 
 /* ---- speakers ---- */
 static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
@@ -195,6 +230,10 @@ decks_song_t decks_song(uint32_t id, char path[DECKS_PATH])
 }
 bool library_has(uint32_t id) { return id < SONGS; }
 uint32_t library_count(void) { return SONGS; }
+static _Atomic uint32_t s_sung = SUNG;                                 /* the copy, or a file that isn't one */
+uint32_t library_karaoke(uint32_t id) { return id == OPUS || id == SUNG ? s_sung : LIB_NONE; }
+bool library_aside(uint32_t id) { return id == SUNG; }
+void library_all_aside(lib_all_t *a) { (void)a; }
 uint32_t library_queue(uint32_t *ids, uint32_t cap, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)cap; (void)sh; (void)seed; (void)first; CHECK(0); return 0; }
 uint32_t library_arrange(uint32_t *ids, uint32_t n, bool sh, uint32_t seed, uint32_t first) { (void)ids; (void)sh; (void)seed; (void)first; return n; }
 lib_all_t *library_all(bool sh, uint32_t first) { (void)sh; (void)first; CHECK(0); return NULL; }
@@ -412,6 +451,60 @@ static void changes(uint32_t song, bool back)
     CHECK(s_swaps == swaps + 1 && s_state == TD_PLAY_PLAYING && s_song == (back ? song : WAV));
 }
 
+/* The fader while a song plays: every sample is where it would have been, only the voice leaves and comes back. exact: to the bit */
+static void voices(uint32_t song, uint32_t next, bool copy, const char *what)
+{
+    media_info_t mi; mr_close(mr_open(s_path[song], &mi)); s_skip = mi.pre_skip;
+    uint32_t *ids = malloc(2 * sizeof *ids); ids[0] = song; ids[1] = next;
+    player_voice(100); forget(); s_song = LIB_NONE;
+    CHECK(player_play_list_at(ids, 2, LIB_NONE, false, 20000) == ESP_OK);
+    SOON(s_song == song); SOON(enough(24000)); CHECK(player_can_voice());
+    player_voice(0); usleep(1500000); CHECK(s_song == song && player_copy_id() == (copy ? SUNG : LIB_NONE));
+    player_voice(100); usleep(1000000);
+    pthread_mutex_lock(&s_m);
+    size_t from = 0; while (s_out[from] < 9990) from++;                      /* the song's sound begins, at 20 s; what silence came before */
+    double worst = 0; size_t low = 0, high = 0; int jump = 0;
+    size_t s0 = from; while (s_out[s0] == s_out[from]) s0++;                 /* a step, each 2 ms */
+    const int v0 = s_out[s0];
+    for (size_t i = s0; i < s_n; i++) {
+        const double v = v0 + (double)((i - s0) / 96), x = s_out[i] / v;
+        if (abs(s_out[i] - s_out[i - 1]) > jump) jump = abs(s_out[i] - s_out[i - 1]);
+        const double off = x > 1 ? s_out[i] - v : x < 0.75 ? 0.75 * v - s_out[i] : 0;
+        if (off > worst) worst = off;
+        if (fabs(s_out[i] - 0.75 * v) < 3) low++;
+        if (low && fabs(s_out[i] - v) < 3) high++;
+    }
+    printf("  %s: %zu ms without the voice, then %zu ms with it; steps up to %d, never more than %.1f off\n", what, low / 48, high / 48, jump, worst);
+    CHECK(low > 48 * 400 && high > 48 * 400 && worst < 3 && jump < 12);
+    pthread_mutex_unlock(&s_m);
+}
+/* and from one song to the next without it: nothing is missing, not even at the end, where some of it still is on its way */
+static void voiceless(void)
+{
+    uint32_t *ids = malloc(2 * sizeof *ids); ids[0] = WAV; ids[1] = WAV; s_skip = 0;
+    player_voice(0); CHECK(player_play_list_at(ids, 2, LIB_NONE, false, 20000) == ESP_OK);
+    SOON(now_sound() > 7000 && now_sound() < 9000);
+    ids = malloc(2 * sizeof *ids); ids[0] = WAV_A; ids[1] = WAV_B; s_ended = 0; s_song = LIB_NONE;
+    player_stop(); SOON(s_state == TD_PLAY_STOPPED); forget();
+    CHECK(player_play_list(ids, 2, LIB_NONE, false) == ESP_OK);
+    for (int i = 0; i < 15000 && !s_ended; i++) usleep(1000);
+    CHECK(s_ended == 1); SOON(s_state == TD_PLAY_STOPPED); usleep(100000);
+    pthread_mutex_lock(&s_m);
+    const size_t all = SHORT_MS * 48;
+    CHECK(s_n >= 2 * all && s_n < 2 * all + 480);
+    for (size_t i = 0; i < 2 * all; i++) { const int v = at_ms((double)(i % all) / 48.0); if (s_out[i] != v - v / 4) { fprintf(stderr, "sample %zu: %d, not %d\n", i, s_out[i], v - v / 4); CHECK(0); } }
+    pthread_mutex_unlock(&s_m);
+    /* the next one has it apart in its file, and one after that hasn't */
+    ids = malloc(3 * sizeof *ids); ids[0] = SUNG; ids[1] = WAV; ids[2] = OPUS; s_skip = 312;
+    CHECK(player_play_list(ids, 3, LIB_NONE, false) == ESP_OK); SOON(s_song == SUNG); SOON(now_sound() > 300); CHECK(player_can_voice() && player_copy_id() == SUNG);
+    player_next(); SOON(s_song == WAV); SOON(now_sound() < 50); SOON(now_sound() > 300); CHECK(player_copy_id() == LIB_NONE);
+    player_next(); SOON(s_song == OPUS); CHECK(player_copy_id() == SUNG);
+    player_pause(true); SOON(s_state == TD_PLAY_PAUSED); player_voice(100); usleep(50000); player_pause(false); SOON(s_state == TD_PLAY_PLAYING);
+    player_voice(0); player_wind(1); SOON(player_winding() == 1); usleep(300000); player_wind(0); SOON(!player_winding());
+    player_voice(100); player_stop(); SOON(s_state == TD_PLAY_STOPPED); CHECK(s_vox_open == 1);
+    puts("  the voice ok");
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2);
@@ -473,6 +566,9 @@ int main(int argc, char **argv)
     gapless(OPUS_A, OPUS_B, "Opus to Opus");
     gapless(WAV_A, OPUS_B, "WAV to Opus");
     puts("  gapless ok");
+    voices(OPUS, WAV, true, "a song with a karaoke copy");
+    voices(WAV, OPUS, false, "one without");
+    voiceless();
 
     /* a music server's song: nothing at all */
     play(SERVED, 0);

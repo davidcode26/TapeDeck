@@ -19,6 +19,8 @@ typedef struct {
     int16_t *mix;                           /* all channels together; kept like pcm */
     size_t   mix_cap;
     uint8_t *pkt;
+    bool     stems;                         /* the second stream is the voice: it is mixed in, as loud as decoder_hush says */
+    float    hush, hushed;                  /* how much of it stays away, and so far: 0, all of it is heard */
     pconv_t *conv;                          /* ALAC: 24 bits to 16, 96 kHz to 48 */
     uint8_t  bits;                          /* ALAC: of each sample as its decoder gives them: 16, 24 or 32. It doesn't say so itself */
     int16_t *pcm;                           /* kept from one song to the next */
@@ -28,6 +30,11 @@ typedef struct {
 typedef void (*decoder_out_t)(void *ctx, int16_t *pcm, size_t frames, uint8_t ch);
 
 bool decoder_open(decoder_t *d, const media_info_t *mi);    /* the same shape as before: only a reset, for a gapless join */
+/* The voice of a file that has it apart (media_info_t.stems): 100 all of it, 0 none. It glides there. Stays from song to song */
+void decoder_voice(decoder_t *d, int level);
+/* Music and voice, stereo, to one: that glide. stride: from one frame to the next in both. In place of the music will do */
+void stems_mix(const int16_t *music, const int16_t *voice, int stride, size_t frames, uint32_t rate, float hush, float *hushed, int16_t *out);
+float stems_hush(int level);                                /* 0 … 100 as a fader feels it */
 void decoder_reset(decoder_t *d);                           /* after a seek */
 void decoder_close(decoder_t *d);                           /* keeps its buffers for the next song */
 void decoder_free(decoder_t *d);                            /* closes, and those too */

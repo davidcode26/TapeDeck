@@ -1,5 +1,5 @@
 # What the builds of the Mac app and of the iPhone app begin with, read in by both. They set HERE (mac/), ROOT, OUT and CARD, the
-# folder whose card.h the deck's code is to use. From here they have LVGL, CODEC and the headers in $OUT/chip.
+# folder whose card.h the deck's code is to use. From here they have LVGL, CODEC, OPUS and the headers in $OUT/chip.
 # a library as Espressif's component manager has downloaded it for the firmware. Its own copy: in the project's, iCloud loses files
 lib() {
   h=$(awk -v n="  $1:" '$0 == n { f = 1 } f && /component_hash:/ { print substr($2, 1, 8); exit }' "$ROOT/dependencies.lock")
@@ -7,7 +7,8 @@ lib() {
 }
 LVGL=${LVGL:-$(lib lvgl/lvgl)}
 CODEC=$(lib espressif/esp_audio_codec)
-[ -n "$LVGL" ] && [ -n "$CODEC" ] || { echo "Two libraries are missing: python3 tools/libs/fetch.py gets them, or build the firmware once (pio run -e ws43c)" >&2; exit 1; }
+OPUS=$HOME/Library/Caches/Espressif/ComponentManager/tapedeck/opus-1.6.1
+[ -n "$LVGL" ] && [ -n "$CODEC" ] && [ -d "$OPUS" ] || { echo "Libraries are missing: python3 tools/libs/fetch.py gets them" >&2; exit 1; }
 mkdir -p "$OUT/o" "$OUT/chip"
 python3 -I "$ROOT/tools/version/stamp.py"
 

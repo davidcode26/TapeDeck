@@ -4,6 +4,7 @@
 #include "app/disk.h"
 #include "app/power.h"
 #include "lib/library.h"
+#include "lib/lyrics.h"
 #include "lib/playlist.h"
 #include "audiofiles/media_read.h"
 #include "play/player.h"
@@ -294,13 +295,15 @@ static bool name_next_to(const char *src, const char *suffix, const char *ext, c
     return rf_unique_path(out, cap, dir, stem, ext) == 0;
 }
 
+static bool is_open(uint32_t id) { return id != LIB_NONE && (player_current_id() == id || player_copy_id() == id); }
+
 /* The copy is in the library: put it in the source's place, and only then let go of the source. */
 static bool replace_source(const job_t *j)
 {
     if (playlist_replace(TD_TAPE_DIR, j->src, j->dst) < 0) { ESP_LOGE(TAG, "a playlist couldn't be changed: %s stays", j->src); return false; }
     uint32_t id = library_find(j->src);
     library_remove(j->src);                                  /* from here on nobody can start to play it */
-    while (id != LIB_NONE && player_current_id() == id) {
+    while (is_open(id)) {
         s_hold = HOLD_PLAYBACK;                              /* it is being listened to: until the song is over */
         read_messages(pdMS_TO_TICKS(500));
         if (s_cancel) { library_add(j->src); s_hold = HOLD_NO; return false; }
@@ -364,6 +367,11 @@ static void run(const job_t *job)
         if (!gate()) rc = RN_STOPPED;
         else if (j.kind == JOB_CONVERT) rc = render_convert(j.src, tmp, to, j.kbps, tick, &told);
         else if (j.kind == JOB_SPEECH) rc = render_speech(j.src, tmp, to, j.kbps, tick, &told);
+        else if (j.kind == JOB_VOCALS) {
+            char *words = lyrics_text(j.src);
+            rc = render_vocals(j.src, tmp, words, tick, &told);
+            free(words);
+        }
         else rc = render_effects(j.src, tmp, to, j.kbps, &j.fx, tick, &told);
         /* read it back: a copy that isn't as long as its source is no copy */
         uint32_t was = 0, is = 0;
@@ -371,7 +379,7 @@ static void run(const job_t *job)
             ESP_LOGE(TAG, "%s: %u ms became %u", j.src, (unsigned)was, (unsigned)is);
             rc = RN_ERR_WRITE;
         }
-        if (rc == RN_OK && !name_next_to(j.src, j.kind == JOB_EFFECTS ? " (edited)" : j.kind == JOB_SPEECH ? " (speech)" : "", ext, j.dst, sizeof j.dst)) rc = RN_ERR_WRITE;
+        if (rc == RN_OK && !name_next_to(j.src, j.kind == JOB_EFFECTS ? " (edited)" : j.kind == JOB_SPEECH ? " (speech)" : j.kind == JOB_VOCALS ? ".karaoke" : "", ext, j.dst, sizeof j.dst)) rc = RN_ERR_WRITE;
         if (rc == RN_OK) {
             job_t *l = find(j.id);
             lock(); if (l) memcpy(l->dst, j.dst, sizeof l->dst); unlock();
@@ -384,7 +392,7 @@ static void run(const job_t *job)
     if (rc == RN_STOPPED) { s_running = 0; save(); return; }
     bool ok = rc == RN_OK, deleted = false;
     if (ok && library_add(j.dst) == LIB_NONE) { ok = false; rc = RN_ERR_READ; }
-    if (ok) library_made_from(j.dst, j.src, j.kind == JOB_CONVERT);
+    if (ok) library_made_from(j.dst, j.src, j.kind == JOB_CONVERT || j.kind == JOB_VOCALS);
     if (ok && j.kind == JOB_CONVERT && j.delete_source && rf_exists(j.src)) deleted = replace_source(&j);
     else if (ok && j.kind == JOB_CONVERT && j.delete_source) { library_remove(j.src); deleted = true; }
     /* named while it was being converted: that goes for the copy that stays */
@@ -402,8 +410,8 @@ static void run(const job_t *job)
 /* false: it is being played, or read */
 static bool delete_file(const char *path, bool *played)
 {
-    const uint32_t id = player_current_id();
-    if (id != LIB_NONE && library_is_at(id, path)) { *played = true; return false; }
+    const uint32_t id = player_current_id(), copy = player_copy_id();
+    if ((id != LIB_NONE && library_is_at(id, path)) || (copy != LIB_NONE && library_is_at(copy, path))) { *played = true; return false; }
     library_remove(path);                                    /* a scan may have found it again */
     if (remove(path) == 0) library_remove(path);
     return !rf_exists(path);
@@ -501,7 +509,7 @@ static bool labels(void)
         const uint32_t id = library_find(j.src);
         te_result_t rc = TE_BUSY;
         if (!rf_exists(j.src)) rc = TE_OK;                   /* gone: nothing to label */
-        else if (!taping && !(id != LIB_NONE && player_current_id() == id)) rc = tag_edit(j.src, JOURNAL, j.dst, place);
+        else if (!taping && !is_open(id)) rc = tag_edit(j.src, JOURNAL, j.dst, place);
         if (rc == TE_BUSY) { left = true; i++; continue; }
         if (rc == TE_OK) {
             library_label(j.src, j.dst, place, true);

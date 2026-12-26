@@ -1,7 +1,7 @@
 #!/bin/sh
 # Puts Tape Deck on your iPhone: sh ios/build.sh. The first time it has to be plugged in; later the same Wi-Fi will do.
 # With a free Apple account it runs for 7 days; the same command again gives it 7 more and keeps the music on it. Needs Xcode
-# with your Apple account in its settings, and the firmware built once or tools/libs/fetch.py run. sh ios/build.sh sim [ID]: in the simulator that is running.
+# with your Apple account in its settings, and tools/libs/fetch.py run once. sh ios/build.sh sim [ID]: in the simulator that is running.
 # sh ios/build.sh store, or store sim: as for the App Store, without recording the radio and without looking for lyrics on the
 # internet. It takes the place of the other one on the iPhone, with the same music.
 # sh ios/build.sh check, or store check: only builds it, unsigned. For that no Apple account is needed.

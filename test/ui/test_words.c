@@ -2,6 +2,7 @@
 #include "rig.h"
 
 extern uint32_t s_heard;
+extern bool s_can_voice; extern int s_voice;
 
 static bool says(lv_obj_t *l, const char *want) { return strstr(lv_label_get_text(l), want) != NULL; }
 static int32_t y_of(lv_obj_t *l) { lv_obj_update_layout(l); return lv_obj_get_y(l); }
@@ -47,6 +48,16 @@ int main(void)
     OK(lv_obj_is_hidden(u.words) && s_posted[TD_EVT_UI_FIND_WORDS] == 1);
     tap_on(u.words_btn);
     OK(!lv_obj_is_hidden(u.words));
+
+    /* a song whose voice can be turned down: the fader comes and goes with the words, and stays where it was put for the next song */
+    OK(lv_obj_is_hidden(u.voice_row) && s_voice == 100);
+    s_can_voice = true; ui_set_find(FIND_CANT); run(200); OK(!lv_obj_is_hidden(u.voice_row) && s_voice == 100);
+    lv_area_t f; lv_obj_get_coords(u.voice_fader, &f);
+    tap((f.x1 + f.x2) / 2, (f.y1 + f.y2) / 2); run(200); OK(s_voice > 40 && s_voice < 60); shot("words_voice");
+    const int half = s_voice;
+    tap_on(u.words_btn); OK(lv_obj_is_hidden(u.voice_row) && s_voice == 100);
+    tap_on(u.words_btn); OK(!lv_obj_is_hidden(u.voice_row) && s_voice == half);
+    ui_set_lyrics(NULL, FIND_CAN); run(100); OK(lv_obj_is_hidden(u.voice_row) && s_voice == 100);
 
     /* timed word by word: they light up one after the other. "é" and "…" are spelled out for the font */
     words("[00:00.00] <00:00.00>Caf\xC3\xA9\xE2\x80\xA6 <00:02.00>lights <00:04.00>go out one by one along the river<00:06.00>\n[00:20.00]By the line\n", FIND_CANT);

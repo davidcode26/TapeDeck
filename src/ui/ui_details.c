@@ -149,7 +149,7 @@ static void sound(char *out, size_t cap, const media_info_t *mi)
 /* how it came here first; else what this file says of itself */
 static void origin_row(const media_info_t *mi, const lib_origin_t *o)
 {
-    static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Made by the deck" };
+    static const char *const how[FROM_KINDS] = { "", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Made by the deck", "Karaoke" };
     const uint8_t k = o && o->what ? o->what : s.t.from < FROM_KINDS ? s.t.from : 0;
     const char *of = o && o->from[0] ? o->from : mi->source;
     char b[200], when[24] = "";

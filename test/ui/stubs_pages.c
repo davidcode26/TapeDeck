@@ -74,3 +74,8 @@ uint32_t s_printed, s_toprint;
 bool printer_count(uint32_t *done, uint32_t *all);
 bool printer_count(uint32_t *done, uint32_t *all) { *done = s_printed; *all = s_toprint; return s_toprint != 0; }
 NOTHING(player_cover)
+NOTHING(player_voice)
+NOTHING(player_can_voice)
+#ifdef TD_VOCALS
+int vocals_here(void) { return 1; }                          /* the phone's screen has KARAOKE among the effects */
+#endif
