@@ -265,6 +265,7 @@ int wav_parse(bf_t *f, wav_info_t *wi)
             if (len > size - body) len = size - body;
             wi->data_off = body;
             data = len;
+            if (bf_far(f) && wi->fmt.rate) break;                 /* what is behind the sound is only names */
         } else if (!memcmp(h, "LIST", 4) && len <= size - body) {
             parse_info(f, (size_t)len, wi);
         }

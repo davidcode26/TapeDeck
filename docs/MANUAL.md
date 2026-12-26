@@ -397,22 +397,23 @@ such as [MiniDLNA](https://sourceforge.net/projects/minidlna/) or the one built 
   go off. The deck always starts disconnected; the first time it asks a Subsonic server's name and password. DLNA has neither. One server at a time.
 - **In the library** what comes from the server is on blue paper with a Wi-Fi sign: songs, albums, and its playlists under **TAPES**. An artist or genre with songs in both places keeps the usual paper and gets the sign.
   The button at the bottom left switches between card and server, only the server, and only the card. A song that is in both places is shown once, from the card.
-- **Played like any other song:** artists, albums, search by letter, shuffle, mixes, up next, pausing and winding. MP3 comes as it is, everything else as an MP3 made by the server, without gaps
-  between the songs if the network keeps up. A mix saved as a tape can have songs of the server in it: they play while it is connected. They can't be deleted, renamed or put through the workbench: copy them first.
+- **Played like any other song:** artists, albums, search by letter, shuffle, mixes, up next, pausing and winding. Every song comes as it is on the server, in full quality, without gaps
+  between the songs if the network keeps up. FLAC and WAV need a good deal more of the Wi-Fi than the others; if it is too slow the deck waits a moment and goes on where it was.
+  Only what the deck can't play, or a server doesn't give out unchanged, comes as an MP3 made by the server. A mix saved as a tape can have songs of the server in it: they play while it is connected. They can't be deleted, renamed or put through the workbench: copy them first.
 - **Tapes keep them.** While the server isn't connected its songs on a tape are skipped, and they play again after CONNECT. The open tape says how many there are.
 - **DOWNLOAD** on an open tape, a playlist of the server or one of its albums copies the server's songs to the card. The tape then has the copies in the same places, and plays them without the server.
   A song that can't be copied stays on it as the server's.
 - **Deleted on the server:** such a song is skipped, too. **Workbench › CLEAN UP** asks the connected server for all of its songs, lists those on your tapes that it no longer has, and takes them off when you say so.
   It only looks at songs put on a tape from that server, and does nothing if the server didn't give its whole list. A song that only moved is found again by its artist and title.
 - **Copying:** tap the connected server.
-- **DLNA servers** are listed by themselves. They can't make MP3s for the deck: it plays their MP3s, and other files only if the server offers those as MP3. The rest can be copied, then they play.
+- **DLNA servers** are listed by themselves. Their songs play as they are, too. They can't make MP3s for the deck: what it can't play is skipped, unless the server offers it as MP3.
 - **Finding a Subsonic server:** those that announce themselves with Bonjour (Avahi on Linux) as `_subsonic._tcp` are listed by themselves. Navidrome doesn't do that, but a Mac can
   do it for it, for as long as this runs in the Terminal: `dns-sd -R "Navidrome" _subsonic._tcp local 4533`. On Linux it is `avahi-publish -s "Navidrome" _subsonic._tcp 4533`.
   (If the server is in a folder, add `path=/folder`.)
 - **Or type it:** *Another address* takes what you would open in a browser, such as `macbook.local:4533`. A `.local` name goes on working when the computer gets another number.
 - **ALBUMS** has the server's own orders: newest, by artist, by title, most played, last played, starred, random. From a DLNA server only by artist, by title and random. **PLAYLISTS** become tapes when they are copied. **SEARCH** asks the server.
   Tap an album for its songs. **COPY** gets one song, or all of it. You can go on listening, and leave the page.
-- **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (Apple Lossless, WMA, Ogg Vorbis)
+- **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (WMA, for example)
   is fetched as an MP3 made by the server.
 - They go to `Library/<Artist>/<Album>/` with the album's cover, and are then songs like any others. What is there already isn't copied again.
 - **Settings › Keep the server songs I play** (off at first) copies every song you listen to for 30 seconds, while it plays. If the Wi-Fi is

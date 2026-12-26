@@ -541,7 +541,7 @@ static lib_track_t *s_put;                   /* SERVE of them: the asker's */
 
 static uint8_t format_of(const char *suffix)
 {
-    static const struct { const char *s; uint8_t f; } k[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "mp4", MF_M4A }, { "opus", MF_OPUS }, { "flac", MF_FLAC }, { "wav", MF_WAV } };
+    static const struct { const char *s; uint8_t f; } k[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "mp4", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV } };
     for (size_t i = 0; i < sizeof k / sizeof *k; i++) if (!strcasecmp(suffix, k[i].s)) return k[i].f;
     return MF_UNKNOWN;
 }
@@ -1914,7 +1914,7 @@ fetch_t sv_song_url(char *out, size_t cap, const char *song, bool raw, uint32_t 
     else if (s.udn[0]) {
         sub_song_t one;
         const sv_state_t is = dl_song(t, song, &one, go_on, arg);
-        const char *u = t->dl.mp3[0] ? t->dl.mp3 : !one.suffix[0] || sub_playable(one.suffix) ? "" : t->dl.file;      /* a kind we don't know may be AAC in frames, as a radio station sends it */
+        const char *u = raw ? (t->dl.made ? "" : t->dl.file) : t->dl.mp3[0] ? t->dl.mp3 : !one.suffix[0] || sub_playable(one.suffix) ? "" : t->dl.file;      /* a kind we don't know may be AAC in frames, as a radio station sends it */
         r = is == SV_FINE ? (u[0] && dl_address(t, u) && strlen(t->url) < cap ? FETCH_OK : FETCH_CANT_PLAY) : is == SV_NO_SERVER ? FETCH_REFUSED : is == SV_STOPPED ? FETCH_STOPPED : FETCH_NO_ANSWER;
         if (r == FETCH_OK) snprintf(out, cap, "%s", t->url);
     } else {

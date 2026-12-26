@@ -13,7 +13,7 @@ It is part of [Tape Deck](../../README.md), whose Mac and iPhone apps use it eve
 | **Media reader** | `media_read`, `mp3_file` | Tags, cover, lyrics and length of M4A (AAC and Apple Lossless), Opus, Vorbis, MP3, FLAC and WAV, and their sound, with jumping to any moment. FLAC and WAV come as samples; the others as packets for a decoder, which isn't here |
 | **Tag editor** | `tag_edit` | Another title and place in a finished recording, without copying the sound. A journal makes it safe against power cuts |
 | **Channels and samples** | `chan_mix`, `pcm_conv` | Any number of channels to any other, each going to the speaker it is for; and any sample format to 16 bits |
-| **Big files** | `bigfile` | Files over 2 GB on ESP-IDF, where `fopen` stops there: straight to FatFs, so exFAT cards take whole recordings. Elsewhere it is `fopen` |
+| **Big files** | `bigfile` | Files over 2 GB on ESP-IDF, where `fopen` stops there: straight to FatFs, so exFAT cards take whole recordings. Elsewhere it is `fopen`. Or a source of your own, such as a file on a server (`bf_from`); `mr_open_from` reads music from it |
 
 Each header says what its functions expect.
 

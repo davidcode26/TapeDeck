@@ -299,7 +299,7 @@ done
 
 echo "== the tuner: stations that break off, refuse and come back, and a dial turned 3,000 times"
 for s in thread address,undefined; do
-  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" "$ROOT/src/radio/radio.c" "$ROOT/components/musicweb/src/air.c" "$ROOT/components/webtext/src/webtext.c" "$ROOT/components/musicweb/src/stations.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/netkit/src/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner"
+  cc -std=gnu11 -g -O1 -fsanitize=$s -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/far.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/musicweb/src/air.c" "$ROOT/components/webtext/src/webtext.c" "$ROOT/components/musicweb/src/stations.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/netkit/src/net_hold.c" "$ROOT/src/app/awake.c" "$HERE/test_tuner.c" -o "$OUT/test_tuner" -lm
   "$OUT/test_tuner"
 done
 
@@ -349,6 +349,18 @@ cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43
    "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/soundkit/src/effects.c" "$HERE/test_player.c" -o "$OUT/test_player_$SAN" -lm
 "$OUT/test_player_$SAN" "$OUT/wind"
 done
+
+echo "== a music server's songs as they are: every kind of file, jumps, joins; a server that breaks off, is slow, or can't"
+mkdir -p "$OUT/stream"
+for SAN in address,undefined thread; do
+cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -Dselect=fake_select -Dgetpeername=fake_getpeername -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" \
+   "$ROOT/src/play/player.c" "$ROOT/src/radio/radio.c" "$ROOT/src/radio/far.c" "$ROOT/src/radio/fetch.c" "$ROOT/components/musicweb/src/air.c" "$ROOT/components/musicweb/src/stations.c" "$ROOT/components/webtext/src/webtext.c" "$ROOT/src/play/wind.c" "$ROOT/src/play/play_queue.c" "$ROOT/src/lib/pick.c" "$ROOT/src/play/decoder.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/mp3_file.c" \
+   "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/m4a_writer.c" "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/soundkit/src/resample.c" \
+   "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" "$ROOT/components/soundkit/src/effects.c" "$HERE/test_stream.c" -o "$OUT/test_stream_$SAN" -lm
+MORE=; for f in "$A/full.opus" "$A/full.m4a" "$A/lossless.m4a" "$A/vorbis.ogg" "$OUT/vbr.mp3" "$OUT/mp3/abr.mp3"; do [ ! -f "$f" ] || MORE="$MORE $f"; done
+"$OUT/test_stream_$SAN" "$OUT/stream" $MORE
+done
+rm -rf "$OUT/stream"
 
 echo "== new firmware from GitHub: only a whole, newer one for this board is ever started"
 for s in thread address,undefined; do

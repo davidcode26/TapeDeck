@@ -948,9 +948,8 @@ int media_probe(const char *path, media_info_t *mi)
 {
     memset(mi, 0, sizeof *mi);
     mi->fmt = media_fmt_from_path(path);
-    bf_t *f = mi->fmt == MF_MP3 ? NULL : bf_open(path, BF_READ);
-    FILE *s = mi->fmt == MF_MP3 ? fopen(path, "rb") : NULL;
-    if (!f && !s) return -1;
+    bf_t *f = bf_open(path, BF_READ);
+    if (!f) return -1;
     int rc = -1;
     if (mi->fmt == MF_M4A) {
         mp4_t m;
@@ -972,12 +971,11 @@ int media_probe(const char *path, media_info_t *mi)
         rc = s_made ? s_made->info(f, mi) : -1;
     } else if (mi->fmt == MF_MP3) {
         mp3_t m;
-        rc = mp3_open(&m, s, mi);
+        rc = mp3_open(&m, f, mi);
         mp3_close(&m);
     }
     if (!rc) { default_map(mi); from_guess(mi); }
-    if (f) bf_close(f);
-    if (s) fclose(s);
+    bf_close(f);
     return rc;
 }
 
@@ -985,14 +983,11 @@ char *media_lyrics(const char *path)
 {
     media_info_t mi = { .fmt = media_fmt_from_path(path) };
     char *t = NULL;
-    if (mi.fmt == MF_MP3) {
-        FILE *s = fopen(path, "rb");
-        if (s) { t = mp3_lyrics(s); fclose(s); }
-        return t;
-    }
-    bf_t *f = mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC ? bf_open(path, BF_READ) : NULL;
+    bf_t *f = mi.fmt == MF_MP3 || mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC ? bf_open(path, BF_READ) : NULL;
     if (!f) return NULL;
-    if (mi.fmt == MF_M4A) {
+    if (mi.fmt == MF_MP3) {
+        t = mp3_lyrics(f);
+    } else if (mi.fmt == MF_M4A) {
         mp4_t m;
         if (mp4_parse(f, &m, &mi, false) == 0 && m.lyr_len) t = text_of(m.moov + m.lyr_at, m.lyr_len);
         mp4_free(&m);
@@ -1015,9 +1010,8 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
     *img = NULL;
     *len = 0;
     media_info_t mi = { .fmt = media_fmt_from_path(path) };
-    bf_t *f = mi.fmt == MF_MP3 ? NULL : bf_open(path, BF_READ);
-    FILE *s = mi.fmt == MF_MP3 ? fopen(path, "rb") : NULL;
-    if (!f && !s) return -1;
+    bf_t *f = bf_open(path, BF_READ);
+    if (!f) return -1;
     int rc = -1;
     if (mi.fmt == MF_M4A) {
         mp4_t m;
@@ -1043,7 +1037,7 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
     } else if (mi.fmt == MF_SCAPE) {
         rc = s_made && s_made->cover(f, img, len) ? 0 : -1;
     } else if (mi.fmt == MF_MP3) {
-        rc = mp3_cover(s, img, len);
+        rc = mp3_cover(f, img, len);
     } else if (mi.fmt == MF_FLAC) {
         flac_info_t fi;
         uint8_t *b = NULL;
@@ -1063,8 +1057,7 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         free(b);
         rc = *img ? 0 : -1;
     }
-    if (f) bf_close(f);
-    if (s) fclose(s);
+    bf_close(f);
     return rc;
 }
 
@@ -1087,7 +1080,6 @@ uint32_t opus_packet_samples(const uint8_t *pkt, size_t len)
 
 struct media_reader {
     bf_t        *f;
-    FILE        *mp3;           /* no MP3 is that long */
     media_info_t mi;
     /* m4a */
     mp4_t        m;
@@ -1125,12 +1117,16 @@ static void m4a_rewind(media_reader_t *r)
 
 media_reader_t *mr_open(const char *path, media_info_t *mi_out)
 {
+    bf_t *f = bf_open(path, BF_READ);
+    return f ? mr_open_from(f, media_fmt_from_path(path), mi_out) : NULL;
+}
+
+media_reader_t *mr_open_from(bf_t *f, media_fmt_t fmt, media_info_t *mi_out)
+{
     media_reader_t *r = calloc(1, sizeof *r);
-    if (!r) return NULL;
-    r->mi.fmt = media_fmt_from_path(path);
-    if (r->mi.fmt == MF_MP3) r->mp3 = fopen(path, "rb");
-    else r->f = bf_open(path, BF_READ);
-    if (!r->f && !r->mp3) goto fail;
+    if (!r) { bf_close(f); return NULL; }
+    r->f = f;
+    r->mi.fmt = fmt == MF_ALAC ? MF_M4A : fmt == MF_VORBIS ? MF_OPUS : fmt;      /* which of the two shows in the file */
     if (r->mi.fmt == MF_M4A) {
         if (mp4_parse(r->f, &r->m, &r->mi, true)) goto fail;
         m4a_rewind(r);
@@ -1147,7 +1143,7 @@ media_reader_t *mr_open(const char *path, media_info_t *mi_out)
     } else if (r->mi.fmt == MF_SCAPE) {
         if (!s_made || !(r->made = s_made->open(r->f, &r->mi))) goto fail;
     } else if (r->mi.fmt == MF_MP3) {
-        if (mp3_open(&r->p, r->mp3, &r->mi)) goto fail;
+        if (mp3_open(&r->p, r->f, &r->mi)) goto fail;
     } else {
         goto fail;
     }
@@ -1218,7 +1214,8 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
 static uint64_t ogg_bisect(media_reader_t *r, uint64_t want)
 {
     enum { WIN = 65536 };                                 /* no page is longer */
-    uint64_t lo = r->o.audio_off, hi = bf_size(r->f);
+    uint64_t lo = r->o.audio_off, hi = bf_size(r->f), lo_g = 0;
+    int tries = 0;
     ogg_page_t pg;
     if (hi < lo + 4 * WIN || ogg_read_page(r->f, lo, &pg)) return lo;
     uint8_t serial[4];
@@ -1226,12 +1223,17 @@ static uint64_t ogg_bisect(media_reader_t *r, uint64_t want)
     uint8_t *b = malloc(WIN);
     while (b && hi - lo > 2 * WIN) {
         uint64_t mid = lo + (hi - lo) / 2, at = 0;
+        if (bf_far(r->f) && tries++ < 4 && r->o.last_granule > lo_g) {        /* a jump is slow there: to where it is if every second has as many bytes */
+            const uint64_t there = (uint64_t)((double)(bf_size(r->f) - lo) * (double)(want - lo_g) / (double)(r->o.last_granule - lo_g));
+            if (there < 2 * WIN) break;
+            if (lo + there - WIN < hi) mid = lo + there - WIN;
+        }
         bf_seek(r->f, mid);
         size_t n = bf_read(r->f, b, WIN);
         for (size_t i = 0; !at && i + 27 <= n; i++) {
             if (memcmp(b + i, "OggS", 4) || b[i + 4] || memcmp(b + i + 14, serial, 4)) continue;
             uint64_t g = le64(b + i + 6);
-            if (g != UINT64_MAX) { at = mid + i; if (g > want) hi = mid; else lo = at; }
+            if (g != UINT64_MAX) { at = mid + i; if (g > want) hi = mid; else { lo = at; lo_g = g; } }
         }
         if (!at) break;                                   /* damaged: walk from what is known */
     }
@@ -1306,6 +1308,14 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
     return -1;
 }
 
+uint32_t mr_byte(const media_reader_t *r) { return r->mi.fmt == MF_MP3 ? r->p.at : 0; }
+int mr_go_on(media_reader_t *r, uint32_t byte, uint32_t ms)
+{
+    if (r->mi.fmt != MF_MP3 || !byte) return mr_seek_ms(r, ms);
+    mp3_go_on(&r->p, byte, (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip);
+    return 0;
+}
+
 uint64_t mr_raw_samples(const media_reader_t *r)
 {
     return r->mi.fmt == MF_MP3 ? r->p.pos : is_pcm(&r->mi) ? r->pos_samples / pconv_div(&r->w.fmt) : r->pos_samples;
@@ -1332,7 +1342,6 @@ void mr_close(media_reader_t *r)
     flac_reader_free(r->fl);
     if (r->made) s_made->close(r->made);
     if (r->f) bf_close(r->f);
-    if (r->mp3) fclose(r->mp3);
     mp3_close(&r->p);
     mp4_free(&r->m);
     ogg_free(&r->o);

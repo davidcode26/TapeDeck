@@ -40,7 +40,7 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 |---|---|
 | The card: your recordings, and any music you copy to it | MP3, M4A (AAC, or Apple Lossless up to 24 bits and 192 kHz), Opus, Vorbis, FLAC, WAV |
 | Internet radio, from all over the world | MP3, AAC |
-| A music server at home (Subsonic, Navidrome, DLNA) | MP3; a Subsonic server turns everything else into it |
+| A music server at home (Subsonic, Navidrome, DLNA) | The same as from the card, as the files are; a Subsonic server turns anything else into MP3 |
 
 **Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. The **SING** button mixes your voice into the music through a live
 microphone, with reverb if you like.

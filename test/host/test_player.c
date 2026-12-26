@@ -32,7 +32,7 @@ enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPU
 static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static const uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS };
+static uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS };
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
 static void make(const char *dir)
@@ -159,6 +159,7 @@ uint32_t usb_spk_queued_us(void) { return 0; }
 static deck_settings_t s_cfg; deck_settings_t *app_settings(void) { return &s_cfg; }
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
 bool library_served(uint32_t id);
+static _Atomic uint32_t s_all_served;                          /* a bit for each song: the music server's (test_stream.c) */
 static _Atomic int s_cant, s_cant_over;
 static _Atomic int s_state = -1, s_ended; static _Atomic uint32_t s_song = LIB_NONE;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
@@ -167,7 +168,7 @@ esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
     if (id == TD_EVT_PLAYBACK_STATE) s_state = *(const td_play_state_t *)d;
     if (id == TD_EVT_PLAYBACK_TRACK) s_song = ((const td_now_playing_t *)d)->id;
     if (id == TD_EVT_PLAYBACK_ENDED) s_ended++;
-    if (id == TD_EVT_PLAYBACK_CANT) { const td_cant_play_t *c = d; CHECK(c->deck && c->served); s_cant++; s_cant_over = c->over; }
+    if (id == TD_EVT_PLAYBACK_CANT) { const td_cant_play_t *c = d; CHECK((c->deck || s_all_served) && c->served); s_cant++; s_cant_over = c->over; }
     return 0;
 }
 bool library_get(uint32_t id, lib_track_t *t)
@@ -180,8 +181,9 @@ bool library_get(uint32_t id, lib_track_t *t)
 static _Atomic bool s_here, s_off; static _Atomic uint32_t s_want[2];
 static uint32_t s_other = LIB_NONE;          /* the music server has GONE's song, too */
 uint32_t library_elsewhere(uint32_t id) { return id == GONE ? s_other : LIB_NONE; }
-bool library_lent(uint32_t id) { return id == LENT || id == GONE; }
-bool library_served(uint32_t id) { return id == SERVED || library_lent(id); }
+static bool s_not_lent;                      /* they are other songs then */
+bool library_lent(uint32_t id) { return !s_not_lent && (id == LENT || id == GONE); }
+bool library_served(uint32_t id) { return id == SERVED || (id < SONGS && s_all_served >> id & 1) || library_lent(id); }
 void decks_want(uint32_t now, uint32_t next) { s_want[0] = now; s_want[1] = next; }
 bool decks_reach(uint32_t id) { return !s_off && library_lent(id); }
 decks_song_t decks_song(uint32_t id, char path[DECKS_PATH])
@@ -230,6 +232,7 @@ void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t rate, uint32_t in)
 void vu_feed_aac(const uint8_t *a, size_t n, uint32_t rate, uint8_t ch, uint32_t in, vu_pcm_t *p) { (void)a; (void)n; (void)rate; (void)ch; (void)in; if (p) memset(p, 0, sizeof *p); }
 void vu_reset(void) { }
 void vu_sooner(uint32_t ms) { (void)ms; }
+#ifndef STREAMS                              /* test_stream.c has the real one */
 void radio_tune(const station_t *s) { (void)s; }
 void radio_play(const radio_file_t *f) { (void)f; }
 bool radio_follow(const radio_file_t *f) { (void)f; return false; }
@@ -242,7 +245,10 @@ uint32_t radio_ahead_ms(void) { return 0; }
 bool radio_any(void) { return false; }
 radio_got_t radio_read(uint8_t *b, size_t cap, size_t *len, air_fmt_t *f, radio_song_t *s) { (void)b; (void)cap; (void)len; (void)f; (void)s; return 0; }
 void radio_trim(uint32_t *s, uint64_t *t) { *s = 0; *t = 0; }
-uint64_t radio_at(void) { return 0; }
+uint32_t radio_at(void) { return 0; }
+bool radio_enough(uint32_t ms) { (void)ms; return false; }
+const radio_info_t *radio_info(void) { return NULL; }
+#endif
 uint32_t recorder_radio(void) { return 0; }
 void recorder_radio_codec(const td_codec_info_t *c) { (void)c; }
 void recorder_radio_song(const char *a, const char *t, bool j) { (void)a; (void)t; (void)j; }

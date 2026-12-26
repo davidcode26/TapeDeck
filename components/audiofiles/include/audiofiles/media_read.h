@@ -91,12 +91,18 @@ size_t opus_stream(const uint8_t *pkt, size_t len, size_t *at, bool last, uint8_
 typedef struct media_reader media_reader_t;
 
 media_reader_t *mr_open(const char *path, media_info_t *mi_out);
+/* The same with something that isn't a file here (bf_from); fmt says what it is. f is the reader's from now on, closed even if it can't be read */
+media_reader_t *mr_open_from(bf_t *f, media_fmt_t fmt, media_info_t *mi_out);
 /* Next AAC or ALAC access unit / Opus or Vorbis packet / MP3 frame / block of PCM. Returns 1 with a frame, 0 at the end, -1 on error.
  * *samples = its duration at mi.sample_rate. *len > cap means the frame was skipped (too big). */
 int  mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *samples);
 /* Seeks to the frame containing ms. Opus and MP3 land earlier, so the decoder can pre-roll:
  * drop decoded samples from mr_raw_samples() up to the target. */
 int  mr_seek_ms(media_reader_t *r, uint32_t ms);
+/* On from where another reader of the same file has stopped: mr_byte of that one, 0: not known, and the time there. As mr_seek_ms, but in an
+ * MP3 whose bit rate varies that only knows about where a second is */
+int  mr_go_on(media_reader_t *r, uint32_t byte, uint32_t ms);
+uint32_t mr_byte(const media_reader_t *r);           /* where in an MP3 the next frame is; 0: no MP3 */
 uint32_t mr_pos_ms(const media_reader_t *r);
 uint64_t mr_raw_samples(const media_reader_t *r);    /* decoded samples before the next frame, incl. pre-skip */
 bool mr_pos_exact(const media_reader_t *r);          /* false after seeking a VBR MP3: position is an estimate */

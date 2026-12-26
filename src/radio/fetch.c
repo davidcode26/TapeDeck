@@ -109,52 +109,137 @@ static bool too_long(const air_t *a, int64_t began, int64_t heard, size_t got)
     return !a->frames && now - began > SOUND_US;
 }
 
+struct fetching {
+    air_t        *a;
+    air_to_t      to;
+    asker_t       q;
+    esp_tls_t    *t;                         /* NULL: hung up */
+    bool          home, tls, file;
+    air_result_t  rc;                        /* how the answer ended, */
+    fetch_t       res;                       /* and what that means */
+    int64_t       began, heard;
+    size_t        got;
+    int           hop;
+    char          at[AIR_HOP], req[REQ];
+    uint8_t       buf[BUF];
+};
+
+/* takes what has come. false: that was all of it, res says why */
+static bool step(fetching_t *f)
+{
+    air_t *const a = f->a;
+    if (!f->q.go_on(f->q.arg)) { f->res = FETCH_STOPPED; return false; }
+    if (too_long(a, f->began, f->heard, f->got)) { ESP_LOGW(TAG, "it takes too long"); return false; }
+    const int there = wait_for(f->t, false);
+    if (there < 0) return false;
+    if (!there) return true;
+    const ssize_t n = esp_tls_conn_read(f->t, f->buf, BUF);
+    if (would_wait(n, f->tls)) return true;
+    if (n <= 0) {
+        f->rc = air_end(a);
+        if (!f->rc && a->in_body && (!f->file || air_whole(a) || (!n && !a->chunked && a->length == UINT64_MAX))) f->res = FETCH_OK;
+        return false;
+    }
+    f->heard = esp_timer_get_time();
+    f->got += (size_t)n;
+    if (f->got > BODY_MAX) f->got = BODY_MAX + 1;                    /* a station goes on for days */
+    if ((f->rc = air_feed(a, f->buf, (size_t)n)) != AIR_OK) return false;
+    if (f->file && air_whole(a)) { f->res = f->q.go_on(f->q.arg) ? FETCH_OK : FETCH_STOPPED; return false; }      /* some don't hang up */
+    return true;
+}
+
+static void hang_up(fetching_t *f)
+{
+    if (f->t) esp_tls_conn_destroy(f->t);
+    f->t = NULL;
+    if (f->rc == AIR_REFUSED) { ESP_LOGW(TAG, "refused: %d", f->a->status); f->res = FETCH_REFUSED; }
+    if (f->rc == AIR_CANT_PLAY) f->res = FETCH_CANT_PLAY;
+}
+
+/* it is over: hangs up. true: it is somewhere else, which is the next to be called */
+static bool sent_on(fetching_t *f)
+{
+    hang_up(f);
+    if (f->rc != AIR_GO_TO || f->res == FETCH_STOPPED) return false;
+    strlcpy(f->at, f->a->url, AIR_HOP);
+    f->res = FETCH_REFUSED;                  /* sent round in circles */
+    f->hop++;
+    /* Many stations are at http for the sound. The directory has no reason to be. */
+    if (f->to.body && f->tls && strncasecmp(f->at, "https:", 6)) { ESP_LOGW(TAG, "sent to an open connection"); return false; }
+    return true;
+}
+
+/* Calls, and goes where it is sent, until an answer has begun (false: or it has ended already, or there is none) */
+static bool call(fetching_t *f)
+{
+    air_t *const a = f->a;
+    while (f->hop < HOPS) {
+        air_begin(a, f->at, &f->to);
+        f->rc = AIR_OK;
+        f->got = 0;
+        f->tls = !strncasecmp(f->at, "https:", 6);
+        f->t = f->q.go_on(f->q.arg) ? connect_to(f->req, f->at, &f->to, !f->to.body && !f->to.song, f->file ? f->to.from : 0, &f->home, &f->q) : NULL;
+        f->res = f->q.go_on(f->q.arg) ? FETCH_NO_ANSWER : FETCH_STOPPED;
+        if (!f->t) return false;
+        f->began = f->heard = esp_timer_get_time();
+        bool more;
+        while ((more = step(f)) && !a->in_body) { }
+        if (more) return true;
+        if (!sent_on(f)) return false;
+    }
+    return false;
+}
+
+static fetching_t *ask(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
+{
+    fetching_t *f = heap_caps_calloc(1, sizeof *f, MALLOC_CAP_SPIRAM);
+    if (!f) return NULL;
+    f->a = a;
+    f->to = *to;
+    f->q = (asker_t){ go_on, arg };
+    f->home = home;
+    f->file = to->file || to->song;
+    f->res = FETCH_NO_ANSWER;
+    strlcpy(f->at, url, sizeof f->at);
+    return f;
+}
+
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
 {
-    uint8_t *buf = heap_caps_malloc(BUF + AIR_HOP + REQ, MALLOC_CAP_SPIRAM);
-    if (!buf) return FETCH_NO_MEMORY;
-    char *const at = (char *)buf + BUF, *const req = at + AIR_HOP;
-    const asker_t q = { go_on, arg };
-    strlcpy(at, url, AIR_HOP);
-    const bool file = to->file || to->song;
-    fetch_t res = FETCH_NO_ANSWER;
-    for (int hop = 0; hop < HOPS; hop++) {
-        air_begin(a, at, to);
-        const bool tls = !strncasecmp(at, "https:", 6);
-        esp_tls_t *t = go_on(arg) ? connect_to(req, at, to, !to->body && !to->song, file ? to->from : 0, &home, &q) : NULL;
-        res = go_on(arg) ? FETCH_NO_ANSWER : FETCH_STOPPED;
-        if (!t) break;
-        air_result_t rc = AIR_OK;
-        size_t got = 0;
-        const int64_t began = esp_timer_get_time();
-        for (int64_t heard = began;;) {
-            if (!go_on(arg)) { res = FETCH_STOPPED; break; }
-            if (too_long(a, began, heard, got)) { ESP_LOGW(TAG, "it takes too long"); break; }
-            const int there = wait_for(t, false);
-            if (there < 0) break;
-            if (!there) continue;
-            const ssize_t n = esp_tls_conn_read(t, buf, BUF);
-            if (would_wait(n, tls)) continue;
-            if (n <= 0) {
-                rc = air_end(a);
-                if (!rc && a->in_body && (!file || air_whole(a) || (!n && !a->chunked && a->length == UINT64_MAX))) res = FETCH_OK;
-                break;
-            }
-            heard = esp_timer_get_time();
-            got += (size_t)n;
-            if (got > BODY_MAX) got = BODY_MAX + 1;                          /* a station goes on for days */
-            if ((rc = air_feed(a, buf, (size_t)n)) != AIR_OK) break;
-            if (file && air_whole(a)) { res = go_on(arg) ? FETCH_OK : FETCH_STOPPED; break; }      /* some don't hang up */
-        }
-        esp_tls_conn_destroy(t);
-        if (rc == AIR_REFUSED) { ESP_LOGW(TAG, "refused: %d", a->status); res = FETCH_REFUSED; }
-        if (rc == AIR_CANT_PLAY) res = FETCH_CANT_PLAY;
-        if (rc != AIR_GO_TO || res == FETCH_STOPPED) break;
-        strlcpy(at, a->url, AIR_HOP);
-        res = FETCH_REFUSED;                 /* sent round in circles */
-        /* Many stations are at http for the sound. The directory has no reason to be. */
-        if (to->body && tls && strncasecmp(at, "https:", 6)) { ESP_LOGW(TAG, "sent to an open connection"); break; }
+    fetching_t *f = ask(a, url, to, home, go_on, arg);
+    if (!f) return FETCH_NO_MEMORY;
+    while (call(f)) {
+        while (step(f)) { }
+        if (!sent_on(f)) break;              /* a playlist, which was the body, does */
     }
-    heap_caps_free(buf);
+    const fetch_t res = f->res;
+    heap_caps_free(f);
     return res;
+}
+
+/* ---- a piece at a time ---- */
+fetch_t fetch_begin(fetching_t **out, air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
+{
+    *out = NULL;
+    fetching_t *f = ask(a, url, to, home, go_on, arg);
+    if (!f) return FETCH_NO_MEMORY;
+    if (call(f) || f->res == FETCH_OK) { *out = f; return FETCH_OK; }
+    const fetch_t res = f->res;
+    heap_caps_free(f);
+    return res;
+}
+
+bool fetch_more(fetching_t *f)
+{
+    const uint64_t had = f->a->passed;
+    f->heard = esp_timer_get_time();         /* until now it was us who didn't listen */
+    while (f->t && f->a->passed == had) if (!step(f)) hang_up(f);
+    return f->a->passed != had;
+}
+
+void fetch_end(fetching_t *f)
+{
+    if (!f) return;
+    if (f->t) esp_tls_conn_destroy(f->t);
+    heap_caps_free(f);
 }

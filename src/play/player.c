@@ -55,6 +55,7 @@ typedef struct {
     media_info_t    mi;
     lib_track_t     t;
     bool            net;           /* it comes from a music server, by way of the tuner; r is NULL */
+    bool            made;          /* … which makes an MP3 of it, as it can't be had or played as it is */
     bool            wait;          /* its file is still coming from another Tape Deck (server/decks.h); r is NULL */
     bool            pass;          /* AAC passthrough */
     uint32_t        rate;          /* what the three below are counted in: AAC+ turns out to have twice as much */
@@ -107,7 +108,7 @@ static uint32_t     s_net_next = LIB_NONE;   /* the tuner has been told to go on
 static bool         s_net_fresh;             /* nothing of s_cur has been taken yet */
 static bool         s_net_busy;              /* the tuner still has something of an earlier song, or of s_cur */
 static uint8_t      s_net_bad;               /* songs in a row that couldn't be had */
-static uint64_t     s_net_at;                /* paused: the file goes on at this byte */
+static uint32_t     s_net_at;                /* paused: the file goes on at this byte */
 static int64_t      s_art_due;               /* its cover is to be read: once enough sound is on its way, or at this time. 0: no */
 static bool         s_art_later;             /* it has no cover, so far */
 
@@ -301,18 +302,18 @@ static void close_track(void)
 }
 
 /* ---- songs of a music server ---- */
-static bool net_file(const lib_track_t *t, uint32_t from_ms, uint64_t at, radio_file_t *f)
+static bool net_file(const lib_track_t *t, bool made, uint32_t from_ms, uint32_t at, radio_file_t *f)
 {
     const char *id = strrchr(t->path, '/');
-    *f = (radio_file_t){ .raw = t->format == MF_MP3, .ms = t->duration_ms, .from_ms = from_ms, .size = t->size, .at = at };
+    *f = (radio_file_t){ .fmt = made ? MF_UNKNOWN : t->format, .from_ms = from_ms, .size = t->size, .at = at };
     return id && strlcpy(f->id, id + 1, sizeof f->id) < sizeof f->id;
 }
 
 /* at: the byte that is at from_ms, 0: about there will do */
-static bool net_tune(uint32_t from_ms, uint64_t at)
+static bool net_tune(uint32_t from_ms, uint32_t at)
 {
     static radio_file_t f;
-    if (!net_file(&s_cur.t, from_ms, at, &f)) return false;
+    if (!net_file(&s_cur.t, s_cur.made, from_ms, at, &f)) return false;
     s_net_next = LIB_NONE;
     s_net_fresh = true;
     s_net_at = at;
@@ -331,7 +332,7 @@ static void net_ahead(void)
     const uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
     static lib_track_t t;
     static radio_file_t f;
-    if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, 0, 0, &f)) return;
+    if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, false, 0, 0, &f)) return;
     if (s_cur.net) { if (!radio_follow(&f)) return; }
     else radio_play(&f);
     s_net_next = id;
@@ -376,13 +377,13 @@ static bool open_track(uint32_t qpos, bool announce)
     if (s_cur.t.served && !library_lent(id)) {
         s_cur.net = true;
         /* what it really is shows when it comes */
-        s_cur.mi = (media_info_t){ .fmt = MF_MP3, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
+        s_cur.mi = (media_info_t){ .fmt = s_cur.t.format ? (media_fmt_t)s_cur.t.format : MF_MP3, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
         cm_default(&s_cur.mi.map, 2);
         if (s_net_next == id && !s_net_busy) {                /* it is on its way already */
             s_net_next = LIB_NONE;
             s_net_at = 0;
             s_net_fresh = s_net_busy = true;
-            s_radio_go = radio_ahead_ms() >= RADIO_AGAIN_MS / 10 || radio_state() == RADIO_DONE;
+            s_radio_go = radio_enough(RADIO_AGAIN_MS / 10) || radio_state() == RADIO_DONE;
             s_radio_need = RADIO_FIRST_MS;
         }
         else if (!net_tune(0, 0)) { close_track(); return false; }
@@ -417,7 +418,7 @@ static bool open_track(uint32_t qpos, bool announce)
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
     s_cur.rate = s_cur.mi.sample_rate;
     s_cur.end = s_cur.mi.total_samples;        /* trims encoder padding at the end */
-    if (!s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }
+    if (s_cur.r && !s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) { close_track(); return false; }      /* without a reader: once it is known what it is */
     if (s_mix_n && (s_cur.net || s_cur.wait || s_cur.pass)) tail_out();      /* nothing to mix it with */
     queue_go(qpos);
     if (s_leaves && s_list) { s_leaves = !change_queue(); qpos = queue_pos(); qlen = queue_len(); }
@@ -694,6 +695,39 @@ static bool radio_take(bool play)
     return true;
 }
 
+/* a file: from here on it is at ms, or as near as its frames allow. raw, exact, at: see mr_raw_samples, mr_pos_exact, mr_pos_ms */
+static void landed(uint32_t ms, uint64_t raw, bool exact, uint32_t at)
+{
+    if (s_cur.mi.fmt != MF_M4A) {
+        /* the reader lands early for decoder pre-roll; drop up to the target */
+        uint64_t want = (uint64_t)ms * s_cur.mi.sample_rate / 1000;
+        s_cur.skip = want + s_cur.mi.pre_skip > raw ? want + s_cur.mi.pre_skip - raw : 0;
+        s_cur.in_samples = want;
+        /* position only estimated: play to the end of the file rather than trim it */
+        s_cur.end = exact ? s_cur.mi.total_samples : 0;
+    } else {
+        s_cur.skip = 0;
+        s_cur.in_samples = (uint64_t)at * s_cur.rate / 1000;
+    }
+}
+
+/* It comes as it is, and this is what it is */
+static void net_info(const radio_info_t *i)
+{
+    const uint32_t ms = s_cur.mi.duration_ms;
+    s_net_fresh = false;
+    s_cur.mi = i->mi;
+    if (!s_cur.mi.duration_ms) s_cur.mi.duration_ms = ms;
+    s_cur.rate = s_cur.mi.sample_rate;
+    s_cur.end = s_cur.mi.total_samples;
+    landed(i->from_ms, i->raw, i->exact, i->at_ms);
+    s_air.rate = 0;                                           /* should an MP3 come after all */
+    if (decoder_open(&s_dec, &s_cur.mi)) return;
+    ESP_LOGW(TAG, "no decoder for this song: as an MP3");
+    s_cur.made = true;
+    net_tune(s_pos_ms, 0);
+}
+
 static radio_got_t net_take(void)
 {
     air_fmt_t f;
@@ -707,11 +741,13 @@ static radio_got_t net_take(void)
         s_cur.skip = skip;
         s_cur.end = total;
     }
+    if (got == RADIO_INFO) net_info(radio_info());
     if (got != RADIO_FRAME) return got;
     s_net_bad = 0;
-    if (s_net_fresh || f.codec != s_air.codec || f.rate != s_air.rate || f.ch != s_air.ch) {
-        const bool other = !s_net_fresh && f.rate != s_air.rate;
+    if (f.codec != AIR_NONE && (s_net_fresh || f.codec != s_air.codec || f.rate != s_air.rate || f.ch != s_air.ch)) {
+        const bool other = !s_net_fresh && s_air.rate && f.rate != s_air.rate;
         s_net_fresh = false;
+        s_cur.made = true;
         s_air = f;
         s_cur.mi.fmt = f.codec == AIR_MP3 ? MF_MP3 : MF_M4A;
         s_cur.mi.sample_rate = f.rate;
@@ -1035,7 +1071,7 @@ static void stop_all(void)
     post_state(TD_PLAY_STOPPED);
 }
 
-static void net_seek(uint32_t ms, uint64_t at)
+static void net_seek(uint32_t ms, uint32_t at)
 {
     reset_output();
     s_cur.skip = s_cur.end = 0;
@@ -1076,20 +1112,8 @@ static void seek_song(uint32_t ms)                           /* a file; what was
     if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms > 1000 ? s_cur.mi.duration_ms - 1000 : 0;
     if (mr_seek_ms(s_cur.r, ms) != 0) ESP_LOGW(TAG, "seek failed");
     uint32_t at = mr_pos_ms(s_cur.r);
-    if (s_cur.mi.fmt != MF_M4A) {
-        /* the reader lands early for decoder pre-roll; drop up to the target */
-        uint64_t raw = mr_raw_samples(s_cur.r);
-        uint64_t want = (uint64_t)ms * s_cur.mi.sample_rate / 1000;
-        s_cur.skip = want + s_cur.mi.pre_skip > raw ? want + s_cur.mi.pre_skip - raw : 0;
-        s_cur.in_samples = want;
-        /* position only estimated: play to the end of the file rather than trim it */
-        s_cur.end = mr_pos_exact(s_cur.r) ? s_cur.mi.total_samples : 0;
-        if (!s_cur.pass) decoder_reset(&s_dec);
-    } else {
-        s_cur.skip = 0;
-        s_cur.in_samples = (uint64_t)at * s_cur.rate / 1000;
-        if (!s_cur.pass) decoder_reset(&s_dec);
-    }
+    landed(ms, mr_raw_samples(s_cur.r), mr_pos_exact(s_cur.r), at);
+    if (!s_cur.pass) decoder_reset(&s_dec);
     s_pos_ms = s_cur.mi.fmt == MF_M4A ? at : ms;
     bt_avrc_play_set_status(s_state, s_pos_ms);
     uint32_t p = s_pos_ms;
@@ -1380,12 +1404,12 @@ static void player_task(void *arg)
         }
         if (playing && (s_radio || s_cur.net)) {
             const radio_state_t rs = radio_state();           /* before looking: what came with it is there then */
-            const uint32_t there = radio_ahead_ms();
+            const bool there = radio_enough(s_radio_need);
             if (rs == RADIO_OFF && !radio_any()) {            /* it has given up; the controller says why */
                 if (s_cur.net) net_gave_up(); else stop_all();
                 continue;
             }
-            if (!s_radio_go && (there >= s_radio_need || rs == RADIO_OFF || rs == RADIO_DONE)) { s_radio_go = true; s_t0_us = 0; s_sent_us = 0; }
+            if (!s_radio_go && (there || rs == RADIO_OFF || rs == RADIO_DONE)) { s_radio_go = true; s_t0_us = 0; s_sent_us = 0; }
             if (!s_radio_go || !streaming) {
                 s_lead_ms = INT32_MAX;
                 if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);

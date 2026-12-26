@@ -1,5 +1,6 @@
 #include "radio/radio.h"
 #include "radio/fetch.h"
+#include "radio/far.h"
 #include "app/app_events.h"
 #include "app/awake.h"
 #include "netkit/net_hold.h"
@@ -13,18 +14,19 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "radio";
 
-#define RING     (512 * 1024)                /* 13 s at 320 kbit/s, 32 s at 128; then the server has to wait */
-#define STACK    (12 * 1024)
+#define RING     (512 * 1024)                /* 13 s at 320 kbit/s, 32 s at 128, 2.7 s of FLAC and WAV; then the server has to wait */
+#define STACK    (16 * 1024)
 #define GIVE_UP  (10 * 60 * 1000000ll)       /* a station that has played may be away for so long */
 
 #define GIVE_UP_SONG (60 * 1000000ll)
 
-enum { IS_FRAME, IS_TITLE, IS_TRIM, IS_END };
-typedef struct { uint32_t tune; uint8_t is; air_fmt_t f; uint64_t end; } item_t;    /* in front of what it is. end: where in the file the next frame is */
+enum { IS_FRAME, IS_TITLE, IS_TRIM, IS_END, IS_INFO };
+typedef struct { uint32_t tune; uint8_t is; air_fmt_t f; uint32_t end; } item_t;    /* in front of what it is. end: see mr_byte, of the next frame */
 typedef struct { uint32_t skip; uint64_t total; } trim_t;
 
 static SemaphoreHandle_t s_lock;             /* s_st; and the state with its trouble, when it changes */
@@ -34,11 +36,12 @@ static bool              s_is_file, s_more;  /* more: s_file is a new one, after
 static TaskHandle_t      s_task;
 static RingbufHandle_t   s_ring;
 static air_t            *s_air;
+static uint8_t          *s_buf;              /* a frame of a song's file. Made the first time there is one */
 static atomic_uint       s_tune;             /* goes up with every radio_tune and radio_off: what is of an older one is void */
 static atomic_bool       s_on, s_net, s_no_net;
 static _Atomic radio_state_t   s_state;
 static _Atomic radio_trouble_t s_trouble;
-static atomic_uint       s_ahead_us;
+static atomic_uint       s_ahead_us, s_ahead_n;          /* what waits in the ring; n: bytes */
 static atomic_bool       s_ready;
 
 static void say(uint32_t tune, radio_state_t st, radio_trouble_t t)
@@ -58,21 +61,25 @@ typedef struct {
     int64_t  told_at;
     char     last[600];                  /* the length comes last, after a long address */
     /* a song's */
-    uint64_t at;                             /* raw: the next frame begins here, or after */
-    uint64_t us, have_us;                    /* else: where the server is, and up to where we have it */
-    bool     raw, begun;
+    int      fails;                          /* in a row, */
+    int64_t  lost_at;                        /* since then */
+    radio_trouble_t gave_up;
+    uint64_t us, have_us;                    /* one the server makes an MP3 of: where it is, and up to where we have it */
+    bool     begun;
 } take_t;
 
 static bool go_on(void *arg) { return ((take_t *)arg)->tune == s_tune; }
 
-static void add(take_t *t, const item_t *h, const void *data, size_t len, uint32_t us)
+static bool add(take_t *t, const item_t *h, const void *data, size_t len, uint32_t us)
 {
     void *slot;
-    while (xRingbufferSendAcquire(s_ring, &slot, sizeof *h + len, pdMS_TO_TICKS(200)) != pdTRUE) if (!go_on(t)) return;
+    while (xRingbufferSendAcquire(s_ring, &slot, sizeof *h + len, pdMS_TO_TICKS(200)) != pdTRUE) if (!go_on(t)) return false;
     memcpy(slot, h, sizeof *h);
     memcpy((uint8_t *)slot + sizeof *h, data, len);
+    s_ahead_n += (unsigned)(sizeof *h + len);
     s_ahead_us += us;                        /* before it can be taken out */
     xRingbufferSendComplete(s_ring, slot);
+    return true;
 }
 
 static void tell_title(take_t *t)
@@ -134,18 +141,17 @@ static void on_song_frame(void *ctx, const air_fmt_t *f, const uint8_t *data, si
 {
     take_t *t = ctx;
     const uint32_t us = (uint32_t)((uint64_t)f->samples * 1000000 / f->rate);
-    const uint64_t end = s_air->at + len;
-    if (t->raw) { if (s_air->at < t->at) return; }                           /* it begins at the beginning again */
-    else { t->us += us; if (t->us <= t->have_us) return; t->have_us = t->us; }
+    t->us += us;
+    if (t->us <= t->have_us) return;                                         /* it begins at the beginning again */
+    t->have_us = t->us;
     if (!t->begun) {
         t->begun = true;
-        if (f->codec == AIR_MP3 && words(t, f, data, len)) { t->at = end; return; }
+        if (f->codec == AIR_MP3 && words(t, f, data, len)) return;
     }
     t->heard = true;
     say(t->tune, RADIO_ON, RADIO_FINE);
-    const item_t h = { .tune = t->tune, .f = *f, .end = t->raw ? end : 0 };
+    const item_t h = { .tune = t->tune, .f = *f };
     add(t, &h, data, len, us);
-    t->at = end;
 }
 static void on_no_title(void *ctx, const char *raw) { (void)ctx; (void)raw; }
 
@@ -192,44 +198,124 @@ static void listen_to(uint32_t tune, const char *url, bool home)
     if (gave_up) say(tune, RADIO_OFF, gave_up);
 }
 
+/* false: there is no network, or nobody wants it any more */
+static bool reach_net(take_t *t)
+{
+    while (go_on(t) && !s_net) {
+        const bool none = s_no_net || !net_on();
+        say(t->tune, t->heard ? RADIO_AGAIN : RADIO_JOINING, none ? RADIO_NO_WIFI : RADIO_FINE);
+        if (!net_on() || esp_timer_get_time() - t->lost_at > GIVE_UP_SONG) { t->gave_up = RADIO_NO_WIFI; return false; }
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+    }
+    if (!go_on(t)) return false;
+    say(t->tune, t->heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
+    return true;
+}
+
+static radio_trouble_t trouble_of(fetch_t r)
+{
+    return r == FETCH_REFUSED ? RADIO_REFUSED : r == FETCH_CANT_PLAY ? RADIO_CANT_PLAY : r == FETCH_NO_MEMORY ? RADIO_NO_MEMORY : RADIO_NO_ANSWER;
+}
+
+/* A song broke off, or there is no answer: waits a while. false: that's enough. news: some of it had come */
+static bool again_song(void *arg, fetch_t r, bool news)
+{
+    take_t *t = arg;
+    ESP_LOGW(TAG, "the song broke off: %d", r);
+    if (news) { t->fails = 0; t->lost_at = esp_timer_get_time(); }
+    t->fails++;
+    if (r != FETCH_NO_ANSWER || (!t->heard && t->fails == 3) || esp_timer_get_time() - t->lost_at > GIVE_UP_SONG) { t->gave_up = trouble_of(r); return false; }
+    sv_song_lost();                          /* its number in the house may be another one now */
+    say(t->tune, t->heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
+    for (int s = t->fails < 5 ? t->fails * 2 - 1 : 10; s > 0 && go_on(t); s--) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+    return reach_net(t);
+}
+
+/* What the player has to know before the first frame. Vorbis' headers are the reader's, which may be gone by then */
+static bool tell_info(take_t *t, const radio_info_t *is)
+{
+    const media_info_t *mi = &is->mi;
+    const uint32_t a = mi->vorbis_len[0], b = mi->vorbis_len[1];
+    radio_info_t *i = heap_caps_malloc(sizeof *i + a + b, MALLOC_CAP_SPIRAM);
+    if (!i) return false;
+    *i = *is;
+    if (a) memcpy(i->vorbis, mi->vorbis[0], a);
+    if (b) memcpy(i->vorbis + a, mi->vorbis[1], b);
+    i->mi.vorbis[0] = i->vorbis;
+    i->mi.vorbis[1] = i->vorbis + a;
+    const item_t h = { .tune = t->tune, .is = IS_INFO };
+    if (!add(t, &h, &i, sizeof i, 0)) { heap_caps_free(i); return false; }
+    return true;
+}
+
+/* The file itself, read here (far.c) and handed out frame by frame. CANT_PLAY, REFUSED: not like that */
+static fetch_t file_song(take_t *t, const radio_file_t *f)
+{
+    static radio_info_t is;
+    media_info_t *const mi = &is.mi;
+    const far_ask_t ask = { .id = f->id, .size = f->size, .go_on = go_on, .again = again_song, .arg = t };
+    if (!s_buf) s_buf = heap_caps_malloc(MEDIA_FRAME_MAX, MALLOC_CAP_SPIRAM);
+    bf_t *b = s_buf ? far_open(s_air, &ask) : NULL;
+    if (!b) return FETCH_NO_MEMORY;
+    far_patient(f->fmt == MF_MP3);           /* the others are had sooner as an MP3 of the server's */
+    media_reader_t *r = mr_open_from(b, f->fmt, mi);
+    bool ok = r && !far_trouble() && media_playable(mi) && (!f->from_ms || !mr_go_on(r, f->at, f->from_ms)) && !far_trouble();
+    if (ok) {
+        ESP_LOGI(TAG, "format %d as it is, %u Hz, %u ch, %u kbit/s", mi->fmt, (unsigned)mi->sample_rate, mi->channels, mi->kbps);
+        is.raw = mr_raw_samples(r);
+        is.exact = mr_pos_exact(r);
+        is.at_ms = mr_pos_ms(r);
+        is.from_ms = f->from_ms;
+    }
+    size_t len;
+    uint32_t samples;
+    while (ok && go_on(t) && mr_read(r, s_buf, MEDIA_FRAME_MAX, &len, &samples) == 1) {
+        if (len > MEDIA_FRAME_MAX) continue;
+        if (!t->heard && !tell_info(t, &is)) break;          /* only now: without a frame it may still come as an MP3. */
+        far_patient(true);                                   /* From here on it is this one, however long it takes */
+        t->heard = true;
+        say(t->tune, RADIO_ON, RADIO_FINE);
+        const item_t h = { .tune = t->tune, .f = { .codec = AIR_NONE, .ch = mi->channels, .samples = (uint16_t)samples, .rate = mi->sample_rate }, .end = mr_byte(r) };
+        add(t, &h, s_buf, len, (uint32_t)((uint64_t)samples * 1000000 / mi->sample_rate));
+    }
+    const fetch_t why = !go_on(t) ? FETCH_STOPPED : far_trouble() ? far_trouble() : t->heard ? FETCH_OK : FETCH_CANT_PLAY;
+    mr_close(r);
+    return why;
+}
+
+/* An MP3 the server makes of it while it sends it */
+static fetch_t made_song(take_t *t, const radio_file_t *f)
+{
+    static char url[AIR_URL];
+    const air_to_t to = { .ctx = t, .frame = on_song_frame, .title = on_no_title, .song = true };
+    t->have_us = f->from_ms * 1000ull;
+    t->begun = f->from_ms > 0;
+    for (;;) {
+        /* that has no bytes to ask for; if it can't begin at a time either, we wait until it has come so far */
+        const uint32_t from_s = sv_can_start_at() ? (uint32_t)(t->have_us / 1000000) : 0;
+        const uint64_t had = t->have_us;
+        t->us = from_s * 1000000ull;
+        s_air->frames = 0;
+        fetch_t r = sv_song_url(url, sizeof url, f->id, false, from_s, go_on, t);
+        if (r == FETCH_OK) r = fetch(s_air, url, &to, true, go_on, t);
+        if (r == FETCH_STOPPED || !go_on(t)) return FETCH_STOPPED;
+        if (r == FETCH_OK && s_air->frames) return FETCH_OK;
+        if (r == FETCH_OK) r = FETCH_REFUSED;          /* without any sound: a few words instead of the song, which is how a Subsonic server says that it has it no longer */
+        if (!again_song(t, r, t->have_us > had)) return r;
+    }
+}
+
 /* One song, whole. false: it can't be had, or nobody wants it any more */
 static bool get_song(uint32_t tune, const radio_file_t *f)
 {
-    static char url[AIR_URL];
-    take_t t = { .tune = tune, .raw = f->raw, .at = f->at, .have_us = f->from_ms * 1000ull, .begun = f->from_ms > 0 };
-    if (f->raw && !t.at && f->from_ms) { if (f->ms && f->size) t.at = f->size * f->from_ms / f->ms; else t.raw = false; }      /* false: count from the beginning */
-    radio_trouble_t gave_up = RADIO_FINE;
-    int64_t lost_at = esp_timer_get_time();
-    for (int fails = 0; go_on(&t);) {
-        if (!s_net) {
-            const bool none = s_no_net || !net_on();
-            say(tune, t.heard ? RADIO_AGAIN : RADIO_JOINING, none ? RADIO_NO_WIFI : RADIO_FINE);
-            if (!net_on() || esp_timer_get_time() - lost_at > GIVE_UP_SONG) { gave_up = RADIO_NO_WIFI; break; }
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
-            continue;
-        }
-        say(tune, t.heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
-        /* what the server makes of a song has no bytes to ask for; if it can't begin at a time either, we wait until it has come so far */
-        const uint32_t from_s = !f->raw && sv_can_start_at() ? (uint32_t)(t.have_us / 1000000) : 0;
-        const air_to_t to = { .ctx = &t, .frame = on_song_frame, .title = on_no_title, .song = true, .from = t.raw ? t.at : 0 };
-        const uint64_t had = t.raw ? t.at : t.have_us;
-        t.us = from_s * 1000000ull;
-        fetch_t r = FETCH_NO_ANSWER;
-        s_air->frames = 0;
-        if ((r = sv_song_url(url, sizeof url, f->id, f->raw, from_s, go_on, &t)) == FETCH_OK) r = fetch(s_air, url, &to, true, go_on, &t);
-        if (r == FETCH_STOPPED || !go_on(&t)) return false;
-        if (r == FETCH_OK && s_air->frames) return true;
-        /* OK without any sound: a few words instead of the song, which is how a Subsonic server says that it has it no longer */
-        const radio_trouble_t why = r == FETCH_REFUSED || r == FETCH_OK ? RADIO_REFUSED : r == FETCH_CANT_PLAY ? RADIO_CANT_PLAY : r == FETCH_NO_MEMORY ? RADIO_NO_MEMORY : RADIO_NO_ANSWER;
-        ESP_LOGW(TAG, "the song broke off: %d, after %u frames", r, (unsigned)s_air->frames);
-        if ((t.raw ? t.at : t.have_us) > had) { fails = 0; lost_at = esp_timer_get_time(); }
-        fails++;
-        if (why != RADIO_NO_ANSWER || (!t.heard && fails == 3) || esp_timer_get_time() - lost_at > GIVE_UP_SONG) { gave_up = why; break; }
-        sv_song_lost();                      /* its number in the house may be another one now */
-        say(tune, t.heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
-        for (int s = fails < 5 ? fails * 2 - 1 : 10; s > 0 && go_on(&t); s--) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+    take_t t = { .tune = tune, .lost_at = esp_timer_get_time() };
+    fetch_t r = FETCH_NO_ANSWER;
+    if (reach_net(&t)) {
+        r = f->fmt == MF_UNKNOWN ? FETCH_CANT_PLAY : file_song(&t, f);
+        if (!t.heard && (r == FETCH_CANT_PLAY || r == FETCH_REFUSED)) r = made_song(&t, f);
     }
-    if (gave_up) say(tune, RADIO_OFF, gave_up);
+    if (r == FETCH_OK) return true;
+    if (r != FETCH_STOPPED && go_on(&t)) say(tune, RADIO_OFF, t.gave_up ? t.gave_up : trouble_of(r));
     return false;
 }
 
@@ -356,12 +442,20 @@ void radio_station(station_t *out)
 static uint8_t *s_next;                      /* taken out of the ring already, not used yet */
 static size_t   s_next_n;
 static trim_t   s_trim;
-static uint64_t s_read_to;
+static uint32_t s_read_to;
+static radio_info_t *s_info;                 /* of the song that is being read */
 
 static void drop(void)
 {
     item_t h;
     memcpy(&h, s_next, sizeof h);
+    s_ahead_n -= (unsigned)s_next_n;
+    if (h.is == IS_INFO) {                   /* the one before isn't needed any more, or this one never was */
+        radio_info_t *i;
+        memcpy(&i, s_next + sizeof h, sizeof i);
+        if (h.tune == s_tune) { radio_info_t *was = s_info; s_info = i; i = was; }
+        heap_caps_free(i);
+    }
     if (h.is == IS_FRAME) s_ahead_us -= (uint32_t)((uint64_t)h.f.samples * 1000000 / h.f.rate);
     vRingbufferReturnItem(s_ring, s_next);
     s_next = NULL;
@@ -379,9 +473,11 @@ static bool look(item_t *h)                  /* at the next one of this station 
 }
 
 void     radio_trim(uint32_t *skip, uint64_t *total) { *skip = s_trim.skip; *total = s_trim.total; }
-uint64_t radio_at(void)       { return s_read_to; }
+const radio_info_t *radio_info(void) { return s_info; }
+uint32_t radio_at(void)       { return s_read_to; }
 bool     radio_any(void)      { item_t h; return look(&h); }
 uint32_t radio_ahead_ms(void) { item_t h; return look(&h) ? s_ahead_us / 1000 : 0; }
+bool     radio_enough(uint32_t ms) { return radio_ahead_ms() >= ms || (radio_any() && s_ahead_n > RING / 4 * 3); }
 
 radio_got_t radio_read(uint8_t *buf, size_t cap, size_t *len, air_fmt_t *f, radio_song_t *song)
 {
@@ -397,5 +493,5 @@ radio_got_t radio_read(uint8_t *buf, size_t cap, size_t *len, air_fmt_t *f, radi
         memcpy(buf, s_next + sizeof h, *len);
     }
     drop();
-    return h.is == IS_TITLE ? RADIO_SONG : h.is == IS_TRIM ? RADIO_TRIM : h.is == IS_END ? RADIO_END : RADIO_FRAME;
+    return h.is == IS_TITLE ? RADIO_SONG : h.is == IS_TRIM ? RADIO_TRIM : h.is == IS_INFO ? RADIO_INFO : h.is == IS_END ? RADIO_END : RADIO_FRAME;
 }

@@ -101,6 +101,8 @@ static uint64_t raw_max(const raw_t *r) { (void)r; return BIGFILE_MAX; }
 /* ---- one buffer, holding either bytes read ahead or bytes still to write --------------- */
 struct bigfile {
     raw_t    raw;
+    bf_source_t src;         /* read NULL: it is raw */
+    void    *ctx;
     uint64_t pos;            /* where the next read or write goes */
     uint64_t base;           /* where buf belongs in the file */
     size_t   n, cap;
@@ -118,6 +120,21 @@ bf_t *bf_open(const char *path, bf_mode_t mode)
     if (!raw_open(&f->raw, path, mode)) { free(f); return NULL; }
     return f;
 }
+
+bf_t *bf_from(const bf_source_t *s, void *ctx)
+{
+    bf_t *f = malloc(sizeof *f + READ_BUF);
+    if (!f) return NULL;
+    memset(f, 0, sizeof *f);
+    f->cap = READ_BUF;
+    f->src = *s;
+    f->ctx = ctx;
+    f->failed = true;                                       /* so nothing is ever written to it */
+    return f;
+}
+bool bf_far(const bf_t *f) { return f->src.read; }
+
+static size_t get(bf_t *f, uint64_t at, void *b, size_t n) { return f->src.read ? f->src.read(f->ctx, at, b, n) : raw_read(&f->raw, at, b, n); }
 
 int bf_flush(bf_t *f)
 {
@@ -141,13 +158,13 @@ size_t bf_read(bf_t *f, void *out, size_t n)
             done += k;
             f->pos += k;
         } else if (n - done >= f->cap) {
-            size_t k = raw_read(&f->raw, f->pos, (uint8_t *)out + done, n - done);
+            size_t k = get(f, f->pos, (uint8_t *)out + done, n - done);
             if (!k) break;
             done += k;
             f->pos += k;
         } else {
             f->base = f->pos;
-            f->n = raw_read(&f->raw, f->pos, f->buf, f->cap);
+            f->n = get(f, f->pos, f->buf, f->cap);
             if (!f->n) break;
         }
     }
@@ -187,8 +204,8 @@ size_t bf_write(bf_t *f, const void *in, size_t n)
 
 int bf_seek(bf_t *f, uint64_t pos) { f->pos = pos; return 0; }
 uint64_t bf_tell(const bf_t *f) { return f->pos; }
-uint64_t bf_size(bf_t *f) { bf_flush(f); return raw_size(&f->raw); }
-uint64_t bf_max_size(const bf_t *f) { return raw_max(&f->raw); }
+uint64_t bf_size(bf_t *f) { if (f->src.read) return f->src.size(f->ctx); bf_flush(f); return raw_size(&f->raw); }
+uint64_t bf_max_size(const bf_t *f) { return f->src.read ? 0 : raw_max(&f->raw); }
 int bf_sync(bf_t *f)
 {
     if (bf_flush(f) == 0 && !raw_sync(&f->raw)) f->failed = true;
@@ -202,6 +219,7 @@ int bf_truncate(bf_t *f, uint64_t size)
 }
 int bf_close(bf_t *f)
 {
+    if (f->src.read) { if (f->src.close) f->src.close(f->ctx); free(f); return 0; }
     bf_flush(f);
     bool ok = raw_close(&f->raw) && !f->failed;
     free(f);

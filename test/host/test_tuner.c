@@ -67,10 +67,10 @@ static void *wifi(void *a) { (void)a; for (int seen = -1;;) { const int n = s_ne
 static atomic_int s_events;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)d; (void)n; CHECK(id == TD_EVT_RADIO); s_events++; return ESP_OK; }
 
-/* ---- the music server: songs of 1000 frames; the number of a frame is in it ---- */
+/* ---- the music server: songs of 1000 frames; the number of a frame is in it. raw: the file, in bytes; else frames as they are made ---- */
 #define FRAMES 1000
 #define FSIZE  417
-static atomic_int  s_cut_at, s_no_ranges, s_offsets, s_info, s_not_there, s_lost, s_from_seen;
+static atomic_int  s_cut_at, s_no_ranges, s_offsets, s_info, s_not_there, s_lost, s_from_seen, s_no_length;
 bool sv_can_start_at(void) { return s_offsets; }
 void sv_song_lost(void) { s_lost++; }
 fetch_t sv_song_url(char *out, size_t cap, const char *song, bool raw, uint32_t from_s, bool (*go_on)(void *), void *arg)
@@ -81,23 +81,62 @@ static void info_frame(uint8_t *fr)            /* as LAME writes it: 576 samples
     memset(fr, 0, FSIZE); memcpy(fr, "\xFF\xFB\x90\x00", 4); memcpy(fr + 36, "Info\0\0\0\x01", 8); fr[46] = 999 >> 8; fr[47] = 999 & 255; memcpy(fr + 48, "LAME3.100", 9);
     const uint32_t g = 576u << 12 | 1000; fr[69] = (uint8_t)(g >> 16); fr[70] = (uint8_t)(g >> 8); fr[71] = (uint8_t)g;
 }
+static void frame_of(uint8_t *fr, int i, int tag)
+{
+    memset(fr, 0, FSIZE); memcpy(fr, "\xFF\xFB\x90\x00", 4);
+    if (!i && s_info) info_frame(fr);
+    fr[200] = (uint8_t)(i >> 8); fr[201] = (uint8_t)i; fr[202] = (uint8_t)tag;
+}
+
+struct fetching { air_t *a; int tag, left; bool words; uint64_t at; bool (*go_on)(void *); void *arg; };
+static atomic_int s_calls, s_open;
+fetch_t fetch_begin(fetching_t **out, air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
+{
+    char id[80]; int raw; CHECK(sscanf(url, "song %79s %d", id, &raw) == 2 && raw && home && to->file && to->body && !s_open);
+    *out = NULL; s_calls++;
+    if (!strcmp(id, "gone")) return FETCH_REFUSED;
+    if (!go_on(arg)) return FETCH_STOPPED;
+    a->to = *to; a->passed = 0;
+    fetching_t *f = calloc(1, sizeof *f); CHECK(f);
+    *f = (fetching_t){ .a = a, .tag = atoi(id), .words = !strcmp(id, "words"), .left = atomic_exchange(&s_cut_at, 0), .go_on = go_on, .arg = arg };
+    a->partial = to->from && !s_no_ranges;
+    f->at = a->partial ? to->from : 0;
+    CHECK(f->at < FRAMES * FSIZE);
+    a->length = s_no_length ? UINT64_MAX : (f->words ? 300 : FRAMES * FSIZE) - f->at;
+    s_open++; *out = f;
+    return FETCH_OK;
+}
+bool fetch_more(fetching_t *f)
+{
+    if (!f->go_on(f->arg)) return false;
+    uint8_t b[4 * FSIZE]; size_t n = 0;
+    while (n < 1100 && f->at < (f->words ? 300 : FRAMES * FSIZE)) {
+        if (f->words) { b[n++] = "no such song"[f->at++ % 12]; continue; }
+        const int i = (int)(f->at / FSIZE); const size_t in = f->at % FSIZE, k = FSIZE - in;
+        if (f->left && !--f->left) break;
+        uint8_t fr[FSIZE]; frame_of(fr, i, f->tag); memcpy(b + n, fr + in, k); n += k; f->at += k;
+    }
+    f->a->passed += n;
+    if (n) f->a->to.body(f->a->to.ctx, b, n);
+    return n > 0;
+}
+void fetch_end(fetching_t *f) { if (f) { s_open--; free(f); } }
+
 static fetch_t song(air_t *a, const char *url, const air_to_t *to, bool (*go_on)(void *), void *arg)
 {
     char id[80]; int raw; unsigned from_s; CHECK(sscanf(url, "song %79s %d %u", id, &raw, &from_s) == 3 && to->song);
     if (!strcmp(id, "gone")) return FETCH_REFUSED;
     if (!strcmp(id, "words")) return FETCH_OK;             /* an error, and not one frame */
     const air_fmt_t f = { .codec = AIR_MP3, .ch = 2, .samples = 1152, .kbps = 128, .rate = 44100 };
-    CHECK(raw || !to->from);
+    CHECK(!raw && !to->from);
     int i = from_s ? (int)(from_s * 44100ull / 1152) : 0;
-    if (to->from && !s_no_ranges) { a->partial = true; i = (int)((to->from + FSIZE - 1) / FSIZE); } else a->partial = false;
     s_from_seen = i;
     int left = s_cut_at; if (left) s_cut_at = 0;
     for (; i < FRAMES; i++) {
         uint8_t fr[FSIZE]; memset(fr, 0, sizeof fr);
         if (!go_on(arg)) return FETCH_STOPPED;
         if (left && !--left) return FETCH_NO_ANSWER;
-        if (!i && s_info) info_frame(fr);
-        fr[200] = (uint8_t)(i >> 8); fr[201] = (uint8_t)i; fr[202] = (uint8_t)atoi(id);
+        frame_of(fr, i, atoi(id));
         a->at = (uint64_t)i * FSIZE; a->frames++;
         to->frame(to->ctx, &f, fr, FSIZE);
     }
@@ -166,7 +205,7 @@ static void tune(const char *url) { station_t s = { 0 }; snprintf(s.name, sizeof
 static void off(void) { s_now = 0; radio_off(); }
 
 /* what comes out until the end of a song: the first frame, how many, and that none is missing */
-static int s_first, s_count; static uint32_t s_skip; static uint64_t s_total, s_byte;
+static int s_first, s_count; static uint32_t s_skip; static uint64_t s_total, s_byte, s_raw; static int s_infos;
 static bool song_out(int tag, int most)
 {
     static uint8_t b[2048]; size_t n; air_fmt_t f; radio_song_t none;
@@ -178,6 +217,7 @@ static bool song_out(int tag, int most)
         CHECK(any || g); idle = 0;
         if (g == RADIO_END) return true;
         if (g == RADIO_TRIM) { CHECK(!s_count); radio_trim(&s_skip, &s_total); continue; }
+        if (g == RADIO_INFO) { const radio_info_t *is = radio_info(); CHECK(!s_count && is->mi.fmt == MF_MP3 && is->mi.sample_rate == 44100); s_skip = is->mi.pre_skip; s_total = is->mi.total_samples; s_raw = is->raw; s_infos++; continue; }
         CHECK(g == RADIO_FRAME && n == FSIZE && b[202] == tag);
         const int i = b[200] << 8 | b[201];
         if (s_first < 0) s_first = i;
@@ -188,7 +228,7 @@ static bool song_out(int tag, int most)
     }
     CHECK(!"it never ended"); return false;
 }
-static radio_file_t file(int tag, bool raw, uint32_t from_ms, uint64_t at) { radio_file_t f = { .raw = raw, .ms = FRAMES * 1152000ull / 44100, .size = FRAMES * FSIZE, .from_ms = from_ms, .at = at }; snprintf(f.id, sizeof f.id, "%d", tag); return f; }
+static radio_file_t file(int tag, bool raw, uint32_t from_ms, uint64_t at) { radio_file_t f = { .fmt = raw ? MF_MP3 : MF_UNKNOWN, .size = FRAMES * FSIZE, .from_ms = from_ms, .at = (uint32_t)at }; snprintf(f.id, sizeof f.id, "%d", tag); return f; }
 static bool done(void) { return radio_state() == RADIO_DONE; }
 static bool follow(int tag) { const radio_file_t f = file(tag, true, 0, 0); return radio_follow(&f); }
 
@@ -202,18 +242,24 @@ static void songs(void)
     /* another one instead: nothing of the old one comes out any more */
     f = file(8, true, 0, 0); radio_play(&f); CHECK(song_out(8, 0) && !s_first && s_count == FRAMES);
     /* the encoder's own frame isn't sound, but says how much of the rest is */
-    s_info = 1; f = file(9, true, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first == 1 && s_count == FRAMES - 1 && s_skip == 576 + 529 && s_total == 999 * 1152 - 1576);
-    f = file(9, true, 5000, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first > 180 && s_first < 200 && !s_total); s_info = 0;
+    s_info = 1;
+    for (int raw = 0; raw < 2; raw++) { f = file(9, raw, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first == 1 && s_count == FRAMES - 1 && s_skip == 576 + 529 && s_total == 999 * 1152 - 1576); }
+    f = file(9, true, 5000, 0); radio_play(&f); CHECK(song_out(9, 0) && s_first > 180 && s_first < 200 && s_raw == (uint64_t)(s_first - 1) * 1152); s_info = 0;
     /* it breaks off, several times: on from there, whether the server can do that or not */
     for (int k = 0; k < 8; k++) {
         s_no_ranges = k & 1; s_offsets = (k & 2) != 0; const bool raw = k & 4;
-        s_cut_at = 700; f = file(3, raw, 0, 0); radio_play(&f); CHECK(song_out(3, 300)); s_cut_at = 600; CHECK(!s_first); const int n = s_count; CHECK(song_out(3, 0) && s_first == n && s_count == FRAMES - n);
+        s_infos = 0; s_cut_at = 700; f = file(3, raw, 0, 0); radio_play(&f); CHECK(song_out(3, 300)); s_cut_at = 600; CHECK(!s_first && s_infos == raw); const int n = s_count; CHECK(song_out(3, 0) && s_first == n && s_count == FRAMES - n);
         /* from the middle: to the frame if the byte is known, else about there */
         f = file(3, raw, 10000, raw ? 400 * FSIZE : 0); radio_play(&f); CHECK(song_out(3, 0) && s_count == FRAMES - s_first && s_first >= (raw ? 400 : 382) && s_first <= (raw ? 400 : 384));
         if (!raw) CHECK((s_from_seen > 300) == (s_offsets == 1));       /* asked for from there, if it can */
     }
     s_no_ranges = s_offsets = 0;
-    f = file(3, true, 10000, 0); f.size = 0; radio_play(&f); CHECK(song_out(3, 0) && s_first >= 382 && s_first <= 384);      /* it doesn't say how long the file is */
+    f = file(3, true, 10000, 0); radio_play(&f); CHECK(song_out(3, 0) && s_first >= 372 && s_first <= 374 && s_count == FRAMES - s_first);      /* a few frames early, for the decoder */
+    f.size = 0; s_infos = 0; radio_play(&f); CHECK(song_out(3, 0) && s_first >= 372 && s_infos == 1);
+    s_no_length = 1; f = file(3, true, 0, 0); radio_play(&f); CHECK(song_out(3, 0) && s_count == FRAMES && s_infos == 2);      /* the answer doesn't say how long it is: the server's list does */
+    f.size = 0; radio_play(&f); CHECK(song_out(3, 0) && s_count == FRAMES && s_infos == 2); s_no_length = 0;                   /* nor does that: it is made as it is sent, so as an MP3 */
+    /* not what it was said to be: the server makes an MP3 of it */
+    f = file(3, true, 0, 0); f.fmt = MF_FLAC; radio_play(&f); CHECK(song_out(3, 0) && !s_first && s_count == FRAMES && s_infos == 2 && until(done));
     /* it can't be had; also when it was to follow: what is there of the one before still plays */
     static const char *const bad[] = { "gone", "words", "flac" };
     for (int k = 0; k < 3; k++) {
@@ -229,7 +275,7 @@ static void songs(void)
         if (k == 0) radio_off(); else if (k == 1) tune("good2"); else if (k == 2) follow(1 + rand() % 9); else { f = file(1 + rand() % 9, rand() & 1, rand() % 3 ? 0 : 5000, 0); radio_play(&f); }
         if (k > 2 && rand() % 3) CHECK(song_out(atoi(f.id), 1 + rand() % 1200));
     }
-    f = file(9, true, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_count == FRAMES); radio_off(); CHECK(is_off() && until(let_go) && !radio_any());
+    f = file(9, true, 0, 0); radio_play(&f); CHECK(song_out(9, 0) && s_count == FRAMES); radio_off(); CHECK(is_off() && until(let_go) && !radio_any() && !s_open);
 }
 
 int main(void)

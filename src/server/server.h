@@ -57,7 +57,7 @@ int        sv_tidy_count(int *moved);                                      /* go
 bool       sv_tidy_gone(int i, char *text, size_t cap, int *tapes);        /* "Artist - Title" */
 
 /* ---- for the tuner's task: these wait ---- */
-/* CANT_PLAY: it has it in nothing we can stream */
+/* raw: the file as it is; else as an MP3, which some have to make first, from that second on. CANT_PLAY: it can't be had like that */
 fetch_t    sv_song_url(char *out, size_t cap, const char *song, bool raw, uint32_t from_s, bool (*go_on)(void *), void *arg);
 void       sv_song_lost(void);                                             /* it didn't answer there */
 bool       sv_can_start_at(void);                                          /* from_s works */

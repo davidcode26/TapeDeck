@@ -1,4 +1,5 @@
 #include "audiofiles/mp3_file.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -99,13 +100,13 @@ static void set_genre(media_info_t *mi, const char *s)
 }
 
 /* ---- ID3v2 --------------------------------------------------------------------------- */
-typedef struct { FILE *f; const uint8_t *mem; uint32_t base, len; } src_t;   /* tag body in the file, or in memory */
+typedef struct { bf_t *f; const uint8_t *mem; uint32_t base, len; } src_t;   /* tag body in the file, or in memory */
 
 static bool src_read(const src_t *s, uint32_t off, void *buf, uint32_t n)
 {
     if (off > s->len || n > s->len - off) return false;
     if (s->mem) { memcpy(buf, s->mem + off, n); return true; }
-    return fseek(s->f, (long)(s->base + off), SEEK_SET) == 0 && fread(buf, 1, n, s->f) == n;
+    return bf_seek(s->f, s->base + off) == 0 && bf_read(s->f, buf, n) == n;
 }
 
 static uint32_t deunsync(uint8_t *b, uint32_t n)               /* FF 00 -> FF */
@@ -204,17 +205,17 @@ static char *timed_words(const uint8_t *b, uint32_t n)
 
 /* Parses one ID3v2 tag at file offset off. mi: fill text; img: extract the cover instead; ly: the lyrics.
  * Returns the tag's total size, 0 if there is none. */
-static uint32_t id3v2(FILE *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len, words_t *ly)
+static uint32_t id3v2(bf_t *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len, words_t *ly)
 {
     uint8_t h[10];
-    if (fseek(f, (long)off, SEEK_SET) || fread(h, 1, 10, f) != 10 || memcmp(h, "ID3", 3) || h[3] == 0xFF) return 0;
+    if (bf_seek(f, off) || bf_read(f, h, 10) != 10 || memcmp(h, "ID3", 3) || h[3] == 0xFF) return 0;
     uint32_t size = syncsafe(h + 6), total = size + 10 + (h[3] == 4 && (h[5] & 0x10) ? 10 : 0);
     int ver = h[3];
     if (ver < 2 || ver > 4) return total;
     src_t s = { .f = f, .base = off + 10, .len = size };
     uint8_t *mem = NULL;
     if ((h[5] & 0x80) && ver < 4) {                            /* whole tag unsynchronised: undo it in memory */
-        if (size > COVER_MAX || !(mem = malloc(size ? size : 1)) || fread(mem, 1, size, f) != size) { free(mem); return total; }
+        if (size > COVER_MAX || !(mem = malloc(size ? size : 1)) || bf_read(f, mem, size) != size) { free(mem); return total; }
         s.len = deunsync(mem, size);
         s.mem = mem;
     }
@@ -356,8 +357,8 @@ static const uint8_t *peek(mp3_t *m, uint32_t n)
     if (m->at < m->win_off || m->at + n > m->win_off + m->win_len) {
         m->win_off = m->at;
         m->win_len = 0;
-        if (fseek(m->f, (long)m->at, SEEK_SET)) return NULL;
-        m->win_len = (uint32_t)fread(m->win, 1, WIN, m->f);
+        if (bf_seek(m->f, m->at)) return NULL;
+        m->win_len = (uint32_t)bf_read(m->f, m->win, WIN);
         if (n > m->win_len) return NULL;
     }
     return m->win + (m->at - m->win_off);
@@ -382,18 +383,17 @@ static bool resync(mp3_t *m, hdr_t *h, uint32_t limit)
     return false;
 }
 
-int mp3_open(mp3_t *m, FILE *f, media_info_t *mi)
+int mp3_open(mp3_t *m, bf_t *f, media_info_t *mi)
 {
     memset(m, 0, sizeof *m);
     m->f = f;
-    if (fseek(f, 0, SEEK_END)) return -1;
-    long fsz = ftell(f);
-    if (fsz < 128) return -1;
+    const uint64_t fsz = bf_size(f);
+    if (fsz < 128 || fsz > INT32_MAX) return -1;           /* no MP3 is that long */
     m->end = (uint32_t)fsz;
     uint32_t off = 0, n;
     while (off < m->end && (n = id3v2(f, off, mi, NULL, NULL, NULL))) off += n;
     uint8_t v1[128];
-    if (fseek(f, fsz - 128, SEEK_SET) == 0 && fread(v1, 1, 128, f) == 128 && !memcmp(v1, "TAG", 3)) {
+    if (!bf_far(f) && bf_seek(f, fsz - 128) == 0 && bf_read(f, v1, 128) == 128 && !memcmp(v1, "TAG", 3)) {
         id3v1(v1, mi);
         m->end -= 128;
     }
@@ -506,20 +506,27 @@ int mp3_seek(mp3_t *m, uint64_t sample)
     return 0;
 }
 
+void mp3_go_on(mp3_t *m, uint32_t at, uint64_t pos)
+{
+    m->at = at < m->audio_off ? m->audio_off : at < m->end ? at : m->end;
+    m->pos = pos;
+    m->exact = !m->vbr;
+}
+
 void mp3_close(mp3_t *m)
 {
     free(m->win);
     m->win = NULL;
 }
 
-int mp3_cover(FILE *f, uint8_t **img, size_t *len)
+int mp3_cover(bf_t *f, uint8_t **img, size_t *len)
 {
     uint32_t off = 0, n;
     while (!*img && (n = id3v2(f, off, NULL, img, len, NULL))) off += n;
     return *img ? 0 : -1;
 }
 
-char *mp3_lyrics(FILE *f)
+char *mp3_lyrics(bf_t *f)
 {
     words_t w = { 0 };
     uint32_t off = 0, n;
