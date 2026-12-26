@@ -347,12 +347,13 @@ static bool net_tune(uint32_t from_ms, uint32_t at)
     return true;
 }
 
-/* The song's copy with the voice apart, if its file is on this card; or the music server's, of a song that comes from there too */
+/* The song's copy with the voice apart, if its file is on this card; or the music server's, of a song that comes from there too. The apps
+ * don't need that one: they find the voice themselves, and nobody waits for another file */
 static uint32_t copy_of(uint32_t id)
 {
     const uint32_t k = library_karaoke(id);
     if (k == LIB_NONE || !library_served(k)) return k;
-    return k != id && library_served(id) && !library_lent(id) ? k : LIB_NONE;
+    return !vocals_here() && k != id && library_served(id) && !library_lent(id) ? k : LIB_NONE;
 }
 
 /* The server's copy can't be had, or hasn't got the voice apart: the song itself, then */
