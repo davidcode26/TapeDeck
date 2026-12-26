@@ -178,6 +178,8 @@ uint32_t library_find_song(const char *artist, const char *title);   /* the firs
 /* Its files, the best first: on the card before a server's, whole, lossless, then the higher bitrate, then the one that was there
  * first. malloc'd; returns how many, 1 for most songs. */
 uint32_t library_files(uint32_t id, uint32_t **ids);
+uint32_t library_karaoke(uint32_t id);       /* the copy of this song with the voice apart, or LIB_NONE; it comes last among library_files */
+bool     library_aside(uint32_t id);         /* such a copy, and the song itself is here too: only its own shelf shows it */
 uint32_t library_elsewhere(uint32_t id);     /* a lent song: the same one on this card or on the connected music server, or LIB_NONE */
 /* As text: SONG_ID_TEXT and FILE_ID_TEXT long. "" for what isn't there, and for a server's file */
 void     library_ids(const char *path, char *track, char *file);
@@ -232,6 +234,7 @@ lib_all_t *library_all(bool shuffle, uint32_t first);
 /* The songs that are shown in the order of a shelf, item after item, from tables on the card: library_all_next, _prev, _end, _free.
  * LIB_BY_PLAYS: as LIB_BY_SONG */
 lib_all_t *library_by(lib_by_t by);
+void       library_all_aside(lib_all_t *a);                     /* with those library_aside is true for; library_by(LIB_BY_ORIGIN) has them */
 typedef struct { uint32_t i, j; } lib_at_t;                     /* a place in such a list, as long as it is open */
 lib_at_t   library_all_tell(const lib_all_t *a);
 void       library_all_seek(lib_all_t *a, lib_at_t at);

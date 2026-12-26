@@ -6,6 +6,7 @@
 #include "decoder/impl/esp_vorbis_dec.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include <math.h>
 #include <string.h>
 
 static const char *TAG = "decoder";
@@ -26,6 +27,7 @@ void decoder_close(decoder_t *d)
     for (int i = 1; i < d->streams; i++) if (d->more[i]) esp_opus_dec_close(d->more[i]);
     memset(d->more, 0, sizeof d->more);
     d->streams = 0;
+    d->stems = false;
     d->h = NULL;
     d->fmt = MF_UNKNOWN;
 }
@@ -76,8 +78,8 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
     const uint32_t key = key_of(mi);
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
     if (!media_playable(mi)) { ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
-    if (d->fmt == mi->fmt && d->key == key && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled &&
-        (!d->streams || !memcmp(d->map, mi->stream_map, d->ch))) {
+    if (d->fmt == mi->fmt && d->key == key && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled && d->stems == mi->stems &&
+        (!d->streams || !memcmp(d->map, mi->stream_map, mi->stems ? 4 : d->ch))) {
         if (d->fmt != MF_M4A) decoder_reset(d);
         return true;
     }
@@ -111,6 +113,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
         if (ok && mi->streams) {
             d->fmt = MF_OPUS;                                     /* so that closing knows what they are */
             d->streams = mi->streams;
+            d->stems = mi->stems;
             memcpy(d->map, mi->stream_map, sizeof d->map);
             if (!d->pkt) d->pkt = heap_caps_malloc(PKT_MAX, MALLOC_CAP_SPIRAM);
             ok = d->pkt != NULL;
@@ -125,6 +128,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
 
 void decoder_reset(decoder_t *d)
 {
+    d->hushed = d->hush;
     if (d->fmt == MF_OPUS) {
         esp_opus_dec_reset(d->h);
         for (int i = 1; i < d->streams; i++) esp_opus_dec_reset(d->more[i]);
@@ -156,10 +160,29 @@ static int opus_one(decoder_t *d, void *h, uint8_t ch, uint8_t *data, size_t len
     return -1;
 }
 
+float stems_hush(int level) { const float l = level <= 0 ? 0 : level >= 100 ? 1 : (float)level / 100; return 1 - l * l; }
+void decoder_voice(decoder_t *d, int level) { d->hush = stems_hush(level); }
+
+void stems_mix(const int16_t *music, const int16_t *voice, int stride, size_t frames, uint32_t rate, float hush, float *hushed, int16_t *out)
+{
+    const float step = 1 / (0.03f * (float)rate);
+    float h = *hushed;
+    for (; frames; frames--, music += stride, voice += stride, out += 2) {
+        if (h != hush) h = h < hush ? (hush - h <= step ? hush : h + step) : h - hush <= step ? hush : h - step;
+        const int32_t off[2] = { h == 0 ? 0 : (int32_t)lrintf((float)voice[0] * h), h == 0 ? 0 : (int32_t)lrintf((float)voice[1] * h) };
+        for (int c = 0; c < 2; c++) {
+            const int32_t v = music[c] + voice[c] - off[c];
+            out[c] = v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v;
+        }
+    }
+    *hushed = h;
+}
+
 /* A packet that holds one for every decoder. A stream that fails is silent this once: the others go on. */
 static int run_streams(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
 {
-    const size_t frames = opus_packet_samples(data, len), need = frames * d->ch * sizeof(int16_t);
+    const uint8_t ch = d->stems ? 4 : d->ch;
+    const size_t frames = opus_packet_samples(data, len), need = frames * ch * sizeof(int16_t);
     if (!frames || frames > 5760) return -1;
     if (need > d->mix_cap) {
         int16_t *nb = heap_caps_realloc(d->mix, need, MALLOC_CAP_SPIRAM);
@@ -178,15 +201,16 @@ static int run_streams(decoder_t *d, const uint8_t *data, size_t len, decoder_ou
         if (got <= 0) continue;
         if (got > (int)frames) got = (int)frames;
         good++;
-        for (int c = 0; c < d->ch; c++) {
+        for (int c = 0; c < ch; c++) {
             const int side = d->map[c] - first;
             if (d->map[c] == 255 || side < 0 || side >= sc) continue;
             const int16_t *in = d->pcm + side;
             int16_t *o = d->mix + c;
-            for (int i = 0; i < got; i++, in += sc, o += d->ch) *o = *in;
+            for (int i = 0; i < got; i++, in += sc, o += ch) *o = *in;
         }
     }
     if (!good) return -1;
+    if (d->stems) stems_mix(d->mix, d->mix + 2, 4, frames, d->rate, d->hush, &d->hushed, d->mix);
     give(ctx, d->mix, frames, d->ch);
     return 0;
 }

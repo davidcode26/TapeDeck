@@ -1,7 +1,7 @@
 #pragma once
 /*
  * The workbench's list of background jobs: WAV recordings to Opus or FLAC, effects or the
- * speech filter on a song,
+ * speech filter on a song, a karaoke copy of it (render_vocals),
  * and deleting copies of one; and deleting songs, and tapes with theirs.
  *
  * One task of the lowest priority works through it. The list belongs to that task: the functions here
@@ -19,7 +19,7 @@
 
 #define JOBS_MAX 64
 
-typedef enum { JOB_CONVERT, JOB_EFFECTS, JOB_DOUBLE, JOB_SPEECH, JOB_LABEL, JOB_DELETE } job_kind_t;   /* DOUBLE: src goes, dst takes its place in the playlists */
+typedef enum { JOB_CONVERT, JOB_EFFECTS, JOB_DOUBLE, JOB_SPEECH, JOB_LABEL, JOB_DELETE, JOB_VOCALS } job_kind_t;   /* DOUBLE: src goes, dst takes its place in the playlists */
 typedef enum { JOB_WAITING, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_GONE } job_state_t;    /* GONE: only in events */
 typedef enum { HOLD_NO, HOLD_PAUSED, HOLD_PLAYBACK } job_hold_t;     /* PLAYBACK: the file is being played */
 

@@ -198,6 +198,8 @@ static size_t build_tags(uint8_t *out, const rec_tags_t *g)
         tb_field(&t, "TAPEDECK_SOURCE", g->source);
         tb_field(&t, "TAPEDECK_FROM", g->from);
         tb_field(&t, "LOCATION", g->place);
+        if (g->stems) tb_field(&t, "TAPEDECK_STEMS", "music,vocals");
+        tb_field(&t, "LYRICS", g->lyrics);
         if (g->partial) tb_field(&t, "TAPEDECK_PARTIAL", "1");
         if (g->cover_jpeg && g->cover_len) tb_picture(&t, g->cover_jpeg, g->cover_len);
     }
@@ -253,9 +255,10 @@ oo_writer_t *oo_open(const char *path, uint8_t channels, uint32_t input_rate, ui
     le16(head + 16, 0);
     head[18] = 0;                            /* mapping family 0: mono/stereo */
     if (channels > 2) {
-        head[18] = 255;
-        head[19] = channels;                 /* streams */
-        head[20] = 0;                        /* of which stereo */
+        const bool two = tags && tags->stems && channels == 4;       /* what doesn't know that tag plays them as four speakers: all of it is heard */
+        head[18] = two ? 1 : 255;
+        head[19] = two ? 2 : channels;       /* streams */
+        head[20] = two ? 2 : 0;              /* of which stereo */
         for (int i = 0; i < channels; i++) head[21 + i] = (uint8_t)i;
         hn = 21u + channels;
     }

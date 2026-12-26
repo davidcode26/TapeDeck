@@ -29,7 +29,7 @@ FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/voice.o o/ios/activity.o}
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)

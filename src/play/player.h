@@ -61,6 +61,11 @@ void      player_set_shuffle(bool on);       /* reshuffles what's left, keeps th
 uint32_t  player_position_ms(void);
 bool      player_can_start(void);            /* there is a speaker */
 void      player_set_fx(const fx_params_t *p);   /* heard at once; NULL: none. From any task. */
+/* The voice in the song that plays: 100 all of it, 0 none; heard at once, and it stays from song to song. It takes a file that has it
+ * apart, a copy like that of the song (library_karaoke), or, in the apps, any song. From any task */
+void      player_voice(int level);
+bool      player_can_voice(void);
+uint32_t  player_copy_id(void);              /* the copy of the song that plays, if that is the file which is open; or LIB_NONE */
 /* How far playback is ahead of what is heard, 120 ms when all is well; INT32_MAX while nothing plays.
  * Whoever works in the background backs off when it shrinks. */
 int32_t   player_lead_ms(void);

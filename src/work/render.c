@@ -5,6 +5,7 @@
 #include "audiofiles/bigfile.h"
 #include "audioprints/print.h"
 #include "play/decoder.h"
+#include "play/vocals.h"
 #include "audiofiles/ogg_opus_writer.h"
 #include "soundkit/resample.h"
 #include "audiofiles/flac_file.h"
@@ -18,7 +19,10 @@
 #define FW_NAME "Tape Deck 0.2"
 static void *ps_malloc(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
 
-/* ---- Opus file with one stream, or one per channel ------------------------------------------------ */
+#define MUSIC_KBPS 128                   /* of a file with the voice apart: together they are as good as one of 128 (measured) */
+#define VOICE_KBPS 64
+
+/* ---- Opus file with one stream, or one per channel, or two stereo ones ------------------------------------------------ */
 typedef struct {
     void    *enc;
     rs_t    *rs;
@@ -57,8 +61,9 @@ static void opus_free(opus_t *o)
 static rn_result_t opus_begin(opus_t *o, const char *path, uint8_t channels, uint32_t in_rate, unsigned kbps, const rec_tags_t *tags)
 {
     memset(o, 0, sizeof *o);
-    o->ns = channels > 2 ? channels : 1;
-    o->ch = channels > 2 ? 1 : channels;
+    const bool stems = tags && tags->stems;
+    o->ns = stems ? 2 : channels > 2 ? channels : 1;
+    o->ch = stems ? 2 : channels > 2 ? 1 : channels;
     o->in_rate = in_rate;
     /* Opus takes some rates as they are; speech at 16 kHz stays there */
     o->rate = in_rate == 24000 || in_rate == 16000 || in_rate == 12000 || in_rate == 8000 ? in_rate : 48000;
@@ -76,6 +81,7 @@ static rn_result_t opus_begin(opus_t *o, const char *path, uint8_t channels, uin
     ec.enable_vbr = true;
     for (int i = 0; i < o->ns; i++) {
         stream_t *s = &o->s[i];
+        if (stems) ec.bitrate = (i ? VOICE_KBPS : MUSIC_KBPS) * 1000;
         if (esp_opus_enc_open(&ec, sizeof ec, &s->enc) != ESP_AUDIO_ERR_OK) { s->enc = NULL; return RN_ERR_CODEC; }
         if (in_rate != o->rate && !(s->rs = rs_create_rate(o->ch, in_rate, o->rate))) return RN_ERR_CODEC;
         s->cap = o->frame * 4;
@@ -249,10 +255,12 @@ done:
     return rc;
 }
 
-/* ---- effects, and the speech filter ------------------------------------------------------------------------------------------- */
+/* ---- effects, the speech filter, and the voice apart ------------------------------------------------------------------------------------------- */
 typedef struct {
     fx_t    *fx;                         /* or: */
-    dn_t    *dn;
+    dn_t    *dn;                         /* or: */
+    vocals_t *vox;
+    int16_t *part[2]; size_t part_cap;   /* music and voice, stereo */
     rs_t    *rs;                         /* to 48 kHz */
     int16_t *q; size_t qn, qcap;         /* 48 kHz stereo on its way to dn */
     size_t   late;                       /* frames dn still puts out before the first real one */
@@ -311,8 +319,30 @@ static void speech(fxjob_t *j, const int16_t *pcm, size_t n)
     memmove(j->q, j->q + 2 * at, j->qn * 2 * sizeof(int16_t));
 }
 
+/* fed counts what is the song, made what came out */
+static void apart(fxjob_t *j, const int16_t *pcm, size_t n)
+{
+    if (n > j->part_cap) {
+        for (int k = 0; k < 2; k++) {
+            int16_t *b = heap_caps_realloc(j->part[k], n * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+            if (!b) { j->err = RN_ERR_MEM; return; }
+            j->part[k] = b;
+        }
+        j->part_cap = n;
+    }
+    if (j->ch == 1) { for (size_t i = 0; i < n; i++) j->part[0][2 * i] = j->part[0][2 * i + 1] = pcm[i]; pcm = j->part[0]; }
+    size_t got = vocals_split(j->vox, pcm, n, j->part[0], j->part[1]);
+    if (got > j->fed - j->made) got = (size_t)(j->fed - j->made);
+    j->made += got;
+    if (!got) return;
+    for (int k = 0; k < 2; k++) opus_feed(&j->o, k, j->part[k], got);
+    opus_encode(&j->o);
+    if (j->o.err) j->err = j->o.err;
+}
+
 static void put(fxjob_t *j, int16_t *pcm, size_t n)
 {
+    if (j->vox) { j->fed += n; apart(j, pcm, n); return; }
     if (j->dn) { j->fed += n; speech(j, pcm, n); return; }
     fx_process(j->fx, pcm, n);
     out_pcm(j, pcm, n);
@@ -342,8 +372,8 @@ static void take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
     put(j, pcm, n);
 }
 
-/* fx NULL: the speech filter */
-static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
+/* fx NULL: the speech filter, or with vox the voice apart */
+static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, bool vox, const char *words, rn_tick_t tick, void *ctx)
 {
     enum { FRAME = MEDIA_FRAME_MAX };
     fxjob_t *j = calloc(1, sizeof *j);
@@ -354,11 +384,15 @@ static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsi
     media_reader_t *r = j && mi && frame ? mr_open(in, mi) : NULL;
     rn_result_t rc = j && mi && frame ? RN_ERR_READ : RN_ERR_MEM;
     if (!r) goto done;
+    if (vox && mi->stems) { rc = RN_ERR_KIND; goto done; }
     if (mi->has_cover) media_cover(in, &art, &art_len);
-    char title[sizeof mi->title + 16];
-    snprintf(title, sizeof title, "%s (%s)", mi->title, fx ? "edited" : "speech");
-    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = mi->album, .genre = mi->genre, .source = mi->source, .from = media_from_word(mi->from), .place = mi->place, .encoder = FW_NAME,
-                              .comment = fx ? "Edited with Tape Deck" : "Noise reduced by Tape Deck", .track_no = mi->track_no, .track_total = mi->track_total,
+    char title[sizeof mi->title + 16], album[sizeof mi->album + sizeof MEDIA_KARAOKE];
+    if (vox) snprintf(title, sizeof title, "%s", mi->title);
+    else snprintf(title, sizeof title, "%s (%s)", mi->title, fx ? "edited" : "speech");
+    snprintf(album, sizeof album, "%s%s", mi->album, vox ? MEDIA_KARAOKE : "");
+    if (mi->stems) { album[media_album_len(album)] = 0; mi->from = FROM_UNKNOWN; }          /* what is made of such a file isn't one */
+    const rec_tags_t tags = { .title = title, .artist = mi->artist, .album = album, .genre = mi->genre, .source = mi->source, .from = media_from_word(vox ? FROM_KARAOKE : mi->from), .stems = vox, .lyrics = words, .place = mi->place, .encoder = FW_NAME,
+                              .comment = vox ? "Music and voice apart, by Tape Deck" : fx ? "Edited with Tape Deck" : "Noise reduced by Tape Deck", .track_no = mi->track_no, .track_total = mi->track_total,
                               .cover_jpeg = art, .cover_len = art_len };
     j->in_ch = mi->channels;
     j->ch = mi->channels > 2 ? 2 : mi->channels;
@@ -376,13 +410,18 @@ static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsi
     if (fx) {
         if (!(j->fx = fx_create(j->rate, j->ch))) goto done;
         fx_set(j->fx, fx);
+    } else if (vox) {
+        rc = RN_ERR_CODEC;
+        if (!(j->vox = vocals_open(j->rate))) goto done;
     } else {
         if (!(j->dn = dn_create())) goto done;
         if (j->rate != 3 * DN_RATE && !(j->rs = rs_create_rate(j->ch, j->rate, 3 * DN_RATE))) goto done;
         j->late = DN_DELAY;
     }
     const wav_fmt_t f = fx ? (wav_fmt_t){ j->rate, j->ch, 16, false } : (wav_fmt_t){ DN_RATE, 1, 16, false };
-    if (to == RN_TO_FLAC) {
+    if (vox) {
+        rc = opus_begin(&j->o, out, 4, j->rate, 0, &tags);
+    } else if (to == RN_TO_FLAC) {
         rc = (j->fw = flac_open(out, &f, &tags)) ? RN_OK : RN_ERR_WRITE;
     } else if (to == RN_TO_WAV) {
         rc = (j->w = wav_open(out, &f)) ? RN_OK : RN_ERR_WRITE;
@@ -418,6 +457,10 @@ static rn_result_t render_song(const char *in, const char *out, rn_to_t to, unsi
         memset(frame, 0, 512 * j->ch * sizeof(int16_t));
         while (!j->err && j->made < want) speech(j, (int16_t *)(void *)frame, 512);
     }
+    if (j->vox) {
+        memset(frame, 0, 512 * j->ch * sizeof(int16_t));
+        while (!j->err && j->made < j->fed) apart(j, (int16_t *)(void *)frame, 512);
+    }
     if (j->err) rc = j->err;
     else if (j->w) { rc = wav_close(j->w, &tags) ? RN_ERR_WRITE : RN_OK; j->w = NULL; }
     else if (j->fw) { rc = flac_close(j->fw, &tags) ? RN_ERR_WRITE : RN_OK; j->fw = NULL; }
@@ -429,6 +472,8 @@ done:
         opus_free(&j->o);
         fx_destroy(j->fx);
         dn_destroy(j->dn);
+        vocals_close(j->vox);
+        for (int k = 0; k < 2; k++) heap_caps_free(j->part[k]);
         rs_destroy(j->rs);
         heap_caps_free(j->q);
         heap_caps_free(j->mixed);
@@ -444,13 +489,18 @@ done:
 
 rn_result_t render_effects(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx)
 {
-    return render_song(in, out, to, kbps, fx, tick, ctx);
+    return render_song(in, out, to, kbps, fx, false, NULL, tick, ctx);
 }
 
 rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx)
 {
     (void)kbps;                                              /* speech needs what it needs */
-    return render_song(in, out, to, 0, NULL, tick, ctx);
+    return render_song(in, out, to, 0, NULL, false, NULL, tick, ctx);
+}
+
+rn_result_t render_vocals(const char *in, const char *out, const char *words, rn_tick_t tick, void *ctx)
+{
+    return render_song(in, out, RN_TO_OPUS, 0, NULL, true, words, tick, ctx);
 }
 
 /* ---- prints ---- */

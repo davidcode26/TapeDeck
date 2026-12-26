@@ -42,7 +42,7 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 | Internet radio, from all over the world | MP3, AAC |
 | A music server at home (Subsonic, Navidrome, DLNA) | MP3; a Subsonic server turns everything else into it |
 
-**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. The **SING** button mixes your voice into the music through a live
+**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. A fader turns the singer down. The **SING** button mixes your voice into the music through a live
 microphone, with reverb if you like.
 
 **The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. A filter narrows all of it by words. Pull out a few to make a mix, or take everything and leave some out, and

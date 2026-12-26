@@ -19,7 +19,7 @@ static const struct { pick_by_t by; const char *name, *hint; } F[SEARCH_FIELDS] 
 };
 #define ORIGIN (SEARCH_FIELDS - 1)
 /* as lib/library.h names where a song is from; the first: whatever it is from */
-static const char *const k_origin[] = { "Any origin", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Soundscapes" };
+static const char *const k_origin[] = { "Any origin", "Radio", "Music server", "Bluetooth", "Imported", "Live", "Soundscapes", "Karaoke" };
 #define ORIGINS ((int)(sizeof k_origin / sizeof *k_origin))
 
 static struct {

@@ -67,6 +67,7 @@ static struct {
     lv_obj_t *words;
     uint32_t  song_at;                   /* on the radio: when this song began */
     lv_obj_t *vol_row;                   /* while the radio is recorded: SPLIT has its keys' place */
+    lv_obj_t *voice_row, *voice_fader;   /* the same place, with the words of a song: its voice, turned down to sing it yourself */
     lv_obj_t *radio_row, *radio_btn, *radio_l, *near_btn, *near_l, *near_art, *near_art_l, *stations_btn;  /* the way to the radio: with nothing on, and while it plays */
     bool      radio, taping, tape_waits; /* a station is on; and is recorded; and that is paused */
     uint16_t  fm;
@@ -745,6 +746,9 @@ static void refresh_level(void)
     lv_obj_set_state(u.near_btn, LV_STATE_DISABLED, ask && u.find == FIND_BUSY);
     up_lit(u.near_btn, u.near_l, have && u.words_on);
     lv_obj_set_hidden(u.words, !(have && u.words_on));
+    const bool voice = play && !u.radio && have && u.words_on && player_can_voice();
+    lv_obj_set_hidden(u.voice_row, !voice);
+    player_voice(voice ? lv_slider_get_value(u.voice_fader) : 100);       /* it stays down from song to song, as long as the words are there */
     const bool art = play && !u.radio && u.find_art != FIND_CANT && u.sing == SING_OFF;       /* a microphone's name needs the room */
     lv_obj_set_hidden(u.art_btn, !art);
     ui_label(u.art_l, u.find_art == FIND_BUSY ? "LOOKING" : "FIND ART");
@@ -945,6 +949,7 @@ static void words_cb(lv_event_t *e)
     u.words_on = !u.words_on;
     refresh_level();
 }
+static void voice_cb(lv_event_t *e) { player_voice(lv_slider_get_value(lv_event_get_target_obj(e))); }
 static void sing_cb(lv_event_t *e)  { (void)e; td_post(TD_EVT_UI_SING, NULL, 0); }
 
 static void radio_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_RADIO, NULL, 0); }
@@ -1113,6 +1118,11 @@ static void build_deck(void)
     up_button(u.vol_row, 156 + UI_MORE, 3, 44, 38, LV_SYMBOL_MINUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_DOWN);
     up_button(u.vol_row, 206 + UI_MORE, 3, 44, 38, LV_SYMBOL_PLUS, NULL, mon_vol_cb, (void *)(intptr_t)TD_KEY_VOL_UP);
     lv_obj_set_hidden(u.vol_row, true);
+    u.voice_row = up_box(vfd, 0, 212, 262 + UI_MORE, 46, lv_color_hex(0x0B0A0C), 0);
+    up_text(u.voice_row, 14, 14, 0, &lv_font_montserrat_14, C_AMBER, "VOCALS");
+    u.voice_fader = up_fader(u.voice_row, 96, 20, 146 + UI_MORE, 0, 100, voice_cb, NULL);
+    lv_slider_set_value(u.voice_fader, 100, false);
+    lv_obj_set_hidden(u.voice_row, true);
     u.pair_row = up_box(vfd, 0, 258, 262 + UI_MORE, 46, lv_color_hex(0x0B0A0C), 0);
     u.pair_btn = up_button(u.pair_row, 12, 3, 238 + UI_MORE, 38, "", &u.pair_l, pair_cb, NULL);
     lv_obj_set_hidden(u.pair_row, true);

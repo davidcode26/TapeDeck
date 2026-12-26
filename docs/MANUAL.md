@@ -140,7 +140,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    Speakers are picked on the deck only. To choose a tape, tap the cassette or press **STOP/EJECT** on a stopped deck: the tape carousel opens.
 3. Drag or flick the carousel to turn it, or tap a letter on its base. Tap a tape to open the case,
    then a song. The library stays open, with the song that plays in red, so you can try another. **BACK TO RACK** closes the case, the arrow with a name at the top goes back from an artist's or a genre's albums, and **DECK** at the top left goes straight to the cassette. Playing, shuffle and repeat are the deck's keys.
-4. The list at the top says how the library is laid out: **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS**, **MOST PLAYED**, **ORIGINS** or **TAPES**. Origins are how a song came to the deck: radio, music server, Bluetooth, imported, live from a microphone, and soundscapes. What you record from a radio station is one album with the station's name, whoever sings. Saved mixes and recording sessions are under **TAPES**.
+4. The list at the top says how the library is laid out: **ARTISTS**, **ALBUMS**, **GENRES**, **SONGS**, **MOST PLAYED**, **ORIGINS** or **TAPES**. Origins are how a song came to the deck: radio, music server, Bluetooth, imported, live from a microphone, soundscapes, and [karaoke](#lyrics-and-karaoke) copies. What you record from a radio station is one album with the station's name, whoever sings. Saved mixes and recording sessions are under **TAPES**.
 5. **FILTER** narrows all of these lists at once. It opens a page of blanks: *Any* (title, artist or album), *Artist*, *Album*, *Title*, *Genre*, and *Origin*, which is picked from a list. Fill in one or several and tap **FILTER**: the lists then show only what has all of it. The beginnings of words are enough, in any order, and capitals, accents and apostrophes don't matter: `bey` finds Beyoncé, `acdc` AC/DC.
    The filter stays on whichever list you switch to. While it is on, the FILTER button is lit and says what it takes, such as *Artist: "dial" · Title: "porch"*. Tap it and the filter is off; the words stay in the blanks for the next time, and **EMPTY** on the filter's page clears them.
 6. **Your mix** is what the deck plays. You find what you want, and put it on or take it off until it is right:
@@ -217,6 +217,16 @@ The song's page behind the **i** in a circle ([What a song is](#what-a-song-is))
 - It only asks when you tap, and tells them the names of the album and the artist. It can take up to a minute.
 - An album without a name, or a folder with songs of several albums, can't get one this way, nor can songs on a music server.
 
+**The VOCALS fader** turns the singer down, or off, so that you can sing it yourself. It is on the deck while the lyrics are shown:
+
+- **In the Mac and iPhone apps** for every song with lyrics. The app takes the voice out of the music while it plays, with Apple's voice isolation. The first time it takes a moment to begin.
+- **On a board** for songs with a karaoke copy. **Workbench › Effects › KARAOKE** in one of the apps makes one: *Title.karaoke.opus*, with music and voice apart in one file, about as large as an Opus file of the whole song.
+  Copy it to the card, or have it on your music server.
+- The fader stays where it is for the next songs with lyrics. Without the lyrics on the screen the whole song is heard.
+- All the way up, a song sounds as it always did. All the way down, a trace of the voice stays, and instruments that sound like one may get quieter.
+- **The karaoke copy is the same song,** not another one. The original isn't touched, and plays unless the fader is down. In the library the copy only shows under **ORIGINS › Karaoke** and in the list of the
+  song's files; if the original isn't there, the copy takes its place everywhere. Its album is called *Album (Karaoke)*, for other music players. Those play it as a whole song, or in four channels.
+
 The **SING** button mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
 with **This device** as the speaker, because Bluetooth is too late to sing to. If it howls, lower
 **Settings › Voice** or move the microphone away from the speaker.
@@ -233,6 +243,7 @@ with whatever that leaves of the processor and the card.
   SONG**, in Opus, WAV or FLAC. The original stays as it is.
 - **Speech filter** (a button on the Effects screen): the microphones' noise reduction, for a recording you already have. It saves a new 16 kHz mono
   file, *Title (speech)*, and leaves the original alone. **LISTEN** doesn't play it, and the sliders don't affect it.
+- **Karaoke** (a button on the Effects screen, only in the apps): a copy of the song with the voice apart, for the [VOCALS fader](#lyrics-and-karaoke).
 - **Duplicates:** the same song recorded twice over Bluetooth. It lists recordings with the same artist and title and nearly the same
   length, and partial ones where a complete one exists, and suggests which to keep. Songs on different albums are listed but
   not ticked. Nothing is deleted until you confirm; playlists and the history then play the copy that stays.

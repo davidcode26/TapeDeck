@@ -32,6 +32,10 @@ NOTHING(mic_clipped)
 NOTHING(mic_raw_format)
 NOTHING(player_cover)
 NOTHING(player_current_id)
+#include <stdbool.h>
+bool s_can_voice; int s_voice = -1;                    /* test_words */
+bool player_can_voice(void) { return s_can_voice; }
+void player_voice(int level) { s_voice = level; }
 NOTHING(queue_generation)
 NOTHING(queue_len)
 NOTHING(player_winding)
