@@ -378,7 +378,7 @@ default).
 ├── Library/
 │   └── <Artist>/<Album>/
 │       ├── 01 <Title>.m4a | .opus | .mp3   (your own files: any folders, up to 8 deep)
-│       ├── 01 <Title>.tdmeta.json     (optional sidecar, see §10.3)
+│       ├── 01 <Title>.karaoke.opus    (a copy with voice and music apart, §6.9)
 │       └── cover.jpg
 ├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions, "Tape NN Name" once named | mixes saved on the carousel)
 ├── device.txt                         (this deck's name for its files, such as deck-3f2a)
@@ -391,7 +391,6 @@ default).
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
 ├── Tables/prints.tbl                 (what each song sounds like, about 11 KB a song; deleted, it is made again, which takes long)
 ├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
-├── Stems/                              (reserved for the separation companion, §10.3)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
 ├── stations.m3u                        (saved radio stations, §5.16)
@@ -849,6 +848,16 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
   second's difference in length counts less than having the words' times. The large line is then dim and lights up a word at a time (a label's selection, so only
   that label is drawn). A line with several times of its own is shown whole.
 - **To check on hardware:** how well the words fit over Bluetooth, where a speaker's delay is an estimate.
+- **The VOCALS fader** is on the deck while the lyrics are shown, if the voice can be told apart. The voice gets the square of the fader's position, and glides there.
+  - **In the apps** (`mac/vocals.m`, behind `play/vocals.h`) Apple's voice isolation finds the voice, and the song without it is the music: added up, the two are the song to the bit. That runs
+    while the song plays, at the output's rate and before the effects, only once the fader is down, and is given back a minute after its last use.
+  - **On a board** only for a karaoke copy. The player goes over from the song to its copy at the same place when the fader goes down; title, cover, lyrics and queue stay the song's.
+- **Karaoke copies** (`JOB_VOCALS` in the workbench, only in the apps): *Title.karaoke.opus* beside the song, two stereo Opus streams in one file (mapping family 1), the music first with 128 kbit/s, then the voice with 64.
+  The tag `TAPEDECK_STEMS=music,vocals` marks it; a player that doesn't know the tag plays four channels, so nothing is missing. The album is *Album (Karaoke)*, the origin *Karaoke*.
+  - In the library a copy is one more file of the same song. Its audio print is made of both streams added up.
+  - Our own music server lists the copies under IDs of their own (`ka-`). A board finds a copy on the connected music server for a song from that server, not for one on its card.
+  - The decks of a group don't lend each other the copies, only the songs.
+- **To check on hardware:** two Opus streams at once, and how long a board takes to go over to the copy.
 - **SING** mixes a USB microphone or the on-board ones into the music, with level and reverb in Settings. Only through *This
   device*: Bluetooth would return the voice at least 0.15 s late. The on-board microphones can howl; a USB one is better.
 - **To check on hardware:** the delay from microphone to speaker, and howling.
@@ -1024,46 +1033,30 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 - **Two decks:** A and B as two cassettes side by side, with a crossfader. One Bluetooth output,
   mixed in PCM before encoding.
 - **BPM detection** at record time (onset detection on the PCM already decoded for the VU meter),
-  saved to the sidecar and the `tmpo` atom / `BPM` tag.
+  saved to the `tmpo` atom / `BPM` tag.
 - **Beat matching:** tempo adjust ±8 % ("pitch fader") with time-stretching (WSOLA) so the key
   stays put; phase alignment from the beat grid.
 - **Cue / loop**, auto-crossfade between shuffle tracks ("radio DJ" mode).
 - Monitor (cue) on the onboard speaker. Low fidelity, but useful for pre-listening.
 
-### 10.3 Stem separation companion (Karaoke & DJ). *Separate project*
+### 10.3 More than voice and music apart. *Idea*
 
-Source separation (vocals / drums / bass / other) is far beyond the S31. It will run as a
-**companion app** on a PC or a high-performance board (e.g. Arduino UNO Q / similar Linux SBC
-with an NPU) that processes the SDXC card offline:
+Voice and music are done, without a separate program: see [§6.9](#69-lyrics-and-karaoke-as-built). The apps tell them apart, the boards play the copies.
 
-1. Insert the card into the computer, or sync it over Wi-Fi later.
-2. The companion scans `/TapeDeck/Library`, runs a separation model (Demucs/HT-Demucs-class
-   models) on new tracks, and writes:
-   - `/TapeDeck/Stems/<track-id>/{vocals,drums,bass,other}.opus`
-   - analysis into the track's **`.tdmeta.json` sidecar**: BPM, beat grid, key, cue points,
-     lyrics timing if available, and stem file references.
-3. Back on Tape Deck:
-   - **Karaoke:** play with vocals muted or ducked (mix `drums+bass+other`), with timed lyrics on the
-     cassette label when present.
-   - **DJ:** acapella/instrumental decks, EQ-by-stem, cleaner beat-matched transitions.
-
-**What the firmware does now so this works later:**
-- Each track gets a stable **track id** (a hash of the audio payload) stored in a custom tag (`----:com.tapedeck:id`
-  / `TAPEDECK_ID`) so stems and sidecars survive renames.
-- The `Stems/` directory and the sidecar schema (`"schema": "tapedeck.meta/1"`) are reserved,
-  and the library indexer already looks for them.
-- Library index entries carry `has_stems`, `bpm` and `key` fields (empty in v1).
+What is left is drums, bass and the rest apart as well, for DJ mode (§10.2): decks with only the voice or only the music, EQ by part, cleaner transitions. That needs
+another model than Apple's, which only knows voices (Demucs is one), run on a Mac or on the server of §10.4. More streams in the same kind of Opus file, named in
+`TAPEDECK_STEMS`, would hold them. Beats, key and cue points of a song would need a place of their own. Nothing in the firmware is prepared for any of it.
 
 ### 10.4 Processing server on the home network. *Separate project*
 
-For what the chip can't do itself: stems (§10.3), genre and tag clean-up, transcripts of voice recordings.
+For what the chip can't do itself: drums and bass apart (§10.3), genre and tag clean-up, transcripts of voice recordings.
 
 - **The deck is the client.** A computer runs the server and advertises it over mDNS (Avahi, or Bonjour on a Mac); the deck
   finds it, submits tracks when it's idle and on Wi-Fi, and collects results when they're ready. It works one request
   at a time with small buffers, so it sets its own pace, and never while recording or playing.
 - **Protocol, still open:** plain HTTP with JSON is the least to build. gRPC gives a typed interface, but would need an
   HTTP/2 and a protobuf library put together for this chip.
-- Results go into the sidecar, tags and `Stems/` as in §10.3, so the deck plays on without the server.
+- Results go into files and tags on the card, so the deck plays on without the server.
 - **WebDAV** on the deck is the simpler alternative for browsing the library from a computer.
 
 ### 10.5 Other ideas
@@ -1088,7 +1081,7 @@ For what the chip can't do itself: stems (§10.3), genre and tag clean-up, trans
 | **M3: Play** ✅ code complete | Speaker scan/connect + reconnect, AAC passthrough, AAC/Opus → SBC/AAC transcode (44.1⇄48 kHz), gapless queue, library index, browse screen, shuffle/repeat, AVRCP Target track info + cover art (Bluedroid patch) |
 | **M4: Polish** 🔶 first pass code complete | Done: settings screen, resume where you left off, FM tuning-dial speaker picker, segment VU meter, REC light on the RGB LED, screen blanking, MP3 playback, large libraries, tape carousel with cover thumbnails, saved mixes, listening history with calendar, clock, Wi-Fi setup, internet radio with a station browser and recording, microphone recording (on-board, USB, headset; Opus, FLAC or WAV), names and places for recordings and tapes, inputs screen, monitoring, workbench (convert, effects, duplicates), board speaker, USB speakers with channel mixing, lyrics and karaoke, sleep and power log. Still to do: VFD and marker fonts, boot animation, Settings › Bluetooth name / forget devices, recording's split-on-silence and auto-stop tape length |
 | **M5: LE Audio** | LC3 unicast sink, Auracast "radio" |
-| **M6+** | Web manager, DJ mode, stem companion |
+| **M6+** | Web manager, DJ mode, drums and bass apart |
 
 ---
 

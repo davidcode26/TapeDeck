@@ -42,7 +42,9 @@ Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [
 | Internet radio, from all over the world | MP3, AAC |
 | A music server at home (Subsonic, Navidrome, DLNA) | The same as from the card, as the files are; a Subsonic server turns anything else into MP3 |
 
-**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. A fader turns the singer down. The **SING** button mixes your voice into the music through a live
+**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. The **VOCALS** fader turns the singer down, or off,
+while the song plays. The iPhone and Mac apps do that live with any song that has lyrics. A board needs a karaoke copy of the song, which the apps make:
+one Opus file with music and voice apart. The original stays as it is, and a music server can hold the copies, too. [More in the manual](docs/MANUAL.md#lyrics-and-karaoke). The **SING** button mixes your voice into the music through a live
 microphone, with reverb if you like.
 
 **The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. A filter narrows all of it by words. Pull out a few to make a mix, or take everything and leave some out, and
