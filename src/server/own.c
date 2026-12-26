@@ -185,10 +185,22 @@ static uint64_t artist_of(uint32_t id) { return hash(SEED, library_text(id, LIB_
 static void key(ask_t *a, const char *name, const char *kind, uint64_t h) { say(a, " %s=\"%s%08lx%08lx\"", name, kind, (unsigned long)(h >> 32), (unsigned long)(h & 0xffffffff)); }
 static uint64_t key_of(const char *id, const char *kind) { const size_t n = strlen(kind); return strncmp(id, kind, n) ? 0 : strtoull(id + n, NULL, 16); }
 
-/* the best file here of the song with this ID */
+/* A song goes by its ID, and what is given out is the best file of it. A karaoke copy beside its song goes by the ID of its file, or nobody
+ * could ask for it. Another Tape Deck can't read such an ID and passes over it: it has the song */
+#define ASIDE "ka-"
+#define ID_TEXT (SONG_ID_TEXT > sizeof ASIDE - 1 + FILE_ID_TEXT ? SONG_ID_TEXT : sizeof ASIDE - 1 + FILE_ID_TEXT)
+static bool id_text(uint32_t id, char out[ID_TEXT])
+{
+    if (!library_aside(id)) return library_track(id, out);
+    char path[LIB_PATH_MAX], track[SONG_ID_TEXT], file[FILE_ID_TEXT];
+    library_ids(library_path(id, path), track, file);
+    snprintf(out, ID_TEXT, ASIDE "%s", file);
+    return *file;
+}
 static uint32_t song_of(const char *track)
 {
-    const uint32_t id = library_find_track(track);
+    const uint64_t file = key_of(track, ASIDE);
+    const uint32_t id = file ? library_of_file(file) : library_find_track(track);
     return id == LIB_NONE || library_served(id) ? LIB_NONE : id;
 }
 static const struct { const char *end, *type; } k_kind[] = {
@@ -197,8 +209,8 @@ static const struct { const char *end, *type; } k_kind[] = {
 
 static void song(ask_t *a, const char *tag, uint32_t id, lib_track_t *t)
 {
-    char track[SONG_ID_TEXT], same[SONG_ID_TEXT], own[FILE_ID_TEXT], path[LIB_PATH_MAX];
-    if (!library_get(id, t) || !library_track(id, track)) return;
+    char track[ID_TEXT], same[SONG_ID_TEXT], own[FILE_ID_TEXT], path[LIB_PATH_MAX];
+    if (!library_get(id, t) || !id_text(id, track)) return;
     library_ids(library_path(id, path), same, own);
     const uint8_t f = t->format < sizeof k_kind / sizeof *k_kind ? t->format : MF_UNKNOWN;
     say(a, "<%s id=\"%s\" isDir=\"false\" type=\"music\" coverArt=\"%s\"", tag, track, track);
@@ -216,12 +228,12 @@ static void album(ask_t *a, const lib_shelf_t *s, uint32_t i, bool open)
 {
     uint32_t n, secs = 0;
     const uint32_t *ids = library_shelf_songs(s, i, &n);
-    char track[SONG_ID_TEXT] = "";
+    char track[ID_TEXT] = "";
     lib_track_t *t = malloc(sizeof *t);
     bool one = true;
     for (uint32_t k = 0; t && k < n; k++) { if (library_get(ids[k], t)) secs += t->duration_ms / 1000; one = one && artist_of(ids[k]) == artist_of(ids[0]); }
     free(t);
-    library_track(ids[0], track);
+    id_text(ids[0], track);
     say(a, "<album songCount=\"%u\" duration=\"%u\" coverArt=\"%s\"", (unsigned)n, (unsigned)secs, track);
     key(a, "id", "al-", album_of(ids[0]));
     attr(a, "name", library_text(ids[0], LIB_ALBUM));
@@ -233,7 +245,7 @@ static void album(ask_t *a, const lib_shelf_t *s, uint32_t i, bool open)
 /* the albums of the card's songs, or of one artist's (0: all) */
 static bool albums(lib_shelf_t *s, uint64_t artist)
 {
-    uint32_t *ids, n = library_card_songs(&ids), k = 0;
+    uint32_t *ids, n = library_card_files(&ids), k = 0;
     if (!ids) return false;
     for (uint32_t i = 0; i < n; i++) if (*library_text(ids[i], LIB_ALBUM) && (!artist || artist_of(ids[i]) == artist)) ids[k++] = ids[i];
     const bool ok = library_shelf(LIB_BY_ALBUM, ids, k, s);
@@ -272,7 +284,7 @@ static void search(ask_t *a)
     const char *q = param(a, "query");
     if (!strcmp(q, "\"\"")) q = "";          /* some ask for everything that way */
     lib_shelf_t by = { 0 };
-    uint32_t *ids, n = library_card_songs(&ids), songs = number(a, "songCount", 20, MOST), skip = number(a, "songOffset", 0, UINT32_MAX);
+    uint32_t *ids, n = library_card_files(&ids), songs = number(a, "songCount", 20, MOST), skip = number(a, "songOffset", 0, UINT32_MAX);
     lib_track_t *t = malloc(sizeof *t);
     if (!ids || !t) { free(ids); free(t); no(a, 0, "Not enough memory"); return; }
     begin(a, "ok");
@@ -342,7 +354,7 @@ static void one_album(ask_t *a)
 
 static void artists(ask_t *a)
 {
-    uint32_t *ids, n = library_card_songs(&ids);
+    uint32_t *ids, n = library_card_files(&ids);
     lib_shelf_t s;
     const bool ok = ids && library_shelf(LIB_BY_ARTIST, ids, n, &s);
     free(ids);
@@ -523,11 +535,11 @@ static void prints(ask_t *a)
 
 unsigned own_stamp(unsigned *songs)
 {
-    uint32_t *ids, n = library_card_songs(&ids), h = 2166136261u;
+    uint32_t *ids, n = library_card_files(&ids), h = 2166136261u;
     lib_track_t *t = malloc(sizeof *t);
     for (uint32_t i = 0; ids && t && i < n; i++) {
-        char track[SONG_ID_TEXT];
-        if (!library_track(ids[i], track) || !library_get(ids[i], t)) continue;
+        char track[ID_TEXT];
+        if (!id_text(ids[i], track) || !library_get(ids[i], t)) continue;
         for (const char *s = track; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
         h = (h ^ (uint32_t)t->size ^ t->format) * 16777619u;
         for (const char *s = t->title; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;         /* it may be labelled anew */

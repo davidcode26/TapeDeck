@@ -3355,7 +3355,7 @@ uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms)
     return id;
 }
 
-uint32_t library_card_songs(uint32_t **ids)
+static uint32_t card_songs(uint32_t **ids, bool all)
 {
     LOCK();
     find_twins();
@@ -3364,11 +3364,13 @@ uint32_t library_card_songs(uint32_t **ids)
     mend();
     cur_t *c = cur_new(BY_ORDER, s_sorted, s_nx, true);
     *ids = malloc((COUNT() + 1) * sizeof **ids);
-    while (*ids && c && cur_next(c, &id, NULL)) if (!(E(id)->flags & F_TWIN)) (*ids)[n++] = id;
+    while (*ids && c && cur_next(c, &id, NULL)) if (!(E(id)->flags & F_TWIN) || (all && aside(E(id)))) (*ids)[n++] = id;
     cur_free(c);
     UNLOCK();
     return n;
 }
+uint32_t library_card_songs(uint32_t **ids) { return card_songs(ids, false); }
+uint32_t library_card_files(uint32_t **ids) { return card_songs(ids, true); }
 
 bool library_track(uint32_t id, char *track)
 {

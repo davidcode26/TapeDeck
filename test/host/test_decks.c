@@ -1,6 +1,8 @@
 /* Two Tape Decks of a group: one gives out its songs (server/own.c), the other has them in its library and fetches one to play
  * (server/decks.c). Each is a process of its own with a card of its own; the connection breaks off, lies, is slow, and goes away. */
 #include "app/app_events.h"
+#include "audiofiles/media_read.h"
+#include "audiofiles/ogg_opus_writer.h"
 #include "app/app_state.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
@@ -155,6 +157,16 @@ static void song_file(const char *artist, const char *album, const char *title, 
 {
     char p[300]; snprintf(p, sizeof p, TD_LIB_DIR "/%s/%s/%s.wav", artist, album, title); wav(p, title, artist, album, secs);
 }
+/* its karaoke copy, as the workbench names it */
+static void sung_file(const char *artist, const char *album, const char *title, uint32_t secs)
+{
+    char p[300]; snprintf(p, sizeof p, TD_LIB_DIR "/%s/%s/%s.karaoke.opus", artist, album, title);
+    char al[100]; snprintf(al, sizeof al, "%s" MEDIA_KARAOKE, album);
+    const rec_tags_t g = { .title = title, .artist = artist, .album = al, .encoder = "Tape Deck 0.2", .stems = true, .from = "karaoke" };
+    oo_writer_t *w = oo_open(p, 4, 48000, 312, &g, 0); CHECK(w);
+    for (uint32_t i = 0; i < secs * 50; i++) { uint8_t b[60], q[20] = { 0xfc, (uint8_t)i }; size_t n = oo_join(b, q, sizeof q, false); n += oo_join(b + n, q, sizeof q, true); CHECK(!oo_write_packet(w, b, n, 960)); }
+    CHECK(!oo_close(w, &g, secs * 48000, NULL));
+}
 static void open_library(void) { CHECK(rf_mkdirs(TD_LIB_DIR) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0 && library_init_at(TD_LIB_DIR, NULL) == 0 && library_scan(NULL) == 0); }
 
 #define MANY 420
@@ -164,6 +176,7 @@ static void deck_a(void)
     song_file("Ann & \"Bob\"", "Tea < Time", "Kettle > Cup", 20);
     song_file("Both", "Shared", "On both", 11);
     song_file("Zed", "Long", "Big one", 200);
+    sung_file("Zed", "Long", "Big one", 200);
     for (int i = 0; i < MANY; i++) { char t[20], al[20]; snprintf(t, sizeof t, "Song %03d", i); snprintf(al, sizeof al, "Set %d", i / 20); song_file("Many", al, t, 1); }
     FILE *c = fopen(TD_LIB_DIR "/Zed/Long/cover.jpg", "wb"); fwrite("\xFF\xD8picture", 1, 9, c); fclose(c);
     open_library();
@@ -270,8 +283,8 @@ int main(int argc, char **argv)
     char id[80], al[80], ar[80];
     get("search3", "&query=big+ONE", ""); CHECK(said("title=\"Big one\"") && !said("Kettle")); between("<song id=\"", id, sizeof id);
     get("search3", "&query=kettle", ""); CHECK(said("Kettle &gt; Cup") && said("Ann &amp; &quot;Bob&quot;") && said("Tea &lt; Time") && said("suffix=\"wav\"") && said("duration=\"20\""));
-    get("search3", "&query=&songCount=5&songOffset=421&albumCount=0", ""); CHECK(said("<song ") && !said("<album"));
-    get("getScanStatus", "", ""); CHECK(said("count=\"423\""));
+    get("search3", "&query=&songCount=5&songOffset=422&albumCount=0", ""); CHECK(said("<song ") && !said("<album"));
+    get("getScanStatus", "", ""); CHECK(said("count=\"424\""));
     get("getAlbumList2", "&type=alphabeticalByName&size=500", ""); CHECK(said("Set 20") && said("name=\"Long\""));
     get("search3", "&query=Long&songCount=0", ""); between("id=\"al-", al, sizeof al);
     { char m[120]; snprintf(m, sizeof m, "&id=al-%s", al); get("getAlbum", m, ""); CHECK(said("Big one") && !said("Song 0")); get("getCoverArt", m, ""); CHECK(said("image/jpeg")); }
@@ -289,6 +302,12 @@ int main(int argc, char **argv)
       get("stream", m, "Range: bytes=99999999-\r\n"); CHECK(said("416"));
       get("stream", m, "Range: bytes=19-10\r\n"); CHECK(!said("200 OK") || said("Content-Length: "));
       char h[700]; snprintf(h, sizeof h, "HEAD /rest/stream?u=tapedeck&p=" PASS "%s HTTP/1.1\r\n\r\n", m); n = ask(h); CHECK(said("200 OK") && n < 400); }
+    /* the karaoke copy: an album of its own, and the song asked for from there is that file; asked for by its own ID the song is the original */
+    get("search3", "&query=Karaoke&songCount=0", ""); CHECK(said("Long (Karaoke)")); between("id=\"al-", al, sizeof al);
+    { char m[120], ka[80]; snprintf(m, sizeof m, "&id=al-%s", al); get("getAlbum", m, ""); CHECK(said("Big one") && said("suffix=\"opus\"") && !said("suffix=\"wav\"")); between("<song id=\"", ka, sizeof ka);
+      CHECK(!strncmp(ka, "ka-", 3)); snprintf(m, sizeof m, "&id=%s", ka); get("getSong", m, ""); CHECK(said("suffix=\"opus\"") && said("Long (Karaoke)"));
+      get("getCoverArt", m, ""); CHECK(said("image/jpeg")); get("stream", m, ""); CHECK(said("audio/ogg") && said("OggS"));
+      snprintf(m, sizeof m, "&id=%s", id); get("getSong", m, ""); CHECK(said("suffix=\"wav\"")); get("stream", "&id=ka-0000000000000001", ""); CHECK(said("404")); }
     get("stream", "&id=..%2f..%2fetc%2fpasswd", ""); CHECK(said("404"));
     static const struct { uint8_t ip[4]; bool near; } k_ip[] = { { { 192, 168, 1, 23 }, true }, { { 10, 0, 0, 1 }, true }, { { 172, 16, 0, 1 }, true }, { { 172, 31, 255, 1 }, true }, { { 172, 32, 0, 1 }, false }, { { 172, 15, 0, 1 }, false }, { { 169, 254, 3, 4 }, true },
         { { 127, 0, 0, 1 }, true }, { { 100, 64, 0, 1 }, true }, { { 100, 127, 9, 9 }, true }, { { 100, 128, 0, 1 }, false }, { { 100, 63, 0, 1 }, false }, { { 8, 8, 8, 8 }, false }, { { 192, 169, 1, 1 }, false }, { { 0, 0, 0, 0 }, false } };

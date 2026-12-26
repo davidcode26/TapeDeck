@@ -119,6 +119,7 @@ void     library_lend_file(uint32_t id, uint64_t file);                         
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms);        /* the first one from this id on, LIB_NONE: that was all. from: 0 at first */
 /* The songs that are on this card, each once, in browse order; malloc'd. Returns how many */
 uint32_t library_card_songs(uint32_t **ids);
+uint32_t library_card_files(uint32_t **ids);  /* and the karaoke copies beside their songs (library_aside) */
 bool     library_track(uint32_t id, char *track);      /* its song's ID: SONG_ID_TEXT */
 /* Which of them the browser and the queue of "everything" have. With both, a served song that is on the card too is left out.
  * Set at first: both. */

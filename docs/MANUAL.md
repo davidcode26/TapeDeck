@@ -226,6 +226,7 @@ The song's page behind the **i** in a circle ([What a song is](#what-a-song-is))
 - All the way up, a song sounds as it always did. All the way down, a trace of the voice stays, and instruments that sound like one may get quieter.
 - **The karaoke copy is the same song,** not another one. The original isn't touched, and plays unless the fader is down. In the library the copy only shows under **ORIGINS › Karaoke** and in the list of the
   song's files; if the original isn't there, the copy takes its place everywhere. Its album is called *Album (Karaoke)*, for other music players. Those play it as a whole song, or in four channels.
+- **From this Tape Deck to others:** music players that use it as a server see that album. The Tape Decks of your group, which play each other's songs, get the original; copy the karaoke file to them for the fader.
 
 The **SING** button mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
 with **This device** as the speaker, because Bluetooth is too late to sing to. If it howls, lower
