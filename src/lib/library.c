@@ -1,4 +1,5 @@
 #include "library.h"
+#include "path_names.h"
 #include "lib/device.h"
 #include "audiofiles/bigfile.h"
 #include "streamdb/flow.h"
@@ -2047,7 +2048,6 @@ static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *si
 }
 #endif
 
-/* what the tags don't say comes from the file name and, below the library folder, Artist/.../Album */
 /* Copies of a music server's songs, a line each: FNV-1a of their paths, sorted. Read when a file has to be looked into and is
  * nobody's recording, and only once a scan. */
 static uint32_t *s_copied, s_ncopied;
@@ -2087,6 +2087,69 @@ static bool was_copied(const char *path)
     return yes;
 }
 
+/* ---- what the tags don't say comes from the file's name and its folders: path_names.h ---- */
+static path_folder_t *s_folder;                    /* of the folder looked at last, in s_folder_dir. s_file */
+static char           s_folder_dir[LIB_PATH_MAX];
+static bool           s_folder_old;                /* the songs that are here were named before there was path_names */
+
+static const char *below(const char *path) { const size_t n = strlen(s_dir); return path[n] ? path + n + 1 : ""; }
+/* s_file held */
+static void names_new(const char *dir)
+{
+    if (!s_folder && !(s_folder = malloc(sizeof *s_folder))) return;
+    snprintf(s_folder_dir, sizeof s_folder_dir, "%s", dir);
+    path_folder(s_folder, below(dir));
+}
+static const path_folder_t *names_for(const char *path)
+{
+    char dir[LIB_PATH_MAX], name[256];
+    snprintf(dir, sizeof dir, "%.*s", (int)(file_name(path) - path - 1), path);
+    if (s_folder && s_st.scanning && !strcmp(dir, s_folder_dir)) return s_folder;      /* else the folder may have changed since */
+    names_new(dir);
+    dir_t *d = malloc(sizeof *d);
+    if (s_folder && d && dir_open(d, dir)) {
+        bool is_dir = false;
+        uint64_t size;
+        int64_t mtime;
+        while (dir_next(d, name, sizeof name, &is_dir, &size, &mtime) > 0) {
+            if (!is_dir && name[0] != '.' && media_fmt_from_path(name) != MF_UNKNOWN) path_folder_see(s_folder, name);
+            is_dir = false;
+        }
+        dir_close(d);
+    }
+    free(d);
+    return s_folder;
+}
+/* Is s the name of one of the folders path is in, or of two of them together: then it may be from there */
+static bool from_dir(const char *path, const char *s)
+{
+    const char *c = below(path), *z;
+    for (; (z = strchr(c, '/')); c = z + 1) if (strlen(s) == (size_t)(z - c) && !memcmp(s, c, z - c)) return true;
+    return !strcmp(s, s_folder->album) || (s_folder->artist[0] && !strncmp(s, s_folder->artist, strlen(s_folder->artist)));
+}
+/* The song may be named by its path, and with what is in its folder now that gives other names. s_file held */
+static bool other_names(uint32_t id, const char *path)
+{
+    char title[LIB_TITLE_MAX];
+    path_names_t *n = malloc(sizeof *n);
+    if (!n || !s_folder) { free(n); return false; }
+    LOCK();
+    const entry_t *e = E(id);
+    const char *artist = e->of->artist, *album = e->of->album;       /* interned: they stay */
+    const uint16_t track = e->track_no;
+    title_of(id, title);
+    const bool ours = e->flags & F_OURS;
+    UNLOCK();
+    const char *name = file_name(path), *dot = strrchr(name, '.');
+    const bool stem = strlen(title) == (size_t)(dot - name) && !memcmp(title, name, dot - name);
+    path_names(s_folder, name, stem || path_no_name(title) ? "" : title, n);
+    const bool is = !ours && ((!track && n->track) || ((stem || path_no_name(title)) && strcmp(title, n->title)) ||
+        (n->artist[0] && strcmp(artist, n->artist) && (path_no_name(artist) || from_dir(path, artist))) ||
+        (strcmp(album, n->album) && (path_no_name(album) || from_dir(path, album))));
+    free(n);
+    return is;
+}
+
 static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
 {
     snprintf(t->title, sizeof t->title, "%s", mi->title);
@@ -2096,24 +2159,23 @@ static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
     size_t gl = strlen(g += strspn(g, " "));
     while (gl && g[gl - 1] == ' ') gl--;
     snprintf(t->genre, sizeof t->genre, "%.*s", (int)gl, g);
-    const char *slash = strrchr(t->path, '/'), *dot = strrchr(t->path, '.');
-    if (!t->title[0]) {
-        const char *s = slash ? slash + 1 : t->path;
-        size_t n = dot && dot > s ? (size_t)(dot - s) : strlen(s);
-        snprintf(t->title, sizeof t->title, "%.*s", (int)n, s);
-    }
-    const char *rel = t->path + strlen(s_dir) + 1, *first = strchr(rel, '/');
-#ifdef TD_PLAIN_FILES                             /* the iPhone app: what was dragged in has a folder round it */
-    if (first && strchr(first + 1, '/') && strchr(first + 1, '/') < slash) { rel = first + 1; first = strchr(rel, '/'); }
-#endif
-    if (slash && first && slash > first) {        /* at least two folders deep */
-        const char *al = slash;
-        while (al[-1] != '/') al--;
-        if (!t->artist[0]) snprintf(t->artist, sizeof t->artist, "%.*s", (int)(first - rel), rel);
-        if (!t->album[0]) snprintf(t->album, sizeof t->album, "%.*s", (int)(slash - al), al);
-    }
-    if (!t->artist[0]) snprintf(t->artist, sizeof t->artist, "Unknown Artist");
     t->track_no = mi->track_no;
+    path_names_t *n = malloc(sizeof *n);
+    if (n && !mi->ours && (path_no_name(t->title) || path_no_name(t->artist) || path_no_name(t->album) || !t->track_no)) {
+        TAKE(s_file);
+        const path_folder_t *f = names_for(t->path);
+        if (f) {
+            path_names(f, file_name(t->path), path_no_name(t->title) ? "" : t->title, n);
+            if (path_no_name(t->title)) snprintf(t->title, sizeof t->title, "%s", n->title);
+            if (path_no_name(t->artist)) snprintf(t->artist, sizeof t->artist, "%s", n->artist);
+            if (path_no_name(t->album)) snprintf(t->album, sizeof t->album, "%s", n->album);
+            if (!t->track_no) t->track_no = n->track;
+        }
+        GIVE(s_file);
+    }
+    free(n);
+    if (!t->title[0]) snprintf(t->title, sizeof t->title, "%s", file_name(t->path));
+    if (!t->artist[0]) snprintf(t->artist, sizeof t->artist, "Unknown Artist");
     t->track_total = mi->track_total;
     t->duration_ms = mi->duration_ms;
     t->sample_rate = mi->sample_rate;
@@ -2340,7 +2402,12 @@ static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *s
         const entry_t *o = E(was);
         more_t m;
         set_file(id, had);
-        if ((ours || (same_names(was, id) && as_long(was, id))) && more_of(was, &m)) { join_song(id, &m); return !(o->flags & F_DEAD); }
+        const bool named = same_names(was, id);
+        if (more_of(was, &m) && (ours || (named && as_long(was, id)) || same_file(id, m.size, m.mtime))) {      /* the same file: only its path says something else now */
+            join_song(id, &m);
+            if (!named) write_song(id, source, "");
+            return !(o->flags & F_DEAD);
+        }
         give_track(id, date);
         write_song(id, source, "");
         return !(o->flags & F_DEAD);
@@ -2735,12 +2802,12 @@ static void tell_new(void)                        /* no lock held: who hears of 
     free(ids);
 }
 
-/* The song at path: known already, or read and taken in. LIB_NONE if it isn't playable. later: with the batch */
-static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool later)
+/* The song at path: known already, or read and taken in. LIB_NONE if it isn't playable. later: with the batch. anew: read it, known or not */
+static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool later, bool anew)
 {
     LOCK();
     uint32_t id = find_path(path);
-    if (id != LIB_NONE) {
+    if (id != LIB_NONE && !anew) {
         entry_t *e = E(id);
         if (e->of->from && same_file(id, size, mtime)) { e->seen = s_pass; UNLOCK(); return id; }
     }
@@ -2760,7 +2827,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         TAKE(s_file);
         LOCK();
         id = find_path(path);                     /* the recorder may have added it meanwhile */
-        if (id != LIB_NONE && same_file(id, size, mtime)) {
+        if (id != LIB_NONE && !anew && same_file(id, size, mtime)) {
             E(id)->seen = s_pass;
             if (!E(id)->of->from) now_from(id, t->from);
             got = id;
@@ -2813,6 +2880,26 @@ static bool folder_add(folder_t *f, const char *name, bool dir, uint64_t size, i
     return true;
 }
 
+/* More songs came into the folder, and with them it may say other things about those that were there. The new ones are in the batch */
+static bool name_again(const folder_t *f, uint32_t files, size_t len, void (*tick)(void))
+{
+    for (uint32_t i = 0; i < files && !s_st.full; i++) {
+        const seen_t *e = &f->e[i];
+        snprintf(s_walk + len, sizeof s_walk - len, "/%s", f->text + e->name);
+        TAKE(s_file);
+        LOCK();
+        const uint32_t id = find_path(s_walk);
+        UNLOCK();
+        names_for(s_walk);
+        const bool is = id != LIB_NONE && other_names(id, s_walk) && !in_batch(id);
+        GIVE(s_file);
+        if (!is) continue;
+        if (tick) tick();
+        see_file(s_walk, e->size, e->mtime, true, true);
+    }
+    return !s_st.full;
+}
+
 static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card failed, or memory is full */
 {
     dir_t d;
@@ -2844,12 +2931,24 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
     }
     dir_close(&d);
     if (f.n > 1) qsort(f.e, f.n, sizeof *f.e, cmp_seen);
-    for (uint32_t i = 0; ok && i < f.n; i++) {
+    uint32_t files = 0;
+    while (files < f.n && !f.e[files].dir) files++;
+    if (files) {                                  /* what its names have in common, before the first is read */
+        s_walk[len] = 0;
+        TAKE(s_file);
+        names_new(s_walk);
+        for (uint32_t i = 0; s_folder && i < files; i++) path_folder_see(s_folder, f.text + f.e[i].name);
+        GIVE(s_file);
+    }
+    const uint32_t added = s_st.added;
+    for (uint32_t i = 0; ok && i <= f.n; i++) {
+        if (i == files && files && (s_folder_old || s_st.added != added)) ok = name_again(&f, files, len, tick);
+        if (!ok || i == f.n) break;
         const seen_t *e = &f.e[i];
         snprintf(s_walk + len, sizeof s_walk - len, "/%s", f.text + e->name);
         if (e->dir) { ok = walk(strlen(s_walk), depth + 1, tick); continue; }
         if (tick) tick();
-        see_file(s_walk, e->size, e->mtime, true);
+        see_file(s_walk, e->size, e->mtime, true, false);
         if (s_st.full) { ok = false; break; }
         TAKE(s_file);
         const bool due = batch_due();
@@ -2876,6 +2975,9 @@ int library_scan(void (*tick)(void))
     forget_old();
     GIVE(s_file);
     snprintf(s_walk, sizeof s_walk, "%s", s_dir);
+    char mark[300];
+    const bool marks = s_index[0] && table_name(mark, sizeof mark, "names.1");
+    s_folder_old = marks && s_tell_new && access(mark, F_OK);
     many_reads(true);                             /* each file is held against its row: a folder's rows are beside each other, a piece has 32 */
     bool ok = walk(strlen(s_walk), 1, tick);
     many_reads(false);
@@ -2896,6 +2998,13 @@ int library_scan(void (*tick)(void))
     forget_old();
     GIVE(s_file);
     flush_index();
+    if (ok && marks && access(mark, F_OK)) { FILE *f = fopen(mark, "wb"); if (f) fclose(f); }
+    TAKE(s_file);
+    free(s_folder);
+    s_folder = NULL;
+    s_folder_dir[0] = 0;
+    s_folder_old = false;
+    GIVE(s_file);
     tell_new();
     LOGI("%u songs (%u read, %u removed, %u unreadable, %u paths too long)%s", (unsigned)COUNT(), (unsigned)s_st.added,
          (unsigned)s_st.removed, (unsigned)s_st.unreadable, (unsigned)s_st.too_long,
@@ -3072,7 +3181,7 @@ uint32_t library_add(const char *path)
     int64_t mtime;
     if (!s_dir[0] || strlen(path) >= sizeof ((lib_track_t *)0)->path || !file_info(path, &size, &mtime)) return LIB_NONE;
     settle();                                     /* it may be among those a scan has just read */
-    uint32_t id = see_file(path, size, mtime, false);
+    uint32_t id = see_file(path, size, mtime, false, false);
     if (id != LIB_NONE && !s_st.scanning) flush_index();      /* a running scan writes it soon anyway */
     return id;
 }

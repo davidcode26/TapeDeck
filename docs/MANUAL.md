@@ -289,7 +289,10 @@ Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Vorbis or Opus), `.fl
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
-- **Sorting** uses the files' tags; untagged files go by their folder names (`Artist/Album/`).
+- **Sorting** uses the files' tags. What they don't say comes from the path, and the files aren't changed:
+  - The folder is the album, and what is above it the artist (`Artist/Album/`); `Artist - Album` works too. `CD2` is a part of the album above it. Folders that only keep things, like `Music` or `misc`, say nothing.
+  - The file's name gives the track number, the artist and the title: `07 Title`, `07 - Artist - Title`, `Artist - Album - 07 - Title`, `07-some_artist-some_title`. A missing track number is taken from there even if the other tags are fine.
+  - If each song in a folder is by somebody else, as in a DJ's mix, the DJ's name stays with the album: `A DJ - Night Drive`.
 - **Covers** come from the file, `Song.jpg` for that song alone, or `cover.jpg` / `folder.jpg` beside it. Small copies are made once and kept on
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
   a coloured label instead, and no large picture.

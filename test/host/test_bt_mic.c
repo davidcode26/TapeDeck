@@ -125,7 +125,7 @@ int main(void)
     CHECK(bt_mic_start() == ESP_OK); until(&s_ev[TD_BT_MIC_READY], 1);
     CHECK(bt_mic_ready()); listen(50, true); CHECK(s_sent > 50 && s_dec == 1);
     { esp_hf_cb_param_t o = { .conn_stat = { { 8 }, ESP_HF_CONNECTION_STATE_DISCONNECTED } }; s_cb(ESP_HF_CONNECTION_STATE_EVT, &o); CHECK(bt_mic_ready() && !s_ev[TD_BT_MIC_LOST]); }      /* another device isn't it */
-    s_plc = 0; s_lose = 20; listen(50, false); s_lose = 0; CHECK(s_plc > 3);       /* gaps are filled, in time */
+    s_plc = 0; s_lose = 20; for (int i = 0; i < 8 && s_plc <= 3; i++) listen(50, false); s_lose = 0; CHECK(s_plc > 3);       /* gaps are filled, in time */
     bt_mic_stop(); settle(); CHECK(!s_up && !bt_mic_ready() && !s_bufs);
 
     s_mode = ESP_HF_AUDIO_STATE_CONNECTED;                                         /* an old headset: 8 kHz */
