@@ -1240,7 +1240,7 @@ int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
 }
 
 /* ---- playing ---- */
-typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; bool whole; } order_t;       /* whole: an album was asked for, and plays as it is on the record */
+typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; bool whole; } order_t;       /* whole: an album was asked for, or the list is divided by them, and they play as they are on the record */
 static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)
 {
     uint32_t m;
@@ -1269,6 +1269,7 @@ uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count
     for (int i = 0; i < n && i < FIND_TERMS; i++) if (t[i].text || FIND_ORDERS(t[i].kind)) path[np++] = t[i]; else by[nb++] = (find_kind_t)t[i].kind;
     order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0, false };
     for (int i = 0; i < np; i++) o.whole |= path[i].kind == FK_ALBUM && path[i].text && !path[i].other;
+    for (int i = 0; i < nb; i++) o.whole |= by[i] == FK_ALBUM;
     *count = 0;
     const bool ok = o.had && o.out && walk(&o, path, np, by, nb);
     free(o.had);

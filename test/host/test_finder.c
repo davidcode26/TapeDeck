@@ -188,9 +188,11 @@ int main(int argc, char **argv)
         for (uint32_t i = 0; h && i < m; i++) { uint32_t c; uint32_t *in = finder_songs(f, &h[i].term, 1, &c); for (uint32_t j = 0; in && j < c; j += 7) { const int u = finder_under(f, h, m, in[j] & ~FIND_OUT); OK(u >= 0 && u <= (int)i); seen += u == (int)i; } free(in); }
         OK(seen >= m / 2 && finder_under(f, h, m, 99999999) == -1); finder_heads_free(h, m);
     }
-    /* an album plays whole, from its first song on, whatever else is asked for; under headings only what fits */
+    /* an album plays whole, from its first song on, whatever else is asked for, and so do all that the list is divided into; by artist only what fits */
     { char one[80]; snprintf(one, sizeof one, "%s\x1d%s", ALBUM[0], s_artist[0]); t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, one); id = finder_order(f, t, 2, &n); OK(id && n == 10); for (uint32_t i = 0; i < n; i++) OK(id[i] == FIRST + i); free(id); }
-    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N / 4); free(id);
+    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N);
+    { int next = 0; for (uint32_t i = 1; i < n; i++) next += id[i] == id[i - 1] + 1; OK(next >= N - N / 10); } free(id);
+    t[1] = term(FK_ARTIST, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N / 4); free(id);
     t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
 
     /* ---- parts: the first and third are sad, the second isn't */

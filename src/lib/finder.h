@@ -61,8 +61,8 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
 void         finder_heads_free(find_head_t *h, uint32_t count);
 int          finder_under(finder_t *f, const find_head_t *h, uint32_t count, uint32_t song);      /* the first of them that it stands under. -1: none */
 
-/* All songs in the order they stand in under all their headings, each once: for playing. An album that is among the values comes whole, with
- * the songs that don't fit. t: the whole search */
+/* All songs in the order they stand in under all their headings, each once: for playing. An album that is among the values, and all of them if
+ * the list is divided by album, come whole, with the songs that don't fit. t: the whole search */
 uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count);
 
 /* What can be chosen of a kind, among what the terms let through: values as in a term. typed: words of the name, for artists, albums; else NULL */
