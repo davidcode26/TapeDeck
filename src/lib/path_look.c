@@ -87,7 +87,10 @@ static void look_task(void *arg)
     (void)arg;
     for (;;) {
         xSemaphoreTake(s_go, portMAX_DELAY);
-        for (bool more = true; more;) {
+        lock();
+        bool more = !s_done;                                 /* what woke it may have been seen to in the last round */
+        unlock();
+        while (more) {
             lock();
             want_now(&w);
             for (int i = s_n; i-- > 0;) {                    /* what still fits stays where it is */

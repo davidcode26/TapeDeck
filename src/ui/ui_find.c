@@ -970,8 +970,9 @@ static int32_t make_head(row_t *r, int x, int w)
     const bool pic = named(g->term.kind) && g->song != LIB_NONE, file = !g->top && g->term.kind == FK_COPY;
     r->o = up_box(s.box, x, 0, w, HEAD_H, C_BAR, 6);
     const bool kind = g->top && !g->term.text;
-    if (kind) {                                              /* a kind of things: a line under it and no box, so that it doesn't look like one of them */
+    if (g->top) {                                            /* a filter or a group by: a line under it and no box, so that it doesn't look like one of those in the list */
         lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(r->o, LV_OPA_COVER, LV_STATE_CHECKED);
         lv_obj_set_style_radius(r->o, 0, 0);
         lv_obj_set_style_border_side(r->o, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_width(r->o, 2, 0);
@@ -988,8 +989,9 @@ static int32_t make_head(row_t *r, int x, int w)
     if (g->every) snprintf(b, sizeof b, "Everything"); else if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    const int in = file || g->every ? 2 : 28;                            /* the icon of its kind is before the name */
-    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), 2, 5 + (lv_font_get_line_height(F20) - ui_icons[0].header.h) / 2);
+    const int at = g->top && !g->every ? 28 : 2, in = file || g->every ? 2 : at + 26, mid = 5 + lv_font_get_line_height(F20) / 2;      /* the icon of its kind is before the name, and before that one the funnel of a filter */
+    if (at > 2) { lv_obj_t *o = up_funnel(n); lv_obj_update_layout(o); lv_obj_align(o, LV_ALIGN_TOP_LEFT, 2, mid - lv_obj_get_height(o) / 2); }
+    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), at, mid - ui_icons[0].header.h / 2);
     up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
