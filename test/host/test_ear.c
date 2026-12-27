@@ -32,8 +32,12 @@ bool library_one_song(uint64_t a, uint64_t b);
 static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
 /* a song's file ID is its number + 1, its library id the number + 100. 10 and 11 are files of one song, and 11 is the better one */
+/* 0 has a file on another deck, too: 0x1000. The library takes it for another song, and only the prints tell that it isn't */
+#define THERE 0x1000
+static bool s_there = true;
 static bool s_gone[SONGS];
-uint32_t library_of_file(uint64_t f) { return f && f <= SONGS && !s_gone[f - 1] ? (uint32_t)f + 99 : LIB_NONE; }
+uint32_t library_of_file(uint64_t f) { return (f == THERE && s_there) || (f && f <= SONGS && !s_gone[f - 1]) ? (uint32_t)f + 99 : LIB_NONE; }
+bool library_lent(uint32_t id) { return id == THERE + 99; }
 bool library_one_song(uint64_t a, uint64_t b) { return of(a) == of(b); }
 uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); **ids = of(id - 99) + 100; return 1; }
 bool library_get(uint32_t id, lib_track_t *t) { CHECK(id >= 100 && id < 100 + SONGS); memset(t, 0, sizeof *t); t->id = id; snprintf(t->title, sizeof t->title, "%u", (unsigned)id - 100); t->duration_ms = SECS * 1000; return true; }
@@ -96,6 +100,7 @@ int main(int argc, char **argv)
         tones_t *t = tones_create(48000, 2, keep, NULL); CHECK(t);
         for (int i = 0; i < SECS * 1000 / 120; i++) { sound(s, i * 0.12, 0, b, 5760); tones_feed(t, b, 5760); }
         tones_destroy(t);
+        if (!s) CHECK(prints_add(THERE, SECS * 1000, 0, s_print, (uint16_t)s_steps));      /* the other deck's first: the one here is named all the same */
         CHECK(prints_add((uint64_t)s + 1, SECS * 1000, 0, s_print, (uint16_t)s_steps));
     }
     on(true); CHECK(s_work == 1 && s_awake);
@@ -146,9 +151,13 @@ int main(int argc, char **argv)
      * other is written down, from the beginning and up to its end, which is 4 s later */
     const int both = s_told; play(8, 63, 40, 0.1); CHECK(s_told == both + 1 && s_shown == 108); play(1, 103, 13, 0.1); CHECK(s_told == both + 2 && s_shown == 101);
     play(-1, 0, 100, 0.01); written(16); CHECK(s_log[15].song == 1 && near(s_log[15].heard, 57, 6, 6));
+    /* also on another deck, and the library doesn't know that they are one: neither is ever ahead of the other, and still it is known as soon
+     * as any, as the file that is here, and where in it the room is */
+    const int two = s_told, placed = s_ats; play(0, 30, 24, 0.1); CHECK(s_told == two + 1 && s_shown == 100 && s_ats == placed + 1);
+    play(0, 54, 66, 0.1); play(-1, 0, 100, 0.01); written(17); CHECK(s_told == two + 1 && s_log[16].song == 0 && near(s_log[16].heard, 90, 6, 5));
     /* deleted, but its print is still there */
-    s_gone[0] = true; play(0, 0, 60, 0); CHECK(s_n == 16); s_gone[0] = false;
-    SWITCH(false); on(false); CHECK(!s_work && s_n == 16 && !s_awake);
+    s_gone[0] = true; s_there = false; play(0, 0, 60, 0); CHECK(s_n == 17); s_gone[0] = false;
+    SWITCH(false); on(false); CHECK(!s_work && s_n == 17 && !s_awake);
     puts("ear: OK");
     return 0;
 }

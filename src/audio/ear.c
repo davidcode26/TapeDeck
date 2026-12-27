@@ -55,6 +55,7 @@ static const char *TAG = "ear";
  * whole in the next. Tried with 2,314 songs in rooms: with 20 s 2,015 were known and 8 wrongly, with 40 s 2,043 and 2 */
 #define LATE     SECS(40)
 #define ROUGH    SECS(29)                   /* the rough prints look at so much */
+#define APART_MS 11000                      /* copies are as long to that, as for the printer */
 #define LOST     SECS(60)                   /* so long its place is remembered: if it is still on after the talk, that shows within 2 s */
 
 typedef struct { float v[TONES]; float level; } value_t;
@@ -123,11 +124,31 @@ static struct {
 } e;
 
 static int read_some(void *arg, uint32_t song, int step, int n, uint8_t *out) { (void)arg; return prints_read(song, step, n, out, false); }
+
+/* Two files of one recording. The library knows that of its own copies, but not of a file here and the same one on another deck: those were
+ * two songs, as like as can be, so neither was ever clearly ahead of the other and the name took minutes. Their prints tell */
+static bool one_recording(uint32_t a, const print_info_t *x, uint32_t b, const print_info_t *y)
+{
+    static struct { uint32_t a, b, age; bool known, is; } was[8];               /* it is asked again with every look */
+    static int next;
+    if (!x->steps || !y->steps || x->ms > y->ms + APART_MS || y->ms > x->ms + APART_MS || print_alike(x->whole, y->whole) < PRINT_ALIKE) return false;
+    const uint32_t age = prints_age();
+    for (int i = 0; i < 8; i++) if (was[i].known && was[i].a == a && was[i].b == b && was[i].age == age) return was[i].is;
+    uint8_t *s = heap_caps_malloc(((size_t)x->steps + y->steps) * PRINT_STEP, MALLOC_CAP_SPIRAM), *t = s ? s + (size_t)x->steps * PRINT_STEP : NULL;
+    const bool is = s && prints_read(a, 0, PRINTS_LONG, s, false) && prints_read(b, 0, PRINTS_LONG, t, false) && print_same(s, x->steps, t, y->steps) >= PRINT_SAME;
+    heap_caps_free(s);
+    if (!s) return false;
+    was[next].a = a; was[next].b = b; was[next].age = age; was[next].known = true; was[next].is = is;
+    next = (next + 1) % 8;
+    return is;
+}
 static bool kin(void *arg, uint32_t a, uint32_t b)
 {
     (void)arg;
     print_info_t x, y;
-    return prints_get(a, &x) && prints_get(b, &y) && library_one_song(x.file, y.file);
+    if (a == b) return true;
+    if (!prints_get(a, &x) || !prints_get(b, &y)) return false;
+    return library_one_song(x.file, y.file) || (a < b ? one_recording(a, &x, b, &y) : one_recording(b, &y, a, &x));
 }
 
 /* its best file. false: it isn't in the library any more */
@@ -233,12 +254,25 @@ static void follow(const print_hit_t *h, const print_info_t *p)
     }
 }
 
-static void found(const print_hit_t *h)
+static bool is_here(const print_info_t *p) { const uint32_t id = library_of_file(p->file); return id != LIB_NONE && !library_lent(id); }
+
+static void found(const print_hit_t *best)
 {
     print_info_t p;
-    if (!prints_get(h->song, &p) || library_of_file(p.file) == LIB_NONE) { idle(SECS(30)); return; }
+    print_hit_t near[PRINT_BEST], hit = *best;
+    const print_hit_t *h = &hit;
+    const int n = print_find_best(e.f, near, NULL, NULL, NULL);
+    if (!prints_get(h->song, &p)) { idle(SECS(30)); return; }
+    for (int i = 0; i < n && !is_here(&p); i++) {            /* the file on this deck before the same one on another */
+        print_info_t q;
+        if (near[i].song == h->song || !prints_get(near[i].song, &q) || !is_here(&q) || !kin(NULL, near[i].song, h->song)) continue;
+        near[i].from = h->from;
+        hit = near[i];
+        p = q;
+    }
+    if (library_of_file(p.file) == LIB_NONE) { idle(SECS(30)); return; }
     const uint32_t begin = e.from - (uint32_t)(h->at * TONES_STEP);
-    const bool again = e.have && library_one_song(p.file, e.info.file) && abs((int32_t)(begin - e.begin)) <= NEAR * TONES_STEP;
+    const bool again = e.have && kin(NULL, h->song, e.song) && abs((int32_t)(begin - e.begin)) <= NEAR * TONES_STEP;
     e.kept = false;
     if (!again) {
         over();
@@ -256,8 +290,6 @@ static void found(const print_hit_t *h)
     e.last = e.now;
     forget_files();
     follow(h, &p);
-    print_hit_t near[PRINT_BEST];
-    const int n = print_find_best(e.f, near, NULL, NULL, NULL);
     float like = 0;
     for (int i = 0; i < n; i++) if (near[i].song == h->song) like = near[i].like;
     for (int i = 0; i < n && e.files < FILES && like > 0; i++) {
@@ -402,7 +434,7 @@ static void searching(const value_t *x)
 /* The file that was named doesn't fit any more, and another that did all along still does: it was that one. Still the same listen */
 static void instead(int file)
 {
-    const bool same = library_one_song(e.file[file].info.file, e.info.file);
+    const bool same = kin(NULL, e.file[file].song, e.song);
     e.is = file;
     e.song = e.file[file].song;
     e.info = e.file[file].info;
@@ -439,10 +471,22 @@ static float places(const value_t *x)
     return like;
 }
 
+/* All that is left is one place: that of the file that is named, and of its copies */
+static bool one_place(void)
+{
+    bool is = false;
+    for (int i = 0; i < e.places; i++) {
+        if (abs((int32_t)(e.at[i].begin - e.begin)) > NEAR * TONES_STEP) return false;
+        if (e.at[i].file == e.is) is = true;
+        else if (!kin(NULL, e.file[e.at[i].file].song, e.song)) return false;
+    }
+    return is;
+}
+
 /* Once only one place is left it is known where in the song the room is: for whoever wants to go along with it */
 static void tell_place(void)
 {
-    if (!e.on || e.places != 1 || e.at[0].file != e.is || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP)) return;
+    if (!e.on || !e.places || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP) || !one_place()) return;
     /* the file it was compared with, not the best one of the song: another may begin with a longer pause. What still waits in the queue
      * was heard already, and a value comes when all of its time is over */
     const uint32_t values = e.now - e.begin + (m.sent - e.now) + TONES_STEP - 1;

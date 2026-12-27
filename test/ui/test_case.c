@@ -49,7 +49,7 @@ int main(void)
     shot("case");
     {   /* a soundscape of many days */
         const uint32_t was = u.meta.duration_ms, at = u.play_pos;
-        u.meta.duration_ms = 49u * 86400000u; u.play_pos = u.meta.duration_ms - 60000; run(500); OK(!strcmp(lv_label_get_text(k.time), "48d 23:59") && !strcmp(lv_label_get_text(k.len), "49d 0:00")); shot("case_49_days");
+        u.meta.duration_ms = 49u * 86400000u; u.play_pos = u.meta.duration_ms - 60000; run(500); OK(lv_obj_get_width(k.fill) >= lv_obj_get_width(k.bar) - 1); shot("case_49_days");
         u.meta.duration_ms = was; u.play_pos = at; run(500);
     }
 
@@ -160,11 +160,11 @@ int main(void)
     tap_on(ui_cassette_photo(u.cassette)); run(900);
     OK(ui_case_is_open() && k.heard && !strcmp(k.title, k_song[1].title));
     /* how far it is: once that is known, and then it moves with the room */
-    OK(!strcmp(lv_label_get_text(k.time), "-:--") && lv_obj_get_width(k.fill) == 0 && !strcmp(lv_label_get_text(k.len), "3:20"));
-    ui_set_heard_words(NULL, FIND_CANT, 100000); run(300); OK(!strcmp(lv_label_get_text(k.time), "1:40"));
+    OK(lv_obj_get_width(k.fill) == 0);
+    ui_set_heard_words(NULL, FIND_CANT, 100000); run(300);
     const int half = lv_obj_get_width(k.fill); OK(abs(half - lv_obj_get_width(k.bar) / 2) <= 2); shot("case_heard");
-    run(20000); OK(!strcmp(lv_label_get_text(k.time), "2:00") && lv_obj_get_width(k.fill) > half);
-    run(100000); OK(!strcmp(lv_label_get_text(k.time), "3:20") && lv_obj_get_width(k.fill) == lv_obj_get_width(k.bar));      /* not beyond its end */
+    run(20000); OK(lv_obj_get_width(k.fill) > half);
+    run(100000); OK(lv_obj_get_width(k.fill) == lv_obj_get_width(k.bar));      /* not beyond its end */
     ui_set_nearby(NULL, "", LIB_NONE); art("grey"); run(900);
     OK(ui_case_is_open() && !k.heard && !strcmp(k.title, k_song[3].title)); shot("case_heard_over");
     tap(400, 200); run(900); OK(!ui_case_is_open());

@@ -11,7 +11,6 @@ LV_FONT_DECLARE(ui_marker_28)
 LV_FONT_DECLARE(ui_marker_22)
 
 #define F14 &lv_font_montserrat_14
-#define F20 &lv_font_montserrat_20
 #define C_PAPER lv_color_hex(0xF2E8D0)
 #define C_INK   lv_color_hex(0x1F2A5C)
 #define C_INK2  lv_color_hex(0x3A4373)
@@ -46,7 +45,7 @@ LV_FONT_DECLARE(ui_marker_22)
 
 typedef enum { REST, DRAG, OUT, AWAY, IN } move_t;
 static struct {
-    lv_obj_t *scr, *img, *strip, *reel[2], *time, *len, *bar, *fill, *text;
+    lv_obj_t *scr, *img, *strip, *reel[2], *bar, *fill, *text;
     lv_timer_t *timer;
     void (*put_away)(void), (*volume)(int), (*pause)(void);
     bool (*song)(int);
@@ -386,7 +385,7 @@ static void step(void)
     }
 }
 
-/* ---- the strip below: reels, time, what comes next --------------------------------------- */
+/* ---- the strip below: reels, how far the song is, what comes next --------------------------------------- */
 #define REEL 34
 static void reel_draw(lv_event_t *e)
 {
@@ -429,26 +428,13 @@ static void timer_cb(lv_timer_t *t)
     for (int i = 0; i < 2; i++) lv_obj_invalidate(k.reel[i]);
 }
 
-static const char *clock_of(char *b, size_t n, uint32_t ms)
-{
-    const unsigned s = (unsigned)(ms / 1000);
-    if (s < 86400) return ui_clock(b, n, ms);
-    snprintf(b, n, "%ud %u:%02u", s / 86400, s / 3600 % 24, s / 60 % 60);       /* there is little room */
-    return b;
-}
-
 void ui_case_now(const case_now_t *n)
 {
     char b[200];
     k.can_next = n->can_next && !n->stopped;
     k.stopped = n->stopped;
     k.turning = n->turning;
-    const lv_font_t *f = n->duration_ms >= 86400000u ? &lv_font_montserrat_14 : F20;
-    lv_obj_set_style_text_font(k.time, f, 0);
-    lv_obj_set_style_text_font(k.len, f, 0);
     const bool known = n->pos_ms != UINT32_MAX;
-    ui_label(k.time, known ? clock_of(b, sizeof b, n->pos_ms) : "-:--");
-    ui_label(k.len, n->duration_ms ? clock_of(b, sizeof b, n->duration_ms) : "");
     const int full = lv_obj_get_width(k.bar);
     lv_obj_set_width(k.fill, known && n->duration_ms ? (int)((uint64_t)full * LV_MIN(n->pos_ms, n->duration_ms) / n->duration_ms) : 0);
     lv_color_t c = C_AMBER3;
@@ -559,11 +545,8 @@ lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int), void (*volum
         k.reel[i] = up_box(w, i ? REELS_W - REEL - 7 : 3, 3, REEL, REEL, lv_color_hex(0x15141A), LV_RADIUS_CIRCLE);
         lv_obj_add_event_cb(k.reel[i], reel_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     }
-    k.time = up_text(k.scr, 146, STRIP_Y + 19, 76, F20, C_AMBER, "");
-    lv_obj_set_style_text_align(k.time, LV_TEXT_ALIGN_RIGHT, 0);
-    k.bar = up_box(k.scr, 234, STRIP_Y + 27, 190 + UI_MORE, 6, lv_color_hex(0x3A2A10), 3);
+    k.bar = up_box(k.scr, 154, STRIP_Y + 27, 342 + UI_MORE, 6, lv_color_hex(0x3A2A10), 3);
     k.fill = up_box(k.bar, 0, 0, 0, 6, C_AMBER, 3);
-    k.len = up_text(k.scr, 436 + UI_MORE, STRIP_Y + 19, 76, F20, C_AMBER3, "");
     k.text = up_text(k.scr, 520 + UI_MORE, STRIP_Y + 13, 260, F14, C_AMBER3, "");
     lv_obj_set_height(k.text, 2 * lv_font_get_line_height(F14));
     k.cue = sign(150, 130);
