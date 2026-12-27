@@ -29,3 +29,11 @@ uint64_t sounds_others(const char *root);
 /* Any task: something came from another device (net/group.c). And how often that was said */
 void     sounds_arrived(void);
 uint32_t sounds_arrivals(void);
+
+/* ---- for another task: a look at them as they are now, which stays that way while more are added. Its own, to be given back ---- */
+typedef struct sounds sounds_t;
+sounds_t *sounds_look(const char *root);                     /* NULL: no memory */
+void      sounds_look_done(sounds_t *l);
+uint8_t  *sounds_look_get(const sounds_t *l, uint64_t song, uint16_t model);          /* as sounds_get */
+/* Every record, in the order they are read fastest. fn returns false: enough. False: that, or no memory */
+bool      sounds_look_each(const sounds_t *l, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);

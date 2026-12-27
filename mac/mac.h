@@ -55,14 +55,15 @@ void   mac_remote_press(int key);                      /* a td_key_t, for script
 
 /* board.c, for the window */
 #include "ui/ui_width.h"
-#define LCD_W UI_W
-#define LCD_H 480
+extern _Atomic bool    mac_up;                          /* what mac_screen has is upright */
+#define LCD_W (mac_up ? UI_UP_W : UI_W)
+#define LCD_H (mac_up ? UI_UP_H : 480)
 #ifdef TD_ANY_WIDTH                                     /* the iPhone app */
 #define LCD_MOST 1040
 #else
 #define LCD_MOST 800
 #endif
-extern uint32_t        mac_screen[LCD_MOST * LCD_H];       /* as shown last */
+extern uint32_t        mac_screen[LCD_MOST * 480];       /* as shown last */
 extern _Atomic bool    mac_lit, mac_led;
 void mac_touch(bool down, int x, int y);
 void mac_touch_lost(void);                              /* the finger was the phone's: nothing is pressed */
@@ -74,6 +75,7 @@ void mac_boot_button(bool held);
 void mac_battery(int percent, bool plugged);            /* for scripts: pretends to have this one. percent < 0: none */
 /* main.m, for the board */
 void mac_redraw(void);
+void mac_turned(void);                                  /* mac_up has changed */
 void mac_project_page(void);                             /* in the browser */
 void mac_card_in_use(void);                             /* another Tape Deck has the folder */
 void mac_first_songs(void);                             /* the folder is new and empty */

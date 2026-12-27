@@ -33,6 +33,7 @@ const char *board_name(void);
 
 /* 800x480 LCD + touch, with LVGL running in its own task. */
 esp_err_t board_display_start(void);
+void      board_display_turn(bool upright);            /* from now on it is drawn upright (UI_UP_W x UI_UP_H), or again as usual. With the lock */
 bool      board_display_lock(uint32_t timeout_ms);     /* 0 = wait forever */
 void      board_display_unlock(void);
 void      board_backlight(bool on);                    /* no-op if the board cannot switch it */

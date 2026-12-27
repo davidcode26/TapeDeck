@@ -1366,7 +1366,7 @@ static void handle(int32_t id, void *data)
         enter_play();
         end_radio_tape();
         say_if_waiting();
-        player_play_picks_at(pick_copy(p, np), np, r->first, r->shuffle, 0);
+        player_play_picks_at(pick_copy(p, np), np, r->first, r->shuffle, r->start_ms);
         s_tape_on = true;
         ui_set_modes(r->shuffle, app_settings()->repeat);            /* the library or the calendar stays open, for another one */
         break;
@@ -1585,6 +1585,7 @@ static void handle(int32_t id, void *data)
         if (!is_play_state(st) || bt_source_connecting() || (st == DECK_PLAYING && app_settings()->output == OUT_BT)) break;
         if (bt_source_scan(10) == ESP_OK) ui_speakers_scanning();
         break;
+    case TD_EVT_UI_SEEK: player_seek(*(const uint32_t *)data); break;
     case TD_EVT_UI_SHUFFLE: {
         bool on = *(const bool *)data;
         app_settings()->shuffle = on;

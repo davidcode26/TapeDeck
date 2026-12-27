@@ -1488,6 +1488,7 @@ static void on_filter_words(const char (*words)[SEARCH_WORDS])
     }
     filter_set(true);
 }
+static void on_find(lv_event_t *e) { (void)e; ui_show_find(); }        /* by what the songs sound like */
 static void on_search(lv_event_t *e)
 {
     (void)e;
@@ -2044,14 +2045,15 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_align(b.view_l, LV_ALIGN_LEFT_MID, 14, 0);
     lv_obj_align(mk_label(b.view_btn, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -7, 0);
     lv_obj_set_style_pad_all(b.view_btn, 0, 0);
-    b.filter_btn = mk_btn(bar, 284, 4, 472 + UI_MORE, 40, "FILTER", &b.filter_l, on_search, NULL);      /* right of it: the battery */
+    b.filter_btn = mk_btn(bar, 402, 4, 354 + UI_MORE, 40, "FILTER", &b.filter_l, on_search, NULL);      /* right of it: the battery */
+    mk_btn(bar, 284, 4, 112, 40, "SEARCH", NULL, on_find, NULL);
     b.funnel = lv_image_create(b.filter_btn);
     lv_image_set_src(b.funnel, funnel_pic());
     lv_obj_set_style_image_recolor(b.funnel, C_AMBER, 0);
     lv_obj_set_style_image_recolor_opa(b.funnel, LV_OPA_COVER, 0);
     lv_obj_align(b.funnel, LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_set_style_pad_all(b.filter_btn, 0, 0);
-    lv_obj_set_width(b.filter_l, 434 + UI_MORE);
+    lv_obj_set_width(b.filter_l, 316 + UI_MORE);
     lv_label_set_long_mode(b.filter_l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(b.filter_l, lv_font_get_line_height(&lv_font_montserrat_14));
     lv_obj_align(b.filter_l, LV_ALIGN_LEFT_MID, 32, 0);

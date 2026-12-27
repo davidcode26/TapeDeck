@@ -155,6 +155,7 @@ void player_stop(void) { if (s_id != LIB_NONE || s_radio) { note("player stops")
 void player_next(void) { note("next"); song((s_id + 1) % SONGS); }
 void player_prev(void) { note("previous"); song((s_id + SONGS - 1) % SONGS); }
 bool player_can_wind(void) { return s_id < SERVED; }
+void player_seek(uint32_t ms) { note("seek %u", ms); }
 void player_wind(int d) { note("wind %d", d); s_winds = d; }
 int player_winding(void) { return s_winds; }
 
@@ -276,6 +277,10 @@ static void live_mix(void)
 {
     stop(); s_deck = true;
     mixes(TD_EVT_UI_MIX, (uint32_t[]){ 3 }, 1); OK(!did("change") && !did("tape"));           /* another tape is in */
+    /* the search screen: from a part of the song on, and on to another part of it */
+    { td_list_req_t r = { .ids = malloc(8), .n = 2, .first = 2, .start_ms = 9000 }; r.ids[0] = 1; r.ids[1] = 2;
+      stop(); clear(); event(TD_EVT_UI_PLAY_LIST, &r, sizeof r); OK(did("play 2 at 9000 of 1,2,")); IS(DECK_PLAYING);
+      const uint32_t ms = 12000; clear(); event(TD_EVT_UI_SEEK, &ms, sizeof ms); OK(did("seek 12000")); IS(DECK_PLAYING); }
     mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2 }, 2); OK(did("play 1 at 0 of 1,2,"));
     mixes(TD_EVT_UI_MIX, (uint32_t[]){ 1, 2, 3 }, 3); OK(did("change 1,2,3,") && did("tape 1,2,3,") && !did("play "));
     mixes(TD_EVT_UI_PLAY_LIST, (uint32_t[]){ 1, 2, 3 }, 3); OK(!did("play ")); IS(DECK_PLAYING);     /* it does already */

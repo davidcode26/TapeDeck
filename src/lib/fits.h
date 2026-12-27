@@ -10,6 +10,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lib/tags_data.h"
+
 void fits_init(const char *root);                            /* the TapeDeck folder */
 /* Brings the tables up to date with the library and the records. on: asked again and again; false: leave it, it is begun again later.
  * Returns false if it was left, or couldn't be done. The task that sounds.h is for */
@@ -20,3 +22,12 @@ typedef struct { uint32_t id; uint8_t like; } fits_hit_t;    /* library.h's; lik
  * memory, or no tables yet */
 fits_hit_t *fits_find(const int *tags, int count, uint32_t *n);
 uint32_t    fits_count(void);                                /* songs in the tables */
+
+/* For many questions one after the other: the songs of the tables as they are now, a row each, and their columns. Any task */
+typedef struct fits_look fits_look_t;
+fits_look_t *fits_look(void);                                /* NULL: no tables yet, or no memory */
+void         fits_look_done(fits_look_t *l);
+uint32_t     fits_look_rows(const fits_look_t *l, const uint32_t **ids);              /* the file of each row; LIB_NONE: gone, or in another row */
+const tag_scale_t *fits_look_scale(const fits_look_t *l);
+/* fn is given the column of each tag, a byte a row (tags.h), one after the other. False: the tables are other ones now: look again */
+bool         fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx);

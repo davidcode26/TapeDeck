@@ -1,0 +1,174 @@
+/* The search screen's questions, over 2000 made-up songs of 100 artists whose sounds are known: filters, headings and what is left over, whole albums,
+ * parts that fit, what sounds like a song, a part, an artist of two styles, what is played most, sets as text, and an answer nobody waits for */
+#include "lib/finder.h"
+#include "lib/fits.h"
+#include "lib/library.h"
+#include "lib/sounds.h"
+#include "lib/tags.h"
+#include "songparts/record.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#define OK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
+
+/* ---- the library: ids from 100 on, twenty songs an artist, ten an album; every album is called one of three names */
+enum { N = 2000, FIRST = 100 };
+static char s_artist[N / 20][30], s_title[N][30];
+static const char *const ALBUM[] = { "Greatest Hits", "Live", "Blue" };
+static uint64_t key_of(int k) { return 0x9e3779b97f4a7c15ull * (uint64_t)(k + 1); }
+static int k_of(uint64_t key) { for (int k = 0; k < N; k++) if (key_of(k) == key) return k; return -1; }
+static const char *genre(int k) { return k / 20 < 10 ? "Trip Hop" : k / 20 < 20 ? "trip-hop" : k == 700 ? "Polka" : k == 701 ? "Yodel" : k / 20 < 60 ? "Rock" : ""; }
+static int s_loved = 5;                                      /* played most */
+uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { const int k = from < FIRST ? 0 : (int)from - FIRST; if (k >= N) return LIB_NONE; *file = key_of(k); *ms = 200000; return (uint32_t)k + FIRST; }
+const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
+const char *library_title(uint32_t id, char *out) { return strcpy(out, s_title[id - FIRST]); }
+void library_reading(bool on) { (void)on; }
+uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
+uint64_t library_song_now(uint64_t key) { return key; }
+uint32_t library_of_file(uint64_t file) { const int k = k_of(file); return k < 0 ? LIB_NONE : (uint32_t)k + FIRST; }
+uint32_t library_of_song(uint64_t key) { return library_of_file(key); }
+bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->plays = (int)id - FIRST == s_loved ? 9 : id - FIRST == 777 ? 4 : 1; return true; }
+uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); return id == FIRST + 33 ? 2 : 1; }
+uint32_t library_of_format(uint8_t f, uint32_t **ids) { *ids = malloc(N * 4); uint32_t n = 0; for (uint32_t k = 0; k < N; k++) if (f == (k % 4 ? 3 : 5)) (*ids)[n++] = k + FIRST; return n; }      /* MP3, FLAC */
+bool library_shelf_shown(lib_by_t by, lib_shelf_t *o)
+{
+    const uint32_t each = by == LIB_BY_ARTIST ? 20 : 10;
+    *o = (lib_shelf_t){ .by = by, .ids = malloc(N * 4), .n = N, .g = malloc(N * sizeof *o->g), .ng = N / each };
+    for (uint32_t k = 0; k < N; k++) { o->ids[k] = k + FIRST; o->g[k / each] = (lib_group_t){ k / each * each, each }; }
+    if (by == LIB_BY_PLAYS) { o->n = 3; o->ids[0] = FIRST + (uint32_t)s_loved; o->ids[1] = FIRST + 777; o->ids[2] = FIRST + 1500; }
+    return true;
+}
+void library_shelf_free(lib_shelf_t *s) { free(s->ids); free(s->g); memset(s, 0, sizeof *s); }
+const char *library_shelf_name(const lib_shelf_t *s, uint32_t i, char *out) { (void)s; (void)i; return out; }
+const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n) { (void)i; *n = 0; return s->ids; }
+
+/* ---- the sounds */
+static uint32_t s_seed = 5; static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
+static int s_sad, s_bells, s_talk;
+/* artists 0 to 9 are sad, 10 to 19 have bells, 21 to 30 talk, 20 has a sad album and one where they talk. The first part is so, the second one is anything */
+static int like(int k) { const int a = k / 20; return a < 10 ? s_sad : a < 20 ? s_bells : a == 20 ? (k / 10 % 2 ? s_talk : s_sad) : a < 31 ? s_talk : -1; }
+static uint8_t *record(int k, size_t *size)
+{
+    float x[2][SONGPARTS_SOUND];
+    for (int i = 0; i < SONGPARTS_SOUND; i++) { x[0][i] = 40 * chance(); x[1][i] = 40 * chance(); if (like(k) >= 0) x[0][i] += .8f * (float)TAG_WAY[TAG_RULE[like(k)].way][i]; }
+    const songparts_part_t p[3] = { { .from = 0, .to = 100 }, { .from = 100, .to = 140, .letter = 1 }, { .from = 140, .to = 200, .form = 0 } };
+    return songparts_record_make(TAG_MODEL, p, (int[]){ 0, 1, 0 }, 3, x[0], 2, size);
+}
+static bool yes(void *c) { (void)c; return true; }
+static int s_left; static bool few(void *c) { (void)c; return s_left-- > 0; }
+
+static find_term_t term(int kind, const char *text) { return (find_term_t){ (uint8_t)kind, false, (char *)(uintptr_t)text }; }
+static uint32_t of_kind(const uint32_t *id, uint32_t n, int tag) { uint32_t m = 0; for (uint32_t i = 0; i < n; i++) m += like((int)(id[i] & ~FIND_OUT) - FIRST) == tag; return m; }
+
+int main(int argc, char **argv)
+{
+    OK(argc == 2);
+    char p[400]; snprintf(p, sizeof p, "%s/Tables", argv[1]); mkdir(p, 0775);
+    snprintf(p, sizeof p, "%s/device.txt", argv[1]); FILE *df = fopen(p, "wb"); OK(df); fprintf(df, "dev-0\n"); fclose(df);
+    s_sad = tags_find("Mood/Sad"); s_bells = tags_find("Instrument/Percussion/Bells"); s_talk = tags_find("Voice/Talking"); OK(s_talk >= 0 && s_sad >= 0 && s_bells >= 0);
+    for (int a = 0; a < N / 20; a++) snprintf(s_artist[a], sizeof *s_artist, a == 3 ? "The Lamps" : "Band %02d", a);
+    for (int k = 0; k < N; k++) snprintf(s_title[k], sizeof *s_title, k % 50 ? "Song %d" : "Midnight %d", k);
+
+    /* nothing was listened to yet: names work, sounds find nothing */
+    uint32_t n; uint32_t *id;
+    finder_t *f = finder_open(argv[1]); OK(f && finder_songs_all(f) == N && !finder_heard(f));
+    find_term_t t[6] = { term(FK_MOOD, "Sad") };
+    id = finder_songs(f, t, 1, &n); OK(id && !n); free(id);
+    t[0] = term(FK_ARTIST, "lamps"); id = finder_songs(f, t, 1, &n); OK(id && n == 20 && id[0] == FIRST + 60); free(id);
+    finder_close(f);
+
+    OK(sounds_open(argv[1]));
+    for (int k = 0; k < N; k++) { size_t s; uint8_t *r = record(k, &s); OK(sounds_add(key_of(k), 200000, TAG_MODEL, r, s)); free(r); }
+    fits_init(argv[1]); OK(fits_update(yes, NULL));
+    f = finder_open(argv[1]); OK(f && finder_heard(f) == N);
+
+    /* ---- filters */
+    t[0] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 1, &n); OK(id && n > 180 && n < 500 && of_kind(id, 100, s_sad) > 90); const uint32_t sad = n; s_loved = (int)id[50] - FIRST; free(id);
+    t[1] = term(FK_FORMAT, "FLAC"); id = finder_songs(f, t, 2, &n); OK(id && n > sad / 8 && n < sad / 2); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 4 == 0); free(id);
+    t[0] = term(FK_GENRE, "Trip Hop"); id = finder_songs(f, t, 1, &n); OK(id && n == 400); free(id);           /* both ways to spell it */
+    t[0] = term(FK_GENRE, "Trip Hop\x1fRock"); id = finder_songs(f, t, 1, &n); OK(id && n == 1198); free(id);
+    t[0].other = true; id = finder_songs(f, t, 1, &n); OK(id && n == 802); free(id);
+    t[0] = term(FK_TITLE, "midni"); id = finder_songs(f, t, 1, &n); OK(id && n == 40); free(id);
+    t[0] = term(FK_ARTIST, "*band 1"); id = finder_songs(f, t, 1, &n); OK(id && n == 200); free(id);           /* Band 10 to 19 */
+    t[0] = term(FK_COPY, "x"); id = finder_songs(f, t, 1, &n); OK(id && n == 1 && id[0] == FIRST + 33); free(id);
+
+    /* an album is shown whole, those that don't fit marked; one of the same name by somebody else is another one */
+    t[0] = term(FK_ALBUM, "Greatest Hits\x1d" "Band 00"); t[1] = term(FK_FORMAT, "FLAC"); id = finder_songs(f, t, 2, &n); OK(id && n == 10);
+    for (uint32_t i = 0; i < n; i++) OK((id[i] & ~FIND_OUT) == FIRST + i && !(id[i] & FIND_OUT) == !(i % 4)); free(id);
+    t[0] = term(FK_ALBUM, "Greatest Hits"); id = finder_songs(f, t, 1, &n); OK(id && n == 670); free(id);
+
+    /* most played first, and nothing is left out */
+    t[0] = term(FK_PLAYS, NULL); id = finder_songs(f, t, 1, &n); OK(id && n == N && id[0] == FIRST + (uint32_t)s_loved && id[1] == FIRST + 777 && id[2] == FIRST + 1500 && id[3] == FIRST); free(id);
+    t[1] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 2, &n); OK(id && n == sad && id[0] == FIRST + (uint32_t)s_loved); free(id);
+    find_head_t *h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n == 100 && !strcmp(h[0].term.text, s_artist[s_loved / 20]) && !strcmp(h[1].term.text, "Band 38")); finder_heads_free(h, n);
+
+    /* ---- headings: every song is under one, or under Other */
+    static const find_kind_t BY[] = { FK_MOOD, FK_STYLE, FK_GENRE, FK_FORMAT, FK_DECADE, FK_GROUP, FK_INSTRUMENT };
+    for (size_t b = 0; b < sizeof BY / sizeof *BY; b++) {
+        static uint8_t had[N]; memset(had, 0, sizeof had);
+        h = finder_heads(f, NULL, 0, BY[b], &n); OK(h && n > 1);
+        for (uint32_t i = 0; i < n; i++) {
+            uint32_t m; id = finder_songs(f, &h[i].term, 1, &m); OK(id && m == h[i].songs && m); bool first = false;
+            for (uint32_t k = 0; k < m; k++) { had[id[k] - FIRST] = 1; first |= id[k] == h[i].song; } free(id); OK(first && (!h[i].term.other || i == n - 1));
+        }
+        uint32_t all = 0; for (int k = 0; k < N; k++) all += had[k]; OK(all == N); finder_heads_free(h, n);
+    }
+    h = finder_heads(f, NULL, 0, FK_GENRE, &n); OK(n == 3 && !strcmp(h[0].term.text, "Rock") && h[0].songs == 798 && !strcmp(h[1].term.text, "Trip Hop") && h[1].songs == 400 && h[2].term.other && h[2].songs == 802); finder_heads_free(h, n);
+    /* inside of Sad there are its own kinds, and those beside it, but not itself */
+    t[0] = term(FK_MOOD, "Sad"); h = finder_heads(f, t, 1, FK_MOOD, &n); OK(h); bool in = false; for (uint32_t i = 0; i < n; i++) { OK(strcmp(h[i].term.text, "Sad")); in |= !strcmp(h[i].term.text, "Sad/Bittersweet"); } OK(in); finder_heads_free(h, n);
+    /* the sad ones first; an artist's covers are of different albums */
+    h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n > 10); int right = 0; for (int i = 0; i < 10; i++) right += like((int)h[i].song - FIRST) == s_sad; OK(right >= 10 && h[0].covers[0] != LIB_NONE && h[0].covers[1] != LIB_NONE && h[0].covers[2] == LIB_NONE); finder_heads_free(h, n);
+    h = finder_heads(f, t, 1, FK_ALBUM, &n); OK(h && strchr(h[0].term.text, FIND_BY)); uint32_t m; id = finder_songs(f, &h[0].term, 1, &m); OK(m == 10); free(id); finder_heads_free(h, n);
+    h = finder_heads(f, NULL, 0, FK_ARTIST, &n); OK(n == 100 && !strcmp(h[0].term.text, "Band 00") && !strcmp(h[3].term.text, "The Lamps")); finder_heads_free(h, n);
+    h = finder_heads(f, NULL, 0, FK_COPY, &n); OK(n == 1 && h[0].songs == 2 && h[0].song == FIRST + 33); finder_heads_free(h, n);
+
+    /* ---- playing: each song once, though it is under several headings */
+    /* the heading a song stands under is the first one that has it */
+    for (int k = 0; k < 4; k++) {
+        const find_kind_t by[] = { FK_MOOD, FK_ARTIST, FK_ALBUM, FK_GENRE };
+        uint32_t m, seen = 0; find_head_t *h = finder_heads(f, NULL, 0, by[k], &m); OK(h && m);
+        for (uint32_t i = 0; h && i < m; i++) { uint32_t c; uint32_t *in = finder_songs(f, &h[i].term, 1, &c); for (uint32_t j = 0; in && j < c; j += 7) { const int u = finder_under(f, h, m, in[j] & ~FIND_OUT); OK(u >= 0 && u <= (int)i); seen += u == (int)i; } free(in); }
+        OK(seen >= m / 2 && finder_under(f, h, m, 99999999) == -1); finder_heads_free(h, m);
+    }
+    t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+
+    /* ---- parts: the first and third are sad, the second isn't */
+    int parts; bool asked; t[0] = term(FK_MOOD, "Sad"); right = 0;
+    for (int k = 0; k < 20; k++) { find_part_t *q = finder_parts(f, FIRST + (uint32_t)k, t, 1, &parts, &asked); OK(q && parts == 3 && asked && q[0].fits == q[2].fits && (q[0].fits || q[1].fits)); right += q[0].fits && !q[1].fits; free(q); } OK(right > 15);
+    t[0] = term(FK_ARTIST, "Band 00"); find_part_t *q = finder_parts(f, FIRST, t, 1, &parts, &asked); OK(q && !asked && q[1].fits); free(q);
+    { char a[4], u[4]; const struct { songparts_part_t p; const char *a, *u; } E[] = { { { .letter = 0 }, "A", "" }, { { .letter = 1, .form = 1 }, "B", "'" }, { { .letter = 0, .form = 2 }, "A", "''" }, { { .letter = 0, .form = 3 }, "A", "3" }, { { .letter = 26 }, "27", "" } };
+      for (size_t i = 0; i < sizeof E / sizeof *E; i++) { finder_letter(&E[i].p, a, u); OK(!strcmp(a, E[i].a) && !strcmp(u, E[i].u)); } }
+
+    /* ---- what sounds like something */
+    OK(finder_like(&t[0], FIRST + 7, -1)); id = finder_songs(f, t, 1, &n); OK(id && n >= 300 && of_kind(id, 100, s_sad) > 95); for (uint32_t i = 0; i < n; i++) OK(id[i] != FIRST + 7); free(id); finder_name(&t[0], p, sizeof p); OK(!strcmp(p, "Like Song 7")); finder_drop(t, 1);
+    OK(finder_like(&t[0], FIRST + 250, 0)); id = finder_songs(f, t, 1, &n); OK(id && of_kind(id, 100, s_bells) > 95 && id[0] == FIRST + 250); q = finder_parts(f, id[3], t, 1, &parts, &asked); OK(q && asked && q[0].fits && !q[1].fits && q[2].fits); free(q); free(id); finder_drop(t, 1);
+    /* an artist of two styles brings both, not something in between; and isn't among them */
+    { const find_term_t who = term(FK_ARTIST, "Band 20"); OK(finder_near(&t[0], &who)); }
+    id = finder_songs(f, t, 1, &n); OK(id); const uint32_t a = of_kind(id, 60, s_sad), b = of_kind(id, 60, s_talk); printf("like an artist of two styles: %u of one and %u of the other among 60\n", a, b); OK(a > 20 && b > 20); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) / 20 != 20); free(id);
+    h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n > 20); int one = 0, two = 0; for (int i = 0; i < 12; i++) { one += like((int)h[i].song - FIRST) == s_sad; two += like((int)h[i].song - FIRST) == s_talk; } OK(one > 3 && two > 3); finder_heads_free(h, n); finder_drop(t, 1);
+
+    /* ---- what it is like */
+    find_term_t *w = finder_about(f, FIRST + 7, NULL, 0, &n); OK(w && n > 1 && w[0].kind == FK_GENRE); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_MOOD && !strcmp(w[i].text, "Sad"); OK(in); finder_drop(w, (int)n); free(w);
+    t[0] = term(FK_ARTIST, "Band 12"); w = finder_about(f, LIB_NONE, t, 1, &n); OK(w && n && !strcmp(w[0].text, "Trip Hop")); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_INSTRUMENT && !strcmp(w[i].text, "Percussion/Bells"); OK(in); finder_drop(w, (int)n); free(w);
+
+    /* ---- what can be chosen */
+    find_value_t *v = finder_values(f, NULL, 0, FK_ARTIST, "band 1", &n); OK(v && n == 10 && v[0].songs == 20); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_ARTIST, "lamps", &n); OK(v && n == 1 && !strcmp(v[0].value, "The Lamps")); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_GENRE, NULL, &n); OK(v && n == 4 && !strcmp(v[0].value, "Polka")); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_INSTRUMENT, NULL, &n); OK(v && n == 23); finder_values_free(v, n);
+
+    /* ---- a set as text, and back */
+    char s[700]; t[0] = term(FK_MOOD, "Dreamy\x1f" "Calm/Mellow"); t[1] = term(FK_ALBUM, "50% = |A;B|\x1d" "!Who~"); t[2] = term(FK_STYLE, "Rock"); t[2].other = true; t[3] = term(FK_ARTIST, NULL); t[4] = term(FK_PLAYS, NULL);
+    OK(finder_write(t, 5, s, sizeof s)); find_term_t back[FIND_TERMS]; OK(finder_read(s, back) == 5); for (int i = 0; i < 5; i++) OK(finder_same(&t[i], &back[i])); for (const char *c = s; *c; c++) OK((uint8_t)*c >= ' '); finder_drop(back, 5);
+    OK(!finder_write(t, 5, s, 40) && !finder_read("Mood=Sad;Smell=Roses", back) && !finder_read("Like", back) && finder_read("", back) == 0);
+    finder_name(&t[0], p, sizeof p); OK(!strcmp(p, "Dreamy or Mellow Calm")); finder_name(&t[3], p, sizeof p); OK(!strcmp(p, "By artist"));
+    finder_says(&t[2], p, sizeof p); OK(!strcmp(p, "Everything that is none of these: Rock")); finder_says(&t[0], p, sizeof p); OK(strstr(p, "Mellow Calm: Relaxed")); finder_says(&t[4], p, 10); OK(strlen(p) == 9);
+
+    /* ---- nobody waits for it any more: no answer, and the next one is right */
+    OK(finder_like(&t[0], FIRST + 9, -1)); s_left = 5; finder_on(f, few, NULL); id = finder_songs(f, t, 1, &n); OK(!id && !n); finder_on(f, NULL, NULL); id = finder_songs(f, t, 1, &n); OK(id && n >= 300); free(id); finder_drop(t, 1);
+    /* the tables were made anew meanwhile */
+    s_title[0][0] = 0; snprintf(p, sizeof p, "%s/Tables/fits.grid", argv[1]); remove(p); t[0] = term(FK_TEMPO, "Slow"); id = finder_songs(f, t, 1, &n); OK(!id && finder_old(f));
+    finder_close(f); sounds_close(); printf("finder: OK\n"); return 0;
+}

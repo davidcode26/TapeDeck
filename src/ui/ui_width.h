@@ -8,3 +8,12 @@ extern int ui_width;                         /* 800 … 1040, even */
 #define UI_W 800
 #endif
 #define UI_MORE (UI_W - 800)
+
+/* The search screen is upright, and the display is turned for it (board_display_turn). A phone's is higher */
+#define UI_UP_W 480
+#ifdef TD_ANY_WIDTH
+extern int ui_tall;                          /* 800 … 1040, even */
+#define UI_UP_H ui_tall
+#else
+#define UI_UP_H 800
+#endif

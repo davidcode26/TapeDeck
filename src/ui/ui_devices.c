@@ -114,11 +114,12 @@ void ui_devices_ask(const td_peer_t *p)
     if (s_ask) { lv_obj_delete_async(s_ask); s_ask = NULL; }
     if (!p) return;
     memcpy(s_who, p->bda, 6);
-    s_ask = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
+    s_ask = up_box(lv_layer_top(), 0, 0, lv_display_get_horizontal_resolution(NULL), lv_display_get_vertical_resolution(NULL), lv_color_black(), 0);      /* over the upright one, too */
     lv_obj_move_to_index(s_ask, 0);                                     /* under the dark screen */
     lv_obj_set_style_bg_opa(s_ask, LV_OPA_60, 0);
     lv_obj_set_clickable(s_ask, true);
-    lv_obj_t *note = up_box(s_ask, 190 + UI_MORE / 2, 140, 420, 200, C_NOTE, 4);
+    lv_obj_t *note = up_box(s_ask, 0, 0, 420, 200, C_NOTE, 4);
+    lv_obj_center(note);
     char b[96];
     snprintf(b, sizeof b, "Record from %.64s?", p->name[0] ? p->name : "this phone");
     lv_obj_set_style_text_align(up_text(note, 20, 26, 380, &lv_font_montserrat_20, C_NOTE_INK, b), LV_TEXT_ALIGN_CENTER, 0);

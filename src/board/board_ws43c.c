@@ -4,6 +4,7 @@
  * (boards/esp32_s31_touch_lcd_4_3c, Apache-2.0), checked against the board schematic.
  */
 #ifdef TAPEDECK_BOARD_WS43C
+#include "board/turn.h"
 #include "board/board.h"
 #include "app/app_events.h"
 #include "driver/gpio.h"
@@ -111,6 +112,9 @@ static esp_lcd_panel_handle_t s_panel;
 static void                  *s_fb[2];
 static lv_display_t          *s_disp;
 static SemaphoreHandle_t      s_vsync;
+static uint16_t              *s_up;                          /* upright, LVGL draws here, and it is turned into the framebuffer that isn't shown */
+static bool                   s_turned;
+static int                    s_shown;
 
 static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t p, const esp_lcd_rgb_panel_event_data_t *e, void *arg)
 {
@@ -157,11 +161,23 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void)a;
     if (s_panel && lv_display_flush_is_last(d)) {
+        if (s_turned) { turn_upright((const uint16_t *)(const void *)px, s_fb[!s_shown], LCD_W, LCD_H); px = s_fb[!s_shown]; }
+        s_shown = px == s_fb[1];
         esp_lcd_panel_draw_bitmap(s_panel, 0, 0, LCD_W, LCD_H, px);
         xSemaphoreTake(s_vsync, 0);
         xSemaphoreTake(s_vsync, pdMS_TO_TICKS(100));
     }
     lv_display_flush_ready(d);
+}
+
+void board_display_turn(bool upright)
+{
+    if (!s_disp || upright == s_turned) return;
+    if (upright && !s_up && !(s_up = heap_caps_aligned_alloc(128, LCD_W * LCD_H * 2, MALLOC_CAP_SPIRAM))) { ESP_LOGE(TAG, "no memory to turn the display"); return; }
+    s_turned = upright;
+    if (upright) lv_display_set_buffers(s_disp, s_up, NULL, LCD_W * LCD_H * 2, LV_DISPLAY_RENDER_MODE_FULL);
+    else lv_display_set_buffers(s_disp, s_fb[!s_shown], s_fb[s_shown], LCD_W * LCD_H * 2, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_rotation(s_disp, upright ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0);
 }
 
 static void redraw(lv_event_t *e) { (void)e; lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL); }

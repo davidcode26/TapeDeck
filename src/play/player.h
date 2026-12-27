@@ -54,6 +54,7 @@ void      player_prev(void);                 /* restart the track if > 3 s in, l
 void      player_jump(uint32_t at, uint32_t id);   /* to the song seen at this place in the queue (play_queue.h) */
 /* Winds the song with sound (play/wind.h), +1 or -1; 0: plays on from what was last heard, or
  * stays paused if it was. At the song's start it plays on, at its end the next song does. Only songs of the card. */
+void      player_seek(uint32_t ms);            /* on to there in the song that plays, or is paused */
 bool      player_can_wind(void);
 void      player_wind(int dir);
 int       player_winding(void);             /* what it does now */

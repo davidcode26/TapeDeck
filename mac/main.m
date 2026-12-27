@@ -148,15 +148,19 @@ static void draw(CGContextRef c, CGRect at)
 static void size_window(void)
 {
     NSScreen *on = s_view.window.screen ?: NSScreen.mainScreen;
-    const double mm = CGDisplayScreenSize([on.deviceDescription[@"NSScreenNumber"] unsignedIntValue]).width, k = mm > 0 ? WIDE_MM * on.frame.size.width / mm / LCD_W : 1;
+    const double mm = CGDisplayScreenSize([on.deviceDescription[@"NSScreenNumber"] unsignedIntValue]).width, k = mm > 0 ? WIDE_MM * on.frame.size.width / mm / UI_W : 1;
     NSWindow *w = s_view.window;
     const NSPoint top = NSMakePoint(NSMinX(w.frame), NSMaxY(w.frame));
     s_top = BUTTONS / k;
     [w setContentSize:NSMakeSize(round((LCD_W + 2 * RIM) * k), round((LCD_H + RIM + s_top) * k))];
     [w setFrameTopLeftPoint:top];
+    const NSRect f = w.frame, all = on.visibleFrame;
+    if (NSMinY(f) < NSMinY(all) && NSHeight(f) <= NSHeight(all)) [w setFrameOrigin:NSMakePoint(NSMinX(f), NSMinY(all))];       /* upright it is longer */
     s_view.bounds = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + RIM + s_top);
     s_view.needsDisplay = YES;
 }
+
+void mac_turned(void) { dispatch_async(dispatch_get_main_queue(), ^{ size_window(); }); }
 
 void mac_project_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://" ABOUT_PAGE]]; }); }
 

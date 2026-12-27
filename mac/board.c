@@ -18,9 +18,9 @@
 const char *board_name(void) { return MAC_NAME; }
 
 /* ---- display and touch ---- */
-uint32_t        mac_screen[LCD_MOST * LCD_H];
-_Atomic bool    mac_lit, mac_led;
-static uint16_t s_fb[2][LCD_MOST * LCD_H];
+uint32_t        mac_screen[LCD_MOST * 480];
+_Atomic bool    mac_lit, mac_led, mac_up;
+static uint16_t s_fb[2][LCD_MOST * 480];
 static lv_display_t *s_disp;
 static SemaphoreHandle_t s_lock;
 static _Atomic bool s_light, s_panel = true, s_tick = true, s_touch_off;
@@ -218,13 +218,20 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     (void)a;
     if (lv_display_flush_is_last(d)) {
         const uint16_t *p = (const uint16_t *)(const void *)px;
-        for (int i = 0; i < LCD_W * LCD_H; i++) {
+        const int w = lv_display_get_horizontal_resolution(d), h = lv_display_get_vertical_resolution(d);
+        for (int i = 0; i < w * h; i++) {
             const uint32_t v = p[i], r = v >> 11, g = v >> 5 & 63, b = v & 31;
             mac_screen[i] = 0xFF000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
         }
+        if (mac_up != (w < h)) { mac_up = w < h; mac_turned(); }
         mac_redraw();
     }
     lv_display_flush_ready(d);
+}
+void board_display_turn(bool up)
+{
+    lv_display_set_resolution(s_disp, up ? UI_UP_W : UI_W, up ? UI_UP_H : 480);
+    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)((up ? UI_UP_W * UI_UP_H : UI_W * 480) * 2), LV_DISPLAY_RENDER_MODE_FULL);
 }
 static uint32_t now(void)
 {
@@ -253,9 +260,9 @@ esp_err_t board_display_start(void)
     s_lock = xSemaphoreCreateRecursiveMutex();
     lv_init();
     lv_tick_set_cb(now);
-    s_disp = lv_display_create(LCD_W, LCD_H);
+    s_disp = lv_display_create(UI_W, 480);
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)(LCD_W * LCD_H * 2), LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)(UI_W * 480 * 2), LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(s_disp, flush);
     lv_indev_t *i = lv_indev_create();
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);

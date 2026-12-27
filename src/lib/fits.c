@@ -267,3 +267,61 @@ fits_hit_t *fits_find(const int *tags, int count, uint32_t *n)
     *n = out.n;
     return out.h;
 }
+
+/* ---- column by column ---- */
+struct fits_look { uint32_t made, main, side, *id; tag_scale_t scale; };
+fits_look_t *fits_look(void)
+{
+    head_t *h = calloc(2, sizeof *h);
+    fits_look_t *l = calloc(1, sizeof *l);
+    row_t *big = NULL, *few = NULL;
+    pthread_mutex_lock(&s_lock);
+    flow_grid_t *g = h && l && s_main[0] ? grid(s_main, h) : NULL, *small = g ? side_of(h, h + 1) : NULL;
+    bool ok = g != NULL;
+    if (ok) {
+        l->main = flow_grid_rows(g);
+        l->side = small ? flow_grid_rows(small) : 0;
+        l->made = h->made;
+        l->scale = h->scale;
+        big = rows_of(g);
+        few = small ? rows_of(small) : NULL;
+        l->id = malloc((l->main + l->side + 1) * sizeof *l->id);
+        ok = big && (few || !small) && l->id;
+    }
+    flow_grid_free(g);
+    flow_grid_free(small);
+    pthread_mutex_unlock(&s_lock);
+    if (ok) {
+        for (uint32_t i = 0; i < l->side; i++) l->id[l->main + i] = library_of_file(few[i].file);
+        if (few) qsort(few, l->side, sizeof *few, by_file);
+        for (uint32_t i = 0; i < l->main; i++) l->id[i] = has(few, l->side, big[i].file) ? LIB_NONE : library_of_file(big[i].file);
+    }
+    free(big);
+    free(few);
+    free(h);
+    if (ok) return l;
+    fits_look_done(l);
+    return NULL;
+}
+void fits_look_done(fits_look_t *l) { if (l) free(l->id); free(l); }
+uint32_t fits_look_rows(const fits_look_t *l, const uint32_t **ids) { *ids = l->id; return l->main + l->side; }
+const tag_scale_t *fits_look_scale(const fits_look_t *l) { return &l->scale; }
+bool fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx)
+{
+    head_t *h = calloc(2, sizeof *h);
+    uint8_t *col = malloc(l->main + l->side + 1);
+    pthread_mutex_lock(&s_lock);
+    flow_grid_t *g = h && col ? grid(s_main, h) : NULL, *small = g && l->side ? side_of(h, h + 1) : NULL;
+    bool ok = g && h->made == l->made && flow_grid_rows(g) == l->main && (!l->side || (small && flow_grid_rows(small) == l->side));
+    for (int k = 0; ok && k < count; k++) {
+        const uint32_t c = (uint32_t)(KEY + tags[k]);
+        ok = (!l->main || flow_grid_read(g, c, 0, l->main, col)) && (!l->side || flow_grid_read(small, c, 0, l->side, col + l->main));
+        if (ok) fn(ctx, k, col);
+    }
+    flow_grid_free(g);
+    flow_grid_free(small);
+    pthread_mutex_unlock(&s_lock);
+    free(col);
+    free(h);
+    return ok;
+}

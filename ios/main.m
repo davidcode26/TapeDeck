@@ -20,7 +20,7 @@
 #include <signal.h>
 #include <stdatomic.h>
 
-int ui_width = 800;
+int ui_width = 800, ui_tall = 800;
 _Atomic bool mac_ready;
 void app_main(void);
 
@@ -109,6 +109,8 @@ void ios_start(void)
         if (!s_wide) {
             const NSInteger w = [NSUserDefaults.standardUserDefaults integerForKey:@"wide"];
             if (w >= 800 && w <= LCD_MOST) ui_width = (int)w;
+            const NSInteger h = [NSUserDefaults.standardUserDefaults integerForKey:@"tall"];
+            if (h >= 800 && h <= LCD_MOST) ui_tall = (int)h;
             s_wide = true;
         }
         start_deck();
@@ -134,11 +136,22 @@ void ios_start(void)
 {
     [super layoutSubviews];
     const CGSize s = self.bounds.size;
-    if (s.width <= s.height) return;                    /* it is still being turned */
+    if ((s.width <= s.height) != mac_up) return;        /* it is still being turned */
     const UIEdgeInsets in = self.safeAreaInsets;
+    if (mac_up) {                                       /* the same upright: as wide as the screen, and above and below its outermost lines go on */
+        const CGFloat room = s.height - in.top - in.bottom, k = MIN(s.width / LCD_W, room / LCD_H), w = LCD_W * k, h = LCD_H * k, x = (s.width - w) / 2, y = in.top + (room - h) / 2;
+        _mid.frame = CGRectMake(x, y, w, h);
+        _left.frame = CGRectMake(x, 0, w, y);
+        _right.frame = CGRectMake(x, y + h, w, s.height - y - h);
+        _left.contentsRect = CGRectMake(0, 0, 1, 1.0 / LCD_H);
+        _right.contentsRect = CGRectMake(0, 1 - 1.0 / LCD_H, 1, 1.0 / LCD_H);
+        return;
+    }
     const CGFloat room = s.width - 2 * MAX(in.left, in.right);
     if (!s_wide) {
-        const int w = (int)(LCD_H * room / s.height) & ~1;
+        const int w = (int)(LCD_H * room / s.height) & ~1, t = (int)(UI_UP_W * (s.width - MAX(in.left, in.right) - 34) / s.height) & ~1;       /* 34: below, for going home */
+        ui_tall = t < 800 ? 800 : t > LCD_MOST ? LCD_MOST : t;
+        [NSUserDefaults.standardUserDefaults setInteger:ui_tall forKey:@"tall"];
         ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
         s_wide = true;
         [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
@@ -165,11 +178,12 @@ void ios_start(void)
 - (void)show
 {
     id i = nil;
+    if ((self.bounds.size.width <= self.bounds.size.height) != mac_up) { _mid.contents = _left.contents = _right.contents = nil; return; }     /* iOS turns it just now */
     if (mac_lit) {
         CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        CFDataRef d = CFDataCreate(NULL, (const UInt8 *)mac_screen, ui_width * LCD_H * 4);
+        CFDataRef d = CFDataCreate(NULL, (const UInt8 *)mac_screen, LCD_W * LCD_H * 4);
         CGDataProviderRef p = CGDataProviderCreateWithCFData(d);
-        i = CFBridgingRelease(CGImageCreate((size_t)ui_width, LCD_H, 8, 32, (size_t)ui_width * 4, s, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, p, NULL, false, kCGRenderingIntentDefault));
+        i = CFBridgingRelease(CGImageCreate((size_t)LCD_W, (size_t)LCD_H, 8, 32, (size_t)LCD_W * 4, s, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, p, NULL, false, kCGRenderingIntentDefault));
         CGDataProviderRelease(p); CFRelease(d); CGColorSpaceRelease(s);
     }
     _mid.contents = _left.contents = _right.contents = i;
@@ -177,7 +191,7 @@ void ios_start(void)
 - (void)touch:(BOOL)down
 {
     const CGPoint p = [_finger locationInView:self];
-    const CGFloat k = ui_width / _mid.frame.size.width;
+    const CGFloat k = LCD_W / _mid.frame.size.width;
     mac_touch(down, (int)((p.x - _mid.frame.origin.x) * k), (int)((p.y - _mid.frame.origin.y) * k));
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { if (!_finger) { _finger = t.anyObject; _from = [_finger locationInView:self]; [self touch:YES]; } }
@@ -200,8 +214,20 @@ void ios_start(void)
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeTop; }
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return mac_up ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape; }
+- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [s_view show]; }
 @end
+
+void mac_turned(void)                                   /* the search screen is upright */
+{
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindowScene *on = s_view.window.windowScene;
+        [s_view.window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        [on requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mac_up ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape]
+                                    errorHandler:^(NSError *e) { fprintf(stderr, "screen: iOS doesn't turn it: %s\n", e.localizedDescription.UTF8String); }];
+        [s_view setNeedsLayout];
+    });
+}
 
 /* ---- what the deck asks of the app ---- */
 void mac_redraw(void)
@@ -338,6 +364,8 @@ bool board_battery_read(board_battery_t *o)
 void ios_deck_start(void) { dispatch_async(dispatch_get_main_queue(), ^{ start_deck(); }); }
 
 @implementation App
+/* Info.plist only has the ones it starts with */
+- (UIInterfaceOrientationMask)application:(UIApplication *)a supportedInterfaceOrientationsForWindow:(UIWindow *)w { return UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait; }
 - (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o
 {
     UIDevice.currentDevice.batteryMonitoringEnabled = YES;

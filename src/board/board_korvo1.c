@@ -1,5 +1,7 @@
 /* Espressif ESP32-S31-Korvo-1: a thin wrapper around Espressif's BSP component. */
 #ifdef TAPEDECK_BOARD_KORVO1
+#include "board/turn.h"
+#include "lvgl_private.h"
 #include "board/board.h"
 #include "app/app_events.h"
 #include "board/es8389_duplex.h"
@@ -15,6 +17,49 @@ static led_indicator_handle_t s_led;
 const char *board_name(void) { return "ESP32-S31-Korvo-1"; }
 
 /* ---- display, SD, speaker ---- */
+static lv_display_t *s_disp;
+
+/* LVGL draws into the panel's two framebuffers, and the panel's driver only shows one or the other: it turns nothing. So, upright, LVGL
+ * draws into a third one, which is turned into the one that isn't shown. To LVGL it is a display of that size, and touches are turned here. */
+static uint16_t             *s_up;
+static void                 *s_fb[2];                        /* the one that is shown is the second */
+static bool                  s_turned;
+static lv_display_flush_cb_t s_show;
+static lv_indev_read_cb_t    s_read;
+static void flush_up(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    turn_upright((const uint16_t *)(const void *)px, s_fb[0], BSP_LCD_H_RES, BSP_LCD_V_RES);
+    void *const now = s_fb[0];
+    s_fb[0] = s_fb[1];
+    s_fb[1] = now;
+    s_show(d, a, now);
+}
+static void read_up(lv_indev_t *i, lv_indev_data_t *d)
+{
+    s_read(i, d);
+    if (!s_turned) return;
+    const int32_t x = d->point.x;
+    d->point.x = BSP_LCD_V_RES - 1 - d->point.y;
+    d->point.y = x;
+}
+void board_display_turn(bool upright)
+{
+    const uint32_t bytes = BSP_LCD_H_RES * BSP_LCD_V_RES * 2;
+    lv_indev_t *touch = bsp_display_get_input_dev();
+    if (!s_disp || upright == s_turned) return;
+    if (upright) {
+        if (!s_up && !(s_up = heap_caps_aligned_alloc(128, bytes, MALLOC_CAP_SPIRAM))) { ESP_LOGE("board", "no memory to turn the display"); return; }
+        lv_draw_buf_t *hidden = s_disp->buf_act;             /* LVGL would draw into it next */
+        s_fb[0] = hidden->data;
+        s_fb[1] = (hidden == s_disp->buf_1 ? s_disp->buf_2 : s_disp->buf_1)->data;
+        s_show = s_disp->flush_cb;
+        if (touch && !s_read) { s_read = lv_indev_get_read_cb(touch); lv_indev_set_read_cb(touch, read_up); }
+    }
+    s_turned = upright;
+    lv_display_set_resolution(s_disp, upright ? BSP_LCD_V_RES : BSP_LCD_H_RES, upright ? BSP_LCD_H_RES : BSP_LCD_V_RES);
+    lv_display_set_buffers(s_disp, upright ? s_up : s_fb[0], upright ? NULL : s_fb[1], bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(s_disp, upright ? flush_up : s_show);
+}
 esp_err_t board_display_start(void)
 {
     bsp_display_cfg_t cfg = {           /* bsp_display_start()'s own, with a larger stack */
@@ -26,7 +71,7 @@ esp_err_t board_display_start(void)
         .flags.buff_dma = true,
     };
     cfg.lvgl_port_cfg.task_stack = 12288;       /* the library and history screens read files */
-    return bsp_display_start_with_config(&cfg) ? ESP_OK : ESP_FAIL;
+    return (s_disp = bsp_display_start_with_config(&cfg)) ? ESP_OK : ESP_FAIL;
 }
 bool      board_display_lock(uint32_t t)        { return bsp_display_lock(t); }
 void      board_display_unlock(void)            { bsp_display_unlock(); }

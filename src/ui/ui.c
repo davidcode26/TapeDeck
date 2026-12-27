@@ -10,6 +10,7 @@
 #include "ui/ui_devices.h"
 #include "ui/ui_radio.h"
 #include "radio/radio.h"
+#include "ui/ui_find.h"
 #include "ui/ui_history.h"
 #include "ui/ui_lyrics.h"
 #include "ui/ui_details.h"
@@ -53,7 +54,7 @@ enum { VU_STEP = 16, VU_MOST = 47 + 240 / VU_STEP };
 enum { K_REC, K_PLAY, K_REW, K_FF, K_STOP, K_PAUSE, K_REPEAT, K_SPLIT, K_SHUFFLE, K_COUNT };
 
 static struct {
-    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
+    lv_obj_t *scr_deck, *scr_browse, *scr_settings, *scr_history, *scr_find, *scr_bench, *scr_inputs, *scr_case, *scr_boot, *blank, *cassette, *status, *src_btn, *src_l, *src_2;
     lv_obj_t *batt, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
     lv_timer_t *vu_timer;
@@ -102,6 +103,7 @@ static struct {
     bool     peek;
     uint32_t play_pos, queue_pos, queue_len, queue_gen;
     td_play_state_t play_state;
+    bool upright;
     uint32_t flash_until;
     uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
     bool blink;
@@ -464,7 +466,7 @@ static void set_art(artwork_t *a)               /* takes ownership */
 static bool placed(const lv_obj_t *s, int *x, int *y)
 {
     const struct { const lv_obj_t *s; int x, y; } at[] = {
-        { u.scr_deck, 0, 0 }, { u.scr_case, 0, -1 }, { u.scr_browse, 0, 1 }, { u.scr_history, 1, 0 },
+        { u.scr_deck, 0, 0 }, { u.scr_case, 0, -1 }, { u.scr_browse, 0, 1 }, { u.scr_history, 1, 0 }, { u.scr_find, 1, 1 },
         { u.scr_settings, -1, 0 }, { u.scr_bench, -2, 0 }, { u.scr_inputs, -1, -1 },
     };
     for (size_t i = 0; i < sizeof at / sizeof *at; i++) if (s && at[i].s == s) { *x = at[i].x; *y = at[i].y; return true; }
@@ -476,6 +478,15 @@ static void go(lv_obj_t *to)
     lv_obj_t *from = lv_screen_active();
     int fx, fy, tx, ty;
     if (!to || from == to) return;
+    const bool upright = to == u.scr_find;
+    if (upright != u.upright) {                     /* the display is turned: nothing slides */
+        u.upright = upright;
+        board_display_turn(upright);
+        lv_obj_set_x(u.batt, upright ? UI_UP_W - 36 : BATT_X);
+        lv_obj_set_size(u.blank, upright ? UI_UP_W : UI_W, upright ? UI_UP_H : 480);
+        lv_screen_load(to);
+        return;
+    }
     if (!placed(from, &fx, &fy) || !placed(to, &tx, &ty)) { lv_screen_load(to); return; }
     const int dx = (tx > fx) - (tx < fx), dy = (ty > fy) - (ty < fy);
     if (!dx && !dy) { lv_screen_load(to); return; }
@@ -1203,6 +1214,7 @@ esp_err_t ui_init(void)
     u.scr_browse = ui_browse_create();
     u.scr_settings = ui_settings_create();
     u.scr_history = ui_history_create();
+    u.scr_find = ui_find_create();
     u.scr_bench = ui_workbench_create();
     u.scr_inputs = ui_inputs_create();
     build_battery();
@@ -1443,6 +1455,13 @@ void ui_show_browse(void)
     board_display_unlock();
 }
 
+void ui_show_find(void)
+{
+    board_display_lock(0);
+    if (u.scr_find) { ui_find_open(); go(u.scr_find); }
+    board_display_unlock();
+}
+
 void ui_show_deck_anim(void)
 {
     board_display_lock(0);
@@ -1524,6 +1543,7 @@ void ui_library_changed(void)
     board_display_lock(0);
     ui_browse_reload();
     ui_history_names_changed();
+    ui_find_library_changed();
     ui_next_changed();
     if (rests()) {                                  /* it may have another name now, or be gone */
         put_song(u.song_id);
@@ -1576,6 +1596,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     ui_browse_mark_playing(np->id);
     ui_history_mark_playing(np->id);
     ui_history_now(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->radio ? LIB_NONE : np->id, false);
+    ui_find_now(np->title[0] ? np->title : np->album, np->artist, np->radio ? LIB_NONE : np->id);
     refresh_state();
     ui_devices_drop_refresh();             /* the list of sources is another one for the radio */
     peek_now();
@@ -1586,7 +1607,8 @@ void ui_set_play_state(td_play_state_t st)
 {
     board_display_lock(0);
     u.play_state = st;
-    if (st == TD_PLAY_STOPPED) { ui_browse_mark_playing(LIB_NONE); ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); }
+    if (st == TD_PLAY_STOPPED) { ui_browse_mark_playing(LIB_NONE); ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); ui_find_now(NULL, "", LIB_NONE); }
+    ui_find_playing(st == TD_PLAY_PLAYING);
     refresh_state();
     board_display_unlock();
 }
@@ -1683,6 +1705,7 @@ void ui_set_play_pos(uint32_t ms)
 {
     board_display_lock(0);
     u.play_pos = ms;
+    ui_find_pos(ms);
     if (rests()) refresh_state();
     board_display_unlock();
 }
@@ -1777,6 +1800,7 @@ void ui_set_modes(bool shuffle, uint8_t repeat)
 {
     board_display_lock(0);
     ui_browse_set_modes(shuffle, repeat);
+    ui_find_modes();
     lights();
     board_display_unlock();
 }

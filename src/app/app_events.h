@@ -65,6 +65,7 @@ typedef enum {
     TD_EVT_UI_SCAN,                /* bool: look for speakers, or stop           */
     TD_EVT_UI_SHUFFLE,             /* bool                                       */
     TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
+    TD_EVT_UI_SEEK,                /* uint32_t ms into the song that plays       */
     TD_EVT_UI_BROWSE,              /* open the library / speakers screen         */
     TD_EVT_UI_DECK,                /* back to the deck                           */
     TD_EVT_UI_SETTINGS,            /* open the settings screen                   */
@@ -260,7 +261,7 @@ typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
 /* mix: it is the one on the shelves. tape: the songs are those of this tape in Tapes/, which is played by its name then; "": none */
 /* picks: with the mix: what is on it by a name, such as all of an artist (lib/pick.h); the receiver's, as ids */
-typedef struct { uint32_t *ids, n, first; bool shuffle, mix; char tape[64]; pick_t *picks; uint32_t npicks; } td_list_req_t;
+typedef struct { uint32_t *ids, n, first; bool shuffle, mix; char tape[64]; pick_t *picks; uint32_t npicks; uint32_t start_ms; } td_list_req_t;      /* start_ms: into the first song */
 
 typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
 

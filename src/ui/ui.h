@@ -47,6 +47,7 @@ void      ui_radio_changed(void);                   /* radio_state() */
 void      ui_stations_changed(void);                /* the directory has answered, or a station was saved */
 void      ui_set_taping(bool on, bool paused);      /* what the radio plays is recorded */
 
+void      ui_show_find(void);                       /* the search screen */
 void      ui_set_play_state(td_play_state_t st);
 void      ui_set_play_pos(uint32_t ms);
 void      ui_set_volume(uint8_t v);                 /* 0..127, after a change: shown while the case is open */

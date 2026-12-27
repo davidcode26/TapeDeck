@@ -12,7 +12,7 @@
 /* 800, as on the boards; or, with WIDE=904 to run.sh, as on a phone */
 #ifdef TD_ANY_WIDTH
 #define W TD_ANY_WIDTH
-int ui_width = W;
+int ui_width = W, ui_tall = W;
 #else
 #define W 800
 #endif
@@ -28,6 +28,7 @@ static int s_bad;
 
 /* ---- display, clock, finger ---- */
 static uint16_t s_px[W * H];
+static int s_w = W, s_h = H;                                 /* the search screen turns the display */
 static uint32_t s_now;
 static lv_point_t s_at;
 static bool s_down;
@@ -47,6 +48,15 @@ esp_err_t board_display_start(void)
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(i, finger);
     return ESP_OK;
+}
+
+void board_display_turn(bool up);
+void board_display_turn(bool up)
+{
+    s_w = up ? 480 : W;
+    s_h = up ? W : H;
+    lv_display_set_resolution(lv_display_get_default(), s_w, s_h);
+    lv_display_set_buffers(lv_display_get_default(), s_px, NULL, sizeof s_px, LV_DISPLAY_RENDER_MODE_DIRECT);
 }
 
 static void run(int ms) { for (; ms > 0; ms -= 10) { s_now += 10; lv_timer_handler(); } }
@@ -71,7 +81,7 @@ static void tap_on(lv_obj_t *o)
 static __attribute__((unused)) lv_color_t pixel(int x, int y)
 {
     lv_refr_now(NULL);
-    const uint16_t c = s_px[y * W + x];
+    const uint16_t c = s_px[y * s_w + x];
     return lv_color_make((uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31));
 }
 
@@ -98,7 +108,7 @@ static void shot(const char *name)
     snprintf(p, sizeof p, "%s.ppm", name);
     FILE *f = fopen(p, "wb");
     NEED(f);
-    fprintf(f, "P6 %d %d 255\n", W, H);
+    fprintf(f, "P6 %d %d 255\n", s_w, s_h);
     for (int i = 0; i < W * H; i++) {
         const uint16_t c = s_px[i];
         const uint8_t rgb[3] = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) };
@@ -129,7 +139,7 @@ static bool reached(lv_obj_t *o, bool look)
     lv_area_t a;
     lv_obj_get_coords(o, &a);
     lv_point_t p = { (a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 };
-    if (p.x < 0 || p.x >= W || p.y < 0 || p.y >= H) return false;
+    if (p.x < 0 || p.x >= s_w || p.y < 0 || p.y >= s_h) return false;
     lv_obj_t *hit = lv_indev_search_obj(lv_layer_top(), &p);
     if (!hit) hit = lv_indev_search_obj(lv_screen_active(), &p);
     return hit && (within(o, hit) || (look && (!above(hit, o) || lv_obj_get_style_bg_opa(hit, 0) == LV_OPA_TRANSP)));
@@ -142,7 +152,7 @@ static void look(lv_obj_t *o, look_t *l, int32_t *at)
     if (lv_obj_check_type(o, &lv_label_class) && strstr(lv_label_get_text(o), l->text) && reached(o, l->look)) {
         lv_area_t a;
         lv_obj_get_coords(o, &a);
-        const int32_t k = a.y1 * W + a.x1;
+        const int32_t k = a.y1 * W * 2 + a.x1;
         if (k > l->after && (!l->best || k < *at)) { l->best = o; *at = k; }
     }
     for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) look(lv_obj_get_child(o, (int32_t)i), l, at);

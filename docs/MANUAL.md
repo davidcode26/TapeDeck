@@ -188,6 +188,26 @@ the list by name. Music goes there from then on, unless a song is already playin
 - **AAC and Apple Lossless (`.m4a`) and Vorbis with more than two channels can't be played**. The deck skips the song and says so.
 - USB hubs aren't supported. On the Waveshare the device needs the same cable as a USB microphone.
 
+## Search by what songs sound like
+
+**SEARCH**, beside FILTER in the library, opens a screen that is held **upright**: the display turns, and turns back when you leave it with **LIBRARY**. Here you look for *sad*, *bells* or *a woman's voice* as well as for names.
+
+What songs sound like is found out by the apps: a Mac or an iPhone listens to each song once, and passes on what it heard to the other decks of the [group](#sharing-between-your-tape-decks). A board alone can't, so without an app in its group it only searches by names, genre, format and plays.
+
+| | |
+|:---:|:---:|
+| ![The search screen, upright: Sad is chosen, the songs that fit are listed, and the parts of the one that plays are open as boxes A, B and A'](screens/search.png)<br>Sad songs, and the parts of the one that plays | ![The same by artist and album: Crew 06 is open and shows its two albums](screens/search-headings.png)<br>The same by artist, then album |
+
+- **ADD** chooses what to look for: *Album, Artist, Copy, Decade, Format, Genre, Instrument, Mood, Order by plays, Sound, Sound group, Style, Tempo, Track* (words of a title) or *Voice*. Several of them have to fit all at once. Tap a filter to change it: **AND ANOTHER** adds a second of the kind, and both have to fit; with **OR ANOTHER** either is enough.
+- **GROUP BY**, on the same page, divides the list into headings instead: by mood, by artist, by decade. Do it more than once and they stand in each other. **Copy** shows only songs you have more than once, with their files. **−** and **+** at *Down to ...* close and open all of it, down to the parts of the songs.
+- The **✕** of a filter takes it away, or turns it into a GROUP BY.
+- **Order by plays** puts what you have played most first.
+- **Tap a song** to play it; its list goes on after it. **PLAY** plays everything that was found, and the round key on a heading only that. While it plays, the list goes along; move it with a finger and it stays where you put it, until you tap the **arrow** beside PLAY.
+- **Orange** names fit what you look for. The song that plays has a white outline.
+- **Parts** opens the parts of a song: A, B, then A' where A comes back changed. Tap one to play from there. The letter in the bar at the bottom is the part that plays now: tap it for songs with a part that sounds like it.
+- **i** says what is heard in a song, an album or whatever the heading is. Each word is a filter, and **SIMILAR** finds what sounds like it.
+- **SAVE** keeps a search. It then stands under the filters, on all decks of the group. **EARLIER** has the last ones since the deck was started, as you left them.
+
 ## Lyrics and karaoke
 
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it

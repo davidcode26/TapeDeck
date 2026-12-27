@@ -1,0 +1,1377 @@
+#include "lib/finder.h"
+#include "audiofiles/media_read.h"
+#include "lib/fits.h"
+#include "lib/library.h"
+#include "lib/search.h"
+#include "lib/sounds.h"
+#include "lib/tags.h"
+#include "lib/tags_says.h"
+#include "songid/song_id.h"
+#include "songparts/record.h"
+
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define COLS   10                                            /* terms that are kept, so that the next heading doesn't ask for them again */
+#define SMALL  48                                            /* small clusters of an artist's sounds, at most */
+#define APART  .2f                                           /* clusters less alike than this stay apart */
+#define LEAST  .05f                                          /* a cluster with less of it goes to the nearest one */
+#define VALUES 64                                            /* of one term */
+
+static const struct { const char *name; bool heard; } KIND[FK_KINDS] = {
+    [FK_ALBUM] = { "Album", 0 }, [FK_ARTIST] = { "Artist", 0 }, [FK_COPY] = { "Copy", 0 }, [FK_DECADE] = { "Decade", 1 }, [FK_FORMAT] = { "Format", 0 },
+    [FK_GENRE] = { "Genre", 0 }, [FK_GROUP] = { "Group", 1 }, [FK_INSTRUMENT] = { "Instrument", 1 }, [FK_MOOD] = { "Mood", 1 }, [FK_PLAYS] = { "Order by plays", 0 },
+    [FK_SOUND] = { "Sound", 1 }, [FK_STYLE] = { "Style", 1 }, [FK_TEMPO] = { "Tempo", 1 }, [FK_TITLE] = { "Track", 0 }, [FK_VOICE] = { "Voice", 1 },
+    [FK_LIKE] = { "Like", 0 }, [FK_PART] = { "Part", 0 }, [FK_NEAR_ARTIST] = { "NearArtist", 0 }, [FK_NEAR_ALBUM] = { "NearAlbum", 0 },
+};
+static bool heard(int k)   { return KIND[k].heard; }
+static bool similar(int k) { return k >= FK_LIKE && k <= FK_NEAR_ALBUM; }
+
+/* ---- terms ---- */
+const char *finder_kind(find_kind_t k) { return k == FK_GROUP ? "Sound group" : k >= FK_LIKE && k < FK_KINDS ? "Like" : k < FK_KINDS ? KIND[k].name : ""; }
+bool finder_copy(find_term_t *to, const find_term_t *t)
+{
+    *to = *t;
+    return !t->text || (to->text = strdup(t->text)) != NULL;
+}
+void finder_drop(find_term_t *t, int n) { for (int i = 0; i < n; i++) { free(t[i].text); t[i].text = NULL; } }
+bool finder_same(const find_term_t *a, const find_term_t *b)
+{
+    return a->kind == b->kind && a->other == b->other && !a->text == !b->text && (!a->text || !strcmp(a->text, b->text));
+}
+
+/* the values of a term one after another: false: that was the last one */
+static bool value(const char **p, char *out, size_t cap)
+{
+    if (!*p) return false;
+    const char *end = strchr(*p, FIND_OR);
+    const size_t n = end ? (size_t)(end - *p) : strlen(*p);
+    snprintf(out, cap, "%.*s", (int)n, *p);
+    *p = end ? end + 1 : NULL;
+    return true;
+}
+/* "Sad/Lonely": Lonely Sad */
+static void value_name(int kind, const char *v, char *out, size_t cap)
+{
+    const char *s = strchr(v, '/');
+    if (similar(kind) && kind <= FK_PART) {                  /* key, title, part */
+        const char *t = strchr(v, FIND_BY), *e = t ? strchr(t + 1, FIND_BY) : NULL;
+        snprintf(out, cap, "%.*s", t ? e ? (int)(e - t - 1) : (int)strlen(t + 1) : 0, t ? t + 1 : "");
+    } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s %.*s", s + 1, (int)(s - v), v);
+    else if (kind == FK_TITLE || ((kind == FK_ARTIST || kind == FK_ALBUM) && *v == FIND_WORDS)) snprintf(out, cap, "\"%s\"", v + (*v == FIND_WORDS));
+    else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
+    if (!*out && cap > 8) strcpy(out, "No name");
+}
+void finder_name(const find_term_t *t, char *out, size_t cap)
+{
+    if (!t->text) {
+        if (t->kind == FK_PLAYS) { snprintf(out, cap, "%s", KIND[t->kind].name); return; }
+        snprintf(out, cap, "By %s", finder_kind(t->kind));
+        if (cap > 4) out[3] = (char)(out[3] | 0x20);
+        return;
+    }
+    if (t->other) { snprintf(out, cap, "Other"); return; }
+    char v[300], w[320];
+    size_t at = (size_t)snprintf(out, cap, "%s", similar(t->kind) ? t->kind == FK_PART ? "Like part of " : "Like " : "");
+    const char *p = t->text;
+    for (int i = 0; at < cap && value(&p, v, sizeof v); i++) {
+        value_name(t->kind, v, w, sizeof w);
+        at += (size_t)snprintf(out + at, cap - at, "%s%s", i ? " or " : "", w);
+    }
+}
+
+static const char *const FORMATS[] = { [MF_M4A] = "M4A", [MF_OPUS] = "Opus", [MF_MP3] = "MP3", [MF_WAV] = "WAV", [MF_FLAC] = "FLAC", [MF_SCAPE] = "Soundscape",
+                                       [MF_ALAC] = "Apple Lossless", [MF_VORBIS] = "Ogg Vorbis", [MF_AIFF] = "AIFF" };
+#define FORMAT_N ((int)(sizeof FORMATS / sizeof *FORMATS))
+
+static int tag_of(int kind, const char *v)
+{
+    char p[200];
+    snprintf(p, sizeof p, "%s/%s", KIND[kind].name, v);
+    return tags_find(p);
+}
+void finder_says(const find_term_t *t, char *out, size_t cap)
+{
+    *out = 0;
+    if (t->kind == FK_PLAYS) { snprintf(out, cap, "The songs you play most come first"); return; }
+    if (!t->text) return;
+    char v[300], w[320], p[340];
+    const char *s = t->text;
+    if (t->other) {
+        size_t at = (size_t)snprintf(out, cap, "%s", *t->text ? "Everything that is none of these: " : "Everything without one");
+        for (int i = 0; *t->text && at < cap && value(&s, v, sizeof v); i++) {
+            if (i == 9) { snprintf(out + at, cap - at, " and more"); break; }
+            value_name(t->kind, v, w, sizeof w);
+            at += (size_t)snprintf(out + at, cap - at, "%s%s", i ? ", " : "", w);
+        }
+        return;
+    }
+    const bool several = strchr(t->text, FIND_OR) != NULL;
+    switch (t->kind) {
+    case FK_DECADE:      snprintf(out, cap, "By its sound, whatever year it is from"); return;
+    case FK_GROUP:       snprintf(out, cap, "Songs that sound alike"); return;
+    case FK_GENRE:       snprintf(out, cap, "Songs whose files are labeled so"); return;
+    case FK_TITLE:       snprintf(out, cap, "Tracks with this in their name"); return;
+    case FK_FORMAT:
+        if (several) return;
+        snprintf(out, cap, "%s", !strcmp(t->text, "FLAC") || !strcmp(t->text, "Apple Lossless") ? "Compressed files that sound exactly like the original"
+                               : !strcmp(t->text, "WAV") || !strcmp(t->text, "AIFF") ? "Uncompressed files, exactly like the original" : "Compressed files that leave out what is hard to hear");
+        return;
+    case FK_LIKE:        snprintf(out, cap, "Songs that sound like this one"); return;
+    case FK_PART:        snprintf(out, cap, "Songs with a part that sounds like this one"); return;
+    case FK_NEAR_ARTIST: case FK_NEAR_ALBUM: snprintf(out, cap, "Each of its styles finds its own matches"); return;
+    default: break;
+    }
+    if (!heard(t->kind)) return;
+    size_t at = 0;
+    for (int i = 0; at < cap && value(&s, v, sizeof v); i++) {
+        snprintf(p, sizeof p, "%s/%s", KIND[t->kind].name, v);
+        value_name(t->kind, v, w, sizeof w);
+        at += (size_t)(several ? snprintf(out + at, cap - at, "%s%s: %s", i ? "\n" : "", w, tags_says(p)) : snprintf(out + at, cap - at, "%s", tags_says(p)));
+    }
+}
+
+/* ---- as text: Mood=Dreamy|Calm;Style=!Rock;Artist ---- */
+static bool plain_byte(uint8_t c) { return c >= ' ' && c != '%' && c != ';' && c != '|' && c != '=' && c != 0x7f; }
+bool finder_write(const find_term_t *t, int n, char *out, size_t cap)
+{
+    size_t at = 0;
+    for (int i = 0; i < n; i++) {
+        at += (size_t)snprintf(out + at, cap - at, "%s%s%s%s", i ? ";" : "", KIND[t[i].kind].name, t[i].text ? "=" : "", t[i].other ? "!" : "");
+        if (at + 4 >= cap) return false;
+        for (const char *p = t[i].text; p && *p; p++) {
+            if (*p == FIND_OR) out[at++] = '|';
+            else if (plain_byte((uint8_t)*p) && !(*p == '!' && p == t[i].text)) out[at++] = *p;
+            else at += (size_t)snprintf(out + at, cap - at, "%%%02X", (uint8_t)*p);
+            if (at + 4 >= cap) return false;
+        }
+        out[at] = 0;
+    }
+    return n > 0;
+}
+static int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
+int finder_read(const char *text, find_term_t out[FIND_TERMS])
+{
+    int n = 0;
+    while (*text && n < FIND_TERMS) {
+        const size_t len = strcspn(text, ";"), k = strcspn(text, "=;");
+        find_term_t t = { .kind = FK_KINDS };
+        for (int i = 0; i < FK_KINDS; i++) if (strlen(KIND[i].name) == k && !strncmp(KIND[i].name, text, k)) t.kind = (uint8_t)i;
+        if (t.kind == FK_KINDS) break;                       /* a later version's: not to be shown as something else */
+        if (k < len) {
+            const char *p = text + k + 1, *end = text + len;
+            if (p < end && *p == '!') { t.other = true; p++; }
+            char *w = t.text = malloc((size_t)(end - p) + 1);
+            if (!w) break;
+            for (; p < end; p++) {
+                if (*p == '%' && end - p > 2 && hex(p[1]) >= 0 && hex(p[2]) >= 0 && (hex(p[1]) || hex(p[2]))) { *w++ = (char)(hex(p[1]) << 4 | hex(p[2])); p += 2; }
+                else *w++ = *p == '|' ? FIND_OR : *p;
+            }
+            *w = 0;
+        } else if (t.kind >= FK_CHOICES) break;
+        out[n++] = t;
+        text += len;
+        if (*text) text++;
+    }
+    if (!*text) return n;
+    finder_drop(out, n);
+    return 0;
+}
+
+/* ---- the library, as it is while the finder is open. A song goes by its place in the order of the artists ---- */
+typedef struct {
+    char     *key;                                           /* the term, as text */
+    uint32_t  used;
+    uint8_t  *in;
+    uint16_t *like;                                          /* NULL: it says nothing about how well */
+    /* of what sounds like something: the sounds it was compared with, and how near a part has to be; the order of the artists or albums */
+    int8_t   *ask;
+    int       asks;
+    float     near;
+    uint32_t *rank;
+    int       rank_of;
+} col_t;
+
+typedef struct { const char *name; uint32_t hash, songs; } genre_t;
+struct finder {
+    char      root[200];
+    uint32_t  n, top;                                        /* songs; the largest id */
+    uint32_t *id, *at;                                       /* place → id, id → place */
+    lib_group_t *artist; uint32_t artists, *artist_of;       /* runs of places */
+    lib_group_t *album;  uint32_t albums, *album_of, *on_album;      /* runs of on_album: places */
+    fits_look_t *fits;   uint32_t *row, rows, heard;         /* place → row */
+    sounds_t *sounds;
+    uint16_t *genre_of;  genre_t *genre; uint32_t genres;
+    uint32_t *plays;
+    uint8_t  *copies;
+    col_t     col[COLS];
+    uint32_t  clock;
+    bool      old;
+    bool    (*on)(void *ctx);
+    void     *ctx;
+};
+uint32_t finder_songs_all(const finder_t *f) { return f->n; }
+uint32_t finder_heard(const finder_t *f)     { return f->heard; }
+bool     finder_old(const finder_t *f)       { return f->old; }
+void     finder_on(finder_t *f, bool (*on)(void *), void *ctx) { f->on = on; f->ctx = ctx; }
+static bool on(finder_t *f) { return !f->on || f->on(f->ctx); }
+
+static void col_drop(col_t *c) { free(c->key); free(c->in); free(c->like); free(c->ask); free(c->rank); memset(c, 0, sizeof *c); }
+void finder_close(finder_t *f)
+{
+    if (!f) return;
+    for (int i = 0; i < COLS; i++) col_drop(&f->col[i]);
+    fits_look_done(f->fits);
+    sounds_look_done(f->sounds);
+    free(f->id); free(f->at); free(f->artist); free(f->artist_of); free(f->album); free(f->album_of); free(f->on_album); free(f->row);
+    free(f->genre_of); free(f->genre); free(f->plays); free(f->copies);
+    free(f);
+}
+static uint32_t place(const finder_t *f, uint32_t id) { return id <= f->top ? f->at[id] : LIB_NONE; }
+
+finder_t *finder_open(const char *root)
+{
+    finder_t *f = calloc(1, sizeof *f);
+    lib_shelf_t a = { 0 }, b = { 0 };
+    if (!f) return NULL;
+    snprintf(f->root, sizeof f->root, "%s", root);
+    bool ok = library_shelf_shown(LIB_BY_ARTIST, &a) && library_shelf_shown(LIB_BY_ALBUM, &b);
+    if (ok) {
+        f->n = a.n; f->id = a.ids; f->artist = a.g; f->artists = a.ng;
+        f->on_album = b.ids; f->album = b.g; f->albums = b.ng;
+        a.ids = b.ids = NULL; a.g = b.g = NULL;
+        for (uint32_t i = 0; i < f->n; i++) if (f->id[i] > f->top) f->top = f->id[i];
+        f->at = malloc(((size_t)f->top + 1) * sizeof *f->at);
+        f->artist_of = calloc(f->n + 1, sizeof *f->artist_of);
+        f->album_of = malloc((f->n + 1) * sizeof *f->album_of);
+        f->row = malloc((f->n + 1) * sizeof *f->row);
+        ok = f->at && f->artist_of && f->album_of && f->row;
+    }
+    library_shelf_free(&a);
+    library_shelf_free(&b);
+    if (!ok) { finder_close(f); return NULL; }
+    memset(f->at, 0xff, ((size_t)f->top + 1) * sizeof *f->at);
+    memset(f->row, 0xff, (f->n + 1) * sizeof *f->row);
+    memset(f->album_of, 0xff, (f->n + 1) * sizeof *f->album_of);
+    for (uint32_t i = 0; i < f->n; i++) f->at[f->id[i]] = i;
+    for (uint32_t g = 0; g < f->artists; g++) for (uint32_t i = 0; i < f->artist[g].count; i++) f->artist_of[f->artist[g].first + i] = g;
+    /* a song may have come or gone between the two shelves */
+    for (uint32_t g = 0, to = 0; g < f->albums; g++) {
+        const lib_group_t was = f->album[g];
+        f->album[g] = (lib_group_t){ to, 0 };
+        for (uint32_t i = 0; i < was.count; i++) {
+            const uint32_t p = place(f, f->on_album[was.first + i]);
+            if (p == LIB_NONE) continue;
+            f->on_album[to++] = p;
+            f->album[g].count++;
+            f->album_of[p] = g;
+        }
+    }
+    if ((f->fits = fits_look())) {
+        const uint32_t *ids;
+        f->rows = fits_look_rows(f->fits, &ids);
+        for (uint32_t i = 0; i < f->rows; i++) {             /* first the very files, then other files of the same song */
+            const uint32_t p = ids[i] == LIB_NONE ? LIB_NONE : place(f, ids[i]);
+            if (p != LIB_NONE) f->row[p] = i;
+        }
+        for (uint32_t i = 0; i < f->rows; i++) {
+            if (ids[i] == LIB_NONE || place(f, ids[i]) != LIB_NONE) continue;
+            const uint32_t best = library_of_song(library_song_key(ids[i])), p = best == LIB_NONE ? LIB_NONE : place(f, best);
+            if (p != LIB_NONE && f->row[p] == LIB_NONE) f->row[p] = i;
+        }
+        for (uint32_t i = 0; i < f->n; i++) f->heard += f->row[i] != LIB_NONE;
+    }
+    return f;
+}
+
+/* ---- names ---- */
+static const char *artist_name(const finder_t *f, uint32_t g) { return library_text(f->id[f->artist[g].first], LIB_ARTIST); }
+static const char *album_name(const finder_t *f, uint32_t g)  { return library_text(f->id[f->on_album[f->album[g].first]], LIB_ALBUM); }
+/* whose an album is: who has most of its songs, "" if nobody has more than half */
+static const char *album_by(const finder_t *f, uint32_t g)
+{
+    const lib_group_t *a = &f->album[g];
+    uint32_t who = LIB_NONE, lead = 0, n = 0;
+    for (uint32_t i = 0; i < a->count; i++) {                /* if anybody has the half, this one does */
+        const uint32_t w = f->artist_of[f->on_album[a->first + i]];
+        if (!lead) who = w;
+        lead += w == who ? 1 : -1;
+    }
+    for (uint32_t i = 0; i < a->count; i++) n += f->artist_of[f->on_album[a->first + i]] == who;
+    return who != LIB_NONE && n * 2 > a->count ? artist_name(f, who) : "";
+}
+static bool artist_is(const finder_t *f, uint32_t g, const char *v)
+{
+    return *v == FIND_WORDS ? search_same(artist_name(f, g), v + 1) : library_same_name(artist_name(f, g), v);
+}
+static bool album_is(const finder_t *f, uint32_t g, const char *v)
+{
+    if (!f->album[g].count) return false;
+    const char *name = album_name(f, g), *by = strchr(v, FIND_BY);
+    if (*v == FIND_WORDS) return search_same(name, v + 1);
+    const size_t n = by ? (size_t)(by - v) : strlen(v);
+    return strlen(name) == n && !strncasecmp(name, v, n) && (!by || library_same_name(album_by(f, g), by + 1));
+}
+
+/* the genres, spelled this way or that: numbered by what is left of them without capitals and signs */
+static bool genres(finder_t *f)
+{
+    if (f->genre_of) return true;
+    uint16_t *of = calloc(f->n + 1, sizeof *of), *slot = calloc(65536, sizeof *slot);
+    uint32_t cap = 0;
+    bool ok = of && slot;
+    const char *last = NULL;
+    uint16_t was = 0;
+    for (uint32_t i = 0; ok && i < f->n; i++) {              /* 0: it says none, or nothing by it */
+        const char *g = library_text(f->id[i], LIB_GENRE);
+        if (g == last) { of[i] = was; if (was) f->genre[was - 1].songs++; continue; }
+        char t[100];
+        text_plain(t, sizeof t, g);
+        last = g; was = 0;
+        if (!*t || !strcmp(t, "other") || !strcmp(t, "unknown") || !strcmp(t, "misc") || !strcmp(t, "genre")) continue;
+        uint32_t h = 2166136261u;
+        for (const char *c = t; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+        uint32_t k = h & 65535;
+        while (slot[k] && f->genre[slot[k] - 1].hash != h) k = (k + 1) & 65535;
+        if (!slot[k]) {
+            if (f->genres == 60000) continue;
+            if (f->genres == cap) {
+                genre_t *more = realloc(f->genre, (cap = cap ? cap * 2 : 64) * sizeof *more);
+                if (!more) { ok = false; break; }
+                f->genre = more;
+            }
+            f->genre[f->genres] = (genre_t){ g, h, 0 };
+            slot[k] = (uint16_t)++f->genres;
+        }
+        was = of[i] = slot[k];
+        f->genre[was - 1].songs++;
+    }
+    free(slot);
+    if (ok) f->genre_of = of; else { free(of); free(f->genre); f->genre = NULL; f->genres = 0; }
+    return ok;
+}
+static uint16_t genre_named(const finder_t *f, const char *v)
+{
+    char t[100];
+    text_plain(t, sizeof t, v);
+    uint32_t h = 2166136261u;
+    for (const char *c = t; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    for (uint32_t i = 0; i < f->genres; i++) if (f->genre[i].hash == h) return (uint16_t)(i + 1);
+    return 0;
+}
+static void plays(finder_t *f)
+{
+    lib_shelf_t s;
+    if (f->plays || !(f->plays = calloc(f->n + 1, sizeof *f->plays)) || !library_shelf_shown(LIB_BY_PLAYS, &s)) return;
+    lib_track_t *t = malloc(sizeof *t);
+    for (uint32_t i = 0; t && i < s.n; i++) {
+        const uint32_t p = place(f, s.ids[i]);
+        if (p != LIB_NONE && library_get(s.ids[i], t)) f->plays[p] = t->plays;
+    }
+    free(t);
+    library_shelf_free(&s);
+}
+static void copies(finder_t *f)
+{
+    if (f->copies || !(f->copies = calloc(f->n + 1, 1))) return;
+    for (uint32_t i = 0; i < f->n; i++) {
+        uint32_t *ids, n = library_files(f->id[i], &ids);
+        free(ids);
+        f->copies[i] = (uint8_t)(n > 255 ? 255 : n);
+    }
+}
+
+/* ---- one term: which songs, and how well ---- */
+typedef struct { finder_t *f; col_t *c; bool best; } into_t;
+static void take_tag(void *ctx, int k, const uint8_t *col)
+{
+    const into_t *t = ctx;
+    (void)k;
+    for (uint32_t i = 0; i < t->f->n; i++) {
+        const uint32_t r = t->f->row[i];
+        if (r == LIB_NONE) continue;
+        const uint16_t like = (uint16_t)((col[r] & 0x7f) << 8);
+        t->c->in[i] |= col[r] >> 7;
+        if (like > t->c->like[i]) t->c->like[i] = like;      /* as good as what it fits best */
+    }
+}
+
+/* ---- what sounds like something ---- */
+typedef struct { int8_t v[SONGPARTS_SOUND]; float len; } sound_t;
+typedef struct { sound_t *s; int n, cap; } sound_list_t;
+static bool sounds_add_of(sound_list_t *l, const uint8_t *rec, int only)       /* only: that part; -1: all */
+{
+    const int k = songparts_record_sounds(rec), parts = songparts_record_parts(rec);
+    if (l->n + k > l->cap) {
+        sound_t *s = realloc(l->s, (size_t)(l->cap = (l->n + k) * 2) * sizeof *s);
+        if (!s) return false;
+        l->s = s;
+    }
+    songparts_part_t p;
+    for (int j = 0; j < k; j++) {
+        float len = 0;
+        for (int i = 0; i < parts; i++) if (songparts_record_part(rec, i, &p) == j && (only < 0 || i == only)) len += p.to - p.from;
+        if (len <= 0) continue;
+        memcpy(l->s[l->n].v, songparts_record_sound(rec, j), SONGPARTS_SOUND);
+        l->s[l->n++].len = len;
+    }
+    return true;
+}
+static float length(const float *v) { float s = 0; for (int i = 0; i < SONGPARTS_SOUND; i++) s += v[i] * v[i]; return sqrtf(s); }
+static void to_sound(const float *v, int8_t *out)
+{
+    float most = 1e-9f;
+    for (int i = 0; i < SONGPARTS_SOUND; i++) most = fmaxf(most, fabsf(v[i]));
+    for (int i = 0; i < SONGPARTS_SOUND; i++) out[i] = (int8_t)lrintf(v[i] / most * 127);
+}
+static float dot(const float *a, const int8_t *b) { float s = 0; for (int i = 0; i < SONGPARTS_SOUND; i++) s += a[i] * (float)b[i]; return s; }
+
+/* Sorts sounds that are alike together. First into up to SMALL small clusters, which stay in l; `of` says which of the large ones each belongs to.
+ * An artist who plays two styles isn't something in between. Returns how many large ones, 0 without memory */
+static int clusters(sound_list_t *l, int of[SMALL])
+{
+    const int n = l->n, k = n < SMALL ? n : SMALL, D = SONGPARTS_SOUND;
+    float *c = calloc((size_t)k * (size_t)D, sizeof *c), *sum = calloc((size_t)k * (size_t)D, sizeof *sum), *far = malloc((size_t)n * sizeof *far), *norm = malloc((size_t)n * sizeof *norm);
+    float len[SMALL] = { 0 };
+    int *mine = calloc((size_t)n, sizeof *mine), many = 0;
+    if (!c || !sum || !far || !norm || !mine) goto out;
+    for (int i = 0; i < n; i++) { float s = 0; for (int d = 0; d < D; d++) s += (float)l->s[i].v[d] * (float)l->s[i].v[d]; norm[i] = 1 / sqrtf(fmaxf(s, 1)); far[i] = 9; }
+    /* each begins with the sound that is farthest from those before */
+    for (int j = 0, at = 0; j < k; j++) {
+        for (int d = 0; d < D; d++) c[j * D + d] = (float)l->s[at].v[d] * norm[at];
+        float most = -1;
+        for (int i = 0; i < n; i++) {
+            far[i] = fminf(far[i], 1 - dot(c + j * D, l->s[i].v) * norm[i]);
+            if (far[i] > most) { most = far[i]; at = i; }
+        }
+    }
+    for (int round = 0; round < 6; round++) {
+        memset(sum, 0, (size_t)k * (size_t)D * sizeof *sum);
+        memset(len, 0, sizeof len);
+        for (int i = 0; i < n; i++) {
+            float best = -9;
+            for (int j = 0; j < k; j++) { const float x = dot(c + j * D, l->s[i].v) * norm[i]; if (x > best) { best = x; mine[i] = j; } }
+            for (int d = 0; d < D; d++) sum[mine[i] * D + d] += (float)l->s[i].v[d] * norm[i] * l->s[i].len;
+            len[mine[i]] += l->s[i].len;
+        }
+        for (int j = 0; j < k; j++) {
+            const float is = length(sum + j * D);
+            if (is > 0) for (int d = 0; d < D; d++) c[j * D + d] = sum[j * D + d] / is;
+        }
+    }
+    int m = 0;
+    for (int j = 0; j < k; j++) if (len[j] > 0) {            /* the small ones, kept as sounds */
+        memmove(sum + m * D, sum + j * D, (size_t)D * sizeof *sum);
+        to_sound(sum + m * D, l->s[m].v);
+        l->s[m].len = len[j];
+        of[m] = m;
+        len[m++] = len[j];
+    }
+    l->n = m;
+    /* then the two that are most alike become one, until all are apart */
+    bool gone[SMALL] = { 0 };
+    float all = 0;
+    for (int i = 0; i < m; i++) all += len[i];
+    for (many = m; many > 1;) {
+        int p = -1, q = -1, small = -1;
+        float best = -9;
+        for (int i = 0; i < m; i++) {
+            if (gone[i]) continue;
+            if (small < 0 || len[i] < len[small]) small = i;
+            const float li = length(sum + i * D);
+            for (int j = 0; j < i; j++) {
+                if (gone[j]) continue;
+                float x = 0;
+                for (int d = 0; d < D; d++) x += sum[i * D + d] * sum[j * D + d];
+                x /= fmaxf(li * length(sum + j * D), 1e-9f);
+                if (x > best) { best = x; p = j; q = i; }
+            }
+        }
+        if (best < APART) {
+            if (len[small] >= LEAST * all) break;
+            q = small; p = -1; best = -9;
+            for (int j = 0; j < m; j++) {
+                if (gone[j] || j == q) continue;
+                float x = 0;
+                for (int d = 0; d < D; d++) x += sum[q * D + d] * sum[j * D + d];
+                x /= fmaxf(length(sum + j * D), 1e-9f);
+                if (x > best) { best = x; p = j; }
+            }
+        }
+        for (int d = 0; d < D; d++) sum[p * D + d] += sum[q * D + d];
+        len[p] += len[q];
+        gone[q] = true;
+        many--;
+        for (int i = 0; i < m; i++) if (of[i] == q) of[i] = p;
+    }
+    int no[SMALL], next = 0;
+    for (int i = 0; i < m; i++) no[i] = gone[i] ? -1 : next++;
+    for (int i = 0; i < m; i++) of[i] = no[of[i]];
+out:
+    free(c); free(sum); free(far); free(norm); free(mine);
+    return many;
+}
+
+typedef struct {
+    finder_t *f;
+    const sound_list_t *q;
+    const int *of;                                           /* which large cluster each sound of q is in */
+    int       k, looked;
+    bool      whole;                                         /* the other way round too: what of q is in the song */
+    float    *his;                                           /* a number a song and cluster: how near it is to that. -9: not known */
+    const uint32_t *group_of; uint32_t groups;
+    float    *mine;                                          /* a number a group and sound of q: the nearest its songs have to it */
+    float    *ghis, *glen;                                   /* and of the group, as his */
+} scan_t;
+static bool scan(void *ctx, uint64_t song, const uint8_t *rec)
+{
+    scan_t *s = ctx;
+    if (++s->looked % 64 == 0 && !on(s->f)) return false;
+    const uint32_t id = library_of_song(song), p = id == LIB_NONE ? LIB_NONE : place(s->f, id);
+    if (p == LIB_NONE) return true;
+    const int parts = songparts_record_parts(rec), n = songparts_record_sounds(rec);
+    if (!parts || !n) return true;
+    float near[SMALL], back[SMALL], sum[SMALL] = { 0 }, all = 0;
+    for (int i = 0; i < s->q->n; i++) back[i] = -9;
+    const uint32_t g = s->group_of ? s->group_of[p] : LIB_NONE;
+    for (int j = 0; j < n; j++) {
+        songparts_part_t part;
+        float len = 0;
+        for (int i = 0; i < parts; i++) if (songparts_record_part(rec, i, &part) == j) len += part.to - part.from;
+        for (int c = 0; c < s->k; c++) near[c] = -9;
+        for (int i = 0; i < s->q->n; i++) {
+            const float x = songparts_alike(s->q->s[i].v, songparts_record_sound(rec, j));
+            near[s->of[i]] = fmaxf(near[s->of[i]], x);
+            back[i] = fmaxf(back[i], x);
+        }
+        for (int c = 0; c < s->k; c++) sum[c] = s->whole ? sum[c] + near[c] * len : fmaxf(j ? sum[c] : -9, near[c]);
+        all += len;
+    }
+    if (all <= 0) return true;
+    float *his = s->his + (size_t)p * (size_t)s->k;
+    for (int c = 0; c < s->k; c++) his[c] = s->whole ? sum[c] / all : sum[c];
+    if (g != LIB_NONE) {
+        for (int c = 0; c < s->k; c++) s->ghis[(size_t)g * (size_t)s->k + (size_t)c] += sum[c];
+        s->glen[g] += all;
+        for (int i = 0; i < s->q->n; i++) { float *m = &s->mine[(size_t)g * (size_t)s->q->n + (size_t)i]; *m = fmaxf(*m, back[i]); }
+    } else if (s->whole) {                                   /* one song and another: both ways count */
+        float x = 0, len = 0;
+        for (int i = 0; i < s->q->n; i++) { x += back[i] * s->q->s[i].len; len += s->q->s[i].len; }
+        his[0] = (his[0] + x / len) / 2;
+    }
+    return true;
+}
+
+typedef struct { float v; uint32_t i; } rank_t;
+static int larger_first(const void *a, const void *b) { const rank_t *x = a, *y = b; return x->v != y->v ? (x->v > y->v ? -1 : 1) : x->i < y->i ? -1 : x->i > y->i; }
+static int smaller_first(const void *a, const void *b) { return larger_first(b, a) ? (((const rank_t *)a)->v != ((const rank_t *)b)->v ? (((const rank_t *)a)->v < ((const rank_t *)b)->v ? -1 : 1) : ((const rank_t *)a)->i < ((const rank_t *)b)->i ? -1 : 1) : 0; }
+
+/* Every cluster has a list of its own, and these are mixed by their sizes: out is the best place among them. v: n times k numbers, -9: none */
+static bool mix(const float *v, uint32_t n, int k, const float *size, float *out)
+{
+    rank_t *r = malloc((n + 1) * sizeof *r);
+    if (!r) return false;
+    for (uint32_t i = 0; i < n; i++) out[i] = INFINITY;
+    for (int c = 0; c < k; c++) {
+        uint32_t m = 0;
+        for (uint32_t i = 0; i < n; i++) if (v[(size_t)i * (size_t)k + (size_t)c] > -8) r[m++] = (rank_t){ v[(size_t)i * (size_t)k + (size_t)c], i };
+        qsort(r, m, sizeof *r, larger_first);
+        for (uint32_t j = 0; j < m; j++) out[r[j].i] = fminf(out[r[j].i], ((float)j + .5f) / sqrtf(size[c]));
+    }
+    free(r);
+    return true;
+}
+
+/* how many of n are enough like it to be shown */
+static uint32_t enough_like(uint32_t n) { return n <= 400 ? n : n / 20 > 300 ? n / 20 : 300; }
+/* from the places in the list to a column: r is in order, the best first */
+static void in_order(finder_t *f, col_t *c, const rank_t *r, uint32_t m)
+{
+    const uint32_t few = enough_like(m);
+    (void)f;
+    for (uint32_t j = 0; j < few; j++) { c->in[r[j].i] = 1; c->like[r[j].i] = (uint16_t)(32512 - 26000ull * j / (few + 1)); }
+}
+
+static bool like(finder_t *f, int kind, const char *v, col_t *c)
+{
+    sound_list_t q = { 0 };
+    int of[SMALL] = { 0 }, k = 1;
+    float size[SMALL] = { 0 }, all = 0;
+    uint8_t *self = calloc(f->n + 1, 1);                     /* what it is itself isn't like it */
+    bool ok = self != NULL;
+    if (ok && !f->sounds) ok = (f->sounds = sounds_look(f->root)) != NULL;
+    const uint32_t *group_of = NULL;
+    uint32_t groups = 0;
+    if (ok && (kind == FK_LIKE || kind == FK_PART)) {
+        const uint64_t key = library_song_now(strtoull(v, NULL, 16));
+        const char *t = strchr(v, FIND_BY), *no = t ? strchr(t + 1, FIND_BY) : NULL;
+        uint8_t *rec = sounds_look_get(f->sounds, key, TAG_MODEL);
+        const uint32_t id = library_of_song(key), p = id == LIB_NONE ? LIB_NONE : place(f, id);
+        if (p != LIB_NONE && kind == FK_LIKE) self[p] = 1;
+        ok = !rec || sounds_add_of(&q, rec, kind == FK_PART && no ? atoi(no + 1) : -1);
+        free(rec);
+        if (q.n > SMALL) q.n = SMALL;
+    } else if (ok) {
+        const bool who = kind == FK_NEAR_ARTIST;
+        group_of = who ? f->artist_of : f->album_of;
+        groups = who ? f->artists : f->albums;
+        for (uint32_t g = 0; ok && g < groups; g++) {
+            if (!(who ? artist_is(f, g, v) : album_is(f, g, v))) continue;
+            const lib_group_t *a = who ? &f->artist[g] : &f->album[g];
+            for (uint32_t i = 0; ok && i < a->count; i++) {
+                const uint32_t p = who ? a->first + i : f->on_album[a->first + i];
+                self[p] = 1;
+                uint8_t *rec = sounds_look_get(f->sounds, library_song_key(f->id[p]), TAG_MODEL);
+                ok = !rec || sounds_add_of(&q, rec, -1);
+                free(rec);
+                if (i % 32 == 31 && !on(f)) ok = false;
+            }
+        }
+        if (ok && q.n) ok = (k = clusters(&q, of)) > 0;
+    }
+    if (!ok || !q.n) { free(q.s); free(self); return ok; }
+    for (int i = 0; i < q.n; i++) { size[of[i]] += q.s[i].len; all += q.s[i].len; }
+    for (int i = 0; i < k; i++) size[i] /= all;
+    const size_t K = (size_t)k;
+    scan_t s = { .f = f, .q = &q, .of = of, .k = k, .whole = kind != FK_PART, .group_of = group_of, .groups = groups };
+    s.his = malloc((f->n + 1) * K * sizeof *s.his);
+    rank_t *r = malloc((f->n + 1) * sizeof *r);
+    float *place_of = malloc((f->n + 1) * sizeof *place_of), *gplace = NULL;
+    ok = s.his && r && place_of;
+    if (group_of) {
+        s.mine = malloc((groups + 1) * (size_t)q.n * sizeof *s.mine);
+        s.ghis = calloc((groups + 1) * K, sizeof *s.ghis);
+        s.glen = calloc(groups + 1, sizeof *s.glen);
+        gplace = malloc((groups + 1) * sizeof *gplace);
+        ok = ok && s.mine && s.ghis && s.glen && gplace;
+        for (size_t i = 0; ok && i < (groups + 1) * (size_t)q.n; i++) s.mine[i] = -9;
+    }
+    for (size_t i = 0; ok && i < (f->n + 1) * K; i++) s.his[i] = -9;
+    ok = ok && sounds_look_each(f->sounds, TAG_MODEL, scan, &s);
+    uint32_t m = 0;
+    if (ok && !group_of) {
+        for (uint32_t i = 0; i < f->n; i++) if (s.his[i] > -8 && !self[i]) r[m++] = (rank_t){ s.his[i], i };
+        qsort(r, m, sizeof *r, larger_first);
+        c->near = m ? r[enough_like(m) - 1].v : 9;
+        in_order(f, c, r, m);
+    } else if (ok) {
+        /* a group as a whole: how near its sounds are to the cluster, and how near it comes to each of the cluster's */
+        for (uint32_t g = 0; g < groups; g++) for (int j = 0; j < k; j++) {
+            float *x = &s.ghis[(size_t)g * K + (size_t)j], y = 0, len = 0;
+            for (int i = 0; i < q.n; i++) if (of[i] == j) { y += s.mine[(size_t)g * (size_t)q.n + (size_t)i] * q.s[i].len; len += q.s[i].len; }
+            *x = s.glen[g] > 0 ? *x / s.glen[g] + y / len : -9;
+        }
+        for (uint32_t i = 0; i < f->n; i++) if (self[i]) {
+            for (int j = 0; j < k; j++) s.his[(size_t)i * K + (size_t)j] = -9;
+            if (group_of[i] != LIB_NONE) for (int j = 0; j < k; j++) s.ghis[(size_t)group_of[i] * K + (size_t)j] = -9;
+        }
+        ok = mix(s.his, f->n, k, size, place_of) && mix(s.ghis, groups, k, size, gplace);
+        for (uint32_t i = 0; ok && i < f->n; i++) if (isfinite(place_of[i]))
+            r[m++] = (rank_t){ place_of[i] / 40 + (group_of[i] != LIB_NONE && isfinite(gplace[group_of[i]]) ? gplace[group_of[i]] : 1e6f), i };
+        qsort(r, m, sizeof *r, smaller_first);
+        /* of one artist or album three at most among the first ones, for the others to be seen */
+        uint8_t *per = ok ? calloc(groups + 1, 1) : NULL;
+        rank_t *w = per ? malloc((m + 1) * sizeof *w) : NULL;
+        if (w) {
+            uint32_t to = 0;
+            uint8_t *lead = calloc(m + 1, 1);
+            for (uint32_t i = 0; lead && i < m && to < 60; i++) { const uint32_t g = group_of[r[i].i]; if (g == LIB_NONE || per[g] < 3) { if (g != LIB_NONE) per[g]++; lead[i] = 1; w[to++] = r[i]; } }
+            for (uint32_t i = 0; lead && i < m; i++) if (!lead[i]) w[to++] = r[i];
+            if (lead) memcpy(r, w, m * sizeof *r);
+            free(lead);
+        }
+        free(per); free(w);
+        c->near = .5f;                                       /* a part that goes with one of its styles */
+        in_order(f, c, r, m);
+        if (ok && (c->rank = malloc((groups + 1) * sizeof *c->rank))) {
+            uint32_t e = 0;
+            for (uint32_t g = 0; g < groups; g++) { c->rank[g] = LIB_NONE; if (isfinite(gplace[g])) r[e++] = (rank_t){ gplace[g], g }; if (e == f->n) break; }
+            qsort(r, e, sizeof *r, smaller_first);
+            for (uint32_t i = 0; i < e; i++) c->rank[r[i].i] = i;
+            c->rank_of = kind == FK_NEAR_ARTIST ? FK_ARTIST : FK_ALBUM;
+        }
+    }
+    if (ok && (c->ask = malloc((size_t)q.n * SONGPARTS_SOUND))) {
+        c->asks = q.n;
+        for (int i = 0; i < q.n; i++) memcpy(c->ask + i * SONGPARTS_SOUND, q.s[i].v, SONGPARTS_SOUND);
+    }
+    free(s.his); free(s.mine); free(s.ghis); free(s.glen); free(gplace); free(place_of); free(r); free(q.s); free(self);
+    return ok;
+}
+
+static bool fill(finder_t *f, const find_term_t *t, col_t *c)
+{
+    char v[300];
+    const char *p = t->text;
+    const bool sound = heard(t->kind);
+    if (!(c->in = calloc(f->n + 1, 1))) return false;
+    if ((sound || similar(t->kind)) && !t->other && !(c->like = calloc(f->n + 1, sizeof *c->like))) return false;
+    if (sound) {
+        int tag[VALUES], n = 0;
+        while (n < VALUES && value(&p, v, sizeof v)) if ((tag[n] = tag_of(t->kind, v)) >= 0) n++;
+        uint16_t *none = c->like ? NULL : calloc(f->n + 1, sizeof *none);
+        if (none) c->like = none;
+        into_t to = { f, c, true };
+        const bool ok = c->like && (!f->fits || fits_look_read(f->fits, tag, n, take_tag, &to));
+        if (none) { free(none); c->like = NULL; }
+        if (!ok) { f->old = true; return false; }
+        if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = f->row[i] != LIB_NONE && !c->in[i];
+        return true;
+    }
+    if (t->kind == FK_GENRE && !genres(f)) return false;
+    if (t->kind == FK_COPY) copies(f);
+    while (value(&p, v, sizeof v)) {
+        switch (t->kind) {
+        case FK_ARTIST: for (uint32_t g = 0; g < f->artists; g++) if (artist_is(f, g, v)) memset(c->in + f->artist[g].first, 1, f->artist[g].count); break;
+        case FK_ALBUM:  for (uint32_t g = 0; g < f->albums; g++) if (album_is(f, g, v)) for (uint32_t i = 0; i < f->album[g].count; i++) c->in[f->on_album[f->album[g].first + i]] = 1; break;
+        case FK_GENRE: {
+            const uint16_t g = genre_named(f, v);
+            for (uint32_t i = 0; g && i < f->n; i++) c->in[i] |= f->genre_of[i] == g;
+            break;
+        }
+        case FK_FORMAT:
+            for (int k = 0; k < FORMAT_N; k++) if (FORMATS[k] && !strcmp(FORMATS[k], v)) {
+                uint32_t *ids, n = library_of_format((uint8_t)k, &ids);
+                for (uint32_t i = 0; ids && i < n; i++) { const uint32_t at = place(f, ids[i]); if (at != LIB_NONE) c->in[at] = 1; }
+                free(ids);
+            }
+            break;
+        case FK_TITLE: {
+            char title[LIB_TITLE_MAX];
+            library_reading(true);
+            for (uint32_t i = 0; i < f->n; i++) { if (i % 256 == 255 && !on(f)) break; c->in[i] |= search_same(library_title(f->id[i], title), v); }
+            library_reading(false);
+            break;
+        }
+        case FK_COPY: for (uint32_t i = 0; f->copies && i < f->n; i++) c->in[i] |= f->copies[i] > 1; break;
+        case FK_LIKE: case FK_PART: case FK_NEAR_ARTIST: case FK_NEAR_ALBUM: if (!like(f, t->kind, v, c)) return false; break;
+        default: break;
+        }
+    }
+    if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = !c->in[i];
+    return on(f);
+}
+static col_t *col_of(finder_t *f, const find_term_t *t)
+{
+    char key[8];
+    snprintf(key, sizeof key, "%d%c", t->kind, t->other ? '!' : '=');
+    const size_t k = strlen(key);
+    col_t *c = f->col;
+    for (int i = 0; i < COLS; i++) {
+        col_t *x = &f->col[i];
+        if (x->key && !strncmp(x->key, key, k) && !strcmp(x->key + k, t->text)) { x->used = ++f->clock; return x; }
+        if (x->used < c->used) c = x;
+    }
+    col_drop(c);
+    c->key = malloc(k + strlen(t->text) + 1);
+    if (!c->key || !fill(f, t, c)) { col_drop(c); return NULL; }
+    strcpy(c->key, key);
+    strcat(c->key, t->text);
+    c->used = ++f->clock;
+    return c;
+}
+
+/* ---- all terms together ---- */
+typedef struct { uint8_t *in; uint16_t *score; bool scored, played; } set_t;
+static void set_drop(set_t *s) { free(s->in); free(s->score); }
+static bool through(finder_t *f, const find_term_t *t, int n, set_t *s)
+{
+    *s = (set_t){ .in = malloc(f->n + 1), .score = calloc(f->n + 1, sizeof *s->score) };
+    uint32_t *sum = calloc(f->n + 1, sizeof *sum);
+    uint16_t *least = malloc((f->n + 1) * sizeof *least);
+    int liked = 0;
+    bool ok = s->in && s->score && sum && least;
+    if (ok) { memset(s->in, 1, f->n + 1); memset(least, 0xff, (f->n + 1) * sizeof *least); }
+    for (int i = 0; ok && i < n; i++) {
+        if (t[i].kind == FK_PLAYS) { s->played = true; plays(f); continue; }
+        if (!t[i].text) continue;
+        const col_t *c = col_of(f, &t[i]);
+        if (!(ok = c != NULL)) break;
+        for (uint32_t k = 0; k < f->n; k++) s->in[k] &= c->in[k];
+        if (!c->like) continue;
+        liked++;
+        for (uint32_t k = 0; k < f->n; k++) { sum[k] += c->like[k]; if (c->like[k] < least[k]) least[k] = c->like[k]; }
+    }
+    for (uint32_t k = 0; ok && liked && k < f->n; k++) s->score[k] = (uint16_t)((sum[k] / (uint32_t)liked + least[k] / 2) & 0xffff);     /* 32512 and half of it, at most */
+    s->scored = liked > 0;
+    if (s->played && !f->plays) s->played = false;
+    free(sum);
+    free(least);
+    if (!ok) { set_drop(s); *s = (set_t){ 0 }; }
+    return ok;
+}
+typedef struct { uint32_t plays, i; uint16_t score; } sort_t;
+static int best_first(const void *pa, const void *pb)
+{
+    const sort_t *a = pa, *b = pb;
+    if (a->plays != b->plays) return a->plays > b->plays ? -1 : 1;
+    if (a->score != b->score) return a->score > b->score ? -1 : 1;
+    return a->i < b->i ? -1 : a->i > b->i;
+}
+static sort_t *sorted(const finder_t *f, const set_t *s, uint32_t *n)
+{
+    uint32_t m = 0;
+    for (uint32_t i = 0; i < f->n; i++) m += s->in[i];
+    sort_t *o = malloc((m + 1) * sizeof *o);
+    *n = 0;
+    if (!o) return NULL;
+    for (uint32_t i = 0; i < f->n; i++) if (s->in[i]) o[(*n)++] = (sort_t){ s->played ? f->plays[i] : 0, i, s->score[i] };
+    if (s->scored || s->played) qsort(o, m, sizeof *o, best_first);
+    return o;
+}
+
+uint32_t *finder_songs(finder_t *f, const find_term_t *t, int n, uint32_t *count)
+{
+    set_t s;
+    uint32_t *out = NULL, m = 0;
+    *count = 0;
+    if (!through(f, t, n, &s)) return NULL;
+    const find_term_t *album = NULL;
+    for (int i = 0; i < n; i++) if (t[i].kind == FK_ALBUM && t[i].text && !t[i].other && t[i].text[0] != FIND_WORDS && !strchr(t[i].text, FIND_OR)) album = &t[i];
+    for (int i = 0; i < n; i++) if (t[i].kind == FK_PLAYS) album = NULL;
+    if (album) {                                             /* whole, as it is on the record */
+        out = malloc((f->n + 1) * sizeof *out);
+        for (uint32_t g = 0; out && g < f->albums; g++) {
+            if (!album_is(f, g, album->text)) continue;
+            uint32_t some = 0;
+            for (uint32_t i = 0; i < f->album[g].count; i++) some += s.in[f->on_album[f->album[g].first + i]];
+            for (uint32_t i = 0; some && i < f->album[g].count; i++) { const uint32_t p = f->on_album[f->album[g].first + i]; out[m++] = f->id[p] | (s.in[p] ? 0 : FIND_OUT); }
+        }
+    } else {
+        sort_t *o = sorted(f, &s, &m);
+        out = o ? malloc((m + 1) * sizeof *out) : NULL;
+        for (uint32_t i = 0; out && i < m; i++) out[i] = f->id[o[i].i];
+        free(o);
+    }
+    set_drop(&s);
+    if (out) *count = m;
+    return out;
+}
+
+/* ---- headings ---- */
+void finder_heads_free(find_head_t *h, uint32_t n) { for (uint32_t i = 0; h && i < n; i++) free(h[i].term.text); free(h); }
+
+typedef struct { float worth; uint32_t songs, plays, first, g; } crowd_t;
+static int worth_first(const void *pa, const void *pb)
+{
+    const crowd_t *a = pa, *b = pb;
+    if (a->plays != b->plays) return a->plays > b->plays ? -1 : 1;
+    if (a->worth != b->worth) return a->worth > b->worth ? -1 : 1;
+    return a->g < b->g ? -1 : a->g > b->g;
+}
+static void sleeves(const finder_t *f, uint32_t g, uint32_t out[4])      /* the albums that most of an artist's songs are on */
+{
+    struct { uint32_t album, songs, first; } a[24];
+    int n = 0;
+    for (uint32_t i = 0; i < f->artist[g].count; i++) {
+        const uint32_t p = f->artist[g].first + i, al = f->album_of[p];
+        int k = 0;
+        if (al == LIB_NONE || !*library_text(f->id[p], LIB_ALBUM)) continue;
+        while (k < n && a[k].album != al) k++;
+        if (k == n) { if (n == 24) continue; a[n].album = al; a[n].songs = 0; a[n++].first = f->id[p]; }
+        a[k].songs++;
+    }
+    for (int i = 0; i < 4; i++) {
+        int best = -1;
+        for (int k = 0; k < n; k++) if (a[k].songs && (best < 0 || a[k].songs > a[best].songs)) best = k;
+        out[i] = best < 0 ? LIB_NONE : a[best].first;
+        if (best >= 0) a[best].songs = 0;
+    }
+}
+/* the artists or albums of these songs, those first that have most of what fits best */
+static find_head_t *crowds(finder_t *f, const find_term_t *t, int n, find_kind_t by, const set_t *s, uint32_t *count)
+{
+    const uint32_t groups = by == FK_ARTIST ? f->artists : f->albums, *of = by == FK_ARTIST ? f->artist_of : f->album_of, *rank = NULL;
+    uint32_t m, e = 0;
+    crowd_t *c = calloc(groups + 1, sizeof *c);
+    sort_t *o = c ? sorted(f, s, &m) : NULL;
+    find_head_t *h = NULL;
+    if (!o) { free(c); return NULL; }
+    for (int i = 0; i < n; i++) if (t[i].text && similar(t[i].kind)) { const col_t *k = col_of(f, &t[i]); if (k && k->rank && k->rank_of == (int)by) rank = k->rank; }
+    for (uint32_t i = 0; i < m; i++) {
+        const uint32_t g = of[o[i].i];
+        if (g == LIB_NONE) continue;
+        if (!c[g].songs++) c[g].first = f->id[o[i].i];
+        c[g].worth += 1 - .6f * (float)i / (float)m;
+        c[g].plays += o[i].plays;
+    }
+    for (uint32_t g = 0; g < groups; g++) {
+        if (!c[g].songs) continue;
+        const float all = (float)(by == FK_ARTIST ? f->artist[g].count : f->album[g].count);
+        c[g].g = g;
+        c[g].worth = rank ? (rank[g] == LIB_NONE ? 0 : 1 / (1 + (float)rank[g])) : s->scored ? c[g].worth / (powf(all, by == FK_ARTIST ? .8f : 1) + 2.5f) : 0;      /* nothing says how well: A to Z */
+        c[e++] = c[g];
+    }
+    qsort(c, e, sizeof *c, worth_first);
+    h = calloc(e + 1, sizeof *h);
+    for (uint32_t i = 0; h && i < e; i++) {
+        const char *name = by == FK_ARTIST ? artist_name(f, c[i].g) : album_name(f, c[i].g), *who = by == FK_ARTIST ? "" : album_by(f, c[i].g);
+        const size_t len = strlen(name) + strlen(who) + 2;
+        h[i] = (find_head_t){ { by, false, malloc(len) }, c[i].first, c[i].songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+        if (h[i].term.text) snprintf(h[i].term.text, len, by == FK_ARTIST ? "%s" : "%s%c%s", name, FIND_BY, who);
+        if (by == FK_ARTIST) sleeves(f, c[i].g, h[i].covers);
+    }
+    *count = h ? e : 0;
+    free(c);
+    free(o);
+    return h;
+}
+
+/* the values there are of a kind: what is heard by its place in the list, a genre by its number, a format */
+typedef struct { char text[120]; uint32_t songs, first; uint8_t *in; } cand_t;
+static bool begins(const char *t, const char *with) { const size_t n = strlen(with); return !strncmp(t, with, n) && t[n] == '/'; }
+static int more_first(const void *a, const void *b) { const cand_t *x = a, *y = b; return x->songs != y->songs ? (x->songs > y->songs ? -1 : 1) : strcmp(x->text, y->text); }
+
+typedef struct { finder_t *f; const uint8_t *in; const uint16_t *score; cand_t *c; } count_t;
+static void count_tag(void *ctx, int k, const uint8_t *col)
+{
+    const count_t *t = ctx;
+    cand_t *c = &t->c[k];
+    uint32_t best = 0;
+    c->first = LIB_NONE;
+    for (uint32_t i = 0; i < t->f->n; i++) {
+        if (!t->in[i] || t->f->row[i] == LIB_NONE || !(col[t->f->row[i]] & TAG_FITS)) continue;
+        const uint32_t like = (uint32_t)col[t->f->row[i]] + t->score[i] / 256u;
+        c->songs++;
+        c->in[i / 8] |= (uint8_t)(1 << i % 8);
+        if (like > best) { best = like; c->first = t->f->id[i]; }
+    }
+}
+static uint32_t bits(uint32_t v) { return (uint32_t)__builtin_popcount(v); }
+static bool much_alike(const cand_t *a, const cand_t *b, uint32_t n)
+{
+    uint32_t both = 0, any = 0;
+    for (uint32_t i = 0; i < (n + 7) / 8; i++) { both += bits(a->in[i] & b->in[i]); any += bits(a->in[i] | b->in[i]); }
+    return both * 5 > any * 4;
+}
+
+find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count)
+{
+    set_t s;
+    *count = 0;
+    if (!through(f, t, n, &s)) return NULL;
+    if (by == FK_ARTIST || by == FK_ALBUM) { find_head_t *h = crowds(f, t, n, by, &s, count); set_drop(&s); return h; }
+    uint32_t all = 0, most = 0, e = 0;
+    for (uint32_t i = 0; i < f->n; i++) all += s.in[i];
+    const uint32_t enough = by == FK_FORMAT || by == FK_COPY ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
+    cand_t *c = NULL;
+    int *tag = NULL;
+    bool ok = true;
+    if (by == FK_COPY) {                                     /* a heading for each song that is there more than once, with its files in it */
+        copies(f);
+        uint32_t m;
+        sort_t *o = sorted(f, &s, &m);
+        find_head_t *h = o ? calloc(m + 1, sizeof *h) : NULL;
+        for (uint32_t i = 0; h && f->copies && i < m; i++) if (f->copies[o[i].i] > 1) {
+            find_term_t like_it;
+            if (!finder_like(&like_it, f->id[o[i].i], -1)) continue;
+            like_it.kind = FK_COPY;
+            h[e++] = (find_head_t){ like_it, f->id[o[i].i], f->copies[o[i].i], { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+        }
+        free(o);
+        set_drop(&s);
+        *count = h ? e : 0;
+        return h;
+    }
+    if (heard(by)) {
+        most = TAGS;
+        c = calloc(most, sizeof *c);
+        tag = malloc(most * sizeof *tag);
+        ok = c && tag;
+        const size_t skip = strlen(KIND[by].name) + 1;
+        for (int k = 0; ok && k < TAGS; k++) {
+            const char *p = tags_path(k);
+            if (strncmp(p, KIND[by].name, skip - 1) || p[skip - 1] != '/') continue;
+            p += skip;
+            /* the large ones, and what is inside of one that was chosen; not that one itself, nor what it is inside of */
+            bool use = !strchr(p, '/') || by == FK_GROUP;
+            for (int i = 0; i < n; i++) if (t[i].kind == by && t[i].text && !t[i].other && !strchr(t[i].text, FIND_OR) && begins(p, t[i].text)) use = true;
+            for (int i = 0; i < n; i++) if (t[i].kind == by && t[i].text) {
+                char v[300];
+                for (const char *q = t[i].text; value(&q, v, sizeof v);) if (!strcmp(v, p) || (begins(v, p) && !t[i].other)) use = false;
+            }
+            if (!use || !(c[e].in = calloc(f->n / 8 + 1, 1))) continue;
+            snprintf(c[e].text, sizeof c[e].text, "%s", p);
+            tag[e++] = k;
+        }
+        count_t to = { f, s.in, s.score, c };
+        if (ok && f->fits && !fits_look_read(f->fits, tag, (int)e, count_tag, &to)) { f->old = true; ok = false; }
+    } else if (by == FK_GENRE && (ok = genres(f))) {
+        most = f->genres;
+        c = calloc(most + 1, sizeof *c);
+        ok = c != NULL;
+        for (uint32_t g = 0; ok && g < most; g++) { snprintf(c[g].text, sizeof c[g].text, "%s", f->genre[g].name); c[g].first = LIB_NONE; }
+        for (uint32_t i = 0; ok && i < f->n; i++) if (s.in[i] && f->genre_of[i]) { cand_t *x = &c[f->genre_of[i] - 1]; if (!x->songs++) x->first = f->id[i]; }
+        for (uint32_t g = 0; ok && g < most; g++) {
+            bool use = c[g].songs != 0;
+            for (int i = 0; use && i < n; i++) if (t[i].kind == FK_GENRE && t[i].text) { char v[300]; for (const char *q = t[i].text; value(&q, v, sizeof v);) if (genre_named(f, v) == g + 1) use = false; }
+            if (use) c[e++] = c[g];
+        }
+    } else if (by == FK_FORMAT) {
+        most = (uint32_t)FORMAT_N;
+        c = calloc(most, sizeof *c);
+        ok = c != NULL;
+        for (int k = 0; ok && k < FORMAT_N; k++) {
+            uint32_t *ids, m = FORMATS[k] ? library_of_format((uint8_t)k, &ids) : (ids = NULL, 0), songs = 0, first = LIB_NONE;
+            for (uint32_t i = 0; ids && i < m; i++) { const uint32_t p = place(f, ids[i]); if (p != LIB_NONE && s.in[p] && !songs++) first = ids[i]; }
+            free(ids);
+            bool use = songs != 0;
+            for (int i = 0; use && i < n; i++) if (t[i].kind == FK_FORMAT && t[i].text && !t[i].other && !strcmp(t[i].text, FORMATS[k])) use = false;
+            if (use) { snprintf(c[e].text, sizeof c[e].text, "%s", FORMATS[k]); c[e].songs = songs; c[e++].first = first; }
+        }
+    }
+    /* the large ones get a heading; a single small one too, more of them are what Other is for */
+    uint32_t m = 0;
+    if (ok && c) {
+        if (by != FK_DECADE) qsort(c, e, sizeof *c, more_first);
+        const uint32_t top = by == FK_GENRE || by == FK_GROUP ? 16 : e;
+        uint32_t small = 0, last = 0;
+        for (uint32_t i = 0; i < e; i++) {
+            bool use = c[i].songs >= enough && m < top, same = false;
+            for (uint32_t j = 0; use && by == FK_GROUP && j < m; j++) same |= much_alike(&c[j], &c[i], f->n);
+            if (use && !same) { const cand_t x = c[m]; c[m] = c[i]; c[i] = x; m++; }        /* the others stay behind */
+        }
+        for (uint32_t i = m; i < e; i++) if (c[i].songs) { small++; last = i; }
+        if (small == 1) { const cand_t x = c[m]; c[m] = c[last]; c[last] = x; m++; }
+    }
+    find_head_t *h = ok ? calloc(m + 2, sizeof *h) : NULL;
+    if (h) {
+        size_t len = 1;
+        for (uint32_t i = 0; i < m; i++) {
+            h[i] = (find_head_t){ { by, false, strdup(c[i].text) }, c[i].first, c[i].songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+            len += strlen(c[i].text) + 1;
+        }
+        /* and whatever none of them has */
+        char *text = malloc(len);
+        if (text) {
+            *text = 0;
+            for (uint32_t i = 0; i < m; i++) { if (i) strncat(text, (char[]){ FIND_OR, 0 }, 1); strcat(text, c[i].text); }
+            find_term_t o = { by, true, text };
+            const col_t *k = m || heard(by) || by == FK_GENRE ? col_of(f, &o) : NULL;
+            uint32_t songs = 0, first = LIB_NONE;
+            for (uint32_t i = 0; k && i < f->n; i++) if (s.in[i] && k->in[i] && !songs++) first = f->id[i];
+            if (songs) h[m++] = (find_head_t){ o, first, songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+            else free(text);
+        }
+        *count = m;
+    }
+    for (uint32_t i = 0; heard(by) && c && i < most; i++) free(c[i].in);
+    free(c);
+    free(tag);
+    set_drop(&s);
+    return h;
+}
+
+int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
+{
+    const uint32_t p = place(f, song);
+    if (p == LIB_NONE) return -1;
+    for (uint32_t i = 0; i < n; i++) {
+        const find_term_t *t = &h[i].term;
+        if (!t->text) continue;
+        if (t->kind == FK_ARTIST || t->kind == FK_ALBUM || t->kind == FK_COPY) {       /* there can be thousands of these: by the name */
+            bool is = false;
+            char v[600];
+            find_term_t own = { 0 };
+            if (t->kind == FK_COPY && !finder_like(&own, song, -1)) return -1;
+            for (const char *q = t->text; !is && value(&q, v, sizeof v);)
+                is = t->kind == FK_ARTIST ? artist_is(f, f->artist_of[p], v) : t->kind == FK_ALBUM ? album_is(f, f->album_of[p], v) : !strcmp(own.text, v);
+            finder_drop(&own, 1);
+            if (is != t->other) return (int)i;
+            continue;
+        }
+        const col_t *c = col_of(f, t);
+        if (!c) return -1;
+        if (c->in[p]) return (int)i;
+    }
+    return -1;
+}
+
+/* ---- playing ---- */
+typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; } order_t;
+static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)
+{
+    uint32_t m;
+    if (!on(o->f)) return false;
+    if (!left) {
+        uint32_t *ids = finder_songs(o->f, t, n, &m);
+        for (uint32_t i = 0; ids && i < m; i++) {
+            const uint32_t p = ids[i] & FIND_OUT ? LIB_NONE : place(o->f, ids[i]);
+            if (p != LIB_NONE && !o->had[p]) { o->had[p] = 1; o->out[o->n++] = ids[i]; }
+        }
+        free(ids);
+        return ids != NULL;
+    }
+    if (*by == FK_COPY || n >= FIND_TERMS * 2) return walk(o, t, n, by + 1, left - 1);
+    find_head_t *h = finder_heads(o->f, t, n, *by, &m);
+    bool ok = h != NULL;
+    for (uint32_t i = 0; ok && i < m; i++) { t[n] = h[i].term; ok = walk(o, t, n + 1, by + 1, left - 1); }
+    finder_heads_free(h, m);
+    return ok;
+}
+uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count)
+{
+    find_term_t path[FIND_TERMS * 2 + 1];
+    find_kind_t by[FIND_TERMS];
+    int np = 0, nb = 0;
+    for (int i = 0; i < n && i < FIND_TERMS; i++) if (t[i].text || t[i].kind == FK_PLAYS) path[np++] = t[i]; else by[nb++] = (find_kind_t)t[i].kind;
+    order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0 };
+    *count = 0;
+    const bool ok = o.had && o.out && walk(&o, path, np, by, nb);
+    free(o.had);
+    if (!ok) { free(o.out); return NULL; }
+    *count = o.n;
+    return o.out;
+}
+
+/* ---- what can be chosen ---- */
+void finder_values_free(find_value_t *v, uint32_t n) { for (uint32_t i = 0; v && i < n; i++) free(v[i].value); free(v); }
+typedef struct { uint32_t g, songs, first; bool exact; } named_t;
+static int nearest_name(const void *pa, const void *pb)
+{
+    const named_t *a = pa, *b = pb;
+    if (a->exact != b->exact) return a->exact ? -1 : 1;
+    return a->songs != b->songs ? (a->songs > b->songs ? -1 : 1) : a->g < b->g ? -1 : a->g > b->g;
+}
+static int by_value(const void *a, const void *b) { return strcasecmp(((const find_value_t *)a)->value, ((const find_value_t *)b)->value); }
+find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_t of, const char *typed, uint32_t *count)
+{
+    *count = 0;
+    find_value_t *v = NULL;
+    uint32_t m = 0;
+    if (heard(of)) {                                         /* always the same list, whatever else is chosen */
+        const size_t skip = strlen(KIND[of].name) + 1;
+        v = calloc(TAGS, sizeof *v);
+        for (int k = 0; v && k < TAGS; k++) {
+            const char *p = tags_path(k);
+            if (!strncmp(p, KIND[of].name, skip - 1) && p[skip - 1] == '/' && (v[m].value = strdup(p + skip))) { v[m].song = LIB_NONE; m++; }
+        }
+        if (v && of == FK_GROUP) qsort(v, m, sizeof *v, by_value);
+        *count = m;
+        return v;
+    }
+    set_t s;
+    if (!through(f, t, n, &s)) return NULL;
+    if (of == FK_GENRE && genres(f) && (v = calloc(f->genres + 1, sizeof *v))) {
+        for (uint32_t i = 0; i < f->n; i++) if (s.in[i] && f->genre_of[i]) v[f->genre_of[i] - 1].songs++;
+        for (uint32_t g = 0; g < f->genres; g++) if (v[g].songs) { const uint32_t songs = v[g].songs; v[m++] = (find_value_t){ strdup(f->genre[g].name), LIB_NONE, songs }; }
+        for (uint32_t i = m; i < f->genres; i++) v[i] = (find_value_t){ 0 };
+        for (uint32_t i = 0; i < m; i++) if (!v[i].value) { finder_values_free(v, m); set_drop(&s); return NULL; }
+        qsort(v, m, sizeof *v, by_value);
+    } else if (of == FK_FORMAT && (v = calloc((size_t)FORMAT_N, sizeof *v))) {
+        for (int k = 0; k < FORMAT_N; k++) {
+            uint32_t *ids, c = FORMATS[k] ? library_of_format((uint8_t)k, &ids) : (ids = NULL, 0), songs = 0;
+            for (uint32_t i = 0; ids && i < c; i++) { const uint32_t p = place(f, ids[i]); songs += p != LIB_NONE && s.in[p]; }
+            free(ids);
+            if (songs && (v[m].value = strdup(FORMATS[k]))) { v[m].song = LIB_NONE; v[m++].songs = songs; }
+        }
+        qsort(v, m, sizeof *v, by_value);
+    } else if ((of == FK_ARTIST || of == FK_ALBUM) && typed && *typed) {
+        const uint32_t groups = of == FK_ARTIST ? f->artists : f->albums;
+        named_t *c = malloc((groups + 1) * sizeof *c);
+        uint32_t e = 0;
+        char want[120], have[200];
+        text_plain(want, sizeof want, typed);
+        for (uint32_t g = 0; c && g < groups; g++) {
+            const lib_group_t *a = of == FK_ARTIST ? &f->artist[g] : &f->album[g];
+            const char *name = !a->count ? "" : of == FK_ARTIST ? artist_name(f, g) : album_name(f, g);
+            if (!*name || !search_same(name, typed)) continue;
+            uint32_t songs = 0, first = LIB_NONE;
+            for (uint32_t i = 0; i < a->count; i++) { const uint32_t p = of == FK_ARTIST ? a->first + i : f->on_album[a->first + i]; if (s.in[p] && !songs++) first = f->id[p]; }
+            if (!songs) continue;
+            text_plain(have, sizeof have, library_file_under(name));
+            c[e++] = (named_t){ g, songs, first, !strcmp(have, want) };
+        }
+        if (c) qsort(c, e, sizeof *c, nearest_name);
+        v = c ? calloc(e + 1, sizeof *v) : NULL;
+        for (uint32_t i = 0; v && i < e; i++) {
+            const char *name = of == FK_ARTIST ? artist_name(f, c[i].g) : album_name(f, c[i].g), *who = of == FK_ARTIST ? "" : album_by(f, c[i].g);
+            const size_t len = strlen(name) + strlen(who) + 2;
+            char *x = malloc(len);
+            if (!x) break;
+            snprintf(x, len, of == FK_ARTIST ? "%s" : "%s%c%s", name, FIND_BY, who);
+            v[m++] = (find_value_t){ x, c[i].first, c[i].songs };
+        }
+        free(c);
+    }
+    set_drop(&s);
+    *count = v ? m : 0;
+    return v;
+}
+
+/* ---- one song's parts ---- */
+void finder_letter(const songparts_part_t *p, char letter[4], char up[4])
+{
+    *up = 0;
+    if (p->letter < 26) snprintf(letter, 4, "%c", 'A' + p->letter); else snprintf(letter, 4, "%d", p->letter % 999 + 1);
+    if (p->form == 1) strcpy(up, "'");
+    else if (p->form == 2) strcpy(up, "''");
+    else if (p->form > 2) snprintf(up, 4, "%d", p->form % 1000);
+}
+find_part_t *finder_parts(finder_t *f, uint32_t song, const find_term_t *t, int n, int *count, bool *asked)
+{
+    *count = 0;
+    *asked = false;
+    if (!f->sounds && !(f->sounds = sounds_look(f->root))) return NULL;
+    uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL);
+    if (!rec) return NULL;
+    const int parts = songparts_record_parts(rec), k = songparts_record_sounds(rec);
+    find_part_t *o = calloc((size_t)parts + 1, sizeof *o);
+    float *worst = malloc(((size_t)k + 1) * sizeof *worst);  /* how well a sound fits what it fits least */
+    bool *fits = malloc((size_t)k + 1);
+    if (!o || !worst || !fits) { free(rec); free(o); free(worst); free(fits); return NULL; }
+    for (int j = 0; j < k; j++) { worst[j] = INFINITY; fits[j] = true; }
+    for (int j = 0; j < k; j++) {
+        const int8_t *v = songparts_record_sound(rec, j);
+        uint8_t tags[TAGS];
+        bool known = false;
+        for (int i = 0; i < n; i++) {
+            if (!t[i].text) continue;
+            bool fit = false;
+            float x = 0;
+            if (heard(t[i].kind) && f->fits) {
+                if (!known) {                                /* the part alone, as if it were a song */
+                    float w[SONGPARTS_SOUND];
+                    size_t size;
+                    for (int d = 0; d < SONGPARTS_SOUND; d++) w[d] = v[d];
+                    const songparts_part_t p = { .from = 0, .to = 30 };
+                    const tag_facts_t none = { "", "", "" };
+                    uint8_t *one = songparts_record_make(TAG_MODEL, &p, (int[]){ 0 }, 1, w, 1, &size);
+                    if (!one || !tags_of(fits_look_scale(f->fits), one, &none, tags)) memset(tags, 0, sizeof tags);
+                    free(one);
+                    known = true;
+                }
+                char val[300];
+                for (const char *q = t[i].text; value(&q, val, sizeof val);) {
+                    const int tag = tag_of(t[i].kind, val);
+                    if (tag < 0) continue;
+                    fit |= (tags[tag] & TAG_FITS) != 0;
+                    x = fmaxf(x, (float)(tags[tag] & 0x7f) / 127);
+                }
+                if (t[i].other) { fit = !fit; x = 1 - x; }
+            } else if (similar(t[i].kind) && !t[i].other) {
+                const col_t *c = col_of(f, &t[i]);
+                if (!c || !c->asks) continue;
+                x = -1;
+                for (int a = 0; a < c->asks; a++) x = fmaxf(x, songparts_alike(c->ask + a * SONGPARTS_SOUND, v));
+                fit = x >= c->near;
+            } else continue;
+            *asked = true;
+            fits[j] &= fit;
+            worst[j] = fminf(worst[j], x);
+        }
+    }
+    int best = 0;
+    bool some = false;
+    for (int j = 0; j < k; j++) { some |= fits[j]; if (worst[j] > worst[best]) best = j; }
+    if (!some && k) fits[best] = true;                       /* the song fits, so what comes closest is meant */
+    for (int i = 0; i < parts; i++) { const int j = songparts_record_part(rec, i, &o[i].p); o[i].fits = fits[j]; }
+    *count = parts;
+    free(rec);
+    free(worst);
+    free(fits);
+    return o;
+}
+
+/* ---- what a song, an artist or a mood is like ---- */
+typedef struct { finder_t *f; const uint8_t *in; uint32_t *n, *usual; } about_t;
+static void count_about(void *ctx, int k, const uint8_t *col)
+{
+    const about_t *a = ctx;
+    for (uint32_t i = 0; i < a->f->n; i++) {
+        const uint32_t r = a->f->row[i];
+        if (r == LIB_NONE || !(col[r] & TAG_FITS)) continue;
+        a->usual[k]++;
+        if (a->in[i]) a->n[k] += a->usual ? 1 : 0;
+    }
+}
+typedef struct { uint32_t row; uint8_t v[TAGS]; } one_t;
+static void take_one(void *ctx, int k, const uint8_t *col) { one_t *o = ctx; o->v[k] = col[o->row]; }
+typedef struct { uint32_t n; int k; } most_t;
+static int most_first(const void *a, const void *b) { const most_t *x = a, *y = b; return x->n != y->n ? (x->n > y->n ? -1 : 1) : x->k - y->k; }
+static find_kind_t kind_of(int tag, const char **rest)
+{
+    const char *p = tags_path(tag);
+    for (int k = 0; k < FK_CHOICES; k++) { const size_t n = strlen(KIND[k].name); if (KIND[k].heard && !strncmp(p, KIND[k].name, n) && p[n] == '/') { *rest = p + n + 1; return (find_kind_t)k; } }
+    *rest = p;
+    return FK_KINDS;
+}
+find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int n, uint32_t *count)
+{
+    enum { MANY = 36 };
+    find_term_t *out = calloc(MANY + 2, sizeof *out);
+    int *tag = malloc(TAGS * sizeof *tag);
+    most_t *m = calloc(TAGS, sizeof *m);
+    uint32_t o = 0, e = 0;
+    *count = 0;
+    bool ok = out && tag && m;
+    for (int k = 0; ok && k < TAGS; k++) tag[k] = k;
+    if (ok && !t) {
+        const uint32_t p = place(f, song);
+        const char *genre = library_text(song, LIB_GENRE);
+        if (*genre && (out[o].text = strdup(genre))) out[o++].kind = FK_GENRE;
+        one_t *one = calloc(1, sizeof *one);
+        if (one && f->fits && p != LIB_NONE && (one->row = f->row[p]) != LIB_NONE && fits_look_read(f->fits, tag, TAGS, take_one, one))
+            for (int k = 0; k < TAGS; k++) if (one->v[k] & TAG_FITS) m[e++] = (most_t){ one->v[k] & 0x7f, k };
+        free(one);
+    } else if (ok) {
+        set_t s;
+        ok = through(f, t, n, &s);
+        uint32_t *c = calloc(TAGS * 2, sizeof *c), of = 0, all = 0;
+        for (uint32_t i = 0; ok && i < f->n; i++) if (s.in[i]) { all++; of += f->row[i] != LIB_NONE; }
+        const find_term_t *last = n ? &t[n - 1] : NULL;
+        const bool album = last && last->kind == FK_ALBUM, who = album || (last && last->kind == FK_ARTIST);
+        about_t a = { f, ok ? s.in : NULL, c, c ? c + TAGS : NULL };
+        if (ok && c && genres(f)) {                          /* the genres in its files: of an album any, of an artist what a fifth has */
+            uint32_t *g = calloc(f->genres + 1, sizeof *g);
+            for (uint32_t i = 0; g && i < f->n; i++) if (s.in[i]) g[f->genre_of[i]]++;
+            for (int k = 0; g && k < 4; k++) {
+                uint32_t best = 0;
+                for (uint32_t i = 1; i <= f->genres; i++) if (g[i] && (!best || g[i] > g[best])) best = i;
+                if (!best || (!album && g[best] * (who ? 5 : 10) < all)) break;
+                g[best] = 0;
+                if ((out[o].text = strdup(f->genre[best - 1].name))) out[o++].kind = FK_GENRE;
+            }
+            free(g);
+        }
+        if (ok && c && of && fits_look_read(f->fits, tag, TAGS, count_about, &a))
+            for (int k = 0; k < TAGS; k++) {
+                const bool use = who ? c[k] * (album ? 2u : 3u) >= of : c[k] * 5 >= of && (float)c[k] >= 1.5f * (float)of * (float)c[TAGS + k] / (float)f->heard;
+                if (use && c[k]) m[e++] = (most_t){ c[k], k };
+            }
+        free(c);
+        if (ok) set_drop(&s);
+    }
+    if (ok) qsort(m, e, sizeof *m, most_first);
+    for (uint32_t i = 0; ok && i < e && o < MANY; i++) {
+        const char *rest;
+        const find_kind_t k = kind_of(m[i].k, &rest);
+        bool had = k == FK_KINDS;
+        for (int j = 0; t && j < n; j++) had |= t[j].kind == k && t[j].text && !strcmp(t[j].text, rest);
+        if (!had && (out[o].text = strdup(rest))) out[o++].kind = (uint8_t)k;
+    }
+    free(tag);
+    free(m);
+    if (!ok) { free(out); return NULL; }
+    *count = o;
+    return out;
+}
+
+bool finder_like(find_term_t *to, uint32_t song, int part)
+{
+    char t[LIB_TITLE_MAX], v[LIB_TITLE_MAX + 40];
+    library_title(song, t);
+    for (char *c = t; *c; c++) if ((uint8_t)*c < ' ') *c = ' ';
+    int n = snprintf(v, sizeof v, "%016" PRIx64 "%c%s", library_song_key(song), FIND_BY, t);
+    if (part >= 0) snprintf(v + n, sizeof v - (size_t)n, "%c%d", FIND_BY, part);
+    *to = (find_term_t){ part >= 0 ? FK_PART : FK_LIKE, false, strdup(v) };
+    return to->text != NULL;
+}
+bool finder_near(find_term_t *to, const find_term_t *who)
+{
+    *to = (find_term_t){ who->kind == FK_ARTIST ? FK_NEAR_ARTIST : FK_NEAR_ALBUM, false, who->text ? strdup(who->text) : NULL };
+    return to->text != NULL;
+}

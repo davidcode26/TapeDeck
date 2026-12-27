@@ -45,7 +45,7 @@ static const char *TAG = "player";
 #include <stdatomic.h>
 #include "play/vocals.h"
 static _Atomic uint32_t s_looks = QUEUE_NONE;     /* the row asked for with player_look and not read yet */
-typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE, C_AGAIN, C_LOOK } cmd_kind_t;
+typedef enum { C_PLAY, C_PAUSE, C_RESUME, C_TOGGLE, C_STOP, C_NEXT, C_PREV, C_WIND, C_SHUFFLE, C_JUMP, C_RADIO, C_ART, C_COVER, C_CHANGE, C_AGAIN, C_LOOK, C_SEEK } cmd_kind_t;
 /* picks: C_PLAY and C_CHANGE, owned; NULL = the library. C_JUMP: arg = place in the queue, n = the song seen there */
 typedef struct { cmd_kind_t kind; int32_t arg; pick_t *picks; uint32_t n, start_ms; station_t *st; } cmd_t;       /* st: C_RADIO, owned */
 
@@ -1475,6 +1475,9 @@ static void handle(const cmd_t *c)
             out_start();
         }
         break;
+    case C_SEEK:
+        if (has_track() && !s_radio) seek_file((uint32_t)c->arg);
+        break;
     case C_WIND:
         if (s_wind_want) wind_start(s_wind_want); else wind_end();
         break;
@@ -1740,6 +1743,7 @@ void     player_cover(uint32_t id)    { send_cmd(C_COVER, (int32_t)id); }
 void     player_cover_came(void)     { send_cmd(C_ART, 0); }
 void     player_next(void)           { send_cmd(C_NEXT, 0); }
 void     player_prev(void)           { send_cmd(C_PREV, 0); }
+void     player_seek(uint32_t ms) { send_cmd(C_SEEK, (int32_t)ms); }
 void     player_jump(uint32_t at, uint32_t id) { send((cmd_t){ .kind = C_JUMP, .arg = (int32_t)at, .n = id }); }
 bool     player_can_wind(void)       { const uint32_t id = s_cur_id; return id != LIB_NONE && !s_radio && (s_file || !library_served(id)); }
 void     player_wind(int dir)        { s_wind_want = (int8_t)dir; send_cmd(C_WIND, 0); }
