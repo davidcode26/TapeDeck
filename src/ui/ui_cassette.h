@@ -19,7 +19,7 @@ void      ui_cassette_set_type(lv_obj_t *cassette, const char *type);   /* "TYPE
 void      ui_cassette_set_left(lv_obj_t *cassette, const char *left);    /* on the shell, below the label: how much tape there is */
 /* A small cover, 80 pixels at most either way; copied. NULL = "art goes here". */
 void      ui_cassette_set_art(lv_obj_t *cassette, const uint16_t *rgb565, int w, int h);
-lv_obj_t *ui_cassette_photo(lv_obj_t *cassette);                          /* to tap on; hidden without art */
+lv_obj_t *ui_cassette_photo(lv_obj_t *cassette);                          /* its place, to tap on, also without one */
 void      ui_cassette_set_stripes(lv_obj_t *cassette, const stripes_t *s);   /* NULL: red over orange */
 void      ui_cassette_set_spinning(lv_obj_t *cassette, int speed);   /* 0: still, 1: plays, more: winds, less than 0: back */
 /* 0.0 = all tape on the left reel, 1.0 = all on the right */

@@ -433,6 +433,8 @@ static void refresh_battery(void)
 
 /* ---- the cover, and the case of the tape --------------------------------------------- */
 static bool case_fits(void) { return (u.state == DECK_PLAYING || u.state == DECK_PAUSED) && !u.radio; }
+static bool stands(void)   { return u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK; }
+static bool records(void)  { return u.state == DECK_REC_STANDBY || u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED; }
 static bool case_rests(void) { return rests() && !rests_radio(); }              /* a stopped tape has one, too */
 
 static void refresh_stripes(void)
@@ -498,6 +500,8 @@ static void case_away(void)
 
 static bool case_song(int step)
 {
+    if (records()) return false;
+    if (radio_on()) { td_key(step > 0 ? TD_KEY_FF : TD_KEY_REW, false); return true; }      /* another station */
     if (step > 0) { td_key(TD_KEY_FF, false); return true; }
     /* REW goes to the start of this song first; a hand that takes the case away wants the one before */
     for (uint32_t at = queue_pos(); at--;) {
@@ -509,7 +513,7 @@ static bool case_song(int step)
 }
 
 static void case_volume(int step) { td_key(step > 0 ? TD_KEY_VOL_UP : TD_KEY_VOL_DOWN, false); }
-static void case_pause(void)      { td_key(case_rests() ? TD_KEY_PLAY : TD_KEY_PAUSE, false); }
+static void case_pause(void)      { td_key(stands() ? TD_KEY_PLAY : TD_KEY_PAUSE, false); }
 
 /* where in the song that is shown: on the tape, or in the room */
 static uint32_t song_ms(void)
@@ -528,20 +532,20 @@ static void refresh_case(void)
     queue_view_t v;
     queue_view(repeat, &v);
     const case_now_t n = {
-        .pos_ms = u.near && !u.near_placed ? UINT32_MAX : song_ms(), .duration_ms = u.meta.duration_ms,
-        .turning = u.state == DECK_PLAYING, .paused = u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING,
+        .pos_ms = (!case_fits() && !case_rests()) || (u.near && !u.near_placed) ? UINT32_MAX : song_ms(), .duration_ms = u.meta.duration_ms,
+        .what = records() ? u.state == DECK_REC_STANDBY ? "READY TO RECORD" : "RECORDING" : radio_on() ? "RADIO" : NULL,
+        .turning = u.state == DECK_PLAYING || u.state == DECK_RECORDING, .paused = u.state == DECK_REC_PAUSED || (u.state == DECK_PAUSED && u.play_state != TD_PLAY_WAITING),
         .next = v.next != QUEUE_NONE ? library_title(v.next, LIB_ROOM) : NULL,
         .say = has_say() ? lv_label_get_text(u.vfd_msg) : NULL,
-        .can_next = queue_next(repeat, true) != QUEUE_NONE, .stopped = case_rests(),
+        .can_next = radio_on() || (!records() && queue_next(repeat, true) != QUEUE_NONE), .stopped = stands(),
     };
     ui_case_now(&n);
 }
 
-static void cassette_cb(lv_event_t *e);
 static void photo_cb(lv_event_t *e)
 {
-    if (!case_fits() && !(case_rests() && ui_case_ready())) { cassette_cb(e); return; }
-    if (!ui_case_ready() || !ui_case_open()) return;
+    (void)e;
+    if (!ui_case_open()) return;
     go(u.scr_case);
     refresh_case();
 }
@@ -657,13 +661,14 @@ static void refresh_label(void)
     ui_cassette_set_radio(u.cassette, !u.near && (radio_on() || rests_radio()));
     refresh_type();
     refresh_stripes();
-    /* put away when the tape ends or is stopped; one that was opened after that stays, also while PLAY looks for the speaker */
+    /* put away when the tape ends or is stopped; one that was opened after that stays, also while PLAY looks for the speaker. It opens for
+     * whatever is on, or for nothing: then with what the label says */
     static bool played;
     const bool plays = case_fits();
-    if (!plays && (played || !case_rests())) case_away();
+    if (!plays && played) case_away();
     played = plays;
-    if (!plays && !case_rests()) return;
-    const case_label_t l = { .title = title, .artist = u.meta.artist, .album = u.meta.album, .track = foot, .heard = u.near };
+    const bool named = u.meta.title[0] && !rests_radio();
+    const case_label_t l = { .title = title, .artist = named ? u.meta.artist : sub, .album = named ? u.meta.album : "", .track = foot, .heard = u.near };
     ui_case_set_label(&l);
 }
 
@@ -1070,7 +1075,7 @@ static void build_deck(void)
     lv_obj_set_pos(u.cassette, 12, 11);
     lv_obj_set_clickable(u.cassette, true);                 /* tap: the library */
     lv_obj_add_event_cb(u.cassette, cassette_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *photo = ui_cassette_photo(u.cassette);        /* the photo on it: the case, with the cover large */
+    lv_obj_t *photo = ui_cassette_photo(u.cassette);        /* the photo on it, or its empty place: the case, with the cover large */
     lv_obj_set_clickable(photo, true);
     lv_obj_add_event_cb(photo, photo_cb, LV_EVENT_CLICKED, NULL);
     u.words = up_box(bay, 0, 0, 484, 312, C_BAY, 12);       /* lies over it */

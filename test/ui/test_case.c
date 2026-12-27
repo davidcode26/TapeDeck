@@ -124,10 +124,15 @@ int main(void)
     OK(!lv_obj_is_hidden(u.batt));
     shot("deck_again");
 
-    /* without a cover there is no case */
+    /* without a cover its empty place opens the case, too: the insert, and how far the song is */
     play(4, true); run(300);
-    OK(!ui_case_ready());
+    OK(!k.art);
     shot("deck_no_cover");
+    tap_on(ui_cassette_photo(u.cassette)); run(900);
+    OK(ui_case_is_open() && !strcmp(k.title, k_song[4].title));
+    shot("case_no_cover");
+    tap(400, 200); run(900);
+    OK(!ui_case_is_open());
 
     /* the tape ends while it is open */
     play(3, true); run(300);
@@ -169,11 +174,24 @@ int main(void)
     OK(ui_case_is_open() && !k.heard && !strcmp(k.title, k_song[3].title)); shot("case_heard_over");
     tap(400, 200); run(900); OK(!ui_case_is_open());
 
-    /* nor while recording */
+    /* and for whatever else is on: a recording, the radio, or an empty deck */
     ui_set_state(DECK_RECORDING); OK(!k.art); art("sunset"); run(300);
-    tap(400, 130); run(400);
-    OK(!ui_case_is_open());
     shot("deck_recording");
+    tap(400, 130); run(900);
+    OK(ui_case_is_open() && !strcmp(lv_label_get_text(k.text), "RECORDING"));
+    shot("case_recording");
+    const int rec_ff = s_keys[TD_KEY_FF], rec_rew = s_keys[TD_KEY_REW];
+    down(600, 200); drag(200, 210, 200); up(); run(3000);
+    down(200, 200); drag(600, 210, 200); up(); run(3000);
+    OK(at_rest() && s_keys[TD_KEY_FF] == rec_ff && s_keys[TD_KEY_REW] == rec_rew);
+    tap(400, 200); run(900); OK(!ui_case_is_open());
+    const uint32_t had = u.song_id;
+    u.song_id = LIB_NONE; ui_set_state(DECK_STOPPED); art(NULL); run(300);
+    tap(400, 130); run(900);
+    OK(ui_case_is_open());
+    shot("case_empty");
+    tap(400, 200); run(900); OK(!ui_case_is_open());
+    u.song_id = had;
 
     /* opened and closed at every moment */
     ui_set_state(DECK_PLAYING);

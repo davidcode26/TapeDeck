@@ -222,7 +222,7 @@ The search and what makes the prints are in the firmware as plain C, and run the
 | Found | **84 %, and never another song.** In a room with noise or talk 92 to 98 %, in a hall 92 %, from a tiny speaker 88 %, through a wall 64 %, from a boomy speaker with talk as well 50 % |
 | The song isn't in the library | "Not found" in 1,778 of 1,784 cases. The other 6 gave another version of the same song |
 | How long it listens | as long as there is something to recognize. Of those it found, half were found within 12 s and 9 of 10 within 22 s |
-| Memory while it listens and searches | about 110 KB, the same for ten songs and for 50,000 |
+| Memory while it listens and searches | about 180 KB, half of it in the slower memory, the same for ten songs and for 50,000 |
 
 **How the search goes.** At the start every song is possible. Songs are ruled out block by block while it listens, a new block every 2.4 s:
 
@@ -233,7 +233,16 @@ The search and what makes the prints are in the firmware as plain C, and run the
 
 - **Nothing has a deadline.** A slow card just gets through fewer songs between two blocks. What is left when a search has heard its 49 s is still read, and then there is an answer.
 - **It makes no difference how many blocks the library is spread over,** as long as rule 4 holds: 84 % found with the library read in one go or over four blocks, 83 % over ten, and never another song. Only the answer comes later, over ten blocks after 26 s. In an earlier test that could answer before all was read, a few answers were wrong.
-- **What weighs how much:** a room and a speaker make some tones louder all the time. So 80 % of each tone's average over what was heard is taken out, on the listening side only; the prints stay as they are. That was the largest step of all: in the same test without it 68 to 75 % instead of 86 to 90 %. More weight for changes, for loud moments or for tones that move brought nothing on top.
+- **What weighs how much: only what changes, on both sides.** The average of each tone over what was heard is taken out, and that of the song over the same steps: the correlation of the two. The prints stay as they are. What is always there says little: a drone, a steady beat, or what the room and the speaker make louder.
+  - *Before* 80 % of the average was taken out, of what is heard only. A loud, steady song (drums and bass all the way through) at a real iPhone was then not named for minutes: the fifth that was left fitted every song with a like drone, up to 0.58, and the right one came as far down as place 2,247 of 26,102. Now it is first from 13 of 14 places after 19 s.
+  - Taking out all of it on the listening side only found that song, but lost others: 3 of 45 songs were never named in a quiet room, before none.
+  - Tried with 26,102 prints and 45 songs in computed rooms, before and now: quiet, half of them named within 12 and 9 s, 9 of 10 within 17 and 15; with noise 5 dB below the music 20 and 17, 35 and 32 s; 2 dB below it 26 and 23, 59 and 44 s, wrong names 1 and 0. With the song itself hidden from the search nothing wrong was named in 90 tries, but for another copy of the same recording under another title. With a smaller lead (0.21 instead of 0.29) 5 were wrong.
+  - A song that was named is followed in the same way, by averages over the last 12 s. At that song the old rule was below its limit 31 % of the time, up to 31 s at once, so its name went away; now never. Another song is above the limit in 0.1 to 0.3 % of the moments instead of 1.2.
+  - It needs the sums of each candidate's steps, 90 KB for the 1,000 candidates, in the slower memory.
+  - The rough and thin prints still go by the 80 %. Without their average they pick no better.
+- **A song is compared again when half as much more was heard.** Only its 8 best places are kept, and after 5 s, some of them from before the song began, the right one may not be among them. It was never looked at again in that search, so one of two songs that are nearly the same could be named without the other being followed beside it. In the 45 songs above it changes little: the last name in a quiet room comes after 40 s instead of 51.
+- **When a song began** is looked for in all that was heard, also later than where the search began. Listens were written down up to 5 s too long.
+- **Before it gives up, a phone or a Mac looks further down:** at 4,000 thin prints and the 1,000 best whole ones. That takes them a moment. A board stays with 1,000 and 100.
 - **Speed:** songs are taken to run at their normal speed. A song that is played faster or slower isn't found, and a remix at another speed isn't mistaken for the original.
 
 **What the card has to deliver:** the table above. Before there were small prints every search read the whole ones, 570 MB for 50,000 songs, which would have taken a minute.

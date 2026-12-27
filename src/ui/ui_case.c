@@ -441,9 +441,10 @@ void ui_case_now(const case_now_t *n)
     if (n->say) { snprintf(b, sizeof b, "%s", n->say); c = C_AMBER; }
     else if (k.vol[0] && lv_tick_elaps(k.vol_at) < 1500) { snprintf(b, sizeof b, "%s", k.vol); c = C_AMBER; }
     else if (n->stopped && k.hint_at && lv_tick_elaps(k.hint_at) < 6000) snprintf(b, sizeof b, "Up, down: volume\nTap: deck  \xE2\x80\xA2  Tap reels: play");
-    else if (k.hint_at && lv_tick_elaps(k.hint_at) < 6000) snprintf(b, sizeof b, "Swipe: songs  \xE2\x80\xA2  Up, down: volume\nTap: deck  \xE2\x80\xA2  Tap reels: pause");
+    else if (k.hint_at && lv_tick_elaps(k.hint_at) < 6000 && !n->what) snprintf(b, sizeof b, "Swipe: songs  \xE2\x80\xA2  Up, down: volume\nTap: deck  \xE2\x80\xA2  Tap reels: pause");
     else if (n->stopped) { snprintf(b, sizeof b, "STOPPED"); c = C_AMBER; }
     else if (n->paused) { snprintf(b, sizeof b, "PAUSED"); c = C_AMBER; }
+    else if (n->what) { snprintf(b, sizeof b, "%s", n->what); c = C_AMBER; }
     else if (n->next) snprintf(b, sizeof b, "NEXT\n%s", n->next);
     else snprintf(b, sizeof b, "NEXT\nEnd of the tape");
     ui_label(k.text, b);
@@ -583,7 +584,6 @@ void ui_case_set_label(const case_label_t *l)
     k.due_at = lv_tick_get() + ART_MS;                                /* its cover is on its way */
 }
 
-bool ui_case_ready(void)   { return k.art != NULL; }
 bool ui_case_is_open(void) { return k.scr && lv_screen_active() == k.scr; }
 
 bool ui_case_open(void)

@@ -27,7 +27,7 @@ LV_FONT_DECLARE(ui_marker_15)
 #define C_HEAD    lv_color_hex(0x242327)
 
 typedef struct {
-    lv_obj_t *side, *mic, *radio, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *stripes;
+    lv_obj_t *side, *mic, *radio, *title, *subtitle, *footer, *type, *left, *art, *art_empty, *art_frame, *stripes;
     lv_obj_t *wound[2], *hub[2];
     lv_image_dsc_t art_dsc;
     uint16_t *art_px;                        /* 80 x 80 */
@@ -220,6 +220,8 @@ lv_obj_t *ui_cassette_create(lv_obj_t *parent)
     lv_obj_t *hint = text(c->art_empty, 0, 0, 0, &lv_font_montserrat_14, C_SMALL, "no cover");
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(hint);
+    c->art_frame = frame;
+    lv_obj_set_clickable(c->art_empty, false);
     c->art = lv_image_create(frame);
     lv_obj_set_size(c->art, 80, 80);
     lv_obj_set_hidden(c->art, true);
@@ -324,7 +326,7 @@ void ui_cassette_set_art(lv_obj_t *cas, const uint16_t *px, int w, int h)
     lv_obj_set_hidden(c->art_empty, ok);
 }
 
-lv_obj_t *ui_cassette_photo(lv_obj_t *cas) { return ((cassette_t *)lv_obj_get_user_data(cas))->art; }
+lv_obj_t *ui_cassette_photo(lv_obj_t *cas) { return ((cassette_t *)lv_obj_get_user_data(cas))->art_frame; }
 
 void ui_cassette_set_stripes(lv_obj_t *cas, const stripes_t *s)
 {

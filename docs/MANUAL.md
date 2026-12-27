@@ -163,7 +163,7 @@ headsets, and you can't listen to music while recording. For better sound use th
    Shuffle starts with songs you have never played, then those you haven't heard for longest. It goes by
    **History**, so what you play with History off, or erase, counts as never played.
    The key with the two circling arrows is **repeat**: press it for the whole tape, again for this one song (a **1** beside the arrows), and again for off. Its green light is on while something repeats.
-9. Tap the photo on the cassette to hold up the tape's **case**, with the cover large. Swipe left or right for the next or previous song,
+9. Tap the photo on the cassette, or its empty place, to hold up the tape's **case**, with the cover large and how far the song is. It opens for whatever is on, also the radio or a recording. Swipe left or right for the next or previous song,
    and up or down for the volume; a large sign shows which way it went, or how loud it is while you swipe. Tap the reels at the bottom left to pause, and anywhere else to go back to the deck.
    With the tape stopped the case opens too: it stays on its song, and the reels play it.
    The label's two stripes take their colours from the cover, too; songs without one keep the red and orange.

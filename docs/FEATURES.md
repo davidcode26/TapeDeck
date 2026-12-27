@@ -342,7 +342,8 @@ Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS
 5. No art provided? The label shows a **hand-drawn placeholder**: a doodled star/heart/lightning bolt
    chosen from a hash of the album name, like kids drew on their tapes.
 
-**The case** (`ui/ui_case`): while a tape plays, a tap on the photo on its label brings up the case, with the cover 388 pixels high. It is
+**The case** (`ui/ui_case`): a tap on the photo on the cassette's label, or on its empty place, brings up the case, whatever is on: a song, the radio, a
+recording, or nothing. The cover is 388 pixels high; without one the paper insert is as wide as the case. It is
 drawn once into a picture (620 KB of PSRAM while it is open), so following the finger is only copying. Sideways is the next or previous song,
 up and down the volume (a step every 22 pixels), a tap on the reels pauses, and any other tap puts it away. A sign over it shows the key's symbol when a
 swipe changed the song, and the volume as a column for as long as the finger is there. Both fade after half a second. Covers up to 320 pixels, as phones

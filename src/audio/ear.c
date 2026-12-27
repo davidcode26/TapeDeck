@@ -42,6 +42,15 @@ static const char *TAG = "ear";
 /* Songs that the thin prints pick, for their rough prints to be read. So many at first and before the search gives up. Before a song is named there are more: if the right one were left out, a remix of it could be named */
 #define PICK     200
 #define PICK_ALL 1000
+/* Before it gives up a phone or a Mac looks at many more: that takes it a moment, and where a room leaves little of a song its prints aren't
+ * picked. Tried with one loud song at a real iPhone, from 8 places in it */
+#ifdef ESP_PLATFORM
+#define LAST     MORE
+#define PICK_LAST PICK_ALL
+#else
+#define LAST     1000
+#define PICK_LAST 4000
+#endif
 #define LESS     0.2f                       /* a place in the song that fits so much worse than the best one for GONE isn't it. Sooner, and the right one went in 11 of 595 tries */
 #define FILES    4                          /* that are followed: the one that is named, and others that fit about as well so far, such as an edit of it */
 #define PLACES   (PRINT_PLACES + 8)         /* in all of them */
@@ -95,11 +104,11 @@ static struct {
     bool          name;                     /* this look is for a name */
     rough_t       heard;
     rough_thin_t *thin;
-    struct { uint32_t song; float fit; } few[MORE];          /* the best fits first */
+    struct { uint32_t song; float fit; } few[LAST];          /* the best fits first */
     int           fews, few_at;
-    struct { uint32_t song; float fit; } *pick;              /* PICK_ALL of them, likewise, by their thin prints */
+    struct { uint32_t song; float fit; } *pick;              /* PICK_LAST of them, likewise, by their thin prints */
     int           picks, pick_at;
-    uint32_t      seen[8 * MORE];           /* compared whole in this search, of those that have a rough print */
+    struct { uint32_t song; int by; } seen[8 * LAST];        /* compared whole in this search, by so many steps, of those that have a rough print */
     int           seens;
     float       (*late)[TONES];             /* a ring, by `now` */
     uint32_t      since;                    /* what was before has been answered */
@@ -193,6 +202,8 @@ static void look_at_all(uint32_t most)
     e.all = false;
 }
 
+static struct { float loud; uint32_t n, wait, searches, dull, late; } w;            /* for why_not */
+
 /* With what is in the ring since it was silent, or since the last song ended: the next one is known that much sooner. As long as there is
  * something to look for one search follows the other. If not, neither the card nor the songs are touched */
 static void search(void)
@@ -200,7 +211,8 @@ static void search(void)
     uint32_t had = e.loud < LATE ? e.loud : LATE;
     if ((int32_t)(e.now - e.since) < (int32_t)had) had = (int32_t)(e.now - e.since) > 0 ? e.now - e.since : 0;
     const uint32_t n = had < WORTH ? had : WORTH;
-    if (!tones_worth((const float (*)[TONES])e.late, LATE, e.now - n, (int)n)) { if (n >= TONES_WORTH) e.wait_until = e.now + SECS(1); return; }
+    if (!tones_worth((const float (*)[TONES])e.late, LATE, e.now - n, (int)n)) { if (n >= TONES_WORTH) { e.wait_until = e.now + SECS(1); w.dull++; } return; }
+    w.searches++;
     print_find_start(e.f);
     e.old = (int)had / TONES_STEP > PRINT_FIRST ? (int)had / TONES_STEP - PRINT_FIRST : 0;
     print_find_old(e.f, e.old);
@@ -250,7 +262,7 @@ static void follow(const print_hit_t *h, const print_info_t *p)
         e.at[e.places].file = (uint8_t)n;
         e.at[e.places].worse = 0;
         e.at[e.places].begin = e.from - (uint32_t)(at[i] * TONES_STEP);
-        print_go_start(&e.at[e.places].go, e.f);
+        print_go_start(&e.at[e.places].go, e.f, its, got, at[i]);
     }
 }
 
@@ -301,13 +313,30 @@ static void found(const print_hit_t *best)
     idle(0);
 }
 
-static bool has_seen(uint32_t song) { for (int i = 0; i < e.seens; i++) if (e.seen[i] == song) return true; return false; }
+static int heard_steps(void) { return print_find_steps(e.f) - e.old; }
+
+/* Compared by about as much as was heard by now. Of a song only the places are kept that fit best, and with 5 s, some of them from before it
+ * began, the right one may not be among them: so with half as much more it is compared once more */
+static bool has_seen(uint32_t song)
+{
+    for (int i = 0; i < e.seens; i++) if (e.seen[i].song == song) return heard_steps() < e.seen[i].by + e.seen[i].by / 2;
+    return false;
+}
+static void saw(uint32_t song)
+{
+    int i = 0;
+    while (i < e.seens && e.seen[i].song != song) i++;
+    if (i == (int)(sizeof e.seen / sizeof *e.seen)) return;
+    if (i == e.seens) e.seens++;
+    e.seen[i].song = song;
+    e.seen[i].by = heard_steps();
+}
 
 /* one of the few that fit best so far? */
 static void rank(uint32_t song, float fit)
 {
-    const int most = e.again ? MORE : FEW;
-    if ((e.fews >= FEW && fit < FIT) || (e.fews == most && fit <= e.few[most - 1].fit)) return;
+    const int most = e.last_look ? LAST : e.again ? MORE : FEW;
+    if ((e.fews >= FEW && fit < FIT && !(e.last_look && LAST > MORE)) || (e.fews == most && fit <= e.few[most - 1].fit)) return;
     int k = e.fews < most ? e.fews++ : most - 1;
     for (; k && e.few[k - 1].fit < fit; k--) e.few[k] = e.few[k - 1];
     e.few[k].song = song;
@@ -316,7 +345,7 @@ static void rank(uint32_t song, float fit)
 
 static void pick(uint32_t song, float fit)
 {
-    const int most = e.name ? PICK_ALL : PICK;
+    const int most = e.last_look ? PICK_LAST : e.name ? PICK_ALL : PICK;
     if (e.picks == most && fit <= e.pick[most - 1].fit) return;
     int k = e.picks < most ? e.picks++ : most - 1;
     for (; k && e.pick[k - 1].fit < fit; k--) e.pick[k] = e.pick[k - 1];
@@ -378,7 +407,7 @@ static bool look_on(void)
         if (!disk_free()) { vTaskDelay(pdMS_TO_TICKS(20)); return true; }
         const uint32_t song = e.few[e.few_at++].song;
         if (prints_get(song, &p)) compare(song, p.steps);
-        if (e.seens < (int)(sizeof e.seen / sizeof *e.seen)) e.seen[e.seens++] = song;
+        saw(song);
         return true;
     }
     roughs_rest();
@@ -533,8 +562,31 @@ static void following(const value_t *x)
     else if (gap > HOLD || (gap > GONE && gap % SECS(1) == 0 && !others())) { over(); show(LIB_NONE); }
 }
 
+/* When nothing is known for half a minute, and then half as often each time: what it has to go by, to tell a microphone that hears nothing from a search that finds nothing */
+static void why_not(const value_t *x)
+{
+    if (e.on) { memset(&w, 0, sizeof w); return; }
+    w.loud += x->level;
+    const uint32_t late = m.sent - e.now;
+    if (late > w.late) w.late = late;
+    if (++w.n < SECS(30) << w.wait) return;
+    if (!w.searches) { memset(&w, 0, sizeof w); return; }     /* a quiet room */
+    const uint32_t wait = w.wait < 6 ? w.wait + 1 : 6;
+    print_hit_t best[PRINT_BEST];
+    float sure = 0;
+    float like = 0;
+    if (e.phase == SEARCH && e.all && print_find_best(e.f, best, &sure, kin, NULL)) like = best[0].like;
+    ESP_LOGI(TAG, "nothing known for %u s: level %.0f, %u searches, %u moments without tones, %u values late; now %d steps, %s, best %.2f, ahead by %.2f",
+             (unsigned)(w.n * VALUE_MS / 1000), w.loud / (float)w.n, (unsigned)w.searches, (unsigned)w.dull, (unsigned)w.late, e.phase == SEARCH ? print_find_steps(e.f) : 0,
+             e.phase != SEARCH ? "not searching" : e.all ? "all compared" : "comparing", like, sure);
+    (void)like;                                              /* the tests' log takes nothing */
+    memset(&w, 0, sizeof w);
+    w.wait = wait;
+}
+
 static void heard(const value_t *x)
 {
+    why_not(x);
     memcpy(e.late[e.now % LATE], x->v, sizeof e.late[0]);
     e.now++;
     if (x->level >= EAR_QUIET) { e.loud++; e.still = 0; }
@@ -578,7 +630,7 @@ static bool start(void)
     e.late = heap_caps_malloc(LATE * sizeof *e.late, MALLOC_CAP_SPIRAM);
     e.steps = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
     e.its = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
-    e.pick = heap_caps_malloc(PICK_ALL * sizeof *e.pick, MALLOC_CAP_SPIRAM);
+    e.pick = heap_caps_malloc(PICK_LAST * sizeof *e.pick, MALLOC_CAP_SPIRAM);
     e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);      /* 16 KB, read all the time */
     if (!e.thin) e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_SPIRAM);
     if (m.t && e.f && e.late && e.steps && e.its && e.pick && e.thin && mic_ear(on_sound) == ESP_OK) { ESP_LOGI(TAG, "listening"); return s_on = true; }
