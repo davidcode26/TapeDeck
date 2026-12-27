@@ -163,7 +163,7 @@ static struct {
     atomic_bool done;
     SemaphoreHandle_t go;
     TaskHandle_t task;
-    uint32_t  heard, thumb_gen, away;
+    uint32_t  heard, tried, thumb_gen, away;
 } s;
 
 static void choose(find_kind_t k, int term, bool either);
@@ -927,16 +927,17 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
     if (!there) { up_text(f, 0, 0, 0, F14, C_MUTED, "Looking..."); return; }
     for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
-/* The filters of a search in one line, each with the icon of its kind before it; what only divides the list is that icon alone. Returns how wide it is */
+/* The filters of a search in one line, each with the icon of its kind before it; what only divides the list has the name of its headings. Returns how wide it is */
 static int32_t terms_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const find_term_t *t, int n, lv_color_t c)
 {
     char b[340], w[340];
     for (int i = 0; i < n && x + 24 < end; i++) {
         lv_obj_set_pos(kind_icon(p, t[i].kind, C_AMBER), x, mid - ui_icons[0].header.h / 2);
         x += 24;
-        if (t[i].text || FIND_ORDERS(t[i].kind)) {
+        const char *many = t[i].text ? "" : many_of(t[i].kind);
+        if (t[i].text || FIND_ORDERS(t[i].kind) || *many) {
             finder_name(&t[i], b, sizeof b);
-            ui_text(w, sizeof w, b);
+            ui_text(w, sizeof w, *many ? many : b);
             lv_point_t size;
             lv_text_get_size(&size, w, F14, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             const int32_t room = size.x + 2 < end - x ? size.x + 2 : end - x;
@@ -1093,6 +1094,7 @@ static int32_t make_song(row_t *r, int x, int w)
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
 }
+static bool by_sound(void) { for (int i = 0; i < s.now.n; i++) if (finder_by_sound((find_kind_t)s.now.t[i].kind)) return true; return false; }
 static void make_note(row_t *r, int x, int w)
 {
     const group_t *g = r->is.g;
@@ -1100,7 +1102,7 @@ static void make_note(row_t *r, int x, int w)
     if (s.will) snprintf(b, sizeof b, "Listening to it first, then comparing: %u of %u done", (unsigned)(s.need - s.left), (unsigned)s.need);
     r->o = up_box(s.box, x, 0, w, NOTE_H - 4, C_ROW, 6);
     lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
-    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
+    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard && by_sound() && !listener_tabled() ? "Working out which songs fit. They come by themselves" : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
 }
 static group_t *seen_song(group_t *g, uint32_t *at)
 {
@@ -2146,6 +2148,12 @@ static void on_timer(lv_timer_t *t)
         if (left > s.need) left = s.need;
         if (left != s.left) { s.left = left; redo(&s.root, false, 0); }
         if (!left) { s.stale = s.again = true; begin(); }
+    }
+    const uint32_t made = fits_made();
+    if (!s.busy && !s.heard && s.root.there && made != s.tried && by_sound()) {        /* it was asked before the tables were there */
+        s.tried = made;
+        s.now.y = lv_obj_get_scroll_y(s.box);
+        begin();
     }
     const bool here = lv_screen_active() == s.scr;
     if (s.keep && (!--s.keep || !here)) keep();

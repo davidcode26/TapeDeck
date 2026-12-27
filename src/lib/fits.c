@@ -22,7 +22,7 @@ typedef struct { uint64_t file; uint32_t facts; } row_t;
 static char s_main[180], s_side[180];
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;   /* files are read, or replaced */
 static pthread_cond_t s_begun = PTHREAD_COND_INITIALIZER;
-static _Atomic uint32_t s_count;
+static _Atomic uint32_t s_count, s_made;
 
 void fits_init(const char *root)
 {
@@ -33,6 +33,7 @@ void fits_init(const char *root)
     pthread_mutex_unlock(&s_lock);
 }
 uint32_t fits_count(void) { return s_count; }
+uint32_t fits_made(void)  { return s_made; }
 
 static flow_grid_t *grid(const char *path, head_t *h)
 {
@@ -111,6 +112,7 @@ static bool done(flow_grid_out_t *o, bool ok)
 {
     pthread_mutex_lock(&s_lock);
     ok = flow_grid_done(o, ok) && ok;
+    if (ok) s_made++;
     pthread_mutex_unlock(&s_lock);
     return ok;
 }

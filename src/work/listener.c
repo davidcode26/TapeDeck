@@ -43,6 +43,7 @@ static struct {
     bool      filled;
     lib_t     with;                                          /* and the tables; count: with so many records */
     uint32_t  count;
+    int64_t   tabled;                                        /* when that was */
     uint32_t  arrivals;
     uint64_t  others;
     int64_t   looked;
@@ -50,7 +51,7 @@ static struct {
     int64_t   since;
 } l;
 static _Atomic uint32_t s_done, s_all;
-static _Atomic bool s_listens;
+static _Atomic bool s_listens, s_tabled;
 
 /* Several songs at a time, each with a task of its own. All else is the workbench's: it hands out the songs, and writes down what they sound like */
 typedef enum { FREE, BUSY, DONE } state_t;
@@ -337,6 +338,49 @@ bool listener_first(bool (*on)(void *), void *ctx)
     return true;
 }
 
+/* What others heard is read again, now and then */
+static void others(void)
+{
+    const int64_t t = esp_timer_get_time();
+    const uint32_t came = sounds_arrivals();
+    if (came == l.arrivals || (l.looked && t - l.looked <= LOOK_US)) return;
+    const uint64_t of = sounds_others(TD_ROOT);
+    l.arrivals = came;
+    l.looked = t;
+    if (of != l.others) { l.others = of; sounds_close(); l.listed = l.filled = false; }
+}
+/* The tables of what fits, up to date; sounds are open. false: stopped, begun again later */
+static bool fill(lib_t now, bool (*on)(void *), void *ctx)
+{
+    const int64_t t = esp_timer_get_time();
+    const bool any = sounds_count() != 0;
+    const bool ok = !any || fits_update(on, ctx);
+    if (!ok && !on(ctx)) return false;
+    if (!ok) ESP_LOGW(TAG, "the tables of what fits couldn't be filled");
+    else if (any) ESP_LOGI(TAG, "%u songs in the tables of what fits, after %d ms", (unsigned)fits_count(), (int)((esp_timer_get_time() - t) / 1000));
+    l.filled = true;
+    l.with = now;
+    l.count = sounds_count();
+    l.tabled = t;
+    s_tabled = true;
+    return true;
+}
+bool listener_tabled(void) { return s_tabled; }
+bool listener_tables(bool (*on)(void *), void *ctx)
+{
+    lib_status_t st;
+    library_status(&st);
+    if (st.scanning) return false;
+    if (!l.begun) begin();
+    others();
+    const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed };
+    if (l.filled && sounds_count() < l.count + MANY && (same(l.with, now) || esp_timer_get_time() - l.tabled <= LOOK_US)) return false;
+    if (!sounds_open(TD_ROOT)) return false;
+    if (!fill(now, on, ctx)) return true;
+    if (!busy()) close_up();                                 /* the prints may take hours now */
+    return false;
+}
+
 bool listener_work(bool (*on)(void *), void *ctx)
 {
     lib_status_t st;
@@ -346,15 +390,8 @@ bool listener_work(bool (*on)(void *), void *ctx)
 
     const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed };
     const bool ready = !l.broken && hearing_ready();
-    const int64_t t0 = esp_timer_get_time();
-    const uint32_t came = sounds_arrivals();
-    if (came != l.arrivals && (!l.looked || t0 - l.looked > LOOK_US)) {
-        const uint64_t others = sounds_others(TD_ROOT);
-        l.arrivals = came;
-        l.looked = t0;
-        if (others != l.others) { l.others = others; sounds_close(); l.listed = l.filled = false; }        /* read again, with theirs */
-    }
-    if (l.listed && l.at == l.n && (!same(l.of, now) || l.there != decks_there() || (l.missed && t0 - l.made > LOOK_US))) l.listed = false;
+    others();
+    if (l.listed && l.at == l.n && (!same(l.of, now) || l.there != decks_there() || (l.missed && esp_timer_get_time() - l.made > LOOK_US))) l.listed = false;
     const bool more = ready && (!l.listed || l.at < l.n);
     if (!more && !busy() && l.filled && same(l.with, now) && (!l.heard || sounds_count() == l.count)) { close_up(); return false; }
 
@@ -372,16 +409,7 @@ bool listener_work(bool (*on)(void *), void *ctx)
     }
     if (busy() && sounds_count() < l.count + MANY) return true;
 
-    const int64_t t = esp_timer_get_time();
-    (void)t;                                                 /* where nothing is logged */
-    const bool any = sounds_count() != 0;
-    const bool ok = !any || fits_update(on, ctx);
-    if (!ok && !on(ctx)) return true;                        /* begun again later */
-    if (!ok) ESP_LOGW(TAG, "the tables of what fits couldn't be filled");
-    else if (any) ESP_LOGI(TAG, "%u songs in the tables of what fits, after %d ms", (unsigned)fits_count(), (int)((esp_timer_get_time() - t) / 1000));
-    l.filled = true;
-    l.with = now;
-    l.count = sounds_count();
+    if (!fill(now, on, ctx)) return true;
     if (busy() || (ready && !l.broken && l.listed && l.at < l.n)) return true;               /* on with the next ones */
     close_up();
     return false;

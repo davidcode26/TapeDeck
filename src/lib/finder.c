@@ -31,6 +31,7 @@ static const struct { const char *name; bool heard; } KIND[FK_KINDS] = {
     [FK_LIKE] = { "Like", 0 }, [FK_PART] = { "Part", 0 }, [FK_NEAR_ARTIST] = { "NearArtist", 0 }, [FK_NEAR_ALBUM] = { "NearAlbum", 0 },
 };
 static bool heard(int k)   { return KIND[k].heard; }
+bool finder_by_sound(find_kind_t k) { return k < FK_KINDS && heard(k); }
 static bool similar(int k) { return k >= FK_LIKE && k <= FK_NEAR_ALBUM; }
 
 /* ---- terms ---- */

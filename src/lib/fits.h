@@ -20,6 +20,7 @@ typedef struct { uint32_t id; uint8_t like; } fits_hit_t;    /* library.h's; lik
  * memory, or no tables yet */
 fits_hit_t *fits_find(const int *tags, int count, uint32_t *n);
 uint32_t    fits_count(void);                                /* songs in the tables */
+uint32_t    fits_made(void);                                 /* another number: there is a new table */
 
 /* For many questions one after the other: the songs of the tables as they are now, a row each, and their columns. Any task */
 typedef struct fits_look fits_look_t;

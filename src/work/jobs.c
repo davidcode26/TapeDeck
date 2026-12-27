@@ -543,7 +543,7 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    const bool more = listener_first(print_on, &before) || printer_work(print_on, &before) || listener_work(print_on, &before);
+    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before) || listener_work(print_on, &before);
     power_work(false);
     return more;
 }

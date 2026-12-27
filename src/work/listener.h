@@ -11,6 +11,10 @@
 
 /* One song, or a part of the way to the next; as printer_work */
 bool listener_work(bool (*on)(void *ctx), void *ctx);
+/* The tables alone, before the prints: those of thousands of new songs take hours, and without tables no search by sound finds anything. After a start,
+ * and when much is new. true: it was stopped, and is to go on. And, for any task: have they been brought up to date since the start? */
+bool listener_tables(bool (*on)(void *ctx), void *ctx);
+bool listener_tabled(void);
 /* The song that plays, before all other work: every other song waits for hours while there are thousands of new ones, and its parts are wanted now.
  * listener_first is the workbench's: true: it is at it. The others are for any task: which song; and how many of these have been listened to */
 void listener_want(uint32_t id);

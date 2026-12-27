@@ -126,6 +126,7 @@ static int again(void)
 }
 static uint32_t s_first;
 extern uint32_t s_ear_left, s_ear_open;
+extern bool s_tabled;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
 static int s_halts;
@@ -157,6 +158,10 @@ int main(int n_, char **v_)
     /* ---- a filter, and a list that has no end to ask for */
     put_in("Mood"); OK(sees("Moods") && sees("The feeling that")); tap_text("Moods"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
     OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && a_song());
+    /* a new version: the tables are to be made again. The list says so, and comes by itself when they are there */
+    remove(TD_ROOT "/Tables/fits.grid"); s_tabled = false; ui_find_library_changed(); ui_find_open(); answers(); run(1000); answers(); shot("search_tables");
+    OK(sees("Working out which songs fit") && !sees("Nothing fits") && !sees("Tune "));
+    NEED(fits_update(yes, NULL)); s_tabled = true; run(300); answers(); OK(!sees("Working out") && sees("Tune"));
     const int before = objects(lv_screen_active()); int most = before;
     for (int i = 0; i < 14; i++) { swipe_by(-250); const int n = objects(lv_screen_active()); if (n > most) most = n; } run(1500);
     printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
@@ -167,7 +172,7 @@ int main(int n_, char **v_)
     tap_nth("Crew", 0); answers(); shot("search_artist_open"); OK(a_song()); tap_nth("Crew", 0); answers(); OK(!a_song()); tap_nth("Crew", 0); answers(); OK(a_song());
     add("Album", NULL); OK(sees("Albums") && earlier());
     OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_nth("Crew", 0); answers(); shot("search_albums"); OK(sees("Record"));
-    tap(159, 24); run(250); shot("search_earlier"); OK(seen("Sad", 1, true) && !sees("By artist")); tap_nth("Sad", 0); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
+    tap(159, 24); run(250); shot("search_earlier"); OK(sees("Artists") && seen("Sad", 1, true) && !sees("By artist")); tap_nth("Sad", 0); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
     tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("Artists"));
 
     /* ---- parts: what is sad is orange, the other one small */

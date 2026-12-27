@@ -91,6 +91,7 @@ void hearing_close(void) { OK(!s_now_read); s_opened = 0; }
 static int s_at_once = 1; int hearing_at_once(void) { return s_at_once; }
 static _Atomic int64_t s_now; int64_t esp_timer_get_time(void) { return s_now += 1000; }
 static bool on(void *ctx) { (void)ctx; return s_left < 0 || s_left-- > 0; }
+static bool never(void *ctx) { (void)ctx; return false; }
 static int go(void) { int n = 0; while (listener_work(on, NULL)) OK(++n < 100000); return n; }
 static uint32_t sad(void) { const int t = tags_find("Mood/Sad"); uint32_t n; free(fits_find(&t, 1, &n)); return n; }
 
@@ -159,6 +160,8 @@ int main(void)
     uint32_t done, all;
     mkdir(TD_ROOT, 0775); mkdir(TD_ROOT "/Tables", 0775);
     s_songs = 60; s_scanning = true; OK(!listener_work(on, NULL) && !listener_count(&done, &all)); s_scanning = false;
+    /* the tables come before the prints: whatever waits, on battery too, once, and again when much is new */
+    s_ready = 0; OK(!listener_tabled() && !listener_tables(on, NULL) && listener_tabled() && !s_read); s_ready = 1;
     s_ready = 0; OK(!go() && !s_read && !listener_count(&done, &all));                 /* on battery */
     s_ready = 1;
     /* a message comes: as often as it likes, nothing is lost and nothing counted twice */
@@ -183,6 +186,8 @@ int main(void)
       while (listener_waits(171) && listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 7 && !listener_waits(171)); while (listener_first(on, NULL)) OK(++n < 1000);
       OK(s_read == before + 8 && !listener_left()); sounds_close();
       s_songs = had; s_added = 10; s_ready = 1; }
+    { const char *const grid = TD_ROOT "/Tables/fits.grid"; s_now += 11 * 60 * 1000000ll; s_added++; remove(grid); OK(!sad()); OK(listener_tables(never, NULL) && !sad()); const int before = s_read;
+      OK(!listener_tables(on, NULL) && sad() == fits_count() && sad() > 60 && s_read == before && !s_opened); remove(grid); OK(!listener_tables(on, NULL) && !sad()); s_now += 11 * 60 * 1000000ll; s_added++; OK(!listener_tables(on, NULL) && sad()); }
     s_songs = 1300; s_added = 21; go(); OK(s_read == was + 1240 && fits_count() == 1170 && sounds_open(TD_ROOT) && sounds_count() == 1300); sounds_close();
     lending();
     /* the model fails: it is left alone, and the song isn't written down as one without a sound */
