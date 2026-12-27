@@ -1535,8 +1535,15 @@ find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int 
         const char *genre = library_text(song, LIB_GENRE);
         if (*genre && (out[o].text = strdup(genre))) out[o++].kind = FK_GENRE;
         one_t *one = calloc(1, sizeof *one);
-        if (one && f->fits && p != LIB_NONE && (one->row = get(f->row, p)) != LIB_NONE && fits_look_read(f->fits, tag, TAGS, take_one, one))
+        if (one && f->fits && p != LIB_NONE && (one->row = get(f->row, p)) != LIB_NONE && fits_look_read(f->fits, tag, TAGS, take_one, one)) {
             for (int k = 0; k < TAGS; k++) if (one->v[k] & TAG_FITS) m[e++] = (most_t){ one->v[k] & 0x7f, k };
+        } else if (f->fits && (f->sounds || (f->sounds = sounds_look(f->root)))) {     /* listened to just now: it isn't in the tables yet */
+            uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL), v[TAGS];
+            const tag_facts_t says = { genre, library_text(song, LIB_ALBUM), library_text(song, LIB_ARTIST) };
+            if (rec && tags_of(fits_look_scale(f->fits), rec, &says, v))
+                for (int k = 0; k < TAGS; k++) if (v[k] & TAG_FITS) m[e++] = (most_t){ v[k] & 0x7f, k };
+            free(rec);
+        }
         free(one);
     } else if (ok) {
         set_t s;
@@ -1592,6 +1599,13 @@ bool finder_like(find_term_t *to, uint32_t song, int part)
     if (part >= 0) snprintf(v + n, sizeof v - (size_t)n, "%c%d", FIND_BY, part);
     *to = (find_term_t){ part >= 0 ? FK_PART : FK_LIKE, false, strdup(v) };
     return to->text != NULL;
+}
+bool finder_known(finder_t *f, uint32_t song)
+{
+    if (!f->sounds && !(f->sounds = sounds_look(f->root))) return false;
+    uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL);
+    free(rec);
+    return rec != NULL;
 }
 uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most)
 {

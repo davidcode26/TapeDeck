@@ -21,5 +21,8 @@ uint32_t listener_firsts(void);
 #define LISTENER_ASKED 12
 bool listener_ask(const uint32_t *id, uint32_t n);
 uint32_t listener_left(void);
+/* A song whose parts somebody wants to see: right after what plays, the latest first. false: nothing here may listen now. And is it still to come? */
+bool listener_open(uint32_t id);
+bool listener_waits(uint32_t id);
 /* Any task. How many of the songs are listened to. false: that isn't known, or nothing here listens */
 bool listener_count(uint32_t *done, uint32_t *all);

@@ -121,7 +121,7 @@ static int again(void)
     return done("find after a restart");
 }
 static uint32_t s_first;
-extern uint32_t s_ear_left;
+extern uint32_t s_ear_left, s_ear_open;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
 static int s_halts;
@@ -248,7 +248,9 @@ int main(int n_, char **v_)
 
     /* ---- what sounds like something that nobody has listened to: that comes first, and then there it is */
     tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 250")); run(300); tap(435, s_h - 35); answers();
-    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
+    s_ear_open = 0; tap_text("Tune 250"); answers(); shot("search_parts_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now")); tap_text("Tune 250"); s_ear_open = 0; answers(); OK(!sees("Listening to it now"));
+    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); shot("search_info_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now"));
+    tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
@@ -263,6 +265,9 @@ int main(int n_, char **v_)
     /* only one album is found, and the list is divided by album: its heading opens and closes, and doesn't become a filter */
     tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));
     tap_nth("Record 10", 0); answers(); shot("search_one_closed"); OK(sees("Albums") && sees("Record 10") && !sees("Tune 060") && !sees("REMOVE")); tap_nth("Record 10", 0); answers(); OK(sees("Albums") && sees("Tune 060"));
+
+    /* a header that names nothing yet can go by its i, too */
+    tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Albums", 0, false), &a); tap(s_w - 32, a.y2); } answers(); shot("search_blank_i"); OK(sees("Filter Albums by...") && sees("REMOVE")); tap_text("REMOVE"); answers(); OK(!sees("Albums") && !sees("NEW") && sees("Tune ")); add("Tempo", NULL);
 
     /* ---- the finer kinds are headings in the broad one, each with its icon, and the songs are in those */
     tap_text("NEW"); answers(); add("Mood", NULL); shot("search_broad"); OK(sees("Sad") && !sees(" | Sad"));

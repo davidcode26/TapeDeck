@@ -68,7 +68,8 @@ typedef struct {
 } ear_t;
 static ear_t s_ear[HEARING_MOST];
 static _Atomic int s_borrows;
-static _Atomic uint32_t s_want = LIB_NONE, s_firsts, s_asked[LISTENER_ASKED];         /* asked: and 1; 0: none */
+#define OPENED 4
+static _Atomic uint32_t s_want = LIB_NONE, s_firsts, s_asked[OPENED + LISTENER_ASKED];        /* asked: and 1; 0: none. The first few are those that were opened */
 
 bool listener_count(uint32_t *done, uint32_t *all)
 {
@@ -267,15 +268,30 @@ void listener_want(uint32_t id) { s_want = id; }
 uint32_t listener_firsts(void) { return s_firsts; }
 bool listener_ask(const uint32_t *id, uint32_t n)
 {
-    for (uint32_t i = 0; i < LISTENER_ASKED; i++) s_asked[i] = i < n ? id[i] + 1 : 0;
+    for (uint32_t i = 0; i < LISTENER_ASKED; i++) s_asked[OPENED + i] = i < n ? id[i] + 1 : 0;
     return hearing_may();
 }
 uint32_t listener_left(void)
 {
     uint32_t n = 0;
-    for (int i = 0; i < LISTENER_ASKED; i++) n += s_asked[i] != 0;
+    for (int i = 0; i < LISTENER_ASKED; i++) n += s_asked[OPENED + i] != 0;
     for (int i = 0; i < HEARING_MOST; i++) n += s_ear[i].state != FREE && s_ear[i].first;
     return n;
+}
+bool listener_open(uint32_t id)
+{
+    int at = 0;
+    while (at < OPENED - 1 && s_asked[at] && s_asked[at] != id + 1) at++;
+    for (; at; at--) s_asked[at] = s_asked[at - 1];
+    s_asked[0] = id + 1;
+    return hearing_may();
+}
+bool listener_waits(uint32_t id)
+{
+    for (int i = 0; i < OPENED; i++) if (s_asked[i] == id + 1) return true;
+    const uint64_t song = library_song_key(id);
+    for (int i = 0; i < HEARING_MOST; i++) if (s_ear[i].state != FREE && s_ear[i].first && s_ear[i].song == song) return true;
+    return false;
 }
 /* the next one of them: what plays, then those that were asked for. LIB_NONE: there is none */
 static uint32_t next_first(int *at)
@@ -283,7 +299,7 @@ static uint32_t next_first(int *at)
     const uint32_t id = s_want;
     *at = -1;
     if (id != LIB_NONE) return id;
-    for (int i = 0; i < LISTENER_ASKED; i++) { const uint32_t a = s_asked[i]; if (a) { *at = i; return a - 1; } }
+    for (int i = 0; i < OPENED + LISTENER_ASKED; i++) { const uint32_t a = s_asked[i]; if (a) { *at = i; return a - 1; } }
     return LIB_NONE;
 }
 bool listener_first(bool (*on)(void *), void *ctx)
@@ -314,6 +330,7 @@ bool listener_first(bool (*on)(void *), void *ctx)
         if (mine) mine->first = true;
         uint32_t was = at < 0 ? id : id + 1;                 /* once: what can't be read now has its turn with the others */
         if (at < 0) atomic_compare_exchange_strong(&s_want, &was, LIB_NONE); else atomic_compare_exchange_strong(&s_asked[at], &was, 0);
+        if (skip && at >= 0 && at < OPENED) s_firsts++;      /* there is nothing to wait for */
     }
     for (int i = 0; i < 1000 / WAIT_MS && mine->state == BUSY && on(ctx); i++) vTaskDelay(pdMS_TO_TICKS(WAIT_MS));
     collect();

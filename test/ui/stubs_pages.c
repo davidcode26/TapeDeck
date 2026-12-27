@@ -79,6 +79,9 @@ uint32_t listener_firsts(void) { return s_firsts; }
 uint32_t s_ear_left, listener_left(void);
 uint32_t listener_left(void) { return s_ear_left; }
 bool listener_ask(const uint32_t *id, uint32_t n);
+uint32_t s_ear_open; bool listener_open(uint32_t id), listener_waits(uint32_t id);
+bool listener_open(uint32_t id) { s_ear_open = id; return true; }
+bool listener_waits(uint32_t id) { return id == s_ear_open; }
 bool listener_ask(const uint32_t *id, uint32_t n) { (void)id; s_ear_left = n; return true; }
 bool listener_count(uint32_t *done, uint32_t *all) { *done = *all = 0; return false; }
 NOTHING(player_cover)

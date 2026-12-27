@@ -27,6 +27,7 @@
 
 #define F14    (up_font_14())
 #define C_PLAYS  lv_color_hex(0x4A3416)                       /* the row of the song that plays */
+#define SOON "Listening to it now, this takes a moment..."
 #define C_PLAYS2 lv_color_hex(0x7A5418)                       /* and the part of it */
 #define F20    (&lv_font_montserrat_20)
 #define BAR_H  48
@@ -60,6 +61,7 @@ typedef struct {
     int32_t      h;                                          /* of its info */
     find_part_t *part; int parts; bool part_there, asked;
     find_term_t *about; uint32_t abouts; bool about_there;
+    bool         wants, will, new;                           /* it was opened to see what is only known when it was listened to; that is to come soon */
 } drop_t;
 
 /* A heading and what is under it: more headings, or songs */
@@ -110,6 +112,7 @@ typedef struct {
     /* the answer */
     find_head_t *head; find_part_t *part; find_term_t *about; find_value_t *value; uint32_t *ids;
     uint32_t   count, heard, need; int parts, under; bool asked, ok;            /* need: nothing was found, as so many songs would have to be listened to first */
+    bool       new;                                          /* nobody has listened to the song */
     bool       fine;                                         /* the headings are of the finer kinds */
     bool       again, will;                                  /* again: they had their turn. will: they have it now */
 } job_t;
@@ -194,8 +197,8 @@ static void answer(finder_t *f, job_t *j)
     case J_SONGS: j->ok = (j->ids = finder_songs(f, j->t, j->n, &j->count)) != NULL; break;
     case J_COPIES: j->count = library_files(j->id, &j->ids); j->ok = j->ids != NULL; break;
     case J_TOP:   j->ok = (j->head = finder_heads(f, j->t, 1, (find_kind_t)j->t[0].kind, &j->count)) != NULL; break;
-    case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->ok = true; break;
-    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->ok = true; break;
+    case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part; j->ok = true; break;
+    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->new = j->id != LIB_NONE && !finder_known(f, j->id); j->ok = true; break;
     case J_VALUES: j->value = finder_values(f, j->t, j->n, j->by, j->typed, &j->count); j->ok = true; break;
     case J_UNDER: j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? finder_under(f, j->head, j->count, j->id) : -1; j->ok = true; break;
     case J_PLAY:
@@ -861,6 +864,8 @@ static void drop(row_t *r, uint8_t want)
     drop_t *d = drop_make(g, r->is.i);
     if (!d) return;
     d->show = d->show == want ? S_NONE : want;
+    d->wants = d->show != S_NONE;
+    if (d->new) d->part_there = d->about_there = false;      /* asked again: it may be known by now */
     flip(g->key, r->id, 0, d->show);
     grown(g);
     redo(g, false, r->is.i);
@@ -967,7 +972,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
-    if (lone || (g->top && folds)) {                         /* a tap on it only opens and closes */
+    if (lone || g->top) {                                    /* a tap on one that names something only opens and closes */
         if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
         if (!single(g->term.kind)) word(f, 34, b, false, on_edit, NULL);
         word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
@@ -990,7 +995,7 @@ static void boxes(row_t *r, const drop_t *d, bool out, int w)
     lv_obj_set_scroll_dir(f, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(f, LV_SCROLLBAR_MODE_OFF);
     if (!d || !d->part_there || !d->parts) {
-        up_text(f, 0, 0, 0, F14, C_MUTED, !d || !d->part_there ? "Looking..." : "Its parts are found when it is listened to");
+        up_text(f, 0, 0, 0, F14, C_MUTED, !d || !d->part_there ? "Looking..." : d->will ? SOON : "Its parts are found when it is listened to");
         return;
     }
     for (int i = 0; i < d->parts; i++) {
@@ -1055,6 +1060,7 @@ static int32_t make_song(row_t *r, int x, int w)
     if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
     if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
     tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there, false);
+    if (d && d->about_there && d->will) up_text(f, 0, 0, 0, F14, C_MUTED, SOON);
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
 }
@@ -1974,6 +1980,12 @@ static void songs_of(group_t *g, job_t *j)
         for (uint32_t k = 0; k < g->n; k++) if ((g->id[k] & ~FIND_OUT) == f.song) { drop_t *d = drop_make(g, k); if (d) d->show = f.is; break; }
     }
 }
+static void soon(drop_t *d, const job_t *j)                  /* a song that was opened is listened to next, if nobody has yet */
+{
+    d->will = j->new && (d->wants ? listener_open(j->id) : d->will && listener_waits(j->id));
+    d->wants = false;
+    d->new = j->new;
+}
 static void take_answer(void)
 {
     job_t *j = &s.job;
@@ -2025,13 +2037,13 @@ static void take_answer(void)
             break;
         case J_PARTS: {
             drop_t *d = g ? drop_make(g, j->at) : NULL;
-            if (d) { free(d->part); d->part = j->part; d->parts = j->parts; d->asked = j->asked; d->part_there = true; j->part = NULL; redo(g, false, j->at); }
+            if (d) { free(d->part); d->part = j->part; d->parts = j->parts; d->asked = j->asked; d->part_there = true; j->part = NULL; soon(d, j); redo(g, false, j->at); }
             else if (!g && j->id == s.song) { free(s.part); s.part = j->part; s.parts = j->parts; s.part_of = j->id; j->part = NULL; letter(); }
             break;
         }
         case J_ABOUT: {
             drop_t *d = j->at == UINT32_MAX ? NULL : drop_make(g, j->at);
-            if (d) { d->about = j->about; d->abouts = j->count; d->about_there = true; }
+            if (d) { if (d->about) finder_drop(d->about, (int)d->abouts); free(d->about); d->about = j->about; d->abouts = j->count; d->about_there = true; soon(d, j); }
             else { g->about = j->about; g->abouts = j->count; g->about_there = true; }
             j->about = NULL;
             j->count = 0;
@@ -2079,7 +2091,7 @@ static void forget(group_t *g, uint32_t id)
     for (uint32_t i = 0; i < g->kids; i++) forget(&g->kid[i], id);
     for (uint32_t i = 0; i < g->drops; i++) {
         drop_t *d = &g->drop[i];
-        if (d->at >= g->n || (g->id[d->at] & ~FIND_OUT) != id) continue;
+        if (d->at >= g->n || ((g->id[d->at] & ~FIND_OUT) != id && !d->will)) continue;       /* or one that waits for it */
         if (d->about) finder_drop(d->about, (int)d->abouts);
         free(d->about);
         d->about = NULL;
@@ -2095,7 +2107,7 @@ static void on_timer(lv_timer_t *t)
         s.firsts = listener_firsts();
         s.stale = true;
         s.part_of = LIB_NONE;
-        if (s.song != LIB_NONE) forget(&s.root, s.song);
+        forget(&s.root, s.song);
     }
     if (!s.busy && s.need && s.will) {                       /* what is to be compared is listened to */
         uint32_t left = listener_left();
