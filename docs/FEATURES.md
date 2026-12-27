@@ -384,6 +384,7 @@ default).
 ├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions, "Tape NN Name" once named | mixes saved on the carousel)
 ├── device.txt                         (this deck's name for its files, such as deck-3f2a)
 ├── Sync/<device>/2026-12.tsv          (what was played and recorded, one file a month, §6.7)
+├── Sync/<device>/sounds.bin           (what each song sounds like, about 1.2 KB a song, from the device that listened to it)
 ├── Sync/<device>/songs.tsv            (the IDs of the songs and files, and how each came here, §6.8)
 ├── Tables/songs.tbl, songs.notes     (the library: every song's tags, path, size and date; and what changed since the table was written)
 ├── Tables/titles.tbl, order.tbl, tracks.tbl   (the songs once more: by title, in the order of the shelves, and by song; deleted, they are made again)
@@ -391,6 +392,7 @@ default).
 ├── Tables/same.notes                 (pairs of songs that turned out to be one)
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
 ├── Tables/prints.tbl                 (what each song sounds like, about 11 KB a song; deleted, it is made again, which takes long)
+├── Tables/fits.grid, fits-new.grid   (which songs fit "Sad" or "Bells", a byte for each song and tag; and those that came since. Made of the lines below)
 ├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
@@ -526,6 +528,7 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
 - **Out of the way:** lowest priority, so it goes on while the deck plays and records with whatever they leave. The card has no priorities: `app/disk` counts
   how long it is busy for the background and for the rest, and the background waits when that is more than 70 % together. Labels and deleting still wait for the end of a recording.
 - **Prints** (`work/printer`): with nothing on the list the same task makes the print of each song, for finding copies and for *nearby* (`docs/SYNC.md` §2). The workbench shows how far it is: *Audio prints: 320 of 1085 songs*.
+- **What songs sound like** (`work/listener`, `work/hearing`): once the prints are made, an app listens to each song once, with a model (CLAP) that it brings along, and writes down the parts of the song and how each sounds, about 1.2 KB. Only while the device is plugged in, not hot and not saving power; a song takes a second on an M4 Mac. An iPhone goes on with it at night, on the charger. Of that `lib/fits` fills the tables of which songs fit which of 216 tags. Boards have no model. The screen that searches with it isn't built yet. The workbench shows how far it is: *Listened to 320 of 1085 songs*.
   Copies become one song of the library: plays are counted together and the best file plays. Every file stays, on its album.
 - **Power cuts:** work happens in `/TapeDeck/.jobs/` and moves into place when done; an interrupted job starts again.
 

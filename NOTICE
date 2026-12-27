@@ -27,6 +27,14 @@ Borgerding, Erik de Castro Lopo, Mozilla, Amazon. BSD License, 3 clauses, below;
 its "author" is there the Internet Society, IETF or IETF Trust, and the
 contributors.
 
+CLAP, "larger_clap_music_and_speech"
+(https://huggingface.co/laion/larger_clap_music_and_speech), by LAION
+(https://github.com/LAION-AI/CLAP), licensed under the Apache License, Version
+2.0. It hears what songs sound like. Changed for Tape Deck: only the half that
+hears is used, converted to Core ML and to 8 bits. (Only in the apps; the boards
+have what it found: numbers for a song, and the directions of the tags, which
+were made with its other half.)
+
 FatFs, Copyright (C) 2025, ChaN. Free to use, without any warranty. (Not in the
 iPhone app.)
 

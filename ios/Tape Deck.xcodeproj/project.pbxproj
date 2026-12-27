@@ -114,7 +114,7 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "rm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Demo Songs\" && cp -R \"$DECK_CACHE/Demo Songs\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
+			shellScript = "rm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Demo Songs\" && cp -R \"$DECK_CACHE/Demo Songs\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n[ ! -d \"$DECK_CACHE/Ear8.mlmodelc\" ] || rsync -a --delete \"$DECK_CACHE/Ear8.mlmodelc\" \"$SRCROOT/../models/ear.bin\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
 		};
 		D00000000000000000000005 /* Tape Deck */ = {
 			isa = PBXNativeTarget;
@@ -150,7 +150,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
+				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreML, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
 				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -170,7 +170,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
+				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreML, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
 				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;

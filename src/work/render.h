@@ -6,10 +6,12 @@
  *                    one with a mono stream for each (Ogg Opus mapping family 255).
  *   render_effects   any song ─▶ equalizer, compressor and reverb ─▶ Opus, 16-bit WAV or FLAC, at most stereo.
  *   render_print     any song ─▶ its print (audioprints/print.h), of the first `cap` steps. Writes nothing.
+ *   render_sound     any song ─▶ its parts (songparts/songparts.h), ready for songparts_describe. Of the first 30 minutes. Writes nothing.
  *   render_vocals    any song ─▶ play/vocals ─▶ Opus with two stereo streams, the music and the voice, which add up to the song; with these
  *                    lyrics in it. Only in the apps: elsewhere it is RN_ERR_CODEC. RN_ERR_KIND: it is such a file already.
  *   render_speech    any song ─▶ the noise reduction of soundkit/denoise ─▶ the same three, 16 kHz mono, exactly as long.
  */
+#include "songparts/songparts.h"
 #include "soundkit/effects.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -24,5 +26,6 @@ typedef bool (*rn_tick_t)(void *ctx, uint32_t permille);
 rn_result_t render_convert(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);
 rn_result_t render_effects(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx);
 rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx);      /* RN_ERR_KIND: no sound that has one */
+rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void *ctx);      /* RN_OK: to be destroyed. RN_ERR_KIND as above */
 rn_result_t render_vocals(const char *in, const char *out, const char *words, rn_tick_t tick, void *ctx);
 rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);

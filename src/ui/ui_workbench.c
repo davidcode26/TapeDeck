@@ -9,6 +9,7 @@
 #include "play/player.h"
 #include "play/vocals.h"
 #include "server/server.h"
+#include "work/listener.h"
 #include "work/printer.h"
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
@@ -180,7 +181,9 @@ static void prints_text(lv_timer_t *t)
     char s[64] = "";
     if (!w.scr || w.v != V_JOBS || lv_screen_active() != w.scr) return;
     if (printer_count(&n, &all)) {
+        uint32_t heard, of;
         if (n < all) snprintf(s, sizeof s, "Audio prints: %u of %u songs", (unsigned)n, (unsigned)all);
+        else if (listener_count(&heard, &of) && heard < of) snprintf(s, sizeof s, "Listened to %u of %u songs", (unsigned)heard, (unsigned)of);
         else snprintf(s, sizeof s, "Audio prints of all %u songs are made", (unsigned)all);
     }
     ui_label(w.prints, s);

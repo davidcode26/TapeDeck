@@ -1,0 +1,16 @@
+#pragma once
+/*
+ * The model that hears what a song sounds like (songparts/songparts.h, songparts_model_t). Only the apps have one (TD_HEARING, mac/hearing.m), and only
+ * if they were built with it: it is 68 MB, and not in the project's repository. A board gets what they found (lib/sounds.h).
+ */
+#include "songparts/songparts.h"
+
+#ifdef TD_HEARING
+bool hearing_ready(void);                                    /* there is one, and it may work now: plugged in, not hot, not saving power. Any task */
+const songparts_model_t *hearing_open(void);                 /* takes some seconds the first time. NULL: it can't be had. For one task */
+void hearing_close(void);                                    /* gives its memory back */
+#else
+static inline bool hearing_ready(void) { return false; }
+static inline const songparts_model_t *hearing_open(void) { return NULL; }
+static inline void hearing_close(void) { }
+#endif

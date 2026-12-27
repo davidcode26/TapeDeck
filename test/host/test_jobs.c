@@ -179,6 +179,7 @@ static int crash_test(int argc, char **argv)
     return 0;
 }
 
+int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
 int main(int argc, char **argv)
 {
     if (argc > 1) return crash_test(argc, argv);

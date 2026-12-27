@@ -503,49 +503,47 @@ rn_result_t render_vocals(const char *in, const char *out, const char *words, rn
     return render_song(in, out, RN_TO_OPUS, 0, NULL, true, words, tick, ctx);
 }
 
-/* ---- prints ---- */
-typedef struct { tones_t *t; uint8_t *steps; int cap, n; uint8_t in_ch, ch; cm_t cm; int16_t *mixed; size_t mixed_cap; bool bad; } printjob_t;
+/* ---- the sound of a song, for whoever wants to know something about it ---- */
+typedef enum { LS_MORE, LS_ENOUGH, LS_NO_MEM } listen_t;
+typedef struct {
+    bool     (*begin)(void *arg, uint32_t rate, int ch);     /* false: no memory */
+    listen_t (*feed)(void *arg, const int16_t *pcm, size_t n);
+    void *arg;
+    uint8_t in_ch, ch;                                       /* what it gets has one channel or two */
+    cm_t cm;
+    int16_t *mixed;
+    size_t mixed_cap;
+    listen_t now;
+} listenjob_t;
 
-static void print_tone(void *arg, uint32_t n, const float v[TONES])
+static void listen_take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
 {
-    printjob_t *j = arg;
-    if (n % TONES_STEP || n / TONES_STEP >= (uint32_t)j->cap) return;
-    print_pack(v, j->steps + n / TONES_STEP * PRINT_STEP);
-    j->n = (int)(n / TONES_STEP) + 1;
-}
-
-static void print_take(void *ctx, int16_t *pcm, size_t n, uint8_t ch)
-{
-    printjob_t *j = ctx;
-    if (j->bad || ch != j->in_ch) return;
+    listenjob_t *j = ctx;
+    if (j->now != LS_MORE || ch != j->in_ch) return;
     if (ch != j->ch) {
         if (n > j->mixed_cap) {
             int16_t *b = heap_caps_realloc(j->mixed, n * j->ch * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-            if (!b) { j->bad = true; return; }
+            if (!b) { j->now = LS_NO_MEM; return; }
             j->mixed = b;
             j->mixed_cap = n;
         }
         cm_run(&j->cm, pcm, n, j->mixed);
         pcm = j->mixed;
     }
-    tones_feed(j->t, pcm, n);
+    j->now = j->feed(j->arg, pcm, n);
 }
 
-rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
+static rn_result_t listen_to(const char *in, listenjob_t *j, rn_tick_t tick, void *ctx)
 {
     enum { FRAME = MEDIA_FRAME_MAX };
-    printjob_t *j = calloc(1, sizeof *j);
     media_info_t *mi = malloc(sizeof *mi);
     decoder_t dec = { 0 };
     uint8_t *frame = ps_malloc(FRAME);
-    *n = 0;
-    media_reader_t *r = j && mi && frame ? mr_open(in, mi) : NULL;
-    rn_result_t rc = j && mi && frame ? RN_ERR_READ : RN_ERR_MEM;
+    media_reader_t *r = mi && frame ? mr_open(in, mi) : NULL;
+    rn_result_t rc = mi && frame ? RN_ERR_READ : RN_ERR_MEM;
     if (!r) goto done;
     rc = RN_ERR_KIND;
     if (!mi->channels || mi->sample_rate < 8000 || mi->sample_rate > 192000) goto done;
-    j->steps = steps;
-    j->cap = cap;
     j->in_ch = mi->channels;
     j->ch = mi->channels > 2 ? 2 : mi->channels;
     if (j->ch != j->in_ch) {
@@ -556,23 +554,80 @@ rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tic
     rc = RN_ERR_CODEC;
     if (!decoder_open(&dec, mi)) goto done;
     rc = RN_ERR_MEM;
-    if (!(j->t = tones_create(mi->sample_rate, j->ch, print_tone, j))) goto done;
+    if (!j->begin(j->arg, mi->sample_rate, j->ch)) goto done;
     size_t len;
     uint32_t samples;
-    int got, bad = 0;
-    while (j->n < cap && (got = mr_read(r, frame, FRAME, &len, &samples)) == 1) {
+    int got = 1, bad = 0;
+    while (j->now == LS_MORE && (got = mr_read(r, frame, FRAME, &len, &samples)) == 1) {
         if (!tick(ctx, 0)) { rc = RN_STOPPED; goto done; }
-        if ((len > FRAME || decoder_run(&dec, frame, len, print_take, j) < 0) && ++bad > 50) { rc = RN_ERR_CODEC; j->n = 0; goto done; }
-        if (j->bad) goto done;
+        if ((len > FRAME || decoder_run(&dec, frame, len, listen_take, j) < 0) && ++bad > 50) { rc = RN_ERR_CODEC; goto done; }
     }
-    rc = j->n < cap && got < 0 ? RN_ERR_READ : RN_OK;
-    *n = j->n;
+    rc = j->now == LS_NO_MEM ? RN_ERR_MEM : got < 0 ? RN_ERR_READ : RN_OK;
 done:
-    if (j) { tones_destroy(j->t); heap_caps_free(j->mixed); }
+    heap_caps_free(j->mixed);
     decoder_free(&dec);
     mr_close(r);
     heap_caps_free(frame);
     free(mi);
-    free(j);
+    return rc;
+}
+
+/* its print */
+typedef struct { tones_t *t; uint8_t *steps; int cap, n; } printjob_t;
+static void print_tone(void *arg, uint32_t n, const float v[TONES])
+{
+    printjob_t *j = arg;
+    if (n % TONES_STEP || n / TONES_STEP >= (uint32_t)j->cap) return;
+    print_pack(v, j->steps + n / TONES_STEP * PRINT_STEP);
+    j->n = (int)(n / TONES_STEP) + 1;
+}
+static bool print_begin(void *arg, uint32_t rate, int ch) { printjob_t *j = arg; return (j->t = tones_create(rate, ch, print_tone, j)) != NULL; }
+static listen_t print_feed(void *arg, const int16_t *pcm, size_t n) { printjob_t *j = arg; tones_feed(j->t, pcm, n); return j->n < j->cap ? LS_MORE : LS_ENOUGH; }
+
+rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
+{
+    printjob_t j = { .steps = steps, .cap = cap };
+    listenjob_t *l = calloc(1, sizeof *l);
+    *n = 0;
+    if (!l) return RN_ERR_MEM;
+    l->begin = print_begin;
+    l->feed = print_feed;
+    l->arg = &j;
+    const rn_result_t rc = listen_to(in, l, tick, ctx);
+    if (rc == RN_OK || rc == RN_ERR_READ) *n = j.n;
+    tones_destroy(j.t);
+    free(l);
+    return rc;
+}
+
+/* its parts, and what the model wants to hear of them */
+#define SOUND_LONG 1800                                      /* s. A longer one is a whole evening, and nobody looks for what it sounds like at the end */
+typedef struct { songparts_t *s; uint64_t left; } soundjob_t;
+static bool sound_begin(void *arg, uint32_t rate, int ch)
+{
+    soundjob_t *j = arg;
+    j->left = (uint64_t)rate * SOUND_LONG;
+    return (j->s = songparts_create(rate, ch)) != NULL && songparts_spectra(j->s);
+}
+static listen_t sound_feed(void *arg, const int16_t *pcm, size_t n)
+{
+    soundjob_t *j = arg;
+    if (n > j->left) n = (size_t)j->left;
+    j->left -= n;
+    return !songparts_feed(j->s, pcm, n) ? LS_NO_MEM : j->left ? LS_MORE : LS_ENOUGH;
+}
+rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void *ctx)
+{
+    soundjob_t j = { 0 };
+    listenjob_t *l = calloc(1, sizeof *l);
+    *out = NULL;
+    if (!l) return RN_ERR_MEM;
+    l->begin = sound_begin;
+    l->feed = sound_feed;
+    l->arg = &j;
+    const rn_result_t rc = listen_to(in, l, tick, ctx);
+    if (rc == RN_OK) *out = j.s;
+    else songparts_destroy(j.s);
+    free(l);
     return rc;
 }

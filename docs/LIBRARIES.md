@@ -96,6 +96,6 @@ The two finders, the station finder and the JSON reader belong together. One lib
 7. **The network parts that were ready:** done, as the component [NetKit](../components/netkit/README.md): sealed messages, waking a board over Bluetooth LE, and Wi-Fi only while needed.
 8. **Song IDs:** done, as the component [SongID](../components/songid/README.md). Search, history and the prints' files wait for the library, which is being rebuilt on StreamDB.
 9. **Bonjour without Bonjour:** done, as the component [MiniMDNS](../components/minimdns/README.md).
-10. **Parts of a song:** the component [SongParts](../components/songparts/README.md) finds them, and has a model describe them, which the app brings along. The tables for searching come next.
+10. **Parts of a song:** the component [SongParts](../components/songparts/README.md) finds them, and has a model describe them, which the app brings along. The app keeps the records and fills tables with them (`lib/sounds`, `lib/tags`, `lib/fits`).
 
 **How:** each piece becomes a folder in `components/` first, with its own header, README, tests and an example, and the deck uses it from there. That shows whether it really stands alone. A repository of its own can follow, and the [ESP component registry](https://components.espressif.com) then lists it for others.

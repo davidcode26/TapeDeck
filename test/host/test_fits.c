@@ -1,0 +1,93 @@
+/* What songs sound like, kept by several devices, and the tables of which songs fit which tags: new songs, other genres, songs that went, a record
+ * cut short by the power, damaged files. The songs are made of the tags' own directions, so what they should fit is known */
+#include "lib/fits.h"
+#include "lib/library.h"
+#include "lib/sounds.h"
+#include "lib/tags.h"
+#include "songparts/record.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+#define OK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
+
+/* ---- the library: files 1 … s_songs, ids from 100 on */
+enum { MOST = 6000 };
+static int s_songs; static bool s_gone[MOST + 1]; static const char *s_genre[MOST + 1];
+static uint64_t file_of(int k) { return 0x9e3779b97f4a7c15ull * (uint64_t)k; }
+uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { for (int k = from < 100 ? 1 : (int)from - 99; k <= s_songs; k++) if (!s_gone[k]) { *file = file_of(k); *ms = 200000 + (uint32_t)k; return (uint32_t)k + 99; } return LIB_NONE; }
+const char *library_text(uint32_t id, lib_text_t what) { return what == LIB_GENRE && s_genre[id - 99] ? s_genre[id - 99] : ""; }
+uint32_t library_of_file(uint64_t file) { for (int k = 1; k <= s_songs; k++) if (file_of(k) == file) return s_gone[k] ? LIB_NONE : (uint32_t)k + 99; return LIB_NONE; }
+
+static uint32_t s_seed = 5; static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
+static int s_sad, s_bells, s_rock;
+/* one or two sounds, most of it the one that is wanted. like: a tag, -1 for none */
+static uint8_t *record(int like, size_t *size)
+{
+    float x[2][SONGPARTS_SOUND];
+    for (int i = 0; i < SONGPARTS_SOUND; i++) { x[0][i] = 40 * chance(); x[1][i] = 40 * chance(); if (like >= 0) x[0][i] += .8f * (float)TAG_WAY[TAG_RULE[like].way][i]; }
+    const songparts_part_t p[2] = { { .from = 0, .to = 150 }, { .from = 150, .to = 200, .letter = 1 } };
+    uint8_t *r = songparts_record_make(TAG_MODEL, p, (int[]){ 0, 1 }, 2, x[0], 2, size);
+    OK(r && songparts_record_ok(r, *size));
+    return r;
+}
+static int kind_of(int k) { return k % 10 == 3 ? s_sad : k % 10 == 7 ? s_bells : -1; }
+static void hear(int from, int to) { for (int k = from; k <= to; k++) { size_t n; uint8_t *r = record(kind_of(k), &n); OK(sounds_add(file_of(k), 200000 + (uint32_t)k, TAG_MODEL, r, n)); free(r); } }
+
+static int s_left = -1; static bool on(void *ctx) { (void)ctx; return s_left < 0 || s_left-- > 0; }
+static uint32_t find(int tag, uint32_t *of_kind) { uint32_t n; fits_hit_t *h = fits_find(&tag, 1, &n); OK(h); *of_kind = 0; for (uint32_t i = 0; i < n; i++) { *of_kind += kind_of((int)h[i].id - 99) == tag; OK(!i || h[i].like <= h[i - 1].like); } free(h); return n; }
+static bool among(int tag, int k) { uint32_t n; bool is = false; fits_hit_t *h = fits_find(&tag, 1, &n); OK(h); for (uint32_t i = 0; i < n; i++) is |= h[i].id == (uint32_t)k + 99; free(h); return is; }
+static char s_at[200]; static const char *at(int d, const char *f) { static char p[4][300]; static int i; i = (i + 1) % 4; snprintf(p[i], sizeof *p, "%s/%d%s", s_at, d, f); return p[i]; }
+static long size_of(const char *p) { struct stat st; return stat(p, &st) ? -1 : (long)st.st_size; }
+static void scribble(const char *p, long where, const char *what, size_t n) { FILE *f = fopen(p, "r+b"); OK(f); OK(!fseek(f, where, where < 0 ? SEEK_END : SEEK_SET)); OK(fwrite(what, 1, n, f) == n); OK(!fclose(f)); }
+
+int main(int argc, char **argv)
+{
+    OK(argc == 2); snprintf(s_at, sizeof s_at, "%s", argv[1]);
+    for (int d = 0; d < 2; d++) { mkdir(at(d, ""), 0775); mkdir(at(d, "/Tables"), 0775); FILE *f = fopen(at(d, "/device.txt"), "wb"); OK(f); fprintf(f, "dev-%d\n", d); fclose(f); }
+    s_sad = tags_find("Mood/Sad"); s_bells = tags_find("Instrument/Percussion/Bells"); s_rock = tags_find("Style/Rock"); OK(s_sad >= 0 && s_bells >= 0 && s_rock >= 0 && tags_find("Mood/Purple") < 0 && !tags_path(TAGS));
+
+    /* ---- the records */
+    OK(sounds_open(at(0, ""))); OK(!sounds_count()); hear(1, 20); OK(sounds_count() == 20);
+    bool none; size_t n, m; uint8_t *r, *q = record(s_sad, &n);
+    OK(sounds_add(77, 5, TAG_MODEL, NULL, 0) && sounds_has(77, 5, TAG_MODEL, &none) && none && !sounds_get(77, 5, TAG_MODEL) && !sounds_has(77, 6, TAG_MODEL, NULL) && !sounds_has(77, 5, TAG_MODEL + 1, NULL));
+    OK(sounds_add(file_of(4), 200004, TAG_MODEL, q, n)); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_count() == 21);      /* the later one */
+    OK(!sounds_add(1, 1, TAG_MODEL, q, n - 1));                                        /* no record */
+    sounds_close(); OK(sounds_open(at(0, "")) && sounds_count() == 21); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_has(77, 5, TAG_MODEL, &none) && none); sounds_close();
+    /* the power goes while one is written: after any number of bytes. The ones before and after it stay */
+    const long whole = size_of(at(0, "/Sync/dev-0/sounds.bin"));
+    for (long cut = whole + 1; cut < whole + 32 + (long)n; cut += cut < whole + 40 ? 1 : 97) {
+        OK(sounds_open(at(0, "")) && sounds_add(500, 1, TAG_MODEL, q, n)); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.bin"), cut));
+        OK(sounds_open(at(0, "")) && sounds_count() == 21 && !sounds_has(500, 1, TAG_MODEL, NULL)); OK(sounds_add(501, 1, TAG_MODEL, q, n) && sounds_add(502, 1, TAG_MODEL, q, n)); sounds_close();
+        OK(sounds_open(at(0, ""))); OK(sounds_count() == 23); r = sounds_get(501, 1, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r); free(r); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.bin"), whole));
+    }
+    /* another device's come along; this one's own count more than theirs, and any more than none */
+    OK(sounds_open(at(1, ""))); OK(sounds_add(77, 5, TAG_MODEL, q, n) && sounds_add(78, 5, TAG_MODEL, q, n)); uint8_t *o = record(-1, &m); OK(sounds_add(file_of(4), 200004, TAG_MODEL, o, m)); sounds_close();
+    char c[900]; snprintf(c, sizeof c, "cp -r '%s' '%s'", at(1, "/Sync/dev-1"), at(0, "/Sync/")); OK(!system(c));
+    OK(sounds_open(at(0, "")) && sounds_count() == 22 && sounds_has(77, 5, TAG_MODEL, &none) && !none); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(78, 5, TAG_MODEL); OK(r); free(r);
+    /* damaged in the middle: that one isn't given out */
+    scribble(at(0, "/Sync/dev-1/sounds.bin"), -200, "xyz", 3); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r); free(r); sounds_close();
+    free(q); free(o); snprintf(c, sizeof c, "rm -r '%s'", at(0, "/Sync")); OK(!system(c));
+
+    /* ---- the tables */
+    fits_init(at(0, "")); OK(sounds_open(at(0, ""))); uint32_t all, good; OK(!fits_find(&s_sad, 1, &all));
+    s_songs = 100; OK(fits_update(on, NULL) && !fits_count()); hear(1, 100); OK(fits_update(on, NULL) && fits_count() == 100);        /* by the scale of a large library */
+    s_songs = 3000; hear(101, 3000); s_left = 200; OK(!fits_update(on, NULL)); s_left = -1; OK(fits_count() == 100 && fits_update(on, NULL) && fits_count() == 3000);
+    all = find(s_sad, &good); printf("sad: %u, of them really %u of 300\n", all, good); OK(good > 270 && all < 500);
+    all = find(s_bells, &good); printf("bells: %u, really %u of 300\n", all, good); OK(good > 150 && all < 220);
+    { const int two[2] = { s_sad, s_bells }; fits_hit_t *h = fits_find(two, 2, &all); OK(h && all < 60); free(h); }
+    /* nothing new: nothing is written */
+    const long big = size_of(at(0, "/Tables/fits.grid")); OK(size_of(at(0, "/Tables/fits-new.grid")) < 0 && fits_update(on, NULL) && size_of(at(0, "/Tables/fits-new.grid")) < 0);
+    /* some new ones, another genre, and one that went: beside it */
+    s_songs = 3040; hear(3001, 3040); OK(!among(s_rock, 11)); s_genre[11] = "Hard Rock"; s_gone[13] = true; OK(among(s_sad, 23) && fits_update(on, NULL) && fits_count() == 3039);
+    OK(size_of(at(0, "/Tables/fits.grid")) == big && size_of(at(0, "/Tables/fits-new.grid")) > 0 && among(s_rock, 11) && !among(s_sad, 13) && among(s_sad, 3033) && among(s_sad, 23)); s_genre[11] = NULL; OK(fits_update(on, NULL) && !among(s_rock, 11));
+    { fits_hit_t *h = fits_find(&s_sad, 1, &all); OK(h); for (uint32_t i = 0; i < all; i++) for (uint32_t k = 0; k < i; k++) OK(h[i].id != h[k].id); free(h); }
+    /* many: all of it anew */
+    s_songs = 3600; hear(3041, 3600); OK(fits_update(on, NULL) && fits_count() == 3599 && size_of(at(0, "/Tables/fits.grid")) > big && size_of(at(0, "/Tables/fits-new.grid")) < 0 && !among(s_sad, 13));
+    /* damaged, or gone: made again */
+    scribble(at(0, "/Tables/fits.grid"), 3, "????", 4); OK(!fits_find(&s_sad, 1, &all)); OK(fits_update(on, NULL) && among(s_sad, 23)); remove(at(0, "/Tables/fits.grid")); OK(fits_update(on, NULL) && among(s_sad, 23) && fits_count() == 3599);
+    sounds_close(); printf("fits: OK\n"); return 0;
+}

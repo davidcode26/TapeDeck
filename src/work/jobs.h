@@ -7,7 +7,7 @@
  * One task of the lowest priority works through it. The list belongs to that task: the functions here
  * put a message in its queue and return, and jobs_list hands out a copy. It works while the deck plays and
  * records, with what the processor has left, and waits only while the card is busy (app/disk.h).
- * With nothing on the list it makes the prints of the songs (work/printer.h).
+ * With nothing on the list it makes the prints of the songs (work/printer.h), and then it listens to them (work/listener.h).
  *
  * Nothing is lost by a power cut: the list is on the card, output is written to /TapeDeck/.jobs and
  * moved next to its source only when complete, and a source is deleted last of all.

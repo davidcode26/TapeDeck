@@ -16,6 +16,7 @@
 #include "mac.h"
 #include "audiofiles/media_read.h"
 #include "ui/ui.h"
+#include "work/listener.h"
 #include "work/printer.h"
 
 #define MARK @"import.folder"                           /* the bookmark of the folder that is being taken in */
@@ -33,7 +34,11 @@ static void note(const char *m) { if (mac_ready) ui_note(m); }       /* started 
 static CFAbsoluteTime s_scanned;
 static void scan(void) { if (mac_ready) { s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
 /* Asks iOS to start the app again for this when the iPhone is on the charger and has a network: when, and for how long, is its choice */
-static bool unprinted(void) { uint32_t done, all; return mac_ready && printer_count(&done, &all) && done < all; }      /* songs wait for their AudioPrint */
+static bool unprinted(void)                             /* songs wait for their AudioPrint, or to be listened to */
+{
+    uint32_t done, all;
+    return mac_ready && ((printer_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all));
+}
 static void later(void)
 {
     if (![NSUserDefaults.standardUserDefaults dataForKey:MARK] && !unprinted()) return;

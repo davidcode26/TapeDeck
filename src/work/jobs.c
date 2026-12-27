@@ -11,6 +11,7 @@
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "audiofiles/tag_edit.h"
+#include "work/listener.h"
 #include "work/printer.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -542,7 +543,7 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    const bool more = printer_work(print_on, &before);
+    const bool more = printer_work(print_on, &before) || listener_work(print_on, &before);
     power_work(false);
     return more;
 }
