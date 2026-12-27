@@ -11,5 +11,10 @@
 
 /* One song, or a part of the way to the next; as printer_work */
 bool listener_work(bool (*on)(void *ctx), void *ctx);
+/* The song that plays, before all other work: every other song waits for hours while there are thousands of new ones, and its parts are wanted now.
+ * listener_first is the workbench's: true: it is at it. The others are for any task: which song; and how many of these have been listened to */
+void listener_want(uint32_t id);
+bool listener_first(bool (*on)(void *ctx), void *ctx);
+uint32_t listener_firsts(void);
 /* Any task. How many of the songs are listened to. false: that isn't known, or nothing here listens */
 bool listener_count(uint32_t *done, uint32_t *all);

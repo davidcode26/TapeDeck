@@ -61,12 +61,14 @@ typedef struct {
     uint32_t id;
     uint64_t song;
     const songparts_model_t *m;
+    bool     first;                                          /* it plays */
     end_t    end;
     uint8_t *rec;
     size_t   size;
 } ear_t;
 static ear_t s_ear[HEARING_MOST];
 static _Atomic int s_borrows;
+static _Atomic uint32_t s_want = LIB_NONE, s_firsts;
 
 bool listener_count(uint32_t *done, uint32_t *all)
 {
@@ -145,13 +147,13 @@ static bool list(lib_t now, bool (*on)(void *), void *ctx)
 
 /* ---- one song, in a task of its own ---- */
 static bool tick(void *ctx, uint32_t permille) { (void)ctx; (void)permille; return true; }
-static bool go_on(void *arg) { (void)arg; return hearing_ready(); }
+static bool go_on(void *arg) { return ((ear_t *)arg)->first ? hearing_may() : hearing_ready(); }
 static bool borrow(ear_t *e, char path[DECKS_PATH])
 {
     char to[DECKS_PATH];
     snprintf(to, sizeof to, BORROWED "/%d", (int)(e - s_ear));
     while (atomic_fetch_add(&s_borrows, 1) >= DECKS_BORROW) { atomic_fetch_sub(&s_borrows, 1); vTaskDelay(pdMS_TO_TICKS(WAIT_MS)); }
-    const bool ok = decks_borrow(e->id, to, path, go_on, NULL);
+    const bool ok = decks_borrow(e->id, to, path, go_on, e);
     atomic_fetch_sub(&s_borrows, 1);
     return ok;
 }
@@ -195,11 +197,25 @@ static void collect(void)                                    /* sounds are open 
             if (sounds_add(e->song, 0, TAG_MODEL, e->rec, e->size)) l.heard++;
             else ESP_LOGW(TAG, "%u: what it sounds like wasn't kept", (unsigned)e->id);
         }
+        if (e->first) s_firsts++;
+        e->first = false;
         free(e->rec);
         e->rec = NULL;
         e->state = FREE;
     }
     count();
+}
+/* false: no memory for its task */
+static bool start(ear_t *e, uint32_t id, uint64_t song, bool first)
+{
+    if (!e->task && xTaskCreatePinnedToCoreWithCaps(ear_task, "ear_song", STACK, e, 1, &e->task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { e->task = NULL; return false; }
+    if (!l.since) l.since = esp_timer_get_time();
+    e->id = id;
+    e->song = song;
+    e->first = first;
+    e->state = BUSY;
+    xTaskNotifyGive(e->task);
+    return true;
 }
 /* false: enough for now, there may be a message */
 static bool hand_out(void)
@@ -216,12 +232,7 @@ static bool hand_out(void)
             if (!skip && library_lent(id) && !decks_here(id)) skip = l.missed = true;
             if (skip) { if (++looked == 1024) { count(); return false; } continue; }
             if (!(e->m = hearing_open())) { give_up(); return true; }
-            if (!e->task && xTaskCreatePinnedToCoreWithCaps(ear_task, "ear_song", STACK, e, 1, &e->task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { e->task = NULL; return true; }
-            if (!l.since) l.since = esp_timer_get_time();
-            e->id = id;
-            e->song = song;
-            e->state = BUSY;
-            xTaskNotifyGive(e->task);
+            if (!start(e, id, song, false)) return true;
         }
     }
     count();
@@ -250,6 +261,39 @@ static void begin(void)
         any = p[0] && remove(p) == 0;
     }
     l.begun = true;
+}
+
+void listener_want(uint32_t id) { s_want = id; }
+uint32_t listener_firsts(void) { return s_firsts; }
+bool listener_first(bool (*on)(void *), void *ctx)
+{
+    uint32_t id = s_want;
+    ear_t *mine = NULL;
+    for (int i = 0; i < HEARING_MOST; i++) if (s_ear[i].state != FREE && s_ear[i].first) mine = &s_ear[i];
+    if (!mine && (id == LIB_NONE || l.broken || !hearing_may())) return false;
+    lib_status_t st;
+    library_status(&st);
+    if (st.scanning) return false;
+    if (!l.begun) begin();
+    if (!sounds_open(TD_ROOT)) return false;
+    collect();
+    if (!mine) {
+        const uint64_t song = library_song_key(id);
+        bool skip = !song || sounds_has(song, TAG_MODEL, NULL) || (library_lent(id) && !decks_here(id));
+        for (int i = 0; !skip && i < HEARING_MOST; i++) if (s_ear[i].state != FREE && s_ear[i].song == song) mine = &s_ear[i];
+        for (int i = 0; !skip && !mine && i < HEARING_MOST; i++) {               /* beside those that are being listened to, if need be */
+            if (s_ear[i].state != FREE) continue;
+            if (!(s_ear[i].m = hearing_open())) { give_up(); return false; }
+            if (start(&s_ear[i], id, song, true)) mine = &s_ear[i];
+        }
+        if (!skip && !mine) return false;                    /* no room: again when one is done */
+        if (mine) mine->first = true;
+        atomic_compare_exchange_strong(&s_want, &id, LIB_NONE);                  /* once: what can't be read now has its turn with the others */
+        if (skip) return false;
+    }
+    for (int i = 0; i < 1000 / WAIT_MS && mine->state == BUSY && on(ctx); i++) vTaskDelay(pdMS_TO_TICKS(WAIT_MS));
+    collect();
+    return true;
 }
 
 bool listener_work(bool (*on)(void *), void *ctx)

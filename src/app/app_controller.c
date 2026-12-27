@@ -46,6 +46,7 @@
 #include "bt/bt_known.h"
 #include "lib/lyrics.h"
 #include "work/jobs.h"
+#include "work/listener.h"
 #include "bt/bt_mic.h"
 #include "app/rec_lamp.h"
 #include "board/board.h"
@@ -1294,6 +1295,7 @@ static void handle(int32_t id, void *data)
         }
         app_station_set(NULL);
         s_last_id = s_rest = np->id;
+        listener_want(np->id);                                /* what it sounds like is wanted now */
         s_last_ms = 0;
         s_kept = false;
         if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */

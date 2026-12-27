@@ -6,12 +6,14 @@
 #include "songparts/songparts.h"
 
 #ifdef TD_HEARING
-bool hearing_ready(void);                                    /* there is one, and it may work now: plugged in, not hot, not saving power. Any task */
+bool hearing_may(void);                                      /* there is one, and one song won't hurt: not hot, not saving power. Any task */
+bool hearing_ready(void);                                    /* there is one, and it may work for hours: plugged in, too. Any task */
 const songparts_model_t *hearing_open(void);                 /* takes some seconds the first time. NULL: it can't be had. For one task */
 void hearing_close(void);                                    /* gives its memory back; when nobody hears any more */
 int hearing_at_once(void);                                   /* so many songs at a time are fastest. The model's hear may be called from as many tasks */
 #define HEARING_MOST 6
 #else
+static inline bool hearing_may(void) { return false; }
 static inline bool hearing_ready(void) { return false; }
 static inline const songparts_model_t *hearing_open(void) { return NULL; }
 static inline void hearing_close(void) { }

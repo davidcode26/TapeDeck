@@ -48,7 +48,7 @@ static bool plugged(void)
 #endif
 }
 
-bool hearing_ready(void)
+bool hearing_may(void)
 {
     if (@available(macOS 15, iOS 18, *)) {
         static dispatch_once_t once;
@@ -57,7 +57,7 @@ bool hearing_ready(void)
         if (!there) return false;
         @autoreleasepool {
             NSProcessInfo *p = NSProcessInfo.processInfo;
-            return plugged() && !p.lowPowerModeEnabled && p.thermalState <= NSProcessInfoThermalStateFair;
+            return !p.lowPowerModeEnabled && p.thermalState <= NSProcessInfoThermalStateFair;
         }
     }
     return false;
@@ -111,6 +111,7 @@ const songparts_model_t *hearing_open(void)
     return &s_m;
 }
 /* Measured on a Mac with an M4 Pro: 1 at a time 70 songs a minute, 2: 110, 4: 150, 6: 175, 8 and 12: 180. A phone would only get hot */
+bool hearing_ready(void) { return plugged() && hearing_may(); }
 int hearing_at_once(void)
 {
 #if TARGET_OS_IPHONE

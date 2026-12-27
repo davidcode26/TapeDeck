@@ -82,7 +82,8 @@ uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *
     return songparts_record_make(m->version, &p, (int[]){ 0 }, 1, x, 1, size);
 }
 static bool hear(void *arg, const float *s, float *v) { (void)arg; (void)s; v[0] = 1; return s_works; }
-bool hearing_ready(void) { return s_ready; }
+static _Atomic int s_may = 1; bool hearing_may(void) { return s_may; }
+bool hearing_ready(void) { return s_ready && s_may; }
 const songparts_model_t *hearing_open(void) { static const songparts_model_t m = { .hear = hear, .dim = 2, .version = TAG_MODEL }; s_opened = 1; return &m; }
 void hearing_close(void) { OK(!s_now_read); s_opened = 0; }
 static int s_at_once = 1; int hearing_at_once(void) { return s_at_once; }
@@ -163,7 +164,15 @@ int main(void)
     go(); OK(listener_count(&done, &all) && done == 60 && all == 60 && s_read >= 60 && !s_opened && fits_count() == 54 && sad() == 54);
     const int was = s_read; go(); go(); OK(s_read == was);                             /* each once */
     s_songs = 70; s_added = 10; s_ready = 0; go(); OK(s_read == was && fits_count() == 54); s_ready = 1; go(); OK(s_read == was + 10 && fits_count() == 63 && sad() == 63);
-    s_songs = 1300; go(); OK(s_read == was + 1240 && fits_count() == 1170 && sounds_open(TD_ROOT) && sounds_count() == 1300); sounds_close();
+    /* the song that plays: at once, though a hundred others wait, and on battery too; each once, and not if it is too hot */
+    { const int before = s_read, had = s_songs; const uint32_t firsts = listener_firsts(); s_songs = 170; s_added = 20; s_ready = 0;
+      listener_want(155); int n = 0; while (listener_first(on, NULL)) OK(++n < 1000);
+      OK(s_read == before + 1 && listener_firsts() == firsts + 1 && sounds_open(TD_ROOT) && sounds_has(library_song_key(155), TAG_MODEL, NULL)); sounds_close();
+      listener_want(155); OK(!listener_first(on, NULL) && s_read == before + 1);
+      s_may = 0; listener_want(156); OK(!listener_first(on, NULL) && s_read == before + 1); s_may = 1; while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 2);
+      listener_want(159); while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 3 && !listener_first(on, NULL));      /* it can't be read: once */
+      s_songs = had; s_added = 10; s_ready = 1; }
+    s_songs = 1300; s_added = 21; go(); OK(s_read == was + 1240 && fits_count() == 1170 && sounds_open(TD_ROOT) && sounds_count() == 1300); sounds_close();
     lending();
     /* the model fails: it is left alone, and the song isn't written down as one without a sound */
     s_songs = 2200; s_works = 0; const int then = s_read; go(); go(); OK(s_read == then + 1 && !listener_count(&done, &all) && sounds_open(TD_ROOT) && !sounds_has(library_song_key(2199), TAG_MODEL, NULL));

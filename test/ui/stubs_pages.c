@@ -74,6 +74,8 @@ uint32_t s_printed, s_toprint;
 bool printer_count(uint32_t *done, uint32_t *all);
 bool printer_count(uint32_t *done, uint32_t *all) { *done = s_printed; *all = s_toprint; return s_toprint != 0; }
 bool listener_count(uint32_t *done, uint32_t *all);
+uint32_t s_firsts, listener_firsts(void);
+uint32_t listener_firsts(void) { return s_firsts; }
 bool listener_count(uint32_t *done, uint32_t *all) { *done = *all = 0; return false; }
 NOTHING(player_cover)
 NOTHING(player_voice)

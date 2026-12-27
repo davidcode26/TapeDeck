@@ -480,6 +480,7 @@ bool update_installing(void) { return s_up == UP_INSTALLING || s_up == UP_READY;
 const char *update_version(void) { return "1"; }
 void ui_update_changed(const char *why) { if (why) note("not now"); }
 bool jobs_busy(void) { return s_jobs; }
+static uint32_t s_wanted; void listener_want(uint32_t id); void listener_want(uint32_t id) { s_wanted = id; }
 void sv_get_info(get_info_t *o) { memset(o, 0, sizeof *o); o->busy = s_copying; }
 void esp_restart(void) { note("restart"); }
 /* a song in the room */

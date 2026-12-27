@@ -11,14 +11,10 @@
 #include <unistd.h>
 
 /* the uppermost button for parts that a finger gets to: it has a picture instead of a word */
-static void parts_look(lv_obj_t *o, lv_obj_t **best)
-{
-    if (lv_obj_is_hidden(o)) return;
-    if (lv_obj_check_type(o, &lv_image_class) && lv_image_get_src(o) == &ui_icons[UI_ICON_PARTS] && reached(o, false) && (!*best || lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(o))) < lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(*best))))) *best = o;
-    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) parts_look(lv_obj_get_child(o, (int32_t)i), best);
-}
-static lv_obj_t *parts_button(void) { lv_obj_t *b = NULL; lv_refr_now(NULL); parts_look(lv_screen_active(), &b); return b; }
-static void tap_parts(void) { lv_obj_t *b = parts_button(); NEED(b); tap_on(b); run(250); }
+/* a song's name opens its parts; the round key before it plays it */
+static lv_obj_t *a_song(void) { lv_refr_now(NULL); return seen("Tune ", 0, false); }
+static void tap_parts(void) { lv_obj_t *o = a_song(); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); tap(a.x1 + 20, (a.y1 + a.y2) / 2); run(250); }
+static void tap_key(const char *title) { lv_refr_now(NULL); lv_obj_t *o = seen(title, 0, false); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); tap(a.x1 - 34, a.y2); run(250); }
 static bool yes(void *c) { (void)c; return true; }
 static uint32_t s_seed = 7;
 static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
@@ -108,7 +104,7 @@ static int again(void)
     NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT); fits_init(TD_ROOT);
     ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
-    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Sad") && sees("By artist")); tap_text("CLOSE");
+    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Crew 03 or Crew 05") && sees("By artist")); tap_text("CLOSE");
     tap_text("NEW"); answers(); OK(sees("Choose something from ADD to begin."));
     return done("find after a restart");
 }
@@ -127,7 +123,7 @@ int main(int n_, char **v_)
     FILE *f = fopen(TD_ROOT "/device.txt", "wb"); NEED(f); fprintf(f, "dev-0\n"); fclose(f);
     mkdir(TD_ROOT "/Tables", 0777); NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT);
     for (int k = 0; k < 252; k++) {                          /* 21 artists with 2 albums of 6; every third is sad, every third has bells */
-        snprintf(a, sizeof a, "Crew %02d", k / 12); snprintf(al, sizeof al, "Record %02d", k / 6); snprintf(ti, sizeof ti, "Tune %03d", k); snprintf(dir, sizeof dir, "%s/%s", a, al);
+        snprintf(a, sizeof a, "Crew %02d", k / 12); snprintf(al, sizeof al, "Record %02d", k / 6); snprintf(ti, sizeof ti, k == 44 ? "Tune %03d (Crew 05 Remix)" : "Tune %03d", k); snprintf(dir, sizeof dir, "%s/%s", a, al);
         const uint32_t id = put(dir, ti, a, al, k / 12 % 2 ? "Rock" : "Soul", 20, false, k / 12 % 3 == 0 ? "ocean" : k / 12 % 3 == 1 ? "sunset" : "grey");
         if (!k) s_first = id;
         if (k == 251) { heard_long(id); continue; }
@@ -142,17 +138,17 @@ int main(int n_, char **v_)
 
     /* ---- a filter, and a list that has no end to ask for */
     put_in("Mood"); OK(sees("Moods") && sees("The feeling that")); tap_text("Moods"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
-    OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && parts_button());
+    OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && a_song());
     const int before = objects(lv_screen_active()); int most = before;
     for (int i = 0; i < 14; i++) { swipe_by(-250); const int n = objects(lv_screen_active()); if (n > most) most = n; } run(1500);
     printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
     for (int i = 0; i < 20; i++) swipe_by(260); run(1500); OK(sees(LV_SYMBOL_PLUS "  ADD"));
 
     /* ---- divided: by artist, closed; opened by hand it stays so */
-    add("Artist", NULL); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !parts_button());
-    tap_text("Tracks"); answers(); shot("search_artist_open"); OK(parts_button() && sees("Tune"));
+    add("Artist", NULL); covers(); shot("search_artists"); OK(sees("Crew") && !sees("Tracks") && sees("songs") && !a_song());
+    tap_nth("Crew", 0); answers(); shot("search_artist_open"); OK(a_song()); tap_nth("Crew", 0); answers(); OK(!a_song()); tap_nth("Crew", 0); answers(); OK(a_song());
     add("Album", NULL); OK(sees("Albums") && earlier());
-    OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_text("Albums  " LV_SYMBOL_DOWN); answers(); shot("search_albums"); OK(sees("Record"));
+    OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_nth("Crew", 0); answers(); shot("search_albums"); OK(sees("Record"));
     tap(159, 24); run(250); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
     tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
 
@@ -163,10 +159,10 @@ int main(int n_, char **v_)
     const uint32_t id = l->first; char title[LIB_TITLE_MAX]; library_title(id, title);
     plays(id, title); ui_set_play_pos(9000); run(300); shot("search_playing"); OK(sees(LV_SYMBOL_PAUSE));
     s_last = -1; tap_box("A", false); run(200); OK(s_last == TD_EVT_UI_SEEK && *WITH(uint32_t) == 0);
-    s_last = -1; tap_text(title); run(200); OK(quiet());     /* it plays already */
+    s_last = -1; tap_key(title); OK(quiet());     /* it plays already */
 
     /* a song that is started in the list is followed */
-    s_last = -1; tap_text("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST)); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
+    s_last = -1; tap_key("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST)); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
     plays(s_first + 75, "Tune 075"); answers(); run(1500); OK(seen("Tune 075", 1, true)); plays(id, title); answers(); run(1500); for (int i = 0; i < 30; i++) swipe_by(260); run(1500);
 
     /* ---- more about it: its tags are filters */
@@ -210,21 +206,37 @@ int main(int n_, char **v_)
     tap_text("Sad"); answers(); shot("search_edit"); OK(sees("REMOVE")); tap_text("GROUP BY"); answers(); OK(sees("Moods") && sees("The feeling that") && sees("Artists"));
     tap_text("Moods"); answers(); OK(!sees("GROUP BY  ")); tap_text("REMOVE"); answers(); OK(!sees("Moods") && sees("Artists"));
     /* a finger that stays on a header carries it to another place: the albums, then their artists. A short drag scrolls, and one that comes back changes nothing */
-    add("Album", NULL); OK(sees("Albums  " LV_SYMBOL_DOWN));
+    add("Album", NULL); OK(sees("Albums"));
     { lv_area_t a, b; lv_obj_get_coords(seen("Artists", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
       down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); run(100); shot("search_carried"); up(); answers(); shot("search_carried_over");
-      lv_area_t c; lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && sees("Artists  " LV_SYMBOL_DOWN) && !sees("REMOVE"));
-      down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); drag(200, a.y1 + 8, 300); up(); run(500); OK(sees("Artists  " LV_SYMBOL_DOWN) && !sees("REMOVE"));
-      down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); OK(sees("Albums  " LV_SYMBOL_DOWN)); swipe_by(-250); swipe_by(260); run(1500); }
+      lv_area_t c; lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && !sees("REMOVE"));
+      down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); drag(200, a.y1 + 8, 300); up(); run(500); lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && !sees("REMOVE"));
+      down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); lv_obj_get_coords(seen("Artists", 0, true), &c); OK(c.y1 == a.y1); swipe_by(-250); swipe_by(260); run(1500); }
     tap_text("Albums"); answers(); tap_text("REMOVE"); answers(); OK(!sees("Albums"));
+    /* albums stay under what sorts by sound, whichever came first and wherever a finger puts them */
+    { lv_area_t a, b; tap_text("NEW"); answers(); add("Album", NULL); add("Mood", NULL); lv_obj_get_coords(seen("Moods", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
+      down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); shot("search_album_stays"); lv_obj_get_coords(seen("Moods", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
+      tap_text("NEW"); answers(); add("Artist", NULL); }
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
     /* the row of one album is its header */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); type_in(lv_screen_active(), "record 07"); answers(); tap_text("Record 07"); answers();
     tap_text("Record 07"); answers(); tap_text("GROUP BY"); answers(); OK(sees("Albums") && sees("Songs that came out") && !sees("Tune 042"));
 
+    /* ---- the button of another artist is one more that will do, that of a mood has to fit as well; of several each can go */
+    tap_text("NEW"); answers(); put_in("Artist"); tap_text("Artists"); run(200); type_in(lv_screen_active(), "crew 03"); answers(); tap_text("Crew 03"); answers();
+    { lv_refr_now(NULL); lv_obj_t *o = seen("Tune 044", 0, false); NEED(o); lv_area_t c; lv_obj_get_coords(o, &c); tap(s_w - 32, c.y2); } answers(); shot("search_remixer"); tap_box("Crew 05", false); run(200); shot("search_or_sheet"); OK(sees(LV_SYMBOL_PLUS "  Crew 05") && sees("Only Crew 05")); tap(240, 130); run(200); OK(!sees("Only Crew 05") && sees("Tune 044"));
+    tap_box("Crew 05", false); run(200); tap_text("Only Crew 05"); answers(); OK(sees("Tune 060") && !sees("Tune 043")); tap(159, 24); run(250); tap_nth("Crew 03", 0); answers();
+    tap_box("Crew 05", false); run(200); tap_text(LV_SYMBOL_PLUS "  Crew 05"); answers(); shot("search_or_artist"); OK(sees("Crew 03 or Crew 05"));
+    tap_text("Crew 03 or Crew 05"); run(300); shot("search_or_edit"); OK(sees("REMOVE ALL") && sees(LV_SYMBOL_CLOSE "  Crew 03") && sees(LV_SYMBOL_CLOSE "  Crew 05"));
+    tap_text(LV_SYMBOL_CLOSE "  Crew 03"); answers(); shot("search_or_less"); OK(sees("Crew 05") && !sees("Crew 03 or") && !sees("Tune 043") && sees("Tune 060"));
+
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
+
+    /* only one album is found, and the list is divided by album: its heading opens and closes, and doesn't become a filter */
+    tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));
+    tap_nth("Record 10", 0); answers(); shot("search_one_closed"); OK(sees("Albums") && sees("Record 10") && !sees("Tune 060") && !sees("REMOVE")); tap_nth("Record 10", 0); answers(); OK(sees("Albums") && sees("Tune 060"));
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
