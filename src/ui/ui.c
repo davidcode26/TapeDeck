@@ -467,8 +467,8 @@ static void set_art(artwork_t *a)               /* takes ownership */
     refresh_stripes();
 }
 
-/* The few that lie on their side; for these the display is turned */
-static bool lies(const lv_obj_t *s) { return s == u.scr_bench || s == u.scr_inputs; }
+/* The one that lies on its side; for that the display is turned */
+static bool lies(const lv_obj_t *s) { return s == u.scr_inputs; }
 
 /* ---- where the screens are --------------------------------------------------------------------
  * One map, and every change of screen slides by it: the new one comes in from the side it lies on, the old one leaves the
@@ -478,7 +478,7 @@ static bool lies(const lv_obj_t *s) { return s == u.scr_bench || s == u.scr_inpu
  *      workbench  settings  THE DECK  history
  *                          the search, where it starts
  *
- * To and from those that lie on their side the display is turned, and nothing slides.
+ * To and from the levels, which lie on their side, the display is turned, and nothing slides.
  */
 static bool placed(const lv_obj_t *s, int *x, int *y)
 {

@@ -26,8 +26,13 @@
 enum { V_JOBS, V_CONVERT, V_SONGS, V_FX, V_DOUBLES, V_EQ, V_TIDY, V_COUNT };
 enum { S_THRESHOLD, S_RATIO, S_GAIN, S_SIZE, S_TONE, S_MIX, S_COUNT };
 enum { E_HZ, E_GAIN, E_WIDTH, E_COUNT };
-#define EQ_PTS 99                           /* points of the big curve, 8 pixels apart */
-#define EQ_PTS_SMALL 29
+#define VH (UI_UP_H - 48)                   /* a view: all below the bar */
+#define LOW1 (VH - 112)                     /* two rows of buttons at the bottom */
+#define LOW2 (VH - 56)
+#define EQ_PTS 94                           /* points of the big curve, 5 pixels apart */
+#define EQ_PTS_SMALL 47
+#define EQ_SW 276                           /* the small one */
+#define EQ_SH 78
 
 static struct {
     lv_obj_t *scr, *title, *view[V_COUNT], *note;
@@ -93,7 +98,7 @@ static void hear(bool on)
 
 static void show(int v)
 {
-    static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER", "SERVER SONGS THAT ARE GONE" };
+    static const char *const t[] = { "WORKBENCH", "CONVERT RECORDINGS", "PICK A SONG", "EFFECTS", "DUPLICATES", "EQUALIZER", "GONE FROM THE SERVER" };
     if (v != V_FX && v != V_EQ) hear(false);
     w.v = v;
     if (v != V_SONGS) ui_label(w.why, "");
@@ -158,7 +163,7 @@ static void fill_job(int r, uint32_t i)
     ui_label(w.jr[r].sub, s);
     lv_obj_set_style_text_color(w.jr[r].sub, j->state == JOB_FAILED ? C_RED : j->state == JOB_RUNNING ? C_AMBER : C_MUTED, 0);
     ui_label(w.jr[r].btn_l, j->state == JOB_FAILED ? LV_SYMBOL_REFRESH "  RETRY" : j->state == JOB_DONE ? LV_SYMBOL_OK "  CLEAR" : LV_SYMBOL_CLOSE "  CANCEL");
-    lv_obj_set_width(w.jr[r].bar, j->state == JOB_RUNNING && j->permille ? 6 + j->permille * (772 + UI_MORE) / 1000 : 1);
+    lv_obj_set_width(w.jr[r].bar, j->state == JOB_RUNNING && j->permille ? 6 + j->permille * 452 / 1000 : 1);
     lv_obj_set_hidden(w.jr[r].bar, j->state != JOB_RUNNING);
 }
 
@@ -359,7 +364,7 @@ static void fill_double(int r, uint32_t i)
     copy_text(d->keep, b, sizeof b);
     snprintf(s, sizeof s, "%s - %s", library_text(d->drop, LIB_ARTIST), library_title(d->drop, LIB_ROOM));
     ui_label(w.dr[r].title, s);
-    snprintf(s, sizeof s, "Delete: %s     Keep: %s", a, b);
+    snprintf(s, sizeof s, "Delete: %s\nKeep: %s", a, b);
     ui_label(w.dr[r].sub, s);
     ui_label(w.dr[r].mark, w.out[i] ? LV_SYMBOL_TRASH : "");
     lv_obj_set_style_border_color(w.dl.row[r], w.out[i] ? C_AMBER : C_ROW, 0);
@@ -469,7 +474,7 @@ static void let_pick(const char *why)
     up_list_set(&w.sl, w.shelf.n);
     up_list_to(&w.sl, 0);
     show(V_SONGS);
-    ui_label(w.why, why);
+    ui_label(w.why, *why ? why : "Tap the song to work on");
     if (!w.shelf.n) ui_workbench_note("No songs on this device yet");
     else if (*why) ui_workbench_note("Pick a song that is on this device");
 }
@@ -493,8 +498,8 @@ static bool song_here(void)
 }
 
 /* ---- the equalizer ------------------------------------------------------------------------------------- */
-#define EQ_W    784
-#define EQ_H    190
+#define EQ_W    464
+#define EQ_H    (UI_UP_H - 440)
 #define EQ_SPAN 15                           /* dB from the middle to the edge */
 static float x_to_hz(float x) { return 20 * powf(1000, x); }                  /* 0..1 across */
 static float hz_to_x(float hz) { return log10f(hz / 20) / 3; }
@@ -522,7 +527,7 @@ static void eq_values(void)
 {
     char s[24];
     const fx_band_t *b = &w.fx.band[w.band];
-    eq_line(w.curve[0], w.pts_small, EQ_PTS_SMALL, 224, 130);
+    eq_line(w.curve[0], w.pts_small, EQ_PTS_SMALL, EQ_SW, EQ_SH);
     eq_line(w.curve[1], w.pts, EQ_PTS, EQ_W, EQ_H);
     for (int i = 0; i < 2; i++) { ui_label(w.eq_l[i], i ? (w.fx.eq ? "EQUALIZER ON" : "EQUALIZER OFF") : w.fx.eq ? "ON" : "OFF"); up_lit(w.eq[i], w.eq_l[i], w.fx.eq); }
     for (int i = 0; i < FX_BANDS; i++) {
@@ -724,9 +729,9 @@ static void tidy_text(void)
     const int gone = on && st == SV_FINE ? sv_tidy_count(&moved) : 0;
     if (!on) snprintf(s, sizeof s, "Connect to the music server first:\nRADIO, MUSIC SERVERS.");
     else if (st == SV_BUSY) snprintf(s, sizeof s, "Asking \"%s\" for all of its songs...", name);
-    else if (st == SV_NO_MEMORY) snprintf(s, sizeof s, "The server has more songs than the deck can hold,\nso it can't tell which are gone.");
-    else if (st != SV_FINE) snprintf(s, sizeof s, "The server didn't give its whole list, so nothing is changed.\nGo back and try again.");
-    else if (!gone && moved) snprintf(s, sizeof s, "Nothing is gone, but %d %s moved on the server.\nUPDATE makes the tapes find %s again.", moved, moved == 1 ? "song has" : "songs have", moved == 1 ? "it" : "them");
+    else if (st == SV_NO_MEMORY) snprintf(s, sizeof s, "The server has more songs than the deck can hold, so it can't tell which are gone.");
+    else if (st != SV_FINE) snprintf(s, sizeof s, "The server didn't give its whole list, so nothing is changed. Go back and try again.");
+    else if (!gone && moved) snprintf(s, sizeof s, "Nothing is gone, but %d %s moved on the server. UPDATE makes the tapes find %s again.", moved, moved == 1 ? "song has" : "songs have", moved == 1 ? "it" : "them");
     else if (!gone) snprintf(s, sizeof s, "The tapes are tidy.\n\nEvery song they have from \"%s\" is still there.", name);
     ui_label(w.tsay, s);
     lv_obj_set_hidden(w.tsay, !s[0]);
@@ -762,23 +767,23 @@ static void on_open_tidy(lv_event_t *e)
 
 static lv_obj_t *mk_view(int i)
 {
-    const bool whole = i != V_FX && i != V_EQ;          /* those two are in the middle of a longer screen */
-    return w.view[i] = up_box(w.scr, whole ? 0 : UI_MORE / 2, 48, whole ? UI_W : 800, 432, C_FACE, 0);
+    return w.view[i] = up_box(w.scr, 0, 48, UI_UP_W, VH, C_FACE, 0);
 }
 
-static void group(lv_obj_t *p, int x, const char *name, const char *hint, lv_obj_t **sw, lv_obj_t **sw_l, void *which, int first, const char *const names[3])
+#define GROUP_H ((VH - 338) / 2)
+static void group(lv_obj_t *p, int y0, const char *name, const char *hint, lv_obj_t **sw, lv_obj_t **sw_l, void *which, int first, const char *const names[3])
 {
     static const int16_t lo[S_COUNT] = { -50, 1, 0, 0, 0, 0 }, hi[S_COUNT] = { 0, 20, 24, 100, 100, 100 };
-    lv_obj_t *g = up_box(p, x, 52, 256, 300, C_ROW, 8);
+    lv_obj_t *g = up_box(p, 8, y0, 464, GROUP_H, C_ROW, 8);
     up_text(g, 16, 12, 0, F20, C_TEXT, name);
     up_text(g, 16, 38, 0, F14, C_MUTED, hint);
-    *sw = up_button(g, 178, 8, 66, 28, "", sw_l, on_switch, which);
+    *sw = up_button(g, 386, 8, 66, 28, "", sw_l, on_switch, which);
     for (int i = 0; i < 3; i++) {
-        int k = first + i, y = 84 + i * 72;
+        int k = first + i, y = 74 + i * ((GROUP_H - 66) / 3);
         up_text(g, 16, y, 0, F14, C_TEXT, names[i]);
-        w.val[k] = up_text(g, 170, y, 74, F14, C_AMBER, "");
+        w.val[k] = up_text(g, 378, y, 74, F14, C_AMBER, "");
         lv_obj_set_style_text_align(w.val[k], LV_TEXT_ALIGN_RIGHT, 0);
-        w.fader[k] = up_fader(g, 28, y + 34, 200, lo[k], hi[k], on_fader, (void *)(intptr_t)k);
+        w.fader[k] = up_fader(g, 200, y + 6, 170, lo[k], hi[k], on_fader, (void *)(intptr_t)k);
     }
 }
 
@@ -806,121 +811,120 @@ lv_obj_t *ui_workbench_create(void)
     lv_obj_set_style_bg_color(w.scr, C_FACE, 0);
     lv_obj_set_scrollable(w.scr, false);
     lv_obj_add_event_cb(w.scr, on_leave, LV_EVENT_SCREEN_UNLOAD_START, NULL);
-    lv_obj_t *bar = up_box(w.scr, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(w.scr, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
-    w.title = up_text(bar, 132, 12, 400, F20, C_TEXT, "WORKBENCH");
-    w.why = up_text(bar, 310, 15, 440 + UI_MORE, F14, C_AMBER, "");
+    w.title = up_text(bar, 132, 12, 304, F20, C_TEXT, "WORKBENCH");
 
     /* jobs */
     lv_obj_t *v = mk_view(V_JOBS);
-    up_button(v, 248, 8, 132, 52, LV_SYMBOL_COPY "  DUPLICATES", NULL, on_open_doubles, NULL);
-    up_button(v, 8, 8, 112, 52, LV_SYMBOL_AUDIO "  CONVERT", NULL, on_open_convert, NULL);
-    up_button(v, 128, 8, 112, 52, LV_SYMBOL_EDIT "  EFFECTS", NULL, on_open_fx, NULL);
-    up_button(v, 388, 8, 122, 52, LV_SYMBOL_WIFI "  CLEAN UP", NULL, on_open_tidy, NULL);
-    w.pause = up_button(v, 530 + UI_MORE, 8, 116, 52, "", &w.pause_l, on_pause, NULL);
-    w.clear = up_button(v, 654 + UI_MORE, 8, 138, 52, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
-    w.hold = up_text(v, 16, 68, 768 + UI_MORE, F14, C_AMBER, "");
-    w.prints = up_text(v, 400 + UI_MORE, 68, 384, F14, C_MUTED, "");
-    lv_obj_set_style_text_align(w.prints, LV_TEXT_ALIGN_RIGHT, 0);
+    up_button(v, 8, 64, 228, 48, LV_SYMBOL_COPY "  DUPLICATES", NULL, on_open_doubles, NULL);
+    up_button(v, 8, 8, 228, 48, LV_SYMBOL_AUDIO "  CONVERT", NULL, on_open_convert, NULL);
+    up_button(v, 244, 8, 228, 48, LV_SYMBOL_EDIT "  EFFECTS", NULL, on_open_fx, NULL);
+    up_button(v, 244, 64, 228, 48, LV_SYMBOL_WIFI "  CLEAN UP", NULL, on_open_tidy, NULL);
+    w.pause = up_button(v, 8, LOW2, 228, 48, "", &w.pause_l, on_pause, NULL);
+    w.clear = up_button(v, 244, LOW2, 228, 48, LV_SYMBOL_OK "  CLEAR DONE", NULL, on_clear, NULL);
+    w.hold = up_text(v, 16, 122, 448, F14, C_AMBER, "");
+    w.prints = up_text(v, 16, 142, 448, F14, C_MUTED, "");
     lv_timer_create(prints_text, 1000, NULL);
-    up_list_init(&w.jl, v, 8, 92, 784 + UI_MORE, 340, 64, fill_job);
+    up_list_init(&w.jl, v, 8, 170, 464, LOW2 - 178, 84, fill_job);
     for (int i = 0; i < UL_ROWS; i++) {
-        row_texts(w.jl.row[i], 630 + UI_MORE, &w.jr[i].title, &w.jr[i].sub);
-        w.jr[i].btn = up_button(w.jl.row[i], 660 + UI_MORE, 9, 112, 38, "", &w.jr[i].btn_l, on_job, (void *)(intptr_t)i);
-        w.jr[i].bar = up_box(w.jl.row[i], 3, 53, 1, 3, C_AMBER, 1);
+        row_texts(w.jl.row[i], 314, &w.jr[i].title, &w.jr[i].sub);
+        lv_obj_set_height(w.jr[i].sub, 2 * lv_font_get_line_height(F14));
+        w.jr[i].btn = up_button(w.jl.row[i], 342, 20, 112, 38, "", &w.jr[i].btn_l, on_job, (void *)(intptr_t)i);
+        w.jr[i].bar = up_box(w.jl.row[i], 3, 73, 1, 3, C_AMBER, 1);
     }
-    w.empty = up_text(v, 60, 190, 0, F20, C_MUTED, "Nothing on the bench.\n\nJobs run in the background while you listen\nand record.");
-    lv_obj_set_width(w.empty, 680 + UI_MORE);
+    w.empty = up_text(v, 24, VH / 3, 0, F20, C_MUTED, "Nothing on the bench.\n\nJobs run in the background while you listen and record.");
+    lv_obj_set_width(w.empty, 432);
     lv_obj_set_style_text_align(w.empty, LV_TEXT_ALIGN_CENTER, 0);
 
     /* convert */
     v = mk_view(V_CONVERT);
-    up_list_init(&w.cl, v, 8, 8, 784 + UI_MORE, 360, 62, fill_wav);
-    up_list_two(&w.cl);
+    up_list_init(&w.cl, v, 8, 8, 464, LOW1 - 16, 62, fill_wav);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *r = w.cl.row[i];
-        row_texts(r, 326 + UI_MORE / 2, &w.cr[i].title, &w.cr[i].sub);
-        w.cr[i].mark = up_text(r, 352 + UI_MORE / 2, 16, 0, F20, C_AMBER, "");
+        row_texts(r, 396, &w.cr[i].title, &w.cr[i].sub);
+        w.cr[i].mark = up_text(r, 422, 16, 0, F20, C_AMBER, "");
         lv_obj_set_style_border_width(r, 1, 0);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_wav, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    w.cempty = up_text(v, 60, 140, 0, F20, C_MUTED, "Nothing to convert.\n\nThis is for microphone recordings in WAV or FLAC: see Settings.");
-    lv_obj_set_width(w.cempty, 680 + UI_MORE);
+    w.cempty = up_text(v, 24, VH / 3, 0, F20, C_MUTED, "Nothing to convert.\n\nThis is for microphone recordings in WAV or FLAC: see Settings.");
+    lv_obj_set_width(w.cempty, 432);
     lv_obj_set_style_text_align(w.cempty, LV_TEXT_ALIGN_CENTER, 0);
-    up_button(v, 8, 380, 110, 44, "ALL / NONE", NULL, on_all, NULL);
-    up_button(v, 126, 380, 110, 44, "", &w.kbps_l, on_kbps, NULL);
-    w.del = up_button(v, 244, 380, 260, 44, "", &w.del_l, on_del, NULL);
-    w.go = up_button(v, 572 + UI_MORE, 380, 220, 44, "", &w.go_l, on_convert, NULL);
+    up_button(v, 8, LOW1, 110, 48, "ALL / NONE", NULL, on_all, NULL);
+    up_button(v, 126, LOW1, 110, 48, "", &w.kbps_l, on_kbps, NULL);
+    w.del = up_button(v, 244, LOW1, 228, 48, "", &w.del_l, on_del, NULL);
+    w.go = up_button(v, 8, LOW2, 464, 48, "", &w.go_l, on_convert, NULL);
 
     /* duplicates */
     v = mk_view(V_DOUBLES);
-    up_list_init(&w.dl, v, 8, 8, 784 + UI_MORE, 360, 62, fill_double);
+    up_list_init(&w.dl, v, 8, 8, 464, LOW2 - 16, 80, fill_double);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *r = w.dl.row[i];
-        row_texts(r, 710 + UI_MORE, &w.dr[i].title, &w.dr[i].sub);
-        w.dr[i].mark = up_text(r, 744 + UI_MORE, 16, 0, F20, C_AMBER, "");
+        row_texts(r, 396, &w.dr[i].title, &w.dr[i].sub);
+        lv_obj_set_height(w.dr[i].sub, 2 * lv_font_get_line_height(F14));
+        w.dr[i].mark = up_text(r, 424, 26, 0, F20, C_AMBER, "");
         lv_obj_set_style_border_width(r, 1, 0);
         lv_obj_set_clickable(r, true);
         lv_obj_add_event_cb(r, on_double, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    w.dempty = up_text(v, 60, 140, 0, F20, C_MUTED, "No duplicates.\n\nThis looks for songs recorded from a phone more than once.");
-    lv_obj_set_width(w.dempty, 680 + UI_MORE);
+    w.dempty = up_text(v, 24, VH / 3, 0, F20, C_MUTED, "No duplicates.\n\nThis looks for songs recorded from a phone more than once.");
+    lv_obj_set_width(w.dempty, 432);
     lv_obj_set_style_text_align(w.dempty, LV_TEXT_ALIGN_CENTER, 0);
-    up_button(v, 8, 380, 110, 44, "ALL / NONE", NULL, on_all_doubles, NULL);
-    w.dgo = up_button(v, 572 + UI_MORE, 380, 220, 44, "", &w.dgo_l, on_delete, NULL);
+    up_button(v, 8, LOW2, 150, 48, "ALL / NONE", NULL, on_all_doubles, NULL);
+    w.dgo = up_button(v, 166, LOW2, 306, 48, "", &w.dgo_l, on_delete, NULL);
 
     /* gone from the server */
     v = mk_view(V_TIDY);
-    up_list_init(&w.tl, v, 8, 8, 784 + UI_MORE, 360, 62, fill_gone);
-    up_list_two(&w.tl);
-    for (int i = 0; i < UL_ROWS; i++) row_texts(w.tl.row[i], 356 + UI_MORE / 2, &w.tr[i].title, &w.tr[i].sub);
-    w.tsay = up_text(v, 60, 140, 0, F20, C_MUTED, "");
-    lv_obj_set_width(w.tsay, 680 + UI_MORE);
+    up_list_init(&w.tl, v, 8, 8, 464, LOW2 - 60, 62, fill_gone);
+    for (int i = 0; i < UL_ROWS; i++) row_texts(w.tl.row[i], 436, &w.tr[i].title, &w.tr[i].sub);
+    w.tsay = up_text(v, 24, VH / 3, 0, F20, C_MUTED, "");
+    lv_obj_set_width(w.tsay, 432);
     lv_obj_set_style_text_align(w.tsay, LV_TEXT_ALIGN_CENTER, 0);
-    w.thint = up_text(v, 16, 393, 546 + UI_MORE, F14, C_MUTED, "");
-    w.tgo = up_button(v, 572 + UI_MORE, 380, 220, 44, "", &w.tgo_l, on_tidy, NULL);
+    w.thint = up_text(v, 16, LOW2 - 42, 448, F14, C_MUTED, "");
+    lv_obj_set_height(w.thint, 2 * lv_font_get_line_height(F14));
+    w.tgo = up_button(v, 8, LOW2, 464, 48, "", &w.tgo_l, on_tidy, NULL);
 
     /* songs */
     v = mk_view(V_SONGS);
-    up_list_init(&w.sl, v, 8, 8, 744 + UI_MORE, 416, 62, fill_song);
-    up_list_two(&w.sl);
+    w.why = up_text(v, 16, 12, 410, F14, C_AMBER, "");
+    up_list_init(&w.sl, v, 8, 40, 424, VH - 40, 62, fill_song);
     for (int i = 0; i < UL_ROWS; i++) {
-        row_texts(w.sl.row[i], 342 + UI_MORE / 2, &w.sr[i].title, &w.sr[i].sub);
+        row_texts(w.sl.row[i], 396, &w.sr[i].title, &w.sr[i].sub);
         lv_obj_set_clickable(w.sl.row[i], true);
         lv_obj_set_style_bg_color(w.sl.row[i], C_LINE, LV_STATE_PRESSED);
         lv_obj_add_event_cb(w.sl.row[i], on_song, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
-    w.letters = up_box(v, 760 + UI_MORE, 0, 40, 432, C_BAR, 0);
+    w.letters = up_box(v, 440, 0, 40, VH, C_BAR, 0);
     lv_obj_set_clickable(w.letters, true);
     lv_obj_add_event_cb(w.letters, on_letters, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(w.letters, on_letters, LV_EVENT_PRESSING, NULL);
     for (int i = 0; i < 27; i++) {
         const char t[2] = { i ? (char)('A' + i - 1) : '#', 0 };
-        lv_obj_t *l = up_text(w.letters, 0, i * 16, 40, F14, C_AMBER, t);
+        lv_obj_t *l = up_text(w.letters, 0, i * VH / 27 + (VH / 27 - 16) / 2, 40, F14, C_AMBER, t);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     }
 
     /* effects */
     static const char *const cn[3] = { "Hold back sound above", "How firmly", "Then turn up by" }, *const rn[3] = { "Room size", "Tone, dark to bright", "How much" }, *const en[E_COUNT] = { "Frequency", "Gain", "Width, wide to narrow" };
     v = mk_view(V_FX);
-    w.fx_title = up_text(v, 16, 14, 580, F20, C_AMBER, "");
-    up_button(v, 632, 8, 160, 36, "ANOTHER SONG", NULL, on_pick_song, NULL);
-    lv_obj_t *g = up_box(v, 8, 52, 256, 300, C_ROW, 8);
+    w.fx_title = up_text(v, 16, 14, 288, F20, C_AMBER, "");
+    up_button(v, 312, 8, 160, 36, "ANOTHER SONG", NULL, on_pick_song, NULL);
+    lv_obj_t *g = up_box(v, 8, 52, 464, 150, C_ROW, 8);
     up_text(g, 16, 12, 0, F20, C_TEXT, "EQUALIZER");
     up_text(g, 16, 38, 0, F14, C_MUTED, "Tone, in five bands");
-    w.eq[0] = up_button(g, 178, 8, 66, 28, "", &w.eq_l[0], on_switch, (void *)0);
-    g = up_box(g, 16, 84, 224, 200, C_ROW, 0);
-    w.curve[0] = eq_picture(g, 224, 130);
-    up_button(g, 0, 150, 224, 48, LV_SYMBOL_EDIT "  ADJUST", NULL, on_open_eq, NULL);
-    group(v, 272, "COMPRESSOR", "Evens out loud and quiet", &w.comp, &w.comp_l, (void *)1, S_THRESHOLD, cn);
-    group(v, 536, "REVERB", "Puts it in a room", &w.rev, &w.rev_l, (void *)2, S_SIZE, rn);
+    w.eq[0] = up_button(g, 386, 8, 66, 28, "", &w.eq_l[0], on_switch, (void *)0);
+    g = up_box(g, 16, 62, 436, EQ_SH, C_ROW, 0);
+    w.curve[0] = eq_picture(g, EQ_SW, EQ_SH);
+    up_button(g, EQ_SW + 12, 14, 148, 50, LV_SYMBOL_EDIT "  ADJUST", NULL, on_open_eq, NULL);
+    group(v, 210, "COMPRESSOR", "Evens out loud and quiet", &w.comp, &w.comp_l, (void *)1, S_THRESHOLD, cn);
+    group(v, 218 + GROUP_H, "REVERB", "Puts it in a room", &w.rev, &w.rev_l, (void *)2, S_SIZE, rn);
     const bool vox = vocals_here();                         /* one more button: the others make room */
-    if (vox) up_button(v, 298, 366, 120, 56, "KARAOKE", NULL, on_vocals, NULL);
-    up_button(v, vox ? 138 : 186, 366, vox ? 152 : 170, 56, "SPEECH FILTER", NULL, on_save, (void *)1);
-    w.hear = up_button(v, 8, 366, vox ? 122 : 170, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
-    up_button(v, vox ? 426 : 408, 366, vox ? 134 : 150, 56, "", &w.fmt_l, on_fmt, NULL);
-    w.save = up_button(v, 566, 366, 226, 56, LV_SYMBOL_SAVE "  SAVE AS A NEW SONG", NULL, on_save, NULL);
+    if (vox) up_button(v, 164, LOW1, 148, 48, "KARAOKE", NULL, on_vocals, NULL);
+    up_button(v, vox ? 320 : 244, LOW1, vox ? 152 : 228, 48, "SPEECH FILTER", NULL, on_save, (void *)1);
+    w.hear = up_button(v, 8, LOW1, vox ? 148 : 228, 48, LV_SYMBOL_PLAY "  LISTEN", &w.hear_l, on_hear, NULL);
+    up_button(v, 8, LOW2, 150, 48, "", &w.fmt_l, on_fmt, NULL);
+    w.save = up_button(v, 166, LOW2, 306, 48, LV_SYMBOL_SAVE "  SAVE AS A NEW SONG", NULL, on_save, NULL);
     const int32_t init[S_COUNT] = { w.fx.threshold, w.fx.ratio, w.fx.gain, w.fx.size, w.fx.tone, w.fx.mix };
     for (int i = 0; i < S_COUNT; i++) lv_slider_set_value(w.fader[i], init[i], LV_ANIM_OFF);
 
@@ -928,13 +932,13 @@ lv_obj_t *ui_workbench_create(void)
     v = mk_view(V_EQ);
     g = up_box(v, 8, 8, EQ_W, EQ_H, C_FACE, 0);
     w.curve[1] = eq_picture(g, EQ_W, EQ_H);
-    up_text(g, 192, EQ_H - 20, 0, F14, C_MUTED, "100");
-    up_text(g, 450, EQ_H - 20, 0, F14, C_MUTED, "1k");
-    up_text(g, 712, EQ_H - 20, 0, F14, C_MUTED, "10k Hz");
+    up_text(g, 114, EQ_H - 20, 0, F14, C_MUTED, "100");
+    up_text(g, 268, EQ_H - 20, 0, F14, C_MUTED, "1k");
+    up_text(g, 422, EQ_H - 20, 0, F14, C_MUTED, "10k");
     for (int i = 0; i < FX_BANDS; i++) {
         w.dot[i] = up_box(g, 0, 0, 18, 18, C_KEY, 9);
         lv_obj_set_clickable(w.dot[i], false);
-        w.band_b[i] = up_button(v, 8 + i * 158, 206, 152, 44, "", &w.band_l[i], on_band, (void *)(intptr_t)i);
+        w.band_b[i] = up_button(v, 8 + i * 94, EQ_H + 16, 88, 44, "", &w.band_l[i], on_band, (void *)(intptr_t)i);
     }
     lv_obj_t *touch = up_box(g, 0, 0, EQ_W, EQ_H, C_FACE, 0);
     lv_obj_set_style_bg_opa(touch, LV_OPA_TRANSP, 0);
@@ -944,19 +948,23 @@ lv_obj_t *ui_workbench_create(void)
     lv_obj_add_event_cb(touch, on_curve, LV_EVENT_RELEASED, NULL);
     static const int16_t elo[E_COUNT] = { 0, -12, 0 }, ehi[E_COUNT] = { 120, 12, 20 };
     for (int i = 0; i < E_COUNT; i++) {
-        const int x = 8 + i * 264;
-        up_text(v, x + 8, 266, 0, F14, C_TEXT, en[i]);
-        w.eqv[i] = up_text(v, x + 160, 266, 88, F14, C_AMBER, "");
+        const int y = EQ_H + 88 + i * 56;
+        up_text(v, 16, y, 0, F14, C_TEXT, en[i]);
+        w.eqv[i] = up_text(v, 384, y, 80, F14, C_AMBER, "");
         lv_obj_set_style_text_align(w.eqv[i], LV_TEXT_ALIGN_RIGHT, 0);
-        w.eqf[i] = up_fader(v, x + 20, 306, 216, elo[i], ehi[i], on_eq_fader, (void *)(intptr_t)i);
+        w.eqf[i] = up_fader(v, 200, y + 6, 176, elo[i], ehi[i], on_eq_fader, (void *)(intptr_t)i);
     }
-    w.hear2 = up_button(v, 8, 366, 220, 56, LV_SYMBOL_PLAY "  LISTEN", &w.hear2_l, on_hear, NULL);
-    up_button(v, 458, 366, 160, 56, "ALL FLAT", NULL, on_flat, NULL);
-    w.eq[1] = up_button(v, 632, 366, 160, 56, "", &w.eq_l[1], on_switch, (void *)0);
+    w.hear2 = up_button(v, 8, LOW2, 464, 48, LV_SYMBOL_PLAY "  LISTEN", &w.hear2_l, on_hear, NULL);
+    up_button(v, 8, LOW1, 228, 48, "ALL FLAT", NULL, on_flat, NULL);
+    w.eq[1] = up_button(v, 244, LOW1, 228, 48, "", &w.eq_l[1], on_switch, (void *)0);
     fx_values();
 
-    w.note = up_text(w.scr, 120 + UI_MORE / 2, 424, 560, F20, C_FACE, "");
-    lv_obj_set_height(w.note, 40);
+    w.note = up_text(w.scr, 0, 0, 440, F20, C_FACE, "");
+    lv_label_set_long_mode(w.note, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(w.note, LV_SIZE_CONTENT);
+    lv_obj_align(w.note, LV_ALIGN_BOTTOM_MID, 0, -124);
+    lv_obj_set_style_pad_bottom(w.note, 8, 0);
+    lv_obj_set_style_pad_hor(w.note, 8, 0);
     lv_obj_set_style_bg_color(w.note, C_AMBER, 0);
     lv_obj_set_style_bg_opa(w.note, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(w.note, 6, 0);

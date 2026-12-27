@@ -36,7 +36,7 @@ lv_obj_t *up_keys(lv_obj_t *p, int y, int h);
 lv_obj_t *up_funnel(lv_obj_t *button);               /* at the left in it; its colour: image_recolor */
 
 /* A list of any length made of a few recycled rows. fill() puts item i into a row. */
-#define UL_ROWS 16                           /* two columns of seven and a bit, half scrolled */
+#define UL_ROWS 18                           /* a screen of the longest phone, half scrolled */
 typedef struct {
     lv_obj_t *box, *space;
     lv_obj_t *row[UL_ROWS];

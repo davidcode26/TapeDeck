@@ -21,7 +21,7 @@ The deck is held **upright**, and starts on the [search](#search-by-what-songs-s
 
 - **The deck** records and plays, and has the lists of sources and speakers, the **RADIO**, **NEW SOUNDSCAPE**, the lyrics and the level meter.
 - **The calendar** at the top of the deck is the [history](#history), and **the gear** the [settings](#settings).
-- Two pages are still wide, and the display turns for them: the **INPUTS** of an audio interface, and the [workbench](#the-workbench).
+- One page is still wide, and the display turns for it: the **INPUTS** of an audio interface.
 
 ## Try recording
 

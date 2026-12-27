@@ -549,9 +549,9 @@ static void the_map(void)
     ui_show_settings();  OK(from_side(-1, 0));      /* settings: left */
     ui_show_history();   OK(from_side(1, 0));       /* past the deck */
     ui_show_settings();  OK(from_side(-1, 0));
-    ui_show_workbench(); OK(from_side(0, 0) && s_w == W);         /* on its side: nothing slides */
-    ui_show_deck_anim(); OK(from_side(0, 0) && s_w == UI_UP_W);
-    ui_show_inputs();    OK(from_side(0, 0) && s_w == W);
+    ui_show_workbench(); OK(from_side(-1, 0));      /* the workbench: left of settings */
+    ui_show_deck_anim(); OK(from_side(1, 0));
+    ui_show_inputs();    OK(from_side(0, 0) && s_w == W);          /* on its side: nothing slides */
     ui_show_find();      OK(from_side(0, 0) && s_w == UI_UP_W);
     ui_show_deck_anim(); OK(from_side(0, -1));
 }

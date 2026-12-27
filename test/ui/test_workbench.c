@@ -1,5 +1,12 @@
 /* The workbench: its jobs, converting, duplicates, effects and the equalizer. */
 #include "pages.h"
+#include "ui/ui_width.h"
+
+/* the equalizer's page (ui_workbench.c) */
+#define PIC   (UI_UP_H - 440)
+#define MIDDLE (56 + PIC / 2)                            /* 0 dB */
+#define BAND(i) tap(52 + (i) * 94, 48 + PIC + 38)
+#define FADER(i) (48 + PIC + 97 + (i) * 56)
 
 extern uint32_t s_printed, s_toprint;
 static void jobs(void)
@@ -54,7 +61,7 @@ static void elsewhere(void)
     tap_text("EFFECTS"); run(400); shot("work_elsewhere");
     OK(sees("PICK A SONG") && sees("Aardvark is on another device") && sees("Pick a song that is on this device") && !sees("Somebody Else") && !sees("The House Server") && !sees("SPEECH FILTER"));
     tap_text("Analog Hearts"); run(300); OK(sees("SPEECH FILTER") && !sees("Aardvark"));
-    tap(MID(270), 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH && strstr(s_jobs[0].src, "Analog Hearts"));
+    tap_text("SPEECH FILTER"); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH && strstr(s_jobs[0].src, "Analog Hearts"));
     /* picked by hand, nothing is said */
     tap_text("ANOTHER SONG"); run(300); OK(!sees("is on another")); tap_text("Analog Hearts"); run(300);
     tap_text("BACK"); run(200); s_njobs = 0; s_current = LIB_NONE;
@@ -67,7 +74,7 @@ static void effects(void)
     tap_text("Analog Hearts"); run(300); shot("work_effects");
     OK(!s_fx_on);
     s_last = -1;
-    tap(MID(118), 440); run(300); OK(s_fx_on && posted(TD_EVT_UI_FX));    /* LISTEN */
+    tap_text("LISTEN"); run(300); OK(s_fx_on && posted(TD_EVT_UI_FX));    /* LISTEN */
     shot("work_hearing"); OK(sees("EFFECTS ON"));
     tap_text("SAVE AS A NEW SONG"); run(300);
     OK(s_njobs == 1 && s_jobs[0].kind == JOB_EFFECTS && strstr(s_jobs[0].src, "Analog Hearts"));
@@ -75,24 +82,24 @@ static void effects(void)
     /* the equalizer: the point goes where the finger takes it */
     tap_text("ADJUST"); run(400); shot("eq_flat");
     OK(s_fx_on && !s_fx.eq);
-    tap(MID(402), 276); run(300); OK(!s_fx.eq);                           /* picks a band, and changes nothing */
-    down(MID(400), 152); drag(MID(520), 90, 400); run(100); up(); run(200); shot("eq_dragged");
+    BAND(2); run(300); OK(!s_fx.eq);                           /* picks a band, and changes nothing */
+    down(270, MIDDLE); drag(311, MIDDLE - 10 * (PIC / 2 - 3) / 15, 400); run(100); up(); run(200); shot("eq_dragged");
     OK(s_fx.eq && s_fx.band[2].gain == 10 && s_fx.band[2].hz > 1700 && s_fx.band[2].hz < 2000);
-    tap(MID(84), 276); down(MID(136), 357); drag(MID(200), 357, 400); run(100); up(); run(200);         /* the first one's frequency */
+    BAND(0); down(241, FADER(0)); drag(300, FADER(0), 400); run(100); up(); run(200);         /* the first one's frequency */
     OK(s_fx.band[0].hz > 700);
-    tap(MID(240), 276); down(MID(400), 357); drag(MID(340), 357, 400); run(100); up(); run(200);        /* the second's gain */
+    BAND(1); down(288, FADER(1)); drag(245, FADER(1), 400); run(100); up(); run(200);        /* the second's gain */
     OK(s_fx.band[1].gain < 0);
-    tap(MID(720), 276); down(MID(672), 357); drag(MID(760), 357, 400); run(100); up(); run(200);        /* the last one's width */
+    BAND(4); down(294, FADER(2)); drag(366, FADER(2), 400); run(100); up(); run(200);        /* the last one's width */
     OK(s_fx.band[4].width == 14);
     shot("eq_all");
-    tap(MID(712), 440); run(200); OK(!s_fx.eq);
-    tap(MID(712), 440); run(200); OK(s_fx.eq);
+    tap_text("EQUALIZER ON"); run(200); OK(!s_fx.eq);
+    tap_text("EQUALIZER OFF"); run(200); OK(s_fx.eq);
     tap_text("BACK"); run(300); shot("work_effects_eq"); OK(s_fx_on);
     tap_text("ADJUST"); run(300);
     tap_text("ALL FLAT"); run(200); OK(!s_fx.band[2].gain && s_fx.band[0].hz == 100);
     tap_text("BACK"); run(300);
     s_njobs = 0;
-    tap(MID(270), 440); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH); shot("work_speech");
+    tap_text("SPEECH FILTER"); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_SPEECH); shot("work_speech");
 #ifdef TD_VOCALS
     s_njobs = 0;
     tap_text("KARAOKE"); run(300); OK(s_njobs == 1 && s_jobs[0].kind == JOB_VOCALS && strstr(s_jobs[0].src, "Analog Hearts")); shot("work_karaoke");
