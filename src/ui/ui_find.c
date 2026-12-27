@@ -332,7 +332,7 @@ static void measure(group_t *g)
 {
     g->h = own_h(g);
     if (!g->open || g->top) return;
-    if (!g->there) { g->h += leaf(g) && g->songs ? (int32_t)g->songs * usual_h() : NOTE_H; return; }
+    if (!g->there) { g->h += leaf(g) && g->songs ? (int32_t)(g->of > g->songs ? g->of : g->songs) * usual_h() : NOTE_H; return; }
     if (!g->kids && !g->n) { g->h += NOTE_H; return; }
     for (uint32_t i = 0; i < g->kids; i++) g->h += g->kid[i].h;
     g->h += songs_h(g, g->n);
@@ -799,6 +799,33 @@ static void on_open(lv_event_t *e)
     flip(g->key, LIB_NONE, 0, g->open);
     grown(g);
     redo(g, true, 0);
+    for (int i = 0; i < s.ntops; i++) redo(&s.tops[i], true, 0);              /* their arrows */
+}
+/* ---- a tap on a header that names something: all that is under it opens or closes, the outermost headings or, without any, the songs ---- */
+static bool any_open(void)
+{
+    if (!s.nby || !s.root.open) return s.root.open;
+    for (uint32_t i = 0; i < s.root.kids; i++) if (s.root.kid[i].open) return true;
+    return false;
+}
+static bool opens(const group_t *k) { return k->d < s.now.level || (k->up == &s.root && (s.root.kids == 1 || s.one)); }      /* if nobody has said otherwise. One alone starts opened */
+static void unflip(uint64_t key) { flip_t *f = flip_of(key, LIB_NONE, 0); if (f) *f = s.now.flip[--s.now.flips]; }
+static void on_fold(lv_event_t *e)
+{
+    (void)e;
+    if (s.was_held) return;
+    const bool open = !any_open();
+    s.by_hand = true;
+    if (!s.nby) s.root.open = open;
+    for (uint32_t i = 0; i < s.root.kids; i++) {             /* what is open in them stays so */
+        group_t *k = &s.root.kid[i];
+        k->open = open;
+        if (open == opens(k)) unflip(k->key); else flip(k->key, LIB_NONE, 0, open);
+        measure(k);
+    }
+    s.keep = KEEP_SOON;
+    measure(&s.root);
+    redo_all();
 }
 static void drop(row_t *r, uint8_t want)
 {
@@ -872,6 +899,7 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static void on_edit(lv_event_t *e);
+static void on_gone(lv_event_t *e);
 static void on_hold(lv_event_t *e);
 static int32_t make_head(row_t *r, int x, int w)
 {
@@ -891,8 +919,9 @@ static int32_t make_head(row_t *r, int x, int w)
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
-    const int right = g->top || lone ? 50 : 74, tw = w - 60 - right;
-    lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, g->top || lone ? on_edit : on_open);
+    const bool folds = !g->top || g->term.text, open = g->top ? any_open() : g->open;      /* one that names nothing yet: what it is to be is chosen by a tap */
+    const int right = folds ? 74 : 50, tw = w - 60 - right;
+    lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
@@ -913,11 +942,16 @@ static int32_t make_head(row_t *r, int x, int w)
     snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
     ui_text(t, sizeof t, line);
     up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
-    if (!g->top && !lone) up_text(r->o, w - 70, 24, 0, F14, g->open ? C_AMBER : C_MUTED, g->open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);      /* a tap on it opens it */
+    if (folds) up_text(r->o, w - 70, 24, 0, F14, open ? C_AMBER : C_MUTED, open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);      /* a tap on it opens it */
     if (!file) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
+    if (lone || (g->top && folds)) {                         /* a tap on it only opens and closes */
+        if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
+        if (!single(g->term.kind)) word(f, 34, b, false, on_edit, NULL);
+        word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
+    }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
     if (like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     if (g->about_there) tags(f, g->about, g->abouts, true, true);
@@ -1421,6 +1455,17 @@ static int filter_of(const row_t *r)                         /* the filter that 
     for (int i = 0; s.one && i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) return i;
     return -1;
 }
+static void on_gone(lv_event_t *e)                           /* a header goes */
+{
+    const int i = filter_of(row_of(e));
+    if (i < 0) return;
+    find_term_t t[FIND_TERMS];
+    int n = terms_copy(t, s.now.t, s.now.n);
+    if (i >= n) { finder_drop(t, n); return; }
+    finder_drop(&t[i], 1);
+    memmove(&t[i], &t[i + 1], (size_t)(--n - i) * sizeof *t);
+    search(t, n, s.now.level);
+}
 static void on_edit(lv_event_t *e)                           /* a header: its filter is changed */
 {
     const int i = filter_of(row_of(e));
@@ -1860,7 +1905,7 @@ static void kids_of(group_t *g, job_t *j)
     for (uint32_t i = 0; i < g->kids; i++) {
         group_t *k = &g->kid[i];
         const flip_t *o = flip_of(k->key, LIB_NONE, 0), *f = flip_of(k->key, LIB_NONE, 1);
-        k->open = o ? o->is : k->d < s.now.level || (g == &s.root && (g->kids == 1 || s.one));       /* one alone starts opened */
+        k->open = o ? o->is : opens(k);
         k->info = f && f->is;
         measure(k);
     }
@@ -1894,6 +1939,7 @@ static void take_answer(void)
         switch (j->what) {
         case J_HEADS: case J_SONGS: case J_COPIES:
             if (j->what == J_HEADS) kids_of(g, j); else songs_of(g, j);
+            if (g == &s.root) for (int i = 0; i < s.ntops; i++) redo(&s.tops[i], true, 0);              /* their arrows */
             if (g == &s.root && s.one && !g->kids) {         /* there is no row of the album to change its filter with */
                 s.one = false;
                 for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) top(&s.now.t[i], i);
