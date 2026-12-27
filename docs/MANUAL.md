@@ -622,10 +622,12 @@ The cable is only for the first time. After that the command finds the phone ove
 - **A whole folder from the cloud or a drive:** *Settings › STORAGE › IMPORT A FOLDER* opens the phone's own list of places, with iCloud Drive, OneDrive, Google Drive and a drive in the plug, as far as they are in the Files app. Pick the folder with your music. Tape Deck fetches its songs one by one, with the covers and `.lrc` lyrics beside them, and copies them into a folder of the same name, so nothing has to be downloaded to a Mac first. While it goes on the button says **STOP THE IMPORT**; after that, pick the same folder again and it passes over what is there already.
   - The deck's display says how many songs have come, and they are in the library within two minutes while it goes on.
   - It goes on by itself where it left off when the app is opened again, and passes over what is there already. Tap the button again while it runs to stop it for good.
+  - **Songs you have already are not copied twice,** even if the folder has another name or lies elsewhere this time. A song with the same file name and exactly the same size as one on the phone is
+    passed over without being downloaded; one with a name like *Track 01* only if the album's and the artist's folder have the same names, too. One with another name has to be downloaded once; if it is the same to the last byte, the copy is thrown away again. So the same file on two albums comes only once.
   - With the phone on the charger and a network, iOS may let it go on at night with the app closed, and make the songs' AudioPrints. When and for how long is up to iOS: for a large library, leave Tape Deck open on the charger.
   - Not tried with a library of hundreds of gigabytes.
 - **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
-  library from then on, and is played, or only added while the deck records.
+  library from then on, and is played, or only added while the deck records. If the very same file is in the library already, that one is played and no copy is made.
 - **To other apps:** hold a finger on a song in an open case or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.
 - **Sound** goes where iOS sends it. *Other speakers* in the deck's list opens iOS's own. A call, or headphones pulled out, pauses the tape. Playing and recording go on when the app isn't in front.

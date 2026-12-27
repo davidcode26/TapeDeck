@@ -4,7 +4,8 @@
  *
  * It goes on by itself: the folder is remembered (a bookmark) until all of it has been gone through, so after the app was closed,
  * or the network was away, it starts again where files are still missing. A file that is there already with the same size is
- * passed over. Only what the deck plays is taken, with the covers and lyrics beside it. */
+ * passed over, and so is a song that lies in another place here already (have.h): the same folder may come under another name, or
+ * another way. Only what the deck plays is taken, with the covers and lyrics beside it. */
 #define CARD_C                                          /* fopen and the others are iOS's here */
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -12,6 +13,7 @@
 #include <stdatomic.h>
 #include <os/lock.h>
 #include "ios.h"
+#include "have.h"
 #include "chip.h"
 #include "mac.h"
 #include "audiofiles/media_read.h"
@@ -21,12 +23,16 @@
 
 #define MARK @"import.folder"                           /* the bookmark of the folder that is being taken in */
 #define LATER @"local.tapedeck.ios.import"                /* the work iOS lets the app do by itself, at night on the charger; also in Info.plist */
+#define TWICE @"import-twice.plist"                      /* what turned out to be here already once it was fetched: not fetched again. Its place: where it is */
 #define SPARE (500ull << 20)                            /* so much stays free on the iPhone */
 static const char *TAG = "import";
 static dispatch_queue_t s_q;
 static _Atomic bool s_runs, s_stop;
 static uint32_t s_songs, s_failed, s_row;               /* s_row: failures one after another */
 static uint64_t s_bytes;
+static uint32_t s_twice;                                /* songs that are here already in another place */
+static have_t *s_have;
+static NSMutableDictionary<NSString *, NSString *> *s_was;       /* TWICE */
 static CFAbsoluteTime s_said;
 static void (^s_done)(bool all);                        /* told when a run ends */
 
@@ -68,14 +74,6 @@ static void later(void)
     r.requiresExternalPower = YES;
     NSError *e = nil;
     if (![BGTaskScheduler.sharedScheduler submitTaskRequest:r error:&e]) ESP_LOGW(TAG, "no work for later: %s", e.localizedDescription.UTF8String);
-}
-
-static bool wanted(NSString *name)
-{
-    if ([name hasPrefix:@"."]) return false;
-    if (media_fmt_from_path(name.fileSystemRepresentation) != MF_UNKNOWN) return true;
-    NSString *x = name.pathExtension.lowercaseString;
-    return [x isEqualToString:@"lrc"] || [x isEqualToString:@"jpg"] || [x isEqualToString:@"jpeg"] || [x isEqualToString:@"png"];
 }
 
 /* What iOS itself calls free: with what it clears away when room is wanted (caches, what can be fetched again), which the plain
@@ -129,8 +127,10 @@ static bool wait_unlocked(void)
     return !s_stop;
 }
 
-/* One file. False: it makes no sense to go on (no room, or nothing can be fetched any more) */
-static bool fetch(NSURL *u, NSString *to, NSString *name)
+static bool song(NSString *path) { return media_fmt_from_path(path.fileSystemRepresentation) != MF_UNKNOWN; }
+
+/* One file. False: it makes no sense to go on (no room, or nothing can be fetched any more). twice: it is a song that lies elsewhere here */
+static bool fetch(NSURL *u, NSString *to, NSString *name, bool *twice)
 {
     if (!wait_unlocked()) return false;
     NSFileManager *m = NSFileManager.defaultManager;
@@ -138,7 +138,17 @@ static bool fetch(NSURL *u, NSString *to, NSString *name)
     [u getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     NSDictionary *have = [m attributesOfItemAtPath:to error:nil];
     if (have && (!size || [have[NSFileSize] unsignedLongLongValue] == size.unsignedLongLongValue)) return true;      /* it is here already */
+    NSString *docs = @(ios_docs), *place = [to substringFromIndex:docs.length + 1];
+    if (size && !have) {
+        NSString *is = have_like(s_have, docs, place, size.unsignedLongLongValue), *key = [NSString stringWithFormat:@"%@ %@", place, size];
+        if (!is && s_was[key]) {
+            if ([m attributesOfItemAtPath:[docs stringByAppendingPathComponent:s_was[key]] error:nil].fileSize == size.unsignedLongLongValue) is = s_was[key];
+            else [s_was removeObjectForKey:key];
+        }
+        if (is) { if (song(to)) { s_twice++; *twice = true; } return true; }
+    }
     if (size && room() < size.unsignedLongLongValue + SPARE) { note("The import stopped: the iPhone is full"); return false; }
+    [m createDirectoryAtPath:to.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *part = [[to stringByDeletingLastPathComponent] stringByAppendingPathComponent:[@".import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     __block NSError *e = nil;
     NSError *none = nil;
@@ -147,25 +157,37 @@ static bool fetch(NSURL *u, NSString *to, NSString *name)
         if (![m copyItemAtURL:now toURL:[NSURL fileURLWithPath:part] error:&x]) e = x;
     }];
     waits(nil);
+    const uint64_t got = [m attributesOfItemAtPath:part error:nil].fileSize;
     if (!none && !e) {
+        /* a copy keeps the protection its cloud drive gave it, which may be that it can't be read with the iPhone locked: and then not played */
+        [m setAttributes:@{ NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication } ofItemAtPath:part error:nil];
+        NSString *is = song(to) && !have ? have_same(s_have, docs, part, got) : nil;
+        if (is) {
+            [m removeItemAtPath:part error:nil];
+            rmdir(to.stringByDeletingLastPathComponent.fileSystemRepresentation);          /* only if nothing is in it */
+            s_was[[NSString stringWithFormat:@"%@ %llu", place, got]] = is;
+            s_twice++;
+            s_row = 0;
+            *twice = true;
+            return true;
+        }
         [m removeItemAtPath:to error:nil];              /* an older one of another size */
         NSError *x = nil;
         if (![m moveItemAtPath:part toPath:to error:&x]) e = x;
-        /* a copy keeps the protection its cloud drive gave it, which may be that it can't be read with the iPhone locked: and then not played */
-        else [m setAttributes:@{ NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication } ofItemAtPath:to error:nil];
+        else have_add(s_have, place, got);
     }
     if (none || e) {
         [m removeItemAtPath:part error:nil];
         if (s_stop) return false;                       /* called off: no failure */
-        if (s_locked) return wait_unlocked() && fetch(u, to, name);         /* it was locked meanwhile: this one again, later */
+        if (s_locked) return wait_unlocked() && fetch(u, to, name, twice);         /* it was locked meanwhile: this one again, later */
         ESP_LOGW(TAG, "%s: %s", u.lastPathComponent.UTF8String, (none ?: e).localizedDescription.UTF8String);
         s_failed++;
         if (++s_row >= 8) { note("The import waits: the files can't be fetched now. It goes on when Tape Deck is opened again"); return false; }
         return true;
     }
     s_row = 0;
-    if (media_fmt_from_path(to.fileSystemRepresentation) != MF_UNKNOWN) { s_songs++; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
-    s_bytes += size.unsignedLongLongValue;
+    if (song(to)) { s_songs++; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
+    s_bytes += got;
     say(name, false);
     return true;
 }
@@ -182,17 +204,25 @@ static bool walk(NSURL *dir, NSString *to, NSString *name, int depth)
     waits(nil);
     if (!in && s_stop) return false;
     if (!in) { ESP_LOGW(TAG, "%s can't be read", dir.lastPathComponent.UTF8String); s_failed++; return ++s_row < 8; }
-    in = [in sortedArrayUsingComparator:^(NSURL *a, NSURL *b) { return [a.lastPathComponent compare:b.lastPathComponent]; }];
-    bool made = false;
+    in = [in sortedArrayUsingComparator:^(NSURL *a, NSURL *b) {      /* the songs first: whether their covers and lyrics are wanted depends on them */
+        const bool x = song(a.lastPathComponent), y = song(b.lastPathComponent);
+        return x != y ? (x ? NSOrderedAscending : NSOrderedDescending) : [a.lastPathComponent compare:b.lastPathComponent];
+    }];
+    NSMutableSet<NSString *> *here = [NSMutableSet new];             /* songs of this folder that lie elsewhere already, without their endings */
+    unsigned came = 0;                                               /* and the others */
     for (NSURL *u in in) {
         if (s_stop) return false;
         NSNumber *is = nil;
         [u getResourceValue:&is forKey:NSURLIsDirectoryKey error:nil];
         NSString *n = u.lastPathComponent.precomposedStringWithCanonicalMapping, *p = [to stringByAppendingPathComponent:n];
         if (is.boolValue) { if (depth < 16 && ![n hasPrefix:@"."] && !walk(u, p, name, depth + 1)) return false; continue; }
-        if (!wanted(n)) continue;
-        if (!made) { [m createDirectoryAtPath:to withIntermediateDirectories:YES attributes:nil error:nil]; made = true; }
-        @autoreleasepool { if (!fetch(u, p, name)) return false; }
+        if (!have_wanted(n)) continue;
+        const bool is_song = song(n);
+        if (!is_song && ([n.pathExtension.lowercaseString isEqualToString:@"lrc"] ? [here containsObject:n.stringByDeletingPathExtension] : here.count && !came)) continue;
+        bool twice = false;
+        @autoreleasepool { if (!fetch(u, p, name, &twice)) return false; }
+        if (twice) [here addObject:n.stringByDeletingPathExtension];
+        else if (is_song) came++;
     }
     return true;
 }
@@ -211,13 +241,18 @@ static void run(NSURL *root)
             bg = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"import" expirationHandler:^{ stop(); }];
         });
         NSString *name = root.lastPathComponent.precomposedStringWithCanonicalMapping;
-        s_songs = s_failed = s_row = 0;
+        s_songs = s_failed = s_row = s_twice = 0;
         s_bytes = 0;
         const bool lent = [root startAccessingSecurityScopedResource];
         if (mac_ready) ui_keep_lit(true);                /* the deck's own screen, which goes dark after a minute otherwise */
         say(name, true);
+        s_have = have_list(@(ios_docs));                 /* before anything else: what is here may have changed since the last time */
+        s_was = [NSMutableDictionary dictionaryWithContentsOfFile:TWICE] ?: [NSMutableDictionary new];
         const bool all = walk(root, [@(ios_docs) stringByAppendingPathComponent:name], name, 0);
         if (lent) [root stopAccessingSecurityScopedResource];
+        [s_was writeToFile:TWICE atomically:YES];
+        s_have = nil;
+        s_was = nil;
         const bool stopped = s_stop;
         if (mac_ready) ui_keep_lit(false);
         /* Through all of it, and either every file came or nothing new did: then what is left never comes (a file its drive can't give),
@@ -230,9 +265,10 @@ static void run(NSURL *root)
             if (s_failed && !complete) snprintf(msg, sizeof msg, "Imported %u songs; %u files couldn't be fetched. They are tried again when Tape Deck is opened", (unsigned)s_songs, (unsigned)s_failed);
             else if (s_failed) snprintf(msg, sizeof msg, "The import of \"%.40s\" is complete. %u files couldn't be fetched", name.UTF8String, (unsigned)s_failed);
             else snprintf(msg, sizeof msg, "Imported \"%.40s\": %u new songs, %.1f GB", name.UTF8String, (unsigned)s_songs, (double)s_bytes / 1e9);
+            if (s_twice) snprintf(msg + strlen(msg), sizeof msg - strlen(msg), ". %u were here already in another folder", (unsigned)s_twice);
             note(msg);
         } else if (stopped) note([NSUserDefaults.standardUserDefaults dataForKey:MARK] ? "The import stopped. It goes on when Tape Deck is opened again" : "The import stopped");
-        ESP_LOGI(TAG, "%s: %u songs, %u failed, %s%s", name.UTF8String, (unsigned)s_songs, (unsigned)s_failed, all ? "all gone through" : "stopped", complete ? ": the folder is forgotten" : "");
+        ESP_LOGI(TAG, "%s: %u songs, %u here already in another folder, %u failed, %s%s", name.UTF8String, (unsigned)s_songs, (unsigned)s_twice, (unsigned)s_failed, all ? "all gone through" : "stopped", complete ? ": the folder is forgotten" : "");
         dispatch_sync(dispatch_get_main_queue(), ^{
             UIApplication.sharedApplication.idleTimerDisabled = NO;
             [UIApplication.sharedApplication endBackgroundTask:bg];

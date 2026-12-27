@@ -1,8 +1,10 @@
 /* Songs from other apps, and to them. What is opened or sent here is copied to "From Other Apps", belongs to the library then, and is played.
- * What lies in the app's folder already, as the Files app shows it, stays where it is. */
+ * What lies in the app's folder already, as the Files app shows it, stays where it is; and of a song that is here already, in whatever
+ * folder, no second copy is made (have.h). */
 #define CARD_C                                          /* fopen and the others are iOS's here */
 #import <UIKit/UIKit.h>
 #include "ios.h"
+#include "have.h"
 #include "chip.h"
 #include "card.h"
 #include "mac.h"
@@ -19,7 +21,7 @@ static const char *TAG = "share";
 static NSString *plain(NSString *p) { return [p hasPrefix:@"/private/"] ? [p substringFromIndex:8] : p; }
 
 /* Its place below the app's folder. nil: it can't be had */
-static NSString *settle(NSURL *u)
+static NSString *settle(NSURL *u, have_t *have)
 {
     NSFileManager *m = NSFileManager.defaultManager;
     NSString *docs = plain(@(ios_docs)), *p = plain(u.path), *inbox = [docs stringByAppendingPathComponent:@"Inbox"];
@@ -37,21 +39,23 @@ static NSString *settle(NSURL *u)
     if (lent) [u stopAccessingSecurityScopedResource];
     if (none || e) { ESP_LOGW(TAG, "%s", (none ?: e).localizedDescription.UTF8String); return nil; }
     if (sent) [m removeItemAtPath:p error:nil];
+    const uint64_t size = [m attributesOfItemAtPath:tmp error:nil].fileSize;
+    NSString *is = have_same(have, docs, tmp, size);
+    if (is) { [m removeItemAtPath:tmp error:nil]; return is; }
     NSString *name = u.lastPathComponent.precomposedStringWithCanonicalMapping;
     for (int i = 1; i < 100; i++) {
         NSString *n = i == 1 ? name : [NSString stringWithFormat:@"%@ %d.%@", name.stringByDeletingPathExtension, i, name.pathExtension];
         NSString *to = [dir stringByAppendingPathComponent:n], *rel = [FOLDER stringByAppendingPathComponent:n];
-        if ([m contentsEqualAtPath:tmp andPath:to]) { [m removeItemAtPath:tmp error:nil]; return rel; }       /* the same once more */
-        if ([m moveItemAtPath:tmp toPath:to error:nil]) return rel;
+        if ([m moveItemAtPath:tmp toPath:to error:nil]) { have_add(have, rel, size); return rel; }
     }
     [m removeItemAtPath:tmp error:nil];
     return nil;
 }
 
-static uint32_t take(NSURL *u)
+static uint32_t take(NSURL *u, have_t *have)
 {
     if (media_fmt_from_path(u.path.fileSystemRepresentation) == MF_UNKNOWN) return LIB_NONE;
-    NSString *rel = settle(u);
+    NSString *rel = settle(u, have);
     if (!rel) return LIB_NONE;
     char p[600];
     snprintf(p, sizeof p, TD_LIB_DIR "/%s", rel.precomposedStringWithCanonicalMapping.UTF8String);
@@ -68,7 +72,8 @@ void ios_open(NSArray *urls)
     dispatch_async(q, ^{
         for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
         uint32_t *ids = calloc(urls.count, sizeof *ids), n = 0;
-        for (NSURL *u in urls) { const uint32_t id = take(u); if (id != LIB_NONE) ids[n++] = id; }
+        have_t *have = have_list(plain(@(ios_docs)));
+        for (NSURL *u in urls) { const uint32_t id = take(u, have); if (id != LIB_NONE) ids[n++] = id; }
         if (!n) { free(ids); ui_flash(urls.count == 1 ? "The deck can't play that file" : "The deck can't play those files"); return; }
         ui_library_changed();
         const deck_state_t st = app_state_get();
