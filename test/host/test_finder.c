@@ -197,6 +197,11 @@ int main(int argc, char **argv)
     t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N - 7);      /* but of the ten of no album those three */
     { int next = 0; for (uint32_t i = 1; i < n; i++) next += id[i] == id[i - 1] + 1; OK(next >= N - N / 10); } free(id);
     t[1] = term(FK_ARTIST, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N / 4); free(id);
+    /* the finer kinds in one: Percussion may be divided once more, Bells and Album not; all of it still plays, each song once */
+    t[0] = term(FK_INSTRUMENT, "Percussion"); OK(finder_finer(&t[0])); t[0] = term(FK_MOOD, "Sad"); OK(finder_finer(&t[0])); h = finder_inner(f, t, 1, &n); OK(h && finder_worth(h, n)); for (uint32_t i = 0; i < n; i++) OK(h[i].term.other || !strncmp(h[i].term.text, "Sad/", 4)); finder_heads_free(h, n);
+    t[0] = term(FK_INSTRUMENT, "Percussion/Bells"); OK(!finder_finer(&t[0])); t[0] = term(FK_ALBUM, NULL); OK(!finder_finer(&t[0])); t[0] = term(FK_INSTRUMENT, NULL); OK(finder_finer(&t[0]));
+    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+    { t[0] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 1, &n); free(id); const uint32_t sad = n; t[1] = (find_term_t){ FK_MOOD, true, NULL }; id = finder_order(f, t, 2, &n); OK(id && n == sad); free(id); }
     t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
 
     /* ---- parts: the first and third are sad, the second isn't */

@@ -59,10 +59,16 @@ uint32_t *finder_songs(finder_t *f, const find_term_t *t, int n, uint32_t *count
 typedef struct { find_term_t term; uint32_t song, songs, of, covers[4]; } find_head_t;
 find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count);
 void         finder_heads_free(find_head_t *h, uint32_t count);
+/* Some kinds have finer ones in them, as Bells in Percussion: may this heading, or one of this kind (without a text), be divided by its own kind once more?
+ * And is it worth it: false if none of its songs is of a finer one */
+bool         finder_finer(const find_term_t *t);
+find_head_t *finder_inner(finder_t *f, const find_term_t *t, int n, uint32_t *count);       /* the finer kinds in the last term, and Other */
+bool         finder_worth(const find_head_t *h, uint32_t count);
 int          finder_under(finder_t *f, const find_head_t *h, uint32_t count, uint32_t song);      /* the first of them that it stands under. -1: none */
 
 /* All songs in the order they stand in under all their headings, each once: for playing. An album that is among the values, and all of them if
  * the list is divided by album, come whole, with the songs that don't fit. t: the whole search */
+/* A term with other and without a text stands for the finer kinds in the last one before it that has a text */
 uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count);
 
 /* What can be chosen of a kind, among what the terms let through: values as in a term. typed: words of the name, for artists, albums; else NULL */

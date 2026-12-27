@@ -71,6 +71,7 @@ struct group {
     uint32_t    song, songs, of, covers[4];
     int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
+    int         at; bool fine;                               /* what it is divided by: s.by[at], or before that once more by its own kind, into the finer ones */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
     find_term_t *about; uint32_t abouts; bool about_there;
     int32_t     h, info_h;
@@ -109,6 +110,7 @@ typedef struct {
     /* the answer */
     find_head_t *head; find_part_t *part; find_term_t *about; find_value_t *value; uint32_t *ids;
     uint32_t   count, heard, need; int parts, under; bool asked, ok;            /* need: nothing was found, as so many songs would have to be listened to first */
+    bool       fine;                                         /* the headings are of the finer kinds */
     bool       again, will;                                  /* again: they had their turn. will: they have it now */
 } job_t;
 
@@ -188,14 +190,14 @@ static void answer(finder_t *f, job_t *j)
 {
     j->heard = finder_heard(f);
     switch (j->what) {
-    case J_HEADS: j->ok = (j->head = finder_heads(f, j->t, j->n, j->by, &j->count)) != NULL; break;
+    case J_HEADS: j->ok = (j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count)) != NULL; break;
     case J_SONGS: j->ok = (j->ids = finder_songs(f, j->t, j->n, &j->count)) != NULL; break;
     case J_COPIES: j->count = library_files(j->id, &j->ids); j->ok = j->ids != NULL; break;
     case J_TOP:   j->ok = (j->head = finder_heads(f, j->t, 1, (find_kind_t)j->t[0].kind, &j->count)) != NULL; break;
     case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->ok = true; break;
     case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->ok = true; break;
     case J_VALUES: j->value = finder_values(f, j->t, j->n, j->by, j->typed, &j->count); j->ok = true; break;
-    case J_UNDER: j->head = finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? finder_under(f, j->head, j->count, j->id) : -1; j->ok = true; break;
+    case J_UNDER: j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? finder_under(f, j->head, j->count, j->id) : -1; j->ok = true; break;
     case J_PLAY:
         j->ok = (j->ids = finder_order(f, j->t, j->n, &j->count)) != NULL;
         if (j->ok && j->mine) put_together(j);
@@ -291,7 +293,8 @@ static void flip(uint64_t key, uint32_t song, uint8_t what, uint8_t is)
     *f = (flip_t){ key, song, what, is };
     s.keep = KEEP_SOON;
 }
-static uint8_t usual_show(void) { return s.now.level > s.nby ? S_PARTS : S_NONE; }
+static int     deepest(void) { int n = s.nby; for (int i = 0; i < s.nby; i++) n += finder_finer(&(find_term_t){ (uint8_t)s.by[i], false, NULL }); return n; }      /* so many headings can be in each other */
+static uint8_t usual_show(void) { return s.now.level > deepest() ? S_PARTS : S_NONE; }
 
 /* ---- the tree ---- */
 static void group_empty(group_t *g)
@@ -329,7 +332,8 @@ static drop_t *drop_make(group_t *g, uint32_t at)
 static int32_t usual_h(void) { return ROW_H + (usual_show() == S_PARTS ? PART_H : 0); }
 static int32_t drop_h(const drop_t *d) { return ROW_H + (d->show == S_PARTS ? PART_H : d->show == S_INFO ? d->h : 0); }
 static int32_t own_h(const group_t *g) { return g == &s.root ? 0 : HEAD_H + (g->info ? g->info_h : 0); }
-static bool    leaf(const group_t *g) { return g->d + 1 >= s.nby; }
+static bool    leaf(const group_t *g) { return !g->fine && g->at >= s.nby; }
+static find_kind_t by_of(const group_t *g) { return g->fine ? (find_kind_t)g->term.kind : s.by[g->at]; }
 static int32_t songs_h(const group_t *g, uint32_t to)        /* of the first ones */
 {
     int32_t h = (int32_t)to * usual_h();
@@ -736,7 +740,7 @@ static void alike(find_term_t v)                             /* what sounds like
     int n = 1;
     t[0] = v;
     for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && divides(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
-    search(t, n, v.kind == FK_PART ? FIND_TERMS + 1 : 0);
+    search(t, n, v.kind == FK_PART ? TERMS + 1 : 0);
 }
 
 /* ---- playing ---- */
@@ -761,7 +765,8 @@ static void play_group(const group_t *g)
 {
     find_term_t t[TERMS + FIND_TERMS];
     int n = path_of(g->top ? &s.root : g, t);
-    for (int d = g->top ? 0 : g->d + 1; d < s.nby && n < TERMS; d++) t[n++] = (find_term_t){ (uint8_t)s.by[d], false, NULL };
+    if (!g->top && g->fine) t[n++] = (find_term_t){ g->term.kind, true, NULL };       /* its finer ones */
+    for (int d = g->top ? 0 : g->at; d < s.nby && n < TERMS; d++) t[n++] = (find_term_t){ (uint8_t)s.by[d], false, NULL };
     ask_play(t, n, NULL, 0, LIB_NONE, 0);
     go_along();
 }
@@ -792,12 +797,12 @@ static void on_only(lv_event_t *e)                           /* under a heading'
 {
     const row_t *r = row_of(e);
     if (!r || r->is.g->top || r->is.g->term.kind == FK_COPY) return;
-    const group_t *at[FIND_TERMS];
+    const group_t *at[TERMS];
     int m = 0;
-    for (const group_t *g = r->is.g; g != &s.root && m < FIND_TERMS; g = g->up) at[m++] = g;
+    for (const group_t *g = r->is.g; g != &s.root && m < TERMS; g = g->up) at[m++] = g;
     find_term_t t[FIND_TERMS];
     int n = terms_copy(t, s.now.t, s.now.n);
-    for (int i = m - 1; i >= 0; i--) { find_term_t c; if (finder_copy(&c, &at[i]->term)) n = put(t, n, c); }
+    for (int i = m - 1; i >= 0; i--) { find_term_t c; if (i && at[i - 1]->term.kind == at[i]->term.kind && !at[i - 1]->term.other) continue; if (finder_copy(&c, &at[i]->term)) n = put(t, n, c); }
     search(t, n, s.now.level > m ? s.now.level - m : 0);
 }
 static void on_open(lv_event_t *e)
@@ -935,12 +940,12 @@ static int32_t make_head(row_t *r, int x, int w)
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
     const bool folds = !g->top || g->term.text, open = g->top ? any_open() : g->open;      /* one that names nothing yet: what it is to be is chosen by a tap */
     const int right = folds ? 74 : 50, tw = w - 60 - right;
-    lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
+    lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    const int in = g->top || lone ? 28 : 2;                  /* the icon of its kind is before the name */
+    const int in = file ? 2 : 28;                            /* the icon of its kind is before the name */
     if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), 2, 5 + (lv_font_get_line_height(F20) - ui_icons[0].header.h) / 2);
     up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
@@ -1592,7 +1597,7 @@ static int set_read(const char *set, find_term_t t[FIND_TERMS], int *level)
     const size_t n = set_filters(set);
     snprintf(w, sizeof w, "%.*s", (int)n, set);
     const int l = set[n] ? atoi(set + n + strlen(OPEN)) : 0;
-    if (level) *level = l < 0 ? 0 : l > FIND_TERMS + 1 ? FIND_TERMS + 1 : l;
+    if (level) *level = l < 0 ? 0 : l > TERMS + 1 ? TERMS + 1 : l;
     return finder_read(w, t);
 }
 static void on_save(lv_event_t *e)
@@ -1761,7 +1766,7 @@ static void on_follow(lv_event_t *e)
 static void on_level(lv_event_t *e)                          /* everything open down to here: what was opened by hand goes with it */
 {
     (void)e;
-    s.now.level = s.now.level > s.nby ? 0 : s.now.level + 1;             /* one deeper; after the parts all is closed again */
+    s.now.level = s.now.level > deepest() ? 0 : s.now.level + 1;             /* one deeper; after the parts all is closed again */
     free(s.now.flip);
     s.now.flip = NULL;
     s.now.flips = 0;
@@ -1857,7 +1862,7 @@ static void look_into(group_t *g)
     const int n = path_of(g, t);
     const bool copy = !g->top && g != &s.root && g->term.kind == FK_COPY;
     ask(g->top ? J_TOP : copy ? J_COPIES : leaf(g) ? J_SONGS : J_HEADS, t, n);
-    if (!g->top && !leaf(g)) s.job.by = s.by[g->d + 1];
+    if (!g->top && !leaf(g)) { s.job.by = by_of(g); s.job.fine = g->fine; }
     s.job.id = g->song;
     s.job.g = g;
     off();
@@ -1872,7 +1877,7 @@ static void hunt(void)                                       /* for the song tha
         if (g->under_of != s.song + 1) {
             find_term_t t[TERMS + 1];
             ask(J_UNDER, t, path_of(g, t));
-            s.job.by = s.by[g->d + 1];
+            { s.job.by = by_of(g); s.job.fine = g->fine; }
             s.job.id = s.song;
             s.job.g = g;
             off();
@@ -1944,7 +1949,7 @@ static void kids_of(group_t *g, job_t *j)
         find_head_t *h = &j->head[i];
         if (!h->term.text) continue;
         group_t *k = &g->kid[g->kids++];
-        *k = (group_t){ .up = g, .term = h->term, .song = h->song, .songs = h->songs, .of = h->of, .d = g->d + 1, .info_h = NOTE_H, .key = mix(g->key, &h->term) };
+        *k = (group_t){ .up = g, .term = h->term, .song = h->song, .songs = h->songs, .of = h->of, .d = g->d + 1, .at = g->fine ? g->at : g->at + 1, .fine = finder_finer(&h->term), .info_h = NOTE_H, .key = mix(g->key, &h->term) };
         memcpy(k->covers, h->covers, sizeof k->covers);
         h->term.text = NULL;
     }
@@ -1984,6 +1989,12 @@ static void take_answer(void)
         const item_t a = anchor(&dy);
         switch (j->what) {
         case J_HEADS: case J_SONGS: case J_COPIES:
+            if (j->what == J_HEADS && g->fine && j->ok && !finder_worth(j->head, j->count)) {        /* none of it is of a finer kind: what comes after that */
+                g->fine = false;
+                grown(g);
+                hold(&a, dy);
+                break;
+            }
             if (j->what == J_HEADS) kids_of(g, j); else songs_of(g, j);
             if (g == &s.root) for (int i = 0; i < s.ntops; i++) redo(&s.tops[i], true, 0);              /* their arrows */
             if (g == &s.root && s.one && !g->kids) {         /* there is no row of the album to change its filter with */

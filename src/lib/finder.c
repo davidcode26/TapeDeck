@@ -1101,7 +1101,7 @@ static bool much_alike(const cand_t *a, const cand_t *b, uint32_t n)
     return both * 5 > any * 4;
 }
 
-find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count)
+static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, bool inner, uint32_t *count)
 {
     set_t s;
     *count = 0;
@@ -1140,8 +1140,8 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
             if (strncmp(p, KIND[by].name, skip - 1) || p[skip - 1] != '/') continue;
             p += skip;
             /* the large ones, and what is inside of one that was chosen; not that one itself, nor what it is inside of */
-            bool use = !strchr(p, '/') || by == FK_GROUP;
-            for (int i = 0; i < n; i++) if (t[i].kind == by && t[i].text && !t[i].other && !strchr(t[i].text, FIND_OR) && begins(p, t[i].text)) use = true;
+            bool use = inner ? begins(p, t[n - 1].text) : !strchr(p, '/') || by == FK_GROUP;
+            for (int i = 0; !inner && i < n; i++) if (t[i].kind == by && t[i].text && !t[i].other && !strchr(t[i].text, FIND_OR) && begins(p, t[i].text)) use = true;
             for (int i = 0; i < n; i++) if (t[i].kind == by && t[i].text) {
                 char v[300];
                 for (const char *q = t[i].text; value(&q, v, sizeof v);) if (!strcmp(v, p) || (begins(v, p) && !t[i].other)) use = false;
@@ -1245,6 +1245,34 @@ int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
 
 /* ---- playing ---- */
 typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; bool whole; } order_t;       /* whole: an album was asked for, or the list is divided by them, and they play as they are on the record */
+bool finder_finer(const find_term_t *t)
+{
+    if (!heard(t->kind) || t->kind == FK_GROUP || t->other || (t->text && strchr(t->text, FIND_OR))) return false;
+    const size_t skip = strlen(KIND[t->kind].name);
+    for (int k = 0; k < TAGS; k++) {
+        const char *p = tags_path(k);
+        if (strncmp(p, KIND[t->kind].name, skip) || p[skip] != '/') continue;
+        if (t->text ? begins(p + skip + 1, t->text) : strchr(p + skip + 1, '/') != NULL) return true;
+    }
+    return false;
+}
+find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count) { return heads(f, t, n, by, false, count); }
+find_head_t *finder_inner(finder_t *f, const find_term_t *t, int n, uint32_t *count) { return heads(f, t, n, (find_kind_t)t[n - 1].kind, true, count); }
+bool finder_worth(const find_head_t *h, uint32_t n) { return n > 1 || (n && !h[0].term.other); }
+static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left);
+static bool inside(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)       /* a heading: the finer ones in it first, as they are shown */
+{
+    if (n < FIND_TERMS * 2 && finder_finer(&t[n - 1])) {
+        uint32_t m;
+        find_head_t *h = finder_inner(o->f, t, n, &m);
+        bool ok = h != NULL;
+        const bool worth = ok && finder_worth(h, m);
+        for (uint32_t i = 0; ok && worth && i < m; i++) { t[n] = h[i].term; ok = walk(o, t, n + 1, by, left); }
+        finder_heads_free(h, m);
+        if (!ok || worth) return ok;
+    }
+    return walk(o, t, n, by, left);
+}
 static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)
 {
     uint32_t m;
@@ -1261,7 +1289,7 @@ static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
     if (*by == FK_COPY || n >= FIND_TERMS * 2) return walk(o, t, n, by + 1, left - 1);
     find_head_t *h = finder_heads(o->f, t, n, *by, &m);
     bool ok = h != NULL;
-    for (uint32_t i = 0; ok && i < m; i++) { t[n] = h[i].term; ok = walk(o, t, n + 1, by + 1, left - 1); }
+    for (uint32_t i = 0; ok && i < m; i++) { t[n] = h[i].term; ok = inside(o, t, n + 1, by + 1, left - 1); }
     finder_heads_free(h, m);
     return ok;
 }
@@ -1270,12 +1298,13 @@ uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count
     find_term_t path[FIND_TERMS * 2 + 1];
     find_kind_t by[FIND_TERMS];
     int np = 0, nb = 0;
-    for (int i = 0; i < n && i < FIND_TERMS; i++) if (t[i].text || FIND_ORDERS(t[i].kind)) path[np++] = t[i]; else by[nb++] = (find_kind_t)t[i].kind;
+    bool finer = false;
+    for (int i = 0; i < n; i++) if (t[i].other && !t[i].text) finer = np && path[np - 1].text; else if (t[i].text || FIND_ORDERS(t[i].kind)) { if (np < FIND_TERMS * 2) path[np++] = t[i]; } else if (nb < FIND_TERMS) by[nb++] = (find_kind_t)t[i].kind;
     order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0, false };
     for (int i = 0; i < np; i++) o.whole |= path[i].kind == FK_ALBUM && path[i].text && !path[i].other;
     for (int i = 0; i < nb; i++) o.whole |= by[i] == FK_ALBUM;
     *count = 0;
-    const bool ok = o.had && o.out && walk(&o, path, np, by, nb);
+    const bool ok = o.had && o.out && (finer ? inside : walk)(&o, path, np, by, nb);
     free(o.had);
     if (!ok) { free(o.out); return NULL; }
     *count = o.n;

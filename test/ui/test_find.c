@@ -264,6 +264,10 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));
     tap_nth("Record 10", 0); answers(); shot("search_one_closed"); OK(sees("Albums") && sees("Record 10") && !sees("Tune 060") && !sees("REMOVE")); tap_nth("Record 10", 0); answers(); OK(sees("Albums") && sees("Tune 060"));
 
+    /* ---- the finer kinds are headings in the broad one, each with its icon, and the songs are in those */
+    tap_text("NEW"); answers(); add("Mood", NULL); shot("search_broad"); OK(sees("Sad") && !sees(" | Sad"));
+    tap_nth("Sad", 0); answers(); run(300); shot("search_finer"); OK(sees(" | Sad") && !seen("Dark", 1, true)); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen(" | Sad", 0, false), &a); tap(s_w - 71, a.y2); } answers(); shot("search_finest"); OK(sees("Tune "));
+
     /* ---- a closed album that is played stays closed, and its heading is lit; opened by hand, the song is; closed again, the heading; how long a song is stands under its i */
     tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 02", 0, false), &a); tap(36, a.y1 + 14); } answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 6);
     plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Record 02") && !lit("Record 01") && !seen("Tune 013", 1, true) && !seen("Tune 012", 0, true));
