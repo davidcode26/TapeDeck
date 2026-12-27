@@ -136,6 +136,32 @@ int main(void)
     free(v);
     songparts_destroy(p);
 
+    /* fades: in, out, and a dip between two songs. They are between the parts; a part that is only quieter is still one */
+    static const struct { float at[6], db[6]; const char *want; float from, to; } fade[] = {
+        { { 0, 15, 113, 125, 129, 130 }, { -60, 0, 0, -50, -80, -80 }, "ABACB", 13, 114 },
+        { { 0, 31, 31.1f, 55, 55.1f, 130 }, { 0, 0, -12, -12, 0, 0 }, "ABACB", 0, 129 },
+    };
+    for (size_t f = 0; f < sizeof fade / sizeof *fade; f++) {
+        enum { RATE = 16000 };
+        p = songparts_create(RATE, 1);
+        double at = 0;
+        int k = 0;
+        for (int i = 0; i < 5; i++) for (int j = 0; j < (int)(A[i].secs * RATE); j++, at += 1.0 / RATE) {
+            while (k < 4 && at >= fade[f].at[k + 1]) k++;
+            const double db = fade[f].db[k] + (fade[f].db[k + 1] - fade[f].db[k]) * (at - fade[f].at[k]) / (fade[f].at[k + 1] - fade[f].at[k]);
+            const int16_t x = (int16_t)(sound(A[i].kind, at) * pow(10, db / 20));
+            CHECK(songparts_feed(p, &x, 1));
+        }
+        const int n = songparts_pieces(p, &pc);
+        CHECK(n && fabsf(pc[0].from - fade[f].from) < 2.5f && fabsf(pc[n - 1].to - fade[f].to) < 2.5f);
+        if (n) printf("  fades: from %.1f to %.1f s\n", pc[0].from, pc[n - 1].to);
+        v = model(p, A, 5, 0.04f, mean);
+        letters(p, v, mean, text);
+        CHECK(!strcmp(text, fade[f].want));
+        free(v);
+        songparts_destroy(p);
+    }
+
     /* nothing, hardly anything, only silence, no mean */
     p = songparts_create(48000, 2);
     CHECK(songparts_pieces(p, &pc) == 0 && songparts_listens(p, &l) == 0 && songparts_letters(p, NULL, DIM, NULL, &q) == 0);

@@ -4,6 +4,8 @@
 #include "inside.h"
 
 #define BLOCKS 700                                           /* a song is taken apart into at most so many */
+#define FADED      4.0f                                      /* dB below what it was: from there on it is a fade */
+#define DEEP       20.0f                                     /* dB a fade goes down */
 #define LOOK   0.25f                                         /* a print hears this much further than where it stands; measured where the changes are known */
 
 static int by_size(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
@@ -341,6 +343,87 @@ out:
     return count;
 }
 
+/* ---- fades ---- */
+
+/* How loud it is around each moment, in dB: the loudest third of a second within one second to both sides, so that a beat isn't a dip */
+static void around(const float *energy, int n, float *out, float *some_)
+{
+    for (int i = 0; i < n; i++) {
+        float x = 0;
+        int k = 0;
+        for (int j = most(0, i - 1); j <= least(n - 1, i + 1); j++, k++) x += energy[j];
+        some_[i] = 10 * log10f(x / (float)k + 1e-9f);
+    }
+    for (int i = 0; i < n; i++) {
+        out[i] = some_[i];
+        for (int j = most(0, i - 8); j <= least(n - 1, i + 8); j++) out[i] = fmaxf(out[i], some_[j]);
+    }
+}
+
+/* From a quiet moment on, in direction d, as long as it gets louder: where it is nearly as loud as it gets. top: how loud that is.
+ * It has got as loud as it gets when nothing louder comes for 4 s */
+static int climb(const float *v, int n, int from, int d, float *top)
+{
+    int at = from;
+    *top = v[from];
+    for (int i = from; i >= 0 && i < n && abs(i - at) < 33; i += d) if (v[i] > *top + 0.5f) { *top = v[i]; at = i; }
+    while (at != from && v[at - d] > *top - FADED) at -= d;
+    return at;
+}
+
+/* What is within a to b is no part of the song */
+static int leave_out(songparts_piece_t *p, int n, int room, float a, float b, float shortest)
+{
+    for (int i = 0; i < n; i++) {
+        if (p[i].to <= a || p[i].from >= b) continue;
+        const songparts_piece_t l = { p[i].from, a }, r = { b, p[i].to };
+        const bool left = l.to - l.from >= shortest, right = r.to - r.from >= shortest;
+        if (left && right) {
+            if (n >= room) continue;
+            memmove(p + i + 1, p + i, (size_t)(n - i) * sizeof *p);
+            p[i++] = l;
+            p[i] = r;
+            n++;
+        } else if (left) p[i] = l;
+        else if (right) p[i] = r;
+        else if (n > 1) { memmove(p + i, p + i + 1, (size_t)(n - i - 1) * sizeof *p); n--; i--; }
+    }
+    return n;
+}
+
+/* The pieces without the fades: at both ends, around silences, and in a dip between two songs. One song that comes in while another goes, with
+ * no dip between them, isn't found: tried, and it can't be told from music that changes by and by */
+static int fades(const float *energy, int values, songparts_piece_t *p, int n, int room, float shortest)
+{
+    float *v = malloc((size_t)(values + 1) * sizeof *v), *some_ = malloc((size_t)(values + 1) * sizeof *some_);
+    if (!v || !some_) { free(v); free(some_); return -1; }
+    around(energy, values, v, some_);
+    const float hush = 20 * log10f(SONGPARTS_HUSH);
+    for (int i = 0; i < values; ) {                          /* every moment that is the quietest for a while, or the end */
+        int a = i, z_ = i;
+        float low = v[i], up1 = -99, up2 = -99;
+        const bool edge = !i || v[i] < hush;
+        if (!edge) {
+            bool lowest = true;
+            for (int j = most(0, i - 40); lowest && j <= least(values - 1, i + 40); j++) lowest = v[j] > low || (v[j] >= low && j >= i);
+            if (!lowest && i != values - 1) { i++; continue; }
+        }
+        const int far = low < hush ? values : 60;            /* a dip is short, a silence may be long */
+        while (z_ + 1 < values && z_ - i < far && (v[z_ + 1] < hush || v[z_ + 1] < low + 3)) z_++;       /* it stays that quiet up to there */
+        while (a > 0 && i - a < far && v[a - 1] < low + 3) a--;
+        const int left = climb(v, values, a, -1, &up1), right = climb(v, values, z_, 1, &up2);
+        const bool at_start = a == 0, at_end = z_ == values - 1, silent = low < hush;
+        const bool l = !at_start && up1 - low >= (at_end ? 15 : DEEP) && (at_end || silent || (up2 - low >= DEEP && z_ - a < 60));
+        const bool r = !at_end && up2 - low >= (at_start ? 15 : DEEP) && (at_start || silent || (up1 - low >= DEEP && z_ - a < 60));
+        if (l && (float)(a - left) * SP_HOP >= 2) n = leave_out(p, n, room, (float)left * SP_HOP, (float)(silent || !r ? a : z_) * SP_HOP + (at_end ? 99 : 0), shortest);
+        if (r && (float)(right - z_) * SP_HOP >= 2) n = leave_out(p, n, room, at_start ? 0 : (float)(silent || !l ? z_ : a) * SP_HOP, (float)right * SP_HOP, shortest);
+        i = silent ? z_ + 1 : i + 1;
+    }
+    free(v);
+    free(some_);
+    return n;
+}
+
 int sp_cuts(const uint8_t *fine, const float *energy, int values, const uint8_t *feats, const float *quick, int steps, float secs,
             songparts_piece_t *out, int room)
 {
@@ -395,6 +478,7 @@ int sp_cuts(const uint8_t *fine, const float *energy, int values, const uint8_t 
         }
     }
     if (n < room) out[n++] = (songparts_piece_t){ at, secs };
+    if (steps > 40) n = fades(energy, values, out, n, room, shortest);
     sp_drop(&m);
     return n;
 }

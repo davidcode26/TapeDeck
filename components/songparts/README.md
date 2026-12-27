@@ -7,7 +7,7 @@ SongParts is given a song's sound and works out where it changes, to about a ten
 ## What it does
 
 - **Finds the changes.** What counts as a change comes from the song itself: in a quiet piano piece a small one does, in a DJ's mix only a large one. Slow changes are found too, and are placed in their middle.
-- **Knows a transition from a part.** Where one part ends before the next has settled, the seconds between them belong to neither.
+- **Knows a transition from a part.** Where one part ends before the next has settled, the seconds between them belong to neither. Fades are transitions too: at the beginning, at the end, and where the sound goes down and comes up again in the middle.
 - **Says what to listen to.** It lists stretches of up to 10 seconds, none of them across a change. A model such as [CLAP](https://github.com/LAION-AI/CLAP) describes each as a vector.
 - **Gives the parts their letters.** Every part is compared with every other one of the song. One that comes back keeps its letter; one that comes back changed gets a mark: A, then A'.
 - **Finds hidden tracks.** Silence is no part of a song, and after 30 seconds of it another song begins, with letters of its own.
@@ -18,6 +18,7 @@ SongParts is given a song's sound and works out where it changes, to about a ten
 - **There is no model in it.** Without one you get the changes and the pieces, but no letters. The model runs where there is room for it, on a phone or a computer; a small device can be sent the finished parts.
 - **It doesn't say verse or chorus.** A letter says "this sound again", not what the part is for.
 - **It listens to whole songs,** not to a stream that goes on: what counts as a change is only known at the end.
+- **It doesn't find every crossfade.** Where one song comes in while the other goes, with no dip in the loudness, it can't be told from music that changes by and by. A long one may be taken for a part.
 
 ## How it works
 
@@ -29,7 +30,7 @@ SongParts is given a song's sound and works out where it changes, to about a ten
 
 ## How well it does
 
-It was first worked out in Python on one music library, and this library was compared with that:
+It was first worked out in Python on one music library, and this library was compared with that, before it knew about fades:
 
 | | |
 |---|---|

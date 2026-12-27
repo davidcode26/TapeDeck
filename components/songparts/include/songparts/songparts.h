@@ -26,7 +26,8 @@
 typedef struct songparts songparts_t;
 
 /* One settled piece of the song: within it the sound stays about the same. Between two pieces there may be a transition of some
- * seconds, which belongs to neither */
+ * seconds, or a fade, which belongs to neither. So the first piece may begin after 0 and the last one end before the song does. That is for finding
+ * and comparing parts only: whoever plays the song plays all of it */
 typedef struct { float from, to; } songparts_piece_t;
 
 /* A stretch to listen to; it never reaches across a change. loud: 0 to 1, below SONGPARTS_HUSH there is nothing to hear, and its vector
