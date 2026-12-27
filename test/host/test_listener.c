@@ -171,6 +171,9 @@ int main(void)
       listener_want(155); OK(!listener_first(on, NULL) && s_read == before + 1);
       s_may = 0; listener_want(156); OK(!listener_first(on, NULL) && s_read == before + 1); s_may = 1; while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 2);
       listener_want(159); while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 3 && !listener_first(on, NULL));      /* it can't be read: once */
+      /* those that something is to be compared with come after it, and then all is as it was */
+      listener_ask((uint32_t[]){ 160, 161, 5 }, 3); listener_want(162); OK(listener_left() == 3); listener_first(on, NULL); listener_first(on, NULL);
+      while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 6 && !listener_left() && sounds_open(TD_ROOT) && sounds_has(library_song_key(161), TAG_MODEL, NULL)); sounds_close();
       s_songs = had; s_added = 10; s_ready = 1; }
     s_songs = 1300; s_added = 21; go(); OK(s_read == was + 1240 && fits_count() == 1170 && sounds_open(TD_ROOT) && sounds_count() == 1300); sounds_close();
     lending();

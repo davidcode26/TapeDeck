@@ -108,7 +108,8 @@ typedef struct {
     uint32_t  *mine, mines;                                  /* J_PLAY: the list the song was tapped in */
     /* the answer */
     find_head_t *head; find_part_t *part; find_term_t *about; find_value_t *value; uint32_t *ids;
-    uint32_t   count, heard; int parts, under; bool asked, ok;
+    uint32_t   count, heard, need; int parts, under; bool asked, ok;            /* need: nothing was found, as so many songs would have to be listened to first */
+    bool       again, will;                                  /* again: they had their turn. will: they have it now */
 } job_t;
 
 static struct {
@@ -131,6 +132,7 @@ static struct {
     group_t   root, *tops; int ntops;
     find_term_t extra;                                       /* the name that was tapped, while it is asked what to do with it */
     uint32_t  firsts;
+    uint32_t  need, left; bool will, again;                  /* as in job_t; and how many of them aren't done */
     int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
     bool      dirty, rebar, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
@@ -199,6 +201,12 @@ static void answer(finder_t *f, job_t *j)
         if (j->ok && j->mine) put_together(j);
         break;
     default: break;
+    }
+    j->need = 0;
+    if ((j->what == J_HEADS || j->what == J_SONGS) && !j->count) {
+        uint32_t id[LISTENER_ASKED];
+        j->need = finder_unheard(f, j->t, j->n, id, LISTENER_ASKED);
+        j->will = j->need && !j->again && listener_ask(id, j->need);
     }
 }
 static void answer_drop(job_t *j)
@@ -544,6 +552,7 @@ static void begin(void)
     s.tops = NULL;
     let_go();
     s.ntops = s.nby = 0;
+    s.need = 0;
     s.one = s.hunt = false;
     bool copy = false;
     int whole = 0;
@@ -657,6 +666,7 @@ static void remember(void)                                   /* the one that is 
 static void search(find_term_t *t, int n, int level)         /* takes the texts */
 {
     remember();
+    s.again = false;
     search_free(&s.now);
     memcpy(s.now.t, t, (size_t)n * sizeof *t);
     s.now.n = n;
@@ -1035,9 +1045,11 @@ static int32_t make_song(row_t *r, int x, int w)
 static void make_note(row_t *r, int x, int w)
 {
     const group_t *g = r->is.g;
+    char b[80] = "It hasn't been listened to yet, so nothing can be compared with it";
+    if (s.will) snprintf(b, sizeof b, "Listening to it first, then comparing: %u of %u done", (unsigned)(s.need - s.left), (unsigned)s.need);
     r->o = up_box(s.box, x, 0, w, NOTE_H - 4, C_ROW, 6);
     lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
-    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
+    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
 }
 static void now_plays(row_t *r)                              /* the song that plays, and its part: another background */
 {
@@ -1804,6 +1816,7 @@ static void ask(job_kind_t what, const find_term_t *t, int n)       /* then fill
     s.job.what = what;
     s.job.gen = atomic_load(&s.gen);
     s.job.n = terms_copy(s.job.t, t, n);
+    s.job.again = s.again;
     s.job.fresh = s.stale || (!s.heard && fits_count());      /* the first songs were listened to since */
     s.stale = false;
 }
@@ -1944,6 +1957,7 @@ static void take_answer(void)
                 s.one = false;
                 for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) top(&s.now.t[i], i);
             }
+            if (g == &s.root) { s.need = s.left = j->need; s.will = j->will; }
             g->there = true;
             grown(g);
             hold(&a, dy);
@@ -2032,6 +2046,12 @@ static void on_timer(lv_timer_t *t)
         s.stale = true;
         s.part_of = LIB_NONE;
         if (s.song != LIB_NONE) forget(&s.root, s.song);
+    }
+    if (!s.busy && s.need && s.will) {                       /* what is to be compared is listened to */
+        uint32_t left = listener_left();
+        if (left > s.need) left = s.need;
+        if (left != s.left) { s.left = left; redo(&s.root, false, 0); }
+        if (!left) { s.stale = s.again = true; begin(); }
     }
     const bool here = lv_screen_active() == s.scr;
     if (s.keep && (!--s.keep || !here)) keep();

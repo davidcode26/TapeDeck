@@ -115,6 +115,7 @@ static int again(void)
     return done("find after a restart");
 }
 static uint32_t s_first;
+extern uint32_t s_ear_left;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
 static int s_halts;
@@ -133,6 +134,7 @@ int main(int n_, char **v_)
         const uint32_t id = put(dir, ti, a, al, k / 12 % 2 ? "Rock" : "Soul", 20, false, k / 12 % 3 == 0 ? "ocean" : k / 12 % 3 == 1 ? "sunset" : "grey");
         if (!k) s_first = id;
         if (k == 251) { heard_long(id); continue; }
+        if (k == 250) continue;                              /* nobody has listened to it */
         heard(id, k / 12 % 3 == 0 ? sad : k / 12 % 3 == 1 ? bells : talk);
     }
     for (uint32_t i = 0, id; i < 8; i++) { lib_track_t t; NEED(library_at(i, &t)); id = t.id; if (id < s_first) heard(id, -1); }
@@ -237,6 +239,11 @@ int main(int n_, char **v_)
     tap_box("Crew 05", false); run(200); tap_text(LV_SYMBOL_PLUS "  Crew 05"); answers(); shot("search_or_artist"); OK(sees("Crew 03 or Crew 05"));
     change("Crew 03 or Crew 05"); run(300); shot("search_or_edit"); OK(sees("REMOVE ALL") && sees(LV_SYMBOL_CLOSE "  Crew 03") && sees(LV_SYMBOL_CLOSE "  Crew 05"));
     tap_text(LV_SYMBOL_CLOSE "  Crew 03"); answers(); shot("search_or_less"); OK(sees("Crew 05") && !sees("Crew 03 or") && !sees("Tune 043") && sees("Tune 060"));
+
+    /* ---- what sounds like something that nobody has listened to: that comes first, and then there it is */
+    tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 250")); run(300); tap(435, s_h - 35); answers();
+    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
+    heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));

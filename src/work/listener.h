@@ -16,5 +16,10 @@ bool listener_work(bool (*on)(void *ctx), void *ctx);
 void listener_want(uint32_t id);
 bool listener_first(bool (*on)(void *ctx), void *ctx);
 uint32_t listener_firsts(void);
+/* After it, those that something is to be compared with: in place of the ones asked for before. false: nothing here may listen now.
+ * And how many of them, and of what plays, aren't done */
+#define LISTENER_ASKED 12
+bool listener_ask(const uint32_t *id, uint32_t n);
+uint32_t listener_left(void);
 /* Any task. How many of the songs are listened to. false: that isn't known, or nothing here listens */
 bool listener_count(uint32_t *done, uint32_t *all);

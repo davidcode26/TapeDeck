@@ -81,4 +81,6 @@ find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int 
 
 /* A song, or a part of it, as what others are to sound like. false: no memory */
 bool finder_like(find_term_t *to, uint32_t song, int part);      /* part -1: all of it */
+/* the songs that such a term is about and that nobody has listened to, at most so many: nothing can be compared with them */
+uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most);
 bool finder_near(find_term_t *to, const find_term_t *who);       /* an artist or an album, from its own term */

@@ -1564,6 +1564,28 @@ bool finder_like(find_term_t *to, uint32_t song, int part)
     *to = (find_term_t){ part >= 0 ? FK_PART : FK_LIKE, false, strdup(v) };
     return to->text != NULL;
 }
+uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most)
+{
+    uint32_t m = 0;
+    if (!f->sounds && !(f->sounds = sounds_look(f->root))) return 0;
+    for (int k = 0; k < n; k++) {
+        if (!similar(t[k].kind) || !t[k].text) continue;
+        const char *v = t[k].text;
+        const bool who = t[k].kind == FK_NEAR_ARTIST, one = t[k].kind == FK_LIKE || t[k].kind == FK_PART;
+        const uint32_t is = who ? artist_who(f, v) : 0, only = one ? place_song(f, library_song_now(strtoull(v, NULL, 16))) : LIB_NONE;
+        for (uint32_t g = 0; g < (one ? only != LIB_NONE : who ? f->artists : f->albums) && m < most; g++) {
+            if (!one && !(who ? artist_is(f, g, v, is) : album_is(f, g, v))) continue;
+            const lib_group_t *a = one ? NULL : who ? &f->artist[g] : &f->album[g];
+            for (uint32_t i = 0; i < (a ? a->count : 1) && m < most; i++) {
+                const uint32_t s = get(f->id, !a ? only : who ? a->first + i : get(f->on_album, a->first + i));
+                uint8_t *rec = sounds_look_get(f->sounds, library_song_key(s), TAG_MODEL);
+                if (!rec) id[m++] = s;
+                free(rec);
+            }
+        }
+    }
+    return m;
+}
 bool finder_near(find_term_t *to, const find_term_t *who)
 {
     *to = (find_term_t){ who->kind == FK_ARTIST ? FK_NEAR_ARTIST : FK_NEAR_ALBUM, false, who->text ? strdup(who->text) : NULL };
