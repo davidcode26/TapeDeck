@@ -3699,7 +3699,7 @@ static int cmp_item(lib_by_t by, uint32_t a, uint32_t b)
     const char *la = label(by, a), *lb = label(by, b);
     if (!*la != !*lb) return *la ? -1 : 1;                    /* no name: at the end */
     int c = cmp_str(la, lb);
-    if (c || by != LIB_BY_ALBUM) return c;
+    if (c || by != LIB_BY_ALBUM || !*la) return c;            /* songs of no album: together, whatever folder they are in */
     /* what was recorded from a station is one album, though each song is in its artist's folder */
     const bool ra = from_of(a) == FROM_RADIO, rb = from_of(b) == FROM_RADIO;
     if (ra || rb) return (int)rb - (int)ra;
@@ -3720,7 +3720,7 @@ static int cmp_in_album(const void *pa, const void *pb)
     const entry_t *a = E(ia), *b = E(ib);
     if (a->track_no != b->track_no) return a->track_no < b->track_no ? -1 : 1;
     int c = cmp_title(ia, ib);
-    return c ? c : ia < ib ? -1 : ia > ib;        /* they are all in one folder */
+    return c ? c : ia < ib ? -1 : ia > ib;
 }
 
 #define LIB_FILES ((lib_from_t)8)                 /* every file on the card */
@@ -3744,6 +3744,60 @@ static int cmp_plays(const void *pa, const void *pb)
     if (a->plays != b->plays) return a->plays > b->plays ? -1 : 1;
     if (a->heard != b->heard) return a->heard > b->heard ? -1 : 1;      /* the one played last */
     return cmp_titles(a->id, b->id);
+}
+
+/* whose an album is: who has more than half of its songs, or "" */
+static const char *album_of_whom(const uint32_t *ids, uint32_t n)
+{
+    const char *who = "";
+    uint32_t lead = 0, his = 0;
+    for (uint32_t i = 0; i < n; i++) {                        /* if anybody has the half, this one does */
+        const char *a = E(ids[i])->of->artist;
+        if (!lead) who = a;
+        lead += library_same_name(a, who) ? 1u : -1u;
+    }
+    for (uint32_t i = 0; i < n; i++) his += library_same_name(E(ids[i])->of->artist, who);
+    return his * 2 > n ? who : "";
+}
+/* a track number that both have */
+static bool clash(const uint32_t *a, uint32_t na, const uint32_t *b, uint32_t nb)
+{
+    for (uint32_t i = 0; i < na; i++) for (uint32_t k = 0; E(a[i])->track_no && k < nb; k++) if (E(a[i])->track_no == E(b[k])->track_no) return true;
+    return false;
+}
+/* An album whose songs lie in several folders is one: when songs are there twice, the better file of one may be here and that of the
+ * next there. In the order of the tracks, but one folder after the other if both have a track 1: discs. files: of every file on the
+ * card, where such are copies, and stay apart. Lock held */
+static uint32_t join_folders(uint32_t *ids, lib_group_t *g, uint32_t ng, bool files)
+{
+    for (uint32_t a = 0; a < ng; a++) {
+        const uint32_t rep = ids[g[a].first];
+        if (!g[a].count || !*E(rep)->of->album || from_of(rep) == FROM_RADIO) continue;
+        const char *whose = NULL;
+        bool discs = false;
+        for (uint32_t b = a + 1; b < ng && (!g[b].count || !cmp_str(E(rep)->of->album, E(ids[g[b].first])->of->album)); b++) {
+            if (!g[b].count || from_of(ids[g[b].first]) == FROM_RADIO) continue;
+            if (!whose) whose = album_of_whom(ids + g[a].first, g[a].count);
+            if (!library_same_name(whose, album_of_whom(ids + g[b].first, g[b].count))) continue;
+            const bool both = clash(ids + g[a].first, g[a].count, ids + g[b].first, g[b].count);
+            if (both && files) continue;
+            uint32_t *hold = malloc(g[b].count * sizeof *hold);
+            if (!hold) break;
+            const uint32_t to = g[a].first + g[a].count, n = g[b].count;
+            memcpy(hold, ids + g[b].first, n * sizeof *ids);
+            memmove(ids + to + n, ids + to, (g[b].first - to) * sizeof *ids);
+            memcpy(ids + to, hold, n * sizeof *ids);
+            free(hold);
+            for (uint32_t k = a + 1; k < b; k++) g[k].first += n;
+            g[a].count += n;
+            g[b].count = 0;
+            discs |= both;
+            if (!discs) qsort(ids + g[a].first, g[a].count, sizeof *ids, cmp_in_album);
+        }
+    }
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < ng; i++) if (g[i].count) g[n++] = g[i];
+    return n;
 }
 
 static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_from_t want, lib_shelf_t *out)
@@ -3802,10 +3856,11 @@ static bool shelf_of(lib_by_t by, const uint32_t *within, uint32_t n_in, lib_fro
             memcpy(ids + w, in + run[j].first, run[j].count * sizeof *ids);
             w += run[j].count;
         }
-        if (by == LIB_BY_ALBUM && j - i > 1) qsort(ids + first, w - first, sizeof *ids, cmp_in_album);   /* a compilation */
+        if (by == LIB_BY_ALBUM && j - i > 1 && *label(by, rep)) qsort(ids + first, w - first, sizeof *ids, cmp_in_album);   /* a compilation */
         run[ng++] = (lib_group_t){ first, w - first };        /* ng <= i: run[] is read before it is reused */
         i = j;
     }
+    if (by == LIB_BY_ALBUM) ng = join_folders(ids, run, ng, want == LIB_FILES);
     out->ids = ids;
     out->g = run;
     out->ng = ng;

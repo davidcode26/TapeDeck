@@ -35,6 +35,54 @@ static void others(const char *p)
 static int s_told;
 static void told_of(const lib_track_t *t) { CHECK(t->path[0] && t->title[0] && !t->ours); s_told++; }
 
+/* a song without tags: its path says what it is */
+static void plain(const char *lib, const char *path, int salt)
+{
+    char p[700], d[800];
+    snprintf(p, sizeof p, "%s/%s", lib, path);
+    snprintf(d, sizeof d, "mkdir -p \"$(dirname '%s')\"", p);
+    CHECK(system(d) == 0);
+    uint8_t w[44 + 800] = "RIFF\0\0\0\0WAVEfmt \20\0\0\0\1\0\1\0\100\37\0\0\200\76\0\0\2\0\20\0data";
+    w[4] = (36 + 800) & 255; w[5] = (36 + 800) >> 8; w[40] = 800 & 255; w[41] = 800 >> 8;
+    for (int i = 44; i < 844; i++) w[i] = (uint8_t)(i * salt);
+    FILE *f = fopen(p, "wb");
+    CHECK(f && fwrite(w, 1, sizeof w, f) == sizeof w && fclose(f) == 0);
+}
+/* an album that lies in several folders is one, in the order of its tracks; two that both have a track 1 come one after the other */
+static void folders(const char *out)
+{
+    char lib[500], idx[500], cmd[600], t[LIB_TITLE_MAX];
+    snprintf(lib, sizeof lib, "%s/libsplit/Library", out);
+    snprintf(idx, sizeof idx, "%s/libsplit/index.bin", out);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/libsplit'", out);
+    CHECK(system(cmd) == 0);
+    static const char *const at[] = { "a/Crew/Harbor/01 One.wav", "a/Crew/Harbor/02 Two.wav", "a/Crew/Harbor/05 Five.wav", "b/Crew/Harbor/03 Three.wav", "b/Crew/Harbor/04 Four.wav", "c/Lamps/Harbor/01 Other.wav",
+        "a/Crew/Tides/01 A.wav", "a/Crew/Tides/02 B.wav", "b/Crew/Tides/01 C.wav", "b/Crew/Tides/02 D.wav" };
+    for (int i = 0; i < 10; i++) plain(lib, at[i], i + 3);
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == 10);
+    lib_shelf_t s;
+    CHECK(library_shelf_shown(LIB_BY_ALBUM, &s) && s.n == 10);
+    for (uint32_t g = 0; g < s.ng; g++) {
+        uint32_t n;
+        const uint32_t *id = library_shelf_songs(&s, g, &n);
+        printf("  %s:", library_shelf_name(&s, g, t));
+        for (uint32_t i = 0; i < n; i++) printf(" %s", library_title(id[i], t));
+        puts("");
+    }
+    CHECK(s.ng == 3);
+    int five = 0, discs = 0;
+    for (uint32_t g = 0; g < s.ng; g++) {
+        uint32_t n;
+        const uint32_t *id = library_shelf_songs(&s, g, &n);
+        char all[200] = "";
+        for (uint32_t i = 0; i < n; i++) strcat(all, library_title(id[i], t));
+        five += !strcmp(all, "OneTwoThreeFourFive");
+        discs += !strcmp(all, "ABCD");
+    }
+    CHECK(five == 1 && discs == 1);
+    library_shelf_free(&s);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
@@ -197,6 +245,7 @@ int main(int argc, char **argv)
     CHECK(playlist_rename(tapes, "Mix 01", "Mix 02", &made) == 0 && !strcmp(made.name, "Mix 02 (2)"));       /* taken: both stay */
     CHECK(playlist_rename(tapes, "Mix 02 (2)", "Road trip", &made) == 0 && !strcmp(made.name, "Road trip") && playlist_load(tapes, "Road trip", &got) == n); free(got);
     CHECK(playlist_rename(tapes, "Road trip", "road trip", &made) == 0 && playlist_list(tapes, &lists) == 3); free(lists);
+    folders(out);
     puts("test_library OK");
     return 0;
 }

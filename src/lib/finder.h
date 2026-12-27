@@ -55,8 +55,8 @@ void      finder_on(finder_t *f, bool (*on)(void *ctx), void *ctx);
 #define FIND_OUT 0x80000000u
 uint32_t *finder_songs(finder_t *f, const find_term_t *t, int n, uint32_t *count);
 
-/* What `by` divides them into. song: one of them, that fits best. covers: of an artist, songs of different albums, LIB_NONE: no more */
-typedef struct { find_term_t term; uint32_t song, songs, covers[4]; } find_head_t;
+/* What `by` divides them into. song: one of them, that fits best. of: of an album, how many are on it, those too that don't fit; else 0. covers: of an artist, songs of different albums, LIB_NONE: no more */
+typedef struct { find_term_t term; uint32_t song, songs, of, covers[4]; } find_head_t;
 find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count);
 void         finder_heads_free(find_head_t *h, uint32_t count);
 int          finder_under(finder_t *f, const find_head_t *h, uint32_t count, uint32_t song);      /* the first of them that it stands under. -1: none */

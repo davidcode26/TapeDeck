@@ -65,7 +65,7 @@ static void value_name(int kind, const char *v, char *out, size_t cap)
     } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s | %.*s", s + 1, (int)(s - v), v);
     else if (FIND_TYPED(kind) || ((kind == FK_ARTIST || kind == FK_ALBUM) && *v == FIND_WORDS)) snprintf(out, cap, "\"%s\"", v + (*v == FIND_WORDS));
     else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
-    if (!*out && cap > 8) strcpy(out, "No name");
+    if (!*out && cap > 8) strcpy(out, kind == FK_ALBUM ? "No album" : "No name");
 }
 void finder_name(const find_term_t *t, char *out, size_t cap)
 {
@@ -95,6 +95,8 @@ static int tag_of(int kind, const char *v)
     snprintf(p, sizeof p, "%s/%s", KIND[kind].name, v);
     return tags_find(p);
 }
+/* the album of the songs that have none */
+static bool no_album(const char *v) { return !*v || *v == FIND_BY; }
 void finder_says(const find_term_t *t, char *out, size_t cap)
 {
     *out = 0;
@@ -113,6 +115,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     }
     char v[300], w[320], p[340];
     const char *s = t->text;
+    if (t->kind == FK_ALBUM && no_album(s) && !t->other) { snprintf(out, cap, "Songs whose files don't say what album they are from"); return; }
     if (t->other) {
         size_t at = (size_t)snprintf(out, cap, "%s", *t->text ? "Everything that is none of these: " : "Everything without one");
         for (int i = 0; *t->text && at < cap && value(&s, v, sizeof v); i++) {
@@ -396,7 +399,7 @@ static bool album_is(const finder_t *f, uint32_t g, const char *v)
     const char *name = album_name(f, g), *by = strchr(v, FIND_BY);
     if (*v == FIND_WORDS) return search_same(name, v + 1);
     const size_t n = by ? (size_t)(by - v) : strlen(v);
-    return strlen(name) == n && !strncasecmp(name, v, n) && (!by || library_same_name(album_by(f, g), by + 1));
+    return strlen(name) == n && !strncasecmp(name, v, n) && (!by || !n || library_same_name(album_by(f, g), by + 1));
 }
 
 /* the genres, spelled this way or that: numbered by what is left of them without capitals and signs */
@@ -965,7 +968,7 @@ uint32_t *finder_songs(finder_t *f, const find_term_t *t, int n, uint32_t *count
     *count = 0;
     if (!through(f, t, n, &s)) return NULL;
     const find_term_t *album = NULL;
-    for (int i = 0; i < n; i++) if (t[i].kind == FK_ALBUM && t[i].text && !t[i].other && t[i].text[0] != FIND_WORDS && !strchr(t[i].text, FIND_OR)) album = &t[i];
+    for (int i = 0; i < n; i++) if (t[i].kind == FK_ALBUM && t[i].text && !t[i].other && t[i].text[0] != FIND_WORDS && !strchr(t[i].text, FIND_OR)) album = no_album(t[i].text) ? NULL : &t[i];
     for (int i = 0; i < n; i++) if (t[i].kind == FK_PLAYS) album = NULL;
     if (album) {                                             /* whole, as it is on the record */
         out = malloc((f->n + 1) * sizeof *out);
@@ -1055,11 +1058,12 @@ static find_head_t *crowds(finder_t *f, const find_term_t *t, int n, find_kind_t
         c[e++] = c[g];
     }
     qsort(c, e, sizeof *c, worth_first);
+    for (uint32_t i = 0; by == FK_ALBUM && i + 1 < e; i++) if (!*album_name(f, c[i].g)) { const crowd_t none = c[i]; memmove(c + i, c + i + 1, (e - i - 1) * sizeof *c); c[e - 1] = none; break; }      /* those of no album last */
     h = calloc(e + 1, sizeof *h);
     for (uint32_t i = 0; h && i < e; i++) {
-        const char *name = by == FK_ARTIST ? joint_name(f->joint, c[i].g) : album_name(f, c[i].g), *who = by == FK_ARTIST ? "" : album_by(f, c[i].g);
+        const char *name = by == FK_ARTIST ? joint_name(f->joint, c[i].g) : album_name(f, c[i].g), *who = by == FK_ARTIST || !*name ? "" : album_by(f, c[i].g);
         const size_t len = strlen(name) + strlen(who) + 2;
-        h[i] = (find_head_t){ { by, false, malloc(len) }, c[i].first, c[i].songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+        h[i] = (find_head_t){ { by, false, malloc(len) }, c[i].first, c[i].songs, by == FK_ALBUM && *name ? f->album[c[i].g].count : 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
         if (h[i].term.text) snprintf(h[i].term.text, len, by == FK_ARTIST ? "%s" : "%s%c%s", name, FIND_BY, who);
         if (by == FK_ARTIST) sleeves(f, c[i].g, h[i].covers);
     }
@@ -1118,7 +1122,7 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
             find_term_t like_it;
             if (!finder_like(&like_it, get(f->id, o[i].i), -1)) continue;
             like_it.kind = FK_COPY;
-            h[e++] = (find_head_t){ like_it, get(f->id, o[i].i), f->copies[o[i].i], { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+            h[e++] = (find_head_t){ like_it, get(f->id, o[i].i), f->copies[o[i].i], 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
         }
         free(o);
         set_drop(&s);
@@ -1190,7 +1194,7 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
     if (h) {
         size_t len = 1;
         for (uint32_t i = 0; i < m; i++) {
-            h[i] = (find_head_t){ { by, false, strdup(c[i].text) }, c[i].first, c[i].songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+            h[i] = (find_head_t){ { by, false, strdup(c[i].text) }, c[i].first, c[i].songs, 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
             len += strlen(c[i].text) + 1;
         }
         /* and whatever none of them has */
@@ -1202,7 +1206,7 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
             const col_t *k = m || heard(by) || by == FK_GENRE ? col_of(f, &o) : NULL;
             uint32_t songs = 0, first = LIB_NONE;
             for (uint32_t i = 0; k && i < f->n; i++) if (s.in[i] && k->in[i] && !songs++) first = get(f->id, i);
-            if (songs) h[m++] = (find_head_t){ o, first, songs, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+            if (songs) h[m++] = (find_head_t){ o, first, songs, 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
             else free(text);
         }
         *count = m;

@@ -24,7 +24,7 @@ static int k_of(uint64_t key) { for (int k = 0; k < N; k++) if (key_of(k) == key
 static const char *genre(int k) { return k / 20 < 10 ? "Trip Hop" : k / 20 < 20 ? "trip-hop" : k == 700 ? "Polka" : k == 701 ? "Yodel" : k / 20 < 60 ? "Rock" : ""; }
 static int s_loved = 5;                                      /* played most */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { const int k = from < FIRST ? 0 : (int)from - FIRST; if (k >= N) return LIB_NONE; *file = key_of(k); *ms = 200000; return (uint32_t)k + FIRST; }
-const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
+const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? k / 10 == 196 ? "" : ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
 const char *library_title(uint32_t id, char *out) { return strcpy(out, s_title[id - FIRST]); }
 const char *library_path(uint32_t id, char *out)              /* the first 100 on compilations, one folder of them with an accent of its own */
 {
@@ -188,9 +188,13 @@ int main(int argc, char **argv)
         for (uint32_t i = 0; h && i < m; i++) { uint32_t c; uint32_t *in = finder_songs(f, &h[i].term, 1, &c); for (uint32_t j = 0; in && j < c; j += 7) { const int u = finder_under(f, h, m, in[j] & ~FIND_OUT); OK(u >= 0 && u <= (int)i); seen += u == (int)i; } free(in); }
         OK(seen >= m / 2 && finder_under(f, h, m, 99999999) == -1); finder_heads_free(h, m);
     }
+    /* an album's heading says how many are on it, too; the songs of no album come last, and of those only what fits */
+    t[0] = term(FK_FORMAT, "FLAC"); h = finder_heads(f, t, 1, FK_ALBUM, &n); OK(h && n > 2 && h[0].of == 10 && h[0].songs < 10);
+    OK(h[n - 1].of == 0 && h[n - 1].songs == 3); finder_name(&h[n - 1].term, p, sizeof p); OK(!strcmp(p, "No album")); finder_says(&h[n - 1].term, p, sizeof p); OK(*p);
+    id = finder_songs(f, (find_term_t[]){ t[0], h[n - 1].term }, 2, &m); OK(id && m == 3 && !((id[0] | id[1] | id[2]) & FIND_OUT)); free(id); finder_heads_free(h, n);
     /* an album plays whole, from its first song on, whatever else is asked for, and so do all that the list is divided into; by artist only what fits */
     { char one[80]; snprintf(one, sizeof one, "%s\x1d%s", ALBUM[0], s_artist[0]); t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, one); id = finder_order(f, t, 2, &n); OK(id && n == 10); for (uint32_t i = 0; i < n; i++) OK(id[i] == FIRST + i); free(id); }
-    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N);
+    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N - 7);      /* but of the ten of no album those three */
     { int next = 0; for (uint32_t i = 1; i < n; i++) next += id[i] == id[i - 1] + 1; OK(next >= N - N / 10); } free(id);
     t[1] = term(FK_ARTIST, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N / 4); free(id);
     t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);

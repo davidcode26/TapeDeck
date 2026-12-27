@@ -67,7 +67,7 @@ struct group {
     group_t    *up;
     find_term_t term;
     uint64_t    key;                                         /* which one it is, whatever its place */
-    uint32_t    song, songs, covers[4];
+    uint32_t    song, songs, of, covers[4];
     int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
@@ -862,13 +862,15 @@ static int32_t make_head(row_t *r, int x, int w)
     if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), 2, 5 + (lv_font_get_line_height(F20) - ui_icons[0].header.h) / 2);
     up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
+    if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
     else finder_says(&g->term, says, sizeof says);
     for (char *c = says; *c; c++) if (*c == '\n') *c = ' ';
     const bool means = !by && !file && *says;
     char line[660], many[40] = "";
-    if (!g->top) snprintf(many, sizeof many, "%u %s", (unsigned)g->songs, g->term.kind == FK_COPY ? "files" : g->songs == 1 ? "song" : "songs");
+    if (!g->top && g->of > g->songs) snprintf(many, sizeof many, "%u of %u songs", (unsigned)g->songs, (unsigned)g->of);      /* the others are in gray */
+    else if (!g->top) snprintf(many, sizeof many, "%u %s", (unsigned)g->songs, g->term.kind == FK_COPY ? "files" : g->songs == 1 ? "song" : "songs");
     snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
     ui_text(t, sizeof t, line);
     up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
@@ -883,7 +885,7 @@ static int32_t make_head(row_t *r, int x, int w)
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
-    if (like_word(&g->term)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
+    if (like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     if (g->about_there) tags(f, g->about, g->abouts, true, true);
     tags(f, g->about, g->abouts, g->about_there, false);
     lv_obj_update_layout(f);
@@ -1763,7 +1765,7 @@ static void kids_of(group_t *g, job_t *j)
         find_head_t *h = &j->head[i];
         if (!h->term.text) continue;
         group_t *k = &g->kid[g->kids++];
-        *k = (group_t){ .up = g, .term = h->term, .song = h->song, .songs = h->songs, .d = g->d + 1, .info_h = NOTE_H, .key = mix(g->key, &h->term) };
+        *k = (group_t){ .up = g, .term = h->term, .song = h->song, .songs = h->songs, .of = h->of, .d = g->d + 1, .info_h = NOTE_H, .key = mix(g->key, &h->term) };
         memcpy(k->covers, h->covers, sizeof k->covers);
         h->term.text = NULL;
     }
