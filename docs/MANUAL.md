@@ -206,7 +206,7 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 - **Orange** names fit what you look for. The song that plays has a brown background, and so has the part of it that plays.
 - **Parts** opens the parts of a song: A, B, then A' where A comes back changed. Tap one to play from there. The letter in the bar at the bottom is the part that plays now: tap it for songs with a part that sounds like it.
 - **i** says what is heard in a song, an album or whatever the heading is. Each word is a filter, and **SIMILAR** finds what sounds like it.
-- **SAVE** keeps a search. It is then in the list under **SAVED**, on all decks of the group; the **✕** there deletes it. **EARLIER** has the last ones since the deck was started, as you left them.
+- **SAVE** keeps a search. It is then in the list under **SAVED**, on all decks of the group; the **✕** there deletes it. The **bent arrow** at the top has the last 24 searches, as you left them. They and the search you are in are still there after a restart, on this deck only.
 
 ## Lyrics and karaoke
 

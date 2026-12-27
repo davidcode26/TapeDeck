@@ -21,12 +21,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define F14    (up_font_14())
 #define C_PLAYS  lv_color_hex(0x4A3416)                       /* the row of the song that plays */
 #define C_PLAYS2 lv_color_hex(0x7A5418)                       /* and the part of it */
 #define F20    (&lv_font_montserrat_20)
 #define BAR_H  48
+#define KEEP_SOON 40                                         /* 2 s after the last tap, 10 s after the list was moved */
+#define KEEP_LATE 200
 #define HEAD_MOST (8 + 4 * 50)                                   /* four lines of filters */
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
@@ -109,6 +112,8 @@ static struct {
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
     int32_t   head_h;
+    bool      read;                                          /* what was searched for before the start is known */
+    int       keep;                                          /* in so many turns of the timer it is all written down; 0: it is */
     lv_obj_t *shelf_b;
 
     search_t  now;
@@ -262,6 +267,7 @@ static void flip(uint64_t key, uint32_t song, uint8_t what, uint8_t is)
         f = &more[s.now.flips++];
     }
     *f = (flip_t){ key, song, what, is };
+    s.keep = KEEP_SOON;
 }
 static uint8_t usual_show(void) { return s.now.level > s.nby ? S_PARTS : S_NONE; }
 
@@ -512,6 +518,84 @@ static void begin(void)
     }
     measure(&s.root);
     s.rebar = s.dirty = true;
+    s.keep = KEEP_SOON;
+}
+
+/* ---- over a restart ----
+ * The search that is there and the earlier ones, as they were left, are in find.tsv: this device's alone, unlike those saved. Each is a line
+ *   S  how deep it is open  how far it was scrolled  the filters as lib/filters.h has them (none: an empty search)
+ * and what was opened or closed by hand in it are lines after that
+ *   F  the heading's key  the song's file, 0: the heading itself  what  is
+ * The last one is the one that is there. */
+#define KEPT TD_ROOT "/find.tsv"
+#define KEPT_TEXT 3000
+static bool keep_one(FILE *f, const search_t *q, int32_t y, char *b)
+{
+    *b = 0;
+    if (q->n && !finder_write(q->t, q->n, b, KEPT_TEXT)) *b = 0;
+    if (fprintf(f, "S\t%d\t%d\t%s\n", q->level, (int)y, b) < 0) return false;
+    for (uint32_t i = 0; *b && i < q->flips; i++) {
+        const flip_t *k = &q->flip[i];
+        const uint64_t song = k->song == LIB_NONE ? 0 : library_file_key(k->song);
+        if (k->song != LIB_NONE && !song) continue;
+        if (fprintf(f, "F\t%llx\t%llx\t%d\t%d\n", (unsigned long long)k->key, (unsigned long long)song, k->what, k->is) < 0) return false;
+    }
+    return true;
+}
+static void keep(void)
+{
+    s.keep = 0;
+    if (!s.read) return;
+    char *b = malloc(KEPT_TEXT);
+    FILE *f = b ? fopen(KEPT ".new", "wb") : NULL;
+    if (!f) { free(b); return; }
+    bool ok = true;
+    for (int i = 0; ok && i < s.olds; i++) ok = keep_one(f, &s.old[i], s.old[i].y, b);
+    ok = ok && keep_one(f, &s.now, s.now.y ? s.now.y : lv_obj_get_scroll_y(s.box), b);
+    ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    ok = fclose(f) == 0 && ok;
+    free(b);
+    if (ok) { remove(KEPT); ok = rename(KEPT ".new", KEPT) == 0; }
+    if (!ok) ESP_LOGW("find", "the searches couldn't be written down");
+}
+static void kept_song(search_t *q, uint64_t key, uint64_t song, int what, int is)
+{
+    const uint32_t id = song ? library_of_file(song) : LIB_NONE;
+    if (song && id == LIB_NONE) return;
+    flip_t *more = realloc(q->flip, (q->flips + 1) * sizeof *more);
+    if (!more) return;
+    q->flip = more;
+    more[q->flips++] = (flip_t){ key, id, (uint8_t)what, (uint8_t)is };
+}
+static void kept_read(void)                                  /* once, when the screen is first shown: the card wasn't there yet when it was made */
+{
+    s.read = true;
+    char *l = malloc(KEPT_TEXT + 40);
+    FILE *f = l ? fopen(KEPT, "rb") : NULL;
+    if (l && !f) f = fopen(KEPT ".new", "rb");               /* the power went between the two */
+    search_t q = { 0 };
+    bool any = false, whole = true;
+    while (f && fgets(l, KEPT_TEXT + 40, f)) {
+        char *nl = strchr(l, '\n');
+        if (!nl) break;
+        *nl = 0;
+        unsigned long long key, song;
+        int a, c, at = 0;
+        if (sscanf(l, "S\t%d\t%d%n", &a, &c, &at) == 2 && l[at] == '\t') {
+            if (any && q.n && s.olds < EARLIER) s.old[s.olds++] = q; else search_free(&q);
+            q = (search_t){ .level = a < 0 ? 0 : a, .y = c < 0 ? 0 : c };
+            q.n = l[at + 1] ? finder_read(l + at + 1, q.t) : 0;
+            whole = q.n || !l[at + 1];                       /* not: a later version's */
+            any = true;
+        } else if (whole && q.n && sscanf(l, "F\t%llx\t%llx\t%d\t%d", &key, &song, &a, &c) == 4) kept_song(&q, key, song, a, c);
+    }
+    if (f) fclose(f);
+    free(l);
+    if (!any) return;
+    search_free(&s.now);
+    s.now = q;
+    begin();
+    s.keep = 0;
 }
 static void remember(void)                                   /* the one that is left, once, as the latest */
 {
@@ -1684,6 +1768,7 @@ static void on_timer(lv_timer_t *t)
     (void)t;
     if (s.busy && atomic_load(&s.done)) take_answer();
     const bool here = lv_screen_active() == s.scr;
+    if (s.keep && (!--s.keep || !here)) keep();
     if (s.active && !here && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need */
     if (here) { s.active = true; s.away = 0; }
     if (here) {
@@ -1699,7 +1784,9 @@ static void on_timer(lv_timer_t *t)
 static void on_scroll(lv_event_t *e) { (void)e; rows(); }
 static void on_scroll_begin(lv_event_t *e)                   /* by hand: it doesn't go along any more */
 {
-    if (s.moving || lv_event_get_param(e) || !s.follow) return;
+    if (s.moving || lv_event_get_param(e)) return;
+    if (!s.keep) s.keep = KEEP_LATE;
+    if (!s.follow) return;
     s.follow = false;
     s.rebar = true;
 }
@@ -1750,6 +1837,7 @@ void ui_find_open(void)
     s.away = 0;
     shelf_read();                                            /* another device may have saved one */
     s.rebar = true;
+    if (!s.read) kept_read();
     if (s.stale && !blank()) { s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
     else redo_all();
     ui_find_modes();
@@ -1780,9 +1868,15 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_scroll_dir(s.head, LV_DIR_VER);
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
-    up_button(b, 8, 4, 94, 40, LV_SYMBOL_LEFT " LIBRARY", NULL, on_library, NULL);
-    s.back = up_button(b, 107, 4, 94, 40, "EARLIER " LV_SYMBOL_DOWN, NULL, on_back, NULL);
+    up_button(b, 8, 4, 104, 40, LV_SYMBOL_LEFT "  LIBRARY", NULL, on_library, NULL);
     lv_obj_t *l;
+    s.back = up_button(b, 118, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
+    lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
+    lv_obj_t *undo = lv_image_create(s.back);
+    lv_image_set_src(undo, &ui_icons[UI_ICON_UNDO]);
+    lv_obj_set_style_image_recolor(undo, C_AMBER, 0);
+    lv_obj_set_style_image_recolor_opa(undo, LV_OPA_COVER, 0);
+    lv_obj_align(undo, LV_ALIGN_CENTER, -10, 0);
     s.tool[0] = up_button(b, 206, 4, 76, 40, "NEW", &l, on_fresh, NULL);
     up_funnel(s.tool[0]);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);

@@ -63,11 +63,35 @@ static bool beside(const char *title, const char *l)
     }
     return false;
 }
+/* the button with the earlier searches is there */
+static bool earlier(void)
+{
+    lv_refr_now(NULL);
+    lv_area_t a;
+    lv_obj_t *o;
+    for (int i = 0; (o = seen(LV_SYMBOL_DOWN, i, false)); i++) { lv_obj_get_coords(o, &a); if (a.y2 < 48 && a.x1 > 118 && a.x2 < 200) return true; }
+    return false;
+}
+/* The same card after a restart: this program once more */
+static int again(void)
+{
+    setenv("TZ", "UTC", 1);
+    library_init_at(TD_LIB_DIR, TD_ROOT "/index.bin"); NEED(library_count() == 260);
+    history_init(TD_ROOT); thumbs_init(TD_ROOT); labels_init(TD_ROOT "/labels.txt"); hist_test_now = NOON;
+    NEED(ui_init() == ESP_OK); ui_show_deck(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(500);
+    NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT); fits_init(TD_ROOT);
+    ui_show_browse(); run(500); tap_text("SEARCH"); answers(); run(500); covers(); shot("search_restarted");
+    OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
+    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Sad") && sees("By artist")); tap_text("CLOSE");
+    tap_text("NEW"); answers(); OK(sees("Choose something from ADD to begin."));
+    return done("find after a restart");
+}
 static uint32_t s_first;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
-int main(void)
+int main(int n_, char **v_)
 {
+    if (n_ > 1) return again();
     start();
     const int sad = tags_find("Mood/Sad"), talk = tags_find("Voice/Talking"), bells = tags_find("Instrument/Percussion/Bells");
     char a[40], al[60], ti[60], dir[120];
@@ -84,7 +108,7 @@ int main(void)
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
     ui_show_browse(); run(500); shot("search_button"); tap_text("SEARCH"); run(500); shot("search_empty"); OK(s_w == 480);
-    OK(sees("Choose something from ADD to begin.") && !sees("EARLIER") && !sees("NEW"));
+    OK(sees("Choose something from ADD to begin.") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
     /* ---- a filter, and a list that has no end to ask for */
@@ -98,10 +122,10 @@ int main(void)
     /* ---- divided: by artist, closed; opened by hand it stays so */
     add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !sees("Parts"));
     tap_text("Tracks"); answers(); shot("search_artist_open"); OK(sees("Parts") && sees("Tune"));
-    add("Album", "GROUP BY"); OK(sees("Albums") && sees("EARLIER"));
+    add("Album", "GROUP BY"); OK(sees("Albums") && earlier());
     tap_text("Albums"); answers(); shot("search_albums"); OK(sees("Record"));
-    tap_text("EARLIER"); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
-    tap_text("EARLIER"); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
+    tap(159, 24); run(250); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
+    tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
 
     /* ---- parts: what is sad is orange, the other one small */
     tap_text("Parts"); answers(); shot("search_parts"); OK(box("A", false) && box("B", false) && sees("'"));
@@ -164,6 +188,12 @@ int main(void)
     /* ---- a saved one is deleted after a question */
     tap_text("NEW"); answers(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
 
+    /* ---- what is there when the deck goes off */
+    add("Artist", "GROUP BY"); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_text("Parts"); answers(); shot("search_before2");
+
     tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE)); ui_show_browse(); run(500); shot("search_left"); OK(s_w == W && sees("FILTER"));
-    return done("find");
+    if (done("find")) return 1;
+    run(500); fflush(NULL);
+    execv(v_[0], (char *[]){ v_[0], "again", NULL });
+    return 1;
 }

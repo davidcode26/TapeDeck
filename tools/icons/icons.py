@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The icons of the filters, drawn as lines on 24 by 24, made into src/ui/ui_icons.c: how much of each dot is covered.
+"""The icons of the search screen, drawn as lines on 24 by 24, made into src/ui/ui_icons.c: how much of each dot is covered.
    python3 tools/icons/icons.py > src/ui/ui_icons.c"""
 import math, re
 
@@ -23,6 +23,7 @@ ICON = {
     'track': '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     'voice': '<rect x="8.5" y="2" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
     'like': '<circle cx="8.5" cy="12" r="6"/><circle cx="15.5" cy="12" r="6"/>',
+    'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
 }
 
 
