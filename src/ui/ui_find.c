@@ -31,7 +31,6 @@
 #define BAR_H  48
 #define KEEP_SOON 40                                         /* 2 s after the last tap, 10 s after the list was moved */
 #define KEEP_LATE 200
-#define HEAD_MOST (8 + 4 * 50)                                   /* four lines of filters */
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
 #ifdef TD_ON_A_PHONE
@@ -69,6 +68,7 @@ struct group {
     find_term_t term;
     uint64_t    key;                                         /* which one it is, whatever its place */
     uint32_t    song, songs, covers[4];
+    int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
     find_term_t *about; uint32_t abouts; bool about_there;
@@ -234,6 +234,7 @@ static void worker(void *arg)
 /* ---- terms ---- */
 static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k); }                /* there is one of it at most */
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
+static bool divides(int k) { return !FIND_ORDERS(k) && !FIND_TYPED(k); }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
 static bool exact(const find_term_t *t) { return t->text && !t->other && *t->text != FIND_WORDS && !several(t->text); }
 static int  terms_copy(find_term_t *to, const find_term_t *t, int n)
@@ -494,10 +495,10 @@ static const char *many_of(int k)
     static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
     return k < FK_CHOICES ? many[k] : "";
 }
-static void top(const find_term_t *t)                        /* one more header over the list */
+static void top(const find_term_t *t, int from)              /* one more header over the list, for the filter from */
 {
     group_t *g = &s.tops[s.ntops];
-    *g = (group_t){ .top = true, .d = t->text && *many_of(t->kind), .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H, .key = mix(7, t) };
+    *g = (group_t){ .top = true, .from = (int8_t)from, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H, .key = mix(7, t) };
     if (!finder_copy(&g->term, t)) return;
     const flip_t *f = flip_of(g->key, LIB_NONE, 1);
     g->info = f && f->is;
@@ -522,22 +523,14 @@ static void begin(void)
     for (int i = 0; i < s.now.n; i++) {
         const find_term_t *t = &s.now.t[i];
         if (!t->text && t->kind == FK_COPY) copy = true;
-        else if (!t->text && !FIND_ORDERS(t->kind)) s.by[s.nby++] = (find_kind_t)t->kind;
+        else if (!t->text && divides(t->kind)) s.by[s.nby++] = (find_kind_t)t->kind;
         if (t->kind == FK_ALBUM && exact(t)) whole++;
     }
     if (whole == 1 && !s.nby && !copy) { s.one = true; s.by[s.nby++] = FK_ALBUM; }
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
-    s.tops = calloc(TERMS * 2, sizeof *s.tops);
-    for (int i = 0; s.tops && i < s.now.n; i++) {            /* over the filters of a kind what kind that is: Styles, then Celtic */
-        const int k = s.now.t[i].kind;
-        bool had = s.one && k == FK_ALBUM;
-        for (int j = 0; j < i; j++) had |= s.now.t[j].kind == k;
-        if (had) continue;
-        const find_term_t kind = { (uint8_t)k, false, NULL };
-        if (*many_of(k) || FIND_ORDERS(k)) top(&kind);
-        for (int j = i; j < s.now.n; j++) if (s.now.t[j].kind == k && s.now.t[j].text) top(&s.now.t[j]);
-    }
+    s.tops = calloc(FIND_TERMS, sizeof *s.tops);
+    for (int i = 0; s.tops && i < s.now.n; i++) if (!s.one || s.now.t[i].kind != FK_ALBUM) top(&s.now.t[i], i);
     measure(&s.root);
     s.rebar = s.dirty = true;
     s.keep = KEEP_SOON;
@@ -684,7 +677,7 @@ static void alike(find_term_t v)                             /* what sounds like
     find_term_t t[FIND_TERMS];
     int n = 1;
     t[0] = v;
-    for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && !FIND_ORDERS(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
+    for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && divides(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
     search(t, n, v.kind == FK_PART ? FIND_TERMS + 1 : 0);
 }
 
@@ -739,7 +732,7 @@ static void on_play(lv_event_t *e)
 static void on_only(lv_event_t *e)                           /* a heading's name: only this, and what it stands in */
 {
     const row_t *r = row_of(e);
-    if (!r || r->is.g->top || s.one || r->is.g->term.kind == FK_COPY) return;
+    if (!r || r->is.g->top || r->is.g->term.kind == FK_COPY) return;
     const group_t *at[FIND_TERMS];
     int m = 0;
     for (const group_t *g = r->is.g; g != &s.root && m < FIND_TERMS; g = g->up) at[m++] = g;
@@ -832,6 +825,8 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g) { return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many_of(s.by[g->d + 1]); }
+static void on_edit(lv_event_t *e);
+static void on_ways(lv_event_t *e);
 static int32_t make_head(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
@@ -849,8 +844,9 @@ static int32_t make_head(row_t *r, int x, int w)
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
-    const int right = g->top ? 50 : 176, tw = w - 60 - right;
-    lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, on_only);
+    const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
+    const int right = g->top || lone ? 96 : 176, tw = w - 60 - right;
+    lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, g->top || lone ? on_edit : on_only);
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
@@ -866,7 +862,8 @@ static int32_t make_head(row_t *r, int x, int w)
     snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
     ui_text(t, sizeof t, line);
     up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
-    if (!g->top) {
+    if (lone || g->top) lv_obj_center(up_text(touch(r->o, w - 92, 10, 44, 44, on_ways), 0, 0, 0, F14, C_AMBER, LV_SYMBOL_CLOSE));
+    if (!g->top && !lone) {
         lv_obj_t *l;
         snprintf(b, sizeof b, "%s  %s", what_in(g), g->open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
         lv_obj_t *o = up_button(r->o, w - 172, 10, 124, 44, b, &l, on_open, NULL);
@@ -1035,7 +1032,7 @@ static void rows(void)
             if (!r) {
                 if (!(r = room)) break;
                 *r = (row_t){ .is = *it, .used = true, .id = LIB_NONE, .cover = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
-                const int depth = it->g->top ? it->g->d : it->g == &s.root ? 0 : it->g->d + (it->kind != I_HEAD), x = 8 + 8 * depth, w = FW - 16 - 8 * depth;
+                const int depth = it->g->top || it->g == &s.root ? 0 : it->g->d + (it->kind != I_HEAD), x = 8 + 8 * depth, w = FW - 16 - 8 * depth;
                 int32_t h = it->h;
                 if (it->kind == I_NOTE) make_note(r, x, w); else h = it->kind == I_HEAD ? make_head(r, x, w) : make_song(r, x, w);
                 lv_obj_set_height(r->o, h - 4);
@@ -1257,7 +1254,7 @@ static void choose(find_kind_t k, int term, bool either)
     *s.typed = 0;
     bool by = false;
     int bys = 0;
-    for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += !FIND_ORDERS(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
+    for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += divides(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
     if (!by && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
     if (t && t->text) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
@@ -1316,8 +1313,13 @@ static void on_kind(lv_event_t *e)
         search(t, n, s.now.level);
         return;
     }
-    for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == k && (at < 0 || s.now.t[at].text)) at = i;       /* the one that only divides yet, or the last one */
-    choose(k, at, at >= 0 && several(s.now.t[at].text));
+    for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == k && (at < 0 || s.now.t[at].text)) at = i;       /* one that has no value yet */
+    if (FIND_TYPED(k) || (at >= 0 && !s.now.t[at].text)) { choose(k, at, false); return; }       /* nothing can be divided by what is typed */
+    find_term_t t[FIND_TERMS];                               /* a header, to begin with: what it is to be is chosen by a tap on it */
+    int n = terms_copy(t, s.now.t, s.now.n);
+    if (n < FIND_TERMS) t[n++] = (find_term_t){ (uint8_t)k, false, NULL };
+    pan_close();
+    search(t, n, s.now.level);
 }
 static int by_name(const void *a, const void *b) { return strcmp(finder_kind(*(const find_kind_t *)a), finder_kind(*(const find_kind_t *)b)); }
 static void on_add(lv_event_t *e)
@@ -1335,10 +1337,17 @@ static void on_add(lv_event_t *e)
         lv_obj_set_width(w, (FW - 28 - 16) / 3);
     }
 }
-static void on_chip(lv_event_t *e)
+static int filter_of(const row_t *r)                         /* the filter that a header stands for. -1: none */
 {
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i < s.now.n && s.now.t[i].kind < FK_CHOICES && !single(s.now.t[i].kind)) choose((find_kind_t)s.now.t[i].kind, i, several(s.now.t[i].text));
+    if (!r) return -1;
+    if (r->is.g->top) return r->is.g->from < s.now.n ? r->is.g->from : -1;
+    for (int i = 0; s.one && i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) return i;
+    return -1;
+}
+static void on_edit(lv_event_t *e)                           /* a header: its filter is changed */
+{
+    const int i = filter_of(row_of(e));
+    if (i >= 0 && s.now.t[i].kind < FK_CHOICES && !single(s.now.t[i].kind)) choose((find_kind_t)s.now.t[i].kind, i, several(s.now.t[i].text));
 }
 static void remove_term(int i)
 {
@@ -1347,22 +1356,19 @@ static void remove_term(int i)
     for (int k = 0; k < s.now.n; k++) if (k != i && finder_copy(&t[n], &s.now.t[k])) n++;
     search(t, n, s.now.level);
 }
-static void on_ways(lv_event_t *e)                           /* the ✕ of a filter: it goes, or stays and divides */
+static void on_ways(lv_event_t *e)                           /* the ✕ of a header: the list is divided by its kind instead; again: it goes */
 {
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i >= s.now.n) return;
-    const find_term_t *t = &s.now.t[i];
+    const int i = filter_of(row_of(e));
+    if (i < 0) return;
+    const find_term_t *is = &s.now.t[i];
     bool by = false;
-    for (int k = 0; k < s.now.n; k++) by |= !s.now.t[k].text && s.now.t[k].kind == t->kind;
-    if (!t->text || by || single(t->kind) || FIND_TYPED(t->kind)) { remove_term(i); return; }
-    char b[330];
-    finder_name(t, b, sizeof b);
-    pan_open(b);
-    s.kind = (find_kind_t)t->kind;
-    s.term = i;
-    lv_obj_t *f = flex(s.pan, 14, 60, FW - 28, 10);
-    word(f, 56, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
-    word(f, 56, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
+    for (int k = 0; k < s.now.n; k++) by |= !s.now.t[k].text && s.now.t[k].kind == is->kind;
+    if (!is->text || by || single(is->kind) || FIND_TYPED(is->kind)) { remove_term(i); return; }
+    find_term_t t[FIND_TERMS];
+    const int n = terms_copy(t, s.now.t, s.now.n);
+    finder_drop(&t[i], 1);
+    t[i].other = false;
+    search(t, n, s.now.level);
 }
 
 /* ---- saved ones, earlier ones ---- */
@@ -1525,20 +1531,8 @@ static void on_level(lv_event_t *e)                          /* everything open 
 }
 static void bar(void)
 {
-    char b[400];
     s.rebar = false;
     lv_obj_clean(s.head);
-    for (int i = 0; i < s.now.n; i++) {
-        finder_name(&s.now.t[i], b, sizeof b - 8);
-        if (s.now.t[i].kind < FK_CHOICES && !single(s.now.t[i].kind)) strcat(b, "  " LV_SYMBOL_DOWN);
-        lv_obj_t *o = up_box(s.head, 0, 0, 10, 42, C_FACE, 0);
-        lv_obj_t *w = kind_word(o, 42, s.now.t[i].kind, b, s.now.t[i].text != NULL, on_chip, (void *)(intptr_t)i), *x;
-        lv_obj_update_layout(w);
-        const int32_t at = lv_obj_get_width(w);
-        x = up_button(o, at - 1, 0, 40, 42, LV_SYMBOL_CLOSE, NULL, on_ways, (void *)(intptr_t)i);
-        lv_obj_set_width(o, at + 39);
-        (void)x;
-    }
     word(s.head, 42, LV_SYMBOL_PLUS "  ADD", false, on_add, NULL);
     char mine[FILTERS_TEXT] = "";
     bool saved = false;
@@ -1556,12 +1550,7 @@ static void bar(void)
     }
     lv_obj_set_height(s.head, LV_SIZE_CONTENT);
     lv_obj_update_layout(s.head);
-    int32_t h = lv_obj_get_height(s.head);
-    if (h > HEAD_MOST) {                                     /* so many that little would be left of the list: they scroll by themselves */
-        lv_obj_set_height(s.head, h = HEAD_MOST);
-        lv_obj_update_layout(s.head);
-        lv_obj_scroll_to_y(s.head, LV_COORD_MAX, LV_ANIM_OFF);
-    }
+    const int32_t h = lv_obj_get_height(s.head);
     const int32_t by = h - s.head_h, at = lv_obj_get_scroll_y(s.box);
     s.head_h = h;
     if (by) {
@@ -1753,6 +1742,10 @@ static void take_answer(void)
         switch (j->what) {
         case J_HEADS: case J_SONGS: case J_COPIES:
             if (j->what == J_HEADS) kids_of(g, j); else songs_of(g, j);
+            if (g == &s.root && s.one && !g->kids) {         /* there is no row of the album to change its filter with */
+                s.one = false;
+                for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) top(&s.now.t[i], i);
+            }
             g->there = true;
             grown(g);
             hold(&a, dy);
@@ -1947,8 +1940,6 @@ lv_obj_t *ui_find_create(void)
     s.space = up_box(s.box, 0, 0, 1, 1, C_FACE, 0);
     s.head = flex(s.scr, 0, BAR_H, FW, 8);                   /* the filters stay while the list scrolls */
     lv_obj_set_style_pad_all(s.head, 8, 0);
-    lv_obj_set_scrollable(s.head, true);
-    lv_obj_set_scroll_dir(s.head, LV_DIR_VER);
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     lv_obj_t *l;
