@@ -26,8 +26,14 @@ int main(int argc, char **argv)
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 20000 && library_probe_count() == 20000);
     double t1 = now();
     printf("first scan %.0f ms, %.0f bytes of memory a song\n", t1 - t0, (double)(heap() - h0) / 20000);
+    lib_status_t st;
+    library_status(&st);
+    const uint64_t bytes = st.bytes;
+    CHECK(st.whole && bytes > 20000 * 2600ull);
     t0 = now();
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 20000 && library_probe_count() == 0);
+    library_status(&st);
+    CHECK(st.bytes == bytes);                     /* also when none had to be read */
     printf("next start %.0f ms (index + looking at every folder)\n", now() - t0);
     CHECK((heap() - h0) / 20000 < 235);           /* with 64-bit pointers; less on the board */
 

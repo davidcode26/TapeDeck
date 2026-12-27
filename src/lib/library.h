@@ -62,6 +62,7 @@ typedef struct {
     uint32_t unreadable;     /* files that look like music but couldn't be read */
     uint32_t too_long;       /* skipped: path over 255 bytes */
     bool     full;           /* out of memory for more songs */
+    uint64_t bytes;          /* what the songs' files take, as this (or the last) scan found them */
 } lib_status_t;
 
 /* Loads the index and scans. lib_dir: folder to scan; index_path: cache file (NULL = none). 0 on success. */

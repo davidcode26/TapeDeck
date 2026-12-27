@@ -31,7 +31,7 @@ static void settings(void)
     tap_text("Only my group can play my songs"); OK(posted(TD_EVT_UI_SETTING) && c->which == TD_SET_GROUP_ONLY && c->value == 0);
 
     /* the history isn't gone by one tap */
-    ui_settings_info("58 GB free of 64 GB\n1,204 songs", "Tape Deck 0.1 on the Waveshare board\nMade with ESP-IDF 6.1.1"); OK(row("REBUILD")); shot("set_end");
+    ui_settings_info("1204 songs in the library\nThe music takes 5.8 GB\n58.0 GB free of 64.0 GB", "Tape Deck 0.1 on the Waveshare board\nMade with ESP-IDF 6.1.1"); OK(row("REBUILD")); shot("set_end");
     OK(row("Erase")); shot("set_history");
     s_last = -1;
     tap_text("Erase"); OK(quiet()); shot("set_erase");

@@ -478,8 +478,12 @@ static void settings_info(void)
     char st[160], ab[200];
     uint64_t tot, fr;
     if (board_sd_space(&tot, &fr)) {
-        snprintf(st, sizeof st, "%u songs in the library\n%.1f GB free of %.1f GB",
-                 (unsigned)library_count(), fr / 1e9, tot / 1e9);
+        lib_status_t l;
+        char takes[40] = "";
+        library_status(&l);
+        if (l.whole && l.bytes) snprintf(takes, sizeof takes, "The music takes %.1f GB\n", l.bytes / 1e9);
+        snprintf(st, sizeof st, "%u songs in the library\n%s%.1f GB free of %.1f GB",
+                 (unsigned)library_count(), takes, fr / 1e9, tot / 1e9);
     } else {
         snprintf(st, sizeof st, "No SD card");
     }

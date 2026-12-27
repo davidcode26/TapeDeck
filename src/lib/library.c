@@ -2979,7 +2979,7 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
         snprintf(s_walk + len, sizeof s_walk - len, "/%s", f.text + e->name);
         if (e->dir) { ok = walk(strlen(s_walk), depth + 1, tick); continue; }
         if (tick) tick();
-        see_file(s_walk, e->size, e->mtime, true, false);
+        if (see_file(s_walk, e->size, e->mtime, true, false) != LIB_NONE) { LOCK(); s_st.bytes += e->size; UNLOCK(); }
         if (s_st.full) { ok = false; break; }
         TAKE(s_file);
         const bool due = batch_due();
