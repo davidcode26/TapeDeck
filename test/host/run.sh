@@ -157,6 +157,11 @@ cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undef
    "$HERE/test_tapes.c" "$ROOT/src/lib/tapes.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/src/rec/rec_files.c" -lpthread -o "$OUT/test_tapes"
 rm -rf "$OUT/tapes"; mkdir -p "$OUT/tapes"; "$OUT/test_tapes" "$OUT/tapes"
 
+echo "== saved filters on three devices: passed on, taken away, wrong clocks, damage"
+cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/songid/include" -Dtime=test_time \
+   "$HERE/test_filters.c" "$ROOT/src/lib/filters.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" -o "$OUT/test_filters"
+rm -rf "$OUT/filters"; mkdir -p "$OUT/filters"; "$OUT/test_filters" "$OUT/filters"
+
 echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
 sh "$ROOT/components/streamdb/test/run.sh" "$OUT/streamdb"
 

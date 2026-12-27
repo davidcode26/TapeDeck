@@ -6,6 +6,7 @@
 #include "app/power.h"
 #include "lib/device.h"
 #include "lib/extras.h"
+#include "lib/filters.h"
 #include "lib/history.h"
 #include "lib/playlist.h"
 #include "lib/tapes.h"
@@ -380,7 +381,7 @@ static void answer_task(void *arg)
 }
 
 /* ---- asking ---- */
-static uint32_t own_news(void) { return history_own() + extras_own() + tapes_own() + playlist_changes() + decks_own(); }
+static uint32_t own_news(void) { return history_own() + extras_own() + tapes_own() + playlist_changes() + decks_own() + filters_own(); }
 static uint8_t tapes(void)                    /* 4: other tapes are here now */
 {
     const deck_state_t st = app_state_get();
