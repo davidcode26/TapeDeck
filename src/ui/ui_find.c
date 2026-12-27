@@ -130,7 +130,7 @@ static struct {
     group_t   root, *tops; int ntops;
     int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
-    bool      dirty, rebar, busy_rows, moving, follow, reveal, hunt, active;
+    bool      dirty, rebar, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
     uint32_t  song, pos; bool playing;                       /* what plays */
     find_part_t *part; int parts; uint32_t part_of;
@@ -706,18 +706,19 @@ static void ask_play(const find_term_t *t, int n, const uint32_t *mine, uint32_t
     s.from.n = terms_copy(s.from.t, s.now.t, s.now.n);
     s.has_from = true;
 }
+static void go_along(void) { s.follow = s.rebar = true; s.by_hand = false; }              /* whatever is started here is followed */
 static void play_group(const group_t *g)
 {
     find_term_t t[TERMS + FIND_TERMS];
     int n = path_of(g->top ? &s.root : g, t);
     for (int d = g->top ? 0 : g->d + 1; d < s.nby && n < TERMS; d++) t[n++] = (find_term_t){ (uint8_t)s.by[d], false, NULL };
     ask_play(t, n, NULL, 0, LIB_NONE, 0);
-    s.follow = true;
-    s.rebar = true;
+    go_along();
 }
 static void play_song(const group_t *g, uint32_t i, uint32_t ms, bool jump)
 {
     const uint32_t id = g->id[i] & ~FIND_OUT;
+    go_along();
     if (id == s.song) {                                      /* it plays: on to that part */
         if (jump) td_post(TD_EVT_UI_SEEK, &ms, sizeof ms);
         if (!s.playing) td_key(TD_KEY_PLAY, false);
@@ -755,8 +756,7 @@ static void on_open(lv_event_t *e)
     if (!r) return;
     group_t *g = r->is.g;
     g->open = !g->open;
-    s.follow = false;
-    s.rebar = true;
+    s.by_hand = true;
     flip(g->key, LIB_NONE, 0, g->open);
     grown(g);
     redo(g, true, 0);
@@ -766,8 +766,7 @@ static void on_info(lv_event_t *e)
     row_t *r = row_of(e);
     if (!r) return;
     group_t *g = r->is.g;
-    if (!r->plays) s.follow = false;                         /* the parts of what plays are opened to be followed */
-    s.rebar = true;
+    s.by_hand = true;
     if (r->is.kind == I_HEAD) {
         g->info = !g->info;
         flip(g->key, LIB_NONE, 1, g->info);
@@ -1579,6 +1578,7 @@ static void on_follow(lv_event_t *e)
         else { find_term_t t[FIND_TERMS]; const int n = terms_copy(t, s.from.t, s.from.n); search(t, n, s.from.level); }
     }
     s.follow = s.reveal = true;
+    s.by_hand = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) { s.row[i].shown = 0; now_plays(&s.row[i]); }
 }
 static void on_level(lv_event_t *e)                          /* everything open down to here: what was opened by hand goes with it */
@@ -1820,7 +1820,7 @@ static void take_answer(void)
                 s.moving = false;
                 s.now.y = 0;
             }
-            if (s.follow) s.reveal = true;
+            if (s.follow && !s.by_hand) s.reveal = true;
             break;
         case J_TOP:
             g->there = true;
@@ -1865,6 +1865,14 @@ static void take_answer(void)
 }
 
 /* ---- all the time ---- */
+static void lost(void)                                       /* it goes along until a finger has moved what plays out of view */
+{
+    if (!s.follow || !s.by_hand || s.moving) return;
+    const int32_t at = lv_obj_get_scroll_y(s.box), h = lv_obj_get_height(s.box);
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && s.row[i].is.y + s.row[i].is.h > at && s.row[i].is.y < at + h) return;
+    s.follow = false;
+    s.rebar = true;
+}
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
@@ -1876,21 +1884,19 @@ static void on_timer(lv_timer_t *t)
     if (here) {
         bury();
         if (s.rebar) bar();
-        if (s.dirty) rows();
+        if (s.dirty) { rows(); lost(); }
         if (s.reveal) reveal();
         const uint32_t g = thumbs_generation();
         if (g != s.thumb_gen) { s.thumb_gen = g; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && s.row[i].wait) picture(&s.row[i]); }
     }
     ask_next();
 }
-static void on_scroll(lv_event_t *e) { (void)e; rows(); }
-static void on_scroll_begin(lv_event_t *e)                   /* by hand: it doesn't go along any more */
+static void on_scroll(lv_event_t *e) { (void)e; rows(); lost(); }
+static void on_scroll_begin(lv_event_t *e)
 {
-    if (s.moving || lv_event_get_param(e)) return;
-    if (!s.keep) s.keep = KEEP_LATE;
-    if (!s.follow) return;
-    s.follow = false;
-    s.rebar = true;
+    if (s.moving) return;
+    s.by_hand = !lv_event_get_param(e);
+    if (s.by_hand && !s.keep) s.keep = KEEP_LATE;
 }
 
 /* ---- from outside ---- */
@@ -1915,6 +1921,7 @@ void ui_find_now(const char *title, const char *artist, uint32_t id)
     s.pos = 0;
     letter();
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
+    s.by_hand = false;
     if (s.follow && s.song != LIB_NONE) s.reveal = true;
 }
 void ui_find_playing(bool on)

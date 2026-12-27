@@ -165,6 +165,10 @@ int main(int n_, char **v_)
     s_last = -1; tap_box("A", false); run(200); OK(s_last == TD_EVT_UI_SEEK && *WITH(uint32_t) == 0);
     s_last = -1; tap_text(title); run(200); OK(quiet());     /* it plays already */
 
+    /* a song that is started in the list is followed */
+    s_last = -1; tap_text("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST)); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
+    plays(s_first + 75, "Tune 075"); answers(); run(1500); OK(seen("Tune 075", 1, true)); plays(id, title); answers(); run(1500); for (int i = 0; i < 30; i++) swipe_by(260); run(1500);
+
     /* ---- more about it: its tags are filters */
     tap_text("Sad"); tap_text("CLOSE"); OK(!sees("CLOSE"));
     ui_set_play_pos(1000); answers();
@@ -224,14 +228,16 @@ int main(int n_, char **v_)
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
-    /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
+    /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved what plays out of view; its button leads back */
     tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
     plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow"); OK(seen("Tune 100", 1, true));
     plays(s_first + 20, "Tune 020"); answers(); run(1500); shot("search_follow2"); OK(seen("Tune 020", 1, true));
-    swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
+    swipe_by(-60); run(1500); OK(seen("Tune 020", 1, true)); plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(seen("Tune 100", 1, true));       /* moved, but still in view */
+    plays(s_first + 20, "Tune 020"); answers(); run(1500); OK(seen("Tune 020", 1, true));
+    swipe_by(-250); swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
     tap_text("NEW"); answers(); add("Tempo", NULL); swipe_by(260); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true));
 
-    /* ---- the parts of the song that plays go along sideways, unless a finger has moved the list; the button for how deep goes round */
+    /* ---- the parts of the song that plays go along sideways, unless it was switched off; the button for how deep goes round */
     tap_text("NEW"); answers(); add("Order by plays", NULL); OK(!box("B", false));
     tap(396, 24); answers(); OK(box("B", false)); tap(396, 24); answers(); OK(sees("Tune") && !box("B", false)); tap(396, 24); answers(); OK(box("B", false));
     tap_play(); answers(); plays(s_first + 251, "Tune 251"); ui_set_play_pos(100); answers(); run(1500);
