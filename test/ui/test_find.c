@@ -45,6 +45,12 @@ static void heard_long(uint32_t id)
 static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) return; } NEED(!"no answer"); }
 static void put_in(const char *kind) { tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); }
 /* without a value: it only divides, or orders; with one: a tap on its header, and there it is */
+static bool lit(const char *t)                               /* a row with this text has the background of what plays */
+{
+    lv_refr_now(NULL);
+    for (int i = 0; i < 4; i++) for (lv_obj_t *o = seen(t, i, true); o; o = lv_obj_get_parent(o)) if (lv_obj_has_state(o, LV_STATE_CHECKED)) return true;
+    return false;
+}
 static void add(const char *kind, const char *value) { put_in(kind); if (!value) return; tap_text(kind); answers(); tap_text(value); answers(); }
 /* what a header that names something can be changed to is under its i */
 static void change(const char *head)
@@ -110,7 +116,7 @@ static int again(void)
     NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT); fits_init(TD_ROOT);
     ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
-    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Crew 03 or Crew 05") && sees("By artist")); tap_text("CLOSE");
+    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Newest first") && sees("By artist")); tap_text("CLOSE");
     tap_text("NEW"); answers(); OK(sees("Choose something from ADD to begin."));
     return done("find after a restart");
 }
@@ -258,9 +264,17 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));
     tap_nth("Record 10", 0); answers(); shot("search_one_closed"); OK(sees("Albums") && sees("Record 10") && !sees("Tune 060") && !sees("REMOVE")); tap_nth("Record 10", 0); answers(); OK(sees("Albums") && sees("Tune 060"));
 
+    /* ---- a closed album that is played stays closed, and its heading is lit; opened by hand, the song is; closed again, the heading; how long a song is stands under its i */
+    tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 02", 0, false), &a); tap(36, a.y1 + 14); } answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 6);
+    plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Record 02") && !lit("Record 01") && !seen("Tune 013", 1, true) && !seen("Tune 012", 0, true));
+    plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(lit("Record 16") && !lit("Record 02"));
+    tap_nth("Record 16", 0); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16"));
+    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("Length: "));
+    tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
+
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
-    /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved what plays out of view; its button leads back */
+    /* ---- it goes along with what plays: in an open list from song to song; not after a finger has moved what plays out of view; its button leads back */
     tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
     plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow"); OK(seen("Tune 100", 1, true));
     plays(s_first + 20, "Tune 020"); answers(); run(1500); shot("search_follow2"); OK(seen("Tune 020", 1, true));

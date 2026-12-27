@@ -382,6 +382,7 @@ static void row_drop(row_t *r)
     if (s.deads == (int)(sizeof s.dead / sizeof *s.dead)) lv_obj_delete(r->o); else s.dead[s.deads++] = r->o;
     memset(r, 0, sizeof *r);
 }
+static bool holds(const group_t *g);
 static void redo(const group_t *g, bool head, uint32_t i)
 {
     for (int k = 0; k < ROWS; k++) if (s.row[k].used && s.row[k].is.g == g && (s.row[k].is.kind == I_HEAD) == head && (head || s.row[k].is.i == i)) s.row[k].redo = true;
@@ -804,8 +805,9 @@ static void on_open(lv_event_t *e)
     row_t *r = row_of(e);
     if (!r) return;
     group_t *g = r->is.g;
+    s.by_hand = !holds(g);                                   /* what plays is still followed if it was in there */
     g->open = !g->open;
-    s.by_hand = true;
+    s.hunt = true;
     flip(g->key, LIB_NONE, 0, g->open);
     grown(g);
     redo(g, true, 0);
@@ -825,7 +827,8 @@ static void on_fold(lv_event_t *e)
     (void)e;
     if (s.was_held) return;
     const bool open = !any_open();
-    s.by_hand = true;
+    s.by_hand = false;
+    s.hunt = true;
     if (!s.nby) s.root.open = open;
     for (uint32_t i = 0; i < s.root.kids; i++) {             /* what is open in them stays so */
         group_t *k = &s.root.kid[i];
@@ -925,6 +928,7 @@ static int32_t make_head(row_t *r, int x, int w)
         lv_obj_set_style_border_width(r->o, 2, 0);
         lv_obj_set_style_border_color(r->o, C_AMBER3, 0);
     }
+    lv_obj_set_style_bg_color(r->o, C_PLAYS, LV_STATE_CHECKED);
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
@@ -1030,11 +1034,17 @@ static int32_t make_song(row_t *r, int x, int w)
     if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
     ui_text(t, sizeof t, b);
     up_text(n, 2, 29, tw - 4, F14, C_MUTED, t);
-    free(k);
     ui_details_button(r->o, w - 46, 6, 44, 42, show == S_INFO ? C_AMBER : C_MUTED, on_info_i, NULL);
-    if (show == S_PARTS) { boxes(r, d, out, w); return ROW_H + PART_H; }
-    if (show != S_INFO) return ROW_H;
+    if (show == S_PARTS) { free(k); boxes(r, d, out, w); return ROW_H + PART_H; }
+    if (show != S_INFO) { free(k); return ROW_H; }
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
+    if (!k) k = malloc(sizeof *k);
+    if (k && library_get(r->id, k) && k->duration_ms) {
+        const int m = snprintf(b, sizeof b, "Length: ");
+        ui_clock(b + m, sizeof b - (size_t)m, k->duration_ms);
+        lv_obj_set_width(up_text(f, 0, 0, 0, F14, C_MUTED, b), w - 24);       /* a line of its own */
+    }
+    free(k);
     kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
     if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
@@ -1051,9 +1061,38 @@ static void make_note(row_t *r, int x, int w)
     lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
     up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
 }
-static void now_plays(row_t *r)                              /* the song that plays, and its part: another background */
+static group_t *seen_song(group_t *g, uint32_t *at)
 {
-    r->plays = r->is.kind == I_SONG && r->id == s.song && s.song != LIB_NONE;
+    if (!g->open) return NULL;
+    for (uint32_t i = 0; i < g->n; i++) if ((g->id[i] & ~FIND_OUT) == s.song) { *at = i; return g; }
+    for (uint32_t i = 0; i < g->kids; i++) { group_t *k = seen_song(&g->kid[i], at); if (k) return k; }
+    return NULL;
+}
+/* where the song that plays is to be seen: among the songs that are open, else the closed heading that it is under (at: UINT32_MAX). NULL: nowhere, or not known yet */
+static group_t *stands(uint32_t *at)
+{
+    if (s.song == LIB_NONE) return NULL;
+    group_t *g = seen_song(&s.root, at);
+    if (g) return g;
+    *at = UINT32_MAX;
+    for (g = &s.root; g->open; g = &g->kid[g->under]) if (!g->kids || g->under_of != s.song + 1 || g->under < 0) return NULL;
+    if (g == &s.root) { bool is = false; for (uint32_t i = 0; i < g->n; i++) is |= (g->id[i] & ~FIND_OUT) == s.song; if (!is) return NULL; }
+    return g;
+}
+static bool holds(const group_t *g)                          /* what plays is to be seen in it, or as it */
+{
+    uint32_t at;
+    for (const group_t *k = stands(&at); k; k = k->up) if (k == g) return true;
+    return false;
+}
+static void now_plays(row_t *r)                              /* the song that plays, and its part, or the closed heading that it is under: another background */
+{
+    uint32_t in;
+    if (r->is.kind == I_SONG) r->plays = r->id == s.song && s.song != LIB_NONE;
+    else if (r->is.kind == I_HEAD && !(r->is.g->top ? s.root.open : r->is.g->open)) {
+        const group_t *g = stands(&in);
+        r->plays = g && in == UINT32_MAX && (g == r->is.g || (g == &s.root && r->is.g == &s.tops[s.ntops - 1]));       /* all are closed: the last header stands for them */
+    } else r->plays = false;
     lv_obj_set_state(r->o, LV_STATE_CHECKED, r->plays);
     const drop_t *d = r->boxes ? drop_at(r->is.g, r->is.i) : NULL;
     if (!d || !d->parts) return;
@@ -1170,24 +1209,15 @@ static void hold(const item_t *a, int32_t off)
 }
 
 /* ---- to the song that plays ---- */
-static group_t *find_song(group_t *g, uint32_t id, uint32_t *at)
+static void reveal(void)                                     /* nothing is opened for it */
 {
-    for (uint32_t i = 0; i < g->n; i++) if ((g->id[i] & ~FIND_OUT) == id) { *at = i; return g; }
-    for (uint32_t i = 0; i < g->kids; i++) { group_t *k = find_song(&g->kid[i], id, at); if (k) return k; }
-    return NULL;
-}
-static void reveal(void)
-{
-    uint32_t i = 0;
+    uint32_t i;
     s.reveal = false;
-    group_t *g = s.song == LIB_NONE ? NULL : find_song(&s.root, s.song, &i);
-    s.hunt = !g && s.song != LIB_NONE;                       /* under a heading that wasn't looked into yet */
-    if (!g) return;
-    for (group_t *p = g; p != &s.root; p = p->up) if (!p->open) { p->open = true; flip(p->key, LIB_NONE, 0, 1); redo(p, true, 0); }
-    grown(g);
+    group_t *g = stands(&i);
+    if (!g || (g == &s.root && i == UINT32_MAX)) return;
     rows();
     lv_obj_update_layout(s.box);
-    const item_t it = { I_SONG, g, i, 0, 0 };
+    const item_t it = { i == UINT32_MAX ? I_HEAD : I_SONG, g, i == UINT32_MAX ? 0 : i, 0, 0 };
     const int32_t y = place_of(&it), at = lv_obj_get_scroll_y(s.box), h = lv_obj_get_height(s.box);
     if (y >= at && y + ROW_H + PART_H <= at + h) return;
     s.moving = true;
@@ -1724,7 +1754,7 @@ static void on_follow(lv_event_t *e)
         if (old >= 0) go_back(old);
         else { find_term_t t[FIND_TERMS]; const int n = terms_copy(t, s.from.t, s.from.n); search(t, n, s.from.level); }
     }
-    s.follow = s.reveal = true;
+    s.follow = s.hunt = true;
     s.by_hand = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) { s.row[i].shown = 0; now_plays(&s.row[i]); }
 }
@@ -1832,11 +1862,12 @@ static void look_into(group_t *g)
     s.job.g = g;
     off();
 }
-static void hunt(void)                                       /* for the song that plays, down from heading to heading. What it comes to is opened by reveal() */
+static void hunt(void)                                       /* for the song that plays, down from heading to heading, as far as they are open */
 {
     group_t *g = &s.root;
-    while (s.follow && s.song != LIB_NONE) {
-        if (!g->there) { look_into(g); return; }
+    uint32_t at;
+    while (s.song != LIB_NONE && g->open && !seen_song(&s.root, &at)) {
+        if (!g->there) { if (!s.follow) break; look_into(g); return; }        /* else when it comes into view */
         if (leaf(g) || (g != &s.root && g->term.kind == FK_COPY)) break;
         if (g->under_of != s.song + 1) {
             find_term_t t[TERMS + 1];
@@ -1851,6 +1882,8 @@ static void hunt(void)                                       /* for the song tha
         g = &g->kid[g->under];
     }
     s.hunt = false;
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
+    if (s.follow && !s.by_hand) s.reveal = true;
 }
 static void ask_next(void)
 {
@@ -1970,7 +2003,7 @@ static void take_answer(void)
                 s.moving = false;
                 s.now.y = 0;
             }
-            if (s.follow && !s.by_hand) s.reveal = true;
+            s.hunt = true;
             break;
         case J_TOP:
             g->there = true;
@@ -1993,6 +2026,10 @@ static void take_answer(void)
             break;
         }
         case J_UNDER:
+            if (j->under < 0 && g->under_of && g->under >= 0 && *library_text(j->id, LIB_ALBUM) && !strcmp(library_text(j->id, LIB_ALBUM), library_text(g->under_of - 1, LIB_ALBUM))) {
+                g->under_of = j->id + 1;                     /* a song in gray: it is with the others of its album */
+                break;
+            }
             g->under_of = j->id + 1;
             g->under = -1;
             for (uint32_t i = 0; j->under >= 0 && i < g->kids; i++) if (finder_same(&g->kid[i].term, &j->head[j->under].term)) { g->under = (int)i; break; }
@@ -2093,12 +2130,12 @@ void ui_find_now(const char *title, const char *artist, uint32_t id)
     ui_label(s.who, title ? artist : "");
     const bool other = id != s.song;
     s.song = title ? id : LIB_NONE;
-    if (!other && title) return;
+    if (!other && title) { if (s.follow && !s.by_hand) s.hunt = true; return; }        /* begun again: the list may be elsewhere */
     s.pos = 0;
     letter();
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
     s.by_hand = false;
-    if (s.follow && s.song != LIB_NONE) s.reveal = true;
+    s.hunt = true;
 }
 void ui_find_playing(bool on)
 {
