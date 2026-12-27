@@ -198,17 +198,18 @@ int main(int n_, char **v_)
     tap_box("Soul", false); answers(); OK(sees("Order by plays") && sees("Songs whose files are labeled so"));
     tap_text("Soul"); answers(); shot("search_genres"); OK(sees("Rock") && sees("120") && sees("REMOVE")); tap_text("OR ANOTHER"); answers(); tap_text("Rock"); answers(); shot("search_or"); OK(sees("Soul or Rock or..."));
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
-    tap_text(LV_SYMBOL_CLOSE); answers(); shot("search_headings"); OK(sees("Genres") && sees("Rock") && sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
+    tap_text("Soul or Rock"); answers(); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("Genres") && sees("Rock") && sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
     tap(s_w - 32, 266); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 266); answers();
 
-    /* ---- the X of a header: what was chosen becomes a way to divide in the same place, and then goes */
-    tap_text("NEW"); answers(); add("Mood", "Sad"); add("Artist", NULL); OK(sees("Whoever made the music") && sees("Sad") && !sees("The feeling that"));
-    { lv_area_t w; lv_obj_get_coords(seen(LV_SYMBOL_CLOSE, 0, true), &w); const int y = (w.y1 + w.y2) / 2; tap(w.x1 + 6, y); answers(); OK(sees("Moods") && sees("The feeling that") && sees("Artists"));
-      shot("search_x"); tap(w.x1 + 6, y); answers(); OK(!sees("Moods") && sees("Artists")); }
-    tap_text("Artists"); answers(); OK(sees("CLOSE") && sees("REMOVE")); tap_text("CLOSE"); answers();
-    /* and that of one album, whose row is its header */
+    /* ---- a header opens what can be done with it: what was chosen becomes a way to divide in the same place, and then goes */
+    tap_text("NEW"); answers(); add("Mood", "Sad"); add("Artist", NULL); OK(sees("Whoever made the music") && sees("Sad") && !sees("The feeling that") && !sees(LV_SYMBOL_CLOSE));
+    tap_text("Sad"); answers(); shot("search_edit"); OK(sees("REMOVE")); tap_text("GROUP BY"); answers(); OK(sees("Moods") && sees("The feeling that") && sees("Artists"));
+    tap_text("Moods"); answers(); OK(!sees("GROUP BY  ")); tap_text("REMOVE"); answers(); OK(!sees("Moods") && sees("Artists"));
+    /* there is nothing to choose of an order */
+    add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
+    /* the row of one album is its header */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); type_in(lv_screen_active(), "record 07"); answers(); tap_text("Record 07"); answers();
-    tap_text(LV_SYMBOL_CLOSE); answers(); OK(sees("Albums") && sees("Songs that came out") && !sees("Tune 042"));
+    tap_text("Record 07"); answers(); tap_text("GROUP BY"); answers(); OK(sees("Albums") && sees("Songs that came out") && !sees("Tune 042"));
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));

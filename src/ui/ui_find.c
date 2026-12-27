@@ -826,7 +826,6 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g) { return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many_of(s.by[g->d + 1]); }
 static void on_edit(lv_event_t *e);
-static void on_ways(lv_event_t *e);
 static int32_t make_head(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
@@ -845,7 +844,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
-    const int right = g->top || lone ? 96 : 176, tw = w - 60 - right;
+    const int right = g->top || lone ? 50 : 176, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, g->top || lone ? on_edit : on_only);
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
@@ -862,7 +861,6 @@ static int32_t make_head(row_t *r, int x, int w)
     snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
     ui_text(t, sizeof t, line);
     up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
-    if (lone || g->top) lv_obj_center(up_text(touch(r->o, w - 92, 10, 44, 44, on_ways), 0, 0, 0, F14, C_AMBER, LV_SYMBOL_CLOSE));
     if (!g->top && !lone) {
         lv_obj_t *l;
         snprintf(b, sizeof b, "%s  %s", what_in(g), g->open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
@@ -1347,30 +1345,16 @@ static int filter_of(const row_t *r)                         /* the filter that 
 static void on_edit(lv_event_t *e)                           /* a header: its filter is changed */
 {
     const int i = filter_of(row_of(e));
-    if (i >= 0 && s.now.t[i].kind < FK_CHOICES && !single(s.now.t[i].kind)) choose((find_kind_t)s.now.t[i].kind, i, several(s.now.t[i].text));
-}
-static void remove_term(int i)
-{
-    find_term_t t[FIND_TERMS];
-    int n = 0;
-    for (int k = 0; k < s.now.n; k++) if (k != i && finder_copy(&t[n], &s.now.t[k])) n++;
-    search(t, n, s.now.level);
-}
-static void on_ways(lv_event_t *e)                           /* the ✕ of a header: the list is divided by its kind instead; again: it goes */
-{
-    const int i = filter_of(row_of(e));
     if (i < 0) return;
-    const find_term_t *is = &s.now.t[i];
-    bool by = false;
-    for (int k = 0; k < s.now.n; k++) by |= !s.now.t[k].text && s.now.t[k].kind == is->kind;
-    if (!is->text || by || single(is->kind) || FIND_TYPED(is->kind)) { remove_term(i); return; }
-    find_term_t t[FIND_TERMS];
-    const int n = terms_copy(t, s.now.t, s.now.n);
-    finder_drop(&t[i], 1);
-    t[i].other = false;
-    search(t, n, s.now.level);
+    const find_term_t *t = &s.now.t[i];
+    if (!single(t->kind)) { choose((find_kind_t)t->kind, i, several(t->text)); return; }
+    char b[330];                                             /* there is nothing to choose: it can only go */
+    if (t->kind == FK_COPY) snprintf(b, sizeof b, "%s", many_of(FK_COPY)); else finder_name(t, b, sizeof b);
+    pan_open(b);
+    s.kind = (find_kind_t)t->kind;
+    s.term = i;
+    word(flex(s.pan, 14, 60, FW - 28, 10), 56, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
 }
-
 /* ---- saved ones, earlier ones ---- */
 /* As text: the filters, and how far the list was opened with +/-, ";Open=2"; not if it was closed */
 #define OPEN ";Open="
