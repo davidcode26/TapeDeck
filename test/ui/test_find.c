@@ -52,6 +52,8 @@ static bool lit(const char *t)                               /* a row with this 
     return false;
 }
 static void add(const char *kind, const char *value) { put_in(kind); if (!value) return; tap_text(kind); answers(); tap_text(value); answers(); }
+/* the X of a saved search that has this in it */
+static void shelf_x(const char *t, int nth) { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen(t, nth, false), &a); tap(s_w - 36, (a.y1 + a.y2) / 2); }
 /* what a header that names something can be changed to is under its i */
 static void change(const char *head)
 {
@@ -116,7 +118,7 @@ static int again(void)
     NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT); fits_init(TD_ROOT);
     ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
-    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Newest first") && sees("By artist")); tap_text("CLOSE");
+    tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Newest first")); tap_text("CLOSE");
     tap_text("NEW"); answers(); OK(sees("Tune ") && !sees("NEW"));
     return done("find after a restart");
 }
@@ -163,8 +165,8 @@ int main(int n_, char **v_)
     tap_nth("Crew", 0); answers(); shot("search_artist_open"); OK(a_song()); tap_nth("Crew", 0); answers(); OK(!a_song()); tap_nth("Crew", 0); answers(); OK(a_song());
     add("Album", NULL); OK(sees("Albums") && earlier());
     OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_nth("Crew", 0); answers(); shot("search_albums"); OK(sees("Record"));
-    tap(159, 24); run(250); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
-    tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
+    tap(159, 24); run(250); shot("search_earlier"); OK(seen("Sad", 1, true) && !sees("By artist")); tap_nth("Sad", 0); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
+    tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("Artists"));
 
     /* ---- parts: what is sad is orange, the other one small */
     tap_parts(); answers(); shot("search_parts"); OK(box("A", false) && box("B", false) && sees("'"));
@@ -188,16 +190,16 @@ int main(int n_, char **v_)
     tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
 
     /* ---- saved, used, deleted */
-    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED") && !sees("Bells | Percussion, Soul"));
-    add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(sees("Bells | Percussion, Soul, Sad"));
-    tap(240, 700); run(200); OK(!sees("Bells | Percussion, Soul, Sad")); tap_text("SAVED"); tap(s_w - 36, box("Bells | Percussion, Soul, Sad", false)->coords.y1 + 8); run(200); OK(sees("Delete this search?") && sees("Bells | Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Soul, Sad") && sees("Bells | Percussion, Soul"));      /* the others are still there */
+    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED"));
+    add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(seen("Bells | Percussion", 1, true) && sees("Soul") && seen("Sad", 0, true));
+    tap(240, 700); run(200); OK(!sees("Delete this search?")); tap_text("SAVED"); shelf_x("Bells | Percussion", 1); run(200); OK(sees("Delete this search?") && sees("Bells | Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Delete this search?"));      /* the others are still there */
     tap(240, 700); run(200);
-    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion, Soul")); tap_text("Bells | Percussion, Soul"); answers(); OK(sees("Tune"));
+    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion") && sees("Soul")); tap_text("Bells | Percussion"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
     tap_text("+/-"); answers(); OK(box("B", false)); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
     n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 1 && strstr(set[0], ";Open=1")); free(set);
-    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion, Soul"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
+    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
 
     /* ---- one album: its row, then its songs in their order without covers */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); shot("search_typing");

@@ -932,6 +932,26 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
     if (!there) { up_text(f, 0, 0, 0, F14, C_MUTED, "Looking..."); return; }
     for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
+/* The filters of a search in one line, each with the icon of its kind before it; what only divides the list is that icon alone. Returns how wide it is */
+static int32_t terms_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const find_term_t *t, int n, lv_color_t c)
+{
+    char b[340], w[340];
+    for (int i = 0; i < n && x + 24 < end; i++) {
+        lv_obj_set_pos(kind_icon(p, t[i].kind, C_AMBER), x, mid - ui_icons[0].header.h / 2);
+        x += 24;
+        if (t[i].text || FIND_ORDERS(t[i].kind)) {
+            finder_name(&t[i], b, sizeof b);
+            ui_text(w, sizeof w, b);
+            lv_point_t size;
+            lv_text_get_size(&size, w, F14, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            const int32_t room = size.x + 2 < end - x ? size.x + 2 : end - x;
+            if (room > 12) up_text(p, x, mid - lv_font_get_line_height(F14) / 2, room, F14, c, w);
+            x += room;
+        }
+        x += 12;
+    }
+    return x - 12;
+}
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static void on_edit(lv_event_t *e);
 static void on_gone(lv_event_t *e);
@@ -1722,12 +1742,10 @@ static void on_shelf(lv_event_t *e)
     for (int i = 0; i < s.sets; i++) {
         lv_obj_t *o = touch(l, 0, i * 52, FW - 18 - 56, 52, on_saved), *x = touch(l, FW - 18 - 56, i * 52, 56, 52, on_forget_ask);
         const bool on = set_same(s.set[i], mine);
-        saved_name(i, b, sizeof b);
-        char n[400];
-        ui_text(n, sizeof n, b);
-        lv_obj_t *w = up_text(o, 14, 17, FW - 18 - 56 - 20, F14, on ? C_AMBER : C_TEXT, n);
-        lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_height(w, lv_font_get_line_height(F14));
+        find_term_t t[FIND_TERMS];
+        const int n = set_read(s.set[i], t, NULL);
+        if (n) terms_line(o, 14, 26, FW - 18 - 56 - 6, t, n, on ? C_AMBER : C_TEXT); else { saved_name(i, b, sizeof b); up_text(o, 14, 17, FW - 18 - 56 - 20, F14, C_MUTED, b); }
+        finder_drop(t, n);
         lv_obj_center(up_text(x, 0, 0, 0, F14, C_AMBER, LV_SYMBOL_CLOSE));
         lv_obj_set_user_data(o, (void *)(intptr_t)i);
         lv_obj_set_user_data(x, (void *)(intptr_t)i);
@@ -1750,12 +1768,11 @@ static void on_old(lv_event_t *e)
 static void on_back(lv_event_t *e)
 {
     (void)e;
-    char b[320];
     pan_open("Earlier searches");
     lv_obj_t *o = pan_flow(60, FH - 60);
     for (int i = s.olds - 1; i >= 0; i--) {
-        terms_name(s.old[i].t, s.old[i].n, b, sizeof b);
-        lv_obj_t *w = word(o, 48, b, false, on_old, (void *)(intptr_t)i);
+        lv_obj_t *w = word(o, 48, "", false, on_old, (void *)(intptr_t)i);
+        lv_obj_set_width(w, terms_line(w, 10, 23, FW - 60, s.old[i].t, s.old[i].n, C_AMBER) + 12);
         lv_obj_set_flex_in_new_track(w, true);
     }
 }
