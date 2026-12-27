@@ -89,6 +89,9 @@ static int again(void)
 static uint32_t s_first;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
+static int s_halts;
+static void halt(void) { s_halts++; }
+
 int main(int n_, char **v_)
 {
     if (n_ > 1) return again();
@@ -193,6 +196,11 @@ int main(int n_, char **v_)
 
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); ui_show_deck_anim(); run(500); shot("search_left"); OK(s_w == 480 && sees("SEARCH"));
     ui_show_find(); run(400); ui_flash("3 songs added"); run(200); shot("search_note"); OK(sees("3 songs added")); run(6000); OK(!sees("3 songs added"));
+    /* ---- what goes on for long stays on the screen, on both pages, under what passes by */
+    ui_progress("Import: 123 new, 4567 here already, 8 to retry", "Import: 1234 new songs", halt); run(7000); shot("search_import"); OK(sees("Import: 123 new, 4567 here already, 8 to retry"));
+    ui_flash("3 songs added"); run(200); shot("search_import_note"); OK(sees("3 songs added") && sees("8 to retry")); run(6000); OK(!sees("3 songs added") && sees("8 to retry"));
+    ui_show_deck_anim(); run(500); shot("deck_import"); OK(sees("Import: 1234 new songs") && !sees("STEREO"));
+    tap_nth(LV_SYMBOL_CLOSE, 0); run(100); OK(s_halts == 1); ui_progress(NULL, NULL, NULL); run(300); OK(sees("STEREO CASSETTE DECK")); ui_show_find(); run(400); shot("search_import_over"); OK(!sees("to retry"));
     if (done("find")) return 1;
     run(500); fflush(NULL);
     execv(v_[0], (char *[]){ v_[0], "again", NULL });

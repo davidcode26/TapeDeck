@@ -116,6 +116,8 @@ static struct {
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
+    lv_obj_t *prog, *prog_l;                                 /* what goes on for long, and how far it is */
+    int32_t   prog_h;                                        /* 0: nothing does */
     int32_t   head_h;
     bool      read;                                          /* what was searched for before the start is known */
     int       keep;                                          /* in so many turns of the timer it is all written down; 0: it is */
@@ -1401,7 +1403,7 @@ static void on_shelf(lv_event_t *e)
     lv_obj_set_style_bg_opa(s.pan, LV_OPA_TRANSP, 0);
     lv_obj_set_clickable(s.pan, true);
     lv_obj_add_event_cb(s.pan, on_pan_close, LV_EVENT_CLICKED, NULL);
-    const int y = a.y2 + 3, most = FH - PLAY_H - y - 8, h = s.sets * 52 + 2;
+    const int y = a.y2 + 3, most = FH - PLAY_H - s.prog_h - y - 8, h = s.sets * 52 + 2;
     lv_obj_t *l = up_box(s.pan, 8, y, FW - 16, h < most ? h : most, C_BAR, 4);
     lv_obj_set_style_border_width(l, 1, 0);
     lv_obj_set_style_border_color(l, C_AMBER3, 0);
@@ -1528,7 +1530,7 @@ static void bar(void)
     if (by) {
         s.moving = true;
         lv_obj_set_pos(s.box, 0, BAR_H + h);
-        lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - h);
+        lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - s.prog_h - h);
         lv_obj_update_layout(s.box);
         if (at > 0) lv_obj_scroll_to_y(s.box, at + by > 0 ? at + by : 0, LV_ANIM_OFF);        /* what is in view stays where it is */
         s.moving = false;
@@ -1852,6 +1854,20 @@ void ui_find_open(void)
 }
 
 /* what the deck has to say while one looks here */
+#define PROG_H 40
+static void (*s_stop)(void);
+static void on_prog_stop(lv_event_t *e) { (void)e; if (s_stop) s_stop(); }
+void ui_find_progress(const char *msg, void (*stop)(void))
+{
+    s_stop = stop;
+    if (!s.scr) return;
+    if (msg) ui_label(s.prog_l, msg);
+    if ((msg != NULL) == (s.prog_h != 0)) return;
+    s.prog_h = msg ? PROG_H : 0;
+    lv_obj_set_hidden(s.prog, !msg);
+    lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - s.prog_h - s.head_h);
+}
+
 static lv_obj_t *s_note;
 static void note_over(lv_timer_t *t) { lv_timer_pause(t); if (s_note) lv_obj_delete(s_note); s_note = NULL; }
 void ui_find_note(const char *msg)
@@ -1866,7 +1882,7 @@ void ui_find_note(const char *msg)
     lv_obj_update_layout(l);
     const int h = lv_obj_get_height(l) + 22;
     lv_obj_set_height(s_note, h);
-    lv_obj_set_y(s_note, FH - PLAY_H - 6 - h);
+    lv_obj_set_y(s_note, FH - PLAY_H - s.prog_h - 6 - h);
     static lv_timer_t *t;
     if (!t) t = lv_timer_create(note_over, 5000, NULL);
     lv_timer_resume(t);
@@ -1914,6 +1930,10 @@ lv_obj_t *ui_find_create(void)
     s.tool[2] = up_button(b, 336, 4, 44, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
     s.tool[3] = up_button(b, 385, 4, 44, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
 
+    s.prog = up_box(s.scr, 0, FH - PLAY_H - PROG_H, FW, PROG_H, C_BAR, 0);
+    s.prog_l = up_text(s.prog, 12, 12, FW - 72, F14, C_AMBER, "");
+    up_button(s.prog, FW - 52, 3, 46, 34, LV_SYMBOL_CLOSE, NULL, on_prog_stop, NULL);
+    lv_obj_set_hidden(s.prog, true);
     b = up_box(s.scr, 0, FH - PLAY_H, FW, PLAY_H, C_BAR, 0);
     up_button(b, 6, 4, 46, 44, LV_SYMBOL_PREV, NULL, on_key, (void *)(intptr_t)TD_KEY_REW);
     up_button(b, 56, 4, 54, 44, LV_SYMBOL_PLAY, &s.play_l, on_key, (void *)(intptr_t)TD_KEY_TOGGLE);

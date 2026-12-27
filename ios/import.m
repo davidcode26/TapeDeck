@@ -30,6 +30,7 @@ static dispatch_queue_t s_q;
 static _Atomic bool s_runs, s_stop;
 static uint32_t s_songs, s_failed, s_row;               /* s_row: failures one after another */
 static uint64_t s_bytes;
+static uint32_t s_there;                                /* songs that are in their place here already */
 static uint32_t s_twice;                                /* songs that are here already in another place */
 static have_t *s_have;
 static NSMutableDictionary<NSString *, NSString *> *s_was;       /* TWICE */
@@ -104,24 +105,42 @@ static uint64_t room(void)
     return [a[NSFileSystemFreeSize] unsignedLongLongValue];
 }
 
-static void say(NSString *name, bool now)
+static void stop(void);
+static void stopped_by_hand(void)                      /* for good: the folder is forgotten */
+{
+    if (!s_runs || s_stop) return;
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK];
+    stop();
+    note("Stopping the import…");
+}
+
+/* How far it is stays on the screen as long as it runs: what is new, what was here already, what is to be tried again, and for what it waits */
+static _Atomic bool s_locked;
+static NSMutableArray<NSArray *> *s_aside;              /* couldn't be fetched. A file: where it is and where it goes; a folder: and how deep it lies */
+static unsigned s_nap;                                  /* s until the next try. 0: it doesn't wait */
+static void say(bool now)
 {
     const CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
-    if (!now && t - s_said < 15) return;
+    if (!mac_ready || (!now && t - s_said < 1)) return;
     s_said = t;
-    char m[160];
-    snprintf(m, sizeof m, "Importing \"%.40s\": %u songs so far, %.1f GB", name.UTF8String, (unsigned)s_songs, (double)s_bytes / 1e9);
-    note(m);
+    char m[160], b[48], in[24];
+    const unsigned here = s_there + s_twice, again = (unsigned)s_aside.count;
+    if (s_nap < 120) snprintf(in, sizeof in, "%u s", s_nap); else snprintf(in, sizeof in, "%u min", (s_nap + 30) / 60);
+    int n = s_locked ? snprintf(m, sizeof m, "Import waits: the iPhone is locked. ") : s_nap ? snprintf(m, sizeof m, "Import waits, next try in %s. ", in) : snprintf(m, sizeof m, "Import: ");
+    n += snprintf(m + n, sizeof m - n, "%u new, %u here already", (unsigned)s_songs, here);
+    if (again) snprintf(m + n, sizeof m - n, ", %u to retry", again);
+    if (s_locked) snprintf(b, sizeof b, "Import waits: locked"); else if (s_nap) snprintf(b, sizeof b, "Import: retry in %s", in);
+    else snprintf(b, sizeof b, "Import: %u new songs", (unsigned)s_songs);
+    ui_progress(m, b, stopped_by_hand);
 }
 
 /* While the iPhone is locked the files of a cloud drive can't be opened: iOS has put the keys to them away, and gives an app no way to keep
  * them. So the import waits until it is unlocked, and counts none of that as a failure */
-static _Atomic bool s_locked;
 static bool wait_unlocked(void)
 {
     if (!s_locked) return true;
     ESP_LOGI(TAG, "the iPhone is locked: waiting");
-    note("The import waits while the iPhone is locked");
+    say(true);
     while (s_locked && !s_stop) usleep(500000);
     if (!s_stop) ESP_LOGI(TAG, "unlocked: going on");
     return !s_stop;
@@ -130,7 +149,6 @@ static bool wait_unlocked(void)
 /* What couldn't be fetched is set aside and the import goes on with other files: one file its drive has lost mustn't hold up the rest. When
  * nothing comes any more, 8 one after another, the drive itself is away (no network, its helper has stopped): then it waits, each time twice
  * as long, up to a quarter of an hour, and goes on with the next files. What was set aside is tried again at the end */
-static NSMutableArray<NSArray *> *s_aside;              /* a file: where it is and where it goes; a folder: and how deep it lies */
 static unsigned s_wait;                                 /* s: the next wait */
 #define WAIT_FIRST 30
 #define WAIT_MOST 900
@@ -140,7 +158,10 @@ static bool nap(unsigned s, const char *why)
     if (s < 120) snprintf(m, sizeof m, "%s. It tries again in %u seconds", why, s); else snprintf(m, sizeof m, "%s. It tries again in %u minutes", why, (s + 30) / 60);
     note(m);
     ESP_LOGI(TAG, "waiting %u s", s);
-    for (unsigned i = 0; i < s * 2 && !s_stop; i++) usleep(500000);
+    const CFAbsoluteTime end = CFAbsoluteTimeGetCurrent() + s;       /* by the clock: iOS may stop the app meanwhile */
+    for (double left; !s_stop && (left = end - CFAbsoluteTimeGetCurrent()) > 0; ) { s_nap = (unsigned)left + 1; say(false); usleep(500000); }
+    s_nap = 0;
+    if (!s_stop) say(true);
     return !s_stop;
 }
 static bool failed(NSArray *what)                       /* false: stopped */
@@ -159,11 +180,12 @@ static bool song(NSString *path) { return media_fmt_from_path(path.fileSystemRep
 static bool fetch(NSURL *u, NSString *to, NSString *name, bool *twice)
 {
     if (!wait_unlocked()) return false;
+    say(false);
     NSFileManager *m = NSFileManager.defaultManager;
     NSNumber *size = nil;
     [u getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     NSDictionary *have = [m attributesOfItemAtPath:to error:nil];
-    if (have && (!size || [have[NSFileSize] unsignedLongLongValue] == size.unsignedLongLongValue)) return true;      /* it is here already */
+    if (have && (!size || [have[NSFileSize] unsignedLongLongValue] == size.unsignedLongLongValue)) { if (song(to)) s_there++; return true; }      /* it is here already */
     NSString *docs = @(ios_docs), *place = [to substringFromIndex:docs.length + 1];
     if (size && !have) {
         NSString *is = have_like(s_have, docs, place, size.unsignedLongLongValue), *key = [NSString stringWithFormat:@"%@ %@", place, size];
@@ -213,7 +235,6 @@ static bool fetch(NSURL *u, NSString *to, NSString *name, bool *twice)
     s_wait = WAIT_FIRST;
     if (song(to)) { s_songs++; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
     s_bytes += got;
-    say(name, false);
     return true;
 }
 
@@ -222,13 +243,16 @@ static bool walk(NSURL *dir, NSString *to, NSString *name, int depth)
 {
     NSFileManager *m = NSFileManager.defaultManager;
     __block NSArray<NSURL *> *in = nil;
+    __block NSError *why = nil;
     NSError *none = nil;
     [waits([NSFileCoordinator new]) coordinateReadingItemAtURL:dir options:NSFileCoordinatorReadingWithoutChanges error:&none byAccessor:^(NSURL *now) {
-        in = [m contentsOfDirectoryAtURL:now includingPropertiesForKeys:@[NSURLIsDirectoryKey, NSURLFileSizeKey] options:0 error:nil];
+        NSError *x = nil;
+        in = [m contentsOfDirectoryAtURL:now includingPropertiesForKeys:@[NSURLIsDirectoryKey, NSURLFileSizeKey] options:0 error:&x];
+        if (!in) why = x;
     }];
     waits(nil);
     if (!in && s_stop) return false;
-    if (!in) { ESP_LOGW(TAG, "%s can't be read", dir.lastPathComponent.UTF8String); return failed(@[dir, to, @(depth)]); }
+    if (!in) { ESP_LOGW(TAG, "%s can't be read: %s", dir.lastPathComponent.UTF8String, (none ?: why).localizedDescription.UTF8String ?: "?"); return failed(@[dir, to, @(depth)]); }
     in = [in sortedArrayUsingComparator:^(NSURL *a, NSURL *b) {      /* the songs first: whether their covers and lyrics are wanted depends on them */
         const bool x = song(a.lastPathComponent), y = song(b.lastPathComponent);
         return x != y ? (x ? NSOrderedAscending : NSOrderedDescending) : [a.lastPathComponent compare:b.lastPathComponent];
@@ -266,11 +290,11 @@ static void run(NSURL *root)
             bg = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"import" expirationHandler:^{ stop(); }];
         });
         NSString *name = root.lastPathComponent.precomposedStringWithCanonicalMapping;
-        s_songs = s_failed = s_row = s_twice = 0;
+        s_songs = s_failed = s_row = s_twice = s_there = 0;
         s_bytes = 0;
         const bool lent = [root startAccessingSecurityScopedResource];
         if (mac_ready) ui_keep_lit(true);                /* the deck's own screen, which goes dark after a minute otherwise */
-        say(name, true);
+        say(true);
         s_have = have_list(@(ios_docs));                 /* before anything else: what is here may have changed since the last time */
         s_was = [NSMutableDictionary dictionaryWithContentsOfFile:TWICE] ?: [NSMutableDictionary new];
         s_aside = [NSMutableArray new];
@@ -299,7 +323,7 @@ static void run(NSURL *root)
         s_have = nil;
         s_was = nil;
         const bool stopped = s_stop;
-        if (mac_ready) ui_keep_lit(false);
+        if (mac_ready) { ui_keep_lit(false); ui_progress(NULL, NULL, NULL); }
         /* Through all of it, and either every file came or nothing new did: then what is left never comes (a file its drive can't give),
          * and the folder is forgotten, not gone through at every start for good. Else once more next time */
         const bool complete = all && (!s_failed || !s_songs);
@@ -351,7 +375,7 @@ void ios_import_folder(NSURL *u)
 /* The button: iOS's own list of places, to pick a folder in. While one is taken in, it stops that; and is one stopping, another can be picked already */
 void ios_import_pick(void)
 {
-    if (s_runs && !s_stop) { [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK]; stop(); note("Stopping the import…"); return; }
+    if (s_runs && !s_stop) { stopped_by_hand(); return; }
     dispatch_async(dispatch_get_main_queue(), ^{
         static Picked *d;
         if (!d) d = [Picked new];

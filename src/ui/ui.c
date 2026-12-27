@@ -74,6 +74,8 @@ static struct {
     lv_obj_t *batt, *batt_fill, *batt_bolt;
     bool      batt_shown, on_battery;
     lv_timer_t *vu_timer;
+    lv_obj_t *sub_x;                        /* stops what goes on, of which sub tells then */
+    lv_obj_t *sub;                          /* under the deck's name */
     lv_obj_t *vfd_src, *vfd_dot, *vfd_big, *vfd_time, *vfd_msg, *name_btn, *info_btn;
     lv_obj_t *keys[K_COUNT];
     lv_obj_t *mon_row, *mon_btn, *mon_l, *mon_dn, *mon_up;           /* the same place while something is recorded */
@@ -342,6 +344,9 @@ static void reels(void)
     ui_cassette_set_spinning(u.cassette, on && u.wind ? 3 * u.wind : on);
 }
 
+#define SUBTITLE "STEREO CASSETTE DECK"
+static void (*s_prog_stop)(void);
+static void prog_stop_cb(lv_event_t *e) { (void)e; if (s_prog_stop) s_prog_stop(); }
 static bool hears(void) { return u.heard[0] && (u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK); }
 static bool has_say(void) { return u.flash_until || u.notice[0] || hears(); }
 
@@ -1003,7 +1008,10 @@ static void build_deck(void)
     lv_obj_add_event_cb(u.scr_deck, batt_y_cb, LV_EVENT_SCREEN_UNLOAD_START, NULL);
     u.search = up_button(bar, 8, 4, 96, 48, "SEARCH", NULL, search_cb, NULL);
     label(bar, 116, 10, 212, &lv_font_montserrat_20, C_TEXT, DECK_NAME);
-    label(bar, 116, 32, 212, &lv_font_montserrat_14, C_MUTED, "STEREO CASSETTE DECK");
+    u.sub = label(bar, 116, 32, 212, &lv_font_montserrat_14, C_MUTED, SUBTITLE);
+    u.sub_x = up_button(bar, 302, 28, 28, 24, LV_SYMBOL_CLOSE, NULL, prog_stop_cb, NULL);
+    lv_obj_set_ext_click_area(u.sub_x, 8);
+    lv_obj_set_hidden(u.sub_x, true);
     /* what REC records, and to what: a list, with a red dot. A drop-down like the output at the other end, with a speaker */
     u.src_btn = lv_button_create(u.scr_deck);
     lv_obj_set_pos(u.src_btn, 8, PICK_Y);
@@ -1379,6 +1387,18 @@ void ui_flash(const char *msg)
     if (!u.flash_until) u.flash_until = 1;
     name_offer(LIB_NONE);
     refresh_next();
+    board_display_unlock();
+}
+
+void ui_progress(const char *line, const char *brief, void (*stop)(void))
+{
+    board_display_lock(0);
+    s_prog_stop = stop;
+    lv_obj_set_hidden(u.sub_x, !line);
+    lv_obj_set_width(u.sub, line ? 176 : 212);
+    ui_label(u.sub, line ? brief : SUBTITLE);
+    lv_obj_set_style_text_color(u.sub, line ? C_AMBER : C_MUTED, 0);
+    ui_find_progress(line, stop);
     board_display_unlock();
 }
 

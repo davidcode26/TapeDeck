@@ -27,6 +27,7 @@ void      ui_set_codec(const td_codec_info_t *c);
 void      ui_flash_saved(const char *msg, uint32_t id);   /* with a button to name that recording */
 void      ui_heard(const char *msg);                /* the song that is on in the room, while the deck stands idle. NULL: over */
 void      ui_notice(const char *msg);               /* stays until a key is pressed; short, two lines. NULL: gone */
+void      ui_progress(const char *line, const char *brief, void (*stop)(void));    /* of what goes on for long, such as an import: stays until NULL, with an X that calls stop. line: on the search page; brief: under the deck's name */
 void      ui_flash(const char *msg);                /* message line, ~5 s */
 
 /* play side */
