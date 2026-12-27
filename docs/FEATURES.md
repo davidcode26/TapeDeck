@@ -690,6 +690,7 @@ cut using the file's duration. Sending is paced to real time with ~120 ms queued
 
 - **SEARCH** (`lib/finder`, `ui/ui_find`): filters by name, genre, format, plays and by what songs sound like, headings within headings, the parts of songs, and what sounds like a song, a part, an artist or an album. `lib/finder` answers from the library, `lib/fits` and `lib/sounds`; a task of its own asks it one question at a time, so the screen never waits. Only the rows in view exist, however long the list is.
   - **Upright, 480 × 800** (on an iPhone as high as it is): `board_display_turn`. On the boards LVGL draws into a buffer of its own (768 KB, taken the first time), which is turned into the framebuffer that isn't shown (`board/turn.h`). The Mac's window and the iPhone are upright as well. Not tried on a board.
+- **Lists coast like an iPhone's** (`ui/ui_glide`), on the boards too: by the clock, not by pictures, with the slowing, the bounce at the end and the pull beyond it measured on a UIScrollView. A touch on a list that coasts stops it and is no tap. `test/ui/test_glide.c` compares it with what was measured, at 100 and at 30 pictures a second. Not tried on a board.
 - **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
 - **History** goes back to the search when it was opened there, else to the deck.
 - **A song is shown once,** however many files it has (§6.8).

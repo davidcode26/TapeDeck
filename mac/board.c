@@ -28,6 +28,7 @@ static SemaphoreHandle_t s_lock;
 static _Atomic bool s_light, s_panel = true, s_tick = true, s_touch_off;
 static _Atomic uint32_t s_ms;                           /* LVGL's time: stands still in sleep */
 static _Atomic int s_x, s_y;
+static _Atomic uint32_t s_when;                         /* the finger was there */
 static _Atomic bool s_down, s_tap, s_lost;              /* a tap may be over before LVGL looks; lost: it wasn't meant for the deck */
 static struct { void (*f)(void *); void *arg; _Atomic bool on; } s_int;
 
@@ -45,6 +46,7 @@ void mac_touch(bool down, int x, int y)
     s_x = x < 0 ? 0 : x >= LCD_W ? LCD_W - 1 : x;
     s_y = y < 0 ? 0 : y >= LCD_H ? LCD_H - 1 : y;
     if (down) s_tap = true;
+    s_when = (uint32_t)(esp_timer_get_time() / 1000);
     s_down = down;
     if (down && s_int.on && s_int.f) s_int.f(s_int.arg);
 }
@@ -56,12 +58,8 @@ static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
     const bool tap = atomic_exchange(&s_tap, false), down = s_down;
     if (atomic_exchange(&s_lost, false)) lv_indev_wait_release(i);     /* whatever is under it isn't pressed */
     d->state = down || tap ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    /* A list that was thrown goes a step with every picture, and those are twice as many here: steps half as long, and THROW in
-     * board_display_start(), take it about as far in about the same time as on the deck */
-    if (d->state == LV_INDEV_STATE_RELEASED && i->state == LV_INDEV_STATE_PRESSED) {
-        lv_point_t *v[] = { &i->pointer.scroll_throw_vect, &i->pointer.scroll_throw_vect_ori };
-        for (int k = 0; k < 2; k++) { v[k]->x /= 2; v[k]->y /= 2; }
-    }
+    const uint32_t old = (uint32_t)(esp_timer_get_time() / 1000) - s_when, t = lv_tick_get();
+    d->timestamp = d->state == LV_INDEV_STATE_PRESSED && old < 50 && old < t ? t - old : t;     /* when it was there: how fast a list is thrown */
 }
 
 /* ---- two fingers on the trackpad, or a wheel ----
@@ -272,7 +270,6 @@ static uint32_t now(void)
 }
 bool board_display_lock(uint32_t ms) { return xSemaphoreTakeRecursive(s_lock, ms ? ms : portMAX_DELAY); }
 void board_display_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
-#define THROW 4                                         /* % a list slows down with every picture; LVGL's own 10 is for 30 a second */
 static SemaphoreHandle_t s_frame;
 void mac_frame(void) { if (s_frame) xSemaphoreGive(s_frame); }
 static void lvgl_task(void *arg)
@@ -304,7 +301,6 @@ esp_err_t board_display_start(void)
     lv_indev_t *i = lv_indev_create();
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(i, read_touch);
-    lv_indev_set_scroll_throw(i, THROW);
     s_frame = xSemaphoreCreateBinary();
     return xTaskCreatePinnedToCore(lvgl_task, "lvgl", 0, NULL, 4, NULL, 0) ? ESP_OK : ESP_FAIL;
 }

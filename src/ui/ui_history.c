@@ -1,4 +1,5 @@
 #include "ui/ui_width.h"
+#include "ui/ui_glide.h"
 #include "ui/ui_history.h"
 #include "ui/ui_name.h"
 #include "ui/ui_text.h"
@@ -38,8 +39,8 @@
 #define BOOK_Y   458                         /* the diary, below the calendar */
 #define PAGE_W   (UI_UP_W - 32)
 #define ROW_H    48
-#define LIST_H   (UI_UP_H - BOOK_Y - 6 - 20 - 62)
-#define LINES    (LIST_H / ROW_H)            /* of the list, in view */
+#define DIARY_H   (UI_UP_H - BOOK_Y - 6 - 20 - 62)
+#define LINES    (DIARY_H / ROW_H)            /* of the list, in view */
 #ifdef TD_ANY_WIDTH
 #define ROWS     13                          /* recycled diary lines: LINES and two more */
 #else
@@ -508,7 +509,7 @@ void ui_history_refresh(void)
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
-    if (lv_screen_active() != h.scr || h.gen == history_generation() || lv_obj_is_scrolling(h.list)) return;
+    if (lv_screen_active() != h.scr || h.gen == history_generation() || (lv_obj_is_scrolling(h.list) || ui_glides(h.list))) return;
     int32_t y = lv_obj_get_scroll_y(h.list);
     uint32_t first, was, n;
     page(&first, &was);
@@ -545,7 +546,7 @@ void ui_history_now(const char *title, const char *artist, uint32_t id, bool nea
     }
     if (!h.scr || !h.year || lv_screen_active() != h.scr) return;
     const int more = (int)has_now() - (int)had;
-    if (!more || lv_obj_is_scrolling(h.list)) { diary_lines(); return; }
+    if (!more || (lv_obj_is_scrolling(h.list) || ui_glides(h.list))) { diary_lines(); return; }
     int32_t y = lv_obj_get_scroll_y(h.list);
     diary_show();
     if (h.latest && y > 0) y += more * ROW_H;                /* it is the one on top */
@@ -623,16 +624,16 @@ static void build_calendar(void)
 static void build_diary(void)
 {
     lv_obj_t *cover = box(h.scr, 6, BOOK_Y, PAGE_W + 20, UI_UP_H - BOOK_Y - 6, C_LEATHER, 10);
-    lv_obj_t *st = box(cover, 4, 4, PAGE_W + 12, LIST_H + 74, C_LEATHER, 8);             /* stitching */
+    lv_obj_t *st = box(cover, 4, 4, PAGE_W + 12, DIARY_H + 74, C_LEATHER, 8);             /* stitching */
     lv_obj_set_style_border_width(st, 1, 0);
     lv_obj_set_style_border_color(st, C_STITCH, 0);
-    box(cover, 13, 13, PAGE_W, LIST_H + 62, C_EDGE, 3);
-    lv_obj_t *p = box(cover, 10, 10, PAGE_W, LIST_H + 62, C_PAPER, 3);
+    box(cover, 13, 13, PAGE_W, DIARY_H + 62, C_EDGE, 3);
+    lv_obj_t *p = box(cover, 10, 10, PAGE_W, DIARY_H + 62, C_PAPER, 3);
     h.day_l = text(p, 14, 10, PAGE_W - 188, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
     h.sum_l = text(p, 14, 36, PAGE_W - 188, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
     box(p, 0, 58, PAGE_W, 2, lv_color_hex(0xE58A84), 0);
 
-    h.list = box(p, 0, 60, PAGE_W, LIST_H, C_PAPER, 0);
+    h.list = box(p, 0, 60, PAGE_W, DIARY_H, C_PAPER, 0);
     lv_obj_set_scrollable(h.list, true);
     lv_obj_set_clickable(h.list, true);
     lv_obj_set_scroll_dir(h.list, LV_DIR_VER);

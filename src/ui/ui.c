@@ -1,4 +1,5 @@
 #include "ui/ui.h"
+#include "ui/ui_glide.h"
 #include "ui/ui_text.h"
 #include "ui/ui_cassette.h"
 #include "ui/ui_case.h"
@@ -1221,6 +1222,7 @@ esp_err_t ui_init(void)
     board_display_lock(0);
     u.song_id = LIB_NONE;
     board_display_turn(true);
+    ui_glide_start(lv_indev_get_next(NULL));
     boot_screen();
     u.scr_case = ui_case_create(case_away, case_song, case_volume, case_pause);
     build_deck();
