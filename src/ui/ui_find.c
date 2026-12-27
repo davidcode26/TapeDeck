@@ -111,6 +111,7 @@ typedef struct {
     group_t   *g;                                            /* only for whoever asked: the worker doesn't look into it */
     uint32_t   at;
     uint32_t  *mine, mines;                                  /* J_PLAY: the list the song was tapped in */
+    bool       only;                                         /* and albums without what doesn't fit */
     /* the answer */
     find_head_t *head; find_part_t *part; find_term_t *about; find_value_t *value; uint32_t *ids;
     uint32_t   count, heard, need; int parts, under; bool asked, ok;            /* need: nothing was found, as so many songs would have to be listened to first */
@@ -146,7 +147,7 @@ static struct {
 
     uint32_t  song, pos; bool playing;                       /* what plays */
     find_part_t *part; int parts; uint32_t part_of;
-    struct { bool on; find_term_t t[TERMS]; int n; uint32_t first, ms, *mine, mines; } play;
+    struct { bool on; find_term_t t[TERMS]; int n; uint32_t first, ms, *mine, mines; bool only; } play;
 
     /* the panel over it */
     lv_obj_t *pan, *pan_body, *field, *keys;
@@ -204,7 +205,7 @@ static void answer(finder_t *f, job_t *j)
     case J_VALUES: j->value = finder_values(f, j->t, j->n, j->by, j->typed, &j->count); j->ok = true; break;
     case J_UNDER: j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? finder_under(f, j->head, j->count, j->id) : -1; j->ok = true; break;
     case J_PLAY:
-        j->ok = (j->ids = finder_order(f, j->t, j->n, &j->count)) != NULL;
+        j->ok = (j->ids = finder_order(f, j->t, j->n, j->only, &j->count)) != NULL;
         if (j->ok && j->mine) put_together(j);
         break;
     default: break;
@@ -564,16 +565,18 @@ static void begin(void)
     let_go();
     s.ntops = s.nby = 0;
     s.need = 0;
-    s.one = s.hunt = false;
-    bool copy = false;
+    s.hunt = false;
+    bool copy = false, by_album = false, albums = false;
     int whole = 0;
     for (int i = 0; i < s.now.n; i++) {
         const find_term_t *t = &s.now.t[i];
         if (!t->text && t->kind == FK_COPY) copy = true;
         else if (!t->text && divides(t->kind)) s.by[s.nby++] = (find_kind_t)t->kind;
         if (t->kind == FK_ALBUM && exact(t)) whole++;
+        if (t->kind == FK_ALBUM) { if (t->text) albums |= !t->other; else by_album = true; }
     }
-    if (whole == 1 && !s.nby && !copy) { s.one = true; s.by[s.nby++] = FK_ALBUM; }
+    s.one = whole == 1 && !s.nby && !copy;
+    if (albums && !by_album && !copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_ALBUM;         /* whoever asks for albums sees them as such, below what else divides the list */
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
     s.tops = calloc(FIND_TERMS, sizeof *s.tops);
@@ -770,6 +773,9 @@ static void ask_play(const find_term_t *t, int n, const uint32_t *mine, uint32_t
     s.from.n = terms_copy(s.from.t, s.now.t, s.now.n);
     s.has_from = true;
 }
+/* What a play key plays: an album whole, as it is on the record; anything else only what fits. A song that is tapped: its own list whole, and around it what
+ * fits. This is whether what doesn't fit stays out */
+static bool only_fits(const group_t *g) { return g->term.kind != FK_ALBUM || !g->term.text; }
 static void go_along(void) { s.follow = s.rebar = true; s.by_hand = false; }              /* whatever is started here is followed */
 static void play_group(const group_t *g)
 {
@@ -778,6 +784,7 @@ static void play_group(const group_t *g)
     if (!g->top && g->fine) t[n++] = (find_term_t){ g->term.kind, true, NULL };       /* its finer ones */
     for (int d = g->top ? 0 : g->at; d < s.nby && n < TERMS; d++) t[n++] = (find_term_t){ (uint8_t)s.by[d], false, NULL };
     ask_play(t, n, NULL, 0, LIB_NONE, 0);
+    s.play.only = only_fits(g);
     go_along();
 }
 static void play_song(const group_t *g, uint32_t i, uint32_t ms, bool jump)
@@ -793,6 +800,7 @@ static void play_song(const group_t *g, uint32_t i, uint32_t ms, bool jump)
     int n = path_of(&s.root, t);
     for (int d = 0; d < s.nby; d++) t[n++] = (find_term_t){ (uint8_t)s.by[d], false, NULL };
     ask_play(t, n, g->id, g->n, id, ms);
+    s.play.only = only_fits(&s.root);
 }
 static int part_at(const find_part_t *p, int n, uint32_t ms) { int k = -1; for (int i = 0; i < n; i++) if (p[i].p.from * 1000 <= (float)ms) k = i; return k; }
 
@@ -1942,7 +1950,7 @@ static void ask_next(void)
     if (s.busy) return;
     if (s.play.on) {
         ask(J_PLAY, s.play.t, s.play.n);
-        s.job.mine = s.play.mine; s.job.mines = s.play.mines; s.job.first = s.play.first; s.job.ms = s.play.ms;
+        s.job.mine = s.play.mine; s.job.mines = s.play.mines; s.job.first = s.play.first; s.job.ms = s.play.ms; s.job.only = s.play.only;
         s.play.mine = NULL;
         s.play.on = false;
         off();

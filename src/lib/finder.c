@@ -1374,7 +1374,10 @@ static bool inside(order_t *o, find_term_t *t, int n, const find_kind_t *by, int
 typedef struct { uint8_t *is; uint32_t *list, *own; } room_t;
 static int by_number(const void *a, const void *b) { const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
 static void give(order_t *o, uint32_t p) { if (!o->had[p]) { o->had[p] = 1; o->out[o->n++] = get(o->f->id, p); } }
-static void give_album(order_t *o, uint32_t g) { for (uint32_t i = 0; i < o->f->album[g].count; i++) give(o, get(o->f->on_album, o->f->album[g].first + i)); }
+static void give_album(order_t *o, uint32_t g, const uint8_t *in)
+{
+    for (uint32_t i = 0; i < o->f->album[g].count; i++) { const uint32_t p = get(o->f->on_album, o->f->album[g].first + i); if (o->whole || in[p]) give(o, p); }
+}
 static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left, bool *done)
 {
     finder_t *f = o->f;
@@ -1399,7 +1402,7 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
             for (uint32_t g = no_album(v) ? LIB_NONE : album_first(f, v); g != LIB_NONE; g = album_next(f, g, v)) {
                 bool some = false;
                 for (uint32_t k = 0; !some && k < f->album[g].count; k++) some = s.in[get(f->on_album, f->album[g].first + k)];
-                if (some) give_album(o, g);
+                if (some) give_album(o, g, s.in);
             }
             if (no_album(v)) for (uint32_t p = 0; p < f->n; p++) if (s.in[p] && !*library_text(get(f->id, p), LIB_ALBUM)) give(o, p);
         }
@@ -1420,7 +1423,7 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
             uint32_t a = 0;                                  /* its albums, in their order, and then what is of none */
             for (uint32_t k = 0; k < e; k++) { const uint32_t g = get(f->album_of, r.own[k]); if (g != LIB_NONE && *album_name(f, g)) r.list[a++] = g; }
             qsort(r.list, a, sizeof *r.list, by_number);
-            for (uint32_t k = 0; k < a; k++) if (!k || r.list[k] != r.list[k - 1]) give_album(o, r.list[k]);
+            for (uint32_t k = 0; k < a; k++) if (!k || r.list[k] != r.list[k - 1]) give_album(o, r.list[k], s.in);
             for (uint32_t k = 0; k < e; k++) { const uint32_t g = get(f->album_of, r.own[k]); if (g == LIB_NONE || !*album_name(f, g)) give(o, r.own[k]); }
             if (i % 64 == 63 && !on(f)) ok = false;
         }
@@ -1453,7 +1456,7 @@ static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
     finder_heads_free(h, m);
     return ok;
 }
-uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count)
+uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, bool only, uint32_t *count)
 {
     find_term_t path[FIND_TERMS * 2 + 1];
     find_kind_t by[FIND_TERMS];
@@ -1461,8 +1464,8 @@ uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count
     bool finer = false;
     for (int i = 0; i < n; i++) if (t[i].other && !t[i].text) finer = np && path[np - 1].text; else if (t[i].text || FIND_ORDERS(t[i].kind)) { if (np < FIND_TERMS * 2) path[np++] = t[i]; } else if (nb < FIND_TERMS) by[nb++] = (find_kind_t)t[i].kind;
     order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0, false };
-    for (int i = 0; i < np; i++) o.whole |= path[i].kind == FK_ALBUM && path[i].text && !path[i].other;
-    for (int i = 0; i < nb; i++) o.whole |= by[i] == FK_ALBUM;
+    for (int i = 0; i < np && !only; i++) o.whole |= path[i].kind == FK_ALBUM && path[i].text && !path[i].other;
+    for (int i = 0; i < nb && !only; i++) o.whole |= by[i] == FK_ALBUM;
     *count = 0;
     const bool ok = o.had && o.out && (finer ? inside : walk)(&o, path, np, by, nb);
     free(o.had);

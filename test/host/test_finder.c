@@ -195,16 +195,19 @@ int main(int argc, char **argv)
     OK(h[n - 1].of == 0 && h[n - 1].songs == 3); finder_name(&h[n - 1].term, p, sizeof p); OK(!strcmp(p, "No album")); finder_says(&h[n - 1].term, p, sizeof p); OK(*p);
     id = finder_songs(f, (find_term_t[]){ t[0], h[n - 1].term }, 2, &m); OK(id && m == 3 && !((id[0] | id[1] | id[2]) & FIND_OUT)); free(id); finder_heads_free(h, n);
     /* an album plays whole, from its first song on, whatever else is asked for, and so do all that the list is divided into; by artist only what fits */
-    { char one[80]; snprintf(one, sizeof one, "%s\x1d%s", ALBUM[0], s_artist[0]); t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, one); id = finder_order(f, t, 2, &n); OK(id && n == 10); for (uint32_t i = 0; i < n; i++) OK(id[i] == FIRST + i); free(id); }
-    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N - 7);      /* but of the ten of no album those three */
+    { char one[80]; snprintf(one, sizeof one, "%s\x1d%s", ALBUM[0], s_artist[0]); t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, one); id = finder_order(f, t, 2, false, &n); OK(id && n == 10); for (uint32_t i = 0; i < n; i++) OK(id[i] == FIRST + i); free(id); }
+    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N - 7);      /* but of the ten of no album those three */
     { int next = 0; for (uint32_t i = 1; i < n; i++) next += id[i] == id[i - 1] + 1; OK(next >= N - N / 10); } free(id);
-    t[1] = term(FK_ARTIST, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N / 4); free(id);
+    t[1] = term(FK_ARTIST, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N / 4); free(id);
     /* the finer kinds in one: Percussion may be divided once more, Bells and Album not; all of it still plays, each song once */
     t[0] = term(FK_INSTRUMENT, "Percussion"); OK(finder_finer(&t[0])); t[0] = term(FK_MOOD, "Sad"); OK(finder_finer(&t[0])); h = finder_inner(f, t, 1, &n); OK(h && finder_worth(h, n)); for (uint32_t i = 0; i < n; i++) OK(h[i].term.other || !strncmp(h[i].term.text, "Sad/", 4)); finder_heads_free(h, n);
     t[0] = term(FK_INSTRUMENT, "Percussion/Bells"); OK(!finder_finer(&t[0])); t[0] = term(FK_ALBUM, NULL); OK(!finder_finer(&t[0])); t[0] = term(FK_INSTRUMENT, NULL); OK(finder_finer(&t[0]));
-    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
-    { t[0] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 1, &n); free(id); const uint32_t sad = n; t[1] = (find_term_t){ FK_MOOD, true, NULL }; id = finder_order(f, t, 2, &n); OK(id && n == sad); free(id); }
-    t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+    t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+    { t[0] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 1, &n); free(id); const uint32_t sad = n; t[1] = (find_term_t){ FK_MOOD, true, NULL }; id = finder_order(f, t, 2, false, &n); OK(id && n == sad); free(id); }
+    /* only: what fits, also of albums; else those whole */
+    t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, true, &n); OK(id && n == N / 4); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 4 == 0); free(id);
+    t[1] = term(FK_ARTIST, NULL); t[2] = term(FK_ALBUM, NULL); id = finder_order(f, t, 3, true, &n); OK(id && n == N / 4); free(id); id = finder_order(f, t, 3, false, &n); OK(id && n == N - 7); free(id);
+    t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
 
     /* ---- parts: the first and third are sad, the second isn't */
     int parts; bool asked; t[0] = term(FK_MOOD, "Sad"); right = 0;
