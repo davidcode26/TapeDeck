@@ -100,7 +100,17 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     *out = 0;
     if (t->kind == FK_ADDED) { snprintf(out, cap, "The songs that came last come first"); return; }
     if (t->kind == FK_PLAYS) { snprintf(out, cap, "The songs you play most come first"); return; }
-    if (!t->text) return;
+    if (!t->text) {                                          /* what such a heading is */
+        static const char *const IS[FK_CHOICES] = {
+            [FK_ALBUM] = "Songs that came out together, in their order", [FK_ARTIST] = "Whoever made the music: a singer, a band, a DJ",
+            [FK_COPY] = "Songs you have more than once, with their files", [FK_DECADE] = "The time a song sounds like, whatever year it is from",
+            [FK_FORMAT] = "The kind of file a song is in", [FK_GENRE] = "The kind of music, as the song's file is labeled",
+            [FK_GROUP] = "Songs that sound alike", [FK_INSTRUMENT] = "What you can hear being played", [FK_MOOD] = "The feeling that the music has",
+            [FK_SOUND] = "What the music sounds like: warm, bright, noisy", [FK_STYLE] = "The kind of music, by how it sounds",
+            [FK_TEMPO] = "How fast the beat is", [FK_VOICE] = "Who sings, or that nobody does" };
+        snprintf(out, cap, "%s", t->kind < FK_CHOICES && IS[t->kind] ? IS[t->kind] : "");
+        return;
+    }
     char v[300], w[320], p[340];
     const char *s = t->text;
     if (t->other) {

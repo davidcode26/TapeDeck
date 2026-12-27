@@ -223,6 +223,7 @@ int main(int argc, char **argv)
     OK(finder_write(t, 5, s, sizeof s)); find_term_t back[FIND_TERMS]; OK(finder_read(s, back) == 5); for (int i = 0; i < 5; i++) OK(finder_same(&t[i], &back[i])); for (const char *c = s; *c; c++) OK((uint8_t)*c >= ' '); finder_drop(back, 5);
     OK(!finder_write(t, 5, s, 40) && !finder_read("Mood=Sad;Smell=Roses", back) && !finder_read("Like", back) && finder_read("", back) == 0);
     finder_name(&t[0], p, sizeof p); OK(!strcmp(p, "Dreamy or Mellow | Calm")); finder_name(&t[3], p, sizeof p); OK(!strcmp(p, "By artist"));
+    for (int k = 0; k < FK_CHOICES; k++) { const find_term_t by = { (uint8_t)k, false, NULL }; finder_says(&by, p, sizeof p); OK(!*p == (k == FK_PATH || k == FK_TITLE)); }
     finder_says(&t[2], p, sizeof p); OK(!strcmp(p, "Everything that is none of these: Rock")); finder_says(&t[0], p, sizeof p); OK(strstr(p, "Mellow | Calm: Relaxed")); finder_says(&t[4], p, 10); OK(strlen(p) == 9);
 
     /* ---- nobody waits for it any more: no answer, and the next one is right */

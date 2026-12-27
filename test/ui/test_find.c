@@ -49,6 +49,20 @@ static void heard_long(uint32_t id)
 static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) return; } NEED(!"no answer"); }
 static void add(const char *kind, const char *value) { tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); if (value) tap_text(value); answers(); }
 static void swipe_by(int dy) { down(240, dy < 0 ? 600 : 220); for (int i = 1; i <= 10; i++) { s_at.y = (dy < 0 ? 600 : 220) + dy * i / 10; run(20); } run(60); up(); run(100); }
+static void tap_play(void)                                   /* of the first header, under the filters: the list goes back to its start */
+{
+    for (int i = 0; i < 30; i++) swipe_by(260);
+    run(1500);
+    for (int y = 100; y < 400; y += 6) {
+        lv_point_t at = { 36, y };
+        lv_obj_t *o = lv_indev_search_obj(lv_screen_active(), &at);
+        lv_area_t a;
+        if (!o || !lv_obj_is_clickable(o)) continue;
+        lv_obj_get_coords(o, &a);
+        if (a.x1 > 8 && a.x2 < 80 && a.y2 - a.y1 > 30) { tap(36, (a.y1 + a.y2) / 2); return; }
+    }
+    OK(!"a header with a play button");
+}
 static int objects(lv_obj_t *o) { int n = 1; for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) n += objects(lv_obj_get_child(o, (int32_t)i)); return n; }
 static bool type_in(lv_obj_t *o, const char *t)
 {
@@ -136,7 +150,7 @@ int main(int n_, char **v_)
     add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !parts_button());
     tap_text("Tracks"); answers(); shot("search_artist_open"); OK(parts_button() && sees("Tune"));
     add("Album", "GROUP BY"); OK(sees("Albums") && earlier());
-    tap_text("Albums"); answers(); shot("search_albums"); OK(sees("Record"));
+    OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_text("Albums  " LV_SYMBOL_DOWN); answers(); shot("search_albums"); OK(sees("Record"));
     tap(159, 24); run(250); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
     tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
 
@@ -152,7 +166,7 @@ int main(int n_, char **v_)
     /* ---- more about it: its tags are filters */
     tap_text("Sad"); tap_text("CLOSE"); OK(!sees("CLOSE"));
     ui_set_play_pos(1000); answers();
-    s_last = -1; tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
+    s_last = -1; tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
 
     /* ---- from the letter in the player: songs with a part like it, their parts open */
     tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
@@ -178,12 +192,12 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Order by plays", NULL); shot("search_plays"); OK(sees("Order by plays") && sees("Tune"));
 
     /* ---- more about a song: its tags are filters; one of two values is enough; its album is a new search */
-    tap(s_w - 32, 242); answers(); shot("search_info"); OK(sees("SIMILAR") && sees("Album: Record") && box("Soul", false));
+    tap(s_w - 32, 306); answers(); shot("search_info"); OK(sees("SIMILAR") && sees("Album: Record") && box("Soul", false));
     tap_box("Soul", false); answers(); OK(sees("Order by plays") && sees("Songs whose files are labeled so"));
     tap_text("Soul"); answers(); shot("search_genres"); OK(sees("Rock") && sees("120") && sees("REMOVE")); tap_text("OR ANOTHER"); answers(); tap_text("Rock"); answers(); shot("search_or"); OK(sees("Soul or Rock or..."));
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
-    tap_text(LV_SYMBOL_CLOSE); run(300); shot("search_ways"); OK(sees("GROUP BY") && sees("REMOVE")); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("By genre") && sees("Rock") && sees("120 songs") && sees("Other"));
-    tap(s_w - 32, 188); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 188); answers();
+    tap_text(LV_SYMBOL_CLOSE); run(300); shot("search_ways"); OK(sees("GROUP BY") && sees("REMOVE")); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("By genre") && sees("Rock") && sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
+    tap(s_w - 32, 316); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 316); answers();
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
@@ -191,7 +205,7 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
     /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
-    tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
+    tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
     plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow"); OK(seen("Tune 100", 1, true));
     plays(s_first + 20, "Tune 020"); answers(); run(1500); shot("search_follow2"); OK(seen("Tune 020", 1, true));
     swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
@@ -199,13 +213,13 @@ int main(int n_, char **v_)
 
     /* ---- the parts of the song that plays go along sideways, unless a finger has moved the list; the button for how deep goes round */
     tap_text("NEW"); answers(); add("Order by plays", NULL); OK(!box("B", false));
-    tap(407, 24); answers(); OK(box("B", false)); tap(407, 24); answers(); OK(sees("Tune") && !box("B", false)); tap(407, 24); answers(); OK(box("B", false));
-    tap(309, 24); answers(); plays(s_first + 251, "Tune 251"); ui_set_play_pos(100); answers(); run(1500);
+    tap(396, 24); answers(); OK(box("B", false)); tap(396, 24); answers(); OK(sees("Tune") && !box("B", false)); tap(396, 24); answers(); OK(box("B", false));
+    tap_play(); answers(); plays(s_first + 251, "Tune 251"); ui_set_play_pos(100); answers(); run(1500);
     OK(seen("Tune 251", 1, true) && beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_first");
     ui_set_play_pos(19500); run(1500); shot("search_parts_last"); OK(beside("Tune 251", "P") && !beside("Tune 251", "A"));
     ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A"));
-    tap(358, 24); run(300); ui_set_play_pos(19500); run(1500); shot("search_parts_stay"); OK(beside("Tune 251", "A") && !beside("Tune 251", "P"));             /* it doesn't follow now */
-    tap(358, 24); run(1500); OK(beside("Tune 251", "P"));
+    tap(322, 24); run(300); ui_set_play_pos(19500); run(1500); shot("search_parts_stay"); OK(beside("Tune 251", "A") && !beside("Tune 251", "P"));             /* it doesn't follow now */
+    tap(322, 24); run(1500); OK(beside("Tune 251", "P"));
     /* closing and opening the parts of what plays doesn't end that */
     { lv_area_t w = { 0 }; lv_obj_t *o; for (int i = 0; (o = seen("Tune 251", i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; } NEED(o); const int y = w.y1 + 18; tap(s_w - 75, y); answers(); run(300); OK(!beside("Tune 251", "P")); tap(s_w - 75, y); answers(); run(1500); }
     OK(beside("Tune 251", "P") && !beside("Tune 251", "A")); ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_reopened");

@@ -112,7 +112,7 @@ typedef struct {
 
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
-    lv_obj_t *tool[4], *follow_l;                            /* new, play, follow, deeper */
+    lv_obj_t *tool[3], *follow_l;                            /* new, follow, deeper */
     lv_obj_t *title, *who, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
@@ -489,6 +489,23 @@ static void play_place(row_t *r, int y, bool cover, lv_event_cb_t cb)
 static void search_free(search_t *q) { finder_drop(q->t, q->n); free(q->flip); memset(q, 0, sizeof *q); }
 static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s.set) s.sets = 0; }
 
+static const char *many_of(int k)
+{
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
+    return k < FK_CHOICES ? many[k] : "";
+}
+static void top(const find_term_t *t)                        /* one more header over the list */
+{
+    group_t *g = &s.tops[s.ntops];
+    *g = (group_t){ .top = true, .d = t->text && *many_of(t->kind), .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H, .key = mix(7, t) };
+    if (!finder_copy(&g->term, t)) return;
+    const flip_t *f = flip_of(g->key, LIB_NONE, 1);
+    g->info = f && f->is;
+    g->there = !(named(t->kind) && exact(t));                /* else its covers are looked up */
+    g->about_there = !t->text;                               /* of a way to divide or to order there is only what it means */
+    measure(g);
+    s.ntops++;
+}
 /* Looks up the search that is in s.now, from the start */
 static void begin(void)
 {
@@ -511,18 +528,15 @@ static void begin(void)
     if (whole == 1 && !s.nby && !copy) { s.one = true; s.by[s.nby++] = FK_ALBUM; }
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
-    s.tops = calloc(FIND_TERMS, sizeof *s.tops);
-    for (int i = 0; s.tops && i < s.now.n; i++) {
-        const find_term_t *t = &s.now.t[i];
-        if (!t->text || (s.one && t->kind == FK_ALBUM)) continue;
-        group_t *g = &s.tops[s.ntops];
-        *g = (group_t){ .top = true, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H, .key = mix(7, t) };
-        if (!finder_copy(&g->term, t)) continue;
-        const flip_t *f = flip_of(g->key, LIB_NONE, 1);
-        g->info = f && f->is;
-        g->there = !(named(t->kind) && exact(t));            /* else its covers are looked up */
-        measure(g);
-        s.ntops++;
+    s.tops = calloc(TERMS * 2, sizeof *s.tops);
+    for (int i = 0; s.tops && i < s.now.n; i++) {            /* over the filters of a kind what kind that is: Styles, then Celtic */
+        const int k = s.now.t[i].kind;
+        bool had = s.one && k == FK_ALBUM;
+        for (int j = 0; j < i; j++) had |= s.now.t[j].kind == k;
+        if (had) continue;
+        const find_term_t kind = { (uint8_t)k, false, NULL };
+        if (*many_of(k) || FIND_ORDERS(k)) top(&kind);
+        for (int j = i; j < s.now.n; j++) if (s.now.t[j].kind == k && s.now.t[j].text) top(&s.now.t[j]);
     }
     measure(&s.root);
     s.rebar = s.dirty = true;
@@ -817,32 +831,36 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
     for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
-static const char *what_in(const group_t *g)
-{
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
-    return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many[s.by[g->d + 1]];
-}
+static const char *what_in(const group_t *g) { return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many_of(s.by[g->d + 1]); }
 static int32_t make_head(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
     char b[600];
-    const bool pic = named(g->term.kind) && g->song != LIB_NONE;
+    const bool pic = named(g->term.kind) && g->song != LIB_NONE, file = !g->top && g->term.kind == FK_COPY;
     r->o = up_box(s.box, x, 0, w, HEAD_H, C_BAR, 6);
+    const bool kind = g->top && !g->term.text;
+    if (kind) {                                              /* a kind of things: a line under it and no box, so that it doesn't look like one of them */
+        lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_radius(r->o, 0, 0);
+        lv_obj_set_style_border_side(r->o, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(r->o, 2, 0);
+        lv_obj_set_style_border_color(r->o, C_AMBER3, 0);
+    }
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
     const int right = g->top ? 50 : 176, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, on_only);
-    if (g->term.kind == FK_COPY) library_title(g->song, b); else finder_name(&g->term, b, sizeof b);
+    if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    up_text(n, 2, 5, tw - 4, F20, g->top ? C_AMBER : C_TEXT, t);
+    up_text(n, 2, 5, tw - 4, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by) snprintf(says, sizeof says, "%s", by + 1);
-    else if (g->term.kind == FK_COPY) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
+    else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
     else finder_says(&g->term, says, sizeof says);
     for (char *c = says; *c; c++) if (*c == '\n') *c = ' ';
-    const bool means = !by && g->term.kind != FK_COPY && *says;
+    const bool means = !by && !file && *says;
     char line[660], many[40] = "";
     if (!g->top) snprintf(many, sizeof many, "%u %s", (unsigned)g->songs, g->term.kind == FK_COPY ? "files" : g->songs == 1 ? "song" : "songs");
     snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
@@ -854,7 +872,7 @@ static int32_t make_head(row_t *r, int x, int w)
         lv_obj_t *o = up_button(r->o, w - 172, 10, 124, 44, b, &l, on_open, NULL);
         up_lit(o, l, g->open);
     }
-    if (g->term.kind != FK_COPY) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
+    if (!file) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
@@ -1017,7 +1035,7 @@ static void rows(void)
             if (!r) {
                 if (!(r = room)) break;
                 *r = (row_t){ .is = *it, .used = true, .id = LIB_NONE, .cover = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
-                const int depth = it->g->top || it->g == &s.root ? 0 : it->g->d + (it->kind != I_HEAD), x = 8 + 8 * depth, w = FW - 16 - 8 * depth;
+                const int depth = it->g->top ? it->g->d : it->g == &s.root ? 0 : it->g->d + (it->kind != I_HEAD), x = 8 + 8 * depth, w = FW - 16 - 8 * depth;
                 int32_t h = it->h;
                 if (it->kind == I_NOTE) make_note(r, x, w); else h = it->kind == I_HEAD ? make_head(r, x, w) : make_song(r, x, w);
                 lv_obj_set_height(r->o, h - 4);
@@ -1474,7 +1492,6 @@ static void on_fresh(lv_event_t *e) { (void)e; search(NULL, 0, 0); }
 static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
 
 /* ---- the filters over the list ---- */
-static void on_play_all(lv_event_t *e) { (void)e; play_group(&s.root); }
 static void on_follow(lv_event_t *e)
 {
     (void)e;
@@ -1556,8 +1573,8 @@ static void bar(void)
         s.moving = false;
     }
     lv_obj_set_hidden(s.back, !s.olds);
-    for (int i = 0; i < 4; i++) lv_obj_set_hidden(s.tool[i], blank());
-    up_lit(s.tool[2], s.follow_l, s.follow);
+    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], blank());
+    up_lit(s.tool[1], s.follow_l, s.follow);
     s.dirty = true;
 }
 
@@ -1946,9 +1963,8 @@ lv_obj_t *ui_find_create(void)
     s.tool[0] = up_button(b, 206, 4, 76, 40, "NEW", &l, on_fresh, NULL);
     up_funnel(s.tool[0]);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);
-    s.tool[1] = up_button(b, 287, 4, 44, 40, LV_SYMBOL_PLAY, NULL, on_play_all, NULL);
-    s.tool[2] = up_button(b, 336, 4, 44, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
-    s.tool[3] = up_button(b, 385, 4, 44, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
+    s.tool[1] = up_button(b, 288, 4, 68, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
+    s.tool[2] = up_button(b, 362, 4, 68, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
 
     s.prog = up_box(s.scr, 0, FH - PLAY_H - PROG_H, FW, PROG_H, C_BAR, 0);
     s.prog_l = up_text(s.prog, 12, 12, FW - 72, F14, C_AMBER, "");
