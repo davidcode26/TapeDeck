@@ -6,7 +6,7 @@ PRINTS=${AUDIOPRINTS:-$HERE/../audioprints}
 OUT=${1:-${TMPDIR:-/tmp}/songparts-test}
 mkdir -p "$OUT"
 CC="${CC:-cc} -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I$HERE/include -I$PRINTS/include"
-SRC="$HERE/src/songparts.c $HERE/src/cuts.c $HERE/src/letters.c $PRINTS/src/tones.c $PRINTS/src/print.c"
+SRC="$HERE/src/songparts.c $HERE/src/cuts.c $HERE/src/letters.c $HERE/src/spectrum.c $HERE/src/record.c $PRINTS/src/tones.c $PRINTS/src/print.c"
 
 echo "== the parts of made-up songs: where they change, which ones come back, silences, hidden tracks, two hours"
 $CC $SRC "$HERE/test/test_songparts.c" -o "$OUT/test_songparts" -lm

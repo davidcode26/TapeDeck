@@ -21,6 +21,14 @@ static inline void *sp_get(sp_mem_t *m, size_t n)
 }
 static inline void sp_drop(sp_mem_t *m) { while (m->n) free(m->at[--m->n]); }
 
+/* spectrum.c */
+typedef struct sp_spectrum sp_spectrum_t;
+sp_spectrum_t *sp_spectrum_create(uint32_t rate, int channels);
+void  sp_spectrum_destroy(sp_spectrum_t *s);
+bool  sp_spectrum_feed(sp_spectrum_t *s, const int16_t *pcm, size_t frames);
+bool  sp_spectrum_end(sp_spectrum_t *s);
+void  sp_spectrum_get(const sp_spectrum_t *s, float from, float secs, float *out);           /* SONGPARTS_FRAMES x SONGPARTS_BANDS */
+
 /* cuts.c */
 void  sp_feats(const uint8_t *steps, int stride, int n, uint8_t *out);                       /* n x SP_FEATS */
 bool  sp_quick(const uint8_t *feats, int n, float *out);                                     /* n + 1: how suddenly it changes; 1 is usual */

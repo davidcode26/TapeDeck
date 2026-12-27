@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "clap_says.h"
+#include "songparts/record.h"
 #include "songparts/songparts.h"
 
 static int s_bad;
@@ -73,8 +75,113 @@ static char *letters(songparts_t *p, const float *v, const float *mean, char *to
     return to;
 }
 
+/* what the model hears, against what CLAP's own code makes of the same sound. off: in dB, at most; what is 50 dB below the loudest doesn't matter at another rate */
+static void spectrum(uint32_t rate, int ch, float off, float floor)
+{
+    songparts_t *p = songparts_create(rate, ch);
+    CHECK(songparts_spectra(p));
+    const size_t all = 14u * rate;
+    for (size_t i = 0; i < all; i++) {
+        const double t = (double)i / rate;
+        const int16_t x = (int16_t)(6000 * sin(2 * M_PI * 440 * t) + 3000 * sin(2 * M_PI * (700 * t + 150 * t * t)) + 1500 * sin(2 * M_PI * 9000 * t) * ((int)t % 2)), two[2] = { x, x };
+        CHECK(songparts_feed(p, two, 1));
+    }
+    static float s[SONGPARTS_FRAMES][SONGPARTS_BANDS];
+    float worst = 0;
+    for (int k = 0; k < 2; k++) {
+        const songparts_listen_t l = { .from = k ? 3 : 2, .secs = k ? 3.5f : 10 };
+        CHECK(songparts_spectrum(p, &l, s[0]));
+        for (int m = 0; m < 6; m++) for (int b = 0; b < SONGPARTS_BANDS; b++) {
+            const float want = k ? s_short[m][b] : s_long[m][b], is = s[s_moment[m]][b];
+            if (rate < 30000 && b > 52) continue;            /* above 10 kHz there is nothing in such a file */
+            if (want > floor || is > floor) worst = fmaxf(worst, fabsf(want - is));
+        }
+    }
+    printf("  spectrum from %u Hz: at most %.2f dB off\n", rate, worst);
+    CHECK(worst < off);
+    songparts_destroy(p);
+}
+
+/* a "model" that hears which bands are loud, and counts */
+static bool hear(void *arg, const float *s, float *v)
+{
+    if (++*(int *)arg > 1000) return false;
+    float len = 0;
+    for (int b = 0; b < SONGPARTS_BANDS; b++) {
+        v[b] = 0;
+        for (int k = 0; k < SONGPARTS_FRAMES; k++) v[b] += (s[k * SONGPARTS_BANDS + b] + 100) / 100 / SONGPARTS_FRAMES;
+        len += v[b] * v[b];
+    }
+    for (int b = 0; b < SONGPARTS_BANDS; b++) v[b] /= sqrtf(len);
+    return true;
+}
+
+static uint8_t *described(const sect_t *s, int n, uint32_t rate, int *asked, size_t *size)
+{
+    static float base[SONGPARTS_SOUND * SONGPARTS_BANDS], mean[SONGPARTS_BANDS];
+    for (int i = 0; i < SONGPARTS_SOUND; i++) base[i * SONGPARTS_BANDS + i % SONGPARTS_BANDS] = i < SONGPARTS_BANDS ? 1 : 0;
+    for (int i = 0; i < SONGPARTS_BANDS; i++) mean[i] = 0.125f;
+    const songparts_model_t m = { .hear = hear, .arg = asked, .dim = SONGPARTS_BANDS, .mean = mean, .base = base, .version = 7 };
+    songparts_t *p = songparts_create(rate, 1);
+    CHECK(songparts_spectra(p));
+    double t = 0;
+    for (int i = 0; i < n; i++) for (size_t k = 0, all = (size_t)(s[i].secs * (float)rate); k < all; k++, t += 1.0 / rate) { const int16_t x = sound(s[i].kind, t); songparts_feed(p, &x, 1); }
+    uint8_t *r = songparts_describe(p, &m, size);
+    songparts_destroy(p);
+    return r;
+}
+
+static void records(void)
+{
+    static const sect_t A[] = { { 'A', 31 }, { 'C', 24 }, { 'A', 27 }, { ' ', 60 }, { 'C', 40 } };
+    int asked = 0;
+    size_t size, other;
+    uint8_t *r = described(A, 5, 32000, &asked, &size), *q = described(A, 2, 44100, &(int){ 0 }, &other);
+    CHECK(r && q && songparts_record_ok(r, size) && songparts_record_ok(q, other) && songparts_record_model(r) == 7);
+    if (!r || !q) return;
+    songparts_part_t p[5];
+    int of[5];
+    const int n = songparts_record_parts(r);
+    CHECK(n == 4 && songparts_record_sounds(r) == 3 && asked >= 10 && asked < 20);
+    for (int i = 0; i < n && i < 5; i++) of[i] = songparts_record_part(r, i, &p[i]);
+    CHECK(n == 4 && p[0].letter == 0 && p[1].letter == 1 && p[2].letter == 0 && p[3].letter == 0 && p[3].song == 1 && p[0].from == 0 && fabsf(p[3].from - 142) < 1.5f);
+    CHECK(n == 4 && of[0] == of[2] && of[0] != of[1] && of[3] == 2);
+    /* the same sound in another file, and another one */
+    const float same = songparts_alike(songparts_record_sound(r, 0), songparts_record_sound(q, 0)), not_ = songparts_alike(songparts_record_sound(r, 0), songparts_record_sound(q, 1));
+    printf("  records: %zu bytes for %d parts; the same sound %.2f, another %.2f\n", size, n, same, not_);
+    CHECK(same > 0.98f && not_ < 0.93f && fabsf(songparts_alike(songparts_record_sound(r, 1), songparts_record_sound(r, 1)) - 1) < 1e-5f);
+    /* broken ones */
+    for (size_t k = 0; k < size; k++) CHECK(!songparts_record_ok(r, k));
+    r[12 + 8] = 9;
+    CHECK(!songparts_record_ok(r, size));
+    free(r);
+    free(q);
+    /* silence has a record; a model that fails has none, nor has a song without spectra */
+    static const sect_t hush[] = { { ' ', 20 } };
+    asked = 0;
+    CHECK((r = described(hush, 1, 16000, &asked, &size)) && songparts_record_ok(r, size) && !asked);
+    free(r);
+    asked = 1000;
+    CHECK(!described(A, 5, 16000, &asked, &size));
+    songparts_t *s = songparts_create(16000, 1);
+    const songparts_model_t m = { .hear = hear, .arg = &asked, .dim = SONGPARTS_BANDS };
+    CHECK(!songparts_describe(s, &m, &size));
+    songparts_destroy(s);
+    s = songparts_create(16000, 1);                          /* nothing at all */
+    CHECK(songparts_spectra(s) && (r = songparts_describe(s, &m, &size)) && songparts_record_ok(r, size) && !songparts_record_parts(r));
+    free(r);
+    songparts_destroy(s);
+}
+
 int main(void)
 {
+    spectrum(48000, 1, 0.05f, -100);
+    spectrum(48000, 2, 0.05f, -100);
+    spectrum(44100, 1, 0.5f, -35);
+    spectrum(96000, 2, 0.5f, -35);
+    spectrum(22050, 1, 0.5f, -35);
+    spectrum(37800, 1, 0.5f, -35);
+    records();
     char text[400];
     float mean[DIM];
     const songparts_piece_t *pc;

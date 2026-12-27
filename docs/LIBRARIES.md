@@ -72,7 +72,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
 | **Song IDs** | The same ID for the same song on every device, from its names | `components/songid` | its own | **Done,** as the component [SongID](../components/songid/README.md) |
-| **Parts of a song** | Where the sound of a song changes, and which parts are the same sound again: A, B, A | `components/songparts` | its own | **New,** made as a component from the start: [SongParts](../components/songparts/README.md). The deck doesn't use it yet |
+| **Parts of a song** | Where the sound of a song changes, and which parts are the same sound again: A, B, A; and a small record of how each sounds | `components/songparts` | its own | **New,** made as a component from the start: [SongParts](../components/songparts/README.md). The deck doesn't use it yet |
 | **Song search** | Finds songs while typing, whatever the accents | `lib/search` | `test_search` | **Nearly:** needs SongID for the letters, and the library |
 | **Library** | Reads a card, and keeps songs by artist, album, genre and plays | `lib/library` | `test_library`, `test_big`, `test_paths` | **Tied in.** Its lists, and what finds a song by its file or its path, are StreamDB tables now, and a song takes 24 bytes of memory on a board. What plays is said as picks (`lib/pick`). Search, history and tapes still call it directly |
 | **History** | A line for each song played, in text files that several devices can share | `lib/history`, `lib/plays`, `lib/device` | `test_history`, `test_plays` | **Nearly:** needs SongID and StreamDB |
@@ -96,6 +96,6 @@ The two finders, the station finder and the JSON reader belong together. One lib
 7. **The network parts that were ready:** done, as the component [NetKit](../components/netkit/README.md): sealed messages, waking a board over Bluetooth LE, and Wi-Fi only while needed.
 8. **Song IDs:** done, as the component [SongID](../components/songid/README.md). Search, history and the prints' files wait for the library, which is being rebuilt on StreamDB.
 9. **Bonjour without Bonjour:** done, as the component [MiniMDNS](../components/minimdns/README.md).
-10. **Parts of a song:** the component [SongParts](../components/songparts/README.md) finds them. What a model hears in them comes next.
+10. **Parts of a song:** the component [SongParts](../components/songparts/README.md) finds them, and has a model describe them, which the app brings along. The tables for searching come next.
 
 **How:** each piece becomes a folder in `components/` first, with its own header, README, tests and an example, and the deck uses it from there. That shows whether it really stands alone. A repository of its own can follow, and the [ESP component registry](https://components.espressif.com) then lists it for others.

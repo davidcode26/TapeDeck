@@ -4,7 +4,7 @@
  * A WAV file with 16 bits. In place of a model it uses which tones are in each stretch and how loud they are at three heights: enough
  * to see how it works, but such a "model" can't tell a guitar from a piano. With CLAP or the like in its place the letters are far better.
  *
- *     cc -std=c11 -O2 -Iinclude -I../audioprints/include src/songparts.c src/cuts.c src/letters.c ../audioprints/src/tones.c ../audioprints/src/print.c examples/parts.c -lm -o parts
+ *     cc -std=c11 -O2 -Iinclude -I../audioprints/include src/songparts.c src/cuts.c src/letters.c src/spectrum.c src/record.c ../audioprints/src/tones.c ../audioprints/src/print.c examples/parts.c -lm -o parts
  */
 #include <math.h>
 #include <stdio.h>

@@ -1,8 +1,11 @@
 /* Taking the sound in, and what to listen to. */
 #include "inside.h"
+#include "songparts/record.h"
 
 struct songparts {
     tones_t *tones;
+    sp_spectrum_t *spec;
+    bool     ended;
     uint32_t rate;
     int      ch;
     uint8_t *print;                                          /* a print every 0.12 s, PRINT_STEP bytes each */
@@ -59,14 +62,22 @@ void songparts_destroy(songparts_t *s)
 {
     if (!s) return;
     if (s->tones) tones_destroy(s->tones);
+    sp_spectrum_destroy(s->spec);
     free(s->print); free(s->energy); free(s->feats); free(s->quick); free(s->piece); free(s->listen); free(s->part); free(s->of); free(s->weight);
     free(s);
+}
+
+bool songparts_spectra(songparts_t *s)
+{
+    if (s->frames || s->ended) return false;
+    return s->spec || (s->spec = sp_spectrum_create(s->rate, s->ch));
 }
 
 bool songparts_feed(songparts_t *s, const int16_t *pcm, size_t frames)
 {
     if (s->no || !s->tones) return false;
     tones_feed(s->tones, pcm, frames);
+    if (s->spec && !sp_spectrum_feed(s->spec, pcm, frames)) s->no = true;
     for (size_t i = 0; i < frames; i++, pcm += s->ch) {
         const float x = (s->ch == 2 ? 0.5f * ((float)pcm[0] + (float)pcm[1]) : (float)pcm[0]) / 32768;
         s->sum += (double)(x * x);
@@ -98,6 +109,8 @@ static bool plan(songparts_t *s)
     if (s->listen) return true;
     tones_destroy(s->tones);                                 /* nothing more can come */
     s->tones = NULL;
+    s->ended = true;
+    if (s->spec && !sp_spectrum_end(s->spec)) { s->no = true; return false; }
     const float secs = (float)((double)s->frames / s->rate);
     s->steps = (s->values + TONES_STEP - 1) / TONES_STEP;
     if (s->energies < s->values) {                           /* the last bit of sound isn't whole */
@@ -182,6 +195,54 @@ bool songparts_sound(const songparts_t *s, int part, float *out)
     for (int i = 0; i < s->dim; i++) len += (double)out[i] * out[i];
     for (int i = 0; i < s->dim; i++) out[i] /= fmaxf((float)sqrt(len), 1e-9f);
     return true;
+}
+
+bool songparts_spectrum(songparts_t *s, const songparts_listen_t *l, float *out)
+{
+    if (!s->spec || !plan(s)) return false;
+    sp_spectrum_get(s->spec, l->from, l->secs, out);
+    return true;
+}
+
+uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *size)
+{
+    const songparts_listen_t *l;
+    const songparts_part_t *p;
+    const int n = songparts_listens(s, &l), dim = m->dim;
+    if (n < 0 || !s->spec || dim < 1) return NULL;
+    sp_mem_t mem = { .n = 0 };
+    uint8_t *rec = NULL;
+    float *spectrum = sp_get(&mem, SONGPARTS_FRAMES * SONGPARTS_BANDS * sizeof(float)), *vec = sp_get(&mem, (size_t)n * (size_t)dim * sizeof(float));
+    float *one = sp_get(&mem, (size_t)dim * sizeof(float));
+    if (mem.no) goto out;
+    for (int i = 0; i < n; i++) {
+        if (l[i].loud < SONGPARTS_HUSH) {                    /* nothing to hear, so nothing that is its own */
+            for (int d = 0; d < dim; d++) vec[(size_t)i * (size_t)dim + (size_t)d] = m->mean ? m->mean[d] : 0;
+            continue;
+        }
+        sp_spectrum_get(s->spec, l[i].from, l[i].secs, spectrum);
+        if (!m->hear(m->arg, spectrum, vec + (size_t)i * (size_t)dim)) goto out;
+    }
+    const int parts = songparts_letters(s, vec, dim, m->mean, &p);
+    int different = 0;
+    int *of = sp_get(&mem, (size_t)(parts > 0 ? parts : 0) * sizeof *of);
+    float *sounds = sp_get(&mem, (size_t)(parts > 0 ? parts : 0) * SONGPARTS_SOUND * sizeof *sounds);
+    if (parts < 0 || mem.no) goto out;
+    for (int i = 0; i < parts; i++) {
+        int k = 0;
+        while (k < i && (p[k].song != p[i].song || p[k].letter != p[i].letter || p[k].form != p[i].form)) k++;
+        if (k < i) { of[i] = of[k]; continue; }
+        of[i] = different;
+        if (!songparts_sound(s, i, one)) goto out;
+        float *to = sounds + (size_t)different++ * SONGPARTS_SOUND;
+        for (int r = 0; r < SONGPARTS_SOUND; r++) for (int d = 0; d < dim; d++) to[r] += m->base[(size_t)r * (size_t)dim + (size_t)d] * one[d];
+    }
+    rec = songparts_record_make(m->version, p, of, parts, sounds, different, size);
+out:
+    /* vec is gone in a moment, and songparts_sound looks at it */
+    s->parts = 0;
+    sp_drop(&mem);
+    return rec;
 }
 
 char *songparts_name(const songparts_part_t *p, char to[SONGPARTS_NAME])
