@@ -49,9 +49,10 @@ o/src/audio/ear.o: C += -DEAR_KEEPS_AWAKE
 o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_IMPORT=ios_import_pick
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
-o/src/ui/ui_browse.o o/src/ui/ui_search.o o/src/ui/ui_next.o: C += -DTD_SEND=ios_send
+o/src/ui/ui_next.o: C += -DTD_SEND=ios_send
+o/src/ui/ui_find.o: C += -DTD_ON_A_PHONE
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
-o/src/ui/ui.o o/src/ui/ui_browse.o: C += -Dui_label=mac_ui_label
+o/src/ui/ui.o o/src/ui/ui_speakers.o: C += -Dui_label=mac_ui_label
 o/src/ui/ui_devices.o: C += -Dui_label=mac_ui_label -Dtd_post=mac_td_post -DTD_ON_A_MAC
 o/op/%.o: \$(OP)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -O2 -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@

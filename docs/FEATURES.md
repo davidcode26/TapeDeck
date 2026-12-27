@@ -680,43 +680,23 @@ Tape Deck asks the speaker for 44.1 kHz stereo (what recordings and almost all m
 FIFO carries over between files, Opus pre-skip and end padding are trimmed, and AAC priming is
 cut using the file's duration. Sending is paced to real time with ~120 ms queued in the stack.
 
-### 6.3 Library browsing: the tape carousel (as built)
+### 6.3 The screens, and finding music (as built)
 
-A six-sided cassette rack on a turntable, seen from the front, seven tapes to a side.
+- **It starts on SEARCH.** DECK leads from there to the deck; its SEARCH, a tap on the cassette and STOP on a stopped deck lead back.
+- **Upright, 480 × 800:** search, deck, radio, speakers, soundscapes, settings, history, lyrics and what comes up over them. The tape's case, INPUTS and the workbench still lie, 800 × 480; the display turns for them.
+- **There was a rack of tapes** that turned, with shelves, a filter and a mix put together by hand (until December 2026, in the repository's past). The search took its place. Tapes, mixes and their files are still there and play; they have no list on the screen now. Siri's "add to my mix" on the iPhone and the Mac still makes one.
+- **Deleting a song:** DELETE on its page (`ui/ui_details`), then `ui/ui_delete` asks, and says how many tapes it is on.
+- **The mix** is a short list of picks, not of songs: an album or a song by what it is, an artist or a genre by its name. It is the deck's tape as soon as something is on it (`TD_EVT_UI_MIX`), and every change follows at once. It plays by artist, an artist's albums one after another (`picks_in_order`).
 
-- **Turning:** drag it, flick it (it coasts and clicks to a side), tap a neighbouring side, or tap / slide
-  along the **# A–Z** letters on its base.
-- **FILTER** (`lib/search`, `ui/ui_search`): a page of blanks, *Any* (title, artist or album), *Artist*, *Album*, *Title*, *Genre*, and *Origin* from a list. Every word has to begin a word of the name; accents, dots and apostrophes don't count. The lists then show only what has all of it, on every one of them, until a blank's button at the top is tapped. Each blank is a pick (`lib/pick.h`), and the shelves are read from the card's tables with them (`pick_rows`).
 - **SEARCH** (`lib/finder`, `ui/ui_find`): filters by name, genre, format, plays and by what songs sound like, headings within headings, the parts of songs, and what sounds like a song, a part, an artist or an album. `lib/finder` answers from the library, `lib/fits` and `lib/sounds`; a task of its own asks it one question at a time, so the screen never waits. Only the rows in view exist, however long the list is.
   - **Upright, 480 × 800** (on an iPhone as high as it is): `board_display_turn`. On the boards LVGL draws into a buffer of its own (768 KB, taken the first time), which is turned into the framebuffer that isn't shown (`board/turn.h`). The Mac's window and the iPhone turn as well. All other screens lie. Not tried on a board.
-- **DECK** at the top left goes to the deck from anywhere in the library, **BACK** one step.
 - **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
-- **History** goes back to the library when it was opened there, else to the deck.
-- **Sorting:** ARTISTS, ALBUMS, GENRES, SONGS, MOST PLAYED, ORIGINS, or TAPES (recording sessions and saved mixes), chosen from one list. Upper
-  and lower case and a leading "The" don't matter. Songs with no artist, album or genre tag take the
-  folder's name or come last.
-- **MOST PLAYED** has every song that was ever played, the most often first, with its plays; of equals the one heard last. **ORIGINS** says how a song first came to the deck, whatever became of its file.
+- **History** goes back to the search when it was opened there, else to the deck.
 - **A song is shown once,** however many files it has (§6.8).
-- **An album** is its name plus its folder, so two "Greatest Hits" stay apart. Radio recordings lie in their artists' folders and have the station for their album:
-  for them the name is enough. An open case with several artists says each song's.
-- **Each tape** shows the cover, the name in ink and a line below (artist, or how many songs). No cover:
-  the initial on a coloured label, always the same colour for the same name.
-- **Tapping a tape** opens an artist or genre as a rack of its albums, and an album or tape as an
-  open case: large cover, J-card song list, SHUFFLE, ADD TO MIX. Tapping a song plays on
-  through that case; on the SONGS shelf, through the whole shelf.
-- **The mix** is a short list of picks, not of songs: an album or a song by what it is, an artist or a genre by its name, everything, or everything the filter shows. A pick can also leave out: with everything on the mix, a tab takes its tape out of it.
-  - **+** puts a tape on, a tick says it is on, **−** that a tap takes it out of something wider. An open artist or genre has ADD ALL, an open case ADD TO MIX.
-  - **ALL / none** puts everything on it, or with a filter on what the filter shows; again turns it inside out: only what was taken out is on it. **CLEAR** empties it, **SAVE TAPE** writes `Tapes/Mix NN.m3u8`.
-  - The line below says what is on it: *MIX: everything, without Bjork*.
-- **The mix is the deck's tape** as soon as something is on it (`TD_EVT_UI_MIX`): it starts with its first song, and a song that plays is heard to its end first. Every change follows at once. With nothing left on it, what plays goes on as a tape by itself. The library has no transport keys: PLAY, shuffle and repeat are the deck's.
-- **It plays in the order of the shelf that was looked at last** (`picks_in_order`): a group of picks is given the shelf, and is then read through that shelf's table as one, no longer pick after pick. By album: album after album in track order; by artist: an artist's albums one after another; by genre: one genre to its end before the next; by song: by title; by origin. A song that is on two albums comes with each. The tapes' shelf has no order of songs and leaves it as it was. Changing the shelf sends the mix again in the new order.
-- **Details:** an i in a circle beside each song (SONGS shelf, open cases) and in the deck's display. `ui/ui_details` shows at once what the library knows; `TD_EVT_UI_DETAILS`
+- **Details:** an i in a circle in the deck's display. `ui/ui_details` shows at once what the library knows; `TD_EVT_UI_DETAILS`
   has the controller read the file (`media_probe`) for the rest: date, bit rate, bits, source, cover, lyrics. The cover is shown too, and FIND ART and FIND LYRICS are here. The bit rate is the average of the sound alone, without tags.
-- **Deleting:** the bin beside the turntable turns the **+** tabs into bins, on songs (SONGS shelf, open cases) and on tapes; artists, genres and albums are
-  opened to get at their songs. `ui/ui_delete` asks: KEEP IT or DELETE, for a tape also ONLY THE TAPE or TAPE AND SONGS, with the number of its songs that are on other tapes.
-- **Covers** are made in the background as tapes come into view, once per album (§5.9), and wait while
+- **Covers** are made in the background as songs come into view, once per album (§5.9), and wait while
   recording. The decoder reads baseline JPEG only.
-- Only four sides exist as objects and are refilled as they come round, so 20,000 songs scroll like 20.
 - The font has basic Latin only: accents are dropped on screen and other alphabets show as `?`.
 
 ### 6.4 Transport and play order

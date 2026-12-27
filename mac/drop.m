@@ -32,7 +32,7 @@ _Atomic bool mac_ready;
 
 typedef struct { int n, all, added, had, cant, failed; } tally_t;
 
-static void note(NSString *s) { ui_note(s.UTF8String); }
+static void note(NSString *s) { ui_flash(s.UTF8String); }
 
 static NSString *tag(const char *s) { return [@(s) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] ?: @""; }
 

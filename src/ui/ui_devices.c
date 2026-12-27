@@ -69,21 +69,20 @@ void ui_devices_open(lv_obj_t *screen)
 {
     if (s.over) return;
     memset(&s, 0, sizeof s);
-    s.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
+    s.over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(s.over, true);                                 /* nothing gets through to what's behind */
-    up_box(s.over, 0, 0, UI_W, 48, C_BAR, 0);
+    up_box(s.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(s.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(s.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "PHONES AND SPEAKERS");
-    up_text(s.over, 24, 60, 752 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "These connect by themselves. One you forget has to pair again. To add a phone, press REC.");
-    up_list_init(&s.list, s.over, 8, 92, 784 + UI_MORE, 336, 56, fill);
-    up_list_two(&s.list);
-    s.none = up_text(s.over, 24, 104, 752 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "None yet");      /* the list would hide it */
+    up_text(s.over, 16, 60, 0, &lv_font_montserrat_14, C_MUTED, "These connect by themselves. One you forget has to pair again.\nTo add a phone, press REC.");
+    up_list_init(&s.list, s.over, 8, 108, 464, UI_UP_H - 108, 56, fill);
+    s.none = up_text(s.over, 24, 120, 432, &lv_font_montserrat_20, C_TEXT, "None yet");      /* the list would hide it */
     for (int r = 0; r < UL_ROWS; r++) {
         lv_obj_t *p = s.list.row[r];
         s.icon[r] = up_text(p, 12, 14, 0, &lv_font_montserrat_20, C_AMBER, "");
-        s.name[r] = up_text(p, 50, 4, 230 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
-        s.what[r] = up_text(p, 50, 29, 230 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
-        up_button(p, 291 + UI_MORE / 2, 5, 92, 40, "FORGET", &s.forget_l[r], on_forget, (void *)(intptr_t)r);
+        s.name[r] = up_text(p, 50, 4, 310, &lv_font_montserrat_20, C_TEXT, "");
+        s.what[r] = up_text(p, 50, 29, 310, &lv_font_montserrat_14, C_MUTED, "");
+        up_button(p, 364, 5, 92, 40, "FORGET", &s.forget_l[r], on_forget, (void *)(intptr_t)r);
     }
     ui_devices_refresh();
 }
@@ -146,15 +145,17 @@ static void pick_away(void)
 }
 static void on_beside(lv_event_t *e) { (void)e; pick_away(); }
 
+#define DROP_Y (60 + 44 + 4)                 /* below their buttons, see ui.c */
+#define RIGHT_X (UI_UP_W - 8 - 304)
 /* the deck darkened, and a card on it with room for that many rows and one below; the rows go into what this returns */
-static lv_obj_t *drop(lv_obj_t *screen, int x, int y, int rows, lv_obj_t **card)
+static lv_obj_t *drop(lv_obj_t *screen, int x, int rows, lv_obj_t **card)
 {
-    s_pick.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
+    s_pick.over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_50, 0);
     lv_obj_set_clickable(s_pick.over, true);
     lv_obj_add_event_cb(s_pick.over, on_beside, LV_EVENT_CLICKED, NULL);
     if (rows > 6) rows = 6;                                             /* more: it scrolls */
-    *card = up_box(s_pick.over, x, y, 304, rows * ROW + 62, C_BAR, 8);
+    *card = up_box(s_pick.over, x, DROP_Y, 304, rows * ROW + 62, C_BAR, 8);
     lv_obj_set_clickable(*card, true);
     lv_obj_set_style_border_width(*card, 1, 0);
     lv_obj_set_style_border_color(*card, C_AMBER3, 0);
@@ -184,13 +185,13 @@ static void on_pick(lv_event_t *e)
     td_post(TD_EVT_UI_CONNECT_SPEAKER, &s_pick.p[i], sizeof s_pick.p[i]);
 }
 
-void ui_devices_pick(lv_obj_t *screen, int x, int y, const td_peer_t *p, int n, const char *now)
+void ui_devices_pick(lv_obj_t *screen, const td_peer_t *p, int n, const char *now)
 {
     pick_away();
     if (!screen) return;
     if (n > PICKS) n = PICKS;
     memcpy(s_pick.p, p, (size_t)n * sizeof *p);
-    lv_obj_t *card, *list = drop(screen, x, y, n, &card);
+    lv_obj_t *card, *list = drop(screen, RIGHT_X, n, &card);
     for (int i = 0; i < n; i++) {
         const bool board = !memcmp(p[i].bda, (uint8_t[6]){ 0 }, 6), usb = !memcmp(p[i].bda, (uint8_t[6]){ 0, 0, 0, 0, 0, 1 }, 6);
         drop_row(list, i, board ? BOARD_ICON(&p[i]) : usb ? LV_SYMBOL_USB : LV_SYMBOL_BLUETOOTH, p[i].name, now && !strcmp(p[i].name, now), on_pick);
@@ -244,7 +245,7 @@ void ui_devices_source(lv_obj_t *screen)
     if (ui_radio_plays()) {                                  /* recorded as it comes */
         char name[48] = "Record radio";
         ui_radio_rate(name + strlen(name), sizeof name - strlen(name));
-        list = drop(screen, 200, 56, 1, &card);
+        list = drop(screen, 8, 1, &card);
         s_pick.source = true;
         drop_row(list, 0, LV_SYMBOL_WIFI, name, true, on_beside);
         lv_obj_set_height(card, ROW + 10);
@@ -254,7 +255,7 @@ void ui_devices_source(lv_obj_t *screen)
     const char *input[MAC_INPUTS];
     int in_use;
     const int inputs = mac_inputs(input, &in_use), rows = inputs + MORE_INPUTS, n = rows > 6 ? 6 : rows;
-    list = drop(screen, 200, 56, rows, &card);
+    list = drop(screen, 8, rows, &card);
     s_pick.source = true;
     for (int i = 0; i < inputs; i++) drop_row(list, i, mac_icon(true, i), input[i], c->rec_source == REC_SRC_MIC && i == in_use, on_input);
     if (MORE_INPUTS) drop_row(list, inputs, LV_SYMBOL_BLUETOOTH, "Bluetooth settings", false, on_bluetooth);      /* no phone can play to it */
@@ -264,7 +265,7 @@ void ui_devices_source(lv_obj_t *screen)
         [REC_SRC_USB] = { LV_SYMBOL_USB, "USB microphone" }, [REC_SRC_BT] = { LV_SYMBOL_BLUETOOTH, ui_headset() },
     };
     const int n = ui_headset()[0] ? 4 : 3;                   /* the headset is the last */
-    list = drop(screen, 200, 56, n, &card);
+    list = drop(screen, 8, n, &card);
     s_pick.source = true;
     for (int i = 0; i < n; i++) drop_row(list, i, src[i].icon, src[i].name, c->rec_source == i, on_source);
 #endif
@@ -294,11 +295,11 @@ static void on_level(lv_event_t *e)
     if (v != app_settings()->mic_level || app_settings()->mic_auto) set(TD_SET_MIC_LEVEL, v);
 }
 
-void ui_devices_levels(lv_obj_t *screen, int x)
+void ui_devices_levels(lv_obj_t *screen)
 {
     lv_obj_t *card;
     pick_away();
-    drop(screen, x, 56, 0, &card);
+    drop(screen, RIGHT_X / 2, 0, &card);
     lv_obj_set_style_bg_opa(s_pick.over, LV_OPA_TRANSP, 0);              /* the meter is what one looks at */
     s_pick.aut = up_button(card, 8, 8, 84, 44, "AUTO", &s_pick.aut_l, on_auto, NULL);
     s_pick.fader = up_fader(card, 112, 27, 170, 0, MIC_LEVELS - 1, on_level, NULL);

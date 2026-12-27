@@ -1,13 +1,15 @@
 /* The deck with the other pages behind it: its keys, microphones, phones, what plays next, an interface's inputs, the screen going dark. */
 #include "pages.h"
+#include "ui/ui_width.h"
 
-/* the middle of each key: three sizes, in groups (ui.c) */
-#define K_MORE ((W - 800) / 8)
-#define K_SM (68 + K_MORE)
-#define K_MD (98 + K_MORE)
-#define K_LG (150 + K_MORE + (W - 800) % 8)
-enum { REC = 16 + K_SM / 2, PAUSE = REC + K_SM + 4, REW = PAUSE + K_SM + 12, PLAY = REW + K_SM / 2 + 4 + K_LG / 2, FF = PLAY + K_LG / 2 + 4 + K_SM / 2,
-       REPEAT = FF + K_SM / 2 + 12 + K_MD + 12 + K_MD / 2 };
+/* the middle of each key, and where they are (ui.c) */
+enum { REC = 32, PAUSE = 84, REW = 140, PLAY = 206, FF = 272, REPEAT = 394 };
+#define EXTRA (UI_UP_H - 800)
+#define WIN  (110 + 298 + EXTRA / 2 + 6)
+#define VU   (WIN + 270 + EXTRA / 3 + 6)
+#define KEYS (VU + 36)
+#define SOURCE 80, 82
+#define SPEAKER 400, 82
 
 static const td_setting_change_t *setting(void) { return WITH(td_setting_change_t); }
 
@@ -16,13 +18,13 @@ static void keys(void)
     shot("deck_stopped");
     OK(sees("798 h of blank tape") && !sees("SD "));
     s_last = -1;
-    tap(RIGHT(682), 24); OK(posted(TD_EVT_UI_HISTORY));
-    tap(RIGHT(734), 24); OK(posted(TD_EVT_UI_SETTINGS));
+    tap(358, 28); OK(posted(TD_EVT_UI_HISTORY));
+    tap(410, 28); OK(posted(TD_EVT_UI_SETTINGS));
     tap_nth(LV_SYMBOL_PLAY, 0); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);
     tap_text(LV_SYMBOL_EJECT); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_STOP);
-    tap(REC, 448); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
-    s_last = -1; tap(REC, 433); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);        /* on its light */
-    s_last = -1; tap(PLAY, 421); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);      /* a finger just above it */
+    tap(REC, KEYS + 40); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);
+    s_last = -1; tap(REC, KEYS + 7); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_REC);        /* on its light */
+    s_last = -1; tap(PLAY, KEYS - 5); OK(posted(TD_EVT_KEY) && WITH(td_key_event_t)->key == TD_KEY_PLAY);      /* a finger just above it */
     OK(!sees("F.FWD") && !sees("PAUSE") && !sees("EJECT") && !sees("SPLIT") && sees(LV_SYMBOL_SHUFFLE));       /* SPLIT only while recording */
     ui_set_speaker("Kitchen Speaker", true); run(200);
     tap_text("RADIO"); OK(posted(TD_EVT_UI_RADIO));
@@ -35,7 +37,7 @@ static void heard(void)
     ui_flash("VOLUME 50%"); run(300); OK(sees("VOLUME 50%") && !sees("Paper Lanterns")); run(6000); OK(sees("Paper Lanterns"));
     ui_heard(NULL); run(300); OK(!sees("Paper Lanterns"));
     ui_heard("Heard nearby: Paper Lanterns by Juniper Heights"); run(300);
-    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_show_browse(); run(400); ui_show_deck_anim(); run(400); OK(sees("Heard nearby: Paper Lanterns"));      /* to the library and back */
+    state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); ui_show_find(); run(400); ui_show_deck_anim(); run(400); OK(sees("Heard nearby: Paper Lanterns"));      /* to the library and back */
     state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(!sees("Paper Lanterns")); state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(!sees("Paper Lanterns"));
 }
 
@@ -44,10 +46,10 @@ static void speaker(void)
 {
     s_cfg.output = OUT_BT; ui_set_speaker("Kitchen Speaker with a long name", true); state(DECK_PLAYING, TD_PLAY_PLAYING); run(5500); s_last = -1;
     shot("speaker_button");
-    tap(590, 24); OK(posted(TD_EVT_UI_SPEAKERS));
+    tap(SPEAKER); OK(posted(TD_EVT_UI_SPEAKERS));
     td_peer_t p[10] = { { .name = "This device" }, { .bda = { 0, 0, 0, 0, 0, 1 }, .name = "USB Audio" }, { .bda = { 1 }, .name = "Kitchen Speaker with a long name" }, { .bda = { 2 }, .name = "Boombox" } };
     ui_pick_speaker(p, 4); run(200); shot("speaker_list");
-    tap(100, 200); run(200); OK(quiet() && !sees("Boombox"));            /* beside it: away, and nothing below was touched */
+    tap(100, 500); run(200); OK(quiet() && !sees("Boombox"));            /* beside it: away, and nothing below was touched */
     ui_pick_speaker(p, 4); run(200); tap_text("Boombox"); run(200);
     OK(posted(TD_EVT_UI_CONNECT_SPEAKER) && WITH(td_peer_t)->bda[0] == 2 && !sees("FIND ANOTHER"));
     ui_set_speaker("Boombox", false); run(200); OK(sees("Boombox..."));
@@ -64,11 +66,11 @@ static void source(void)
     s_cfg.rec_source = REC_SRC_PHONE; s_cfg.output = OUT_BT;
     state(DECK_STOPPED, TD_PLAY_STOPPED); ui_settings_changed(); run(300); s_last = -1; shot("top_bar");
     OK(sees("M4A") && sees("Boombox"));                       /* where PLAY will go, already when stopped */
-    tap(590, 24); OK(posted(TD_EVT_UI_SPEAKERS));
+    tap(SPEAKER); OK(posted(TD_EVT_UI_SPEAKERS));
     /* a headset is offered by its name, and only once there is one */
-    ui_last_headset(""); tap(290, 24); run(200); OK(quiet() && sees("USB microphone") && !sees("Trail Buds")); shot("source_list_none");
-    ui_last_headset("Trail Buds"); run(200); OK(sees("Trail Buds")); tap(RIGHT(700), 300); run(200); OK(!sees("Trail Buds"));
-    tap(290, 24); run(200); shot("source_list"); OK(quiet() && sees("Trail Buds") && !sees("OPUS"));
+    ui_last_headset(""); tap(SOURCE); run(200); OK(quiet() && sees("USB microphone") && !sees("Trail Buds")); shot("source_list_none");
+    ui_last_headset("Trail Buds"); run(200); OK(sees("Trail Buds")); tap(440, 640); run(200); OK(!sees("Trail Buds"));
+    tap(SOURCE); run(200); shot("source_list"); OK(quiet() && sees("Trail Buds") && !sees("OPUS"));
     tap_text("USB microphone"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_REC_SOURCE && setting()->value == REC_SRC_USB);
     OK(sees("Trail Buds") && !sees("FLAC"));           /* still open, and once it is taken, how to record it */
     s_cfg.rec_source = REC_SRC_BT; s_cfg.voice[REC_SRC_BT] = true; ui_settings_changed(); run(200); shot("source_list_mic"); OK(sees("FLAC"));
@@ -78,7 +80,7 @@ static void source(void)
     tap_text("Wait for Bluetooth"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_REC_SOURCE && setting()->value == REC_SRC_PHONE);
     run(200); OK(!sees("Trail Buds"));                 /* nothing to choose for a phone: it closes */
     s_cfg.rec_source = REC_SRC_MIC; ui_settings_changed(); run(200); OK(!sees("Trail Buds"));
-    tap(290, 24); run(200); tap_text("FLAC"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_WAV && setting()->value == MIC_TO_FLAC); run(200);
+    tap(SOURCE); run(200); tap_text("FLAC"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_WAV && setting()->value == MIC_TO_FLAC); run(200);
     /* the hours follow each choice, in the list and on the cassette, and the list stays until one taps beside it */
     OK(sees("160 kbps") && sees("1277 h of blank tape")); tap_text("256"); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_OPUS_KBPS && setting()->value == 256);
     s_cfg.opus_bitrate_kbps = 256; ui_settings_changed(); run(200); OK(sees("256 kbps") && sees("798 h of blank tape")); shot("source_list_kbps");
@@ -91,8 +93,8 @@ static void source(void)
     s_cfg.usb_khz = 192; ui_settings_changed(); run(200); OK(sees("22 h of blank tape")); shot("source_list_khz");
     s_usb = (usb_inputs_t){ .channels = 32, .picked = 0xFFFFFFFF }; ui_settings_changed(); run(200); OK(sees("1 h of blank tape"));
     s_usb = (usb_inputs_t){ 0 }; s_raw = (wav_fmt_t){ 0 }; s_cfg.usb_khz = 48; s_cfg.mic_to = MIC_TO_OPUS; s_cfg.rec_source = REC_SRC_MIC; ui_settings_changed(); run(200);
-    tap(RIGHT(700), 300); run(200); OK(!sees("Trail Buds"));
-    state(DECK_RECORDING, TD_PLAY_STOPPED); s_last = -1; tap(290, 24); run(200); OK(quiet() && !sees("Trail Buds") && sees("Stop recording"));
+    tap(440, 640); run(200); OK(!sees("Trail Buds"));
+    state(DECK_RECORDING, TD_PLAY_STOPPED); s_last = -1; tap(SOURCE); run(200); OK(quiet() && !sees("Trail Buds") && sees("Stop recording"));
     run(6000);
     /* a phone that sends no AAC is recorded to Opus: then the hours are those of its bitrate */
     s_cfg.rec_source = REC_SRC_PHONE; state(DECK_STOPPED, TD_PLAY_STOPPED); ui_settings_changed(); run(200); OK(sees("798 h of blank tape"));
@@ -102,7 +104,7 @@ static void source(void)
 }
 
 /* the lights in the keys; which: x of the key's middle */
-static lv_color_t light(int x) { return pixel(x, 433); }
+static lv_color_t light(int x) { return pixel(x, KEYS + 7); }
 static bool red(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green < 100; }
 static bool green(int x) { const lv_color_t c = light(x); return c.green > 200 && c.red < 100; }
 static bool amber(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green > 150; }
@@ -133,7 +135,7 @@ static void repeat_key(void)
     s_cfg.repeat = REPEAT_OFF; ui_set_modes(false, REPEAT_OFF); run(100); OK(!green(REPEAT));
     for (int i = 0; i < 3; i++) {
         const uint8_t want = (uint8_t)((i + 1) % 3);
-        s_last = -1; tap(REPEAT, 448); OK(posted(TD_EVT_UI_REPEAT) && s_with[0] == want);
+        s_last = -1; tap(REPEAT, KEYS + 40); OK(posted(TD_EVT_UI_REPEAT) && s_with[0] == want);
         s_cfg.repeat = want; ui_set_modes(false, want); run(100);
         OK(green(REPEAT) == (want != REPEAT_OFF) && sees(LV_SYMBOL_LOOP " 1") == (want == REPEAT_ONE));
         shot(want == REPEAT_ALL ? "keys_repeat" : want ? "keys_repeat_one" : "keys_repeat_off");
@@ -160,7 +162,7 @@ static int turns(void)
 }
 
 /* the light of a key that is down */
-static bool held(int x) { const lv_color_t c = pixel(x, 436); return c.red > 200 && c.green > 130; }
+static bool held(int x) { const lv_color_t c = pixel(x, KEYS + 10); return c.red > 200 && c.green > 130; }
 
 /* a short press skips as it is let go, a long one winds until it is, and doesn't skip as well */
 static void holding(void)
@@ -171,10 +173,10 @@ static void holding(void)
     const int plays = turns(); OK(plays < 0);
     for (int i = 0; i < 2; i++) {
         s_last = -1;
-        down(side[i].x, 440); run(100); OK(quiet());
+        down(side[i].x, KEYS + 30); run(100); OK(quiet());
         up(); OK(posted(TD_EVT_KEY) && k->key == side[i].key);
         s_last = -1;
-        down(side[i].x, 440); run(450); OK(posted(TD_EVT_WIND) && (int8_t)s_with[0] == side[i].dir);
+        down(side[i].x, KEYS + 30); run(450); OK(posted(TD_EVT_WIND) && (int8_t)s_with[0] == side[i].dir);
         s_wind = side[i].dir; run(300);
         OK(steady(held, side[i].x) && green(PLAY)); shot(i ? "keys_wind" : "keys_wind_back");
         const int t = turns(); OK(i ? t < plays - 20 : t > 20 - plays);
@@ -182,35 +184,35 @@ static void holding(void)
         up(); OK(posted(TD_EVT_WIND) && !s_with[0]);
         s_wind = 0; run(200); OK(!amber(side[i].x) && turns() < 0);
         /* a finger that slides off still holds it, until it is lifted */
-        down(side[i].x, 440); run(450); s_last = -1; drag(side[i].x, 250, 100); OK(quiet()); up(); OK(posted(TD_EVT_WIND) && !s_with[0]);
+        down(side[i].x, KEYS + 30); run(450); s_last = -1; drag(side[i].x, 300, 100); OK(quiet()); up(); OK(posted(TD_EVT_WIND) && !s_with[0]);
         /* on a source that can't wind nothing is to be seen: the light is the player's doing, not the finger's */
-        down(side[i].x, 440); run(700); OK(!held(side[i].x)); up(); s_last = -1;
+        down(side[i].x, KEYS + 30); run(700); OK(!held(side[i].x)); up(); s_last = -1;
     }
 }
 
 /* the long meter, from -36 to 0 dBFS */
-enum { SEGS = 47 + (W - 800) / 16, LED = 31 + (W - 800) % 16 / 2 };
+enum { SEGS = 28, LED = 8 + 1 + 9 + 6 };
 static int lit(void)
 {
     int n = 0;
-    for (int i = 0; i < SEGS; i++) { const lv_color_t c = pixel(LED + i * 16, 402); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
+    for (int i = 0; i < SEGS; i++) { const lv_color_t c = pixel(LED + i * 16, VU + 14); if (c.red > 220) { OK(n == i); n++; } }       /* no gaps */
     return n;
 }
-static bool goes_green(void) { const lv_color_t c = pixel(LED, 402); return c.green > 200 && c.red < 100; }
-static bool goes_yellow(void) { const lv_color_t c = pixel(LED, 402); return c.green > 200 && c.red > 220 && c.blue < 100; }
+static bool goes_green(void) { const lv_color_t c = pixel(LED, VU + 14); return c.green > 200 && c.red < 100; }
+static bool goes_yellow(void) { const lv_color_t c = pixel(LED, VU + 14); return c.green > 200 && c.red > 220 && c.blue < 100; }
 static void meter(void)
 {
     /* green for what plays, yellow for what goes onto a tape, also when it does both */
     s_level = -180;
     state(DECK_PLAYING, TD_PLAY_PLAYING); run(1000); OK(goes_green()); shot("meter_play");
-    s_level = 0; run(1000); lv_color_t c = pixel(LED + (SEGS * 40 / 47 - 1) * 16, 402), t = pixel(LED + (SEGS - 1) * 16, 402); shot("meter_play_full");
+    s_level = 0; run(1000); lv_color_t c = pixel(LED + (SEGS * 24 / 28 - 1) * 16, VU + 14), t = pixel(LED + (SEGS - 1) * 16, VU + 14); shot("meter_play_full");
     OK(goes_green() && c.red < 100 && t.red > 220 && t.green > 200);                         /* green up to there, then yellow */
     s_level = -180; run(2500);
     state(DECK_REC_PAUSED, TD_PLAY_STOPPED); run(300); OK(goes_yellow());
     state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(goes_green()); ui_set_taping(true, false); run(300); OK(goes_yellow()); ui_set_taping(false, false); run(300); OK(goes_green());
     state(DECK_RECORDING, TD_PLAY_STOPPED);
     s_level = -180; run(2500); OK(lit() >= SEGS / 2 - 1 && lit() <= SEGS / 2 + 1);
-    s_level = 0; run(1000); OK(lit() == SEGS); shot("meter_full"); t = pixel(LED + (SEGS - 1) * 16, 402); OK(t.red > 220 && t.green < 100);      /* red */
+    s_level = 0; run(1000); OK(lit() == SEGS); shot("meter_full"); t = pixel(LED + (SEGS - 1) * 16, VU + 14); OK(t.red > 220 && t.green < 100);      /* red */
     s_level = -600; run(100); const int falls = lit(); OK(falls < SEGS && falls > 5);
     run(3000); OK(lit() == 0);
     s_level = -60; run(1000); OK(lit() >= SEGS * 5 / 6 - 1 && lit() <= SEGS * 5 / 6 + 1);
@@ -220,7 +222,7 @@ static void meter(void)
 static void eject(void)
 {
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(ui_deck_visible());
-    ui_show_browse(); run(500); OK(!ui_deck_visible() && ui_browse_visible());
+    ui_show_find(); run(500); OK(!ui_deck_visible());
     ui_show_settings(); run(500); OK(!ui_deck_visible());
     ui_show_deck_anim(); run(500); OK(ui_deck_visible());
 }
@@ -240,9 +242,9 @@ static void microphones(void)
     ui_set_monitor(MON_OFF); s_last = -1;
     /* its level is set from the top bar only */
     s_last = -1; tap_text("LEVELS"); OK(posted(TD_EVT_UI_LEVELS)); ui_show_levels(); run(300); shot("mic_levels");
-    tap(MID(433), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
-    tap(MID(623), 86); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
-    tap(300, 300); run(200); OK(quiet()); tap(MID(433), 86); OK(quiet());                          /* beside it: gone */
+    tap(135, 139); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_AUTO && !setting()->value);
+    tap(340, 139); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_MIC_LEVEL && setting()->value > 6);
+    tap(300, 500); run(200); OK(quiet()); tap(135, 139); OK(quiet());                          /* beside it: gone */
     s_cfg.mic_auto = false; ui_settings_changed(); s_loud = true; run(400); shot("mic_too_loud");
     OK(sees("TOO LOUD: turn it down") && !sees("The last 5 s"));         /* there is room for one of them */
     run(2000); OK(!sees("TOO LOUD") && sees("The last 5 s"));
@@ -255,7 +257,7 @@ static uint32_t ink(int y, int h)
 {
     uint32_t sum = 0;
     (void)pixel(0, 0);
-    for (int j = y; j < y + h; j++) for (int i = 104; i < 360; i++) sum = sum * 31 + s_px[j * W + i];
+    for (int j = y; j < y + h; j++) for (int i = 104; i < 360; i++) sum = sum * 31 + s_px[j * s_w + i];
     return sum;
 }
 static void crawling(void)
@@ -263,27 +265,27 @@ static void crawling(void)
     td_now_playing_t np = { .title = "A title that goes on and on until nobody can read the end of it any more", .artist = "Band", .id = 7 };
     state(DECK_PLAYING, TD_PLAY_PLAYING);
     ui_set_now_playing(&np); run(500);
-    const uint32_t title = ink(92, 26), artist = ink(132, 18);
-    run(1000); OK(ink(92, 26) == title);
-    run(4000); shot("label_crawls"); OK(ink(92, 26) != title && ink(132, 18) == artist);
+    const uint32_t title = ink(138 + EXTRA / 4, 26), artist = ink(174 + EXTRA / 4, 18);
+    run(1000); OK(ink(138 + EXTRA / 4, 26) == title);
+    run(4000); shot("label_crawls"); OK(ink(138 + EXTRA / 4, 26) != title && ink(174 + EXTRA / 4, 18) == artist);
     np.id = 8; snprintf(np.artist, sizeof np.artist, "A band with so many members that they had to name every one of them");
     snprintf(np.title, sizeof np.title, "Short"); ui_set_now_playing(&np); run(500);
-    const uint32_t fits = ink(92, 26), names = ink(132, 18);
-    run(5000); OK(ink(92, 26) == fits && ink(132, 18) != names);
+    const uint32_t fits = ink(138 + EXTRA / 4, 26), names = ink(174 + EXTRA / 4, 18);
+    run(5000); OK(ink(138 + EXTRA / 4, 26) == fits && ink(174 + EXTRA / 4, 18) != names);
     np.id = 7; snprintf(np.artist, sizeof np.artist, "Band");
     snprintf(np.title, sizeof np.title, "A title that goes on and on until nobody can read the end of it any more"); ui_set_now_playing(&np); run(500);
-    OK(ink(92, 26) == title && ink(132, 18) == artist);
+    OK(ink(138 + EXTRA / 4, 26) == title && ink(174 + EXTRA / 4, 18) == artist);
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(300);
 }
 
 /* a tap anywhere on the cassette opens the library, but not while it records */
 static void to_library(void)
 {
-    static const lv_point_t at[] = { { 40, 250 }, { 220, 105 }, { 220, 136 }, { 76, 107 }, { 100, 190 }, { 165, 215 }, { 260, 215 }, { 350, 215 }, { 260, 325 }, { 90, 245 } };
+    static const lv_point_t at[] = { { 40, 290 }, { 220, 146 }, { 220, 180 }, { 56, 152 }, { 60, 232 }, { 150, 260 }, { 240, 260 }, { 330, 260 }, { 240, 300 }, { 60, 270 } };
     for (unsigned i = 0; i < sizeof at / sizeof *at; i++) {
         state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); s_last = -1;
-        tap(at[i].x, at[i].y);
-        OK(posted(TD_EVT_UI_BROWSE));
+        tap(at[i].x, at[i].y + EXTRA / 4);
+        OK(posted(TD_EVT_UI_FIND));
     }
     state(DECK_RECORDING, TD_PLAY_STOPPED); run(200); s_last = -1;
     tap(220, 105); OK(quiet());
@@ -308,7 +310,7 @@ static void dark(void)
     snprintf(np.title, sizeof np.title, "Three"); ui_set_now_playing(&np); run(3000); OK(!ui_is_dark());
     tap(600, 200); run(30000); OK(!ui_is_dark()); run(35000); OK(ui_is_dark());      /* touched meanwhile: a minute */
     s_last = -1;
-    tap(RIGHT(734), 24); run(300); OK(!ui_is_dark() && quiet());
+    tap(410, 28); run(300); OK(!ui_is_dark() && quiet());
     s_on_battery = false;
     run(20000);
 }
@@ -348,7 +350,7 @@ static void phones(void)
     /* a new one wants in: nothing else can be pressed until that is answered */
     ui_set_pairing(false); ui_ask_phone(&p); run(300); shot("phone_ask");
     s_last = -1;
-    tap(RIGHT(734), 24); OK(quiet());
+    tap(410, 28); OK(quiet());
     tap_text("ALLOW"); OK(posted(TD_EVT_UI_PHONE) && WITH(td_answer_t)->yes && WITH(td_answer_t)->bda[0] == 1);
     ui_ask_phone(&p); run(200);
     s_last = -1;
@@ -421,7 +423,7 @@ static void station_hours(void)
     td_now_playing_t np = { .title = "News", .radio = true, .id = LIB_NONE };
     ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(300); OK(sees("638 h of blank tape") && sees("This device")); shot("radio_hours");
     /* and the station is the one source there is */
-    OK(sees("RADIO") && sees("320 kbps") && !sees("BLUETOOTH")); tap(290, 24); run(200); shot("radio_source");
+    OK(sees("RADIO") && sees("320 kbps") && !sees("BLUETOOTH")); tap(SOURCE); run(200); shot("radio_source");
     OK(quiet() && sees("Record radio • 320 kbps") && !sees("Microphones") && !sees("Wait for Bluetooth"));
     s_station.kbps = 0; ui_set_now_playing(&np); run(200); OK(sees("Record radio") && !sees("kbps"));       /* another one, that doesn't say */
     tap_text("Record radio"); OK(quiet() && !sees("Record radio"));
@@ -479,14 +481,14 @@ static void in_the_room(void)
     ui_set_heard_words(NULL, FIND_CAN, 1000); run(200); OK(sees("FIND LYRICS")); s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS) && *WITH(uint32_t) == t.id);
     ui_set_find(FIND_BUSY); run(200); OK(sees("SEARCHING"));
     /* its cover, with and without the lyrics beside it */
-    ui_set_find_art(FIND_CAN); ui_set_find(FIND_CAN); run(200); shot("near_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && !sees("RADIO"));
+    ui_set_find_art(FIND_CAN); ui_set_find(FIND_CAN); run(200); shot("near_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && sees("RADIO"));
     s_last = -1; tap_text("FIND ART"); OK(posted(TD_EVT_UI_FIND_ART) && *WITH(uint32_t) == t.id);
     ui_set_find_art(FIND_BUSY); run(200); OK(sees("LOOKING")); ui_set_find_art(FIND_CANT); run(200); OK(!sees("FIND ART") && sees("RADIO"));
     ui_set_nearby(n.title, n.artist, n.id); ui_set_find_art(FIND_CAN); run(200); shot("near_art"); OK(sees("FIND ART") && sees("RADIO") && !sees("LYRICS"));
     ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); run(300); shot("near_over"); OK(sees("Hoppipolla") && !sees("NEARBY") && !sees("LYRICS") && sees("PLAY  from 1:18"));
     /* the stopped tape's own song: the same two searches, beside RADIO; with neither RADIO has the row again */
     OK(sees("RADIO") && !sees("FIND ART") && !sees("FIND LYRICS"));
-    ui_set_find(FIND_CAN); ui_set_find_art(FIND_CAN); run(200); shot("rest_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && !sees("RADIO") && sees("PLAY  from 1:18"));
+    ui_set_find(FIND_CAN); ui_set_find_art(FIND_CAN); run(200); shot("rest_both"); OK(sees("FIND ART") && sees("FIND LYRICS") && sees("RADIO") && sees("PLAY  from 1:18"));
     s_last = -1; tap_text("FIND ART"); OK(posted(TD_EVT_UI_FIND_ART) && *WITH(uint32_t) == t.id);
     s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS) && *WITH(uint32_t) == t.id);
     ui_set_find(FIND_BUSY); ui_set_find_art(FIND_BUSY); run(200); OK(sees("SEARCHING") && sees("LOOKING"));
@@ -538,19 +540,19 @@ static void the_map(void)
 {
     state(DECK_STOPPED, TD_PLAY_STOPPED);
     ui_show_deck_anim(); run(500);
-    ui_show_browse();    OK(from_side(0, 1));       /* the library: below */
+    ui_show_find();      OK(from_side(0, 1));       /* the search: below */
     ui_show_history();   OK(from_side(1, -1));      /* history, right of the deck: across the corner */
-    ui_show_browse();    OK(from_side(-1, 1));      /* and back the same way */
+    ui_show_find();      OK(from_side(-1, 1));      /* and back the same way */
     ui_show_deck_anim(); OK(from_side(0, -1));
     ui_show_history();   OK(from_side(1, 0));
     ui_show_deck_anim(); OK(from_side(-1, 0));
     ui_show_settings();  OK(from_side(-1, 0));      /* settings: left */
     ui_show_history();   OK(from_side(1, 0));       /* past the deck */
     ui_show_settings();  OK(from_side(-1, 0));
-    ui_show_workbench(); OK(from_side(-1, 0));      /* the workbench: left of settings */
-    ui_show_deck_anim(); OK(from_side(1, 0));
-    ui_show_inputs();    OK(from_side(-1, -1));     /* the levels: above and left */
-    ui_show_browse();    OK(from_side(1, 1));
+    ui_show_workbench(); OK(from_side(0, 0) && s_w == W);         /* on its side: nothing slides */
+    ui_show_deck_anim(); OK(from_side(0, 0) && s_w == UI_UP_W);
+    ui_show_inputs();    OK(from_side(0, 0) && s_w == W);
+    ui_show_find();      OK(from_side(0, 0) && s_w == UI_UP_W);
     ui_show_deck_anim(); OK(from_side(0, -1));
 }
 

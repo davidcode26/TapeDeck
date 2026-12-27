@@ -66,7 +66,7 @@ typedef enum {
     TD_EVT_UI_SHUFFLE,             /* bool                                       */
     TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
     TD_EVT_UI_SEEK,                /* uint32_t ms into the song that plays       */
-    TD_EVT_UI_BROWSE,              /* open the library / speakers screen         */
+    TD_EVT_UI_FIND,                /* open the search screen                     */
     TD_EVT_UI_DECK,                /* back to the deck                           */
     TD_EVT_UI_SETTINGS,            /* open the settings screen                   */
     TD_EVT_UI_SETTING,             /* td_setting_change_t                        */

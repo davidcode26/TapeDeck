@@ -27,7 +27,7 @@ static struct {
 static lv_obj_t *line(const lv_font_t *f, lv_color_t c)
 {
     lv_obj_t *l = up_text(y.box, 0, 0, 0, f, c, "");
-    lv_obj_set_width(l, 452);
+    lv_obj_set_width(l, 436);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 0);
@@ -102,14 +102,14 @@ lv_obj_t *ui_lyrics_create(lv_obj_t *p)
     lv_obj_set_scroll_dir(y.plain_box, LV_DIR_VER);
     lv_obj_set_style_pad_all(y.plain_box, 16, 0);
     y.plain = up_text(y.plain_box, 0, 0, 0, &lv_font_montserrat_20, C_TEXT, "");
-    lv_obj_set_width(y.plain, 448);
+    lv_obj_set_width(y.plain, 428);
     lv_label_set_long_mode(y.plain, LV_LABEL_LONG_MODE_WRAP);
     y.shown = -2;
     return y.box;
 }
 
 bool ui_lyrics_have(void) { return y.l.n != 0; }
-void ui_lyrics_room(int below) { lv_obj_set_height(y.plain_box, 312 - below); }
+void ui_lyrics_room(int high) { lv_obj_set_height(y.plain_box, high); }
 bool ui_lyrics_timed(void) { return y.l.n && y.l.timed; }
 
 void ui_lyrics_set(lyrics_t *l)

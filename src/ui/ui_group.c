@@ -156,21 +156,21 @@ static void more_open(more_t what)
 {
     if (m.over || !g.over) return;
     m.what = what;
-    m.over = up_box(g.over, 0, 0, UI_W, 480, C_FACE, 0);
+    m.over = up_box(g.over, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(m.over, true);
-    lv_obj_t *bar = up_box(m.over, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(m.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, more_back, NULL);
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, what == M_PAIR ? "PAIR WITH A QR CODE" : what == M_WIFI ? "WI-FI FOR THE GROUP" : "ADD A BOARD");
-    m.say = up_text(m.over, 24, 66, 520 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
+    m.say = up_text(m.over, 24, 66, 432, &lv_font_montserrat_20, C_TEXT, "");
     lv_label_set_long_mode(m.say, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(m.say, LV_SIZE_CONTENT);
-    m.qr = up_box(m.over, UI_W - 224, 66, 200, 200, lv_color_white(), 4);
+    m.qr = up_box(m.over, 140, UI_UP_H - 340, 200, 200, lv_color_white(), 4);
     lv_obj_t *q = lv_qrcode_create(m.qr);
     lv_qrcode_set_size(q, 176);
     lv_obj_center(q);
-    m.scan = up_button(m.over, 24, 236, 280, 52, "SCAN ITS QR CODE", NULL, on_scan, NULL);
-    m.one = up_button(m.over, 24, 412, 280, 48, "TRY AGAIN", &m.one_l, on_one, NULL);
-    m.two = up_button(m.over, 316, 412, 240, 48, "SHOW ITS QR CODE", NULL, on_two, NULL);
+    m.scan = up_button(m.over, 24, 330, 432, 52, "SCAN ITS QR CODE", NULL, on_scan, NULL);
+    m.one = up_button(m.over, 24, UI_UP_H - 126, 432, 48, "TRY AGAIN", &m.one_l, on_one, NULL);
+    m.two = up_button(m.over, 24, UI_UP_H - 68, 432, 48, "SHOW ITS QR CODE", NULL, on_two, NULL);
     more_changed();
 }
 
@@ -230,34 +230,34 @@ static void tick(lv_timer_t *t) { (void)t; ui_group_changed(); }
 void ui_group_open(lv_obj_t *screen)
 {
     if (g.over) return;
-    g.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
+    g.over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(g.over, true);
-    lv_obj_t *bar = up_box(g.over, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(g.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "TAPE DECK GROUP");
-    g.say = up_text(g.over, 24, 66, 752 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
+    g.say = up_text(g.over, 24, 66, 432, &lv_font_montserrat_20, C_TEXT, "");
     lv_label_set_long_mode(g.say, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(g.say, LV_SIZE_CONTENT);
-    g.start = up_button(g.over, 24, 180, 240, 52, "START A GROUP", NULL, on_start, NULL);
-    g.join = up_button(g.over, 280, 180, 240, 52, "JOIN WITH A CODE", NULL, on_join, NULL);
-    g.scan = up_button(g.over, 536, 180, 240, 52, "SCAN ITS QR CODE", NULL, on_scan, NULL);
-    g.pair = up_button(g.over, 536, 180, 240, 52, "PAIR WITH A QR CODE", NULL, on_pair, NULL);
-    g.code_l = up_text(g.over, 24, 146, 0, &lv_font_montserrat_14, C_MUTED, "THE GROUP'S CODE");
-    g.code = up_text(g.over, 24, 168, 752 + UI_MORE, &lv_font_montserrat_40, C_AMBER, "");
-    g.hint = up_text(g.over, 24, 218, 752 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "Type or scan it on the others: Settings, Tape Deck group. Whoever knows it can join.");
-    g.qr = up_box(g.over, UI_W - 224, 256, 200, 200, lv_color_white(), 4);
+    g.start = up_button(g.over, 24, 260, 432, 52, "START A GROUP", NULL, on_start, NULL);
+    g.join = up_button(g.over, 24, 324, 432, 52, "JOIN WITH A CODE", NULL, on_join, NULL);
+    g.scan = up_button(g.over, 24, 388, 432, 52, "SCAN ITS QR CODE", NULL, on_scan, NULL);
+    g.pair = up_button(g.over, 24, 388, 432, 52, "PAIR WITH A QR CODE", NULL, on_pair, NULL);
+    g.code_l = up_text(g.over, 24, 196, 0, &lv_font_montserrat_14, C_MUTED, "THE GROUP'S CODE");
+    g.code = up_text(g.over, 24, 222, 432, &lv_font_montserrat_28, C_AMBER, "");
+    g.hint = up_text(g.over, 24, 264, 0, &lv_font_montserrat_14, C_MUTED, "Type or scan it on the others: Settings, Tape Deck group.\nWhoever knows it can join.");
+    g.qr = up_box(g.over, 140, 312, 200, 200, lv_color_white(), 4);
     lv_obj_t *q = lv_qrcode_create(g.qr);
     lv_qrcode_set_size(q, 176);
     lv_obj_center(q);
-    g.who = up_text(g.over, 24, 262, 530 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
+    g.who = up_text(g.over, 24, 526, 432, &lv_font_montserrat_20, C_TEXT, "");
     lv_label_set_long_mode(g.who, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(g.who, LV_SIZE_CONTENT);
-    g.other = up_text(g.over, 24, 372, 530 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
+    g.other = up_text(g.over, 24, UI_UP_H - 146, 432, &lv_font_montserrat_14, C_MUTED, "");
     lv_label_set_long_mode(g.other, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(g.other, LV_SIZE_CONTENT);
-    g.now = up_button(g.over, 24, 412, 160, 48, LV_SYMBOL_REFRESH "  SYNC NOW", NULL, on_now, NULL);
-    g.more = up_button(g.over, 196, 412, 160, 48, near_board() ? "WI-FI" : "ADD A BOARD", NULL, on_more, NULL);
-    g.leave = up_button(g.over, 368, 412, 190, 48, "LEAVE THE GROUP", &g.leave_l, on_leave, NULL);
+    g.now = up_button(g.over, 8, UI_UP_H - 60, 140, 48, LV_SYMBOL_REFRESH "  SYNC NOW", NULL, on_now, NULL);
+    g.more = up_button(g.over, 156, UI_UP_H - 60, 140, 48, near_board() ? "WI-FI" : "ADD A BOARD", NULL, on_more, NULL);
+    g.leave = up_button(g.over, 304, UI_UP_H - 60, 168, 48, "LEAVE THE GROUP", &g.leave_l, on_leave, NULL);
     g.t = lv_timer_create(tick, 1000, NULL);
     ui_group_changed();
 }

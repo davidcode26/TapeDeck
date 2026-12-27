@@ -25,19 +25,15 @@ void      ui_ask_phone(const td_peer_t *p);         /* may it be recorded? NULL:
 void      ui_devices_changed(void);
 void      ui_set_codec(const td_codec_info_t *c);
 void      ui_flash_saved(const char *msg, uint32_t id);   /* with a button to name that recording */
-void      ui_tape_named(const char *old, const char *name);
 void      ui_heard(const char *msg);                /* the song that is on in the room, while the deck stands idle. NULL: over */
 void      ui_notice(const char *msg);               /* stays until a key is pressed; short, two lines. NULL: gone */
 void      ui_flash(const char *msg);                /* message line, ~5 s */
 
 /* play side */
-void      ui_show_browse(void);
 void      ui_show_deck_anim(void);
-bool      ui_browse_visible(void);
 void      ui_library_changed(void);
-void      ui_mix_add(pick_by_t by, const char *name, uint32_t song);      /* any task: one more on the mix, see ui_browse_mix_add */
+void      ui_mix_add(pick_by_t by, const char *name, uint32_t song);      /* any task: one more on the mix, all of an artist, a genre, a tape as that, or a song (then name NULL) */
 void      ui_skipped(int by);                       /* the light in REW (-1) or F.FWD (1) blinks */
-void      ui_note(const char *msg);                 /* like ui_flash, and on the library screen too */
 void      ui_set_now_playing(const td_now_playing_t *np);
 void      ui_set_last(uint32_t id, uint32_t pos_ms);    /* at the start: the tape that is in, and where PLAY goes on */
 void ui_set_last_station(const char *name, uint16_t fm);       /* the same, if it was the radio */
@@ -58,7 +54,7 @@ void      ui_last_headset(const char *name);                  /* whose microphon
 const char *ui_headset(void);
 bool      ui_radio_plays(void);
 const char *ui_radio_rate(char *out, size_t cap);        /* " · 128 kbps", or nothing if the station doesn't say */
-void      ui_find_speaker(void);                              /* the library's tuning dial */
+void      ui_find_speaker(void);                              /* the deck's tuning dial */
 void      ui_speakers_clear(bool scanning);
 void      ui_speakers_scanning(void);        /* it asks for that itself: TD_EVT_UI_SCAN */
 bool      ui_speakers_open(void);

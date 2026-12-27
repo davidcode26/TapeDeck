@@ -21,7 +21,7 @@ const char *board_name(void) { return MAC_NAME; }
 
 /* ---- display and touch ---- */
 uint32_t        mac_screen[LCD_MOST * 480];
-_Atomic bool    mac_lit, mac_led, mac_up;
+_Atomic bool    mac_lit, mac_led, mac_up = true;           /* the first screen is upright */
 static uint16_t s_fb[2][LCD_MOST * 480];
 static lv_display_t *s_disp;
 static SemaphoreHandle_t s_lock;

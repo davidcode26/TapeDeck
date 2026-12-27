@@ -88,10 +88,10 @@ static void fill(int row, uint32_t i)
     int k = 0;
     const int w = m.see == SEE_SERVERS ? 118 : 101;
     lv_obj_set_hidden(m.get[row], false);
-    lv_obj_set_pos(m.get[row], 383 + UI_MORE / 2 - w, 5);
+    lv_obj_set_pos(m.get[row], 456 - w, 5);
     lv_obj_set_width(m.get[row], w);
-    lv_obj_set_width(m.name[row], 363 + UI_MORE / 2 - w);
-    lv_obj_set_width(m.about[row], 363 + UI_MORE / 2 - w);
+    lv_obj_set_width(m.name[row], 436 - w);
+    lv_obj_set_width(m.about[row], 436 - w);
     lv_obj_set_style_text_color(m.name[row], C_TEXT, 0);
     ui_label(m.about[row], "");
     ui_label(m.name[row], "");
@@ -118,7 +118,7 @@ static void fill(int row, uint32_t i)
         }
         if (is == ANOTHER || !sv_found(is, &s_f)) {
             lv_obj_set_hidden(m.get[row], true);
-            lv_obj_set_width(m.about[row], 365 + UI_MORE / 2);
+            lv_obj_set_width(m.about[row], 440);
             ui_label(m.name[row], LV_SYMBOL_PLUS "  Another address");
             ui_label(m.about[row], "For one that doesn't announce itself");
             return;
@@ -178,7 +178,7 @@ static bool copying(void)
     }
     ui_label(m.copy_what, b);
     lv_obj_set_hidden(m.bar, !g.busy);
-    lv_obj_set_width(m.bar, (784 + UI_MORE) * g.permille / 1000 + 1);
+    lv_obj_set_width(m.bar, 464 * g.permille / 1000 + 1);
     ui_label(m.stop_l, g.busy ? "STOP" : "OK");
     return true;
 }
@@ -196,12 +196,12 @@ static void show(void)
 
     ui_label(m.back_l, m.see == SEE_SONGS ? LV_SYMBOL_LEFT "  ALBUMS" : m.see == SEE_ALBUMS ? LV_SYMBOL_LEFT "  SERVERS" : LV_SYMBOL_LEFT "  BACK");
     for (int i = 0; i < 3; i++) { lv_obj_set_hidden(m.tab[i], m.see != SEE_ALBUMS); up_lit(m.tab[i], m.tab_l[i], i == (m.what < SV_SORTS ? 0 : m.what == SV_PLAYLISTS ? 1 : 2)); }
-    lv_obj_set_width(m.sub, m.see == SEE_ALBUMS ? 620 + UI_MORE : 630 + UI_MORE);
+    lv_obj_set_width(m.sub, m.see == SEE_ALBUMS && m.what < SV_SORTS ? 304 : 324);
     lv_obj_set_hidden(m.sort, m.see != SEE_ALBUMS || m.what >= SV_SORTS);
     lv_obj_set_hidden(m.other, m.see == SEE_ALBUMS || (m.see == SEE_SERVERS && !use));
     if (m.see == SEE_SERVERS) {
         ui_label(m.head, m.trying && busy ? "Connecting..." : sv_connected() ? "Connected" : "Not connected");
-        lv_obj_set_width(m.sub, UI_MORE + (use ? 630 : 750));
+        lv_obj_set_width(m.sub, use ? 324 : 448);
         ui_label(m.sub, m.trying && bad ? why(st) : yet ? why(SV_NO_WIFI) : m.trying && busy ? m.name_new : sv_connected() ? "Its songs are in the library. Tap the server to copy some to the card." : "While one is connected its songs are in the library, and the Wi-Fi stays on.");
         ui_label(m.other_l, m.sure ? "SURE?" : "FORGET");
     } else if (m.see == SEE_ALBUMS) {
@@ -210,7 +210,7 @@ static void show(void)
         static const char *const names[SV_SORTS] = { "NEWEST", "BY ARTIST", "BY TITLE", "MOST PLAYED", "LAST PLAYED", "STARRED", "RANDOM" };
         ui_label(m.sort_l, names[m.order]);
         if (!have) b[0] = 0;
-        else if (m.what == SV_PLAYLISTS) snprintf(b, sizeof b, "%d %s" DOT "a copied one is under TAPES", have, have == 1 ? "playlist" : "playlists");
+        else if (m.what == SV_PLAYLISTS) snprintf(b, sizeof b, "%d %s", have, have == 1 ? "playlist" : "playlists");
         else if (have && busy) snprintf(b, sizeof b, "%d albums so far...", have);
         else if (have == SUB_ALBUMS) snprintf(b, sizeof b, "The first %d albums. SEARCH finds the others.", have);
         else if (have) snprintf(b, sizeof b, m.what == SV_NEWEST ? "The %d albums added last" : have == 1 ? "%d album" : "%d albums", have);
@@ -231,7 +231,12 @@ static void show(void)
     lv_obj_set_hidden(m.say, !b[0]);
     const bool offline = yet || st == SV_NO_WIFI;
     lv_obj_set_hidden(m.wifi, !UI_WIFI || !offline || busy || (m.see != SEE_SERVERS && have));
-    const int h = copying() ? 322 : 380;
+    const int top = m.see == SEE_ALBUMS ? 162 : 118;
+    const int h = UI_UP_H - top - (copying() ? 58 : 0);
+    lv_obj_set_y(m.list.box, top);
+    lv_obj_set_y(m.head, top - 64);
+    lv_obj_set_y(m.sub, top - 40);
+    lv_obj_set_y(m.sort, top - 62);
     lv_obj_set_height(m.list.box, h);
     lv_obj_set_hidden(m.list.box, !have);
     up_list_set(&m.list, (uint32_t)have);
@@ -417,37 +422,40 @@ void ui_server_open(lv_obj_t *screen)
 {
     if (m.over) return;
     memset(&m, 0, sizeof m);
-    m.over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
+    m.over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(m.over, true);                                 /* nothing gets through to what's behind */
-    up_box(m.over, 0, 0, UI_W, 48, C_BAR, 0);
+    up_box(m.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(m.over, 8, 8, 108, 32, "", &m.back_l, on_back, NULL);
     up_text(m.over, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "MUSIC SERVERS");
     static const char *const tabs[] = { "ALBUMS", "PLAYLISTS", LV_SYMBOL_KEYBOARD "  SEARCH" };
-    static const int16_t x[] = { 394, 494, 612 }, w[] = { 92, 110, 126 };        /* right of them: the battery */
-    for (int i = 0; i < 3; i++) m.tab[i] = up_button(m.over, x[i] + UI_MORE, 8, w[i], 32, tabs[i], &m.tab_l[i], on_tab, (void *)(intptr_t)i);
-    m.head = up_text(m.over, 24, 54, 490 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
-    m.sub = up_text(m.over, 24, 78, 490 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
-    m.other = up_button(m.over, 668 + UI_MORE, 55, 114, 36, "", &m.other_l, on_other, NULL);
-    m.sort = up_button(m.over, 648 + UI_MORE, 55, 134, 36, "", &m.sort_l, on_sort, NULL);
-    m.say = up_text(m.over, 40, 230, 720 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
+    static const int16_t x[] = { 8, 164, 320 };
+    for (int i = 0; i < 3; i++) m.tab[i] = up_button(m.over, x[i], 54, 152, 38, tabs[i], &m.tab_l[i], on_tab, (void *)(intptr_t)i);
+    m.head = up_text(m.over, 16, 54, 304, &lv_font_montserrat_20, C_TEXT, "");
+    m.sub = up_text(m.over, 16, 78, 324, &lv_font_montserrat_14, C_MUTED, "");
+    lv_label_set_long_mode(m.sub, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(m.sub, 2 * lv_font_get_line_height(&lv_font_montserrat_14));
+    m.other = up_button(m.over, 356, 58, 116, 40, "", &m.other_l, on_other, NULL);
+    m.sort = up_button(m.over, 330, 100, 142, 40, "", &m.sort_l, on_sort, NULL);
+    m.say = up_text(m.over, 24, 260, 432, &lv_font_montserrat_20, C_MUTED, "");
     lv_obj_set_style_text_align(m.say, LV_TEXT_ALIGN_CENTER, 0);
-    up_list_init(&m.list, m.over, 8, 100, 784 + UI_MORE, 380, 56, fill);
-    up_list_two(&m.list);
+    up_list_init(&m.list, m.over, 8, 118, 464, UI_UP_H - 118, 56, fill);
     for (int i = 0; i < UL_ROWS; i++) {
         lv_obj_t *p = m.list.row[i];
         lv_obj_set_clickable(p, true);
         lv_obj_set_style_bg_color(p, lv_color_hex(0x2A2830), LV_STATE_PRESSED);
         lv_obj_add_event_cb(p, on_row, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        m.name[i] = up_text(p, 12, 4, 262 + UI_MORE / 2, &lv_font_montserrat_20, C_TEXT, "");
-        m.about[i] = up_text(p, 12, 29, 262 + UI_MORE / 2, &lv_font_montserrat_14, C_MUTED, "");
-        m.get[i] = up_button(p, 282 + UI_MORE / 2, 5, 101, 40, "", &m.get_l[i], on_get, (void *)(intptr_t)i);
+        m.name[i] = up_text(p, 12, 4, 335, &lv_font_montserrat_20, C_TEXT, "");
+        m.about[i] = up_text(p, 12, 29, 335, &lv_font_montserrat_14, C_MUTED, "");
+        m.get[i] = up_button(p, 355, 5, 101, 40, "", &m.get_l[i], on_get, (void *)(intptr_t)i);
     }
-    m.wifi = up_button(m.over, 310 + UI_MORE / 2, 290, 180, 44, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
-    m.copy = up_box(m.over, 0, 424, UI_W, 56, C_BAR, 0);
+    lv_label_set_long_mode(m.say, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(m.say, LV_SIZE_CONTENT);
+    m.wifi = up_button(m.over, 150, 360, 180, 44, LV_SYMBOL_WIFI "  WI-FI", NULL, on_wifi, NULL);
+    m.copy = up_box(m.over, 0, UI_UP_H - 56, UI_UP_W, 56, C_BAR, 0);
     m.bar = up_box(m.copy, 8, 0, 1, 3, C_AMBER, 0);
-    m.copy_l = up_text(m.copy, 24, 7, 630 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "");
-    m.copy_what = up_text(m.copy, 24, 32, 630 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
-    m.stop = up_button(m.copy, 668 + UI_MORE, 9, 114, 38, "STOP", &m.stop_l, on_stop, NULL);
+    m.copy_l = up_text(m.copy, 16, 7, 326, &lv_font_montserrat_20, C_TEXT, "");
+    m.copy_what = up_text(m.copy, 16, 32, 326, &lv_font_montserrat_14, C_MUTED, "");
+    m.stop = up_button(m.copy, 356, 9, 114, 38, "STOP", &m.stop_l, on_stop, NULL);
     m.was_yet = no_wifi_yet();
     m.timer = lv_timer_create(on_timer, 500, NULL);
     to_servers();

@@ -110,27 +110,27 @@ static void on_held(lv_event_t *e)
 }
 #endif
 
-void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
+void ui_next_create(lv_obj_t *window, int y, int w, lv_obj_t *bay, int card_w, int card_h)
 {
-    x.line = up_box(window, 0, y, 262 + UI_MORE, 50, lv_color_hex(0x0B0A0C), 0);
+    x.line = up_box(window, 0, y, w, 50, lv_color_hex(0x0B0A0C), 0);
     lv_obj_set_clickable(x.line, true);
     lv_obj_set_style_bg_color(x.line, C_LINE, LV_STATE_PRESSED);
     lv_obj_add_event_cb(x.line, on_toggle, LV_EVENT_CLICKED, NULL);
-    x.what = up_text(x.line, 14, 5, 214 + UI_MORE, F14, C_AMBER3, "");
-    x.song = up_text(x.line, 14, 22, 236 + UI_MORE, F20, C_AMBER, "");
-    up_text(x.line, 236 + UI_MORE, 5, 0, F14, C_AMBER3, LV_SYMBOL_LIST);
+    x.what = up_text(x.line, 14, 5, w - 48, F14, C_AMBER3, "");
+    x.song = up_text(x.line, 14, 22, w - 26, F20, C_AMBER, "");
+    up_text(x.line, w - 26, 5, 0, F14, C_AMBER3, LV_SYMBOL_LIST);
     lv_obj_set_hidden(x.line, true);
 
-    x.card = up_box(bay, 0, 0, 484, 312, C_CARD, 10);
+    x.card = up_box(bay, 0, 0, card_w, card_h, C_CARD, 10);
     lv_obj_set_clickable(x.card, true);          /* the cassette below has a tap of its own */
     up_text(x.card, 14, 11, 0, F20, C_INK, "THIS TAPE");
-    x.about = up_text(x.card, 136, 16, 292, F14, C_PENCIL, "");
-    lv_obj_t *l, *c = up_button(x.card, 432, 2, 48, 38, LV_SYMBOL_CLOSE, &l, on_toggle, NULL);
+    x.about = up_text(x.card, 136, 16, card_w - 192, F14, C_PENCIL, "");
+    lv_obj_t *l, *c = up_button(x.card, card_w - 52, 2, 48, 38, LV_SYMBOL_CLOSE, &l, on_toggle, NULL);
     lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(c, 0, 0);
     lv_obj_set_style_text_color(l, C_INK, 0);
-    up_box(x.card, 0, 42, 484, 3, lv_color_hex(0xE0533D), 0);
-    up_list_init(&x.list, x.card, 0, 46, 484, 258, 50, fill);
+    up_box(x.card, 0, 42, card_w, 3, lv_color_hex(0xE0533D), 0);
+    up_list_init(&x.list, x.card, 0, 46, card_w, card_h - 54, 50, fill);
     /* where in the tape this is: a bar at the right edge, as long as the part that shows is of the whole, there while it is scrolled */
     lv_obj_set_scrollbar_mode(x.list.box, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_style_bg_color(x.list.box, C_AMBER, LV_PART_SCROLLBAR);
@@ -155,8 +155,8 @@ void ui_next_create(lv_obj_t *window, int y, lv_obj_t *bay)
         lv_obj_add_event_cb(r, on_held, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)i);
 #endif
         x.r[i].no = up_text(r, 12, 28, 40, F14, C_PENCIL, "");
-        x.r[i].title = up_text(r, 12, 4, 218, F20, C_INK, "");
-        x.r[i].sub = up_text(r, 52, 28, 178, up_font_14(), C_PENCIL, "");
+        x.r[i].title = up_text(r, 12, 4, card_w / 2 - 24, F20, C_INK, "");
+        x.r[i].sub = up_text(r, 52, 28, card_w / 2 - 64, up_font_14(), C_PENCIL, "");
     }
     lv_obj_set_hidden(x.card, true);
     x.stale = true;

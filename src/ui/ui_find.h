@@ -16,3 +16,4 @@ void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
 void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */
 void      ui_find_library_changed(void);
+void      ui_find_note(const char *msg);             /* over the player for some seconds */

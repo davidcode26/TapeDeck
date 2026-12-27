@@ -30,7 +30,7 @@ static uint64_t s_bytes;
 static CFAbsoluteTime s_said;
 static void (^s_done)(bool all);                        /* told when a run ends */
 
-static void note(const char *m) { if (mac_ready) ui_note(m); }       /* started by iOS in the background, the deck may not be up */
+static void note(const char *m) { if (mac_ready) ui_flash(m); }       /* started by iOS in the background, the deck may not be up */
 static CFAbsoluteTime s_scanned;
 static void scan(void) { if (mac_ready) { s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
 /* Asks iOS to start the app again for this when the iPhone is on the charger and has a network: when, and for how long, is its choice */

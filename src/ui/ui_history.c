@@ -18,7 +18,7 @@
 #define C_TEXT   lv_color_hex(0xE9E4DA)
 #define C_AMBER  lv_color_hex(0xFFB547)
 #define C_AMBER3 lv_color_hex(0xB98535)
-#define C_SERVED lv_color_hex(0xCFE0EE)      /* as in ui_browse.c */
+#define C_SERVED lv_color_hex(0xCFE0EE)      /* of a server or another Tape Deck */
 #define C_PAPER  lv_color_hex(0xF7F1E1)
 #define C_EDGE   lv_color_hex(0xD8CDB4)      /* the pages underneath */
 #define C_RULE   lv_color_hex(0xBFD0DE)      /* ruled lines */
@@ -31,10 +31,20 @@
 #define C_LEATHER lv_color_hex(0x5C2E1B)
 #define C_STITCH lv_color_hex(0xB07B4F)
 
-#define CELL_W   58
-#define CELL_H   48
-#define ROWS     8                           /* recycled diary lines */
+#define CELL_W   64
+#define CELL_H   44
+#define CAL_W    (12 + 7 * CELL_W)
+#define CAL_H    374
+#define BOOK_Y   458                         /* the diary, below the calendar */
+#define PAGE_W   (UI_UP_W - 32)
 #define ROW_H    48
+#define LIST_H   (UI_UP_H - BOOK_Y - 6 - 20 - 62)
+#define LINES    (LIST_H / ROW_H)            /* of the list, in view */
+#ifdef TD_ANY_WIDTH
+#define ROWS     13                          /* recycled diary lines: LINES and two more */
+#else
+#define ROWS     8
+#endif
 #define YEAR_MIN 2025
 #define YEAR_MAX 2099
 
@@ -171,8 +181,8 @@ static void now_line(line_t *r)
     char t[16], sub[TD_META_STR + 40];
     lv_obj_set_hidden(r->pen, true);
     lv_obj_set_hidden(r->rec, true);
-    lv_obj_set_width(r->title, UI_MORE + 228);
-    lv_obj_set_width(r->sub, UI_MORE + 228);
+    lv_obj_set_width(r->title, PAGE_W - 94);
+    lv_obj_set_width(r->sub, PAGE_W - 94);
     clock_time(t, sizeof t, h.now.at);
     ui_label(r->time, t);
     ui_label(r->title, h.now.title);
@@ -181,7 +191,7 @@ static void now_line(line_t *r)
     lv_obj_set_style_text_color(r->title, C_REC, 0);
 }
 
-static uint32_t page_lines(uint32_t n) { return n < 6 ? 6 : n; }          /* rule the page to the bottom */
+static uint32_t page_lines(uint32_t n) { return n < (uint32_t)LINES ? (uint32_t)LINES : n; }          /* rule the page to the bottom */
 
 /* On blue paper, as in the library: it is on another Tape Deck or a music server. Paler: and that isn't here now */
 static void paper(line_t *r, uint32_t id)
@@ -215,8 +225,8 @@ static void diary_lines(void)
         paper(r, id);
         const bool added = there && m->e[first + r->i].kind == HIST_ADDED, pen = there && !added && ui_name_can(id);
         lv_obj_set_hidden(r->pen, !pen);
-        lv_obj_set_width(r->title, UI_MORE + (pen ? 186 : 228));
-        lv_obj_set_width(r->sub, UI_MORE + (pen ? 186 : 228));
+        lv_obj_set_width(r->title, PAGE_W - (pen ? 136 : 94));
+        lv_obj_set_width(r->sub, PAGE_W - (pen ? 136 : 94));
         const bool blue = added || (there && is_new(&m->e[first + r->i]));    /* what came that day, also where it was played */
         lv_obj_set_hidden(r->rec, !there || !(blue || m->e[first + r->i].kind & HIST_RECORDED));
         if (!there) continue;                               /* an empty ruled line */
@@ -280,7 +290,7 @@ static void on_recent(lv_event_t *e) { (void)e; h.latest = !h.latest; diary_show
 
 static void play_these(td_list_req_t *r)
 {
-    if (!r->n) ui_label(h.sum_l, "None of them are in the library now");
+    if (!r->n) ui_label(h.sum_l, "None are in the library now");
     if (!r->n || td_post(TD_EVT_UI_PLAY_LIST, r, sizeof *r) != ESP_OK) free(r->ids);
 }
 
@@ -476,7 +486,7 @@ static void on_back(lv_event_t *e)
 {
     (void)e;
     const deck_state_t st = app_state_get();                 /* while it records there is no library */
-    td_post(h.library && st != DECK_REC_STANDBY && st != DECK_RECORDING && st != DECK_REC_PAUSED ? TD_EVT_UI_BROWSE : TD_EVT_UI_DECK, NULL, 0);
+    td_post(h.library && st != DECK_REC_STANDBY && st != DECK_RECORDING && st != DECK_REC_PAUSED ? TD_EVT_UI_FIND : TD_EVT_UI_DECK, NULL, 0);
 }
 
 static void on_onoff(lv_event_t *e)
@@ -548,7 +558,7 @@ void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() 
 void ui_history_open(bool library)
 {
     h.library = library;
-    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  LIBRARY" : "DECK");
+    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  SEARCH" : "DECK");
     lv_obj_set_hidden(h.back_tape, library);
     lv_obj_set_style_translate_x(h.back_l, library ? 0 : 15, 0);
     struct tm t;
@@ -567,19 +577,19 @@ void ui_history_open(bool library)
 /* ---- build ------------------------------------------------------------------------------------------------- */
 static void build_calendar(void)
 {
-    for (int i = 2; i; i--) box(h.scr, 14 + i * 3, 74 + i * 3, 418, 398, i == 2 ? lv_color_hex(0xBDB197) : C_EDGE, 3);
-    lv_obj_t *p = box(h.scr, 14, 74, 418, 398, C_PAPER, 3);
-    lv_obj_t *head = box(p, 0, 0, 418, 54, C_BINDER, 3);
+    for (int i = 2; i; i--) box(h.scr, 7 + i * 3, 68 + i * 3, CAL_W, CAL_H, i == 2 ? lv_color_hex(0xBDB197) : C_EDGE, 3);
+    lv_obj_t *p = box(h.scr, 7, 68, CAL_W, CAL_H, C_PAPER, 3);
+    lv_obj_t *head = box(p, 0, 0, CAL_W, 54, C_BINDER, 3);
     button(head, 2, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_PREV, NULL, on_turn, (void *)-12);
     button(head, 48, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_LEFT, NULL, on_turn, (void *)-1);
-    button(head, 326, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_RIGHT, NULL, on_turn, (void *)1);
-    button(head, 372, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_NEXT, NULL, on_turn, (void *)12);
-    h.month_l = text(head, 92, 14, 168, &lv_font_montserrat_28, C_PAPER, LV_TEXT_ALIGN_CENTER, "");
-    h.year_l = text(head, 262, 20, 62, &lv_font_montserrat_20, lv_color_hex(0xF3C9BF), LV_TEXT_ALIGN_LEFT, "");
+    button(head, CAL_W - 92, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_RIGHT, NULL, on_turn, (void *)1);
+    button(head, CAL_W - 46, 10, 44, 42, C_BINDER, C_PAPER, &lv_font_montserrat_20, LV_SYMBOL_NEXT, NULL, on_turn, (void *)12);
+    h.month_l = text(head, 104, 14, 176, &lv_font_montserrat_28, C_PAPER, LV_TEXT_ALIGN_CENTER, "");
+    h.year_l = text(head, 286, 20, 62, &lv_font_montserrat_20, lv_color_hex(0xF3C9BF), LV_TEXT_ALIGN_LEFT, "");
     /* the wire binding */
-    for (int i = 0; i < 17; i++) {
-        box(h.scr, 29 + i * 24, 78, 8, 8, lv_color_hex(0x3A0F0D), LV_RADIUS_CIRCLE);
-        lv_obj_t *w = box(h.scr, 31 + i * 24, 60, 4, 23, lv_color_hex(0xC9C7CE), 2);
+    for (int i = 0; i < 18; i++) {
+        box(h.scr, 29 + i * 24, 72, 8, 8, lv_color_hex(0x3A0F0D), LV_RADIUS_CIRCLE);
+        lv_obj_t *w = box(h.scr, 31 + i * 24, 54, 4, 23, lv_color_hex(0xC9C7CE), 2);
         lv_obj_set_style_border_width(w, 1, 0);
         lv_obj_set_style_border_side(w, LV_BORDER_SIDE_RIGHT, 0);
         lv_obj_set_style_border_color(w, lv_color_hex(0x77757E), 0);
@@ -606,23 +616,23 @@ static void build_calendar(void)
     lv_obj_set_style_bg_opa(h.circle, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(h.circle, 3, 0);
     lv_obj_set_style_border_color(h.circle, lv_color_hex(0xD2352C), 0);
-    h.total = text(p, 14, 372, 280, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
-    h.extra = button(p, 304, 367, 108, 28, C_MARKER, C_INK, &lv_font_montserrat_14, "", &h.extra_l, on_extra, NULL);
+    h.total = text(p, 14, 348, 320, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+    h.extra = button(p, CAL_W - 114, 343, 108, 28, C_MARKER, C_INK, &lv_font_montserrat_14, "", &h.extra_l, on_extra, NULL);
 }
 
 static void build_diary(void)
 {
-    lv_obj_t *cover = box(h.scr, 446, 58, 344 + UI_MORE, 416, C_LEATHER, 10);
-    lv_obj_t *st = box(cover, 4, 4, 336 + UI_MORE, 408, C_LEATHER, 8);             /* stitching */
+    lv_obj_t *cover = box(h.scr, 6, BOOK_Y, PAGE_W + 20, UI_UP_H - BOOK_Y - 6, C_LEATHER, 10);
+    lv_obj_t *st = box(cover, 4, 4, PAGE_W + 12, LIST_H + 74, C_LEATHER, 8);             /* stitching */
     lv_obj_set_style_border_width(st, 1, 0);
     lv_obj_set_style_border_color(st, C_STITCH, 0);
-    box(cover, 13, 13, 322 + UI_MORE, 394, C_EDGE, 3);
-    lv_obj_t *p = box(cover, 10, 10, 322 + UI_MORE, 394, C_PAPER, 3);
-    h.day_l = text(p, 14, 10, 268 + UI_MORE, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
-    h.sum_l = text(p, 14, 36, 286 + UI_MORE, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
-    box(p, 0, 58, 322 + UI_MORE, 2, lv_color_hex(0xE58A84), 0);
+    box(cover, 13, 13, PAGE_W, LIST_H + 62, C_EDGE, 3);
+    lv_obj_t *p = box(cover, 10, 10, PAGE_W, LIST_H + 62, C_PAPER, 3);
+    h.day_l = text(p, 14, 10, PAGE_W - 188, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
+    h.sum_l = text(p, 14, 36, PAGE_W - 188, &lv_font_montserrat_14, C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+    box(p, 0, 58, PAGE_W, 2, lv_color_hex(0xE58A84), 0);
 
-    h.list = box(p, 0, 60, 322 + UI_MORE, 6 * ROW_H, C_PAPER, 0);
+    h.list = box(p, 0, 60, PAGE_W, LIST_H, C_PAPER, 0);
     lv_obj_set_scrollable(h.list, true);
     lv_obj_set_clickable(h.list, true);
     lv_obj_set_scroll_dir(h.list, LV_DIR_VER);
@@ -630,7 +640,7 @@ static void build_diary(void)
     h.space = box(h.list, 0, 0, 1, 1, C_PAPER, 0);
     for (int i = 0; i < ROWS; i++) {
         line_t *r = &h.r[i];
-        r->row = box(h.list, 0, 0, 322 + UI_MORE, ROW_H, C_PAPER, 0);
+        r->row = box(h.list, 0, 0, PAGE_W, ROW_H, C_PAPER, 0);
         lv_obj_set_style_bg_color(r->row, lv_color_hex(0xEDE3CA), LV_STATE_PRESSED);
         lv_obj_set_style_border_width(r->row, 1, 0);
         lv_obj_set_style_border_side(r->row, LV_BORDER_SIDE_BOTTOM, 0);
@@ -642,22 +652,19 @@ static void build_diary(void)
         r->rec = box(r->row, 32, 26, 42, 17, C_REC, 3);
         r->rec_l = text(r->rec, 0, 0, 0, &lv_font_montserrat_14, C_PAPER, LV_TEXT_ALIGN_CENTER, "REC");
         lv_obj_center(r->rec_l);
-        r->title = text(r->row, 86, 3, 228 + UI_MORE, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
-        r->sub = text(r->row, 86, 27, 228 + UI_MORE, up_font_14(), C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
-        r->pen = box(r->row, 276 + UI_MORE, 0, 46, ROW_H - 1, C_PAPER, 0);
+        r->title = text(r->row, 86, 3, PAGE_W - 94, &lv_font_montserrat_20, C_INK, LV_TEXT_ALIGN_LEFT, "");
+        r->sub = text(r->row, 86, 27, PAGE_W - 94, up_font_14(), C_PENCIL, LV_TEXT_ALIGN_LEFT, "");
+        r->pen = box(r->row, PAGE_W - 46, 0, 46, ROW_H - 1, C_PAPER, 0);
         lv_obj_set_style_bg_color(r->pen, C_MARKER, LV_STATE_PRESSED);
         lv_obj_set_clickable(r->pen, true);
         lv_obj_add_event_cb(r->pen, on_pen, LV_EVENT_CLICKED, r);
         lv_obj_center(text(r->pen, 0, 0, 0, &lv_font_montserrat_20, C_PENCIL, LV_TEXT_ALIGN_CENTER, LV_SYMBOL_EDIT));
     }
-    h.blank = text(p, 86, 74, 228 + UI_MORE, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
-    h.play = button(p, 14, 354, 166, 34, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  PLAY THIS DAY", NULL, on_play, NULL);
-    h.recent = button(p, 204 + UI_MORE, 354, 104, 34, C_PAPER, C_PENCIL, &lv_font_montserrat_14, "RECENT", &h.recent_l, on_recent, NULL);
+    h.blank = text(p, 86, 74, PAGE_W - 94, &lv_font_montserrat_20, C_FADED, LV_TEXT_ALIGN_LEFT, "Nothing written");
+    h.play = button(p, PAGE_W - 168, 11, 72, 38, C_INK, C_PAPER, &lv_font_montserrat_14, LV_SYMBOL_PLAY "  DAY", NULL, on_play, NULL);
+    h.recent = button(p, PAGE_W - 90, 11, 80, 38, C_PAPER, C_PENCIL, &lv_font_montserrat_14, "RECENT", &h.recent_l, on_recent, NULL);
     lv_obj_set_style_border_width(h.recent, 1, 0);
     lv_obj_set_style_border_color(h.recent, C_FADED, 0);
-    /* ribbon bookmark */
-    box(h.scr, 754 + UI_MORE, 54, 14, 58, lv_color_hex(0xB3231D), 0);
-    box(h.scr, 764 + UI_MORE, 54, 4, 58, lv_color_hex(0x8C1A15), 0);
 }
 
 lv_obj_t *ui_history_create(void)
@@ -665,10 +672,10 @@ lv_obj_t *ui_history_create(void)
     h.scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(h.scr, C_FACE, 0);
     lv_obj_set_scrollable(h.scr, false);
-    lv_obj_t *bar = box(h.scr, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = box(h.scr, 0, 0, UI_UP_W, 48, C_BAR, 0);
     h.back_tape = up_tape_icon(deck_button(bar, 8, 8, 104, 32, "DECK", &h.back_l, on_back, NULL), h.back_l);
     text(bar, 128, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_TEXT_ALIGN_LEFT, "HISTORY");
-    h.onoff = deck_button(bar, 590 + UI_MORE, 8, 160, 32, "", &h.onoff_l, on_onoff, NULL);
+    h.onoff = deck_button(bar, 280, 8, 150, 32, "", &h.onoff_l, on_onoff, NULL);
     build_calendar();
     build_diary();
 
@@ -720,22 +727,23 @@ void ui_clock_open(lv_obj_t *screen)
     struct tm t = { .tm_year = 126, .tm_mon = 0, .tm_mday = 1, .tm_hour = 12 };
     today(&t);
     k.v[0] = t.tm_mon + 1; k.v[1] = t.tm_mday; k.v[2] = t.tm_year + 1900; k.v[3] = t.tm_hour; k.v[4] = t.tm_min;
-    k.over = box(screen, 0, 0, UI_W, 480, lv_color_black(), 0);
+    k.over = box(screen, 0, 0, UI_UP_W, UI_UP_H, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(k.over, LV_OPA_60, 0);
     lv_obj_set_clickable(k.over, true);
-    lv_obj_t *p = box(k.over, 110 + UI_MORE / 2, 80, 580, 320, C_LEATHER, 10);
-    text(p, 0, 16, 580, &lv_font_montserrat_20, C_PAPER, LV_TEXT_ALIGN_CENTER, "What day is it?");
+    lv_obj_t *p = box(k.over, 8, (UI_UP_H - 320) / 2, 464, 320, C_LEATHER, 10);
+    text(p, 0, 16, 464, &lv_font_montserrat_20, C_PAPER, LV_TEXT_ALIGN_CENTER, "What day is it?");
+    static const int xs[] = { 10, 102, 170, 262, 374 }, ws[] = { 88, 64, 88, 108, 80 };
     for (int i = 0; i < 5; i++) {
-        int x = 20 + i * 109;
-        lv_obj_t *up = button(p, x, 52, 104, 48, C_LEATHER, C_PAPER, &lv_font_montserrat_28, LV_SYMBOL_UP, NULL, on_step, (void *)(intptr_t)(i * 2));
-        lv_obj_t *c = box(p, x, 104, 104, 76, C_PAPER, 4);
-        box(c, 0, 38, 104, 1, C_EDGE, 0);
-        k.val[i] = text(c, 0, 22, 104, &lv_font_montserrat_28, C_INK, LV_TEXT_ALIGN_CENTER, "");
-        lv_obj_t *dn = button(p, x, 184, 104, 48, C_LEATHER, C_PAPER, &lv_font_montserrat_28, LV_SYMBOL_DOWN, NULL, on_step, (void *)(intptr_t)(i * 2 + 1));
+        const int x = xs[i], w = ws[i];
+        lv_obj_t *up = button(p, x, 52, w, 48, C_LEATHER, C_PAPER, &lv_font_montserrat_28, LV_SYMBOL_UP, NULL, on_step, (void *)(intptr_t)(i * 2));
+        lv_obj_t *c = box(p, x, 104, w, 76, C_PAPER, 4);
+        box(c, 0, 38, w, 1, C_EDGE, 0);
+        k.val[i] = text(c, 0, 22, w, &lv_font_montserrat_28, C_INK, LV_TEXT_ALIGN_CENTER, "");
+        lv_obj_t *dn = button(p, x, 184, w, 48, C_LEATHER, C_PAPER, &lv_font_montserrat_28, LV_SYMBOL_DOWN, NULL, on_step, (void *)(intptr_t)(i * 2 + 1));
         lv_obj_add_event_cb(up, on_step, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)(i * 2));
         lv_obj_add_event_cb(dn, on_step, LV_EVENT_LONG_PRESSED_REPEAT, (void *)(intptr_t)(i * 2 + 1));
     }
-    button(p, 110, 252, 170, 48, C_STITCH, C_PAPER, &lv_font_montserrat_20, "CANCEL", NULL, on_cancel, NULL);
-    button(p, 300, 252, 170, 48, C_BINDER, C_PAPER, &lv_font_montserrat_20, "SET", NULL, on_set, NULL);
+    button(p, 52, 252, 170, 48, C_STITCH, C_PAPER, &lv_font_montserrat_20, "CANCEL", NULL, on_cancel, NULL);
+    button(p, 242, 252, 170, 48, C_BINDER, C_PAPER, &lv_font_montserrat_20, "SET", NULL, on_set, NULL);
     clock_vals();
 }

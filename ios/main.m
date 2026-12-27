@@ -157,6 +157,16 @@ void ios_start(void)
     const CGSize s = self.bounds.size;
     if ((s.width <= s.height) != mac_up) return;        /* it is still being turned */
     const UIEdgeInsets in = self.safeAreaInsets;
+    if (!s_wide) {                                      /* the first time, which is upright: what there will be lying on its side, too */
+        const CGFloat length = MAX(s.width, s.height), breadth = MIN(s.width, s.height), camera = mac_up ? in.top : MAX(in.left, in.right);
+        const int w = (int)(480 * (length - 2 * camera) / breadth) & ~1;
+        ui_tall = tall_for(length, breadth, camera);
+        ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
+        s_wide = true;
+        [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
+        fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide, and %d high when it is upright\n", length, breadth, camera, ui_width, ui_tall);
+    }
+    [self begin];
     if (mac_up) {                                       /* the same upright: as wide as the screen, and above and below its outermost lines go on */
         const CGFloat room = s.height - in.top - in.bottom, k = MIN(s.width / LCD_W, room / LCD_H), w = LCD_W * k, h = LCD_H * k, x = (s.width - w) / 2, y = in.top + (room - h) / 2;
         _mid.frame = CGRectMake(x, y, w, h);
@@ -167,25 +177,20 @@ void ios_start(void)
         return;
     }
     const CGFloat room = s.width - 2 * MAX(in.left, in.right);
-    if (!s_wide) {
-        const int w = (int)(LCD_H * room / s.height) & ~1;
-        ui_tall = tall_for(s.width, s.height, MAX(in.left, in.right));
-        ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
-        s_wide = true;
-        [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
-    }
     const CGFloat k = MIN(s.height / LCD_H, room / ui_width), w = ui_width * k, h = LCD_H * k, x = (s.width - w) / 2, y = (s.height - h) / 2;
     _mid.frame = CGRectMake(x, y, w, h);
     _left.frame = CGRectMake(0, y, x, h);
     _right.frame = CGRectMake(x + w, y, s.width - x - w, h);
     _left.contentsRect = CGRectMake(0, 0, 1.0 / ui_width, 1);
     _right.contentsRect = CGRectMake(1 - 1.0 / ui_width, 0, 1.0 / ui_width, 1);
+}
+- (void)begin
+{
     if (_started) return;
     _started = true;
     CADisplayLink *l = [CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)];
     l.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
     [l addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide, and %d high when it is upright\n", s.width, s.height, MAX(in.left, in.right), ui_width, ui_tall);
     start_deck();
     if (!ios_new) return;                               /* the first time, what this is */
     [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {

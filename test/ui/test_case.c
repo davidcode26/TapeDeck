@@ -137,7 +137,7 @@ int main(void)
     /* the tape ends while it is open */
     play(3, true); run(300);
     shot("deck_long_names");
-    tap(400, 130); run(500);
+    tap_on(ui_cassette_photo(u.cassette)); run(500);
     OK(ui_case_is_open());
     deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(500);
     OK(!ui_case_is_open() && !k.pic && k.art);            /* the tape stays in the deck */
@@ -177,7 +177,7 @@ int main(void)
     /* and for whatever else is on: a recording, the radio, or an empty deck */
     ui_set_state(DECK_RECORDING); OK(!k.art); art("sunset"); run(300);
     shot("deck_recording");
-    tap(400, 130); run(900);
+    tap_on(ui_cassette_photo(u.cassette)); run(900);
     OK(ui_case_is_open() && !strcmp(lv_label_get_text(k.text), "RECORDING"));
     shot("case_recording");
     const int rec_ff = s_keys[TD_KEY_FF], rec_rew = s_keys[TD_KEY_REW];
@@ -187,7 +187,7 @@ int main(void)
     tap(400, 200); run(900); OK(!ui_case_is_open());
     const uint32_t had = u.song_id;
     u.song_id = LIB_NONE; ui_set_state(DECK_STOPPED); art(NULL); run(300);
-    tap(400, 130); run(900);
+    tap_on(ui_cassette_photo(u.cassette)); run(900);
     OK(ui_case_is_open());
     shot("case_empty");
     tap(400, 200); run(900); OK(!ui_case_is_open());
@@ -195,7 +195,7 @@ int main(void)
 
     /* opened and closed at every moment */
     ui_set_state(DECK_PLAYING);
-    for (int i = 0; i < 30; i++) { play((uint32_t)i % 4, true); run(60); tap(400, 130); run(i * 17 % 500); tap(400, 200); run(i * 29 % 400); }
+    for (int i = 0; i < 30; i++) { play((uint32_t)i % 4, true); run(60); tap_on(ui_cassette_photo(u.cassette)); run(i * 17 % 500); tap(400, 200); run(i * 29 % 400); }
     run(1000); ui_show_deck(); run(500);
     OK(!k.pic);
 

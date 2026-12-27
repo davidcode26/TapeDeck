@@ -33,6 +33,11 @@
 #define HEAD_MOST (8 + 4 * 50)                                   /* four lines of filters */
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
+#ifdef TD_ON_A_PHONE
+#define NO_SONGS "No songs yet. Import a folder of them (DECK, then the gear), or record some with REC on the deck."
+#else
+#define NO_SONGS "No songs yet. Press REC on the deck, connect your phone to \"Tape Deck\" and play something, or copy music to TapeDeck/Library on the SD card from a computer."
+#endif
 #define PLAY_H 52                                            /* the player */
 #define ROW_H  58                                            /* a song */
 #define HEAD_H 64
@@ -1444,7 +1449,7 @@ static void on_back(lv_event_t *e)
     }
 }
 static void on_fresh(lv_event_t *e) { (void)e; search(NULL, 0, 0); }
-static void on_library(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_BROWSE, NULL, 0); }
+static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
 
 /* ---- the filters over the list ---- */
 static void on_play_all(lv_event_t *e) { (void)e; play_group(&s.root); }
@@ -1504,7 +1509,10 @@ static void bar(void)
     }
     s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
     if (blank()) {
-        lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, "Choose something from ADD to begin.");
+        lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, library_count() ? "Choose something from ADD to begin." : NO_SONGS);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(l, FW - 16);
+        lv_obj_set_height(l, LV_SIZE_CONTENT);
         lv_obj_set_style_pad_top(l, 13, 0);
     }
     lv_obj_set_height(s.head, LV_SIZE_CONTENT);
@@ -1843,6 +1851,28 @@ void ui_find_open(void)
     ui_find_modes();
 }
 
+/* what the deck has to say while one looks here */
+static lv_obj_t *s_note;
+static void note_over(lv_timer_t *t) { lv_timer_pause(t); if (s_note) lv_obj_delete(s_note); s_note = NULL; }
+void ui_find_note(const char *msg)
+{
+    if (s_note) lv_obj_delete(s_note);
+    s_note = up_box(s.scr, 8, 0, FW - 16, 40, C_BAR, 6);
+    lv_obj_set_style_border_width(s_note, 1, 0);
+    lv_obj_set_style_border_color(s_note, C_AMBER3, 0);
+    lv_obj_t *l = up_text(s_note, 12, 10, FW - 40, F14, C_AMBER, msg);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(l, LV_SIZE_CONTENT);
+    lv_obj_update_layout(l);
+    const int h = lv_obj_get_height(l) + 22;
+    lv_obj_set_height(s_note, h);
+    lv_obj_set_y(s_note, FH - PLAY_H - 6 - h);
+    static lv_timer_t *t;
+    if (!t) t = lv_timer_create(note_over, 5000, NULL);
+    lv_timer_resume(t);
+    lv_timer_reset(t);
+}
+
 lv_obj_t *ui_find_create(void)
 {
     s.song = s.part_of = LIB_NONE;
@@ -1868,8 +1898,8 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_scroll_dir(s.head, LV_DIR_VER);
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
-    up_button(b, 8, 4, 104, 40, LV_SYMBOL_LEFT "  LIBRARY", NULL, on_library, NULL);
     lv_obj_t *l;
+    up_tape_icon(up_button(b, 8, 4, 104, 40, "DECK", &l, on_deck, NULL), l);
     s.back = up_button(b, 118, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
     lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
     lv_obj_t *undo = lv_image_create(s.back);

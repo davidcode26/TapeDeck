@@ -52,7 +52,7 @@ run() # test_$1.c, $2.c for what is called and not needed, and the objects
 }
 set --
 for f in ui_cassette ui_details ui_lyrics ui_next ui_parts ui_stripes ui_text ui_marker_15 ui_marker_17 ui_marker_22 ui_marker_28 ui_marker_40 artwork stripes lyrics; do set -- "$@" "$OUT/o/$f.o"; done
-TESTS="case words"; PAGES="deck library find history settings radio workbench"
+TESTS="case words"; PAGES="deck song find history settings radio workbench"
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 if [ "$(uname)" = Darwin ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)

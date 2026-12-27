@@ -80,7 +80,7 @@ static int again(void)
     history_init(TD_ROOT); thumbs_init(TD_ROOT); labels_init(TD_ROOT "/labels.txt"); hist_test_now = NOON;
     NEED(ui_init() == ESP_OK); ui_show_deck(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(500);
     NEED(sounds_open(TD_ROOT)); filters_init(TD_ROOT); fits_init(TD_ROOT);
-    ui_show_browse(); run(500); tap_text("SEARCH"); answers(); run(500); covers(); shot("search_restarted");
+    ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
     tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Sad") && sees("By artist")); tap_text("CLOSE");
     tap_text("NEW"); answers(); OK(sees("Choose something from ADD to begin."));
@@ -107,7 +107,7 @@ int main(int n_, char **v_)
     for (uint32_t i = 0, id; i < 8; i++) { lib_track_t t; NEED(library_at(i, &t)); id = t.id; if (id < s_first) heard(id, -1); }
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
-    ui_show_browse(); run(500); shot("search_button"); tap_text("SEARCH"); run(500); shot("search_empty"); OK(s_w == 480);
+    ui_show_deck(); run(500); shot("search_button"); tap_text("SEARCH"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
     OK(sees("Choose something from ADD to begin.") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
@@ -191,7 +191,8 @@ int main(int n_, char **v_)
     /* ---- what is there when the deck goes off */
     add("Artist", "GROUP BY"); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_text("Parts"); answers(); shot("search_before2");
 
-    tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE)); ui_show_browse(); run(500); shot("search_left"); OK(s_w == W && sees("FILTER"));
+    tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); ui_show_deck_anim(); run(500); shot("search_left"); OK(s_w == 480 && sees("SEARCH"));
+    ui_show_find(); run(400); ui_flash("3 songs added"); run(200); shot("search_note"); OK(sees("3 songs added")); run(6000); OK(!sees("3 songs added"));
     if (done("find")) return 1;
     run(500); fflush(NULL);
     execv(v_[0], (char *[]){ v_[0], "again", NULL });

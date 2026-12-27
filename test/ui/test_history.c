@@ -44,7 +44,7 @@ int main(void)
     history_recorded(k[2].title, k[2].artist, k[2].album, k[2].path, 200000, 0);
     hist_test_now = NOON;
 
-    ui_show_history(); run(500); shot("hist_today"); OK(sees("DECK") && !sees("LIBRARY"));
+    ui_show_history(); run(500); shot("hist_today"); OK(sees("DECK") && !sees("SEARCH"));
     OK(sees("December") && sees("Tuesday, December 22") && sees("of music this month"));
     OK(sees(k[1].title) && sees("Lost Tape") && sees("REC"));
     const td_list_req_t *l = WITH(td_list_req_t);
@@ -53,14 +53,14 @@ int main(void)
     OK(sees("RECENT") && first_of("11:00 AM", "9:03 AM"));
     tap_text("RECENT"); shot("hist_morning_first"); OK(quiet() && first_of("9:03 AM", "11:00 AM"));
     tap_text("RECENT"); OK(first_of("11:00 AM", "9:03 AM"));
-    tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n == 3);       /* without the one that is gone */
+    tap_text(LV_SYMBOL_PLAY "  DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n == 3);       /* without the one that is gone */
     tap_text(k[1].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == k[1].id);
     tap_text("Lost Tape"); OK(quiet());
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
-    ui_show_browse(); run(500); ui_show_history(); run(500); shot("hist_from_library"); OK(!sees("DECK") && sees("LIBRARY"));      /* back to where it was opened */
-    tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE));
-    s_state = DECK_RECORDING; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK)); s_state = DECK_STOPPED;
-    ui_show_deck(); run(500); ui_show_history(); run(500); OK(sees("DECK") && !sees("LIBRARY"));
+    ui_show_find(); run(500); ui_show_history(); run(500); shot("hist_from_search"); OK(!sees("DECK") && sees("SEARCH"));      /* back to where it was opened */
+    tap_text("SEARCH"); OK(posted(TD_EVT_UI_FIND));
+    s_state = DECK_RECORDING; tap_text("SEARCH"); OK(posted(TD_EVT_UI_DECK)); s_state = DECK_STOPPED;
+    ui_show_deck(); run(500); ui_show_history(); run(500); OK(sees("DECK") && !sees("SEARCH"));
     ui_history_mark_playing(k[1].id); run(200); shot("hist_playing"); OK(sees(k[1].title) && sees("December"));
     ui_history_mark_playing(LIB_NONE);
 
@@ -106,7 +106,7 @@ int main(void)
     s_last = -1;
     tap_text("Off the Air"); OK(quiet());
     ui_show_history(); run(300);
-    tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == id && id != LIB_NONE);
+    tap_text(LV_SYMBOL_PLAY "  DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == id && id != LIB_NONE);
     /* one of another Tape Deck, which goes away meanwhile */
     extern _Bool s_reach;
     const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "From the Phone", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
@@ -116,7 +116,7 @@ int main(void)
     library_lend_begin(); library_lend_end();
     library_unserve(); ui_library_changed(); ui_show_history(); run(300); shot("hist_unserved");
     OK(sees("From the Cellar"));
-    tap_text("PLAY THIS DAY"); shot("hist_not_here"); OK(quiet() && sees("None of them are in the library now"));
+    tap_text(LV_SYMBOL_PLAY "  DAY"); shot("hist_not_here"); OK(quiet() && sees("None are in the library now"));
 
     /* the radio, recorded: one line that was heard and recorded, and the day plays the recording */
     const uint32_t taped = put("WNYC-FM 93.9/2026-12-22", "On the Tape", "WNYC-FM 93.9", "WNYC-FM 93.9", "Radio", 200, false, NULL);
@@ -127,7 +127,7 @@ int main(void)
     hist_test_now = NOON;
     ui_show_history(); run(300); shot("hist_radio_taped");
     OK(sees("On the Tape") && !seen("On the Tape", 1, true) && sees("REC") && sees("4 songs, 13 min") && sees("1 recorded"));
-    tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
+    tap_text(LV_SYMBOL_PLAY "  DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
 
     /* new on the card: a playlist on one line, a song alone on its own; not part of the day's music, but a tap plays them */
     hist_test_now = day + 11 * 3600 + 1800;
@@ -140,7 +140,7 @@ int main(void)
     s_last = -1;
     tap_text("Road Trip"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 3 && l->ids[0] == k[0].id && l->ids[2] == k[2].id && l->first == LIB_NONE);
     tap_text(k[3].title); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == k[3].id);
-    tap_text("PLAY THIS DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
+    tap_text(LV_SYMBOL_PLAY "  DAY"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 1 && l->ids[0] == taped);
     OK(history_clear());
     hist_test_now = NOON;
     history_added(k[0].title, k[0].artist, k[0].album, k[0].path, k[0].duration_ms, "Road Trip");
@@ -182,14 +182,14 @@ int main(void)
     s_last = -1;
     tap_text("Far 1"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n >= 2 && l->first == library_find(f[1].path));       /* on with what it came with */
     library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); ui_show_history(); run(300); s_last = -1;
-    tap_text("Distance"); OK(quiet() && sees("None of them are in the library now"));
+    tap_text("Distance"); OK(quiet() && sees("None are in the library now"));
     history_ids(NULL);
     OK(history_clear());
     hist_test_now = NOON;
     history_added(k[0].title, k[0].artist, k[0].album, k[0].path, k[0].duration_ms, "Road Trip");
     history_added(k[1].title, k[0].artist, k[1].album, k[1].path, k[1].duration_ms, "Road Trip");
     ui_show_history(); run(300); shot("hist_added_only");
-    OK(sees("Nothing played this month") && sees("2 added") && !sees("PLAY THIS DAY") && sees("2 songs  \xE2\x80\xA2  Bjork"));
+    OK(sees("Nothing played this month") && sees("2 added") && !sees(LV_SYMBOL_PLAY "  DAY") && sees("2 songs  \xE2\x80\xA2  Bjork"));
 
     /* heard nearby on the day it was added: its line doesn't say ADDED, only the one of the adding does */
     hist_test_now = NOON + 1200;
@@ -224,7 +224,7 @@ int main(void)
     hist_test_now = day + 14 * 3600;
     ui_show_history(); run(500); OK(sees("The Very Last"));
     tap_text("RECENT"); OK(!sees("The Very Last"));
-    lv_point_t in = { 600, 200 };
+    lv_point_t in = { 240, 620 };
     lv_obj_t *list = lv_indev_search_obj(lv_screen_active(), &in);
     while (list && !(lv_obj_is_scrollable(list) && lv_obj_get_scroll_bottom(list) > 0)) list = lv_obj_get_parent(list);
     NEED(list);

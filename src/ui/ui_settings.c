@@ -39,7 +39,7 @@ typedef struct {
     int32_t      values[6];
 } item_t;
 
-#define ROW  66                         /* a row, and what a group's name takes */
+#define ROW  62                         /* a row, and what a group's name takes */
 #define HEAD 46
 
 #define ERASE ((td_setting_t)0xFF)      /* no setting: asks, then erases */
@@ -207,14 +207,14 @@ static lv_obj_t *paper(lv_obj_t **over, const char *head, const char *text, lv_o
 {
     *over = lv_obj_create(s.scr);
     lv_obj_remove_style_all(*over);
-    lv_obj_set_size(*over, UI_W, 480);
+    lv_obj_set_size(*over, UI_UP_W, UI_UP_H);
     lv_obj_set_style_bg_color(*over, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(*over, LV_OPA_60, 0);
     lv_obj_set_clickable(*over, true);
     lv_obj_t *note = lv_obj_create(*over);
     lv_obj_remove_style_all(note);
-    lv_obj_set_pos(note, 190 + UI_MORE / 2, 140);
     lv_obj_set_size(note, 420, 200);
+    lv_obj_center(note);
     lv_obj_set_style_bg_color(note, C_NOTE, 0);
     lv_obj_set_style_bg_opa(note, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(note, 4, 0);
@@ -280,12 +280,12 @@ void ui_settings_update(const char *why_not)
     }
 }
 
-/* right of a text in the list */
+/* below a text in the list */
 static lv_obj_t *frame_button(int y, lv_event_cb_t cb, lv_obj_t **label)
 {
     lv_obj_t *b = lv_button_create(s.list);
-    lv_obj_set_pos(b, 524 + UI_MORE, y - 2);
-    lv_obj_set_size(b, 260, 56);
+    lv_obj_set_pos(b, 8, y);
+    lv_obj_set_size(b, 464, 50);
     lv_obj_set_style_bg_color(b, C_FACE, 0);
     lv_obj_set_style_border_width(b, 1, 0);
     lv_obj_set_style_border_color(b, C_AMBER3, 0);
@@ -304,23 +304,23 @@ lv_obj_t *ui_settings_create(void)
 
     lv_obj_t *bar = lv_obj_create(s.scr);
     lv_obj_remove_style_all(bar);
-    lv_obj_set_size(bar, UI_W, 48);
+    lv_obj_set_size(bar, UI_UP_W, 48);
     lv_obj_set_style_bg_color(bar, C_BAR, 0);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     lv_obj_t *back = lv_button_create(bar);
     lv_obj_set_pos(back, 8, 8);
-    lv_obj_set_size(back, 108, 32);
+    lv_obj_set_size(back, 90, 32);
     lv_obj_set_style_bg_color(back, C_FACE, 0);
     lv_obj_set_style_border_width(back, 1, 0);
     lv_obj_set_style_border_color(back, C_AMBER3, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
     { lv_obj_t *l = txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "DECK"); lv_obj_center(l); up_tape_icon(back, l); }
-    txt(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
+    txt(bar, 108, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
 
     lv_obj_t *wb = lv_button_create(bar);
-    lv_obj_set_pos(wb, 590 + UI_MORE, 8);
-    lv_obj_set_size(wb, 160, 32);
+    lv_obj_set_pos(wb, 290, 8);
+    lv_obj_set_size(wb, 146, 32);
     lv_obj_set_style_bg_color(wb, C_FACE, 0);
     lv_obj_set_style_border_width(wb, 1, 0);
     lv_obj_set_style_border_color(wb, C_AMBER3, 0);
@@ -328,14 +328,14 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_add_event_cb(wb, on_bench, LV_EVENT_CLICKED, NULL);
     lv_obj_center(txt(wb, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_EDIT "  WORKBENCH"));
 #ifdef TD_ABOUT
-    lv_obj_t *ab = up_button(bar, 462 + UI_MORE, 8, 120, 32, "ABOUT", NULL, on_about, NULL);
+    lv_obj_t *ab = up_button(bar, 212, 8, 72, 32, "ABOUT", NULL, on_about, NULL);
     lv_obj_set_style_radius(ab, lv_obj_get_style_radius(wb, 0), 0);
 #endif
 
     s.list = lv_obj_create(s.scr);
     lv_obj_remove_style_all(s.list);
     lv_obj_set_pos(s.list, 0, 48);
-    lv_obj_set_size(s.list, UI_W, 432);
+    lv_obj_set_size(s.list, UI_UP_W, UI_UP_H - 48);
     lv_obj_set_scroll_dir(s.list, LV_DIR_VER);
 
     int y = 10;
@@ -345,7 +345,7 @@ lv_obj_t *ui_settings_create(void)
         lv_obj_t *row = lv_obj_create(s.list);
         lv_obj_remove_style_all(row);
         lv_obj_set_pos(row, 8, y);
-        lv_obj_set_size(row, 784 + UI_MORE, ROW);
+        lv_obj_set_size(row, 464, ROW);
         lv_obj_set_style_bg_color(row, C_ROW, 0);
         lv_obj_set_style_bg_color(row, lv_color_hex(0x2A2830), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
@@ -353,37 +353,39 @@ lv_obj_t *ui_settings_create(void)
         lv_obj_set_clickable(row, true);
         lv_obj_set_scrollable(row, false);
         lv_obj_add_event_cb(row, on_item, LV_EVENT_CLICKED, (void *)it);
-        lv_obj_t *name = txt(row, 16, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_TEXT, it->name);
+        lv_obj_t *name = txt(row, 16, 7, 0, &lv_font_montserrat_20, C_TEXT, it->name);
         if (it->which == TD_SET_HISTORY) {              /* it listens for that: to what plays in the room, too (audio/ear.h) */
             lv_obj_t *mic = up_mic(row, C_AMBER, C_ROW);
             lv_obj_update_layout(name);
             lv_obj_align_to(mic, name, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
         }
-        s.val[k] = txt(row, 308, (ROW - 30) / 2, 0, &lv_font_montserrat_28, C_AMBER, "");
-        lv_obj_set_width(s.val[k], 460 + UI_MORE);     /* room for "Wed Nov 25 2026, 10:00 AM" */
-        lv_obj_set_style_text_align(s.val[k], LV_TEXT_ALIGN_RIGHT, 0);
+        s.val[k] = txt(row, 16, 33, 0, &lv_font_montserrat_20, C_AMBER, "");       /* below it: "Wed Nov 25 2026, 10:00 AM" has room there */
+        lv_obj_set_width(s.val[k], 432);
         y += ROW + 6;
     }
 
     y += 10; dymo(s.list, y, "STORAGE"); y += HEAD;
-    s.storage = txt(s.list, 24, y, 480 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
+    s.storage = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
+    y += 80;
     lv_obj_t *rb_l;
     frame_button(y, on_rebuild, &rb_l);
     ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
-    y += 78;
+    y += 66;
 #ifdef TD_IMPORT
-    txt(s.list, 24, y, 480 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud Drive, OneDrive, Google Drive, a drive");
+    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud Drive, OneDrive, Google Drive, a drive");
+    y += 56;
     lv_obj_t *im_l;
     frame_button(y, on_import, &im_l);
     ui_label(im_l, LV_SYMBOL_DOWNLOAD "  IMPORT A FOLDER");
-    y += 78;
+    y += 66;
 #endif
     dymo(s.list, y, "ABOUT"); y += HEAD;
-    s.about = txt(s.list, 24, y, 480 + UI_MORE, &lv_font_montserrat_20, C_MUTED, "");
+    s.about = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
+    y += 112;
     s.up_btn = frame_button(y, on_update, &s.up_l);
-    s.up_say = txt(s.list, 524 + UI_MORE, y + 62, 260, &lv_font_montserrat_20, C_AMBER, "");
+    s.up_say = txt(s.list, 24, y + 60, 432, &lv_font_montserrat_20, C_AMBER, "");
     lv_obj_set_style_text_align(s.up_say, LV_TEXT_ALIGN_CENTER, 0);
-    y += 150;
+    y += 120;
     lv_obj_t *pad = lv_obj_create(s.list);          /* scroll room below the last line */
     lv_obj_remove_style_all(pad);
     lv_obj_set_pos(pad, 0, y);

@@ -6,8 +6,8 @@
 
 | | |
 |:---:|:---:|
-| ![The deck: a cassette with the song's title and cover on its label, turning, beside an amber display that says PLAYING, over a level meter and a row of keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
-| ![The library: a rack of cassettes with their covers on the spines, sorted by song, that turns like a carousel, with a filter at the top and the mix below](docs/screens/library.png)<br>The library, a rack of tapes that turns | ![The history: a wall calendar with highlighter strokes for the time listened each day, beside a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
+| ![The deck: a cassette with the song's title and cover on its label, turning, over an amber display that says PLAYING, a level meter and a row of keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album beside it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
+| ![The search: the songs that fit Sad, and the parts of the one that plays as boxes A, B and A'](docs/screens/search.png)<br>The search, where it starts: by name, or by what songs sound like | ![The history: a wall calendar with highlighter strokes for the time listened each day, over a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
 | ![Lyrics in place of the cassette, with the line that is being sung large and bright](docs/screens/lyrics.png)<br>Lyrics, in time with the song | ![A radio song on the cassette's label, with the lights on REC and PLAY both on](docs/screens/radio.png)<br>Internet radio, recorded while you listen |
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*
@@ -47,8 +47,8 @@ while the song plays. The iPhone and Mac apps do that live with any song that ha
 one Opus file with music and voice apart. The original stays as it is, and a music server can hold the copies, too. [More in the manual](docs/MANUAL.md#lyrics-and-karaoke). The **SING** button mixes your voice into the music through a live
 microphone, with reverb if you like.
 
-**The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre or song. A filter narrows all of it by words. Pull out a few to make a mix, or take everything and leave some out, and
-save it as a tape. The library also remembers: its **history** is a calendar and a diary of every song you played, recorded or added, also from
+**The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre, decade or by what it sounds like. Filters narrow it down, and stay for the next time.
+The library also remembers: its **history** is a calendar and a diary of every song you played, recorded or added, also from
 the radio. Tap a song to hear it again, or play a whole day; a radio song only if you recorded it.
 
 It **identifies music offline:** when a song of your library plays in the room, on a record player or a neighbor's radio, the deck knows it by its sound and adds it to the history. No internet, no account, and no sound
@@ -182,7 +182,7 @@ What it can do, and what is different from a board: [The deck on a Mac](docs/MAN
 
 ## The deck on an iPhone
 
-The same code as an iPhone app, held sideways. It needs iOS 17, a Mac with Xcode and an Apple account, which can be a free one:
+The same code as an iPhone app, held upright. It needs iOS 17, a Mac with Xcode and an Apple account, which can be a free one:
 
 ```bash
 sh ios/build.sh

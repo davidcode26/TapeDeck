@@ -1,5 +1,6 @@
 /* The settings, the devices the deck knows, and Wi-Fi with its passwords. */
 #include "pages.h"
+#include "ui/ui_width.h"
 #include "ui/ui_about.h"
 
 static const td_wifi_req_t *wifi(void) { return WITH(td_wifi_req_t); }
@@ -49,7 +50,7 @@ static void zone(void)
     OK(lv_obj_get_height(seen("Wed Nov 25 2026", 0, true)) < 45);        /* the longest date on one line */
     tap_text("Time zone"); run(300); OK(sees("Chicago, Dallas") && sees("10:26 PM") && sees("11:26 PM")); shot("zone");
     s_last = -1; tap_text("New York"); run(300); OK(posted(TD_EVT_UI_ZONE) && !strcmp(id, "America/New_York") && !sees("Mexico City"));
-    tap_text("Time zone"); run(300); lv_obj_scroll_to_y(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 1), 0, LV_ANIM_OFF); run(100); s_last = -1; tap_text("Daylight saving is set by hand"); run(300); OK(posted(TD_EVT_UI_ZONE) && !id[0]);
+    tap_text("Time zone"); run(300); lv_obj_scroll_to_y(lv_obj_get_child(lv_obj_get_child(lv_screen_active(), -1), 2), 0, LV_ANIM_OFF); run(100); s_last = -1; tap_text("Daylight saving is set by hand"); run(300); OK(posted(TD_EVT_UI_ZONE) && !id[0]);
 }
 
 static void firmware(void)
@@ -134,17 +135,18 @@ static void passwords(void)
     OK(ui_name_open());
     s_last = -1;
     tap_text("JOIN"); OK(quiet() && ui_name_open() && sees("8 characters or more"));
-    for (int i = 0; i < 8; i++) tap(WIDE(i < 3 ? 110 + 73 * i : 332 + 72 * (i - 3)), 260);        /* A to K */
+    const int y = UI_UP_H - UI_UP_KEYS;
+    for (int i = 0; i < 8; i++) tap(70 + 42 * i, y + 80);        /* letters of the second row */
     tap_text("SHOW"); shot("pass_shown");
-    tap(WIDE(40), 210); run(300); shot("pass_signs");                      /* the other half of the keyboard */
-    tap(RIGHT(745), 280); tap(RIGHT(745), 350); tap(WIDE(40), 430); tap(WIDE(110), 430); run(200); shot("pass_all_signs");
+    tap(24, y + 30); run(300); shot("pass_signs");                      /* the other half of the keyboard */
+    tap(448, y + 92); tap(454, y + 148); tap(24, y + 210); tap(66, y + 210); run(200); shot("pass_all_signs");
     tap_text("JOIN");
     OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_JOIN && !strcmp(wifi()->ssid, "A very long network name, 32 let") && !wifi()->hidden);
     const char *p = wifi()->pass;
     OK(strlen(p) == 11 && strchr(p, '^') && strchr(p, '~') && strchr(p, '`') && strchr(p, '|'));
 
     s_net.state = NET_IDLE; s_net.trouble = NET_WRONG_PASSWORD; strcpy(s_net.trouble_with, "Upstairs"); ui_net_changed(); run(200); shot("wifi_wrong");
-    for (int i = 0; i < 2; i++) { down(MID(400), 460); drag(MID(400), 130, 400); up(); run(700); }
+    for (int i = 0; i < 2; i++) { down(240, UI_UP_H - 30); drag(240, 230, 400); up(); run(700); }
     shot("wifi_end");
     tap_text("Another network"); run(300); shot("pass_hidden");
     OK(ui_name_open() && sees("ANOTHER NETWORK"));

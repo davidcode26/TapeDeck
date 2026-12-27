@@ -67,7 +67,7 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void
     usleep(name ? 2000 : 100);                               /* and it takes longer than fetching it */
     if (name) OK(access(in, R_OK) == 0);
     s_now_read--; s_read++;
-    if (atoi(name ? name + 1 : in) % 10 == 9) return RN_ERR_CODEC;
+    if (s_works && atoi(name ? name + 1 : in) % 10 == 9) return RN_ERR_CODEC;      /* with a model that fails all can be read: which song is first goes by the device's ID, and that is a new one each time */
     *out = malloc(1);
     return RN_OK;
 }

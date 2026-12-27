@@ -69,10 +69,10 @@ void ios_open(NSArray *urls)
         for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
         uint32_t *ids = calloc(urls.count, sizeof *ids), n = 0;
         for (NSURL *u in urls) { const uint32_t id = take(u); if (id != LIB_NONE) ids[n++] = id; }
-        if (!n) { free(ids); ui_note(urls.count == 1 ? "The deck can't play that file" : "The deck can't play those files"); return; }
+        if (!n) { free(ids); ui_flash(urls.count == 1 ? "The deck can't play that file" : "The deck can't play those files"); return; }
         ui_library_changed();
         const deck_state_t st = app_state_get();
-        if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) { free(ids); ui_note(n == 1 ? "1 song added to the library" : "Songs added to the library"); return; }
+        if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) { free(ids); ui_flash(n == 1 ? "1 song added to the library" : "Songs added to the library"); return; }
         const td_list_req_t r = { .ids = ids, .n = n, .first = ids[0] };
         if (td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) != ESP_OK) { free(ids); return; }
         ui_show_deck_anim();
@@ -89,7 +89,7 @@ void ios_send(uint32_t id)                              /* the display is locked
     if (file) ios_real_path(p, t->path);
     free(t);
     struct stat st;
-    if (!file || stat(p, &st)) { ui_note("That song is not on this iPhone"); return; }
+    if (!file || stat(p, &st)) { ui_flash("That song is not on this iPhone"); return; }
     NSURL *u = [NSURL fileURLWithPath:@(p)];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *top = nil;

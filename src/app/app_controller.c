@@ -146,14 +146,10 @@ static void offer_speakers(void)
 }
 
 static bool s_picked;                       /* the user picked the speaker being connected */
-static bool s_from_deck;                    /* PLAY brought the speakers up: back to it once one is there */
 
 static void speaker_ready(const char *name)
 {
-    const bool back = s_from_deck && ui_speakers_open();
-    s_from_deck = false;
     ui_set_speaker(name, true);
-    if (back) ui_show_deck_anim();
 }
 
 static void set_sing(sing_t mic)
@@ -267,7 +263,7 @@ static void start_radio_tape(void)
 
 static void say_if_waiting(void)
 {
-    if (!player_can_start()) ui_note("Calling the speaker. For another, tap the top right");
+    if (!player_can_start()) ui_flash("Calling the speaker. For another, tap the top right");
 }
 
 static void tune(const station_t *s)
@@ -384,7 +380,7 @@ static void play_resume(void)
 {
     static station_t st;
     if (app_station_get(&st)) { tune(&st); return; }
-    if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_show_browse(); return; }
+    if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_flash("No songs yet: record some first"); return; }
     deck_resume_t r;
     app_resume_get(&r);
     uint32_t id = s_last_id, ms = 0;
@@ -398,7 +394,7 @@ static void play_from_at(uint32_t id, uint32_t start_ms)
 {
     enter_play();
     end_radio_tape();
-    if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); ui_show_browse(); return; }
+    if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); return; }
     if (id == LIB_NONE || !library_in(id)) {
         lib_track_t t;
         id = library_at(0, &t) ? t.id : 0;
@@ -903,18 +899,15 @@ static void art_came(void)
     }
 }
 
-static void show_library(void)
+static void show_search(void)
 {
     enter_play();
-    s_from_deck = false;
-    ui_show_browse();
+    ui_show_find();
 }
 
 static void find_speaker(void)
 {
-    const bool deck = ui_deck_visible();
-    show_library();
-    s_from_deck = deck;                         /* back to it once one is connected */
+    enter_play();
     ui_find_speaker();
 }
 
@@ -938,6 +931,7 @@ static void on_key(const td_key_event_t *k)
         if (app_state_get() == DECK_STOPPED) {
             go(DECK_REC_STANDBY);
             if (app_state_get() == DECK_STOPPED) ui_flash(mic_failed());
+            else if (!ui_deck_visible()) ui_show_deck_anim();        /* a board's button, over the search: what is recorded is seen on the deck */
         }
         else if (st == DECK_REC_STANDBY && mic_source()) start_tape();
         break;
@@ -972,7 +966,7 @@ static void on_key(const td_key_event_t *k)
             player_stop();
             go(DECK_SPEAKER_PICK);                    /* keep the speaker */
         }
-        else if ((st == DECK_STOPPED || st == DECK_SPEAKER_PICK) && ui_deck_visible()) show_library();     /* nothing to stop: eject */
+        else if ((st == DECK_STOPPED || st == DECK_SPEAKER_PICK) && ui_deck_visible()) show_search();     /* nothing to stop: eject */
         else if (st != DECK_STOPPED) { go(DECK_STOPPED); ui_show_deck_anim(); }
         break;
     case TD_KEY_SPLIT:
@@ -1359,7 +1353,7 @@ static void handle(int32_t id, void *data)
         if (r->mix && !r->shuffle && s_tape_mix && s_tape_on && (st == DECK_PLAYING || st == DECK_PAUSED)) {      /* it is in already, with every change */
             free(r->ids);
             pick_free(r->picks, r->npicks);
-            if (st == DECK_PAUSED) player_pause(false); else ui_note("Your mix is playing");
+            if (st == DECK_PAUSED) player_pause(false); else ui_flash("Your mix is playing");
             break;
         }
         uint32_t np;
@@ -1400,10 +1394,10 @@ static void handle(int32_t id, void *data)
         const td_list_req_t *r = data;
         playlist_t made;
         if (playlist_save_mix(TD_TAPE_DIR, r->ids, r->n, &made) == 0)
-            snprintf(msg, sizeof msg, "Saved as %s: it's under TAPES", made.name);
+            snprintf(msg, sizeof msg, "Saved as %s", made.name);
         else snprintf(msg, sizeof msg, "Couldn't save the mix: is the card full?");
         free(r->ids);
-        ui_note(msg);
+        ui_flash(msg);
         break;
     }
     case TD_EVT_UI_SCAPE: {
@@ -1414,9 +1408,9 @@ static void handle(int32_t id, void *data)
         const bool ok = f && fwrite(text, 1, n, f) == n;
         if (f && (fclose(f) || !ok)) { remove(path); f = NULL; }
         const uint32_t lib = f && ok ? library_add(path) : LIB_NONE;
-        if (lib == LIB_NONE) { ui_note("Couldn't save it: is the card full?"); break; }
+        if (lib == LIB_NONE) { ui_flash("Couldn't save it: is the card full?"); break; }
         ui_library_changed();
-        if (!s->play) { snprintf(msg, sizeof msg, "Saved: it's under Soundscapes"); ui_note(msg); break; }
+        if (!s->play) { snprintf(msg, sizeof msg, "Saved: it's among the songs now"); ui_flash(msg); break; }
         tape_is(NULL, 0);
         play_from(lib);
         ui_show_deck_anim();
@@ -1426,12 +1420,12 @@ static void handle(int32_t id, void *data)
         const td_label_t *l = data;
         if (l->tape) {
             playlist_t made;
-            if (playlist_rename(TD_TAPE_DIR, l->path, l->name, &made) == 0) { labels_used(LABEL_NAME, l->name); ui_tape_named(l->path, made.name); }
-            else ui_note("That name can't be used for this tape");
+            if (playlist_rename(TD_TAPE_DIR, l->path, l->name, &made) == 0) { labels_used(LABEL_NAME, l->name); }
+            else ui_flash("That name can't be used for this tape");
         } else if (jobs_label(l->path, l->name, l->place)) {
             if (l->new_name) labels_used(LABEL_NAME, l->name);
             labels_used(LABEL_PLACE, l->place);
-        } else ui_note("Couldn't save the name: try again");
+        } else ui_flash("Couldn't save the name: try again");
         break;
     }
     case TD_EVT_UI_DETAILS: {
@@ -1466,7 +1460,7 @@ static void handle(int32_t id, void *data)
             const bool heard = now != LIB_NONE && library_is_at(now, d->path);
             snprintf(msg, sizeof msg, "%s", !jobs_delete(d->path) ? "Couldn't delete it: try again" : heard ? "It's deleted when it has finished playing" : "Deleted");
         }
-        ui_note(msg);
+        ui_flash(msg);
         break;
     }
     case TD_EVT_UI_SING:
@@ -1603,9 +1597,9 @@ static void handle(int32_t id, void *data)
         app_settings_save();
         ui_set_modes(app_settings()->shuffle, app_settings()->repeat);
         break;
-    case TD_EVT_UI_BROWSE:
+    case TD_EVT_UI_FIND:
         if (st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED) break;
-        show_library();
+        show_search();
         break;
     case TD_EVT_UI_SETTINGS:
         settings_info();
@@ -1734,8 +1728,8 @@ static void handle(int32_t id, void *data)
         const station_t *s = data;
         switch (saved_toggle(s)) {
         case SAVED_IN: case SAVED_OUT: break;
-        case SAVED_FULL:  snprintf(msg, sizeof msg, "There is room for %d stations: remove one first", ST_SAVED); ui_note(msg); break;
-        case SAVED_ERROR: ui_note("Couldn't save the station: is the SD card full or missing?"); break;
+        case SAVED_FULL:  snprintf(msg, sizeof msg, "There is room for %d stations: remove one first", ST_SAVED); ui_flash(msg); break;
+        case SAVED_ERROR: ui_flash("Couldn't save the station: is the SD card full or missing?"); break;
         }
         ui_stations_changed();
         break;

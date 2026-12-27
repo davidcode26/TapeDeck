@@ -10,6 +10,7 @@
 #include "net/group.h"
 #include "net/near.h"
 #include "ui/ui.h"
+#include "mac.h"
 
 @interface Scanner : NSObject <AVCaptureMetadataOutputObjectsDelegate>
 @property (strong) AVCaptureSession *session;
@@ -76,7 +77,7 @@ static Scanner *s_scan;                      /* the main thread's */
 @property (strong) CALayer *seen;
 @end
 @implementation ScanPage
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return mac_up ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape; }      /* as the page behind it */
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (void)viewDidLoad
 {
@@ -105,7 +106,8 @@ static Scanner *s_scan;                      /* the main thread's */
     [super viewDidLayoutSubviews];
     self.seen.frame = self.view.bounds;
     AVCaptureConnection *c = ((AVCaptureVideoPreviewLayer *)self.seen).connection;
-    const CGFloat angle = self.view.window.windowScene.interfaceOrientation == UIInterfaceOrientationLandscapeLeft ? 180 : 0;
+    const UIInterfaceOrientation o = self.view.window.windowScene.interfaceOrientation;
+    const CGFloat angle = UIInterfaceOrientationIsPortrait(o) ? 90 : o == UIInterfaceOrientationLandscapeLeft ? 180 : 0;
     if (@available(iOS 17, *)) { if ([c isVideoRotationAngleSupported:angle]) c.videoRotationAngle = angle; }
 }
 @end

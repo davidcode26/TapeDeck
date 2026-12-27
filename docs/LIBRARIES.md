@@ -81,7 +81,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 
 | | What it does | Files | How ready |
 |---|---|---|---|
-| **Cassette, case and carousel** | The turning cassette, the case with its cover, the rack | `ui/ui_cassette`, `ui_case`, `ui_browse` | **Tied in:** LVGL and the deck's look |
+| **Cassette and case** | The turning cassette, the case with its cover | `ui/ui_cassette`, `ui_case` | **Tied in:** LVGL and the deck's look |
 | **Screens tested without a screen** | Taps and swipes on the real screens on a computer, with a picture of each | `test/ui` | **Tied in**, but the idea works for any LVGL program |
 | **ESP-IDF on a Mac and an iPhone** | Runs firmware as an app: tasks, queues, sound, Wi-Fi and a card made of a file | `mac`, `ios` | **Tied in:** it has what the deck uses, no more |
 

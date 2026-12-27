@@ -55,7 +55,7 @@ NOTHING(sv_tidy_gone)
 NOTHING(sv_tidy_look)
 NOTHING(sv_tried)
 
-/* covers from the internet: test_library.c says how many there are, in how it goes on (art.h) */
+/* covers from the internet: test_song.c says how many there are, in how it goes on (art.h) */
 #include "radio/art.h"
 #include <stdio.h>
 art_status_t test_art;

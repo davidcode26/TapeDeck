@@ -30,6 +30,8 @@ static const struct { const char *name, *title; scape_scene_t scene; float v[CEL
     { "TIN ROOF",     "Rain on a tin roof", SCENE_RAIN, { 0.45f, 0.4f, 0.1f, 0.2f, 0.15f, 1, 0, 0, 4 } },
     { "THUNDER",      "Thunderstorm",      SCENE_RAIN, { 0.65f, 0.6f, 0.4f, 0.7f, 0.6f, 0, 0.1f, 0.5f, 3 } },
 };
+#define END  UI_UP_H
+#define GROW (UI_UP_H - 800)
 enum { KINDS = sizeof k_kinds / sizeof *k_kinds };
 static const uint32_t k_long[] = { 15, 60, 240, 480, 1440, 7 * 1440, 30 * 1440, 49 * 1440 };                               /* minutes */
 enum { LONGS = sizeof k_long / sizeof *k_long, LEAST = 5, MOST = SCAPE_LONGEST / 60 };
@@ -95,12 +97,12 @@ static void on_kinds(lv_event_t *e)                        /* the list drops dow
 {
     (void)e;
     if (m.menu) return;
-    enum { TALL = (KINDS + 1) / 2, W = 250 };
-    m.menu = up_box(m.over, 0, 0, UI_W, 480, C_BAR, 0);
+    enum { TALL = (KINDS + 1) / 2, W = 218 };
+    m.menu = up_box(m.over, 0, 0, UI_UP_W, UI_UP_H, C_BAR, 0);
     lv_obj_set_style_bg_opa(m.menu, LV_OPA_50, 0);
     lv_obj_set_clickable(m.menu, true);
     lv_obj_add_event_cb(m.menu, on_away, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *c = up_box(m.menu, 90, 102, 2 * W + 24, TALL * 54 + 8, C_BAR, 8);
+    lv_obj_t *c = up_box(m.menu, 9, 102, 2 * W + 24, TALL * 54 + 8, C_BAR, 8);
     lv_obj_set_clickable(c, true);
     lv_obj_set_style_border_width(c, 1, 0); lv_obj_set_style_border_color(c, C_AMBER3, 0);
     for (int i = 0; i < KINDS; i++) {
@@ -145,42 +147,44 @@ void ui_scape_make(void)
 {
     if (m.over) return;
     if (!m.again) { m.again = true; m.minutes = 480; pick(0); }
-    m.over = up_box(lv_screen_active(), 0, 0, UI_W, 480, C_FACE, 0);
+    m.over = up_box(lv_screen_active(), 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(m.over, true);                    /* nothing gets through to what's behind */
-    up_box(m.over, 0, 0, UI_W, 48, C_BAR, 0);
+    up_box(m.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(m.over, 8, 8, 98, 32, LV_SYMBOL_CLOSE "  CANCEL", NULL, on_cancel, NULL);
-    up_text(m.over, 124, 12, 300 + UI_MORE, &lv_font_montserrat_20, C_TEXT, "NEW SOUNDSCAPE");
+    up_text(m.over, 124, 12, 300, &lv_font_montserrat_20, C_TEXT, "NEW SOUNDSCAPE");
     lv_obj_t *l;
-    up_button(m.over, 440 + UI_MORE, 8, 142, 32, LV_SYMBOL_PLAY "  SAVE & PLAY", NULL, on_save, m.over);
-    lv_obj_t *b = up_button(m.over, 640 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);       /* right of it: the battery */
+    up_button(m.over, 8, END - 60, 228, 48, LV_SYMBOL_PLAY "  SAVE & PLAY", NULL, on_save, m.over);
+    lv_obj_t *b = up_button(m.over, 244, END - 60, 228, 48, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);
     up_lit(b, l, true);
-    up_text(m.over, 18, 69, 0, &lv_font_montserrat_14, C_MUTED, "SOUND");
-    lv_obj_t *k = up_button(m.over, 90, 56, 300, 44, "", &m.kind_l, on_kinds, NULL);
+    up_text(m.over, 16, 69, 0, &lv_font_montserrat_14, C_MUTED, "SOUND");
+    lv_obj_t *k = up_button(m.over, 90, 56, 382, 44, "", &m.kind_l, on_kinds, NULL);
     lv_obj_align(up_text(k, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_DOWN), LV_ALIGN_RIGHT_MID, -12, 0);
-    const int cw = (768 + UI_MORE - 2 * 12) / 3;
+    const int cw = 228, ch = 69 + GROW / 5, step = ch + 7;      /* two columns; the tenth place has the tide */
     for (int i = 0; i < CELLS; i++) {
-        lv_obj_t *c = m.cell[i] = up_box(m.over, 16 + i % 3 * (cw + 12), 109 + i / 3 * 76, cw, 69, C_ROW, 6);
+        lv_obj_t *c = m.cell[i] = up_box(m.over, 8 + i % 2 * (cw + 8), 109 + i / 2 * step, cw, ch, C_ROW, 6);
         m.what[i] = up_text(c, 14, 7, cw - 74, &lv_font_montserrat_14, C_MUTED, "");
         m.val[i] = up_text(c, cw - 104, 7, 90, &lv_font_montserrat_14, C_AMBER, "");
         lv_obj_set_style_text_align(m.val[i], LV_TEXT_ALIGN_RIGHT, 0);
-        m.fader[i] = up_fader(c, 22, 44, cw - 44, 0, FULL, on_fader, (void *)(intptr_t)i);
+        m.fader[i] = up_fader(c, 22, ch - 25, cw - 44, 0, FULL, on_fader, (void *)(intptr_t)i);
     }
-    m.tide = up_button(m.over, 16 + 2 * (cw + 12), 109 + 2 * 76, cw, 69, "FOLLOW THE TIDE", &m.tide_l, on_tide, NULL);
-    up_text(m.over, 18, 356, 0, &lv_font_montserrat_14, C_MUTED, "LENGTH");
+    m.tide = up_button(m.over, 8 + cw + 8, 109 + 4 * step, cw, ch, "FOLLOW THE TIDE", &m.tide_l, on_tide, NULL);
+    const int low = 109 + 5 * step + 8;
+    up_text(m.over, 16, low + 13, 0, &lv_font_montserrat_14, C_MUTED, "LENGTH");
     for (int k = 0; k < 2; k++) {
-        lv_obj_t *s = up_button(m.over, k ? 268 : 90, 343, 48, 44, k ? LV_SYMBOL_PLUS : LV_SYMBOL_MINUS, NULL, on_step, k ? m.over : NULL);
+        lv_obj_t *s = up_button(m.over, k ? 424 : 90, low, 48, 44, k ? LV_SYMBOL_PLUS : LV_SYMBOL_MINUS, NULL, on_step, k ? m.over : NULL);
         lv_obj_add_event_cb(s, on_step, LV_EVENT_SHORT_CLICKED, k ? m.over : NULL);
         lv_obj_add_event_cb(s, on_step, LV_EVENT_LONG_PRESSED_REPEAT, k ? m.over : NULL);
     }
-    m.time_l = up_text(m.over, 142, 353, 122, &lv_font_montserrat_20, C_AMBER, "");
+    m.time_l = up_text(m.over, 142, low + 10, 278, &lv_font_montserrat_20, C_AMBER, "");
     lv_obj_set_style_text_align(m.time_l, LV_TEXT_ALIGN_CENTER, 0);
-    up_button(m.over, 336, 343, 448 + UI_MORE, 44, "", &m.name_l, on_name, NULL);
-    lv_obj_set_width(m.name_l, 420 + UI_MORE);
+    up_text(m.over, 16, low + 171, 0, &lv_font_montserrat_14, C_MUTED, "NAME");
+    up_button(m.over, 90, low + 158, 382, 44, "", &m.name_l, on_name, NULL);
+    lv_obj_set_width(m.name_l, 354);
     lv_obj_set_height(m.name_l, 17);
     lv_label_set_long_mode(m.name_l, LV_LABEL_LONG_MODE_DOTS);
     static const char *const say[LONGS] = { "15 MIN", "1 H", "4 H", "8 H", "24 H", "7 DAYS", "30 DAYS", "49 DAYS" };
-    const int lw = (768 + UI_MORE - 8 * (LONGS - 1)) / LONGS;
-    for (int i = 0; i < LONGS; i++) m.len[i] = up_button(m.over, 16 + i * (lw + 8), 399, lw, 46, say[i], &m.len_l[i], on_long, (void *)(intptr_t)i);
-    up_text(m.over, 18, 457, 768 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "Made while it plays, so even 49 days take hardly any room");
+    const int lw = (464 - 3 * 8) / 4;
+    for (int i = 0; i < LONGS; i++) m.len[i] = up_button(m.over, 8 + i % 4 * (lw + 8), low + 52 + i / 4 * 52, lw, 46, say[i], &m.len_l[i], on_long, (void *)(intptr_t)i);
+    up_text(m.over, 16, END - 84, 448, &lv_font_montserrat_14, C_MUTED, "Made while it plays, so even 49 days take hardly any room");
     show();
 }

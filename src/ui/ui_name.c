@@ -167,10 +167,10 @@ static void on_pick(lv_event_t *e)
     if (i < labels_list(n.at ? LABEL_PLACE : LABEL_NAME, p)) lv_textarea_set_text(n.field[n.at], p[i].text);
 }
 
-static void field(int i, int x, int w, const char *what, const char *text, const char *hint, uint32_t max)
+static void field(int i, int y, const char *what, const char *text, const char *hint, uint32_t max)
 {
-    n.what[i] = up_text(n.over, x + 2, 54, w, &lv_font_montserrat_14, C_MUTED, what);
-    lv_obj_t *t = n.field[i] = up_field(n.over, x, 74, w, 46, max);
+    n.what[i] = up_text(n.over, 18, y, 444, &lv_font_montserrat_14, C_MUTED, what);
+    lv_obj_t *t = n.field[i] = up_field(n.over, 16, y + 20, 448, 46, max);
     char b[TD_LABEL_NAME];
     ui_text(b, sizeof b, hint);
     lv_textarea_set_placeholder_text(t, b);
@@ -198,21 +198,20 @@ static void build(const char *head, const char *about, const char *name, const c
     n.wifi = n.kinds = false;
     n.login = NULL;
     if (s_search) { n.found = s_search; s_search = NULL; } else n.found = NULL;
-    n.over = up_box(lv_screen_active(), 0, 0, UI_W, 480, C_FACE, 0);
+    n.over = up_box(lv_screen_active(), 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(n.over, true);                                 /* nothing gets through to what's behind */
-    up_box(n.over, 0, 0, UI_W, 48, C_BAR, 0);
+    up_box(n.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(n.over, 8, 8, 98, 32, LV_SYMBOL_CLOSE "  CANCEL", NULL, on_cancel, NULL);
-    lv_obj_t *t = up_text(n.over, 124, 6, 460 + UI_MORE, &lv_font_montserrat_20, C_TEXT, head);
-    (void)t;
-    up_text(n.over, 124, 29, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, about);
-    lv_obj_t *l, *b = up_button(n.over, 648 + UI_MORE, 8, 100, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
+    up_text(n.over, 16, 58, 448, &lv_font_montserrat_20, C_TEXT, head);
+    up_text(n.over, 16, 84, 448, &lv_font_montserrat_14, C_MUTED, about);
+    lv_obj_t *l, *b = up_button(n.over, 326, 8, 110, 32, LV_SYMBOL_OK "  SAVE", &l, on_save, NULL);   /* right of it: the battery */
     up_lit(b, l, true);
     n.field[1] = n.what[1] = NULL;
     n.save_l = l;
     n.was[1][0] = 0;
-    field(0, 16, place ? 500 + UI_MORE / 2 : 768 + UI_MORE, "NAME", name, hint, max);
-    if (place) field(1, 528 + UI_MORE / 2, 256 + UI_MORE / 2, "PLACE", place, "Where, if you like", TD_LABEL_PLACE - 1);
-    n.picks = up_box(n.over, 12, 126, 776 + UI_MORE, 46, C_FACE, 0);
+    field(0, 114, "NAME", name, hint, max);
+    if (place) field(1, 188, "PLACE", place, "Where, if you like", TD_LABEL_PLACE - 1);
+    n.picks = up_box(n.over, 12, place ? 262 : 188, 456, 46, C_FACE, 0);
     lv_obj_set_scrollable(n.picks, true);
     lv_obj_set_clickable(n.picks, true);
     lv_obj_set_scroll_dir(n.picks, LV_DIR_HOR);
@@ -225,7 +224,7 @@ static void build(const char *head, const char *about, const char *name, const c
         lv_obj_set_style_pad_hor(n.pick[i], 14, 0);
         lv_obj_set_style_radius(n.pick[i], 19, 0);
     }
-    lv_obj_t *k = n.keys = up_keys(n.over, 178, 302);
+    lv_obj_t *k = n.keys = up_keys(n.over, UI_UP_H - UI_UP_KEYS, UI_UP_KEYS);
     lv_obj_add_event_cb(k, on_save, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(k, on_cancel, LV_EVENT_CANCEL, NULL);
     go_to(0);
@@ -302,6 +301,16 @@ void ui_name_group(void (*done)(const char *))
     ui_label(n.save_l, LV_SYMBOL_OK "  JOIN");
 }
 
+/* below the fields: a button to see the password, and what there is to say about it */
+static void show_and_say(const char *t)
+{
+    const int y = n.field[1] ? 268 : 194;
+    up_button(n.over, 16, y, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
+    n.say = up_text(n.over, 140, y + 2, 324, &lv_font_montserrat_14, C_MUTED, t);
+    lv_label_set_long_mode(n.say, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(n.say, LV_SIZE_CONTENT);
+}
+
 void ui_name_wifi(const char *ssid)
 {
     if (n.over) return;
@@ -316,8 +325,7 @@ void ui_name_wifi(const char *ssid)
     lv_textarea_set_max_length(p, 64);
     lv_textarea_set_placeholder_text(p, "Password");
     lv_textarea_set_password_mode(p, true);
-    up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
-    n.say = up_text(n.over, 144, 140, 640 + UI_MORE, &lv_font_montserrat_14, C_MUTED, ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
+    show_and_say(ssid ? "Capitals count. It is kept on the deck, for next time." : "Without a password, leave that empty");
     lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
     go_to(0);
 }
@@ -335,8 +343,7 @@ void ui_name_login(const char *server, const char *user, void (*done)(const char
     lv_textarea_set_max_length(p, 60);
     lv_textarea_set_placeholder_text(p, "Password");
     lv_textarea_set_password_mode(p, true);
-    up_button(n.over, 16, 130, 110, 38, LV_SYMBOL_EYE_OPEN "  SHOW", &n.show_l, on_show, NULL);
-    n.say = up_text(n.over, 144, 140, 640 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "As on the server. Capitals count. It is kept on the deck, for next time.");
+    show_and_say("As on the server. Capitals count. It is kept on the deck, for next time.");
     lv_keyboard_set_map(n.keys, LV_KEYBOARD_MODE_SPECIAL, k_signs, k_signs_ctrl);
     go_to(user[0] ? 1 : 0);
 }

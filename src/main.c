@@ -98,7 +98,7 @@ void app_main(void)
     if (sd_ok && !ear_init()) ESP_LOGE(TAG, "no memory for listening to the room");
 
     vTaskDelay(pdMS_TO_TICKS(1500));     /* let the reels turn once on the boot screen */
-    ui_show_deck();
+    ui_show_find();
     app_controller_init();
     usb_mic_init();                      /* after the controller: they report what is plugged in */
     usb_spk_init();

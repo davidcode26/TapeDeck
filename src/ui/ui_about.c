@@ -16,9 +16,10 @@ static void (*s_github)(void);
 static void on_back(lv_event_t *e)   { (void)e; if (s_over) lv_obj_delete_async(s_over); s_over = NULL; }
 static void on_github(lv_event_t *e) { (void)e; s_github(); }
 
+#define WIDE 440                             /* the text */
 static int para(lv_obj_t *p, int y, const char *head, const char *text)
 {
-    const int w = 640, x = (UI_W - w) / 2;
+    const int w = WIDE, x = (UI_UP_W - w) / 2;
     up_text(p, x, y, 0, &lv_font_montserrat_14, C_AMBER3, head);
     lv_obj_t *l = up_text(p, x, y + 20, 0, &lv_font_montserrat_20, C_TEXT, text);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
@@ -43,10 +44,10 @@ static int notice(lv_obj_t *p, int y)
         b[k] = 0;
         s += n;
         while (*s == '\n') s++;
-        lv_obj_t *l = up_text(p, (UI_W - 640) / 2, y, 0, &lv_font_montserrat_14, C_MUTED, "");
+        lv_obj_t *l = up_text(p, (UI_UP_W - WIDE) / 2, y, 0, &lv_font_montserrat_14, C_MUTED, "");
         lv_label_set_text(l, b);                /* up_text cuts what is this long */
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(l, 640);
+        lv_obj_set_width(l, WIDE);
         lv_obj_update_layout(l);
         y += lv_obj_get_height(l) + 10;
     }
@@ -57,12 +58,12 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
 {
     if (s_over) return;
     s_github = github;
-    s_over = up_box(screen, 0, 0, UI_W, 480, C_FACE, 0);
+    s_over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(s_over, true);
-    lv_obj_t *bar = up_box(s_over, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(s_over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(bar, 8, 8, 108, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "ABOUT");
-    lv_obj_t *page = up_box(s_over, 0, 48, UI_W, 432, C_FACE, 0);
+    lv_obj_t *page = up_box(s_over, 0, 48, UI_UP_W, UI_UP_H - 48, C_FACE, 0);
     lv_obj_set_scrollable(page, true);
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     int y = 18;
@@ -73,10 +74,10 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
                                       "shows lyrics in time, and tells you which song of your library is on in the room.");
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub, for the Mac and the iPhone. The same code is made for a pocket cassette deck, too, that you can put "
                                              "together yourself from a small touch-screen board. That one hasn't run on a real board yet.");
-    up_button(page, (UI_W - 640) / 2, y + 4, 640, 48, "OPEN  " ABOUT_PAGE, NULL, on_github, NULL);
+    up_button(page, (UI_UP_W - WIDE) / 2, y + 4, WIDE, 48, "OPEN  " ABOUT_PAGE, NULL, on_github, NULL);
     y += 72;
     if (k_notice[0]) {
-        up_text(page, (UI_W - 640) / 2, y, 0, &lv_font_montserrat_14, C_AMBER3, "LICENSES");
+        up_text(page, (UI_UP_W - WIDE) / 2, y, 0, &lv_font_montserrat_14, C_AMBER3, "LICENSES");
         y = notice(page, y + 24);
     }
     up_box(page, 0, y, 1, 20, C_FACE, 0);               /* room below it */

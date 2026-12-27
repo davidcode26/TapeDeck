@@ -11,10 +11,15 @@
 #define C_NOTE   lv_color_hex(0xF7F1E1)
 #define C_INK    lv_color_hex(0x2B2A33)
 #define C_PENCIL lv_color_hex(0x8A7C64)
-#define NOTE_W 620
-#define NOTE_H 456
+/* two beside each other on an upright screen, three on the cover's */
+#define ACROSS (wide() > 480 ? 3 : 2)
+#define NOTE_W (38 + ACROSS * CELL_W)
+#define NOTE_H (68 + ART_PICS / ACROSS * CELL_H)
 #define CELL_W 194
 #define CELL_H 194
+
+static int wide(void) { return lv_display_get_horizontal_resolution(NULL); }
+static int high(void) { return lv_display_get_vertical_resolution(NULL); }
 
 static struct {
     lv_obj_t *over, *note, *say;
@@ -41,14 +46,14 @@ static void on_pick(lv_event_t *e) { answer((int32_t)(intptr_t)lv_event_get_user
 static void open_it(void)
 {
     s.n = 0;
-    s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
+    s.over = up_box(lv_layer_top(), 0, 0, wide(), high(), lv_color_black(), 0);
     lv_obj_move_to_index(s.over, ui_details_shown() ? 1 : 0);                   /* over the song's note, under the dark screen */
     lv_obj_set_style_bg_opa(s.over, LV_OPA_60, 0);
     lv_obj_set_clickable(s.over, true);
-    s.note = up_box(s.over, (UI_W - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
+    s.note = up_box(s.over, (wide() - NOTE_W) / 2, (high() - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
     lv_obj_set_clickable(s.note, true);
-    up_text(s.note, 24, 18, 0, &lv_font_montserrat_20, C_INK, "Tap the right cover");
-    s.say = up_text(s.note, 240, 23, 180, &lv_font_montserrat_14, C_PENCIL, "");
+    up_text(s.note, 24, 9, 0, &lv_font_montserrat_20, C_INK, "Tap the right cover");
+    s.say = up_text(s.note, 24, 35, 190, &lv_font_montserrat_14, C_PENCIL, "");
     lv_obj_t *l, *b = up_button(s.note, NOTE_W - 24 - 160, 8, 160, 42, "NONE OF THEM", &l, on_pick, (void *)(intptr_t)-1);
     lv_obj_set_style_bg_color(b, C_INK, 0);
     lv_obj_set_style_border_width(b, 0, 0);
@@ -57,7 +62,7 @@ static void open_it(void)
 
 static void add(int i, const char *title, const char *about)
 {
-    lv_obj_t *c = up_box(s.note, 19 + i % 3 * CELL_W, 60 + i / 3 * CELL_H, CELL_W - 6, CELL_H - 4, C_NOTE, 4);
+    lv_obj_t *c = up_box(s.note, 19 + i % ACROSS * CELL_W, 60 + i / ACROSS * CELL_H, CELL_W - 6, CELL_H - 4, C_NOTE, 4);
     lv_obj_set_clickable(c, true);
     lv_obj_set_style_bg_color(c, lv_color_hex(0xE2D6BC), LV_STATE_PRESSED);
     lv_obj_add_event_cb(c, on_pick, LV_EVENT_CLICKED, (void *)(intptr_t)i);

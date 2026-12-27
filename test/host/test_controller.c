@@ -223,7 +223,8 @@ esp_err_t bt_source_connect(const uint8_t bda[6], bool picked) { note("connect %
 static bool s_deck = true, s_slept;
 bool ui_deck_visible(void) { return s_deck; }
 bool ui_speakers_open(void) { return true; }
-void ui_show_browse(void) { note("library"); s_deck = false; }
+void ui_show_find(void) { note("search"); s_deck = false; }
+void ui_find_speaker(void) { note("finds a speaker"); s_deck = true; }
 void ui_show_deck_anim(void) { note("deck shows"); s_deck = true; }
 void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
@@ -252,11 +253,12 @@ static bool silent(void) { return !did("skip light 1") && !did("skip light -1");
 
 static void eject(void)
 {
+    stop(); s_deck = false; key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(s_deck);      /* REC over the search shows the deck */
     stop();
-    key(TD_KEY_STOP); OK(did("library")); IS(DECK_SPEAKER_PICK);
-    play(1); key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops") && !did("library"));
-    key(TD_KEY_STOP); OK(did("library"));                     /* two presses after a song, not three */
-    clear(); key(TD_KEY_STOP); IS(DECK_STOPPED); OK(!did("library"));      /* in the library it leaves */
+    key(TD_KEY_STOP); OK(did("search")); IS(DECK_SPEAKER_PICK);
+    play(1); key(TD_KEY_STOP); IS(DECK_SPEAKER_PICK); OK(did("player stops") && !did("search"));
+    key(TD_KEY_STOP); OK(did("search"));                     /* two presses after a song, not three */
+    clear(); key(TD_KEY_STOP); IS(DECK_STOPPED); OK(!did("search"));      /* in the search it leaves */
 }
 
 /* what is shown on a stopped deck is what PLAY goes on with */
@@ -450,12 +452,11 @@ static void speakers(void)
     event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3") && did("This device 0") && did("Boombox 7") && did("Speaker 8"));
     clear(); const td_peer_t p = { .bda = { 7 }, .name = "Boombox" };
     event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); IS(DECK_PLAYING); OK(did("connect 7 1") && !did("player stops"));       /* the song goes on there */
-    /* once a new one is connected it goes back to where one asked for it: the deck, or the library */
-    clear(); s_deck = true; event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); OK(did("library") && !s_deck); event(TD_EVT_SPEAKER_CONNECTED, &p, sizeof p); OK(s_deck);
-    s_deck = false; event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); event(TD_EVT_SPEAKER_CONNECTED, &p, sizeof p); OK(!s_deck); s_deck = true;
+    /* once a new one is connected the deck is there, where one asked for it */
+    clear(); s_deck = true; event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); OK(did("finds a speaker") && s_deck); event(TD_EVT_SPEAKER_CONNECTED, &p, sizeof p); OK(s_deck);
     /* PLAY plays, and opens nothing: on the deck itself if no Bluetooth speaker was ever picked, else it waits for that one */
-    stop(); app_settings()->output = OUT_BT; s_known = false; clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD && !did("library")); s_known = true;
-    stop(); app_settings()->output = OUT_BT; s_speaker = false; clear(); key(TD_KEY_PLAY); IS(DECK_PAUSED); OK(app_settings()->output == OUT_BT && !did("library")); s_speaker = true;
+    stop(); app_settings()->output = OUT_BT; s_known = false; clear(); key(TD_KEY_PLAY); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD && !did("search")); s_known = true;
+    stop(); app_settings()->output = OUT_BT; s_speaker = false; clear(); key(TD_KEY_PLAY); IS(DECK_PAUSED); OK(app_settings()->output == OUT_BT && !did("search")); s_speaker = true;
     /* a headset is a source once it said it has a microphone, and no more when it is forgotten */
     stop(); s_headset = true; clear(); event(TD_EVT_SPEAKER_MIC, NULL, 0); OK(did("headset Buds;")); set(TD_SET_REC_SOURCE, REC_SRC_BT); OK(app_settings()->rec_source == REC_SRC_BT);
     s_headset = false; clear(); const uint8_t lost[6] = { 9 }; event(TD_EVT_UI_FORGET, lost, 6); OK(did("headset ;") && app_settings()->rec_source == REC_SRC_MIC);
@@ -578,7 +579,7 @@ static void firmware(void)
 static void others(void)
 {
     /* the speaker's STOP is a pause; it doesn't eject */
-    play(1); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(did("player pauses") && !did("player stops") && !did("library"));
+    play(1); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(did("player pauses") && !did("player stops") && !did("search"));
     clear(); remote(TD_KEY_STOP); IS(DECK_PAUSED); OK(!did("player goes on"));
     remote(TD_KEY_PLAY); IS(DECK_PLAYING);
     /* PLAY is no toggle: while it plays it does nothing, paused it goes on. A board's one button does both */

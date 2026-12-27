@@ -1,5 +1,6 @@
 #include "ui/ui_details.h"
 #include "ui/ui.h"
+#include "ui/ui_delete.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -14,13 +15,15 @@
 #define C_NOTE   lv_color_hex(0xF7F1E1)      /* the paper of ui_delete.c */
 #define C_INK    lv_color_hex(0x2B2A33)
 #define C_PENCIL lv_color_hex(0x8A7C64)
-#define NOTE_W 620
-#define NOTE_H 432
+#define NOTE_W 456
+#define NOTE_H 640
 #define ROW_H 22
 #define COPY_H 32                            /* to be tapped */
-#define BTN_W 134
+#define BTN_W 128
+#define ROWS_Y (18 + THUMB_L + 22)
+#define SIDE_X (24 + THUMB_L + 14)         /* right of the cover */
+#define SIDE_W (NOTE_W - 24 - SIDE_X)
 #define VAL_X 96
-#define PIC_X (NOTE_W - 24 - THUMB_L)      /* the cover, right of the first rows */
 
 static struct {
     lv_obj_t   *over, *rows, *text[2], *find[2], *find_l[2];      /* by ui_what_t; text NULL: not shown yet */
@@ -71,12 +74,12 @@ void ui_details_cover(void) { if (s.over) picture(); }
 
 static void picture_make(lv_obj_t *note)
 {
-    s.no_pic = up_box(note, PIC_X, 82, THUMB_L, THUMB_L, C_NOTE, 0);
+    s.no_pic = up_box(note, 24, 18, THUMB_L, THUMB_L, C_NOTE, 0);
     lv_obj_set_style_border_width(s.no_pic, 2, 0);
     lv_obj_set_style_border_color(s.no_pic, lv_color_hex(0xC9BBA0), 0);
     lv_obj_center(up_text(s.no_pic, 0, 0, 0, &lv_font_montserrat_14, C_PENCIL, ""));
     s.pic = lv_image_create(note);
-    lv_obj_set_pos(s.pic, PIC_X, 82);
+    lv_obj_set_pos(s.pic, 24, 18);
     s.px = lv_malloc(THUMB_L * THUMB_L * 2);
     if (s.px) {
         s.dsc = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = THUMB_L, .h = THUMB_L, .stride = THUMB_L * 2 },
@@ -109,13 +112,15 @@ static void on_next(lv_event_t *e)                          /* the song's next f
     close_it();
     ui_details_open(id);
 }
+static void deleted(uint32_t id) { if (s.over && s.id == id) close_it(); }
+static void on_delete(lv_event_t *e) { (void)e; ui_delete_song(s.id, deleted); }
 static void on_name(lv_event_t *e) { (void)e; close_it(); ui_name_song(s.id); }
 
 /* v "": the file doesn't say */
 static lv_obj_t *row(const char *what, const char *v, bool wrap)
 {
     up_text(s.rows, 0, s.y, VAL_X - 4, &lv_font_montserrat_14, C_PENCIL, what);
-    lv_obj_t *l = up_text(s.rows, VAL_X, s.y, s.y < THUMB_L ? PIC_X - 24 - VAL_X - 8 : NOTE_W - 48 - VAL_X, &lv_font_montserrat_14, *v ? C_INK : C_PENCIL, *v ? v : "none");
+    lv_obj_t *l = up_text(s.rows, VAL_X, s.y, NOTE_W - 48 - VAL_X, &lv_font_montserrat_14, *v ? C_INK : C_PENCIL, *v ? v : "none");
     s.y += ROW_H;
     if (!wrap) return l;
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
@@ -180,7 +185,7 @@ static void copies(void)
         const bool other = strcmp(t->title, s.t.title) != 0;                  /* it is called something else there */
         int k = snprintf(b, sizeof b, "%s%s%s  •  %s  •  ", other ? t->title : "", other ? "  •  " : "", t->album[0] ? t->album : "No album", t->served ? library_lent(f[i]) ? "Another Tape Deck" : "Music server" : format_name(t->format));
         if (k < (int)sizeof b - 40) length(b + k, sizeof b - (size_t)k, t);
-        const int w = s.y < THUMB_L ? PIC_X - 24 - 8 : NOTE_W - 48;            /* beside the cover */
+        const int w = NOTE_W - 48;
         lv_obj_t *r = up_box(s.rows, 0, s.y, w, COPY_H, C_PENCIL, 4);
         lv_obj_set_style_bg_opa(r, LV_OPA_TRANSP, 0);
         lv_obj_set_style_bg_opa(r, LV_OPA_30, LV_STATE_PRESSED);
@@ -244,8 +249,8 @@ static lv_obj_t *key(lv_obj_t *note, int x, int y, int w, const char *t, lv_obj_
     return b;
 }
 
-/* the buttons at the bottom, from the left; CLOSE stays on the right */
-static lv_obj_t *button(lv_obj_t *note, int at, const char *t, lv_obj_t **l, lv_event_cb_t cb, void *arg) { return key(note, 24 + at * (BTN_W + 12), 376, BTN_W, t, l, cb, arg); }
+/* the buttons at the bottom, two rows of three; CLOSE is the last */
+static lv_obj_t *button(lv_obj_t *note, int at, const char *t, lv_obj_t **l, lv_event_cb_t cb, void *arg) { return key(note, 24 + at % 3 * (BTN_W + 12), NOTE_H - 110 + at / 3 * 50, BTN_W, t, l, cb, arg); }
 
 static void on_find(lv_event_t *e)
 {
@@ -269,12 +274,12 @@ void ui_details_open(uint32_t id)
 {
     if (s.over || !library_get(id, &s.t)) return;
     s.id = id;
-    s.over = up_box(lv_layer_top(), 0, 0, UI_W, 480, lv_color_black(), 0);
+    s.over = up_box(lv_layer_top(), 0, 0, UI_UP_W, UI_UP_H, lv_color_black(), 0);
     lv_obj_move_to_index(s.over, 0);                         /* under the dark screen */
     lv_obj_set_style_bg_opa(s.over, LV_OPA_60, 0);
     lv_obj_set_clickable(s.over, true);
     lv_obj_add_event_cb(s.over, on_close, LV_EVENT_CLICKED, NULL);       /* beside the note puts it away, too */
-    lv_obj_t *note = up_box(s.over, (UI_W - NOTE_W) / 2, (480 - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
+    lv_obj_t *note = up_box(s.over, (UI_UP_W - NOTE_W) / 2, (UI_UP_H - NOTE_H) / 2, NOTE_W, NOTE_H, C_NOTE, 4);
     lv_obj_set_clickable(note, true);
     /* a song with several files: the note is about one of them, with a key for the next, and one to play just this one */
     uint32_t *f, nf = library_files(id, &f), nth = 0;
@@ -284,14 +289,14 @@ void ui_details_open(uint32_t id)
         char b[40];
         lv_obj_t *l;
         snprintf(b, sizeof b, "FILE %u OF %u  " LV_SYMBOL_RIGHT, (unsigned)(nth + 1), (unsigned)nf);
-        key(note, NOTE_W - 24 - 254, 18, 150, b, &l, on_next, NULL);
-        key(note, NOTE_W - 24 - 92, 18, 92, LV_SYMBOL_PLAY "  PLAY", &l, on_play, NULL);
+        key(note, SIDE_X, 18 + THUMB_L - 42, SIDE_W - 98, b, &l, on_next, NULL);
+        key(note, NOTE_W - 24 - 90, 18 + THUMB_L - 42, 90, LV_SYMBOL_PLAY "  PLAY", &l, on_play, NULL);
     }
-    const int names = NOTE_W - 48 - (nf > 1 ? 266 : 0);
-    up_text(note, 24, 18, names, &lv_font_montserrat_20, C_INK, s.t.title);
-    up_text(note, 24, 46, names, &lv_font_montserrat_14, C_PENCIL, s.t.artist[0] ? s.t.artist : "Unknown Artist");
-    up_box(note, 24, 72, NOTE_W - 48, 1, lv_color_hex(0xC9BBA0), 0);
-    s.rows = up_box(note, 24, 82, NOTE_W - 48, 286, C_NOTE, 0);
+    lv_obj_t *name = up_text(note, SIDE_X, 18, SIDE_W, &lv_font_montserrat_20, C_INK, s.t.title);
+    lv_obj_set_height(name, 2 * lv_font_get_line_height(&lv_font_montserrat_20));
+    up_text(note, SIDE_X, 70, SIDE_W, &lv_font_montserrat_14, C_PENCIL, s.t.artist[0] ? s.t.artist : "Unknown Artist");
+    up_box(note, 24, ROWS_Y - 11, NOTE_W - 48, 1, lv_color_hex(0xC9BBA0), 0);
+    s.rows = up_box(note, 24, ROWS_Y, NOTE_W - 48, NOTE_H - 120 - ROWS_Y, C_NOTE, 0);
     lv_obj_set_scrollable(s.rows, true);                     /* a song with many files */
     lv_obj_set_scroll_dir(s.rows, LV_DIR_VER);
     lv_obj_set_clickable(s.rows, true);
@@ -300,9 +305,10 @@ void ui_details_open(uint32_t id)
     int at = 0;
     if (ui_name_can(id)) button(note, at++, LV_SYMBOL_EDIT "  NAME IT", &l, on_name, NULL);
     s.find[UI_ART] = button(note, at++, "FIND ART", &s.find_l[UI_ART], on_find, (void *)(intptr_t)UI_ART);
-    s.find[UI_WORDS] = button(note, at, "FIND LYRICS", &s.find_l[UI_WORDS], on_find, (void *)(intptr_t)UI_WORDS);
+    s.find[UI_WORDS] = button(note, at++, "FIND LYRICS", &s.find_l[UI_WORDS], on_find, (void *)(intptr_t)UI_WORDS);
     for (int i = 0; i < 2; i++) { lv_obj_set_hidden(s.find[i], true); s.can[i] = FIND_CANT; }      /* until the song has been looked at */
-    button(note, 3, "CLOSE", &l, on_close, NULL);
+    if (!s.t.served) lv_obj_set_style_bg_color(button(note, at, LV_SYMBOL_TRASH "  DELETE", &l, on_delete, NULL), lv_color_hex(0xB3231D), 0);
+    button(note, 5, "CLOSE", &l, on_close, NULL);
     fill(NULL, NULL, false);
     if (!s.t.served) td_post(TD_EVT_UI_DETAILS, &id, sizeof id);
 }
