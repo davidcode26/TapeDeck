@@ -1371,6 +1371,7 @@ static void fill_value(int r, uint32_t i)
         if (by && by[1]) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %.100s", by + 1);
         snprintf(sub, sizeof sub, "%u", (unsigned)s.value[i].songs);
         on = has_value(s.value[i].value);
+        if (on) { memmove(b + 5, b, strnlen(b, sizeof b - 6) + 1); b[sizeof b - 1] = 0; memcpy(b, LV_SYMBOL_OK "  ", 5); }
     }
     ui_label(s.l_name[r], b);
     ui_label(s.l_sub[r], sub);
@@ -1382,6 +1383,7 @@ static void on_typed(lv_event_t *e)
     snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
     s.look = !FIND_TYPED(s.kind);
 }
+static void on_empty(lv_event_t *e) { (void)e; lv_textarea_set_text(s.field, ""); }
 static void on_enter(lv_event_t *e)
 {
     (void)e;
@@ -1467,8 +1469,16 @@ static void choose(find_kind_t k, int term, bool either)
         s.keys = up_keys(s.pan, FH - UI_UP_KEYS, UI_UP_KEYS);
         lv_obj_set_width(s.keys, FW);
         lv_keyboard_set_textarea(s.keys, s.field);
-        const bool words = t && t->text && *t->text == FIND_WORDS && !several(t->text);
-        if (t && t->text && !either && (words || FIND_TYPED(k))) { lv_textarea_set_text(s.field, t->text + words); snprintf(s.typed, sizeof s.typed, "%s", t->text + words); }       /* what was typed: to be changed, not typed again */
+        if (t && t->text && !either && !several(t->text) && *t->text != FIND_BY) {       /* what it is now: to be changed, not typed again */
+            if (FIND_TYPED(k) || *t->text == FIND_WORDS) snprintf(b, sizeof b, "%s", t->text + (*t->text == FIND_WORDS)); else finder_name(t, b, sizeof b);
+            lv_textarea_set_text(s.field, b);
+            snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
+        }
+        lv_obj_set_style_pad_right(s.field, 44, 0);
+        lv_obj_t *none = lv_label_create(touch(s.pan, FW - 14 - 44, y, 44, 42, on_empty));
+        lv_label_set_text(none, LV_SYMBOL_CLOSE);
+        lv_obj_set_style_text_color(none, lv_color_hex(0x8A7C64), 0);
+        lv_obj_center(none);
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
@@ -2098,6 +2108,7 @@ static void take_answer(void)
             s.values = j->value ? j->count : 0;
             j->value = NULL;
             up_list_set(&s.list, s.values + (*s.typed != 0));
+            for (uint32_t i = 0; i < s.values; i++) if (has_value(s.value[i].value)) { up_list_to(&s.list, i + (*s.typed != 0)); break; }
             break;
         default: break;
         }
