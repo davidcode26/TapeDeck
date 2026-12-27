@@ -185,6 +185,9 @@ int main(int n_, char **v_)
     tap_text(LV_SYMBOL_CLOSE); run(300); shot("search_ways"); OK(sees("GROUP BY") && sees("REMOVE")); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("By genre") && sees("Rock") && sees("120 songs") && sees("Other"));
     tap(s_w - 32, 188); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 188); answers();
 
+    /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
+    tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
+
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
     /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
@@ -203,6 +206,9 @@ int main(int n_, char **v_)
     ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A"));
     tap(358, 24); run(300); ui_set_play_pos(19500); run(1500); shot("search_parts_stay"); OK(beside("Tune 251", "A") && !beside("Tune 251", "P"));             /* it doesn't follow now */
     tap(358, 24); run(1500); OK(beside("Tune 251", "P"));
+    /* closing and opening the parts of what plays doesn't end that */
+    { lv_area_t w = { 0 }; lv_obj_t *o; for (int i = 0; (o = seen("Tune 251", i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; } NEED(o); const int y = w.y1 + 18; tap(s_w - 75, y); answers(); run(300); OK(!beside("Tune 251", "P")); tap(s_w - 75, y); answers(); run(1500); }
+    OK(beside("Tune 251", "P") && !beside("Tune 251", "A")); ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_reopened");
 
     /* ---- a saved one is deleted after a question */
     tap_text("NEW"); answers(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);

@@ -151,6 +151,7 @@ static void lending(void)
 
 int main(void)
 {
+    fits_init(TD_ROOT);
     group();
     uint32_t done, all;
     mkdir(TD_ROOT, 0775); mkdir(TD_ROOT "/Tables", 0775);

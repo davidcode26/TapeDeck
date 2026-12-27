@@ -13,7 +13,7 @@
 #include "songparts/songparts.h"
 
 typedef enum {
-    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_ADDED, FK_PLAYS, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE,
+    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_ADDED, FK_PLAYS, FK_PATH, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE,
     FK_CHOICES,                                              /* those above can be added by hand, and stand in the order of their names */
     FK_LIKE = FK_CHOICES, FK_PART, FK_NEAR_ARTIST, FK_NEAR_ALBUM,        /* what sounds like that song, part, artist, album */
     FK_KINDS
@@ -21,12 +21,14 @@ typedef enum {
 
 /* Several values, one of which is enough, have FIND_OR between them. A value: of what is heard its path, "Sad/Lonely"; a name; of an album its name,
  * FIND_BY and its artist; words of a title; of a song its key as 16 digits, FIND_BY and its title, and of a part another FIND_BY and its number.
+ * A piece of a path: letters that stand anywhere in where the file is, capitals and signs don't count.
  * Some words of an artist's or album's name: FIND_WORDS in front of them */
 #define FIND_OR    '\x1f'
 #define FIND_BY    '\x1d'
 #define FIND_WORDS '*'
 #define FIND_TERMS 16
 typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* text: NULL: divides. other: whatever has none of the values. FK_ADDED and FK_PLAYS never have any: they only order */
+#define FIND_TYPED(kind) ((kind) == FK_TITLE || (kind) == FK_PATH)          /* any text; they can't divide */
 #define FIND_ORDERS(kind) ((kind) == FK_ADDED || (kind) == FK_PLAYS)
 
 const char *finder_kind(find_kind_t k);                      /* "Instrument"; "Sound group" */
@@ -59,7 +61,8 @@ find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
 void         finder_heads_free(find_head_t *h, uint32_t count);
 int          finder_under(finder_t *f, const find_head_t *h, uint32_t count, uint32_t song);      /* the first of them that it stands under. -1: none */
 
-/* All songs in the order they stand in under all their headings, each once: for playing. t: the whole search */
+/* All songs in the order they stand in under all their headings, each once: for playing. An album that is among the values comes whole, with
+ * the songs that don't fit. t: the whole search */
 uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count);
 
 /* What can be chosen of a kind, among what the terms let through: values as in a term. typed: words of the name, for artists, albums; else NULL */

@@ -25,7 +25,7 @@
 
 static const struct { const char *name; bool heard; } KIND[FK_KINDS] = {
     [FK_ALBUM] = { "Album", 0 }, [FK_ARTIST] = { "Artist", 0 }, [FK_COPY] = { "Copy", 0 }, [FK_DECADE] = { "Decade", 1 }, [FK_FORMAT] = { "Format", 0 },
-    [FK_GENRE] = { "Genre", 0 }, [FK_GROUP] = { "Group", 1 }, [FK_INSTRUMENT] = { "Instrument", 1 }, [FK_MOOD] = { "Mood", 1 }, [FK_ADDED] = { "Newest first", 0 }, [FK_PLAYS] = { "Order by plays", 0 },
+    [FK_GENRE] = { "Genre", 0 }, [FK_GROUP] = { "Group", 1 }, [FK_INSTRUMENT] = { "Instrument", 1 }, [FK_MOOD] = { "Mood", 1 }, [FK_ADDED] = { "Newest first", 0 }, [FK_PLAYS] = { "Order by plays", 0 }, [FK_PATH] = { "Path", 0 },
     [FK_SOUND] = { "Sound", 1 }, [FK_STYLE] = { "Style", 1 }, [FK_TEMPO] = { "Tempo", 1 }, [FK_TITLE] = { "Track", 0 }, [FK_VOICE] = { "Voice", 1 },
     [FK_LIKE] = { "Like", 0 }, [FK_PART] = { "Part", 0 }, [FK_NEAR_ARTIST] = { "NearArtist", 0 }, [FK_NEAR_ALBUM] = { "NearAlbum", 0 },
 };
@@ -63,7 +63,7 @@ static void value_name(int kind, const char *v, char *out, size_t cap)
         const char *t = strchr(v, FIND_BY), *e = t ? strchr(t + 1, FIND_BY) : NULL;
         snprintf(out, cap, "%.*s", t ? e ? (int)(e - t - 1) : (int)strlen(t + 1) : 0, t ? t + 1 : "");
     } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s %.*s", s + 1, (int)(s - v), v);
-    else if (kind == FK_TITLE || ((kind == FK_ARTIST || kind == FK_ALBUM) && *v == FIND_WORDS)) snprintf(out, cap, "\"%s\"", v + (*v == FIND_WORDS));
+    else if (FIND_TYPED(kind) || ((kind == FK_ARTIST || kind == FK_ALBUM) && *v == FIND_WORDS)) snprintf(out, cap, "\"%s\"", v + (*v == FIND_WORDS));
     else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
     if (!*out && cap > 8) strcpy(out, "No name");
 }
@@ -118,6 +118,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     case FK_GROUP:       snprintf(out, cap, "Songs that sound alike"); return;
     case FK_GENRE:       snprintf(out, cap, "Songs whose files are labeled so"); return;
     case FK_TITLE:       snprintf(out, cap, "Tracks with this in their name"); return;
+    case FK_PATH:        snprintf(out, cap, "Files with this in the name of a folder or their own"); return;
     case FK_FORMAT:
         if (several) return;
         snprintf(out, cap, "%s", !strcmp(t->text, "FLAC") || !strcmp(t->text, "Apple Lossless") ? "Compressed files that sound exactly like the original"
@@ -852,6 +853,21 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
             library_reading(false);
             break;
         }
+        case FK_PATH: {                                      /* from the card's root on: what that is called isn't theirs */
+            char path[LIB_PATH_MAX], is[LIB_PATH_MAX + 8], want[LIB_PATH_MAX];
+            const char *z = strrchr(f->root, '/');
+            const size_t top = z ? (size_t)(z - f->root) : 0;
+            text_plain(want, sizeof want, v);
+            library_reading(true);
+            for (uint32_t i = 0; *want && i < f->n; i++) {
+                if (i % 256 == 255 && !on(f)) break;
+                library_path(get(f->id, i), path);
+                text_plain(is, sizeof is, path + (top && !strncmp(path, f->root, top) && path[top] == '/' ? top : 0));
+                c->in[i] |= strstr(is, want) != NULL;
+            }
+            library_reading(false);
+            break;
+        }
         case FK_COPY: for (uint32_t i = 0; f->copies && i < f->n; i++) c->in[i] |= f->copies[i] > 1; break;
         case FK_LIKE: case FK_PART: case FK_NEAR_ARTIST: case FK_NEAR_ALBUM: if (!like(f, t->kind, v, c)) return false; break;
         default: break;
@@ -1214,7 +1230,7 @@ int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
 }
 
 /* ---- playing ---- */
-typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; } order_t;
+typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; bool whole; } order_t;       /* whole: an album was asked for, and plays as it is on the record */
 static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)
 {
     uint32_t m;
@@ -1222,8 +1238,8 @@ static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
     if (!left) {
         uint32_t *ids = finder_songs(o->f, t, n, &m);
         for (uint32_t i = 0; ids && i < m; i++) {
-            const uint32_t p = ids[i] & FIND_OUT ? LIB_NONE : place(o->f, ids[i]);
-            if (p != LIB_NONE && !o->had[p]) { o->had[p] = 1; o->out[o->n++] = ids[i]; }
+            const uint32_t p = ids[i] & FIND_OUT && !o->whole ? LIB_NONE : place(o->f, ids[i] & ~FIND_OUT);
+            if (p != LIB_NONE && !o->had[p]) { o->had[p] = 1; o->out[o->n++] = ids[i] & ~FIND_OUT; }
         }
         free(ids);
         return ids != NULL;
@@ -1241,7 +1257,8 @@ uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, uint32_t *count
     find_kind_t by[FIND_TERMS];
     int np = 0, nb = 0;
     for (int i = 0; i < n && i < FIND_TERMS; i++) if (t[i].text || FIND_ORDERS(t[i].kind)) path[np++] = t[i]; else by[nb++] = (find_kind_t)t[i].kind;
-    order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0 };
+    order_t o = { f, calloc(f->n + 1, 1), malloc((f->n + 1) * sizeof *o.out), 0, false };
+    for (int i = 0; i < np; i++) o.whole |= path[i].kind == FK_ALBUM && path[i].text && !path[i].other;
     *count = 0;
     const bool ok = o.had && o.out && walk(&o, path, np, by, nb);
     free(o.had);

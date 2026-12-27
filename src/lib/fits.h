@@ -12,7 +12,7 @@
 
 #include "lib/tags_data.h"
 
-void fits_init(const char *root);                            /* the TapeDeck folder */
+void fits_init(const char *root);                            /* the TapeDeck folder. Once the library is there: fits_look waits for it */
 /* Brings the tables up to date with the library and the records. on: asked again and again; false: leave it, it is begun again later.
  * Returns false if it was left, or couldn't be done. The task that sounds.h is for */
 bool fits_update(bool (*on)(void *ctx), void *ctx);
@@ -25,7 +25,7 @@ uint32_t    fits_count(void);                                /* songs in the tab
 
 /* For many questions one after the other: the songs of the tables as they are now, a row each, and their columns. Any task */
 typedef struct fits_look fits_look_t;
-fits_look_t *fits_look(void);                                /* NULL: no tables yet, or no memory */
+fits_look_t *fits_look(void);                                /* Waits for fits_init. NULL: no tables yet, or no memory */
 void         fits_look_done(fits_look_t *l);
 uint32_t    *fits_look_rows(fits_look_t *l, uint32_t *rows);  /* the file of each row; LIB_NONE: gone, or in another row. Once only: free() it */
 const tag_scale_t *fits_look_scale(const fits_look_t *l);

@@ -16,10 +16,10 @@
 			productRefGroup = D00000000000000000000004;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (D00000000000000000000005, D00000000000000000000050);
+			targets = (D00000000000000000000005, D00000000000000000000050, D00000000000000000000080);
 		};
-		D00000000000000000000003 = { isa = PBXGroup; children = (D00000000000000000000010, D00000000000000000000011, D00000000000000000000012, D00000000000000000000013, D00000000000000000000014, D00000000000000000000015, D00000000000000000000016, D00000000000000000000017, D00000000000000000000018, D00000000000000000000051, D00000000000000000000052, D00000000000000000000070, D00000000000000000000004); sourceTree = "<group>"; };
-		D00000000000000000000004 = { isa = PBXGroup; children = (D00000000000000000000006, D00000000000000000000053); name = Products; sourceTree = "<group>"; };
+		D00000000000000000000003 = { isa = PBXGroup; children = (D00000000000000000000086, D00000000000000000000087, D00000000000000000000092, D00000000000000000000093, D00000000000000000000010, D00000000000000000000011, D00000000000000000000012, D00000000000000000000013, D00000000000000000000014, D00000000000000000000015, D00000000000000000000016, D00000000000000000000017, D00000000000000000000018, D00000000000000000000051, D00000000000000000000052, D00000000000000000000070, D00000000000000000000004); sourceTree = "<group>"; };
+		D00000000000000000000004 = { isa = PBXGroup; children = (D00000000000000000000006, D00000000000000000000053, D00000000000000000000085); name = Products; sourceTree = "<group>"; };
 		D00000000000000000000006 /* Tape Deck.app */ = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Tape Deck.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		D00000000000000000000010 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		D00000000000000000000011 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = devices.m; sourceTree = "<group>"; };
@@ -37,7 +37,7 @@
 		D00000000000000000000054 = { isa = PBXBuildFile; fileRef = D00000000000000000000051; };
 		D00000000000000000000055 = { isa = PBXBuildFile; fileRef = D00000000000000000000051; };
 		D00000000000000000000059 = { isa = PBXBuildFile; fileRef = D00000000000000000000053; settings = { ATTRIBUTES = (RemoveHeadersOnCopy); }; };
-		D00000000000000000000056 /* The extension */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D00000000000000000000059); name = "The extension"; runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000056 /* The extension */ = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D00000000000000000000059, D00000000000000000000089); name = "The extension"; runOnlyForDeploymentPostprocessing = 0; };
 		D00000000000000000000058 = { isa = PBXContainerItemProxy; containerPortal = D00000000000000000000001; proxyType = 1; remoteGlobalIDString = D00000000000000000000050; remoteInfo = Nearby; };
 		D00000000000000000000057 = { isa = PBXTargetDependency; target = D00000000000000000000050; targetProxy = D00000000000000000000058; };
 		D00000000000000000000060 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D00000000000000000000055); runOnlyForDeploymentPostprocessing = 0; };
@@ -85,6 +85,62 @@
 			};
 			name = Release;
 		};
+		D00000000000000000000080 /* Send */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D00000000000000000000082;
+			buildPhases = (D00000000000000000000081);
+			buildRules = ();
+			dependencies = ();
+			name = Send;
+			productName = Send;
+			productReference = D00000000000000000000085;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D00000000000000000000082 = { isa = XCConfigurationList; buildConfigurations = (D00000000000000000000083, D00000000000000000000084); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		D00000000000000000000083 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = send/send.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = send/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).send";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		D00000000000000000000084 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = send/send.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_MODULES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = send/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).send";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		D00000000000000000000081 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D00000000000000000000088); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000085 /* Send.appex */ = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Send.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D00000000000000000000086 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = send/send.m; sourceTree = "<group>"; };
+		D00000000000000000000087 = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = send/Info.plist; sourceTree = "<group>"; };
+		D00000000000000000000088 = { isa = PBXBuildFile; fileRef = D00000000000000000000086; };
+		D00000000000000000000089 = { isa = PBXBuildFile; fileRef = D00000000000000000000085; settings = { ATTRIBUTES = (RemoveHeadersOnCopy); }; };
+		D00000000000000000000090 = { isa = PBXContainerItemProxy; containerPortal = D00000000000000000000001; proxyType = 1; remoteGlobalIDString = D00000000000000000000080; remoteInfo = Send; };
+		D00000000000000000000091 = { isa = PBXTargetDependency; target = D00000000000000000000080; targetProxy = D00000000000000000000090; };
+		D00000000000000000000092 = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = sent.m; sourceTree = "<group>"; };
+		D00000000000000000000093 = { isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = send/send.entitlements; sourceTree = "<group>"; };
 		D00000000000000000000022 = { isa = PBXBuildFile; fileRef = D00000000000000000000018; };
 		D00000000000000000000020 = { isa = PBXBuildFile; fileRef = D00000000000000000000017; };
 		D00000000000000000000021 = { isa = PBXBuildFile; fileRef = D00000000000000000000016; };
@@ -121,7 +177,7 @@
 			buildConfigurationList = D00000000000000000000007;
 			buildPhases = (D00000000000000000000030, D00000000000000000000031, D00000000000000000000032, D00000000000000000000033, D00000000000000000000034, D00000000000000000000056);
 			buildRules = ();
-			dependencies = (D00000000000000000000057);
+			dependencies = (D00000000000000000000057, D00000000000000000000091);
 			name = "Tape Deck";
 			productName = "Tape Deck";
 			productReference = D00000000000000000000006;

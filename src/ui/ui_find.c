@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "lib/filters.h"
 #include "lib/finder.h"
+#include "lib/fits.h"
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "rec/recorder.h"
@@ -414,7 +415,7 @@ static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on,
 {
     static const uint8_t is[FK_KINDS] = {
         [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
-        [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_ADDED] = UI_ICON_DECADE, [FK_PLAYS] = UI_ICON_PLAYS,
+        [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_ADDED] = UI_ICON_DECADE, [FK_PLAYS] = UI_ICON_PLAYS, [FK_PATH] = UI_ICON_PATH,
         [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
@@ -684,7 +685,7 @@ static void ask_play(const find_term_t *t, int n, const uint32_t *mine, uint32_t
     s.play.ms = ms;
     s.play.mines = 0;
     if ((s.play.mine = mine ? malloc((mines + 1) * sizeof *mine) : NULL))
-        for (uint32_t i = 0; i < mines; i++) if (!(mine[i] & FIND_OUT) || (mine[i] & ~FIND_OUT) == first) s.play.mine[s.play.mines++] = mine[i] & ~FIND_OUT;
+        for (uint32_t i = 0; i < mines; i++) s.play.mine[s.play.mines++] = mine[i] & ~FIND_OUT;
     if (s.has_from) search_free(&s.from);
     s.from = (search_t){ .level = s.now.level };
     s.from.n = terms_copy(s.from.t, s.now.t, s.now.n);
@@ -750,7 +751,7 @@ static void on_info(lv_event_t *e)
     row_t *r = row_of(e);
     if (!r) return;
     group_t *g = r->is.g;
-    s.follow = false;
+    if (!r->plays) s.follow = false;                         /* the parts of what plays are opened to be followed */
     s.rebar = true;
     if (r->is.kind == I_HEAD) {
         g->info = !g->info;
@@ -818,7 +819,7 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
     return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many[s.by[g->d + 1]];
 }
 static int32_t make_head(row_t *r, int x, int w)
@@ -1194,7 +1195,7 @@ static void on_typed(lv_event_t *e)
 {
     (void)e;
     snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
-    s.look = s.kind != FK_TITLE;
+    s.look = !FIND_TYPED(s.kind);
 }
 static void on_enter(lv_event_t *e)
 {
@@ -1202,7 +1203,7 @@ static void on_enter(lv_event_t *e)
     on_typed(e);
     if (!*s.typed) return;
     char w[90];
-    if (s.kind == FK_TITLE) snprintf(w, sizeof w, "%s", s.typed); else snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed);
+    if (FIND_TYPED(s.kind)) snprintf(w, sizeof w, "%s", s.typed); else snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed);
     take(w);
 }
 static void on_way(lv_event_t *e)                            /* the buttons over the values */
@@ -1240,23 +1241,23 @@ static void choose(find_kind_t k, int term, bool either)
     int bys = 0;
     for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += !FIND_ORDERS(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
-    if (!by && k != FK_TITLE) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
+    if (!by && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
     if (t && t->text) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
-    if (t && t->text && !t->other && *t->text != FIND_WORDS && k != FK_TITLE) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
+    if (t && t->text && !t->other && *t->text != FIND_WORDS && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
     if (t) word(f, 40, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
     if (t && !t->text && bys > 1) word(f, 40, LV_SYMBOL_UP "  GROUP BY THIS FIRST", false, on_way, (void *)5);
     lv_obj_update_layout(f);
     const int y = 60 + lv_obj_get_height(f);
-    if (named(k) || k == FK_TITLE) {
+    if (named(k) || FIND_TYPED(k)) {
         s.field = up_field(s.pan, 14, y, FW - 28, 42, 60);
-        lv_textarea_set_placeholder_text(s.field, k == FK_TITLE ? "Words of its name" : "Name");
+        lv_textarea_set_placeholder_text(s.field, k == FK_TITLE ? "Words of its name" : k == FK_PATH ? "Part of a folder's or file's name" : "Name");
         s.keys = up_keys(s.pan, FH - UI_UP_KEYS, UI_UP_KEYS);
         lv_obj_set_width(s.keys, FW);
         lv_keyboard_set_textarea(s.keys, s.field);
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
-        if (k == FK_TITLE) return;
+        if (FIND_TYPED(k)) return;
     } else if (k != FK_GENRE && k != FK_FORMAT) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
         s.value = finder_values(NULL, NULL, 0, k, NULL, &s.values);
         lv_obj_t *o = s.pan_body = pan_flow(y, FH - y);
@@ -1335,7 +1336,7 @@ static void on_ways(lv_event_t *e)                           /* the ✕ of a fil
     const find_term_t *t = &s.now.t[i];
     bool by = false;
     for (int k = 0; k < s.now.n; k++) by |= !s.now.t[k].text && s.now.t[k].kind == t->kind;
-    if (!t->text || by || single(t->kind) || t->kind == FK_TITLE) { remove_term(i); return; }
+    if (!t->text || by || single(t->kind) || FIND_TYPED(t->kind)) { remove_term(i); return; }
     char b[330];
     finder_name(t, b, sizeof b);
     pan_open(b);
@@ -1600,7 +1601,7 @@ static void ask(job_kind_t what, const find_term_t *t, int n)       /* then fill
     s.job.what = what;
     s.job.gen = atomic_load(&s.gen);
     s.job.n = terms_copy(s.job.t, t, n);
-    s.job.fresh = s.stale;
+    s.job.fresh = s.stale || (!s.heard && fits_count());      /* the first songs were listened to since */
     s.stale = false;
 }
 static void off(void) { s.busy = true; xSemaphoreGive(s.go); }

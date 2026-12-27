@@ -18,6 +18,7 @@
 #include "lib/thumbs.h"
 #include "lib/extras.h"
 #include "lib/filters.h"
+#include "lib/fits.h"
 #include "lib/tapes.h"
 #include "lib/history.h"
 #include "lib/plays.h"
@@ -93,6 +94,7 @@ void app_main(void)
         history_enable(app_settings()->history);
         td_post(TD_EVT_SD_MOUNTED, NULL, 0);
     }
+    fits_init(TD_ROOT);                  /* the library is there, if there is a card: a search has waited for this */
     player_init();
     if (sd_ok && !jobs_init()) ESP_LOGE(TAG, "no memory for the workbench");
     if (sd_ok && !ear_init()) ESP_LOGE(TAG, "no memory for listening to the room");

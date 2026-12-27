@@ -20,12 +20,16 @@ typedef struct { uint64_t file; uint32_t facts; } row_t;
 
 static char s_main[180], s_side[180];
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;   /* files are read, or replaced */
+static pthread_cond_t s_begun = PTHREAD_COND_INITIALIZER;
 static _Atomic uint32_t s_count;
 
 void fits_init(const char *root)
 {
+    pthread_mutex_lock(&s_lock);
     snprintf(s_main, sizeof s_main, "%s/Tables/fits.grid", root);
     snprintf(s_side, sizeof s_side, "%s/Tables/fits-new.grid", root);
+    pthread_cond_broadcast(&s_begun);
+    pthread_mutex_unlock(&s_lock);
 }
 uint32_t fits_count(void) { return s_count; }
 
@@ -295,7 +299,8 @@ fits_look_t *fits_look(void)
     fits_look_t *l = calloc(1, sizeof *l);
     row_t *big = NULL, *few = NULL;
     pthread_mutex_lock(&s_lock);
-    flow_grid_t *g = h && l && s_main[0] ? grid(s_main, h) : NULL, *small = g ? side_of(h, h + 1) : NULL;
+    while (!s_main[0]) pthread_cond_wait(&s_begun, &s_lock);
+    flow_grid_t *g = h && l ? grid(s_main, h) : NULL, *small = g ? side_of(h, h + 1) : NULL;
     bool ok = g != NULL;
     if (ok) {
         l->main = flow_grid_rows(g);

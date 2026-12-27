@@ -26,7 +26,7 @@ __attribute__((weak)) intptr_t library_get(void); intptr_t library_get(void) { r
 NOTHING(library_lent)
 NOTHING(decks_reach)
 NOTHING(decks_song)
-NOTHING(library_path)
+__attribute__((weak)) const char *library_path(uint32_t id, char *out); const char *library_path(uint32_t id, char *out) { (void)id; *out = 0; return out; }
 NOTHING(media_lyrics)
 NOTHING(mic_clipped)
 NOTHING(mic_raw_format)

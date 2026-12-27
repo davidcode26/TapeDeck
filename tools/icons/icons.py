@@ -23,6 +23,7 @@ ICON = {
     'track': '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     'voice': '<rect x="8.5" y="2" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
     'like': '<circle cx="8.5" cy="12" r="6"/><circle cx="15.5" cy="12" r="6"/>',
+    'path': '<path d="M3 20V4h6.5l2.5 3h9v13z"/>',
     'parts': '<path stroke-width="1.33" d="M.67 10v4M3.33 7.33v9.33M8.67 4.67v14.67M11.33 2v20M14 4.67v14.67M19.33 7.33v9.33M22 10v4"/>',      # a sound in three pieces, its lines on whole dots
     'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
 }

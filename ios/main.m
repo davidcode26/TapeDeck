@@ -421,7 +421,7 @@ bool board_battery_read(board_battery_t *o)
 }
 - (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); s_away = true; if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
 - (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); near_away(false); mac_zone_look(); group_look_out(); } }
-- (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } }
+- (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_sent_look(); }); }
 @end
 
 @interface App : UIResponder <UIApplicationDelegate>

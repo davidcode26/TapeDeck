@@ -240,7 +240,6 @@ static void close_up(void)
 static void begin(void)
 {
     char p[200];
-    fits_init(TD_ROOT);
     if (device_dir(TD_ROOT, p, sizeof p - 12)) { strcat(p, "/sounds.bin"); remove(p); }       /* of the first day, 2026-12-26: under IDs that no other device knows */
     mkdir(BORROWED, 0775);
     for (bool any = true; any;) {                            /* of the last time; one by one, as a folder that changes while it is read may leave some out */
