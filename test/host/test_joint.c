@@ -19,6 +19,8 @@ static const struct { const char *title, *are; } C[] = {
     { "Coming Home (The Lark's Late Night Mix)", "The Lark" }, { "Coming Home (Tonwright Mix)", "Tonwright" }, { "Coming Home (Extended Club Mix)", "" }, { "Coming Home (Live)", "" }, { "Coming Home (2004 Remaster)", "" },
     { "Coming Home (Volt Garden Late Mix)", "Volt Garden" }, { "Coming Home (QRS vs Ferrodyne Remix)", "Q.R.S|Ferrodyne" }, { "Coming Home (Remixed by Marlow)", "Marlow" }, { "Coming Home (feat. ada quill) [Live]", "Ada Quill" },
     { "Coming Home feat. Marlow & New One", "Marlow|New One" }, { "I (Marlow Had Nothing)", "" }, { "Coming Home [New One Remix]", "New One" }, { "Coming Home (Piano Version)", "" }, { "Coming Home", "" }, { "Coming Home (", "" }, { "", "" },
+    { "Lost Kite _ Coming Home (Tonwright Mix)", "Lost Kite|Tonwright" }, { "Volt Garden / Coming Home", "Volt Garden" }, { "Lost Kite / Coming Home", "" }, { "Marlow - Coming Home", "Marlow" },
+    { "Coming Home - Paper Lanterns (Extended Mix)", "The Paper Lanterns" }, { "Coming Home - Original Mix", "" }, { "04 - Coming Home", "" }, { "Marlow Had Nothing - Coming Home", "" }, { " _ ", "" },
 };
 static const char *line(void *c, uint32_t i) { (void)c; return T[i].line; }
 int main(void)

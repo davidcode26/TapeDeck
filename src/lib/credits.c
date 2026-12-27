@@ -97,6 +97,38 @@ static bool maker(const joint_t *j, const char *piece, bool made, char out[CREDI
     join(&w, end, out);
     return end > 0 && end <= 5;
 }
+/* A title that says whose song it is, "E _ Song", "E / Song", "Song - E (F Mix)": what stands before and after. sure: it can only be the first way round */
+static bool sides(const char *title, char before[CREDIT], char after[CREDIT], bool *sure)
+{
+    static const char *const by[] = { " _ ", " / ", " - " };
+    for (int i = 0; i < 3; i++) {
+        const char *a = strstr(title, by[i]), *b = a;
+        if (!a || a == title) continue;
+        for (const char *q; (q = strstr(b + 1, by[i]));) b = q;
+        snprintf(before, CREDIT, "%.*s", (int)(a - title), title);
+        snprintf(after, CREDIT, "%s", b + 3);
+        after[strcspn(after, "([")] = 0;
+        *sure = !i;
+        return true;
+    }
+    return false;
+}
+static bool somebody(const char *t)                          /* not a number or "Original Mix" */
+{
+    words_t w;
+    words(t, strlen(t), &w);
+    return t[strspn(t, "0123456789. ")] && !nobody(&w, w.n);
+}
+/* those in it; known: only who is known here */
+static int whose(const joint_t *j, const char *t, bool known, char out[][CREDIT], int n, int most)
+{
+    char part[8][CREDIT];
+    if (!somebody(t)) return n;
+    if (joint_find(j, t) != UINT32_MAX) return add(j, t, out, n, most);
+    const int m = joint_pieces(j, t, part, 8);
+    for (int i = 0; i < m; i++) if (somebody(part[i]) && (!known || joint_find(j, part[i]) != UINT32_MAX)) n = add(j, part[i], out, n, most);
+    return n;
+}
 int credits_of(const joint_t *j, const char *title, char out[][CREDIT], int most)
 {
     enum { P = 8 };
@@ -104,6 +136,8 @@ int credits_of(const joint_t *j, const char *title, char out[][CREDIT], int most
     char part[P][CREDIT], t[CREDIT], name[CREDIT];
     int n = 0;
     size_t len;
+    bool sure;
+    if (sides(title, t, name, &sure) && !(n = whose(j, t, !sure, out, 0, most))) n = whose(j, name, true, out, 0, most);
     const int k = joint_feat(j, title, part, P);             /* the first one is the song */
     for (int i = 0; i < k; i++) n = add(j, part[i], out, n, most);
     for (const char *p = title; (p = bracket(p, &len)); p += len) {
@@ -138,6 +172,17 @@ void credits_each(const char *title, void (*on)(void *arg, const char *known, in
     enum { P = 8 };
     char v[CREDIT], part[P][CREDIT], t[CREDIT];
     size_t len;
+    bool is;
+    if (sides(title, part[0], t, &is)) {
+        char side[2][CREDIT];
+        memcpy(side[0], part[0], CREDIT); memcpy(side[1], t, CREDIT);
+        for (int s = 0; s < (is ? 1 : 2); s++) {
+            if (!somebody(side[s])) continue;
+            known_by(v, side[s]); on(arg, v, 2 | CREDIT_WHOLE);
+            const int m = joint_pieces(NULL, side[s], part, P);
+            for (int i = 0; m > 1 && i < m; i++) { known_by(v, part[i]); on(arg, v, 2 | CREDIT_WHOLE); }
+        }
+    }
     if (!strpbrk(title, "([") && !strcasestr(title, "f")) return;
     const int k = joint_feat(NULL, title, part, P);
     for (int i = 0; i < k; i++) { known_by(v, part[i]); on(arg, v, 2); }
@@ -154,7 +199,7 @@ void credits_each(const char *title, void (*on)(void *arg, const char *known, in
     }
 }
 typedef struct { const char *v; size_t n; int is; } named_t;
-static void on_named(void *arg, const char *known, int sure) { named_t *a = arg; if (sure > a->is && credits_begins(known, a->v, a->n)) a->is = sure; }
+static void on_named(void *arg, const char *known, int sure) { named_t *a = arg; if ((sure & 3) > a->is && credits_begins(known, a->v, a->n) && !(sure & CREDIT_WHOLE && known[a->n])) a->is = sure & 3; }
 int credits_name(const char *title, const char *name)
 {
     char v[CREDIT];

@@ -174,7 +174,7 @@ the list by name. Music goes there from then on, unless a song is already playin
 - Stereo stays on the front pair of a surround set.
 - Recordings whose channels aren't tied to speakers, such as those from an 8-input interface, go one to one to an output with
   as many channels and no speaker layout of its own, and otherwise alternate left and right.
-- **AAC and Apple Lossless (`.m4a`) and Vorbis with more than two channels can't be played**. The deck skips the song and says so.
+- **AAC and Apple Lossless (`.m4a`) and Ogg Vorbis with more than two channels can't be played**. The deck skips the song and says so.
 - USB hubs aren't supported. On the Waveshare the device needs the same cable as a USB microphone.
 
 ## Search by what songs sound like
@@ -191,7 +191,7 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 - **ADD** puts a header over the list, and the list is divided by it: *Moods*, *Artists*, *Decades*. Tap the header to choose which one you want: *Sad*. *Path* and *Track* ask for the words at once. There are *Album, Artist, Copy, Decade, Format, Genre, Instrument, Mood, Newest first, Order by plays, Path, Sound, Sound group, Style, Tempo, Track* (words of a title; *Path* is any piece of a folder's or file's name, so "compilations" finds all that is in such a folder) or *Voice*. Several of them have to fit all at once. To change one, tap it. An artist or album is written there already, and has a check mark among the names that match; the **✕** in the field empties it. **AND ANOTHER** adds a second of the kind, and both have to fit; with **OR ANOTHER** either is enough. If there are several, each has a **✕** of its own there.
 - **More than one that divides:** add *Artist*, then *Album*, and the albums stand in the artists. To change the order, keep a finger on a header until it lights up, and drag it. Albums and tracks always stay below whatever goes by sound or genre. Songs whose files name no album are under *No album*, last. A heading says *8 of 17 songs* if only some of an album fit. **Copy** shows only songs you have more than once, with their files. **+/-** at the top opens all of it one step deeper with each tap, down to the parts of the songs, and then closes it again.
 - **GROUP BY** there goes back a step: *Sad* becomes *Moods*, and the list is divided by mood. **REMOVE** takes the header away. It is under the **i**, too.
-- **A song of several artists** (*A feat. B*, *A vs B*, *A & B*) is found under each of them, and its **i** has a button for each. *A & B* and *A, B* are taken apart only if one of them has other songs of their own, so *Simon & Garfunkel* stay together. Whoever a title names, *(feat. C)* or *(D Remix)*, gets a button too, and so does everybody on an album in its **i**. A mix that has a name of its own, like *(Sunset Mix)*, can look like a person.
+- **A song of several artists** (*A feat. B*, *A vs B*, *A & B*) is found under each of them, and its **i** has a button for each. *A & B* and *A, B* are taken apart only if one of them has other songs of their own, so *Simon & Garfunkel* stay together. Whoever a title names, *(feat. C)* or *(D Remix)*, gets a button too, and so does everybody on an album in its **i**. So does whose song it is, where a compilation has that in the title: *E _ Song*, and *E - Song*, *E / Song* or *Song - E* if *E* is an artist you have. A mix that has a name of its own, like *(Sunset Mix)*, can look like a person.
 - **The finer kinds** are headings in the broad one: open *Percussion* and there are *Bells | Percussion* and the others, and *Other* for the rest of it. A kind without finer ones opens to its songs, or to what the next header divides by.
 - **Newest first** puts the songs that came last first; the songs of an album stay in its order. Songs that were there before Tape Deck first looked have no date and come after those.
 - **Order by plays** puts what you have played most first.
@@ -206,7 +206,7 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it
 plays. Lyrics inside the song's own
-tags (MP3, M4A, Opus, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
+tags (MP3, M4A, Opus, Ogg Vorbis, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
 the lines glide up as the song goes on; plain text scrolls by hand.
 
 **FIND LYRICS** is there instead when a song has none, also with the tape stopped. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
@@ -299,7 +299,7 @@ last, or type. Leaving the name empty keeps the old one.
 
 ## Your own music
 
-Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Vorbis or Opus), `.flac`, `.wav` or `.aiff` files into `TapeDeck/Library/` on the card, in any folders you like (up to
+Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Ogg Vorbis or Opus), `.flac`, `.wav` or `.aiff` files into `TapeDeck/Library/` on the card, in any folders you like (up to
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
 
@@ -307,6 +307,7 @@ first start after copying thousands of songs takes a while but you can already p
   - The folder is the album, and what is above it the artist (`Artist/Album/`); `Artist - Album` works too. `CD2` is a part of the album above it. Folders that only keep things, like `Music` or `misc`, say nothing.
   - The file's name gives the track number, the artist and the title: `07 Title`, `07 - Artist - Title`, `Artist - Album - 07 - Title`, `07-some_artist-some_title`. A missing track number is taken from there even if the other tags are fine.
   - If each song in a folder is by somebody else, as in a DJ's mix, the DJ's name stays with the album: `A DJ - Night Drive`.
+  - A library sorted by artist takes a compilation apart: `Ada/The Album`, `Finch/The Album`. Three folders or more like that, most with no more than three songs, are shown as one album. Names that many albums have, like *Greatest Hits*, are not joined.
 - **Covers** come from the file, `Song.jpg` for that song alone, or `cover.jpg` / `folder.jpg` beside it. Those two count only if all songs in the folder are of one album (its discs may be together); in a folder of many albums the deck takes the covers that Windows Media Player left there for each. Small copies are made once and kept on
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
   a coloured label instead, and no large picture.
@@ -583,7 +584,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - **Pictures:** *Music › Take a Picture* saves the deck's screen and shows it in the Finder.
 - **Clock:** the Mac's, and at first its time zone, if the deck's list has it or one like it.
 - **Bluetooth** speakers, AirPods and headsets are connected in macOS; both lists have a button that opens its Bluetooth settings, and then show them by name.
-- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless, MP3 and Vorbis are done by the Mac's codecs, and Opus by libopus, as Espressif's run only on its
+- **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless and MP3 are done by the Mac's codecs, Opus by libopus and Ogg Vorbis by libvorbis, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
 
 `sh mac/build.sh store` leaves out what isn't meant for the App Store: recording internet radio, looking for lyrics online, keeping the server songs you play, and letting music players outside your group play your songs. `sh ios/build.sh store` does the same for the iPhone. **Neither app is in the store yet.**
@@ -636,7 +637,7 @@ The cable is only for the first time. After that the command finds the phone ove
   - Not tried with a library of hundreds of gigabytes.
 - **A folder from another app:** hold a finger on a folder in the Files app, tap *Share* and pick *Tape Deck*: it is imported like one picked with *IMPORT A FOLDER*, and songs that are here already are passed over. Other apps that can share a folder work the same way.
 - **A link:** share a link with *Tape Deck* and open it. If the link leads to a song and needs no sign-in, the song is fetched and belongs to the library. A page with music on it, or a link to a folder in a cloud drive, is not enough.
-- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, Opus and Ogg files. The song is copied to the folder *From Other Apps*, belongs to the
+- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, Opus and Ogg Vorbis files. The song is copied to the folder *From Other Apps*, belongs to the
   library from then on, and is played, or only added while the deck records. If the very same file is in the library already, that one is played and no copy is made.
 - **To other apps:** hold a finger on a song in an open case or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.

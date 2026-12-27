@@ -81,6 +81,24 @@ static void folders(const char *out)
     }
     CHECK(five == 1 && discs == 1);
     library_shelf_free(&s);
+
+    /* a compilation in a library sorted by artist, one song lies beside the artists; and an album that many have */
+    CHECK(system(cmd) == 0);
+    static const char *const by[] = { "m/Ada/Night Bus/04 D.wav", "m/Finch/Night Bus/02 B.wav", "m/Marlow/Night Bus/01 A.wav", "m/Thrush/Night Bus/03 C.wav", "n/Lamps/Night Bus/01 E.wav",
+        "m/Ada/Greatest Hits/01 F.wav", "m/Finch/Greatest Hits/02 G.wav", "m/Marlow/Greatest Hits/03 H.wav", "m/Ada/Tides/01 I.wav", "m/Finch/Tides/02 J.wav" };
+    for (int i = 0; i < 10; i++) plain(lib, by[i], i + 3);
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == 10 && library_shelf_shown(LIB_BY_ALBUM, &s) && s.n == 10);
+    CHECK(s.ng == 7);                           /* the bus, the one of the Lamps, three of hits, two of tides */
+    int bus = 0;
+    for (uint32_t g = 0; g < s.ng; g++) {
+        uint32_t n;
+        const uint32_t *id = library_shelf_songs(&s, g, &n);
+        char all[200] = "";
+        for (uint32_t i = 0; i < n; i++) strcat(all, library_title(id[i], t));
+        bus += !strcmp(all, "ABCD");
+    }
+    CHECK(bus == 1);
+    library_shelf_free(&s);
 }
 
 int main(int argc, char **argv)

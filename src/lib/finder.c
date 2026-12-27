@@ -889,9 +889,9 @@ static uint32_t credits_in(finder_t *f, const char *name, uint8_t *is, uint32_t 
     while (lo < hi) { const uint32_t mid = lo + (hi - lo) / 2; if (strcmp(f->named[mid].text, v) < 0) lo = mid + 1; else hi = mid; }
     for (uint32_t i = lo; i < f->nnamed && !strncmp(f->named[i].text, v, len); i++) {
         const credit_t *k = &f->named[i];
-        if (!credits_begins(k->text, v, len)) continue;
+        if (!credits_begins(k->text, v, len) || (k->sure & CREDIT_WHOLE && k->text[len])) continue;
         if (!is[k->p]) { if (m == cap) break; list[m++] = k->p; }
-        if (k->sure > is[k->p]) is[k->p] = k->sure;
+        if ((k->sure & 3) > is[k->p]) is[k->p] = k->sure & 3;
     }
     for (uint32_t i = 0; i < m; i++) {
         if (is[list[i]] != 1) continue;

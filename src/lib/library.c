@@ -3788,11 +3788,82 @@ static bool clash(const uint32_t *a, uint32_t na, const uint32_t *b, uint32_t nb
     for (uint32_t i = 0; i < na; i++) for (uint32_t k = 0; E(a[i])->track_no && k < nb; k++) if (E(a[i])->track_no == E(b[k])->track_no) return true;
     return false;
 }
+/* A library sorted by artist takes a compilation apart: "Ada/The Album/x", "Finch/The Album/y". It is one album again where three folders or more, side by
+ * side like that, are called what the album is, and most have no more than three songs; with what else of it lies beside the artists. Not
+ * "Greatest Hits": many have such an album each */
+enum { FEW = 3 };
+static bool every_ones(const char *plain)                    /* a name that many albums have */
+{
+    static const char *const no[] = { "greatest hits", "the greatest hits", "best of", "the best of", "the very best of", "the best", "the hits", "hits", "live", "single", "singles", "the singles", "remixes", "the remixes", "demo", "demos",
+        "promo", "ep", "unreleased", "unreleased tracks", "b sides", "rarities", "collection", "the collection", "anthology", "the anthology", "gold", "essential", "the essential", "unplugged", "mtv unplugged", "self titled", "untitled",
+        "unknown album", "unknown", "none", "no album", "title", "album", "music", "misc", "various", "various artists", "other", "soundtrack", "ost", "original soundtrack", "bootleg", "christmas", NULL };
+    for (const char *const *n = no; *n; n++) if (!strcmp(plain, *n)) return true;
+    size_t w = strcspn(plain, "0123456789");                 /* "CD 2", "Vol 5" */
+    if (plain[w + strspn(plain + w, "0123456789 ")]) return false;
+    while (w && plain[w - 1] == ' ') w--;
+    static const char *const nr[] = { "", "cd", "disc", "disk", "vol", "volume", "part", NULL };
+    for (const char *const *n = nr; *n; n++) if (strlen(*n) == w && !strncmp(plain, *n, w)) return true;
+    return false;
+}
+/* how much of the folder's path is before the artist's, if the last one is called what the album is; 0: it isn't */
+static size_t beside(const char *dir, const char *album)
+{
+    char name[LIB_TITLE_MAX];
+    const char *last = strrchr(dir, '/');
+    if (!last || last == dir) return 0;
+    text_plain(name, sizeof name, last + 1);
+    const size_t n = strlen(name), a = strlen(album), both = n < a ? n : a;
+    if (!both || strncmp(name, album, both) || (n != a && both < 16)) return 0;       /* a long name may have been cut */
+    do last--; while (last > dir && *last != '/');
+    return last > dir ? (size_t)(last - dir) : 0;
+}
+static bool move_to(uint32_t *ids, lib_group_t *g, uint32_t a, uint32_t b)            /* the songs of group b to the end of a, which is before it */
+{
+    uint32_t *hold = malloc((g[b].count + 1) * sizeof *hold);
+    if (!hold) return false;
+    const uint32_t to = g[a].first + g[a].count, n = g[b].count;
+    memcpy(hold, ids + g[b].first, n * sizeof *ids);
+    memmove(ids + to + n, ids + to, (g[b].first - to) * sizeof *ids);
+    memcpy(ids + to, hold, n * sizeof *ids);
+    free(hold);
+    for (uint32_t k = a + 1; k < b; k++) g[k].first += n;
+    g[a].count += n;
+    g[b].count = 0;
+    return true;
+}
+/* g[from] up to g[to] have the same album name. Lock held */
+static void join_scattered(uint32_t *ids, lib_group_t *g, uint32_t from, uint32_t to)
+{
+    #define DIR(i) (E(ids[g[i].first])->of->dir)
+    #define THERE(i) (g[i].count && from_of(ids[g[i].first]) != FROM_RADIO)
+    char album[LIB_TITLE_MAX];
+    text_plain(album, sizeof album, E(ids[g[from].first])->of->album);
+    if (every_ones(album)) return;
+    for (uint32_t a = from; a < to; a++) {
+        const size_t base = THERE(a) ? beside(DIR(a), album) : 0;
+        uint32_t all = 0, small = 0, first = LIB_NONE;
+        if (!base) continue;
+        char at[LIB_PATH_MAX];
+        snprintf(at, sizeof at, "%.*s", (int)base, DIR(a));
+        #define SAME(i) (THERE(i) && ((!strncmp(DIR(i), at, base) && beside(DIR(i), album) == base) || !strcmp(DIR(i), at)))
+        for (uint32_t i = from; i < to; i++) if (SAME(i) && DIR(i)[base]) { all++; small += g[i].count <= FEW; }
+        if (small < 3 || small * 4 < all * 3) continue;
+        for (uint32_t i = from; i < to; i++) if (SAME(i)) { if (first == LIB_NONE) first = i; else if (!move_to(ids, g, first, i)) return; }
+        qsort(ids + g[first].first, g[first].count, sizeof *ids, cmp_in_album);
+    }
+    #undef SAME
+    #undef THERE
+    #undef DIR
+}
 /* An album whose songs lie in several folders is one: when songs are there twice, the better file of one may be here and that of the
  * next there. In the order of the tracks, but one folder after the other if both have a track 1: discs. files: of every file on the
  * card, where such are copies, and stay apart. Lock held */
 static uint32_t join_folders(uint32_t *ids, lib_group_t *g, uint32_t ng, bool files)
 {
+    for (uint32_t a = 0, b; a < ng; a = b) {
+        for (b = a + 1; b < ng && !cmp_str(E(ids[g[a].first])->of->album, E(ids[g[b].first])->of->album); b++) { }
+        if (b - a >= 3 && *E(ids[g[a].first])->of->album) join_scattered(ids, g, a, b);
+    }
     for (uint32_t a = 0; a < ng; a++) {
         const uint32_t rep = ids[g[a].first];
         if (!g[a].count || !*E(rep)->of->album || from_of(rep) == FROM_RADIO) continue;
@@ -3804,16 +3875,7 @@ static uint32_t join_folders(uint32_t *ids, lib_group_t *g, uint32_t ng, bool fi
             if (!library_same_name(whose, album_of_whom(ids + g[b].first, g[b].count))) continue;
             const bool both = clash(ids + g[a].first, g[a].count, ids + g[b].first, g[b].count);
             if (both && files) continue;
-            uint32_t *hold = malloc(g[b].count * sizeof *hold);
-            if (!hold) break;
-            const uint32_t to = g[a].first + g[a].count, n = g[b].count;
-            memcpy(hold, ids + g[b].first, n * sizeof *ids);
-            memmove(ids + to + n, ids + to, (g[b].first - to) * sizeof *ids);
-            memcpy(ids + to, hold, n * sizeof *ids);
-            free(hold);
-            for (uint32_t k = a + 1; k < b; k++) g[k].first += n;
-            g[a].count += n;
-            g[b].count = 0;
+            if (!move_to(ids, g, a, b)) break;
             discs |= both;
             if (!discs) qsort(ids + g[a].first, g[a].count, sizeof *ids, cmp_in_album);
         }
