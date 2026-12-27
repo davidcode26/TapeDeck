@@ -4,13 +4,11 @@
  * (lib/sounds.h) and of what their files say. Each device has its own, in Tables/, as it only has the songs that this device can play, and it can be
  * deleted: it is made again.
  *
- * What came since goes into a small table beside the big one, by the scale of that. When it has grown the big one is made anew, with a new scale.
+ * What came since goes into a small table beside the big one. When it has grown the big one is made anew.
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#include "lib/tags_data.h"
 
 void fits_init(const char *root);                            /* the TapeDeck folder. Once the library is there: fits_look waits for it */
 /* Brings the tables up to date with the library and the records. on: asked again and again; false: leave it, it is begun again later.
@@ -28,6 +26,5 @@ typedef struct fits_look fits_look_t;
 fits_look_t *fits_look(void);                                /* Waits for fits_init. NULL: no tables yet, or no memory */
 void         fits_look_done(fits_look_t *l);
 uint32_t    *fits_look_rows(fits_look_t *l, uint32_t *rows);  /* the file of each row; LIB_NONE: gone, or in another row. Once only: free() it */
-const tag_scale_t *fits_look_scale(const fits_look_t *l);
 /* fn is given the column of each tag, a byte a row (tags.h), one after the other. False: the tables are other ones now: look again */
 bool         fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx);

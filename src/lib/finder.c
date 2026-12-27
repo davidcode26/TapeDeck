@@ -1587,7 +1587,7 @@ find_part_t *finder_parts(finder_t *f, uint32_t song, const find_term_t *t, int 
                     const songparts_part_t p = { .from = 0, .to = 30 };
                     const tag_facts_t none = { "", "", "" };
                     uint8_t *one = songparts_record_make(TAG_MODEL, &p, (int[]){ 0 }, 1, w, 1, &size);
-                    if (!one || !tags_of(fits_look_scale(f->fits), one, &none, tags)) memset(tags, 0, sizeof tags);
+                    if (!one || !tags_of(one, &none, tags)) memset(tags, 0, sizeof tags);
                     free(one);
                     known = true;
                 }
@@ -1699,7 +1699,7 @@ find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int 
         } else if (f->fits && (f->sounds || (f->sounds = sounds_look(f->root)))) {     /* listened to just now: it isn't in the tables yet */
             uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL), v[TAGS];
             const tag_facts_t says = { genre, library_text(song, LIB_ALBUM), library_text(song, LIB_ARTIST) };
-            if (rec && tags_of(fits_look_scale(f->fits), rec, &says, v))
+            if (rec && tags_of(rec, &says, v))
                 for (int k = 0; k < TAGS; k++) if (v[k] & TAG_FITS) m[e++] = (most_t){ v[k] & 0x7f, k };
             free(rec);
         }

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MARK  0x31544946u                                    /* "FIT1" */
@@ -15,7 +16,7 @@
 #define COLS  (KEY + TAGS)
 #define NEW   300                                            /* so many new ones, or an eighth, and the big table is made anew */
 
-typedef struct { uint32_t mark, version, made; tag_scale_t scale; } head_t;        /* made: which big one a small one belongs to */
+typedef struct { uint32_t mark, version, made; } head_t;       /* made: which big one a small one belongs to */
 typedef struct { uint64_t file; uint32_t facts; } row_t;
 
 static char s_main[180], s_side[180];
@@ -88,11 +89,11 @@ static bool next(uint32_t *from, song_t *s, uint32_t *looked, bool (*on)(void *)
     }
     return false;
 }
-static bool put(flow_grid_out_t *o, const tag_scale_t *c, const song_t *s, uint32_t *n)
+static bool put(flow_grid_out_t *o, const song_t *s, uint32_t *n)
 {
     uint8_t row[COLS], *rec = sounds_get(s->song, TAG_MODEL);
     const tag_facts_t f = { library_text(s->id, LIB_GENRE), library_text(s->id, LIB_ALBUM), library_text(s->id, LIB_ARTIST) };
-    if (!rec || !tags_of(c, rec, &f, row + KEY)) memset(row + KEY, 0, TAGS);           /* damaged, or silent: it is there, and fits nothing */
+    if (!rec || !tags_of(rec, &f, row + KEY)) memset(row + KEY, 0, TAGS);           /* damaged, or silent: it is there, and fits nothing */
     free(rec);
     for (int i = 0; i < 8; i++) row[i] = (uint8_t)(s->file >> 8 * i);
     for (int i = 0; i < 4; i++) row[8 + i] = (uint8_t)(s->facts >> 8 * i);
@@ -114,44 +115,22 @@ static bool done(flow_grid_out_t *o, bool ok)
     return ok;
 }
 
-/* all of it, with a scale of its own */
-static bool anew(uint32_t songs, bool (*on)(void *), void *ctx)
+/* all of it. was: the one before */
+static bool anew(uint32_t was, bool (*on)(void *), void *ctx)
 {
-    head_t *h = calloc(1, sizeof *h);
+    const uint32_t now = (uint32_t)time(NULL);
+    const head_t h = { MARK, TAGS_VERSION, (was > now ? was : now) + 1 };
     song_t s;
-    bool stopped = false, ok = h != NULL;
     uint32_t looked = 0, n = 0;
-    if (ok) h->scale = TAG_USUAL;
-    if (ok && songs >= TAGS_FEW) {
-        tags_learn_t *l = tags_learn();
-        ok = l != NULL;
-        for (int pass = 0; ok && pass < 2; pass++) {
-            if (pass) tags_learn_again(l);
-            for (uint32_t from = 0; ok && next(&from, &s, &looked, on, ctx, &stopped);) {
-                uint8_t *rec = sounds_get(s.song, TAG_MODEL);
-                ok = !rec || tags_learn_song(l, rec);
-                free(rec);
-            }
-            ok = ok && !stopped;
-        }
-        if (ok) tags_learned(l, &h->scale);
-        tags_learn_free(l);
-    }
-    flow_grid_out_t *o = NULL;
-    if (ok) {
-        h->mark = MARK;
-        h->version = TAGS_VERSION;
-        h->made = songs;
-        for (size_t i = 0; i < sizeof h->scale / 4; i++) { uint32_t v; memcpy(&v, (const uint8_t *)&h->scale + i * 4, 4); h->made = (h->made ^ v) * 16777619u; }
-        ok = (o = out(s_main, h)) != NULL;
-    }
-    for (uint32_t from = 0; ok && next(&from, &s, &looked, on, ctx, &stopped);) ok = put(o, &h->scale, &s, &n);
+    bool stopped = false;
+    flow_grid_out_t *o = out(s_main, &h);
+    bool ok = o != NULL;
+    for (uint32_t from = 0; ok && next(&from, &s, &looked, on, ctx, &stopped);) ok = put(o, &s, &n);
     if (o) ok = done(o, ok && !stopped);
     if (ok) {
         remove(s_side);                                      /* it belongs to the one before; and wouldn't be taken */
         s_count = n;
     }
-    free(h);
     return ok;
 }
 
@@ -181,7 +160,7 @@ bool fits_update(bool (*on)(void *), void *ctx)
     const uint32_t late = all - same, gone = nb > same ? nb - same : 0;
     if (stopped) ok = false;
     else if (!big && !all) s_count = 0;
-    else if (!big || late > (nb / 8 > NEW ? nb / 8 : NEW) || gone > (nb / 8 > NEW ? nb / 8 : NEW) || (nb < TAGS_FEW && all >= TAGS_FEW)) ok = anew(all, on, ctx);
+    else if (!big || late > (nb / 8 > NEW ? nb / 8 : NEW) || gone > (nb / 8 > NEW ? nb / 8 : NEW)) ok = anew(big ? h->made : 0, on, ctx);
     else {
         if (fresh) {
             uint32_t n = 0;
@@ -189,7 +168,7 @@ bool fits_update(bool (*on)(void *), void *ctx)
             flow_grid_out_t *o = out(s_side, h + 1);
             ok = o != NULL;
             for (uint32_t from = 0; ok && next(&from, &s, &looked, on, ctx, &stopped);)
-                if (!IN_BIG(s) || (few && has(few, ns, s.file))) ok = put(o, &h->scale, &s, &n);
+                if (!IN_BIG(s) || (few && has(few, ns, s.file))) ok = put(o, &s, &n);
             if (o) ok = done(o, ok && !stopped);
         }
         if (ok) s_count = all;
@@ -273,7 +252,7 @@ fits_hit_t *fits_find(const int *tags, int count, uint32_t *n)
 }
 
 /* ---- column by column ---- */
-struct fits_look { uint32_t made, main, side, *id; tag_scale_t scale; };
+struct fits_look { uint32_t made, main, side, *id; };
 /* Whose files these are, in their order; r is sorted by file then. LIB_NONE also for what is in not_in, which is sorted */
 static bool ids_of(row_t *r, uint32_t n, const row_t *not_in, uint32_t nots, uint32_t *id)
 {
@@ -306,7 +285,6 @@ fits_look_t *fits_look(void)
         l->main = flow_grid_rows(g);
         l->side = small ? flow_grid_rows(small) : 0;
         l->made = h->made;
-        l->scale = h->scale;
         big = rows_of(g);
         few = small ? rows_of(small) : NULL;
         l->id = malloc((l->main + l->side + 1) * sizeof *l->id);
@@ -325,7 +303,6 @@ fits_look_t *fits_look(void)
 }
 void fits_look_done(fits_look_t *l) { if (l) free(l->id); free(l); }
 uint32_t *fits_look_rows(fits_look_t *l, uint32_t *rows) { uint32_t *id = l->id; l->id = NULL; *rows = l->main + l->side; return id; }
-const tag_scale_t *fits_look_scale(const fits_look_t *l) { return &l->scale; }
 bool fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx)
 {
     head_t *h = calloc(2, sizeof *h);

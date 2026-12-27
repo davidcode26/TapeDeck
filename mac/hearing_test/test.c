@@ -49,7 +49,7 @@ int main(int argc, char **argv)
         songparts_destroy(s);
         if (!rec || !songparts_record_ok(rec, size)) { printf("%d: FAIL, %d\n", k, rc); bad++; free(rec); continue; }
         const tag_facts_t none = { "", "", "" };
-        const bool any = tags_of(&TAG_USUAL, rec, &none, row);
+        const bool any = tags_of(rec, &none, row);
         printf("%d: read in %d ms, heard in %d ms, %d parts, %d sounds, %d bytes:", k, (int)((u - t) / 1000), (int)((esp_timer_get_time() - u) / 1000), songparts_record_parts(rec),
                songparts_record_sounds(rec), (int)size);
         for (int i = 0; any && i < 4; i++) {

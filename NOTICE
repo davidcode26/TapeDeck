@@ -35,6 +35,13 @@ hears is used, converted to Core ML and to 8 bits. (Only in the apps; the boards
 have what it found: numbers for a song, and the directions of the tags, which
 were made with its other half.)
 
+OpenMIC-2018 (https://zenodo.org/records/1432913), by Eric Humphrey, Simon Durand
+and Brian McFee, licensed under the Creative Commons Attribution 4.0 International
+license (https://creativecommons.org/licenses/by/4.0/). People have said which
+instruments play in its 20,000 clips of music from the Free Music Archive. What
+those clips sound like to CLAP is where Tape Deck's instrument tags have their
+directions from; the clips themselves aren't in it.
+
 FatFs, Copyright (C) 2025, ChaN. Free to use, without any warranty. (Not in the
 iPhone app.)
 

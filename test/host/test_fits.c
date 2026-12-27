@@ -82,10 +82,10 @@ int main(int argc, char **argv)
 
     /* ---- the tables */
     fits_init(at(0, "")); OK(sounds_open(at(0, ""))); uint32_t all, good; OK(!fits_find(&s_sad, 1, &all));
-    s_songs = 100; OK(fits_update(on, NULL) && !fits_count()); hear(1, 100); OK(fits_update(on, NULL) && fits_count() == 100);        /* by the scale of a large library */
-    s_songs = 3000; hear(101, 3000); s_left = 200; OK(!fits_update(on, NULL)); s_left = -1; OK(fits_count() == 100 && fits_update(on, NULL) && fits_count() == 3000);
-    all = find(s_sad, &good); printf("sad: %u, of them really %u of 300\n", all, good); OK(good > 270 && all < 500);
-    all = find(s_bells, &good); printf("bells: %u, really %u of 300\n", all, good); OK(good > 150 && all < 220);
+    s_songs = 100; OK(fits_update(on, NULL) && !fits_count()); hear(1, 100); OK(fits_update(on, NULL) && fits_count() == 100);
+    s_songs = 3000; hear(101, 3000); s_left = 120; OK(!fits_update(on, NULL)); s_left = -1; OK(fits_count() == 100 && fits_update(on, NULL) && fits_count() == 3000);
+    all = find(s_sad, &good); printf("sad: %u, of them really %u of 300\n", all, good); OK(good > 290 && all < 330);
+    all = find(s_bells, &good); printf("bells: %u, really %u of 300\n", all, good); OK(good > 290 && all < 330 && among(tags_find("Instrument/Percussion"), 7));       /* bells are percussion */
     { const int two[2] = { s_sad, s_bells }; fits_hit_t *h = fits_find(two, 2, &all); OK(h && all < 60); free(h); }
     /* nothing new: nothing is written */
     const long big = size_of(at(0, "/Tables/fits.grid")); OK(size_of(at(0, "/Tables/fits-new.grid")) < 0 && fits_update(on, NULL) && size_of(at(0, "/Tables/fits-new.grid")) < 0);
