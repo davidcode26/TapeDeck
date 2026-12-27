@@ -21,7 +21,7 @@ The deck is held **upright**, and starts on the [search](#search-by-what-songs-s
 
 - **The deck** records and plays, and has the lists of sources and speakers, the **RADIO**, **NEW SOUNDSCAPE**, the lyrics and the level meter.
 - **The calendar** at the top of the deck is the [history](#history), and **the gear** the [settings](#settings).
-- Three pages are still wide, and the display turns for them: the tape's case with the large cover, the **INPUTS** of an audio interface, and the [workbench](#the-workbench).
+- Two pages are still wide, and the display turns for them: the **INPUTS** of an audio interface, and the [workbench](#the-workbench).
 
 ## Try recording
 
@@ -590,7 +590,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 
 | | |
 |:---:|:---:|
-| ![The deck on an iPhone, upright: the cassette above an amber display, a level meter and the keys](screens/iphone-deck.png)<br>The deck | ![The tape's case on an iPhone: the cover large, with the title, artist and album beside it in marker](screens/iphone-cover.png)<br>The cover, a tap away |
+| ![The deck on an iPhone, upright: the cassette above an amber display, a level meter and the keys](screens/iphone-deck.png)<br>The deck | ![The tape's case on an iPhone: the cover large, with the title, artist and album below it in marker](screens/iphone-cover.png)<br>The cover, a tap away |
 
 <p align="center">
   <img src="screens/iphone-lock.png" width="300" alt="An iPhone's lock screen: an album's cover, before it a cassette with the song's title and artist written on its label by hand, its reels turning, and iOS's player below"><br>

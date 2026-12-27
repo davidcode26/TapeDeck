@@ -18,16 +18,17 @@ LV_FONT_DECLARE(ui_marker_22)
 #define C_SMALL lv_color_hex(0x6A5F49)
 #define C_EDGE  lv_color_hex(0x35343A)       /* clear plastic with the dark deck behind it */
 
-#define CASE_X  20
+#define CASE_X  7
 #define CASE_Y  8
-#define CASE_W  (760 + UI_MORE)
-#define CASE_H  408
+#define CASE_W  466
+#define CASE_H  (STRIP_Y - 2 * CASE_Y)
 #define RIM     10
 #define SPINE_W 58
 #define COVER_X 72
-#define PAPER_X (COVER_X + ART_L)
-#define PAPER_W (CASE_W - RIM - PAPER_X)
-#define STRIP_Y 420
+#define PAPER_Y (RIM + ART_L)
+#define PAPER_H (CASE_H - RIM - PAPER_Y)     /* 308 on a screen of 800, */
+#define PAPER_E (PAPER_H - 308)              /* and more on a long one */
+#define STRIP_Y (UI_UP_H - 68)               /* how far the song is, and below it the reels and a line or two */
 #define REELS_W 116
 #define PHOTO   320                          /* covers up to this size are taped on as a photo, not blown up */
 
@@ -111,15 +112,16 @@ static void image_of(lv_image_dsc_t *d, const uint16_t *px, uint32_t w, uint32_t
 
 static void spine(lv_obj_t *c, const stripes_t *st)
 {
-    lv_obj_t *s = up_box(c, RIM, RIM, SPINE_W, ART_L, C_PAPER, 0);
+    lv_obj_t *s = up_box(c, RIM, RIM, SPINE_W, CASE_H - 2 * RIM, C_PAPER, 0);
     ui_stripes_set(ui_stripes_create(s, 0, 0, SPINE_W, 30), st);
     char t[330], line[400];
     snprintf(t, sizeof t, "%s%s%s", k.title, k.artist[0] ? " - " : "", k.artist);
     ui_text(line, sizeof line, t);
     lv_point_t size;
     lv_text_get_size(&size, line, &ui_marker_22, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    if (size.x > 330) ui_text(line, sizeof line, k.title);            /* rather the whole title than half a name */
-    lv_obj_t *l = up_text(s, 0, 0, 330, &ui_marker_22, C_INK, line);
+    const int room = CASE_H - 2 * RIM - 58;
+    if (size.x > room) ui_text(line, sizeof line, k.title);            /* rather the whole title than half a name */
+    lv_obj_t *l = up_text(s, 0, 0, room, &ui_marker_22, C_INK, line);
     /* turned a quarter round its own top left corner, reading downwards */
     const int h = lv_font_get_line_height(&ui_marker_22);
     lv_obj_set_pos(l, (SPINE_W + h) / 2, 44);
@@ -163,22 +165,21 @@ static void insert(lv_obj_t *c, const stripes_t *st)
 {
     static const lv_font_t *const big[] = { &ui_marker_40, &ui_marker_28, &ui_marker_22 }, *const small[] = { &ui_marker_28, &ui_marker_22 };
     if (!full()) up_box(c, COVER_X, RIM, ART_L, ART_L, C_PAPER, 0);
-    const int from = full() ? PAPER_X : COVER_X;
-    lv_obj_t *p = up_box(c, PAPER_X, RIM, PAPER_W, ART_L, C_PAPER, 0);
-    const int w = PAPER_W - 34;
-    lv_obj_t *side = up_box(p, 20, 18, 32, 32, C_PAPER, 4);
+    const int w = ART_L - 40, t = 54 + PAPER_E / 8, high = 100 + PAPER_E / 4, a = t + high + 6;
+    lv_obj_t *p = up_box(c, COVER_X, PAPER_Y, ART_L, PAPER_H, C_PAPER, 0);
+    lv_obj_t *side = up_box(p, 20, 14, 32, 32, C_PAPER, 4);
     lv_obj_set_style_border_width(side, 2, 0);
     lv_obj_set_style_border_color(side, C_INK, 0);
     lv_obj_center(k.heard ? up_mic(side, C_INK, C_PAPER) : up_text(side, 0, 0, 0, &ui_marker_22, C_INK, "A"));
-    lv_obj_t *no = up_text(p, 70, 26, PAPER_W - 88, F14, C_SMALL, k.track);
+    lv_obj_t *no = up_text(p, 70, 22, w - 50, F14, C_SMALL, k.track);
     lv_obj_set_style_text_align(no, LV_TEXT_ALIGN_RIGHT, 0);
-    marker(p, 20, 66, w, 100, C_INK, k.title, big, 3);
-    up_box(p, 20, 172, w, 1, C_RULE, 0);
-    marker(p, 20, 179, w, 33, C_INK2, k.artist, small, 2);
-    up_box(p, 20, 218, w, 1, C_RULE, 0);
-    marker(p, 20, 225, w, 54, C_INK2, k.album, small + 1, 1);
-    ui_stripes_set(ui_stripes_create(c, from, RIM + 290, PAPER_X + PAPER_W - from, 36), st);
-    up_text(p, 20, 346, 0, F14, C_SMALL, "TAPE DECK");
+    marker(p, 20, t, w, high, C_INK, k.title, big, 3);
+    up_box(p, 20, a, w, 1, C_RULE, 0);
+    marker(p, 20, a + 6, w, 33, C_INK2, k.artist, small, 2);
+    up_box(p, 20, a + 45, w, 1, C_RULE, 0);
+    marker(p, 20, a + 51, w, 54, C_INK2, k.album, small + 1, 1);
+    ui_stripes_set(ui_stripes_create(p, 0, PAPER_H - (PAPER_E >= 60 ? 86 : 38), ART_L, 36), st);
+    if (PAPER_E >= 60) up_text(p, 20, PAPER_H - 34, 0, F14, C_SMALL, "TAPE DECK");
 }
 
 /* The lid's plastic: two bands of light falling across it. Put into the finished picture, so it costs nothing later. */
@@ -335,7 +336,7 @@ static void show_volume(int percent)
 
 static lv_obj_t *sign(int w, int h)
 {
-    lv_obj_t *o = up_box(k.scr, (UI_W - w) / 2, CASE_Y + (CASE_H - h) / 2, w, h, lv_color_hex(0x0B0A0C), 18);
+    lv_obj_t *o = up_box(k.scr, (UI_UP_W - w) / 2, CASE_Y + (CASE_H - h) / 2, w, h, lv_color_hex(0x0B0A0C), 18);
     lv_obj_set_style_bg_opa(o, LV_OPA_80, 0);
     lv_obj_set_clickable(o, false);
     lv_obj_set_hidden(o, true);
@@ -367,7 +368,7 @@ static void slide(int to, move_t m)
     lv_anim_start(&a);
 }
 
-static void leave(int dir) { k.dir = dir; slide(dir * UI_W, OUT); }
+static void leave(int dir) { k.dir = dir; slide(dir * UI_UP_W, OUT); }
 
 static bool due(void) { return k.stale && (int32_t)(lv_tick_get() - k.due_at) >= 0; }
 
@@ -380,7 +381,7 @@ static void step(void)
         const bool other = due();
         if (!other && lv_tick_elaps(k.away_at) < GIVE_UP_MS) return;
         if (other && !draw_case()) { k.put_away(); return; }
-        at_x(k.img, (other ? -k.dir : k.dir) * UI_W);
+        at_x(k.img, (other ? -k.dir : k.dir) * UI_UP_W);
         slide(0, IN);
     }
 }
@@ -501,7 +502,7 @@ static void touch_cb(lv_event_t *e)
         if (counts && k.song(dx < 0 ? 1 : -1)) leave(dx < 0 ? -1 : 1);
         else slide(0, IN);
     } else if (code == LV_EVENT_RELEASED && !k.axis) {
-        if (k.from.y >= STRIP_Y && k.from.x < UI_W / 2) k.pause();
+        if (k.from.y >= STRIP_Y && k.from.x < CASE_X + REELS_W + 20) k.pause();
         else k.put_away();
     }
 }
@@ -539,16 +540,16 @@ lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int), void (*volum
     lv_obj_set_pos(k.img, CASE_X, CASE_Y);
     lv_obj_set_clickable(k.img, false);
 
-    lv_obj_t *w = up_box(k.scr, CASE_X, STRIP_Y + 8, REELS_W, 44, lv_color_hex(0x3B2A20), 22);
+    lv_obj_t *w = up_box(k.scr, CASE_X, STRIP_Y + 16, REELS_W, 44, lv_color_hex(0x3B2A20), 22);
     lv_obj_set_style_border_width(w, 2, 0);
     lv_obj_set_style_border_color(w, lv_color_hex(0x55535A), 0);
     for (int i = 0; i < 2; i++) {
         k.reel[i] = up_box(w, i ? REELS_W - REEL - 7 : 3, 3, REEL, REEL, lv_color_hex(0x15141A), LV_RADIUS_CIRCLE);
         lv_obj_add_event_cb(k.reel[i], reel_draw, LV_EVENT_DRAW_MAIN_END, NULL);
     }
-    k.bar = up_box(k.scr, 154, STRIP_Y + 27, 342 + UI_MORE, 6, lv_color_hex(0x3A2A10), 3);
+    k.bar = up_box(k.scr, CASE_X, STRIP_Y, CASE_W, 6, lv_color_hex(0x3A2A10), 3);
     k.fill = up_box(k.bar, 0, 0, 0, 6, C_AMBER, 3);
-    k.text = up_text(k.scr, 520 + UI_MORE, STRIP_Y + 13, 260, F14, C_AMBER3, "");
+    k.text = up_text(k.scr, 140, STRIP_Y + 21, 332, F14, C_AMBER3, "");
     lv_obj_set_height(k.text, 2 * lv_font_get_line_height(F14));
     k.cue = sign(150, 130);
     lv_obj_add_event_cb(k.cue, cue_draw, LV_EVENT_DRAW_MAIN_END, NULL);

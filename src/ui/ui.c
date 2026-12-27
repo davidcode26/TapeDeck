@@ -468,7 +468,7 @@ static void set_art(artwork_t *a)               /* takes ownership */
 }
 
 /* The few that lie on their side; for these the display is turned */
-static bool lies(const lv_obj_t *s) { return s == u.scr_case || s == u.scr_bench || s == u.scr_inputs; }
+static bool lies(const lv_obj_t *s) { return s == u.scr_bench || s == u.scr_inputs; }
 
 /* ---- where the screens are --------------------------------------------------------------------
  * One map, and every change of screen slides by it: the new one comes in from the side it lies on, the old one leaves the

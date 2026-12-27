@@ -54,13 +54,13 @@ int main(void)
     }
 
     /* a little way, and let go: it comes back */
-    down(500, 200); drag(420, 205, 400);
+    down(300, 200); drag(220, 205, 400);
     shot("case_drag");
     up(); run(400);
     OK(at_rest() && !s_keys[TD_KEY_FF] && lv_obj_is_hidden(k.cue));
 
     /* the next song; its cover comes a little later than its name */
-    down(600, 200); drag(300, 210, 200); up();
+    down(420, 200); drag(120, 210, 200); up();
     OK(s_keys[TD_KEY_FF] == 1);
     OK(!lv_obj_is_hidden(k.cue) && k.cue_dir == 1);
     run(150); shot("case_sign_next"); play(1, false); run(200); art(k_song[1].cover); run(600);
@@ -68,17 +68,17 @@ int main(void)
     shot("case_next");
 
     /* the one before */
-    down(200, 200); drag(500, 210, 200); up();
+    down(60, 200); drag(360, 210, 200); up();
     OK(s_jumps == 1 && s_jump_to == 0 && !lv_obj_is_hidden(k.cue) && k.cue_dir == -1);
     run(300); shot("case_sign_back"); play(0, true); run(600);
     OK(at_rest());
 
     /* before the first there is none: from the beginning */
-    down(200, 200); drag(500, 210, 200); up(); run(500);
+    down(60, 200); drag(360, 210, 200); up(); run(500);
     OK(s_keys[TD_KEY_REW] == 1 && s_jumps == 1 && at_rest());
 
     /* the next one never comes */
-    down(600, 200); drag(300, 210, 200); up(); run(1000);
+    down(420, 200); drag(120, 210, 200); up(); run(1000);
     OK(k.move == AWAY);
     run(2500);
     OK(at_rest() && lv_obj_get_x(k.img) == CASE_X);
@@ -97,7 +97,7 @@ int main(void)
     ui_set_volume(0); run(100); OK(!lv_obj_is_hidden(k.vsign)); shot("case_volume_none"); run(1500); OK(lv_obj_is_hidden(k.vsign));
     OK(s_keys[TD_KEY_VOL_DOWN] >= 4 && ui_case_is_open());
 
-    tap(60, 450);
+    tap(60, UI_UP_H - 30);
     OK(s_keys[TD_KEY_PAUSE] == 1 && ui_case_is_open());
     deck(DECK_PAUSED, TD_PLAY_PAUSED); run(1600);
     OK(lv_obj_is_hidden(u.batt));
@@ -114,7 +114,7 @@ int main(void)
     }
     /* after the last there is none */
     const int ff = s_keys[TD_KEY_FF];
-    run(300); down(600, 200); drag(200, 210, 200); up(); run(400);
+    run(300); down(420, 200); drag(20, 210, 200); up(); run(400);
     OK(at_rest() && s_keys[TD_KEY_FF] == ff && lv_obj_is_hidden(k.cue));
     ui_flash("Use the speaker's own volume buttons"); run(300);
     shot("case_message");
@@ -148,12 +148,12 @@ int main(void)
     tap_on(ui_cassette_photo(u.cassette)); run(600);
     OK(ui_case_is_open() && !strcmp(k.title, k_song[3].title));
     shot("case_stopped");
-    down(600, 200); drag(200, 210, 200); up(); run(400);
-    down(200, 200); drag(600, 210, 200); up(); run(400);
+    down(420, 200); drag(20, 210, 200); up(); run(400);
+    down(40, 200); drag(440, 210, 200); up(); run(400);
     OK(at_rest() && lv_obj_is_hidden(k.cue) && s_keys[TD_KEY_FF] == was_ff && s_keys[TD_KEY_REW] == was_rew && s_jumps == jumps);
     run(6000); shot("case_stopped_later");
     OK(!strcmp(lv_label_get_text(k.text), "STOPPED"));
-    tap(60, 450);
+    tap(60, UI_UP_H - 30);
     OK(s_keys[TD_KEY_PLAY] == 1 && s_keys[TD_KEY_PAUSE] == was_pause && ui_case_is_open());
     deck(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); run(200); deck(DECK_PLAYING, TD_PLAY_PLAYING); run(300);
     OK(ui_case_is_open());
@@ -181,8 +181,8 @@ int main(void)
     OK(ui_case_is_open() && !strcmp(lv_label_get_text(k.text), "RECORDING"));
     shot("case_recording");
     const int rec_ff = s_keys[TD_KEY_FF], rec_rew = s_keys[TD_KEY_REW];
-    down(600, 200); drag(200, 210, 200); up(); run(3000);
-    down(200, 200); drag(600, 210, 200); up(); run(3000);
+    down(420, 200); drag(20, 210, 200); up(); run(3000);
+    down(40, 200); drag(440, 210, 200); up(); run(3000);
     OK(at_rest() && s_keys[TD_KEY_FF] == rec_ff && s_keys[TD_KEY_REW] == rec_rew);
     tap(400, 200); run(900); OK(!ui_case_is_open());
     const uint32_t had = u.song_id;
