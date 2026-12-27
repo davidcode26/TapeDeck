@@ -477,7 +477,9 @@ bool jobs_busy(void) { return s_jobs; }
 void sv_get_info(get_info_t *o) { memset(o, 0, sizeof *o); o->busy = s_copying; }
 void esp_restart(void) { note("restart"); }
 /* a song in the room */
-static art_status_t s_art;
+static art_status_t s_art; static bool s_saves;
+bool art_save(int i, const char *song, bool alone) { (void)i; (void)song; note("saves art %s", alone ? "alone" : "for all"); return s_saves; }
+void extras_found(uint32_t id, bool words) { note("passes on %s %u", words ? "lyrics" : "art", id); }
 void art_status(art_status_t *o) { *o = s_art; }
 void ui_set_find_art(ui_find_t f) { note("art %d", (int)f); }
 static void nearby(void)
@@ -506,7 +508,8 @@ static void nearby(void)
 static bool s_album; static words_state_t s_words; static const char *s_wpath;
 bool net_on(void) { return true; }
 bool net_known(void) { return true; }
-bool library_own_folder(uint32_t id, bool *artists) { (void)id; *artists = false; return s_album; }
+bool library_own_folder(uint32_t id, bool *artists) { (void)id; if (artists) *artists = false; return s_album; }
+uint32_t library_album_next(uint32_t id, uint32_t from) { return from <= id ? id : from <= 3 ? 3 : LIB_NONE; }
 void ui_set_find(ui_find_t f) { note("words %d", (int)f); }
 void ui_show_lyrics(void) { note("shows words"); }
 void art_find(uint32_t id, const char *album, const char *artist) { (void)album; (void)artist; note("looks for art %u", id); }
@@ -527,6 +530,12 @@ static void resting_tape(void)
     s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("words 0") && did("shows words"));
     s_wpath = "/a/other.mp3"; clear(); event(TD_EVT_WORDS, NULL, 0); OK(!strstr(s_log, "words "));                       /* not for this one */
     s_words = WORDS_IDLE;
+    /* found: for the folder if it is one album's, else for each song of the album there (1 and 3) */
+    s_art = (art_status_t){ .state = ART_DONE, .id = 1, .n = 1, .sure = true }; s_saves = true;
+    clear(); event(TD_EVT_ART, NULL, 0); OK(times("saves art for all") == 1 && !strstr(s_log, "alone") && times("passes on art 1") == 1 && !did("passes on art 3"));
+    s_album = false; clear(); event(TD_EVT_ART, NULL, 0); OK(times("saves art alone") == 2 && !strstr(s_log, "for all") && times("passes on art 1") == 1 && times("passes on art 3") == 1);
+    s_saves = false; clear(); event(TD_EVT_ART, NULL, 0); OK(times("saves art alone") == 1 && !strstr(s_log, "passes on")); s_art = (art_status_t){ 0 };
+    clear(); event(TD_EVT_UI_FIND_ART, &id, sizeof id); OK(did("looks for art 1")); s_album = true;
     /* a song from the room takes its place for a while */
     id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(!did("words 1"));
     id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words 1") && did("art 1"));

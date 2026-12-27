@@ -3562,20 +3562,67 @@ static const char *label(lib_by_t by, uint32_t id)          /* not of songs */
 }
 const char *library_from_name(uint32_t id) { return label(LIB_BY_ORIGIN, id); }
 
-bool library_own_folder(uint32_t id, bool *artists)
+/* An album's name without which disc it is: "Live (Disc 2)", "Live [CD 1]", "Live - CD2". 0: it has none */
+static size_t album_core(const char *a)
 {
-    *artists = false;
-    if (!alive(id) || library_served(id)) return false;
+    if (!strcasecmp(a, "Unknown Album")) return 0;
+    const size_t all = media_album_len(a);
+    size_t n = all;
+    while (n && strchr(" )]", a[n - 1])) n--;
+    size_t d = n;
+    while (d && a[d - 1] >= '0' && a[d - 1] <= '9') d--;
+    if (d == n) return all;
+    while (d && a[d - 1] == ' ') d--;
+    const size_t w = d >= 4 && (!strncasecmp(a + d - 4, "disc", 4) || !strncasecmp(a + d - 4, "disk", 4)) ? 4 : d >= 2 && !strncasecmp(a + d - 2, "cd", 2) ? 2 : 0;
+    if (!w || d == w || !strchr(" ([-,", a[d - w - 1])) return all;
+    d -= w;
+    while (d && strchr(" ([-,:", a[d - 1])) d--;
+    return d ? d : all;
+}
+static bool same_album(const char *a, const char *b)
+{
+    if (a == b) return true;
+    const size_t n = album_core(a);
+    return n == album_core(b) && !strncasecmp(a, b, n);
+}
+
+uint32_t library_album_next(uint32_t id, uint32_t from)
+{
+    uint32_t next = LIB_NONE;
+    if (!alive(id)) return next;
     LOCK();
     const entry_t *me = E(id);
+    for (uint32_t i = from; i < s_slots && next == LIB_NONE; i++) {
+        const entry_t *e = E(i);
+        if (!(e->flags & (F_DEAD | F_SERVED)) && e->of->dir == me->of->dir && same_album(e->of->album, me->of->album) && !cmp_str(e->of->artist, me->of->artist)) next = i;
+    }
+    UNLOCK();
+    return next;
+}
+
+bool library_own_folder(uint32_t id, bool *artists)
+{
+    if (artists) *artists = false;
+    if (!alive(id) || library_served(id)) return false;
+    path_folder_t *f = malloc(sizeof *f);
+    if (!f) return false;
+    path_folder(f, below(library_text(id, LIB_FOLDER)));          /* a song without an album has its folder's name for one */
+    LOCK();
+    const entry_t *me = E(id);
+#define SAYS(e) (album_core((e)->of->album) && strcmp((e)->of->album, f->album))
+    const char *album = SAYS(me) ? me->of->album : NULL;          /* of the first that has one: those without can be of any */
     bool own = true;
     for (uint32_t i = 0; own && i < s_slots; i++) {
         const entry_t *e = E(i);
         if ((e->flags & F_DEAD) || e->of->dir != me->of->dir) continue;
-        own = !strcasecmp(e->of->album, me->of->album);
-        *artists |= cmp_str(e->of->artist, me->of->artist) != 0;
+        if (!SAYS(e)) { if (artists) *artists |= cmp_str(e->of->artist, me->of->artist) != 0; continue; }
+        if (!album) album = e->of->album;
+        own = same_album(e->of->album, album);
+        if (artists) *artists |= cmp_str(e->of->artist, me->of->artist) != 0;
     }
+#undef SAYS
     UNLOCK();
+    free(f);
     return own;
 }
 

@@ -174,8 +174,10 @@ const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */
 const char *library_from_name(uint32_t id);     /* where it came from, as the LIB_BY_ORIGIN shelf names it: "Radio", "Imported", … */
-/* Whether its folder has songs of its album only, so that a cover.jpg there is that album's. artists: they are of several */
+/* Whether its folder has songs of its album only, so that a cover.jpg there is that album's. Several discs are one album, and songs that
+ * don't say which can be of any. artists: they are of several; may be NULL */
 bool     library_own_folder(uint32_t id, bool *artists);
+uint32_t library_album_next(uint32_t id, uint32_t from);     /* the songs of its album and artist in its folder, from this id on, itself among them. LIB_NONE: no more */
 uint32_t library_find(const char *path);     /* id of a file, LIB_NONE if it isn't in the library */
 /* The same recording after the workbench changed its format: the name with another ending. */
 uint32_t library_find_any(const char *path);

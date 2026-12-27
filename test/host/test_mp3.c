@@ -99,6 +99,8 @@ int main(int argc, char **argv)
     cover_is("v22.mp3", cover, cl);
     m = probe("v1.mp3");
     CHECK(!strcmp(m.title, "Señor") && !strcmp(m.artist, "Los Uno") && !strcmp(m.album, "LP") && !strcmp(m.genre, "Jazz") && m.track_no == 5 && !strcmp(m.date, "1999") && m.kbps == kbps);
+    char wm[37];
+    CHECK(media_wm_album(path("wm.mp3"), wm) && !strcmp(wm, "04030201-0605-0807-090A-0B0C0D0E0F10") && !media_wm_album(path("wm0.mp3"), wm) && !media_wm_album(path("v23.mp3"), wm) && !media_wm_album(path("v1.mp3"), wm) && !media_wm_album(path("none.mp3"), wm));
     m = probe("junk.mp3");
     CHECK(!m.title[0]);
     m = probe("low.mp3");

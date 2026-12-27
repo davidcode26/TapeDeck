@@ -204,8 +204,9 @@ static char *timed_words(const uint8_t *b, uint32_t n)
 }
 
 /* Parses one ID3v2 tag at file offset off. mi: fill text; img: extract the cover instead; ly: the lyrics.
+ * wm: the 16 bytes Windows Media Player numbers an album with.
  * Returns the tag's total size, 0 if there is none. */
-static uint32_t id3v2(bf_t *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len, words_t *ly)
+static uint32_t id3v2(bf_t *f, uint32_t off, media_info_t *mi, uint8_t **img, size_t *img_len, words_t *ly, uint8_t *wm)
 {
     uint8_t h[10];
     if (bf_seek(f, off) || bf_read(f, h, 10) != 10 || memcmp(h, "ID3", 3) || h[3] == 0xFF) return 0;
@@ -275,6 +276,12 @@ static uint32_t id3v2(bf_t *f, uint32_t off, media_info_t *mi, uint8_t **img, si
             }
             free(b);
             if (t) { free(ly->text); *ly = (words_t){ t, timed }; }
+            continue;
+        }
+        static const char wm_name[] = "WM/WMCollectionID";     /* whose, a 0, and what they like */
+        if (wm && ver != 2 && !memcmp(fh, "PRIV", 4) && bn >= sizeof wm_name + 16 && bn < 64) {
+            uint8_t b[64];
+            if (src_read(&s, body, b, bn) && !memcmp(b, wm_name, sizeof wm_name) && (!uns || deunsync(b, bn) == sizeof wm_name + 16)) memcpy(wm, b + sizeof wm_name, 16);
             continue;
         }
         if (!mi || fh[0] != 'T' || bn < 2) continue;
@@ -391,7 +398,7 @@ int mp3_open(mp3_t *m, bf_t *f, media_info_t *mi)
     if (fsz < 128 || fsz > INT32_MAX) return -1;           /* no MP3 is that long */
     m->end = (uint32_t)fsz;
     uint32_t off = 0, n;
-    while (off < m->end && (n = id3v2(f, off, mi, NULL, NULL, NULL))) off += n;
+    while (off < m->end && (n = id3v2(f, off, mi, NULL, NULL, NULL, NULL))) off += n;
     uint8_t v1[128];
     if (!bf_far(f) && bf_seek(f, fsz - 128) == 0 && bf_read(f, v1, 128) == 128 && !memcmp(v1, "TAG", 3)) {
         id3v1(v1, mi);
@@ -522,7 +529,7 @@ void mp3_close(mp3_t *m)
 int mp3_cover(bf_t *f, uint8_t **img, size_t *len)
 {
     uint32_t off = 0, n;
-    while (!*img && (n = id3v2(f, off, NULL, img, len, NULL))) off += n;
+    while (!*img && (n = id3v2(f, off, NULL, img, len, NULL, NULL))) off += n;
     return *img ? 0 : -1;
 }
 
@@ -530,10 +537,17 @@ char *mp3_lyrics(bf_t *f)
 {
     words_t w = { 0 };
     uint32_t off = 0, n;
-    while (!w.timed && (n = id3v2(f, off, NULL, NULL, NULL, &w))) off += n;
+    while (!w.timed && (n = id3v2(f, off, NULL, NULL, NULL, &w, NULL))) off += n;
     return w.text;
 }
 
-void id3_names(bf_t *f, uint32_t at, media_info_t *mi) { id3v2(f, at, mi, NULL, NULL, NULL); }
-int id3_cover(bf_t *f, uint32_t at, uint8_t **img, size_t *len) { id3v2(f, at, NULL, img, len, NULL); return *img ? 0 : -1; }
-char *id3_lyrics(bf_t *f, uint32_t at) { words_t w = { 0 }; id3v2(f, at, NULL, NULL, NULL, &w); return w.text; }
+bool mp3_wm_album(bf_t *f, uint8_t id[16])
+{
+    static const uint8_t none[16];
+    memset(id, 0, 16);
+    for (uint32_t off = 0, n; !memcmp(id, none, 16) && (n = id3v2(f, off, NULL, NULL, NULL, NULL, id));) off += n;
+    return memcmp(id, none, 16) != 0;
+}
+void id3_names(bf_t *f, uint32_t at, media_info_t *mi) { id3v2(f, at, mi, NULL, NULL, NULL, NULL); }
+int id3_cover(bf_t *f, uint32_t at, uint8_t **img, size_t *len) { id3v2(f, at, NULL, img, len, NULL, NULL); return *img ? 0 : -1; }
+char *id3_lyrics(bf_t *f, uint32_t at) { words_t w = { 0 }; id3v2(f, at, NULL, NULL, NULL, &w, NULL); return w.text; }

@@ -24,6 +24,23 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
     return false;
 }
 
+/* What is beside a song may be of another album: only where the folder has a single one it counts. A song that isn't in the library has its folder to itself */
+static bool alone(const lib_track_t *t) { return !library_has(t->id) || library_own_folder(t->id, NULL); }
+static bool named(const char *song, const char *name, char out[300])
+{
+    const char *slash = strrchr(song, '/');
+    const int n = slash ? snprintf(out, 300, "%.*s/%s", (int)(slash - song), song, name) : 0;
+    return n > 0 && n < 300;
+}
+/* Windows Media Player keeps the covers of a folder with many albums there, by a number that is in the songs, too */
+static bool numbered(const lib_track_t *t, uint8_t **img, size_t *len)
+{
+    char no[37], name[64], p[300];
+    if (t->format != MF_MP3 || !media_wm_album(t->path, no)) return false;
+    snprintf(name, sizeof name, "AlbumArt_{%s}_Large.jpg", no);
+    return named(t->path, name, p) && from_file(p, img, len);
+}
+
 /* Where the folder tells "Folder.jpg" from "folder.jpg" (the iPhone app, not a card): a picture beside the song that is called
  * cover, folder, front or album, in that order, whatever else its name has. On a card the two names above find it, and no folder is read through for it */
 #ifdef TD_PLAIN_FILES
@@ -81,14 +98,8 @@ bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
     char own[300];                          /* for this song alone: "Song.jpg" */
     if (lf_path(own, sizeof own, t->path, ".jpg") && from_file(own, img, len)) return true;
     static const char *const names[] = { "cover.jpg", "folder.jpg" };   /* FAT and exFAT ignore case */
-    for (int i = 0; i < 2; i++) {
-        char p[300];
-        snprintf(p, sizeof p, "%s", t->path);
-        char *slash = strrchr(p, '/');
-        if (!slash) return false;
-        snprintf(slash + 1, sizeof p - (size_t)(slash + 1 - p), "%s", names[i]);
-        if (from_file(p, img, len)) return true;
-    }
-    if (beside(t->path, img, len)) return true;
+    const bool all = alone(t);
+    for (int i = 0; all && i < 2; i++) if (named(t->path, names[i], own) && from_file(own, img, len)) return true;
+    if (numbered(t, img, len) || (all && beside(t->path, img, len))) return true;
     return s_elsewhere && (*img = s_elsewhere(t->path, len));
 }

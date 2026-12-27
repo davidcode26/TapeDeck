@@ -8,6 +8,7 @@
 #include "musicweb/lyrics_find.h"
 #include "rec/rec_files.h"
 #include "audiofiles/media_read.h"
+#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -81,9 +82,54 @@ static char *words_beyond(const char *song)
     return NULL;
 }
 
+/* Until December 2026 a folder's picture went for every album in it, and so to the other devices. Once: the covers that came from them go, and
+ * everything is looked through anew. Those found online here stay: they are in this device's extras.tsv */
+static bool found_here(const char *list, const char *track)
+{
+    const size_t n = strlen(track);
+    for (const char *l = list; l && *l; l = strchr(l, '\n'), l = l ? l + 1 : NULL) if (!strncmp(l, track, n) && !strncmp(l + n, "\tcover", 6)) return true;
+    return false;
+}
+static void renew(void)
+{
+    char p[PATH], dir[240], mark[PATH];
+    snprintf(p, sizeof p, "%s/Known", s_root);
+    snprintf(mark, sizeof mark, "%s/Known/.renewed", s_root);
+    if (!s_root[0] || there(mark)) return;
+    mkdir(p, 0775);                          /* a new device has nothing to renew, and says so */
+    DIR *d = opendir(p);
+    if (!d) return;
+    size_t n;
+    char *list = NULL;
+    if (device_dir(s_root, dir, sizeof dir)) { snprintf(p, sizeof p, "%s/extras.tsv", dir); list = (char *)whole(p, 64 * 1024 * 1024, &n); }
+    for (struct dirent *e; (e = readdir(d));) {
+        const size_t l = strlen(e->d_name);
+        if (l > 200) continue;
+        snprintf(p, sizeof p, "%s/Known/%.200s", s_root, e->d_name);
+        if (l > 3 && !strcmp(e->d_name + l - 3, ".at")) { remove(p); continue; }
+        DIR *in = l == 2 && e->d_name[0] != '.' ? opendir(p) : NULL;
+        for (struct dirent *f; in && (f = readdir(in));) {
+            char track[SONG_ID_TEXT];
+            song_id_t id;
+            const char *dot = strrchr(f->d_name, '.');
+            if (!dot || strcmp(dot, ".jpg") || dot - f->d_name >= (long)sizeof track) continue;
+            snprintf(track, sizeof track, "%.*s", (int)(dot - f->d_name), f->d_name);
+            if (!song_id_read(&id, track) || found_here(list, track)) continue;
+            snprintf(p, sizeof p, "%s/Known/%.2s/%s.jpg", s_root, e->d_name, track);
+            remove(p);
+        }
+        if (in) closedir(in);
+    }
+    closedir(d);
+    free(list);
+    FILE *f = fopen(mark, "wb");
+    if (f) fclose(f);
+}
+
 void extras_init(const char *root)
 {
     snprintf(s_root, sizeof s_root, "%s", root);
+    renew();
     cover_elsewhere(cover_beyond);
     lyrics_elsewhere(words_beyond);
 }

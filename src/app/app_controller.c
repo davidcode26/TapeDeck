@@ -763,7 +763,7 @@ static void words_came(void)
 }
 
 /* ---- covers from the internet ---- */
-/* What the note says of a song's cover, and whether one can be looked for. A cover.jpg counts for all songs in its folder. */
+/* What the note says of a song's cover, and whether one can be looked for. In a folder of several albums each song gets its own. */
 /* A song from the radio has the station for its album, and shares its folder with others: the song itself is looked for, and gets a cover of its own */
 static bool from_radio(uint32_t id) { static lib_track_t t; return library_get(id, &t) && t.from == FROM_RADIO; }
 static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
@@ -780,7 +780,7 @@ static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
     if (c == COVER_HERE) { *text = t.has_art ? "In the file" : t.served ? NULL : "Beside the song"; return FIND_CANT; }
     if (t.from == FROM_RADIO && (!t.artist[0] || !strcmp(t.artist, t.album))) { *text = "None. The station didn't say which song it is"; return FIND_CANT; }
     if (t.from != FROM_RADIO && (!t.album[0] || !strcasecmp(t.album, "Unknown Album"))) { *text = "None. It can be looked for if the album has a name"; return FIND_CANT; }
-    if (!t.served && t.from != FROM_RADIO && !library_own_folder(id, artists)) { *text = "None. Its folder has songs of several albums"; return FIND_CANT; }
+    if (!t.served && t.from != FROM_RADIO && !library_own_folder(id, artists)) *artists = false;      /* only that artist's songs get it then */
     art_status(&a);
     return a.state == ART_BUSY && a.id == id ? FIND_BUSY : FIND_CAN;
 }
@@ -833,13 +833,33 @@ static void covers_came(void)
     td_post(TD_EVT_COVERS, NULL, 0);
 }
 
+/* beside the song: for all in its folder, or if others are there, for each of its album. false: not even for this one */
+static bool save_art(int i, uint32_t id)
+{
+    static lib_track_t t;
+    char path[LIB_PATH_MAX];
+    if (!*library_path(id, path)) return false;
+    if (from_radio(id)) return art_save(i, path, true);
+    if (library_own_folder(id, NULL)) return art_save(i, path, false);
+    if (!art_save(i, path, true)) return false;
+    for (uint32_t k = library_album_next(id, 0); k != LIB_NONE; k = library_album_next(id, k + 1)) {
+        uint8_t *img = NULL;
+        size_t len;
+        if (k == id || !library_get(k, &t)) continue;
+        const bool has = t.has_art || cover_find(&t, &img, &len) == COVER_HERE;
+        free(img);
+        if (!has && art_save(i, t.path, true)) extras_found(k, false);
+    }
+    return true;
+}
+
 static void take_art(int i)
 {
     art_status_t a;
     art_status(&a);
     if (a.state == ART_IDLE) return;
-    char path[LIB_PATH_MAX], to[300];
-    const bool ok = i >= 0 && library_has(a.id) && (library_lent(a.id) ? extras_place(a.id, false, to) && art_put(i, to) : *library_path(a.id, path) && art_save(i, path, from_radio(a.id)));
+    char to[300];
+    const bool ok = i >= 0 && library_has(a.id) && (library_lent(a.id) ? extras_place(a.id, false, to) && art_put(i, to) : save_art(i, a.id));
     art_stop();
     art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? library_lent(a.id) ? "Found" : "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
     if (!ok) return;

@@ -15,6 +15,10 @@ apic = b"\0image/jpeg\0\3\0" + cover
 # v2.3, UTF-16, numeric genre, padding, cover after a back cover
 w("v23.mp3", tag(3, f3(b"TIT2", u16("Jóga – 音楽")) + f3(b"TPE1", u16("Björk")) + f3(b"TALB", u16("Homogenic")) +
   f3(b"TCON", b"\0(17)") + f3(b"TRCK", b"\x002/10") + f3(b"TYER", b"\x001997") + f3(b"APIC", b"\0image/jpeg\0\4\0NOTTHEFRONT") + f3(b"APIC", apic) + bytes(500)), cbr)
+# as Windows Media Player leaves them: the album's number between others of its own
+wm = lambda name, b: f3(b"PRIV", name + b"\0" + b)
+w("wm.mp3", tag(3, wm(b"WM/MediaClassPrimaryID", bytes(16)) + f3(b"TALB", b"\0Wide") + wm(b"WM/WMCollectionID", bytes(range(1, 17))) + wm(b"WM/WMContentID", bytes([9] * 16))), cbr)
+w("wm0.mp3", tag(3, wm(b"WM/WMCollectionID", bytes(16)) + wm(b"WM/WMCollectionID", b"short") + wm(b"WM/WMCollectionID", bytes(99))), cbr)
 # v2.4, UTF-8, two values, unsynchronised picture frame with a data length
 un = cover.replace(b"\xff\x00", b"\xff\x00\x00").replace(b"\xff\xe0", b"\xff\x00\xe0")
 un = bytearray()

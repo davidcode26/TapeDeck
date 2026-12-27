@@ -235,6 +235,45 @@ int main(int argc, char **argv)
         free(k);
     }
 
+    /* ---- whose the pictures in a folder are ---- */
+    {
+        static const struct { const char *file, *album; } S[] = { { "Mixed/a.flac", "One" }, { "Mixed/b.flac", "Two" }, { "Mixed/b2.flac", "two" }, { "Mixed/c.flac", "" }, { "Discs/1.flac", "Live (Disc 1)" }, { "Discs/2.flac", "Live [CD2]" },
+            { "Discs/3.flac", "Live - cd 3" }, { "Discs/4.flac", "" }, { "Parts/1.flac", "Volume 1" }, { "Parts/2.flac", "Volume 2" } };
+        for (int i = 0; i < 10; i++) { char n[20]; snprintf(n, sizeof n, "Whose %d", i); song(S[i].file, n, S[i].album, 5000 + 100 * (uint32_t)i, NULL, 0); }
+        for (int i = 0; i < 3; i++) { static const char *const D[] = { "Mixed", "Discs", "Parts" }; char r[40]; snprintf(r, sizeof r, "%s/folder.jpg", D[i]); put_file(at(r), s_small, s_nsmall); }
+        /* an MP3 with Windows Media Player's number, and the cover it keeps by it */
+        FILE *m = fopen(at("Mixed/wm.mp3"), "wb");
+        static const uint8_t tag[] = "ID3\3\0\0\0\0\0\74TALB\0\0\0\6\0\0\0Three" "PRIV\0\0\0\42\0\0WM/WMCollectionID\0\1\2\3\4\5\6\7\10\11\12\13\14\15\16\17\20" ;
+        CHECK(m && fwrite(tag, 1, 70, m) == 70);
+        for (int i = 0; i < 100; i++) { uint8_t fr[417] = { 0xFF, 0xFB, 0x90, 0 }; fwrite(fr, 1, sizeof fr, m); }
+        fclose(m);
+        put_file(at("Mixed/AlbumArt_{04030201-0605-0807-090A-0B0C0D0E0F10}_Large.jpg"), s_big, s_nbig);
+        library_scan(NULL);
+        static const bool has[] = { false, false, false, false, true, true, true, true, false, false };
+        for (int i = 0; i < 10; i++) {
+            CHECK(library_get(library_find(at(S[i].file)), &t));
+            if (cover_load(&t, &img, &len) != has[i]) { fprintf(stderr, "FAIL whose %s\n", S[i].file); exit(1); }
+            free(img);
+        }
+        CHECK(library_get(library_find(at("Mixed/wm.mp3")), &t) && !strcmp(t.album, "Three") && cover_load(&t, &img, &len) && len == s_nbig); free(img);
+        const uint32_t b1 = library_find(at("Mixed/b.flac")), b2 = library_find(at("Mixed/b2.flac")), lo = b1 < b2 ? b1 : b2, hi = b1 < b2 ? b2 : b1;
+        CHECK(library_album_next(b1, 0) == lo && library_album_next(b1, lo + 1) == hi && library_album_next(b1, hi + 1) == LIB_NONE);
+        put_file(at("Mixed/a.jpg"), s_small, s_nsmall);                  /* one of its own counts everywhere */
+        CHECK(library_get(library_find(at("Mixed/a.flac")), &t) && cover_load(&t, &img, &len)); free(img);
+    }
+    /* covers that came from others before that was so go once; what was found here, and all words, stay */
+    {
+        char keep[500], go[500], mark[500];
+        snprintf(keep, sizeof keep, "%s", known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".jpg")); snprintf(go, sizeof go, "%s", known(many, ".jpg")); snprintf(mark, sizeof mark, "%s/Known/.renewed", s_root);
+        CHECK(there(mark) && there(keep) && there(go) && there(known(in, ".lrc")));
+        extras_init(s_root); CHECK(there(go));                           /* once */
+        extras_found(library_find(LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"), false); remove(mark); extras_init(s_root);
+        CHECK(there(mark) && there(keep) && !there(go) && there(known(in, ".lrc")));
+        snprintf(p, sizeof p, "%s/Known/.deck-0001.at", s_root); CHECK(!there(p));
+        int again = 0; while (meet(nothing_found, -1, -1) != SHARE_OK) CHECK(++again < 6);
+        CHECK(there(go));
+    }
+
     /* names from outside can't lead anywhere */
     extras_want_t bad = { .track = "../../../device.txt" };
     CHECK(!extras_give(&bad, &len));

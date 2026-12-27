@@ -846,6 +846,9 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
   front cover (500 pixels, JPEG) of up to six. Names are compared as for lyrics. One that agrees fully is saved at once; several, or only similar ones, are shown to pick
   from. It goes to `cover.jpg` in the album's folder, never over one that is there. "Busy" (503) is common and is asked again, up to 15 times, 2 s apart. MusicBrainz alone is told the project's page as a contact.
   A song from the radio (`FROM_RADIO`) is looked for by its own title, and its cover goes to `<song>.jpg`, which `lib/cover` prefers to `cover.jpg`.
+  In a folder with songs of several albums the cover goes to `<song>.jpg`, too, for each song there of that album and artist (`library_album_next`).
+- **Whose a folder's picture is:** `cover.jpg` and `folder.jpg` count only where all songs of the folder are of one album (`library_own_folder`). Its discs are one album, and a song without an album, or named by its folder, can be of any.
+  In other folders `lib/cover` takes `AlbumArt_{number}_Large.jpg`, which Windows Media Player writes for each album; the number is in its MP3s (ID3 `PRIV`, `WM/WMCollectionID`; `media_wm_album`).
 - **Word by word:** LRCLIB's answers have a second form of the words, `lyricsfile` (YAML), for many well-known songs with the start of each word. `lf_words` turns that
   into `.lrc` with `<mm:ss.xx>` before each word, but only if the words are those of the line and in order; else the line keeps its own time. A pause of 5 s or
   more gets an empty line. If the first answer is timed by the line only, the search is asked too, and its answer is taken only if it is by the word; there a

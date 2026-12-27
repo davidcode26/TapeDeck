@@ -92,6 +92,10 @@ int  media_probe(const char *path, media_info_t *mi);
 char *media_lyrics(const char *path);
 int  media_cover(const char *path, uint8_t **img, size_t *len);
 
+/* The number Windows Media Player gave the album of this MP3. In a folder with many albums it calls their covers
+ * AlbumArt_{number}_Large.jpg. false: it has none */
+bool media_wm_album(const char *path, char out[37]);
+
 bool media_playable(const media_info_t *mi);
 
 /* Cuts stream s out of a multi-stream Opus packet, as an ordinary packet. *at: where to go on, 0 at

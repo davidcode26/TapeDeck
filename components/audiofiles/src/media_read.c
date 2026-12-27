@@ -1017,6 +1017,19 @@ char *media_lyrics(const char *path)
     return t;
 }
 
+bool media_wm_album(const char *path, char out[37])
+{
+    uint8_t b[16];
+    bf_t *f = media_fmt_from_path(path) == MF_MP3 ? bf_open(path, BF_READ) : NULL;
+    if (!f) return false;
+    const bool is = mp3_wm_album(f, b);
+    bf_close(f);
+    /* as Windows writes them: the first three numbers have their low byte first */
+    if (is) snprintf(out, 37, "%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X", b[3], b[2], b[1], b[0], b[5], b[4], b[7], b[6],
+                     b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+    return is;
+}
+
 int media_cover(const char *path, uint8_t **img, size_t *len)
 {
     *img = NULL;

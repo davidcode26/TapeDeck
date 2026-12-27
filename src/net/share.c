@@ -286,7 +286,7 @@ static share_end_t answer(share_t *s, const char *root, const char *me, bool *ne
         else if (!strcmp(f[0], "list")) ok = list(s, root, listed);
         else if (!strcmp(f[0], "knows")) ok = give_knows(s);
         else if (!strcmp(f[0], "get") && n == 5) ok = give(s, root, f);
-        else if ((!strcmp(f[0], "cover") || !strcmp(f[0], "words")) && n > 1) ok = give_extra(s, f, n);
+        else if ((!strcmp(f[0], "art") || !strcmp(f[0], "cover") || !strcmp(f[0], "words")) && n > 1) ok = give_extra(s, f, n);
         else if (!strcmp(f[0], "time")) { char t[64] = ""; if (s->io.now) s->io.now(t, sizeof t); ok = says(s, ANSWERS, t); }
         else if (!strcmp(f[0], "bye")) return SHARE_OK;
         else ok = says(s, ANSWERS, "?");                                  /* from a newer Tape Deck */
@@ -384,7 +384,7 @@ static share_end_t take_extra(share_t *s, const extras_want_t *w, share_got_t *g
 {
     char line[80], *f[2];
     if (w->words) snprintf(line, sizeof line, "words\t%s\t%d\t%u", w->track, w->timed, (unsigned)w->ms);
-    else snprintf(line, sizeof line, "cover\t%s", w->track);
+    else snprintf(line, sizeof line, "art\t%s", w->track);         /* "cover" was the word while a folder's picture went for all albums in it: one that only knows that isn't asked */
     if (!says(s, 0, line)) return SHARE_BROKE_OFF;
     share_end_t e = hear(s, ANSWERS);
     if (e != SHARE_OK) return e;

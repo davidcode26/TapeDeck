@@ -213,9 +213,9 @@ The song's page behind the **i** in a circle ([What a song is](#what-a-song-is))
 - If one album fits for certain, its cover is taken at once. If several could be it, their covers come up side by side: tap the right one, or **NONE OF THEM**.
 - A song recorded from the radio has its station as the album, so the song itself is looked for, and its cover is saved for it alone, as `Song.jpg` beside `Song.m4a`.
 - MusicBrainz is often too busy to answer. The deck keeps asking for up to a minute, then says so; try again later.
-- It is saved as `cover.jpg` in the album's folder, for all its songs. A cover that is there already is never replaced.
+- It is saved as `cover.jpg` in the album's folder, for all its songs. In a folder with songs of several albums each song of that album and artist gets it as `Song.jpg` instead. A cover that is there already is never replaced.
 - It only asks when you tap, and tells them the names of the album and the artist. It can take up to a minute.
-- An album without a name, or a folder with songs of several albums, can't get one this way, nor can songs on a music server.
+- An album without a name can't get one this way, nor can songs on a music server.
 
 **The VOCALS fader** turns the singer down, or off, so that you can sing it yourself. It is on the deck while the lyrics are shown:
 
@@ -293,7 +293,7 @@ first start after copying thousands of songs takes a while but you can already p
   - The folder is the album, and what is above it the artist (`Artist/Album/`); `Artist - Album` works too. `CD2` is a part of the album above it. Folders that only keep things, like `Music` or `misc`, say nothing.
   - The file's name gives the track number, the artist and the title: `07 Title`, `07 - Artist - Title`, `Artist - Album - 07 - Title`, `07-some_artist-some_title`. A missing track number is taken from there even if the other tags are fine.
   - If each song in a folder is by somebody else, as in a DJ's mix, the DJ's name stays with the album: `A DJ - Night Drive`.
-- **Covers** come from the file, `Song.jpg` for that song alone, or `cover.jpg` / `folder.jpg` beside it. Small copies are made once and kept on
+- **Covers** come from the file, `Song.jpg` for that song alone, or `cover.jpg` / `folder.jpg` beside it. Those two count only if all songs in the folder are of one album (its discs may be together); in a folder of many albums the deck takes the covers that Windows Media Player left there for each. Small copies are made once and kept on
   the card (`thumbs.bin`). PNG and progressive JPEG covers can't be shown on the deck: those tapes get
   a coloured label instead, and no large picture.
 - **MP3** is decoded and re-encoded for the speaker, since Bluetooth speakers rarely take MP3 itself.

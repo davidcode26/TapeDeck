@@ -31,6 +31,7 @@ void mp3_go_on(mp3_t *m, uint32_t at, uint64_t pos);   /* the next frame begins 
 void mp3_close(mp3_t *m);                              /* doesn't close f */
 int  mp3_cover(bf_t *f, uint8_t **img, size_t *len);
 char *mp3_lyrics(bf_t *f);
+bool mp3_wm_album(bf_t *f, uint8_t id[16]);            /* the number Windows Media Player gave its album */
 /* An ID3 tag that is in another kind of file, at this byte: its names, its cover, its lyrics */
 void  id3_names(bf_t *f, uint32_t at, media_info_t *mi);
 int   id3_cover(bf_t *f, uint32_t at, uint8_t **img, size_t *len);
