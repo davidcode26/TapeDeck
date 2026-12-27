@@ -162,7 +162,7 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, "%s/%d/Sync", s_at, i); mkdir(p, 0775);
         name(p, sizeof p, i, i, NULL); mkdir(p, 0775);
     }
-    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv", "tapes.tsv", "have.tsv" };
+    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv", "tapes.tsv", "have.tsv", "sounds.rec" };
     share_got_t got;
     write_to(0, 0, "2026-12.tsv", 300, false);
     write_to(0, 0, "undated.tsv", 3, false);
@@ -175,6 +175,11 @@ int main(int argc, char **argv)
     OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.files == 1 && got.bytes < 100 && alike(0, 1, 0, "2026-12.tsv"));
     /* one that was off hears of the phone from the Mac */
     OK(meet(2, 1, s_key, -1, -1, &got) == SHARE_OK && got.files == 2 && alike(0, 2, 0, "2026-12.tsv") && alike(1, 2, 1, "2026-12.tsv"));
+    /* what songs sound like is passed on too, last, and nobody is thought to lack anything for it */
+    write_to(0, 0, "sounds.rec", 2000, false);
+    OK(meet(1, 0, s_key, 60000, -1, &got) != SHARE_OK && got.sounds > 1000 && !got.bytes && !alike(0, 1, 0, "sounds.rec")); const uint32_t first = got.sounds;
+    OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.sounds > 1000 && got.sounds + first < 200000 && !got.bytes && alike(0, 1, 0, "sounds.rec"));       /* on from there */
+    OK(meet(2, 1, s_key, -1, -1, &got) == SHARE_OK && got.files == 1 && alike(0, 2, 0, "sounds.rec"));
     /* covers and lyrics: so many at a time; an older one doesn't know of them, which is no fault, and it is asked again next time */
     s_wants = 150; OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.more && s_all && s_wants == 50);
     OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && !got.more && s_all && !s_wants);
@@ -187,7 +192,7 @@ int main(int argc, char **argv)
     char p[300];
     name(p, sizeof p, 0, 0, "2026-12.tsv"); remove(p);
     name(p, sizeof p, 0, 0, "edition.txt"); FILE *f = fopen(p, "wb"); fputs("1\n", f); fclose(f);
-    OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && !there(1, 0, "2026-12.tsv"));
+    OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && !there(1, 0, "2026-12.tsv") && alike(0, 1, 0, "sounds.rec"));      /* that is no history */
     OK(there(2, 0, "2026-12.tsv") && meet(1, 2, s_key, -1, -1, &got) == SHARE_OK && !there(1, 0, "2026-12.tsv"));
     OK(meet(2, 1, s_key, -1, -1, &got) == SHARE_OK && !there(2, 0, "2026-12.tsv"));
     /* the same name with other lines, longer or not */
@@ -198,7 +203,7 @@ int main(int argc, char **argv)
     int cut = 0, bent = 0;
     for (int i = 0; i < 1500; i++) {
         const int d = rand() % DEVS, a = rand() % DEVS, b = (a + 1 + rand() % (DEVS - 1)) % DEVS;
-        write_to(d, d, FILES[rand() % 5], rand() % 40, false);
+        write_to(d, d, FILES[rand() % 6], rand() % 40, false);
         const long left = rand() % 3 ? rand() % 20000 : -1, bend = rand() % 4 ? -1 : rand() % 20000;
         const share_end_t e = meet(a, b, s_key, left, bend, &got);
         cut += e == SHARE_BROKE_OFF;
@@ -206,7 +211,7 @@ int main(int argc, char **argv)
         OK(e != SHARE_CARD);
     }
     for (int round = 0; round < 2; round++) for (int a = 0; a < DEVS; a++) for (int b = 0; b < DEVS; b++) if (a != b) OK(meet(a, b, s_key, -1, -1, &got) == SHARE_OK);
-    for (int of = 0; of < DEVS; of++) for (int on = 0; on < DEVS; on++) for (int k = 0; k < 5; k++) OK(alike(of, on, of, FILES[k]));
+    for (int of = 0; of < DEVS; of++) for (int on = 0; on < DEVS; on++) for (int k = 0; k < 6; k++) OK(alike(of, on, of, FILES[k]));
     printf("  1500 meetings, %d broken off, %d tampered with: all alike. Memory: %u bytes\n", cut, bent, (unsigned)sizeof(share_t));
     if (!s_bad) printf("share: OK\n");
     return s_bad != 0;

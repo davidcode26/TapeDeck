@@ -67,7 +67,7 @@ static int by_file(const void *a, const void *b) { const uint64_t x = ((const ro
 static const row_t *has(const row_t *r, uint32_t n, uint64_t file) { const row_t k = { .file = file }; return n ? bsearch(&k, r, n, sizeof *r, by_file) : NULL; }
 
 /* ---- a song of the library ---- */
-typedef struct { uint64_t file; uint32_t id, ms, facts; } song_t;
+typedef struct { uint64_t file, song; uint32_t id, ms, facts; } song_t;
 static uint32_t add(uint32_t h, const char *t) { do h = (h ^ (uint8_t)*t) * 16777619u; while (*t++); return h; }
 
 /* The next one that has a record. false: no more, or stopped */
@@ -77,7 +77,8 @@ static bool next(uint32_t *from, song_t *s, uint32_t *looked, bool (*on)(void *)
         *from = s->id + 1;
         if (++*looked % 32 == 0 && !on(ctx)) { *stopped = true; return false; }
         bool none;
-        if (!s->file || !sounds_has(s->file, s->ms, TAG_MODEL, &none) || none) continue;
+        s->song = library_song_key(s->id);
+        if (!s->file || !s->song || !sounds_has(s->song, TAG_MODEL, &none) || none) continue;
         s->facts = add(add(add(2166136261u ^ s->ms, library_text(s->id, LIB_GENRE)), library_text(s->id, LIB_ALBUM)), library_text(s->id, LIB_ARTIST));
         return true;
     }
@@ -85,7 +86,7 @@ static bool next(uint32_t *from, song_t *s, uint32_t *looked, bool (*on)(void *)
 }
 static bool put(flow_grid_out_t *o, const tag_scale_t *c, const song_t *s, uint32_t *n)
 {
-    uint8_t row[COLS], *rec = sounds_get(s->file, s->ms, TAG_MODEL);
+    uint8_t row[COLS], *rec = sounds_get(s->song, TAG_MODEL);
     const tag_facts_t f = { library_text(s->id, LIB_GENRE), library_text(s->id, LIB_ALBUM), library_text(s->id, LIB_ARTIST) };
     if (!rec || !tags_of(c, rec, &f, row + KEY)) memset(row + KEY, 0, TAGS);           /* damaged, or silent: it is there, and fits nothing */
     free(rec);
@@ -123,7 +124,7 @@ static bool anew(uint32_t songs, bool (*on)(void *), void *ctx)
         for (int pass = 0; ok && pass < 2; pass++) {
             if (pass) tags_learn_again(l);
             for (uint32_t from = 0; ok && next(&from, &s, &looked, on, ctx, &stopped);) {
-                uint8_t *rec = sounds_get(s.file, s.ms, TAG_MODEL);
+                uint8_t *rec = sounds_get(s.song, TAG_MODEL);
                 ok = !rec || tags_learn_song(l, rec);
                 free(rec);
             }

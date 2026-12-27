@@ -168,9 +168,9 @@ cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT
 rm -rf "$OUT/fits"; mkdir -p "$OUT/fits"; "$OUT/test_fits" "$OUT/fits"; rm -rf "$OUT/fits"
 
 echo "== listening to the songs: each once, stopped at any moment, and with a model that fails"
-cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTD_HEARING -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/listener\"" -I"$HERE/fake" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/minimdns/include" -I"$ROOT/src" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTD_HEARING -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"deck\"" -I"$HERE/fake" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/minimdns/include" -I"$ROOT/src" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
    "$HERE/test_listener.c" "$ROOT/src/work/listener.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_listener"
-rm -rf "$OUT/listener"; "$OUT/test_listener"; rm -rf "$OUT/listener"
+rm -rf "$OUT/listener"; mkdir "$OUT/listener"; (cd "$OUT/listener" && "$OUT/test_listener"); rm -rf "$OUT/listener"
 
 echo "== tables: columns, changes, lists by number, search, joins; damage and power cuts; 1,000 and 50,000 songs"
 sh "$ROOT/components/streamdb/test/run.sh" "$OUT/streamdb"

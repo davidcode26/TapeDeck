@@ -83,9 +83,13 @@ static share_end_t hear(share_t *s, uint64_t way)                      /* into b
 /* ---- files ---- */
 /* Names come from others: nothing that leads out of the folder, and only what is meant to be shared */
 static bool good_device(const char *n) { const size_t l = strlen(n); return l > 0 && l < NAME && strspn(n, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == l; }
+/* What songs sound like (lib/sounds.h): tens of MB, where the rest is a few. It comes last, and doesn't count when it is asked whether two devices are
+ * alike: nobody is woken for it, or a board would be for every song that the phone has listened to. It has nothing to do with the history either, and
+ * stays when that is erased */
+static bool heavy(const char *n) { return !strcmp(n, "sounds.rec"); }
 static bool good_file(const char *n)
 {
-    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv") || !strcmp(n, "tapes.tsv") || !strcmp(n, "have.tsv") || !strcmp(n, "filters.tsv")) return true;
+    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv") || !strcmp(n, "tapes.tsv") || !strcmp(n, "have.tsv") || !strcmp(n, "filters.tsv") || !strcmp(n, "sounds.rec")) return true;
     if (strlen(n) != 11 || strcmp(n + 7, ".tsv") || n[4] != '-') return false;                  /* 2026-12.tsv */
     for (int i = 0; i < 7; i++) if (i != 4 && (n[i] < '0' || n[i] > '9')) return false;
     return true;
@@ -111,7 +115,7 @@ void share_have(const char *root, const char *only, void (*each)(void *arg, cons
         snprintf(p, sizeof p, "%s/Sync/%s", root, d->d_name);
         DIR *one = opendir(p);
         for (struct dirent *e; one && (e = readdir(one));) {
-            if (!good_file(e->d_name)) continue;
+            if (!good_file(e->d_name) || heavy(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
             size += size_of(p);
         }
@@ -174,7 +178,7 @@ static bool list(share_t *s, const char *root, listed_t *listed)
             if (!good_file(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
             const uint32_t size = size_of(p);
-            sum += size;
+            if (!heavy(e->d_name)) sum += size;
             if (n > SHARE_PIECE - 128) { ok = say(s, ANSWERS, n); n = 0; }
             n += (size_t)snprintf((char *)s->buf + n, 128, "%s\t%u\t%s\t%u\n", d->d_name, (unsigned)ed, e->d_name, (unsigned)size);
         }
@@ -313,7 +317,7 @@ static bool start_anew(const char *root, const char *dev, uint32_t ed)
         snprintf(p, sizeof p, "%s/Sync/%s", root, dev);
         DIR *d = opendir(p);
         for (struct dirent *e; d && (e = readdir(d));) {
-            if (!good_file(e->d_name)) continue;
+            if (!good_file(e->d_name) || heavy(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, dev, e->d_name);
             if (remove(p) == 0) again = true; else ok = false;
         }
@@ -345,11 +349,32 @@ static share_end_t take(share_t *s, const char *root, const char *dev, const cha
         if (card && fwrite(s->buf, 1, s->n, out) != s->n) card = false;
         if (!card) break;
         at += (uint32_t)s->n;
-        got->bytes += (uint32_t)s->n;
+        *(heavy(name) ? &got->sounds : &got->bytes) += (uint32_t)s->n;
     }
     if (out && fclose(out)) card = false;
     if (!card) return SHARE_CARD;
     if (e == SHARE_OK) got->files++;
+    return e;
+}
+/* what the list f says that the other has more of */
+static share_end_t take_files(share_t *s, FILE *f, const char *root, const char *me, bool heavies, share_got_t *got)
+{
+    share_end_t e = SHARE_OK;
+    char line[160];
+    rewind(f);
+    while (e == SHARE_OK && fgets(line, sizeof line, f)) {
+        char *w[4], p[300];
+        line[strcspn(line, "\n")] = 0;
+        if (fields(line, w, 4) != 4 || !good_device(w[0]) || !strcmp(w[0], me) || (w[2][0] && !good_file(w[2])) || heavy(w[2]) != heavies) continue;
+        const uint32_t ed = (uint32_t)strtoul(w[1], NULL, 10), size = (uint32_t)strtoul(w[3], NULL, 10), mine = edition(root, w[0]);
+        if (ed < mine) continue;                                          /* the other hasn't heard yet */
+        snprintf(p, sizeof p, "%s/Sync/%s", root, w[0]);
+        mkdir(p, 0775);
+        if (ed > mine && !start_anew(root, w[0], ed)) { e = SHARE_CARD; break; }
+        if (!w[2][0]) continue;
+        snprintf(p, sizeof p, "%s/Sync/%s/%s", root, w[0], w[2]);
+        if (size > size_of(p)) e = take(s, root, w[0], w[2], got);
+    }
     return e;
 }
 
@@ -435,7 +460,7 @@ static void take_list(share_t *s, FILE *f, const char *peer)
             sum = 0;
         }
         ed = (uint32_t)strtoul(w[1], NULL, 10);
-        sum += (uint32_t)strtoul(w[3], NULL, 10);
+        if (!heavy(w[2])) sum += (uint32_t)strtoul(w[3], NULL, 10);
     }
     rewind(f);
 }
@@ -467,23 +492,12 @@ share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_K
     if (!card || fflush(f)) e = e == SHARE_OK ? SHARE_CARD : e;
     rewind(f);
     if (e == SHARE_OK && io->knows && peer[0]) take_list(s, f, peer);
-    while (e == SHARE_OK && fgets(line, sizeof line, f)) {
-        char *w[4], p[300];
-        line[strcspn(line, "\n")] = 0;
-        if (fields(line, w, 4) != 4 || !good_device(w[0]) || !strcmp(w[0], me) || (w[2][0] && !good_file(w[2]))) continue;
-        const uint32_t ed = (uint32_t)strtoul(w[1], NULL, 10), size = (uint32_t)strtoul(w[3], NULL, 10), mine = edition(root, w[0]);
-        if (ed < mine) continue;                                          /* the other hasn't heard yet */
-        snprintf(p, sizeof p, "%s/Sync/%s", root, w[0]);
-        mkdir(p, 0775);
-        if (ed > mine && !start_anew(root, w[0], ed)) { e = SHARE_CARD; break; }
-        if (!w[2][0]) continue;
-        snprintf(p, sizeof p, "%s/Sync/%s/%s", root, w[0], w[2]);
-        if (size > size_of(p)) e = take(s, root, w[0], w[2], got);
-    }
-    fclose(f);
-    remove(tmp);
+    if (e == SHARE_OK) e = take_files(s, f, root, me, false, got);
     if (e == SHARE_OK && peer[0] && io->knows) e = take_knows(s, peer);
     if (e == SHARE_OK && peer[0]) e = take_extras(s, peer, got);
+    if (e == SHARE_OK) e = take_files(s, f, root, me, true, got);
+    fclose(f);
+    remove(tmp);
     if (e == SHARE_OK) says(s, 0, "bye");
     return e;
 }

@@ -363,7 +363,13 @@ Sync/
   - A tape is left alone while something is being recorded on it, and so is whatever the lines don't explain: if a device's lines are missing for a while, nothing is deleted.
   - Not yet: naming one particular file on a tape.
 - **Saved filters (built: `lib/filters`; the search screen that will use them isn't in Tape Deck yet).** A saved set of filters has no name: it is what is in it. Saving it and taking it away are a line each in `Sync/<device>/filters.tsv`, with the time, and the latest line about a set counts. A song or artist in it is given by a track ID, so that it means the same everywhere.
-- **What songs sound like (kept, not passed on yet: `lib/sounds`).** Each device adds the records of the songs it listened to to its own `Sync/<device>/sounds.bin`, and reads those of all, so a song needs to be listened to only once in a group. The tables made of them (`lib/fits`) are each device's own.
+- **What songs sound like (built: `lib/sounds`, `work/listener`).** Each device adds the records of the songs it listened to to its own `Sync/<device>/sounds.rec`, and reads those of all, so a song needs to be listened to only once in a group. The tables made of them (`lib/fits`) are each device's own.
+  - **By track ID,** as the file IDs are different on each device. When two songs turn out to be one, the record of either counts for it.
+  - **Who listens to what:** each song has the devices that listen (those that have written a record) in an order of its own, which all of them work out alike from the IDs, without asking each other. A device first does the songs that have it in front, then those that have it second, and so on, so what a slow or absent one leaves is shared out among the others. So a device on its own still gets through all the songs it has files for.
+  - **Last in a meeting,** after plays, covers and lyrics: about 30 MB for 26,000 songs. A meeting that breaks off goes on from there the next time.
+  - **Nobody is woken for it.** It isn't counted when two devices look whether they are alike, or a sleeping board would be woken for every song that a phone has listened to. A board gets it when it syncs anyway.
+  - What others sent is taken in every ten minutes at most.
+  - Erasing the history leaves it alone.
 - **Things that change** (a tape, a name, a station) are lines too: *this tape is now these songs*. The latest line wins. If a tape is changed on two devices before they meet, the later one stays, and the other is kept as "Road Trip (iPhone)" so that no work is lost.
 - **Erasing the history (built)** gives the device's folder a new *edition*. Whoever has copies of an older one throws them away, so a device that was off doesn't bring them back.
 - **Deleting** is a line as well, or a device that was away would bring the thing back.

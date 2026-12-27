@@ -2622,6 +2622,7 @@ uint32_t library_of_song(uint64_t key)
     UNLOCK();
     return id;
 }
+uint64_t library_song_now(uint64_t key) { LOCK(); const same_t *x = same_of(key); if (x) key = song_of(&x->to); UNLOCK(); return key; }
 uint32_t library_of_file(uint64_t file) { LOCK(); const uint32_t id = file ? find_file(file) : LIB_NONE; UNLOCK(); return id; }
 bool library_one_song(uint64_t fa, uint64_t fb)
 {

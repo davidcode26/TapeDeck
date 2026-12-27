@@ -20,6 +20,8 @@ static int s_songs; static bool s_gone[MOST + 1]; static const char *s_genre[MOS
 static uint64_t file_of(int k) { return 0x9e3779b97f4a7c15ull * (uint64_t)k; }
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { for (int k = from < 100 ? 1 : (int)from - 99; k <= s_songs; k++) if (!s_gone[k]) { *file = file_of(k); *ms = 200000 + (uint32_t)k; return (uint32_t)k + 99; } return LIB_NONE; }
 const char *library_text(uint32_t id, lib_text_t what) { return what == LIB_GENRE && s_genre[id - 99] ? s_genre[id - 99] : ""; }
+uint64_t library_song_key(uint32_t id) { return file_of((int)id - 99); }                       /* one file each */
+static uint64_t s_was, s_is; uint64_t library_song_now(uint64_t key) { return key == s_was ? s_is : key; }      /* two that turned out to be one */
 uint32_t library_of_file(uint64_t file) { for (int k = 1; k <= s_songs; k++) if (file_of(k) == file) return s_gone[k] ? LIB_NONE : (uint32_t)k + 99; return LIB_NONE; }
 
 static uint32_t s_seed = 5; static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
@@ -53,23 +55,28 @@ int main(int argc, char **argv)
     /* ---- the records */
     OK(sounds_open(at(0, ""))); OK(!sounds_count()); hear(1, 20); OK(sounds_count() == 20);
     bool none; size_t n, m; uint8_t *r, *q = record(s_sad, &n);
-    OK(sounds_add(77, 5, TAG_MODEL, NULL, 0) && sounds_has(77, 5, TAG_MODEL, &none) && none && !sounds_get(77, 5, TAG_MODEL) && !sounds_has(77, 6, TAG_MODEL, NULL) && !sounds_has(77, 5, TAG_MODEL + 1, NULL));
-    OK(sounds_add(file_of(4), 200004, TAG_MODEL, q, n)); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_count() == 21);      /* the later one */
+    OK(sounds_add(77, 5, TAG_MODEL, NULL, 0) && sounds_has(77, TAG_MODEL, &none) && none && !sounds_get(77, TAG_MODEL) && !sounds_has(77, TAG_MODEL + 1, NULL));
+    OK(sounds_add(file_of(4), 200004, TAG_MODEL, q, n)); r = sounds_get(file_of(4), TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_count() == 21);      /* the later one */
     OK(!sounds_add(1, 1, TAG_MODEL, q, n - 1));                                        /* no record */
-    sounds_close(); OK(sounds_open(at(0, "")) && sounds_count() == 21); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_has(77, 5, TAG_MODEL, &none) && none); sounds_close();
+    sounds_close(); OK(sounds_open(at(0, "")) && sounds_count() == 21); r = sounds_get(file_of(4), TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_has(77, TAG_MODEL, &none) && none); sounds_close();
     /* the power goes while one is written: after any number of bytes. The ones before and after it stay */
-    const long whole = size_of(at(0, "/Sync/dev-0/sounds.bin"));
+    const long whole = size_of(at(0, "/Sync/dev-0/sounds.rec"));
     for (long cut = whole + 1; cut < whole + 32 + (long)n; cut += cut < whole + 40 ? 1 : 97) {
-        OK(sounds_open(at(0, "")) && sounds_add(500, 1, TAG_MODEL, q, n)); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.bin"), cut));
-        OK(sounds_open(at(0, "")) && sounds_count() == 21 && !sounds_has(500, 1, TAG_MODEL, NULL)); OK(sounds_add(501, 1, TAG_MODEL, q, n) && sounds_add(502, 1, TAG_MODEL, q, n)); sounds_close();
-        OK(sounds_open(at(0, ""))); OK(sounds_count() == 23); r = sounds_get(501, 1, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r); free(r); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.bin"), whole));
+        OK(sounds_open(at(0, "")) && sounds_add(500, 1, TAG_MODEL, q, n)); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.rec"), cut));
+        OK(sounds_open(at(0, "")) && sounds_count() == 21 && !sounds_has(500, TAG_MODEL, NULL)); OK(sounds_add(501, 1, TAG_MODEL, q, n) && sounds_add(502, 1, TAG_MODEL, q, n)); sounds_close();
+        OK(sounds_open(at(0, ""))); OK(sounds_count() == 23); r = sounds_get(501, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(file_of(4), TAG_MODEL); OK(r); free(r); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.rec"), whole));
     }
     /* another device's come along; this one's own count more than theirs, and any more than none */
     OK(sounds_open(at(1, ""))); OK(sounds_add(77, 5, TAG_MODEL, q, n) && sounds_add(78, 5, TAG_MODEL, q, n)); uint8_t *o = record(-1, &m); OK(sounds_add(file_of(4), 200004, TAG_MODEL, o, m)); sounds_close();
     char c[900]; snprintf(c, sizeof c, "cp -r '%s' '%s'", at(1, "/Sync/dev-1"), at(0, "/Sync/")); OK(!system(c));
-    OK(sounds_open(at(0, "")) && sounds_count() == 22 && sounds_has(77, 5, TAG_MODEL, &none) && !none); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(78, 5, TAG_MODEL); OK(r); free(r);
+    OK(sounds_open(at(0, "")) && sounds_count() == 22 && sounds_has(77, TAG_MODEL, &none) && !none); r = sounds_get(file_of(4), TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); r = sounds_get(78, TAG_MODEL); OK(r); free(r);
+    /* who listens: the same list on both, each at its own place; and what the others have, in bytes */
+    { uint64_t w[2][SOUNDS_DEVICES]; int me[2]; OK(sounds_devices(w[0], &me[0]) == 2); OK(sounds_others(at(0, "")) == (uint64_t)size_of(at(1, "/Sync/dev-1/sounds.rec"))); sounds_close();
+      snprintf(c, sizeof c, "cp -r '%s' '%s'", at(0, "/Sync/dev-0"), at(1, "/Sync/")); OK(!system(c)); OK(sounds_open(at(1, "")) && sounds_devices(w[1], &me[1]) == 2 && me[0] + me[1] == 1 && w[0][0] == w[1][0] && w[0][1] == w[1][1] && w[0][0] < w[0][1]); sounds_close(); }
+    /* two songs turned out to be one: what is known of the one is known of the other */
+    s_was = 78; s_is = 4711; OK(sounds_open(at(0, "")) && sounds_count() == 22 && !sounds_has(78, TAG_MODEL, NULL)); r = sounds_get(4711, TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); sounds_close(); s_was = 0; OK(sounds_open(at(0, "")));
     /* damaged in the middle: that one isn't given out */
-    scribble(at(0, "/Sync/dev-1/sounds.bin"), -200, "xyz", 3); r = sounds_get(file_of(4), 200004, TAG_MODEL); OK(r); free(r); sounds_close();
+    scribble(at(0, "/Sync/dev-1/sounds.rec"), -200, "xyz", 3); r = sounds_get(file_of(4), TAG_MODEL); OK(r); free(r); sounds_close();
     free(q); free(o); snprintf(c, sizeof c, "rm -r '%s'", at(0, "/Sync")); OK(!system(c));
 
     /* ---- the tables */

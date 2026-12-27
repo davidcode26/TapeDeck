@@ -1,28 +1,30 @@
 #include "lib/sounds.h"
 #include "audiofiles/bigfile.h"
 #include "lib/device.h"
+#include "lib/library.h"
 #include "songparts/record.h"
 
 #include <dirent.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* In front of each record. Little endian, as all devices are */
-typedef struct { uint32_t mark, ms; uint64_t file; uint32_t size, model, sum, check; } head_t;
+typedef struct { uint32_t mark, ms; uint64_t song; uint32_t size, model, sum, check; } head_t;
 _Static_assert(sizeof(head_t) == 32, "goes to other devices");
-#define MARK  0x31444e53u                                    /* "SND1" */
+#define MARK  0x32444e53u                                    /* "SND2" */
 #define MOST  (256 * 1024)                                   /* a record is far smaller */
 #define PIECE (64 * 1024)
-#define DEVICES 32
+#define DEVICES SOUNDS_DEVICES
 
-typedef struct { uint64_t file; uint32_t ms, at, size; uint16_t model; uint8_t dev; } entry_t;
+typedef struct { uint64_t song; uint32_t at, size; uint16_t model; uint8_t dev; } entry_t;      /* song: as the library calls it now */
 static struct {
     bool     open;
-    char     root[128];
     char    *path[DEVICES];                                  /* the first is this one's */
+    bool     wrote[DEVICES];                                 /* there is something of that one */
     int      devs;
-    entry_t *e;                                              /* by file and length */
+    entry_t *e;                                              /* by song */
     uint32_t n, cap;
 } s;
 
@@ -32,15 +34,14 @@ static uint32_t sum_of(const void *p, size_t n)
     for (const uint8_t *b = p; n--; b++) h = (h ^ *b) * 16777619u;
     return h;
 }
-static bool good(const head_t *h) { return h->mark == MARK && h->size <= MOST && h->file && h->check == sum_of(h, offsetof(head_t, check)); }
+static bool good(const head_t *h) { return h->mark == MARK && h->size <= MOST && h->song && h->check == sum_of(h, offsetof(head_t, check)); }
 
-static int by_file(const entry_t *a, uint64_t file, uint32_t ms) { return a->file != file ? (a->file < file ? -1 : 1) : a->ms != ms ? (a->ms < ms ? -1 : 1) : 0; }
-static uint32_t place(uint64_t file, uint32_t ms)
+static uint32_t place(uint64_t song)
 {
     uint32_t lo = 0, hi = s.n;
     while (lo < hi) {
         const uint32_t mid = lo + (hi - lo) / 2;
-        if (by_file(&s.e[mid], file, ms) < 0) lo = mid + 1;
+        if (s.e[mid].song < song) lo = mid + 1;
         else hi = mid;
     }
     return lo;
@@ -85,13 +86,14 @@ static bool read_one(int dev, uint8_t *buf)
     in_t in = { .f = bf_open(s.path[dev], BF_READ), .buf = buf };
     if (!in.f) return true;
     in.size = bf_size(in.f);
+    s.wrote[dev] = in.size != 0;
     bool ok = true;
     head_t h, next;
     for (uint64_t pos = 0; ok && pos + sizeof h <= in.size && pos < UINT32_MAX;) {
         if (!head_at(&in, pos, &h)) { if (!in.have) break; pos++; continue; }
         const uint64_t end = pos + sizeof h + h.size;
         if (end > in.size || (end < in.size && !head_at(&in, end, &next) && !whole(&in, pos, &h))) { pos++; continue; }
-        if ((ok = room())) s.e[s.n++] = (entry_t){ h.file, h.ms, (uint32_t)pos, h.size, (uint16_t)h.model, (uint8_t)dev };
+        if ((h.size || !dev) && (ok = room())) s.e[s.n++] = (entry_t){ library_song_now(h.song), (uint32_t)pos, h.size, (uint16_t)h.model, (uint8_t)dev };
         pos = end;
     }
     bf_close(in.f);
@@ -102,42 +104,61 @@ static bool read_one(int dev, uint8_t *buf)
 static int in_order(const void *pa, const void *pb)
 {
     const entry_t *a = pa, *b = pb;
-    const int c = by_file(a, b->file, b->ms);
-    if (c) return c;
+    if (a->song != b->song) return a->song < b->song ? -1 : 1;
     if (a->model != b->model) return a->model < b->model ? -1 : 1;
     if (!a->size != !b->size) return a->size ? 1 : -1;
     if (a->dev != b->dev) return a->dev < b->dev ? 1 : -1;
     return a->at < b->at ? -1 : 1;
 }
 
+/* this device's folder in Sync/, and then the others': each is shown to fn */
+static bool each_dir(const char *root, void (*fn)(const char *file, void *arg), void *arg)
+{
+    char p[400], me[80];
+    if (!device_dir(root, p, sizeof p - 12)) return false;
+    snprintf(me, sizeof me, "%s", strrchr(p, '/') + 1);
+    strcat(p, "/sounds.rec");
+    fn(p, arg);
+    snprintf(p, sizeof p, "%s/Sync", root);
+    DIR *d = opendir(p);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        if (e->d_name[0] == '.' || strlen(e->d_name) > 60 || !strcmp(e->d_name, me)) continue;
+        snprintf(p, sizeof p, "%s/Sync/%s/sounds.rec", root, e->d_name);
+        fn(p, arg);
+    }
+    if (d) closedir(d);
+    return true;
+}
+static void take(const char *file, void *arg) { (void)arg; if (s.devs < DEVICES) s.path[s.devs++] = strdup(file); }
+
+typedef struct { bool own; uint64_t bytes; } sizes_t;
+static void add_size(const char *file, void *arg)
+{
+    sizes_t *z = arg;
+    bf_t *f = z->own ? NULL : bf_open(file, BF_READ);        /* the first is this one's */
+    z->own = false;
+    if (!f) return;
+    z->bytes += bf_size(f);
+    bf_close(f);
+}
+uint64_t sounds_others(const char *root) { sizes_t z = { .own = true }; each_dir(root, add_size, &z); return z.bytes; }
+static _Atomic uint32_t s_arrivals;
+void     sounds_arrived(void) { s_arrivals++; }
+uint32_t sounds_arrivals(void) { return s_arrivals; }
+
 bool sounds_open(const char *root)
 {
     if (s.open) return true;
-    char p[400];
-    snprintf(s.root, sizeof s.root, "%s", root);
     uint8_t *buf = malloc(PIECE);
-    if (!buf || !device_dir(root, p, sizeof p - 12)) { free(buf); return false; }
-    const char *own = strrchr(p, '/') + 1;
-    char me[80];
-    snprintf(me, sizeof me, "%s", own);
-    strcat(p, "/sounds.bin");
+    if (!buf || !each_dir(root, take, NULL)) { free(buf); return false; }
     s.open = true;
-    s.path[s.devs++] = strdup(p);
-    snprintf(p, sizeof p, "%s/Sync", root);
-    DIR *d = opendir(p);
-    for (struct dirent *e; d && s.devs < DEVICES && (e = readdir(d));) {
-        if (e->d_name[0] == '.' || strlen(e->d_name) > 60 || !strcmp(e->d_name, me)) continue;
-        snprintf(p, sizeof p, "%s/Sync/%s/sounds.bin", root, e->d_name);
-        s.path[s.devs++] = strdup(p);
-    }
-    if (d) closedir(d);
     bool ok = true;
     for (int i = 0; ok && i < s.devs; i++) ok = s.path[i] && read_one(i, buf);
     free(buf);
     if (!ok) { sounds_close(); return false; }
     qsort(s.e, s.n, sizeof *s.e, in_order);
     uint32_t n = 0;
-    for (uint32_t i = 0; i < s.n; i++) if (i + 1 == s.n || by_file(&s.e[i], s.e[i + 1].file, s.e[i + 1].ms)) s.e[n++] = s.e[i];
+    for (uint32_t i = 0; i < s.n; i++) if (i + 1 == s.n || s.e[i].song != s.e[i + 1].song) s.e[n++] = s.e[i];
     s.n = n;
     return true;
 }
@@ -148,27 +169,45 @@ void sounds_close(void)
     memset(&s, 0, sizeof s);
 }
 uint32_t sounds_count(void) { return s.n; }
-
-static const entry_t *find(uint64_t file, uint32_t ms, uint16_t model)
+int sounds_devices(uint64_t who[SOUNDS_DEVICES], int *me)
 {
-    const uint32_t i = place(file, ms);
-    return i < s.n && !by_file(&s.e[i], file, ms) && s.e[i].model == model ? &s.e[i] : NULL;
+    uint64_t mine = 0;
+    int n = 0;
+    for (int i = 0; i < s.devs; i++) {
+        if (i && !s.wrote[i]) continue;
+        const char *end = strrchr(s.path[i], '/'), *c = end;
+        while (c[-1] != '/') c--;                            /* the name of its folder */
+        uint64_t h = 14695981039346656037u;
+        for (; c < end; c++) h = (h ^ (uint8_t)*c) * 1099511628211u;
+        if (!i) mine = h;
+        int k = n++;
+        for (; k && who[k - 1] > h; k--) who[k] = who[k - 1];
+        who[k] = h;
+    }
+    for (int i = 0; i < n; i++) if (who[i] == mine) *me = i;
+    return n;
 }
-bool sounds_has(uint64_t file, uint32_t ms, uint16_t model, bool *none)
+
+static const entry_t *find(uint64_t song, uint16_t model)
 {
-    const entry_t *e = find(file, ms, model);
+    const uint32_t i = place(song);
+    return i < s.n && s.e[i].song == song && s.e[i].model == model ? &s.e[i] : NULL;
+}
+bool sounds_has(uint64_t song, uint16_t model, bool *none)
+{
+    const entry_t *e = find(song, model);
     if (e && none) *none = !e->size;
     return e != NULL;
 }
 
-uint8_t *sounds_get(uint64_t file, uint32_t ms, uint16_t model)
+uint8_t *sounds_get(uint64_t song, uint16_t model)
 {
-    const entry_t *e = find(file, ms, model);
+    const entry_t *e = find(song, model);
     if (!e || !e->size) return NULL;
     head_t h;
     uint8_t *rec = malloc(e->size);
     bf_t *f = rec ? bf_open(s.path[e->dev], BF_READ) : NULL;
-    const bool ok = f && !bf_seek(f, e->at) && bf_read(f, &h, sizeof h) == sizeof h && good(&h) && h.file == file && h.size == e->size
+    const bool ok = f && !bf_seek(f, e->at) && bf_read(f, &h, sizeof h) == sizeof h && good(&h) && library_song_now(h.song) == song && h.size == e->size
         && bf_read(f, rec, h.size) == h.size && sum_of(rec, h.size) == h.sum && songparts_record_ok(rec, h.size);
     if (f) bf_close(f);
     if (ok) return rec;
@@ -176,16 +215,16 @@ uint8_t *sounds_get(uint64_t file, uint32_t ms, uint16_t model)
     return NULL;
 }
 
-bool sounds_add(uint64_t file, uint32_t ms, uint16_t model, const uint8_t *rec, size_t size)
+bool sounds_add(uint64_t song, uint32_t ms, uint16_t model, const uint8_t *rec, size_t size)
 {
-    if (!s.open || !file || size > MOST || (size && !songparts_record_ok(rec, size))) return false;
-    uint32_t i = place(file, ms);
-    const bool is = i < s.n && !by_file(&s.e[i], file, ms);
+    if (!s.open || !song || size > MOST || (size && !songparts_record_ok(rec, size))) return false;
+    uint32_t i = place(song);
+    const bool is = i < s.n && s.e[i].song == song;
     if (!is && !room()) return false;
     bf_t *f = bf_open(s.path[0], BF_UPDATE);
     if (!f) f = bf_open(s.path[0], BF_CREATE);
     if (!f) return false;
-    head_t h = { .mark = MARK, .ms = ms, .file = file, .size = (uint32_t)size, .model = model, .sum = sum_of(rec, size) };
+    head_t h = { .mark = MARK, .ms = ms, .song = song, .size = (uint32_t)size, .model = model, .sum = sum_of(rec, size) };
     h.check = sum_of(&h, offsetof(head_t, check));
     const uint64_t at = bf_size(f);
     /* only added to, also after a write that failed: what other devices have of the file stays as it is */
@@ -193,6 +232,6 @@ bool sounds_add(uint64_t file, uint32_t ms, uint16_t model, const uint8_t *rec, 
     ok = !bf_close(f) && ok;
     if (!ok) return false;
     if (!is) { memmove(s.e + i + 1, s.e + i, (s.n - i) * sizeof *s.e); s.n++; }
-    s.e[i] = (entry_t){ file, ms, (uint32_t)at, (uint32_t)size, model, 0 };
+    s.e[i] = (entry_t){ song, (uint32_t)at, (uint32_t)size, model, 0 };
     return true;
 }

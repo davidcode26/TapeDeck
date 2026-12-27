@@ -7,7 +7,8 @@
  * that file from here on". Copies of a third device's files are passed on as well. When a device starts its files anew (the
  * history was erased), its folder's edition goes up (edition.txt), and copies of an older one are thrown away.
  *
- * Then it asks for the covers and lyrics it lacks (lib/extras), one by one, and for so many at a time that plays never wait long.
+ * Then it asks for the covers and lyrics it lacks (lib/extras), one by one, and for so many at a time that plays never wait long. What the
+ * songs sound like (lib/sounds.h) comes last: far more than all the rest, and it goes on where it broke off.
  *
  * Everything is sealed (net/seal.h) with a key made of the group's key and a random number from each side: nobody else can read it,
  * or play it again. Memory: a share_t, SHARE_PIECE and a bit. What the other has is kept on the card while it is gone through.
@@ -45,7 +46,7 @@ typedef struct {
     uint8_t    buf[SHARE_PIECE + SEAL_MORE + 1];
 } share_t;
 typedef enum { SHARE_OK, SHARE_BROKE_OFF, SHARE_STRANGER, SHARE_CARD } share_end_t;     /* STRANGER: another group, or none of ours */
-typedef struct { uint32_t files, bytes, extras; bool more; } share_got_t;       /* what was new; extras: covers and lyrics. more: there are more of those, ask again */
+typedef struct { uint32_t files, bytes, extras, sounds; bool more; } share_got_t;       /* what was new; extras: covers and lyrics. sounds: bytes of what songs sound like, not in bytes. more: there are more of those, ask again */
 
 /* ---- the group: 16 letters and digits, 80 bits by chance ---- */
 void share_code_new(char out[SHARE_CODE], void (*random)(void *buf, size_t n));

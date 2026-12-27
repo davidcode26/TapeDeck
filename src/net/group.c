@@ -7,6 +7,7 @@
 #include "lib/device.h"
 #include "lib/extras.h"
 #include "lib/filters.h"
+#include "lib/sounds.h"
 #include "lib/history.h"
 #include "lib/playlist.h"
 #include "lib/tapes.h"
@@ -530,11 +531,12 @@ static void ask_task(void *arg)
         for (int i = 0; i < n && look_on(); i++) {
             share_got_t got;
             const share_end_t e = ask(&peer[i], key, root, me, asked, own != told, &got);
-            ESP_LOGI(TAG, "%s: %d, %u files, %u bytes, %u covers and lyrics", peer[i].name, e, (unsigned)got.files, (unsigned)got.bytes, (unsigned)got.extras);
+            ESP_LOGI(TAG, "%s: %d, %u files, %u bytes, %u covers and lyrics, %u bytes of sounds", peer[i].name, e, (unsigned)got.files, (unsigned)got.bytes, (unsigned)got.extras, (unsigned)got.sounds);
             news |= (uint8_t)((got.bytes != 0) | (got.extras != 0) << 1);
             more |= got.more;
             if (e == SHARE_OK) { good = true; s_synced++; } else bad = true;
             if (got.bytes) share_have(root, NULL, mine, me);
+            if (got.sounds) sounds_arrived();
         }
         knows_save();
         if (good && !bad) told = own;

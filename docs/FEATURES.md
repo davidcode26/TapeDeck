@@ -384,7 +384,7 @@ default).
 ├── Tapes/Tape NN.m3u8 | Mix NN.m3u8    (recording sessions, "Tape NN Name" once named | mixes saved on the carousel)
 ├── device.txt                         (this deck's name for its files, such as deck-3f2a)
 ├── Sync/<device>/2026-12.tsv          (what was played and recorded, one file a month, §6.7)
-├── Sync/<device>/sounds.bin           (what each song sounds like, about 1.2 KB a song, from the device that listened to it)
+├── Sync/<device>/sounds.rec           (what each song sounds like, about 1.2 KB a song, from the device that listened to it)
 ├── Sync/<device>/songs.tsv            (the IDs of the songs and files, and how each came here, §6.8)
 ├── Tables/songs.tbl, songs.notes     (the library: every song's tags, path, size and date; and what changed since the table was written)
 ├── Tables/titles.tbl, order.tbl, tracks.tbl   (the songs once more: by title, in the order of the shelves, and by song; deleted, they are made again)

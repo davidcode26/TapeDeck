@@ -203,6 +203,7 @@ uint32_t library_files_between(uint32_t from, uint32_t to);          /* how many
 uint64_t library_song_key(uint32_t id);
 uint64_t library_file_key(uint32_t id);
 uint32_t library_of_song(uint64_t key);
+uint64_t library_song_now(uint64_t key);     /* what that song is known by since it turned out to be another one, too (library_same); else the same key */
 uint32_t library_of_file(uint64_t file);     /* its id, LIB_NONE if it isn't here any more */
 bool     library_one_song(uint64_t a, uint64_t b);   /* files of the same song */
 /* These two files sound the same: their songs become one, the one that was here first. Every file stays where it is, and nothing of
