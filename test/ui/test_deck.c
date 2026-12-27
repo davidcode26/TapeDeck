@@ -404,14 +404,14 @@ static void inputs(void)
     OK(sees("3 of 12 to FLAC, up to 96 kHz"));
     s_last = -1;
     tap_nth("96 kHz", 1); OK(posted(TD_EVT_UI_SETTING) && setting()->which == TD_SET_USB_KHZ);
-    tap(MID(56), 126); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_PICK && c->value == 0x14);
+    tap(48, 134 + ((UI_UP_H - 136) / 8 - 6) / 2); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_PICK && c->value == 0x14);
     tap_text("1-8"); run(600); shot("in_page2"); OK(sees("9-12"));
 
     /* four that belong together, and the tape runs: which are recorded can't change now, the gain can */
     s_usb = (usb_inputs_t){ .name = "Tetra Mic", .vid = 1, .pid = 2, .channels = 4, .picked = 15, .own = 15, .gain = { 18, 18, 18, 18 }, .linked = true };
     state(DECK_RECORDING, TD_PLAY_STOPPED); ui_inputs_changed(); run(900); shot("in_linked");
     s_last = -1;
-    tap(MID(56), 126); OK(quiet());
+    tap(48, 134 + ((UI_UP_H - 136) / 8 - 6) / 2); OK(quiet());
     tap_text("LINK"); OK(posted(TD_EVT_UI_INPUT) && c->what == TD_INPUT_LINK && !c->value);
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK));
 }
@@ -551,8 +551,8 @@ static void the_map(void)
     ui_show_settings();  OK(from_side(-1, 0));
     ui_show_workbench(); OK(from_side(-1, 0));      /* the workbench: left of settings */
     ui_show_deck_anim(); OK(from_side(1, 0));
-    ui_show_inputs();    OK(from_side(0, 0) && s_w == W);          /* on its side: nothing slides */
-    ui_show_find();      OK(from_side(0, 0) && s_w == UI_UP_W);
+    ui_show_inputs();    OK(from_side(-1, -1) && s_w == UI_UP_W);          /* the levels: above and left */
+    ui_show_find();      OK(from_side(1, 1));
     ui_show_deck_anim(); OK(from_side(0, -1));
 }
 

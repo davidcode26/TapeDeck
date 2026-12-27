@@ -10,9 +10,11 @@
 #include <string.h>
 
 #define STRIPS  8
-#define STEP    98                               /* from one to the next */
-#define METER_H 236
-#define FLOOR   (-60.0f)                         /* dBFS at the foot of a meter */
+#define TOP     134                              /* where the first is */
+#define STEP    ((UI_UP_H - TOP - 2) / STRIPS)   /* from one to the next */
+#define METER_W 246
+#define FADER_W 240
+#define FLOOR   (-60.0f)                         /* dBFS where a meter begins */
 #define HOLD_MS 1500                             /* how long the red lamp stays on */
 
 static struct {
@@ -20,7 +22,7 @@ static struct {
     struct { lv_obj_t *box, *rec, *rec_l, *fill, *lamp, *fader, *db_l, *own; float db; uint32_t red; } s[STRIPS];
     lv_timer_t *timer;
     usb_inputs_t in;
-    int first;                                   /* the input on the leftmost strip */
+    int first;                                   /* the input on the first strip */
 } v;
 
 static bool writing(void)
@@ -80,8 +82,8 @@ static void on_timer(lv_timer_t *t)
         if (db < v.s[i].db - 1.5f) db = v.s[i].db - 1.5f;           /* up at once, down 30 dB a second */
         if (db < FLOOR) db = FLOOR;
         v.s[i].db = db;
-        const int h = (int)((db - FLOOR) / -FLOOR * METER_H);
-        if (lv_obj_get_height(v.s[i].fill) != h) { lv_obj_set_y(v.s[i].fill, METER_H - h); lv_obj_set_height(v.s[i].fill, h); }
+        const int w = (int)((db - FLOOR) / -FLOOR * METER_W);
+        if (lv_obj_get_width(v.s[i].fill) != w) lv_obj_set_width(v.s[i].fill, w);
         if (clip) v.s[i].red = lv_tick_get() | 1;
         else if (v.s[i].red && lv_tick_elaps(v.s[i].red) > HOLD_MS) v.s[i].red = 0;
         lv_obj_set_style_bg_color(v.s[i].lamp, v.s[i].red ? C_RED : lv_color_hex(0x3A1512), 0);
@@ -148,32 +150,30 @@ lv_obj_t *ui_inputs_create(void)
     v.scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(v.scr, C_FACE, 0);
     lv_obj_set_scrollable(v.scr, false);
-    lv_obj_t *bar = up_box(v.scr, 0, 0, UI_W, 48, C_BAR, 0);
+    lv_obj_t *bar = up_box(v.scr, 0, 0, UI_UP_W, 48, C_BAR, 0);
     { lv_obj_t *l; up_tape_icon(up_button(bar, 8, 8, 108, 32, "DECK", &l, on_back, NULL), l); }
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "INPUTS");
-    v.name = up_text(bar, 226, 15, 460 + UI_MORE, &lv_font_montserrat_14, C_MUTED, "");
-    v.what = up_text(v.scr, 16, 65, 350 + UI_MORE, &lv_font_montserrat_14, C_AMBER, "");
-    v.rate = up_button(v.scr, 376 + UI_MORE, 54, 96, 38, "", &v.rate_l, on_rate, NULL);
-    v.page = up_button(v.scr, 480 + UI_MORE, 54, 96, 38, "", &v.page_l, on_page, NULL);
-    v.all = up_button(v.scr, 584 + UI_MORE, 54, 96, 38, "REC ALL", &v.all_l, on_all, NULL);
-    v.link = up_button(v.scr, 688 + UI_MORE, 54, 96, 38, "LINK", &v.link_l, on_link, NULL);
-    for (int i = 0; i < STRIPS; i++) {
+    v.name = up_text(bar, 226, 15, 210, &lv_font_montserrat_14, C_MUTED, "");
+    v.what = up_text(v.scr, 16, 60, 448, &lv_font_montserrat_14, C_AMBER, "");
+    v.rate = up_button(v.scr, 8, 86, 110, 38, "", &v.rate_l, on_rate, NULL);
+    v.page = up_button(v.scr, 126, 86, 110, 38, "", &v.page_l, on_page, NULL);
+    v.all = up_button(v.scr, 244, 86, 110, 38, "REC ALL", &v.all_l, on_all, NULL);
+    v.link = up_button(v.scr, 362, 86, 110, 38, "LINK", &v.link_l, on_link, NULL);
+    for (int i = 0; i < STRIPS; i++) {                      /* a row each: REC, the meter over its fader, the gain */
         void *a = (void *)(intptr_t)i;
-        lv_obj_t *p = v.s[i].box = up_box(v.scr, 9 + UI_MORE / 2 + i * STEP, 100, STEP - 4, 372, C_ROW, 6);
-        v.s[i].rec = up_button(p, 6, 6, STEP - 16, 40, "", &v.s[i].rec_l, on_rec, a);
-        v.s[i].lamp = up_box(p, 14, 54, 16, 8, lv_color_hex(0x3A1512), 2);
-        lv_obj_t *m = up_box(p, 14, 66, 16, METER_H, lv_color_hex(0x0B0A0C), 2);
-        v.s[i].fill = up_box(m, 0, METER_H, 16, 0, C_AMBER, 0);
-        for (int db = -12; db > -60; db -= 12) up_box(p, 31, 66 - db * METER_H / 60, 5, 1, C_LINE, 0);
-        /* a fader on end, with a notch at 0 dB */
-        lv_obj_t *f = v.s[i].fader = up_fader(p, 62, 78, 6, USB_GAIN_MIN, USB_GAIN_MAX, on_fader, a);
-        lv_obj_set_height(f, METER_H - 24);
-        lv_obj_set_style_pad_hor(f, 13, LV_PART_KNOB);
-        lv_obj_set_style_pad_ver(f, 7, LV_PART_KNOB);
+        lv_obj_t *p = v.s[i].box = up_box(v.scr, 8, TOP + i * STEP, 464, STEP - 6, C_ROW, 6);
+        const int y = (STEP - 6 - 76) / 2;
+        v.s[i].rec = up_button(p, 8, y + 14, 80, 48, "", &v.s[i].rec_l, on_rec, a);
+        lv_obj_t *m = up_box(p, 104, y + 12, METER_W, 14, lv_color_hex(0x0B0A0C), 2);
+        v.s[i].fill = up_box(m, 0, 0, 0, 14, C_AMBER, 0);
+        v.s[i].lamp = up_box(p, 104 + METER_W + 4, y + 12, 10, 14, lv_color_hex(0x3A1512), 2);
+        for (int db = -12; db > -60; db -= 12) up_box(p, 104 + METER_W + db * METER_W / 60, y + 27, 1, 4, C_LINE, 0);
+        /* the fader, with a notch at 0 dB */
+        up_box(p, 112 + FADER_W * -USB_GAIN_MIN / (USB_GAIN_MAX - USB_GAIN_MIN), y + 36, 2, 34, C_AMBER3, 0);
+        lv_obj_t *f = v.s[i].fader = up_fader(p, 114, y + 50, FADER_W, USB_GAIN_MIN, USB_GAIN_MAX, on_fader, a);
         lv_obj_add_event_cb(f, on_fader, LV_EVENT_RELEASED, a);
-        up_box(p, 44, 78 + (METER_H - 24) * USB_GAIN_MAX / (USB_GAIN_MAX - USB_GAIN_MIN), 12, 2, C_AMBER3, 0);
-        up_button(p, 6, 312, STEP - 16, 32, "", &v.s[i].db_l, on_zero, a);
-        v.s[i].own = up_text(p, 0, 349, STEP - 4, &lv_font_montserrat_14, C_MUTED, "");
+        up_button(p, 380, y + 10, 76, 36, "", &v.s[i].db_l, on_zero, a);
+        v.s[i].own = up_text(p, 376, y + 52, 84, &lv_font_montserrat_14, C_MUTED, "");
         lv_obj_set_style_text_align(v.s[i].own, LV_TEXT_ALIGN_CENTER, 0);
     }
     v.timer = lv_timer_create(on_timer, 50, NULL);

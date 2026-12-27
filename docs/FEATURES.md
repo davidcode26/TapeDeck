@@ -683,7 +683,7 @@ cut using the file's duration. Sending is paced to real time with ~120 ms queued
 ### 6.3 The screens, and finding music (as built)
 
 - **It starts on SEARCH.** DECK leads from there to the deck; its SEARCH, a tap on the cassette and STOP on a stopped deck lead back.
-- **Upright, 480 × 800:** search, deck, radio, speakers, soundscapes, settings, history, lyrics, the tape's case, the workbench and what comes up over them. Only INPUTS still lies, 800 × 480; the display turns for it.
+- **All upright, 480 × 800:** search, deck, radio, speakers, soundscapes, settings, history, lyrics, the tape's case, the workbench, INPUTS and what comes up over them. No screen lies on its side any more.
 - **There was a rack of tapes** that turned, with shelves, a filter and a mix put together by hand (until December 2026, in the repository's past). The search took its place. Tapes, mixes and their files are still there and play; they have no list on the screen now. Siri's "add to my mix" on the iPhone and the Mac still makes one.
 - **Deleting a song:** DELETE on its page (`ui/ui_details`), then `ui/ui_delete` asks, and says how many tapes it is on.
 - **The mix** is a short list of picks, not of songs: an album or a song by what it is, an artist or a genre by its name. It is the deck's tape as soon as something is on it (`TD_EVT_UI_MIX`), and every change follows at once. It plays by artist, an artist's albums one after another (`picks_in_order`).

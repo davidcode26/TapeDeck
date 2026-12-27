@@ -118,7 +118,6 @@ static struct {
     bool     peek;
     uint32_t play_pos, queue_pos, queue_len, queue_gen;
     td_play_state_t play_state;
-    bool upright;
     uint32_t flash_until;
     uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
     bool blink;
@@ -467,9 +466,6 @@ static void set_art(artwork_t *a)               /* takes ownership */
     refresh_stripes();
 }
 
-/* The one that lies on its side; for that the display is turned */
-static bool lies(const lv_obj_t *s) { return s == u.scr_inputs; }
-
 /* ---- where the screens are --------------------------------------------------------------------
  * One map, and every change of screen slides by it: the new one comes in from the side it lies on, the old one leaves the
  * other way. Across a corner both move at once.
@@ -477,8 +473,6 @@ static bool lies(const lv_obj_t *s) { return s == u.scr_inputs; }
  *      levels        the cover
  *      workbench  settings  THE DECK  history
  *                          the search, where it starts
- *
- * To and from the levels, which lie on their side, the display is turned, and nothing slides.
  */
 static bool placed(const lv_obj_t *s, int *x, int *y)
 {
@@ -495,15 +489,6 @@ static void go(lv_obj_t *to)
     lv_obj_t *from = lv_screen_active();
     int fx, fy, tx, ty;
     if (!to || from == to) return;
-    const bool upright = !lies(to);
-    if (upright != u.upright) {                     /* the display is turned: nothing slides */
-        u.upright = upright;
-        board_display_turn(upright);
-        lv_obj_set_x(u.batt, upright ? BATT_X : UI_W - 36);
-        lv_obj_set_size(u.blank, upright ? UI_UP_W : UI_W, upright ? UI_UP_H : 480);
-        lv_screen_load(to);
-        return;
-    }
     if (!placed(from, &fx, &fy) || !placed(to, &tx, &ty)) { lv_screen_load(to); return; }
     const int dx = (tx > fx) - (tx < fx), dy = (ty > fy) - (ty < fy);
     if (!dx && !dy) { lv_screen_load(to); return; }
@@ -1235,7 +1220,6 @@ esp_err_t ui_init(void)
     if (board_display_start() != ESP_OK) { ESP_LOGE(TAG, "display start failed"); return ESP_FAIL; }
     board_display_lock(0);
     u.song_id = LIB_NONE;
-    u.upright = true;
     board_display_turn(true);
     boot_screen();
     u.scr_case = ui_case_create(case_away, case_song, case_volume, case_pause);
