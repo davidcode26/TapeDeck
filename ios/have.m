@@ -24,6 +24,8 @@ have_t *have_list(NSString *root)
     for (;;) @autoreleasepool {
         NSString *p = all.nextObject;
         if (!p) return h;
+        if ([p hasPrefix:@"Inbox/"]) { if ([p isEqualToString:@"Inbox"]) [all skipDescendants]; continue; }      /* what iOS put there for us to take in: not had yet */
+        if ([p isEqualToString:@"Inbox"]) { [all skipDescendants]; continue; }
         if (!have_wanted(p.lastPathComponent)) continue;
         NSDictionary *a = all.fileAttributes;
         if ([a.fileType isEqualToString:NSFileTypeRegular] && a.fileSize) have_add(h, p, a.fileSize);

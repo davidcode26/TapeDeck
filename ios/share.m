@@ -69,6 +69,16 @@ void ios_open(NSArray *urls)
 {
     static dispatch_queue_t q;
     if (!q) q = dispatch_queue_create("share", DISPATCH_QUEUE_SERIAL);
+    NSMutableArray<NSURL *> *files = [NSMutableArray new];
+    for (NSURL *u in urls) {                            /* a folder is imported, with what is in it: import.m. One at a time */
+        const bool lent = [u startAccessingSecurityScopedResource];
+        NSNumber *dir = nil;
+        [u getResourceValue:&dir forKey:NSURLIsDirectoryKey error:nil];
+        if (lent) [u stopAccessingSecurityScopedResource];
+        if (dir.boolValue) ios_import_folder(u); else [files addObject:u];
+    }
+    urls = files;
+    if (!urls.count) return;
     dispatch_async(q, ^{
         for (int i = 0; !mac_ready; i++) { if (i > 200) return; usleep(100000); }
         uint32_t *ids = calloc(urls.count, sizeof *ids), n = 0;

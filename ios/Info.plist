@@ -35,6 +35,11 @@
       <string>com.microsoft.waveform-audio</string><string>public.aiff-audio</string><string>public.aifc-audio</string><string>org.xiph.flac</string><string>org.xiph.opus</string><string>org.xiph.ogg-audio</string>
     </array>
   </dict><dict>
+    <key>CFBundleTypeName</key><string>Folder of songs</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+  </dict><dict>
     <key>CFBundleTypeName</key><string>Soundscape</string>
     <key>CFBundleTypeRole</key><string>Viewer</string>
     <key>LSHandlerRank</key><string>Owner</string>

@@ -11,6 +11,7 @@ void ios_volume(float v);                               /* main.m: the phone's o
 void ios_real_path(char *out, const char *path);        /* card.c: where a file of the card's really is. out: IOS_PATH */
 #ifdef __OBJC__
 @class NSURL, NSArray;
+void ios_import_folder(NSURL *u);                       /* import.m: takes in a folder of songs */
 void ios_open(NSArray *urls);                           /* share.m: files other apps give us */
 #endif
 void ios_start(void);                                    /* main.m: the deck, if it isn't running. Without a screen, too */

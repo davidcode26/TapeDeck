@@ -127,6 +127,32 @@ static bool wait_unlocked(void)
     return !s_stop;
 }
 
+/* What couldn't be fetched is set aside and the import goes on with other files: one file its drive has lost mustn't hold up the rest. When
+ * nothing comes any more, 8 one after another, the drive itself is away (no network, its helper has stopped): then it waits, each time twice
+ * as long, up to a quarter of an hour, and goes on with the next files. What was set aside is tried again at the end */
+static NSMutableArray<NSArray *> *s_aside;              /* a file: where it is and where it goes; a folder: and how deep it lies */
+static unsigned s_wait;                                 /* s: the next wait */
+#define WAIT_FIRST 30
+#define WAIT_MOST 900
+static bool nap(unsigned s, const char *why)
+{
+    char m[160];
+    if (s < 120) snprintf(m, sizeof m, "%s. It tries again in %u seconds", why, s); else snprintf(m, sizeof m, "%s. It tries again in %u minutes", why, (s + 30) / 60);
+    note(m);
+    ESP_LOGI(TAG, "waiting %u s", s);
+    for (unsigned i = 0; i < s * 2 && !s_stop; i++) usleep(500000);
+    return !s_stop;
+}
+static bool failed(NSArray *what)                       /* false: stopped */
+{
+    [s_aside addObject:what];
+    if (++s_row < 8) return true;
+    const unsigned s = s_wait;
+    s_wait = s_wait * 2 > WAIT_MOST ? WAIT_MOST : s_wait * 2;
+    s_row = 0;
+    return nap(s, "The import waits: the files can't be fetched now");
+}
+
 static bool song(NSString *path) { return media_fmt_from_path(path.fileSystemRepresentation) != MF_UNKNOWN; }
 
 /* One file. False: it makes no sense to go on (no room, or nothing can be fetched any more). twice: it is a song that lies elsewhere here */
@@ -181,11 +207,10 @@ static bool fetch(NSURL *u, NSString *to, NSString *name, bool *twice)
         if (s_stop) return false;                       /* called off: no failure */
         if (s_locked) return wait_unlocked() && fetch(u, to, name, twice);         /* it was locked meanwhile: this one again, later */
         ESP_LOGW(TAG, "%s: %s", u.lastPathComponent.UTF8String, (none ?: e).localizedDescription.UTF8String);
-        s_failed++;
-        if (++s_row >= 8) { note("The import waits: the files can't be fetched now. It goes on when Tape Deck is opened again"); return false; }
-        return true;
+        return failed(@[u, to]);
     }
     s_row = 0;
+    s_wait = WAIT_FIRST;
     if (song(to)) { s_songs++; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
     s_bytes += got;
     say(name, false);
@@ -203,7 +228,7 @@ static bool walk(NSURL *dir, NSString *to, NSString *name, int depth)
     }];
     waits(nil);
     if (!in && s_stop) return false;
-    if (!in) { ESP_LOGW(TAG, "%s can't be read", dir.lastPathComponent.UTF8String); s_failed++; return ++s_row < 8; }
+    if (!in) { ESP_LOGW(TAG, "%s can't be read", dir.lastPathComponent.UTF8String); return failed(@[dir, to, @(depth)]); }
     in = [in sortedArrayUsingComparator:^(NSURL *a, NSURL *b) {      /* the songs first: whether their covers and lyrics are wanted depends on them */
         const bool x = song(a.lastPathComponent), y = song(b.lastPathComponent);
         return x != y ? (x ? NSOrderedAscending : NSOrderedDescending) : [a.lastPathComponent compare:b.lastPathComponent];
@@ -248,7 +273,27 @@ static void run(NSURL *root)
         say(name, true);
         s_have = have_list(@(ios_docs));                 /* before anything else: what is here may have changed since the last time */
         s_was = [NSMutableDictionary dictionaryWithContentsOfFile:TWICE] ?: [NSMutableDictionary new];
-        const bool all = walk(root, [@(ios_docs) stringByAppendingPathComponent:name], name, 0);
+        s_aside = [NSMutableArray new];
+        s_wait = WAIT_FIRST;
+        bool all = walk(root, [@(ios_docs) stringByAppendingPathComponent:name], name, 0);
+        /* what was set aside, up to four times, after 1, 2, 4 and 8 minutes; given up sooner if a round brings nothing at all */
+        for (int round = 0; all && s_aside.count && round < 4; round++) {
+            NSArray<NSArray *> *these = s_aside;
+            s_aside = [NSMutableArray new];
+            char why[80];
+            snprintf(why, sizeof why, these.count == 1 ? "%u file couldn't be fetched yet" : "%u files couldn't be fetched yet", (unsigned)these.count);
+            s_row = 0;
+            if (!(all = nap(60u << round, why))) { [s_aside addObjectsFromArray:these]; break; }
+            for (NSUInteger i = 0; i < these.count; i++) {
+                NSArray *w = these[i];
+                bool twice = false;
+                @autoreleasepool { all = w.count == 3 ? walk(w[0], w[1], name, [w[2] intValue]) : fetch(w[0], w[1], name, &twice); }
+                if (!all) { [s_aside addObjectsFromArray:[these subarrayWithRange:NSMakeRange(i + 1, these.count - i - 1)]]; break; }
+            }
+            if (s_aside.count >= these.count && round) break;
+        }
+        s_failed = (uint32_t)s_aside.count;
+        s_aside = nil;
         if (lent) [root stopAccessingSecurityScopedResource];
         [s_was writeToFile:TWICE atomically:YES];
         s_have = nil;
@@ -259,6 +304,9 @@ static void run(NSURL *root)
          * and the folder is forgotten, not gone through at every start for good. Else once more next time */
         const bool complete = all && (!s_failed || !s_songs);
         if (complete) [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK];
+        /* a folder another app sent as a copy: iOS put it into our Inbox, and with all of it taken in that copy has no use any more */
+        NSString *inbox = [[@(ios_docs) stringByAppendingPathComponent:@"Inbox"] stringByAppendingString:@"/"];
+        if (complete && !s_failed && [root.path.stringByStandardizingPath hasPrefix:inbox.stringByStandardizingPath]) [NSFileManager.defaultManager removeItemAtURL:root error:nil];
         scan();
         char msg[200];
         if (all) {
@@ -285,10 +333,12 @@ static void run(NSURL *root)
 @interface Picked : NSObject <UIDocumentPickerDelegate>
 @end
 @implementation Picked
-- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
+- (void)documentPicker:(UIDocumentPickerViewController *)c didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls { if (urls.firstObject) ios_import_folder(urls.firstObject); }
+@end
+
+/* A folder that was picked here, or that another app sent ("Open in Tape Deck" in the share sheet of the Files app and of others) */
+void ios_import_folder(NSURL *u)
 {
-    NSURL *u = urls.firstObject;
-    if (!u) return;
     const bool lent = [u startAccessingSecurityScopedResource];
     NSData *mark = [u bookmarkDataWithOptions:0 includingResourceValuesForKeys:nil relativeToURL:nil error:nil];
     if (lent) [u stopAccessingSecurityScopedResource];
@@ -297,7 +347,6 @@ static void run(NSURL *root)
     if (s_runs) { s_next = true; note("The import begins once the last one has stopped"); if (s_runs) return; s_next = false; }
     run(u);
 }
-@end
 
 /* The button: iOS's own list of places, to pick a folder in. While one is taken in, it stops that; and is one stopping, another can be picked already */
 void ios_import_pick(void)
