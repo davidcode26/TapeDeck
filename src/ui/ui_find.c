@@ -1,4 +1,5 @@
 #include "ui/ui_find.h"
+#include "ui/ui_icons.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "esp_heap_caps.h"
@@ -80,6 +81,7 @@ typedef struct {
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
     bool      used, stays, wait, plays, redo;
+    int       shown;                                         /* the part that was brought into view, from 1 */
 } row_t;
 
 typedef enum { J_HEADS, J_SONGS, J_COPIES, J_TOP, J_PARTS, J_ABOUT, J_PLAY, J_VALUES, J_UNDER, J_CLOSE } job_kind_t;
@@ -99,8 +101,8 @@ typedef struct {
 } job_t;
 
 static struct {
-    lv_obj_t *scr, *box, *space, *head, *back, *fresh;
-    lv_obj_t *follow_b, *follow_l;
+    lv_obj_t *scr, *box, *space, *head, *back;
+    lv_obj_t *tool[4], *follow_l;                            /* new, play, follow, deeper */
     lv_obj_t *title, *who, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
@@ -390,6 +392,26 @@ static lv_obj_t *word(lv_obj_t *p, int h, const char *t, bool on, lv_event_cb_t 
         lv_obj_set_style_border_color(o, C_LINE, 0);
         lv_obj_set_style_text_color(l, C_MUTED, 0);
     }
+    return o;
+}
+/* the same with the icon of a kind of filter before the words */
+static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on, lv_event_cb_t cb, void *arg)
+{
+    static const uint8_t is[FK_KINDS] = {
+        [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
+        [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_PLAYS] = UI_ICON_PLAYS,
+        [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE,
+        [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
+    };
+    lv_obj_t *o = word(p, h, t, on, cb, arg), *l = lv_obj_get_child(o, 0), *i = lv_image_create(o);
+    lv_image_set_src(i, &ui_icons[is[kind]]);
+    lv_obj_set_style_image_recolor(i, on && cb ? C_FACE : cb ? C_AMBER : C_MUTED, 0);
+    lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+    lv_obj_align(i, LV_ALIGN_LEFT_MID, 9, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 33, 0);
+    int32_t w = lv_obj_get_style_width(o, 0) + 21;
+    if (w > FW - 60) { lv_obj_set_width(l, FW - 60 - 43); w = FW - 60; lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS); lv_obj_set_height(l, lv_font_get_line_height(F14)); }
+    lv_obj_set_width(o, w);
     return o;
 }
 static lv_obj_t *touch(lv_obj_t *p, int x, int y, int w, int h, lv_event_cb_t cb)       /* a place to tap, to be filled */
@@ -705,7 +727,7 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there)
 {
     char b[330];
     if (!there) { up_text(f, 0, 0, 0, F14, C_MUTED, "Looking..."); return; }
-    for (uint32_t i = 0; i < n; i++) { finder_name(&a[i], b, sizeof b); word(f, 34, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
+    for (uint32_t i = 0; i < n; i++) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g)
@@ -750,13 +772,14 @@ static int32_t make_head(row_t *r, int x, int w)
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
-    if (like_word(&g->term)) word(f, 34, "SIMILAR", false, on_like, NULL);
+    if (like_word(&g->term)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     tags(f, g->about, g->abouts, g->about_there);
     lv_obj_update_layout(f);
     return HEAD_H + lv_obj_get_height(f) + 8;
 }
 static void boxes(row_t *r, const drop_t *d, bool out, int w)
 {
+    r->shown = 0;
     lv_obj_t *f = r->boxes = up_box(r->o, 58, ROW_H - 4, w - 66, PART_H - 2, C_ROW, 0);
     lv_obj_set_style_bg_opa(f, LV_OPA_TRANSP, 0);
     lv_obj_set_flex_flow(f, LV_FLEX_FLOW_ROW);
@@ -822,10 +845,10 @@ static int32_t make_song(row_t *r, int x, int w)
     if (show == S_PARTS) { boxes(r, d, out, w); return ROW_H + PART_H; }
     if (show != S_INFO) return ROW_H;
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
-    word(f, 34, "SIMILAR", false, on_like, NULL);
+    kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     find_term_t v;
-    if (of_song(r->id, FK_ARTIST, &v)) { word(f, 34, v.text, false, chosen(&v) ? NULL : on_artist, NULL); finder_drop(&v, 1); }
-    if (*name) { snprintf(b, sizeof b, "Album: %s", name); word(f, 34, b, false, on_album, NULL); }
+    if (of_song(r->id, FK_ARTIST, &v)) { kind_word(f, 34, FK_ARTIST, v.text, false, chosen(&v) ? NULL : on_artist, NULL); finder_drop(&v, 1); }
+    if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
     tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there);
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
@@ -845,6 +868,11 @@ static void now_plays(row_t *r)                              /* the song that pl
     if (!d || !d->parts) return;
     const int at = r->plays ? part_at(d->part, d->parts, s.pos) : -1;
     for (int i = 0; i < d->parts; i++) lv_obj_set_state(lv_obj_get_child(r->boxes, i), LV_STATE_CHECKED, i == at);
+    if (at >= 0 && s.follow && r->shown != at + 1) {         /* another one than before: a finger may move them meanwhile */
+        lv_obj_update_layout(r->boxes);
+        lv_obj_scroll_to_view(lv_obj_get_child(r->boxes, at), LV_ANIM_ON);
+        r->shown = at + 1;
+    }
 }
 
 /* ---- which rows there are: those in view, and a few more ---- */
@@ -1192,7 +1220,7 @@ static void on_add(lv_event_t *e)
     for (int i = 0; i < FK_CHOICES; i++) {
         bool on = false;
         for (int j = 0; j < s.now.n; j++) on |= s.now.t[j].kind == k[i];
-        lv_obj_t *w = word(o, 56, finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
+        lv_obj_t *w = kind_word(o, 56, (int)k[i], finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
         lv_obj_set_width(w, (FW - 28 - 16) / 3);
     }
 }
@@ -1312,13 +1340,12 @@ static void on_follow(lv_event_t *e)
         else { find_term_t t[FIND_TERMS]; const int n = terms_copy(t, s.from.t, s.from.n); search(t, n, s.from.level); }
     }
     s.follow = s.reveal = true;
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used) { s.row[i].shown = 0; now_plays(&s.row[i]); }
 }
 static void on_level(lv_event_t *e)                          /* everything open down to here: what was opened by hand goes with it */
 {
-    const int by = (int)(intptr_t)lv_event_get_user_data(e);
-    if (s.now.level > s.nby + 1) s.now.level = s.nby + 1;
-    if (s.now.level + by < 0 || s.now.level + by > s.nby + 1) return;
-    s.now.level += by;
+    (void)e;
+    s.now.level = s.now.level > s.nby ? 0 : s.now.level + 1;             /* one deeper; after the parts all is closed again */
     free(s.now.flip);
     s.now.flip = NULL;
     s.now.flips = 0;
@@ -1330,17 +1357,11 @@ static void bar(void)
     char b[400];
     s.rebar = false;
     lv_obj_clean(s.head);
-    s.follow_b = NULL;
-    const int level = s.now.level > s.nby + 1 ? s.nby + 1 : s.now.level;
-    if (!blank()) {
-        word(s.head, 42, LV_SYMBOL_PLAY "  PLAY", false, on_play_all, NULL);
-        word(s.head, 42, LV_SYMBOL_GPS, s.follow, on_follow, NULL);          /* the list goes along with what plays */
-    }
     for (int i = 0; i < s.now.n; i++) {
         finder_name(&s.now.t[i], b, sizeof b - 8);
         if (s.now.t[i].kind < FK_CHOICES && !single(s.now.t[i].kind)) strcat(b, "  " LV_SYMBOL_DOWN);
         lv_obj_t *o = up_box(s.head, 0, 0, 10, 42, C_FACE, 0);
-        lv_obj_t *w = word(o, 42, b, s.now.t[i].text != NULL, on_chip, (void *)(intptr_t)i), *x;
+        lv_obj_t *w = kind_word(o, 42, s.now.t[i].kind, b, s.now.t[i].text != NULL, on_chip, (void *)(intptr_t)i), *x;
         lv_obj_update_layout(w);
         const int32_t at = lv_obj_get_width(w);
         x = up_button(o, at - 1, 0, 40, 42, LV_SYMBOL_CLOSE, NULL, on_ways, (void *)(intptr_t)i);
@@ -1354,19 +1375,7 @@ static void bar(void)
         for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
         if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
     }
-    if (!blank()) {
-        static const char *const down[FK_CHOICES] = { "albums", "artists", "copies", "decades", "formats", "genres", "sound groups", "instruments", "moods", "", "sounds", "styles", "tempos", "", "voices" };
-        lv_obj_t *f = up_box(s.head, 0, 0, LV_SIZE_CONTENT, 42, C_FACE, 0);        /* these stay together */
-        lv_obj_set_flex_flow(f, LV_FLEX_FLOW_ROW);
-        lv_obj_set_style_pad_gap(f, 8, 0);
-        lv_obj_t *less = word(f, 42, LV_SYMBOL_MINUS, false, on_level, (void *)(intptr_t)-1);
-        snprintf(b, sizeof b, "Down to %s", level < s.nby ? down[s.by[level]] : level == s.nby ? "tracks" : "parts");
-        lv_obj_t *l = up_text(f, 0, 0, 0, F14, C_MUTED, b);
-        lv_obj_set_style_pad_top(l, 13, 0);
-        lv_obj_t *more = word(f, 42, LV_SYMBOL_PLUS, false, on_level, (void *)(intptr_t)1);
-        if (!level) lv_obj_add_state(less, LV_STATE_DISABLED);
-        if (level > s.nby) lv_obj_add_state(more, LV_STATE_DISABLED);
-    } else {
+    if (blank()) {
         lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, "Choose something from ADD to begin.");
         lv_obj_set_style_pad_top(l, 13, 0);
     }
@@ -1387,7 +1396,8 @@ static void bar(void)
     lv_obj_update_layout(s.head);
     s.head_h = lv_obj_get_height(s.head);
     lv_obj_set_hidden(s.back, !s.olds);
-    lv_obj_set_hidden(s.fresh, blank());
+    for (int i = 0; i < 4; i++) lv_obj_set_hidden(s.tool[i], blank());
+    up_lit(s.tool[2], s.follow_l, s.follow);
     s.dirty = true;
 }
 
@@ -1723,9 +1733,15 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_style_pad_all(s.head, 8, 0);
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
-    up_button(b, 8, 4, 104, 40, LV_SYMBOL_LEFT "  LIBRARY", NULL, on_library, NULL);
-    s.back = up_button(b, 118, 4, 116, 40, "EARLIER  " LV_SYMBOL_DOWN, NULL, on_back, NULL);
-    s.fresh = up_button(b, 240, 4, 150, 40, LV_SYMBOL_PLUS "  NEW SEARCH", NULL, on_fresh, NULL);       /* right of it: the battery */
+    up_button(b, 8, 4, 94, 40, LV_SYMBOL_LEFT " LIBRARY", NULL, on_library, NULL);
+    s.back = up_button(b, 107, 4, 94, 40, "EARLIER " LV_SYMBOL_DOWN, NULL, on_back, NULL);
+    lv_obj_t *l;
+    s.tool[0] = up_button(b, 206, 4, 76, 40, "NEW", &l, on_fresh, NULL);
+    up_funnel(s.tool[0]);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);
+    s.tool[1] = up_button(b, 287, 4, 44, 40, LV_SYMBOL_PLAY, NULL, on_play_all, NULL);
+    s.tool[2] = up_button(b, 336, 4, 44, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
+    s.tool[3] = up_button(b, 385, 4, 44, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
 
     b = up_box(s.scr, 0, FH - PLAY_H, FW, PLAY_H, C_BAR, 0);
     up_button(b, 6, 4, 46, 44, LV_SYMBOL_PREV, NULL, on_key, (void *)(intptr_t)TD_KEY_REW);

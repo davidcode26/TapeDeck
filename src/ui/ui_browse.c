@@ -1437,27 +1437,6 @@ static void show_view(int view)
 
 
 /* ---- the filter: what the lists show only ---- */
-/* A funnel, which the symbols of the font don't have: drawn here once, 18 by 18, as how much of each dot is covered. It takes the
- * colour it is given (image_recolor) */
-#define FUNNEL 18
-static const lv_image_dsc_t *funnel_pic(void)
-{
-    static uint8_t px[FUNNEL * FUNNEL];
-    static lv_image_dsc_t d;
-    if (d.data) return &d;
-    for (int y = 0; y < FUNNEL; y++) {
-        /* a rim, the cone below it down to the neck, then the spout, cut slanted at its end */
-        const float half = y < 2 ? 8.5f : y < 10 ? 8.5f - (float)(y - 2) * 0.875f : 1.6f;
-        for (int x = 0; x < FUNNEL; x++) {
-            const float dx = fabsf((float)x + 0.5f - FUNNEL / 2.0f), in = half - dx + 0.5f;
-            const bool cut = y >= 15 && x + 0.5f > FUNNEL / 2.0f + 1.6f - (float)(y - 14) * 1.1f;
-            px[y * FUNNEL + x] = cut || in <= 0 ? 0 : in >= 1 ? 255 : (uint8_t)(in * 255);
-        }
-    }
-    d = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = FUNNEL, .h = FUNNEL, .stride = FUNNEL }, .data_size = sizeof px, .data = px };
-    return &d;
-}
-
 static void filter_look(void)
 {
     char t[SEARCH_FIELDS * (SEARCH_WORDS + 16)] = "";      /* Artist: "Orbital" · Album: "Blue" */
@@ -2047,11 +2026,7 @@ lv_obj_t *ui_browse_create(void)
     lv_obj_set_style_pad_all(b.view_btn, 0, 0);
     b.filter_btn = mk_btn(bar, 402, 4, 354 + UI_MORE, 40, "FILTER", &b.filter_l, on_search, NULL);      /* right of it: the battery */
     mk_btn(bar, 284, 4, 112, 40, "SEARCH", NULL, on_find, NULL);
-    b.funnel = lv_image_create(b.filter_btn);
-    lv_image_set_src(b.funnel, funnel_pic());
-    lv_obj_set_style_image_recolor(b.funnel, C_AMBER, 0);
-    lv_obj_set_style_image_recolor_opa(b.funnel, LV_OPA_COVER, 0);
-    lv_obj_align(b.funnel, LV_ALIGN_LEFT_MID, 8, 0);
+    b.funnel = up_funnel(b.filter_btn);
     lv_obj_set_style_pad_all(b.filter_btn, 0, 0);
     lv_obj_set_width(b.filter_l, 316 + UI_MORE);
     lv_label_set_long_mode(b.filter_l, LV_LABEL_LONG_MODE_DOTS);

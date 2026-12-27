@@ -251,6 +251,37 @@ lv_obj_t *up_keys(lv_obj_t *p, int y, int h)
     return k;
 }
 
+/* ---- the filter ---- */
+/* A funnel, which the symbols of the font don't have: drawn here once, 18 by 18, as how much of each dot is covered. It takes the
+ * colour it is given (image_recolor) */
+#define FUNNEL 18
+static const lv_image_dsc_t *funnel_pic(void)
+{
+    static uint8_t px[FUNNEL * FUNNEL];
+    static lv_image_dsc_t d;
+    if (d.data) return &d;
+    for (int y = 0; y < FUNNEL; y++) {
+        /* a rim, the cone below it down to the neck, then the spout, cut slanted at its end */
+        const float half = y < 2 ? 8.5f : y < 10 ? 8.5f - (float)(y - 2) * 0.875f : 1.6f;
+        for (int x = 0; x < FUNNEL; x++) {
+            const float dx = fabsf((float)x + 0.5f - FUNNEL / 2.0f), in = half - dx + 0.5f;
+            const bool cut = y >= 15 && x + 0.5f > FUNNEL / 2.0f + 1.6f - (float)(y - 14) * 1.1f;
+            px[y * FUNNEL + x] = cut || in <= 0 ? 0 : in >= 1 ? 255 : (uint8_t)(in * 255);
+        }
+    }
+    d = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = FUNNEL, .h = FUNNEL, .stride = FUNNEL }, .data_size = sizeof px, .data = px };
+    return &d;
+}
+lv_obj_t *up_funnel(lv_obj_t *button)
+{
+    lv_obj_t *f = lv_image_create(button);
+    lv_image_set_src(f, funnel_pic());
+    lv_obj_set_style_image_recolor(f, C_AMBER, 0);
+    lv_obj_set_style_image_recolor_opa(f, LV_OPA_COVER, 0);
+    lv_obj_align(f, LV_ALIGN_LEFT_MID, 8, 0);
+    return f;
+}
+
 /* ---- a little cassette, flat: drawn here once as how much of each dot is covered, and coloured where it is shown ---- */
 #define TAPE_W 24
 #define TAPE_H 16

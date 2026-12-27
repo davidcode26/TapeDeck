@@ -22,6 +22,18 @@ static void heard(uint32_t id, int tag)
     NEED(r && sounds_add(library_song_key(id), 20000, TAG_MODEL, r, n));
     free(r);
 }
+/* sixteen, A to P: more than there is room for beside each other */
+static void heard_long(uint32_t id)
+{
+    float x[16][SONGPARTS_SOUND];
+    songparts_part_t p[16] = { 0 };
+    int of[16];
+    for (int j = 0; j < 16; j++) { p[j].from = j * 1.25f; p[j].to = (j + 1) * 1.25f; p[j].letter = (uint8_t)j; of[j] = j; for (int i = 0; i < SONGPARTS_SOUND; i++) x[j][i] = 40 * chance(); }
+    size_t n;
+    uint8_t *r = songparts_record_make(TAG_MODEL, p, of, 16, x[0], 16, &n);
+    NEED(r && sounds_add(library_song_key(id), 20000, TAG_MODEL, r, n));
+    free(r);
+}
 /* the worker is a real thread, and the time here is a pretended one */
 static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) return; } NEED(!"no answer"); }
 static void add(const char *kind, const char *value) { tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); if (value) tap_text(value); answers(); }
@@ -36,6 +48,20 @@ static bool type_in(lv_obj_t *o, const char *t)
 /* a letter alone in its box, the last one from the top if low */
 static lv_obj_t *box(const char *l, bool low) { lv_refr_now(NULL); lv_obj_t *o, *is = NULL; for (int i = 0; (o = seen(l, i, false)); i++) if (!strcmp(lv_label_get_text(o), l) && (low || !is)) is = o; return is; }
 static void tap_box(const char *l, bool low) { lv_obj_t *o = box(l, low); if (!o) shot("fail"); NEED(o); tap_on(o); run(250); }
+/* a part of that song in the list, all of it in view: other songs have such letters as well */
+static bool beside(const char *title, const char *l)
+{
+    lv_refr_now(NULL);
+    lv_area_t a, w;
+    lv_obj_t *o = NULL;
+    for (int i = 0; (o = seen(title, i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; }
+    if (!o) return false;
+    for (int i = 0; (o = seen(l, i, false)); i++) {
+        lv_obj_get_coords(o, &a);
+        if (!strcmp(lv_label_get_text(o), l) && a.y1 > w.y1 && a.y1 < w.y1 + 80 && a.x1 >= 58 && a.x2 <= s_w - 8) return true;
+    }
+    return false;
+}
 static uint32_t s_first;
 static void plays(uint32_t id, const char *title) { td_now_playing_t np = { .id = id, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", title); snprintf(np.artist, sizeof np.artist, "Crew 03"); ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); run(500); }
 
@@ -50,25 +76,26 @@ int main(void)
         snprintf(a, sizeof a, "Crew %02d", k / 12); snprintf(al, sizeof al, "Record %02d", k / 6); snprintf(ti, sizeof ti, "Tune %03d", k); snprintf(dir, sizeof dir, "%s/%s", a, al);
         const uint32_t id = put(dir, ti, a, al, k / 12 % 2 ? "Rock" : "Soul", 20, false, k / 12 % 3 == 0 ? "ocean" : k / 12 % 3 == 1 ? "sunset" : "grey");
         if (!k) s_first = id;
+        if (k == 251) { heard_long(id); continue; }
         heard(id, k / 12 % 3 == 0 ? sad : k / 12 % 3 == 1 ? bells : talk);
     }
     for (uint32_t i = 0, id; i < 8; i++) { lib_track_t t; NEED(library_at(i, &t)); id = t.id; if (id < s_first) heard(id, -1); }
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
     ui_show_browse(); run(500); shot("search_button"); tap_text("SEARCH"); run(500); shot("search_empty"); OK(s_w == 480);
-    OK(sees("Choose something from ADD to begin.") && !sees("EARLIER") && !sees("NEW SEARCH"));
+    OK(sees("Choose something from ADD to begin.") && !sees("EARLIER") && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
     /* ---- a filter, and a list that has no end to ask for */
     tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Mood"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
-    OK(sees("Tune") && sees("SAVE") && sees("Down to tracks") && sees("NEW SEARCH") && sees("Parts"));
+    OK(sees("Tune") && sees("SAVE") && sees("NEW") && sees("Parts"));
     const int before = objects(lv_screen_active()); int most = before;
     for (int i = 0; i < 14; i++) { swipe_by(-250); const int n = objects(lv_screen_active()); if (n > most) most = n; } run(1500);
     printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && !sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
     for (int i = 0; i < 20; i++) swipe_by(260); run(1500); OK(sees(LV_SYMBOL_PLUS "  ADD"));
 
     /* ---- divided: by artist, closed; opened by hand it stays so */
-    add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !sees("Parts") && sees("Down to artists"));
+    add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !sees("Parts"));
     tap_text("Tracks"); answers(); shot("search_artist_open"); OK(sees("Parts") && sees("Tune"));
     add("Album", "GROUP BY"); OK(sees("Albums") && sees("EARLIER"));
     tap_text("Albums"); answers(); shot("search_albums"); OK(sees("Record"));
@@ -87,23 +114,23 @@ int main(void)
     /* ---- more about it: its tags are filters */
     tap_text("Sad"); tap_text("CLOSE"); OK(!sees("CLOSE"));
     ui_set_play_pos(1000); answers();
-    s_last = -1; tap_text("PLAY"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
+    s_last = -1; tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
 
     /* ---- from the letter in the player: songs with a part like it, their parts open */
-    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && sees("Down to parts") && box("B", false));
+    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
 
     /* ---- saved, used, deleted */
-    tap_text("NEW SEARCH"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text("SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("Bells Percussion, Soul"));
-    tap_text("NEW SEARCH"); answers(); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
+    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text("SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("Bells Percussion, Soul"));
+    tap_text("NEW"); answers(); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
 
     /* ---- one album: its row, then its songs in their order without covers */
-    tap_text("NEW SEARCH"); answers(); tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Album"); run(200); shot("search_typing");
+    tap_text("NEW"); answers(); tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Album"); run(200); shot("search_typing");
     type_in(lv_screen_active(), "record 07"); answers(); shot("search_typed"); tap_text("Record 07"); answers(); covers(); shot("search_album");
     OK(sees("Record 07") && sees("Tune 042") && sees("Tune 043") && sees("Crew 03"));
 
     /* ---- most played first; nothing is left out */
-    tap_text("NEW SEARCH"); answers(); add("Order by plays", NULL); shot("search_plays"); OK(sees("Order by plays") && sees("Tune"));
+    tap_text("NEW"); answers(); add("Order by plays", NULL); shot("search_plays"); OK(sees("Order by plays") && sees("Tune"));
 
     /* ---- more about a song: its tags are filters; one of two values is enough; its album is a new search */
     tap(s_w - 32, 292); answers(); shot("search_info"); OK(sees("SIMILAR") && sees("Album: Record") && box("Soul", false));
@@ -114,14 +141,24 @@ int main(void)
     tap(s_w - 32, 238); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 238); answers();
 
     /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
-    tap_text("PLAY"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
+    tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
     plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow"); OK(seen("Tune 100", 1, true));
     plays(s_first + 20, "Tune 020"); answers(); run(1500); shot("search_follow2"); OK(seen("Tune 020", 1, true));
     swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
-    tap_text("NEW SEARCH"); answers(); add("Tempo", "GROUP BY"); swipe_by(260); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true));
+    tap_text("NEW"); answers(); add("Tempo", "GROUP BY"); swipe_by(260); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true));
+
+    /* ---- the parts of the song that plays go along sideways, unless a finger has moved the list; the button for how deep goes round */
+    tap_text("NEW"); answers(); add("Order by plays", NULL); OK(!box("B", false));
+    tap(407, 24); answers(); OK(box("B", false)); tap(407, 24); answers(); OK(sees("Tune") && !box("B", false)); tap(407, 24); answers(); OK(box("B", false));
+    tap(309, 24); answers(); plays(s_first + 251, "Tune 251"); ui_set_play_pos(100); answers(); run(1500);
+    OK(seen("Tune 251", 1, true) && beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_first");
+    ui_set_play_pos(19500); run(1500); shot("search_parts_last"); OK(beside("Tune 251", "P") && !beside("Tune 251", "A"));
+    ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A"));
+    tap(358, 24); run(300); ui_set_play_pos(19500); run(1500); shot("search_parts_stay"); OK(beside("Tune 251", "A") && !beside("Tune 251", "P"));             /* it doesn't follow now */
+    tap(358, 24); run(1500); OK(beside("Tune 251", "P"));
 
     /* ---- a saved one is deleted after a question */
-    tap_text("NEW SEARCH"); answers(); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete Bells Percussion, Soul?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells")); free(filters_all(&n)); OK(!n);
+    tap_text("NEW"); answers(); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete Bells Percussion, Soul?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells")); free(filters_all(&n)); OK(!n);
 
     tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE)); ui_show_browse(); run(500); shot("search_left"); OK(s_w == W && sees("FILTER"));
     return done("find");

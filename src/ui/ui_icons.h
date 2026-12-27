@@ -1,0 +1,10 @@
+#pragma once
+/* What stands for the kinds of filters: 18 by 18, how much of each dot is covered. They take the colour they are given (image_recolor) */
+#include "lvgl.h"
+
+typedef enum {
+    UI_ICON_ALBUM, UI_ICON_ARTIST, UI_ICON_DECADE, UI_ICON_LIST, UI_ICON_GENRE, UI_ICON_GROUP, UI_ICON_INSTRUMENT, UI_ICON_MOOD, UI_ICON_PLAYS,
+    UI_ICON_SOUND, UI_ICON_STYLE, UI_ICON_TEMPO, UI_ICON_TRACK, UI_ICON_VOICE, UI_ICON_LIKE,
+    UI_ICONS
+} ui_icon_t;
+extern const lv_image_dsc_t ui_icons[UI_ICONS];
