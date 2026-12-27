@@ -3605,6 +3605,7 @@ uint32_t library_served_count(void)
 void       library_show(lib_from_t from)   { s_from = from; }
 lib_from_t library_shown(void)             { return s_from; }
 
+bool library_scape(uint32_t id) { return known(id) && E(id)->of->format == MF_SCAPE; }
 const char *library_text(uint32_t id, lib_text_t what)
 {
     if (!known(id)) return "";

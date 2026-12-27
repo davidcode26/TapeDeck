@@ -27,6 +27,8 @@ enum { LENT = 1000000 };
 static int s_lent, s_from; static _Atomic int s_here, s_borrowed, s_borrowing, s_borrow_most, s_wont;
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { if (from < LENT) from = LENT; if (from >= LENT + (uint32_t)s_lent) return LIB_NONE; *file = 0; *ms = 60000; return from; }
 bool     library_lent(uint32_t id) { return id >= LENT; }
+static uint32_t s_scape = LIB_NONE;
+bool     library_scape(uint32_t id) { return id == s_scape; }
 bool     decks_here(uint32_t id) { return library_lent(id) && s_here; }
 uint32_t decks_there(void) { return (uint32_t)s_here; }
 bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *), void *arg)
@@ -174,6 +176,8 @@ int main(void)
       /* those that something is to be compared with come after it, and then all is as it was */
       listener_ask((uint32_t[]){ 160, 161, 5 }, 3); listener_want(162); OK(listener_left() == 3); listener_first(on, NULL); listener_first(on, NULL);
       while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 6 && !listener_left() && sounds_open(TD_ROOT) && sounds_has(library_song_key(161), TAG_MODEL, NULL)); sounds_close();
+      /* a soundscape is none, whoever asks */
+      s_scape = 180; listener_want(180); while (listener_first(on, NULL)) OK(++n < 1000); listener_open(180); while (listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 6 && !listener_waits(180)); sounds_close();
       /* a song whose parts somebody wants to see comes before those */
       listener_ask((uint32_t[]){ 170 }, 1); listener_open(171); OK(listener_waits(171) && !listener_waits(170) && listener_left() == 1); listener_first(on, NULL);
       while (listener_waits(171) && listener_first(on, NULL)) OK(++n < 1000); OK(s_read == before + 7 && !listener_waits(171)); while (listener_first(on, NULL)) OK(++n < 1000);

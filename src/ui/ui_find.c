@@ -74,6 +74,7 @@ struct group {
     int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
     int         at; bool fine;                               /* what it is divided by: s.by[at], or before that once more by its own kind, into the finer ones */
+    bool        every;                                       /* top: over all songs, as long as there is no filter */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
     find_term_t *about; uint32_t abouts; bool about_there;
     int32_t     h, info_h;
@@ -197,8 +198,8 @@ static void answer(finder_t *f, job_t *j)
     case J_SONGS: j->ok = (j->ids = finder_songs(f, j->t, j->n, &j->count)) != NULL; break;
     case J_COPIES: j->count = library_files(j->id, &j->ids); j->ok = j->ids != NULL; break;
     case J_TOP:   j->ok = (j->head = finder_heads(f, j->t, 1, (find_kind_t)j->t[0].kind, &j->count)) != NULL; break;
-    case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part; j->ok = true; break;
-    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->new = j->id != LIB_NONE && !finder_known(f, j->id); j->ok = true; break;
+    case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part && !library_scape(j->id); j->ok = true; break;
+    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->new = j->id != LIB_NONE && !library_scape(j->id) && !finder_known(f, j->id); j->ok = true; break;
     case J_VALUES: j->value = finder_values(f, j->t, j->n, j->by, j->typed, &j->count); j->ok = true; break;
     case J_UNDER: j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? finder_under(f, j->head, j->count, j->id) : -1; j->ok = true; break;
     case J_PLAY:
@@ -576,6 +577,10 @@ static void begin(void)
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
     s.tops = calloc(FIND_TERMS, sizeof *s.tops);
     for (int i = 0; s.tops && i < s.now.n; i++) if (!s.one || s.now.t[i].kind != FK_ALBUM) top(&s.now.t[i], i);
+    if (s.tops && blank()) {
+        s.tops[s.ntops] = (group_t){ .top = true, .every = true, .from = -1, .there = true, .about_there = true, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H };
+        measure(&s.tops[s.ntops++]);
+    }
     measure(&s.root);
     s.rebar = s.dirty = true;
     s.keep = KEEP_SOON;
@@ -944,20 +949,21 @@ static int32_t make_head(row_t *r, int x, int w)
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
-    const bool folds = !g->top || g->term.text, open = g->top ? any_open() : g->open;      /* one that names nothing yet: what it is to be is chosen by a tap */
+    const bool folds = !g->top || g->every || g->term.text, open = g->top ? any_open() : g->open;      /* one that names nothing yet: what it is to be is chosen by a tap */
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
-    if (g->top) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
-    if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
+    if (g->top && !g->every) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
+    if (g->every) snprintf(b, sizeof b, "Everything"); else if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    const int in = file ? 2 : 28;                            /* the icon of its kind is before the name */
+    const int in = file || g->every ? 2 : 28;                            /* the icon of its kind is before the name */
     if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), 2, 5 + (lv_font_get_line_height(F20) - ui_icons[0].header.h) / 2);
     up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
+    else if (g->every) snprintf(says, sizeof says, "All your songs");
     else finder_says(&g->term, says, sizeof says);
     for (char *c = says; *c; c++) if (*c == '\n') *c = ' ';
     const bool means = !by && !file && *says;
@@ -968,7 +974,7 @@ static int32_t make_head(row_t *r, int x, int w)
     ui_text(t, sizeof t, line);
     up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
     if (folds) up_text(r->o, w - 70, 24, 0, F14, open ? C_AMBER : C_MUTED, open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);      /* a tap on it opens it */
-    if (!file) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
+    if (!file && !g->every) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
@@ -995,7 +1001,7 @@ static void boxes(row_t *r, const drop_t *d, bool out, int w)
     lv_obj_set_scroll_dir(f, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(f, LV_SCROLLBAR_MODE_OFF);
     if (!d || !d->part_there || !d->parts) {
-        up_text(f, 0, 0, 0, F14, C_MUTED, !d || !d->part_there ? "Looking..." : d->will ? SOON : "Its parts are found when it is listened to");
+        up_text(f, 0, 0, 0, F14, C_MUTED, !d || !d->part_there ? "Looking..." : d->will ? SOON : library_scape(r->id) ? "A soundscape has no parts" : "Its parts are found when it is listened to");
         return;
     }
     for (int i = 0; i < d->parts; i++) {
@@ -1163,7 +1169,7 @@ static void rows(void)
         const int32_t y0 = lv_obj_get_scroll_y(s.box);
         v = (view_t){ .lo = y0 - NEAR, .hi = y0 + lv_obj_get_height(s.box) + NEAR };
         int32_t y = 0;
-        for (int i = 0; i < s.ntops; i++) { look_at(&v, &s.tops[i], y); y += s.tops[i].h; }
+        if (!none()) for (int i = 0; i < s.ntops; i++) { look_at(&v, &s.tops[i], y); y += s.tops[i].h; }
         if (!none()) { look_at(&v, &s.root, y); y += s.root.h; }
         lv_obj_set_y(s.space, y + 8);
         bool again = false;

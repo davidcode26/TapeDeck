@@ -170,6 +170,7 @@ static inline bool library_same_name(const char *a, const char *b) { return a ==
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
 typedef enum { LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVER } lib_text_t;      /* FOLDER: its file's, without the / at the end. COVER: a served one's */
 const char *library_text(uint32_t id, lib_text_t what);
+bool        library_scape(uint32_t id);                         /* a soundscape, no song */
 /* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
 const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */

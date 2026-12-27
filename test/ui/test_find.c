@@ -147,7 +147,7 @@ int main(int n_, char **v_)
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
     ui_show_deck(); run(500); shot("search_button"); tap_text("SEARCH"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
-    answers(); shot("search_all"); OK(sees("Tune ") && !earlier() && !sees("NEW"));
+    answers(); shot("search_all"); OK(sees("Everything") && sees("Tune ") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
     /* ---- a filter, and a list that has no end to ask for */
@@ -249,7 +249,7 @@ int main(int n_, char **v_)
     /* ---- what sounds like something that nobody has listened to: that comes first, and then there it is */
     tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 250")); run(300); tap(435, s_h - 35); answers();
     s_ear_open = 0; tap_text("Tune 250"); answers(); shot("search_parts_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now")); tap_text("Tune 250"); s_ear_open = 0; answers(); OK(!sees("Listening to it now"));
-    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); shot("search_info_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now"));
+    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); shot("search_info_soon"); OK(!sees("REMOVE") && s_ear_open == s_first + 250 && sees("Listening to it now"));
     tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
@@ -267,7 +267,7 @@ int main(int n_, char **v_)
     tap_nth("Record 10", 0); answers(); shot("search_one_closed"); OK(sees("Albums") && sees("Record 10") && !sees("Tune 060") && !sees("REMOVE")); tap_nth("Record 10", 0); answers(); OK(sees("Albums") && sees("Tune 060"));
 
     /* a header that names nothing yet can go by its i, too */
-    tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Albums", 0, false), &a); tap(s_w - 32, a.y2); } answers(); shot("search_blank_i"); OK(sees("Filter Albums by...") && sees("REMOVE")); tap_text("REMOVE"); answers(); OK(!sees("Albums") && !sees("NEW") && sees("Tune ")); add("Tempo", NULL);
+    tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Albums", 0, false), &a); tap(s_w - 32, a.y2); } answers(); shot("search_blank_i"); OK(sees("Filter Albums by...") && sees("REMOVE")); tap_text("REMOVE"); answers(); OK(!sees("Albums") && !sees("NEW") && sees("Tune ")); tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260); tap_text("Everything"); answers(); OK(!sees("Tune 0")); tap_text("Everything"); answers(); OK(sees("Tune ")); add("Tempo", NULL);
 
     /* ---- the finer kinds are headings in the broad one, each with its icon, and the songs are in those */
     tap_text("NEW"); answers(); add("Mood", NULL); shot("search_broad"); OK(sees("Sad") && !sees(" | Sad"));

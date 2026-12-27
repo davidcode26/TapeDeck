@@ -319,7 +319,7 @@ bool listener_first(bool (*on)(void *), void *ctx)
         uint32_t id = next_first(&at);
         if (id == LIB_NONE) return false;
         const uint64_t song = library_song_key(id);
-        const bool skip = !song || sounds_has(song, TAG_MODEL, NULL) || (library_lent(id) && !decks_here(id));
+        const bool skip = !song || library_scape(id) || sounds_has(song, TAG_MODEL, NULL) || (library_lent(id) && !decks_here(id));
         for (int i = 0; !skip && i < HEARING_MOST; i++) if (s_ear[i].state != FREE && s_ear[i].song == song) mine = &s_ear[i];
         for (int i = 0; !skip && !mine && i < HEARING_MOST; i++) {               /* beside those that are being listened to, if need be */
             if (s_ear[i].state != FREE) continue;

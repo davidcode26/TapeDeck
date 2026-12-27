@@ -1622,7 +1622,7 @@ uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, 
             for (uint32_t i = 0; i < (a ? a->count : 1) && m < most; i++) {
                 const uint32_t s = get(f->id, !a ? only : who ? a->first + i : get(f->on_album, a->first + i));
                 uint8_t *rec = sounds_look_get(f->sounds, library_song_key(s), TAG_MODEL);
-                if (!rec) id[m++] = s;
+                if (!rec && !library_scape(s)) id[m++] = s;
                 free(rec);
             }
         }

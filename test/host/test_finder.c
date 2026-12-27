@@ -33,6 +33,7 @@ const char *library_path(uint32_t id, char *out)              /* the first 100 o
     return out;
 }
 void library_reading(bool on) { (void)on; }
+bool library_scape(uint32_t id) { (void)id; return false; }
 uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
 uint64_t library_song_now(uint64_t key) { return key; }
 uint32_t library_of_file(uint64_t file) { const int k = k_of(file); return k < 0 ? LIB_NONE : (uint32_t)k + FIRST; }
