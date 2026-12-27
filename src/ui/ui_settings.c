@@ -131,6 +131,9 @@ static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT);
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
 #ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
 void TD_IMPORT(void);
+bool TD_IMPORTING(void);
+/* The button stops one that goes on, also one that went on by itself when the app was opened: so it says which of the two it does */
+static void import_says(lv_timer_t *t) { ui_label(lv_timer_get_user_data(t), TD_IMPORTING() ? LV_SYMBOL_STOP "  STOP THE IMPORT" : LV_SYMBOL_DOWNLOAD "  IMPORT A FOLDER"); }
 static void on_import(lv_event_t *e) { (void)e; TD_IMPORT(); }
 #endif
 
@@ -372,11 +375,11 @@ lv_obj_t *ui_settings_create(void)
     ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
     y += 66;
 #ifdef TD_IMPORT
-    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud Drive, OneDrive, Google Drive, a drive");
+    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud, OneDrive, Google Drive, a drive");
     y += 56;
     lv_obj_t *im_l;
     frame_button(y, on_import, &im_l);
-    ui_label(im_l, LV_SYMBOL_DOWNLOAD "  IMPORT A FOLDER");
+    import_says(lv_timer_create(import_says, 500, im_l));
     y += 66;
 #endif
     dymo(s.list, y, "ABOUT"); y += HEAD;

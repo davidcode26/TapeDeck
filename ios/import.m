@@ -30,6 +30,27 @@ static uint64_t s_bytes;
 static CFAbsoluteTime s_said;
 static void (^s_done)(bool all);                        /* told when a run ends */
 
+/* What waits for a cloud drive to hand something over. That can take for ever: iCloud doesn't answer without a network, or for a file it has
+ * lost. So stopping calls it off, or the import would never end, and no other could begin */
+static NSFileCoordinator *s_waits;
+static os_unfair_lock s_waits_lock = OS_UNFAIR_LOCK_INIT;
+static NSFileCoordinator *waits(NSFileCoordinator *c)
+{
+    os_unfair_lock_lock(&s_waits_lock);
+    s_waits = c;
+    os_unfair_lock_unlock(&s_waits_lock);
+    if (s_stop) [c cancel];                             /* asked to stop just before */
+    return c;
+}
+static void stop(void)
+{
+    s_stop = true;
+    os_unfair_lock_lock(&s_waits_lock);
+    NSFileCoordinator *c = s_waits;
+    os_unfair_lock_unlock(&s_waits_lock);
+    [c cancel];
+}
+
 static void note(const char *m) { if (mac_ready) ui_flash(m); }       /* started by iOS in the background, the deck may not be up */
 static CFAbsoluteTime s_scanned;
 static void scan(void) { if (mac_ready) { s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
@@ -121,10 +142,11 @@ static bool fetch(NSURL *u, NSString *to, NSString *name)
     NSString *part = [[to stringByDeletingLastPathComponent] stringByAppendingPathComponent:[@".import-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     __block NSError *e = nil;
     NSError *none = nil;
-    [[NSFileCoordinator new] coordinateReadingItemAtURL:u options:NSFileCoordinatorReadingWithoutChanges error:&none byAccessor:^(NSURL *now) {      /* waits until its provider has fetched it */
+    [waits([NSFileCoordinator new]) coordinateReadingItemAtURL:u options:NSFileCoordinatorReadingWithoutChanges error:&none byAccessor:^(NSURL *now) {      /* waits until its provider has fetched it */
         NSError *x = nil;
         if (![m copyItemAtURL:now toURL:[NSURL fileURLWithPath:part] error:&x]) e = x;
     }];
+    waits(nil);
     if (!none && !e) {
         [m removeItemAtPath:to error:nil];              /* an older one of another size */
         NSError *x = nil;
@@ -134,6 +156,7 @@ static bool fetch(NSURL *u, NSString *to, NSString *name)
     }
     if (none || e) {
         [m removeItemAtPath:part error:nil];
+        if (s_stop) return false;                       /* called off: no failure */
         if (s_locked) return wait_unlocked() && fetch(u, to, name);         /* it was locked meanwhile: this one again, later */
         ESP_LOGW(TAG, "%s: %s", u.lastPathComponent.UTF8String, (none ?: e).localizedDescription.UTF8String);
         s_failed++;
@@ -153,9 +176,11 @@ static bool walk(NSURL *dir, NSString *to, NSString *name, int depth)
     NSFileManager *m = NSFileManager.defaultManager;
     __block NSArray<NSURL *> *in = nil;
     NSError *none = nil;
-    [[NSFileCoordinator new] coordinateReadingItemAtURL:dir options:NSFileCoordinatorReadingWithoutChanges error:&none byAccessor:^(NSURL *now) {
+    [waits([NSFileCoordinator new]) coordinateReadingItemAtURL:dir options:NSFileCoordinatorReadingWithoutChanges error:&none byAccessor:^(NSURL *now) {
         in = [m contentsOfDirectoryAtURL:now includingPropertiesForKeys:@[NSURLIsDirectoryKey, NSURLFileSizeKey] options:0 error:nil];
     }];
+    waits(nil);
+    if (!in && s_stop) return false;
     if (!in) { ESP_LOGW(TAG, "%s can't be read", dir.lastPathComponent.UTF8String); s_failed++; return ++s_row < 8; }
     in = [in sortedArrayUsingComparator:^(NSURL *a, NSURL *b) { return [a.lastPathComponent compare:b.lastPathComponent]; }];
     bool made = false;
@@ -172,6 +197,8 @@ static bool walk(NSURL *dir, NSString *to, NSString *name, int depth)
     return true;
 }
 
+static _Atomic bool s_next;
+static bool again(void (^done)(bool));
 static void run(NSURL *root)
 {
     if (atomic_exchange(&s_runs, true)) return;
@@ -181,7 +208,7 @@ static void run(NSURL *root)
         __block UIBackgroundTaskIdentifier bg = UIBackgroundTaskInvalid;
         dispatch_sync(dispatch_get_main_queue(), ^{
             UIApplication.sharedApplication.idleTimerDisabled = YES;         /* the screen stays on: iOS stops an app soon after it goes dark */
-            bg = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"import" expirationHandler:^{ s_stop = true; }];
+            bg = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"import" expirationHandler:^{ stop(); }];
         });
         NSString *name = root.lastPathComponent.precomposedStringWithCanonicalMapping;
         s_songs = s_failed = s_row = 0;
@@ -204,7 +231,7 @@ static void run(NSURL *root)
             else if (s_failed) snprintf(msg, sizeof msg, "The import of \"%.40s\" is complete. %u files couldn't be fetched", name.UTF8String, (unsigned)s_failed);
             else snprintf(msg, sizeof msg, "Imported \"%.40s\": %u new songs, %.1f GB", name.UTF8String, (unsigned)s_songs, (double)s_bytes / 1e9);
             note(msg);
-        } else if (stopped) note("The import stopped. It goes on when Tape Deck is opened again");
+        } else if (stopped) note([NSUserDefaults.standardUserDefaults dataForKey:MARK] ? "The import stopped. It goes on when Tape Deck is opened again" : "The import stopped");
         ESP_LOGI(TAG, "%s: %u songs, %u failed, %s%s", name.UTF8String, (unsigned)s_songs, (unsigned)s_failed, all ? "all gone through" : "stopped", complete ? ": the folder is forgotten" : "");
         dispatch_sync(dispatch_get_main_queue(), ^{
             UIApplication.sharedApplication.idleTimerDisabled = NO;
@@ -214,6 +241,7 @@ static void run(NSURL *root)
         void (^done)(bool) = s_done;
         s_done = nil;
         if (done) done(complete);
+        if (s_next) { s_next = false; dispatch_async(dispatch_get_main_queue(), ^{ again(nil); }); }       /* a folder was picked while this one stopped */
         later();
     });
 }
@@ -230,14 +258,15 @@ static void run(NSURL *root)
     if (lent) [u stopAccessingSecurityScopedResource];
     if (mark) [NSUserDefaults.standardUserDefaults setObject:mark forKey:MARK];       /* without it: this once, and not again after a restart */
     later();
+    if (s_runs) { s_next = true; note("The import begins once the last one has stopped"); if (s_runs) return; s_next = false; }
     run(u);
 }
 @end
 
-/* The button: iOS's own list of places, to pick a folder in. While one is taken in, it stops that */
+/* The button: iOS's own list of places, to pick a folder in. While one is taken in, it stops that; and is one stopping, another can be picked already */
 void ios_import_pick(void)
 {
-    if (s_runs) { s_stop = true; [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK]; note("Stopping the import…"); return; }
+    if (s_runs && !s_stop) { [NSUserDefaults.standardUserDefaults removeObjectForKey:MARK]; stop(); note("Stopping the import…"); return; }
     dispatch_async(dispatch_get_main_queue(), ^{
         static Picked *d;
         if (!d) d = [Picked new];
@@ -249,7 +278,7 @@ void ios_import_pick(void)
         [top presentViewController:c animated:YES completion:nil];
     });
 }
-bool ios_importing(void) { return s_runs; }
+bool ios_importing(void) { return s_runs && !s_stop; }
 void ios_import_later(void) { later(); }
 
 static bool again(void (^done)(bool))
@@ -303,7 +332,7 @@ void ios_import_start(void)
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unlock_files(); });
     });
     [BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:LATER usingQueue:nil launchHandler:^(BGTask *t) {
-        t.expirationHandler = ^{ s_stop = true; };           /* iOS wants the time back: the file in hand is finished, the rest is for the next time */
+        t.expirationHandler = ^{ stop(); };           /* iOS wants the time back: the file in hand is finished, the rest is for the next time */
         /* after the copying, the songs are listed and get their AudioPrints: the deck does that by itself as long as the app runs */
         void (^then)(bool) = ^(bool all) {
             dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -312,7 +341,7 @@ void ios_import_start(void)
                 [t setTaskCompletedWithSuccess:all && !unprinted()];
             });
         };
-        s_stop = false;
+        if (!s_runs) s_stop = false;
         ios_deck_start();
         if (s_runs) s_done = then;
         else if (!again(then)) then(true);
