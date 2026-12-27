@@ -14,7 +14,7 @@
 #include "songparts/songparts.h"
 
 typedef enum {
-    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_ADDED, FK_PLAYS, FK_PATH, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE,
+    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_ADDED, FK_PLAYS, FK_PATH, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE, FK_YEAR,
     FK_CHOICES,                                              /* those above can be added by hand, and stand in the order of their names */
     FK_LIKE = FK_CHOICES, FK_PART, FK_NEAR_ARTIST, FK_NEAR_ALBUM,        /* what sounds like that song, part, artist, album */
     FK_KINDS

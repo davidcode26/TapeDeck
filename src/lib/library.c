@@ -67,11 +67,12 @@ static pthread_mutex_t s_lock, s_file, s_read;       /* real ones here too: the 
 
 enum { F_ART = 1, F_PARTIAL = 2, F_DEAD = 4, F_OURS = 8, F_SERVED = 16, F_TWIN = 32, F_HERE = 64, F_CARD = 128 };      /* TWIN: there is a better file of the same song; HERE: and on the same album. CARD: its path is in songs.tbl */
 
+#define YEAR_UNREAD 0xFFFF   /* its row is from before there were years in them: the next scan looks into the file once more */
 /* What the songs of an album have in common, once for all of them. Never changed but for the last two: a song that differs gets another one */
 typedef struct {
     const char *artist, *album, *genre, *place, *dir;        /* dir: the folder. All interned: equal text is the same pointer */
     uint32_t sample_rate;
-    uint16_t track_total;
+    uint16_t track_total, year;                              /* year: 0: it doesn't say; YEAR_UNREAD: nobody has looked */
     uint8_t  channels, format, from;
     uint32_t songs;                                          /* as of the last one_spelling, which also says how the artist is spelled here */
     _Atomic(const char *) shown;
@@ -220,15 +221,15 @@ static uint32_t shared_hash(const void *p)
 {
     const shared_t *a = *(const shared_t *const *)p;
     const uint32_t v[] = { (uint32_t)(uintptr_t)a->artist, (uint32_t)(uintptr_t)a->album, (uint32_t)(uintptr_t)a->genre, (uint32_t)(uintptr_t)a->place, (uint32_t)(uintptr_t)a->dir,
-                           a->sample_rate, (uint32_t)a->track_total << 16 | a->channels, (uint32_t)a->format << 8 | a->from };
+                           a->sample_rate, (uint32_t)a->track_total << 16 | a->channels, (uint32_t)a->format << 8 | a->from, a->year };
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 8; i++) h = (h ^ v[i]) * 16777619u, h ^= h >> 15;
+    for (int i = 0; i < 9; i++) h = (h ^ v[i]) * 16777619u, h ^= h >> 15;
     return h;
 }
 static bool same_shared(const shared_t *a, const shared_t *b)
 {
     return a->artist == b->artist && a->album == b->album && a->genre == b->genre && a->place == b->place && a->dir == b->dir && a->sample_rate == b->sample_rate &&
-           a->track_total == b->track_total && a->channels == b->channels && a->format == b->format && a->from == b->from;
+           a->track_total == b->track_total && a->channels == b->channels && a->format == b->format && a->from == b->from && a->year == b->year;
 }
 /* its strings are interned already */
 static const shared_t *share(const shared_t *s)
@@ -281,6 +282,15 @@ static void now_from(uint32_t id, uint8_t from)
     entry_t *e = E(id);
     shared_t s = *e->of;
     s.from = from;
+    const shared_t *n = share(&s);
+    if (n) { e->of = n; touch(id); }
+}
+
+static void now_year(uint32_t id, uint16_t year)
+{
+    entry_t *e = E(id);
+    shared_t s = *e->of;
+    s.year = year;
     const shared_t *n = share(&s);
     if (n) { e->of = n; touch(id); }
 }
@@ -369,6 +379,7 @@ static bool put_row(flow_new_t *to, uint32_t id, uint32_t at, const entry_t *e, 
     flow_add_text(to, e->of->album);
     flow_add_text(to, e->of->genre);
     flow_add_text(to, e->of->place);
+    flow_add_num(to, e->of->year);
     return !to->full;
 }
 /* The beginning of a row. then: where it goes on */
@@ -411,7 +422,8 @@ static bool row_rest(flow_cols_t *c, lib_track_t *t)
     strcpy(t->album, s[1]);
     strcpy(t->genre, s[2]);
     strcpy(t->place, s[3]);
-    return true;
+    t->year = c->p < c->end ? (uint16_t)flow_num(c) : YEAR_UNREAD;
+    return !c->bad;
 }
 
 /* What the table has of the song in that row. s_read held */
@@ -1385,7 +1397,7 @@ static uint32_t take_as(const lib_track_t *t, take_how_t how, uint32_t at, uint3
     snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - t->path) : 0, t->path);
     entry_t e = { .track_no = t->track_no,
                   .flags = (uint8_t)((t->has_art ? F_ART : 0) | (t->partial ? F_PARTIAL : 0) | (t->ours ? F_OURS : 0) | (t->served ? F_SERVED : 0) | (at ? F_CARD : 0)), .seen = t->served ? s_serve_pass : s_pass };
-    shared_t of = { .sample_rate = t->sample_rate, .track_total = t->track_total, .channels = t->channels, .format = t->format,
+    shared_t of = { .sample_rate = t->sample_rate, .track_total = t->track_total, .year = t->year, .channels = t->channels, .format = t->format,
                     .from = t->served ? t->format == MF_OPUS && t->album[media_album_len(t->album)] ? FROM_KARAOKE : FROM_SERVER : t->format == MF_SCAPE ? FROM_SCAPE : t->from };      /* older indexes have them as imported */
     _Atomic uint32_t *slots = t->served ? &s_served_slots : &s_slots;
     const uint32_t id = as != LIB_NONE ? as : *slots + (t->served ? SERVED_ID : 0);
@@ -1859,6 +1871,7 @@ static void load_old(lib_track_t *t)
             t->has_art = flags & F_ART;
             t->partial = flags & F_PARTIAL;
             t->ours = flags & F_OURS;
+            t->year = YEAR_UNREAD;
             const uint32_t id = take(t, LATER, 0);
             if (id == LIB_NONE) break;
             E(id)->rest->track = ids.track;
@@ -2172,6 +2185,17 @@ static bool other_names(uint32_t id, const char *path)
     return is;
 }
 
+/* "1999", "1999-05-31", "31.5.1999" */
+static uint16_t year_in(const char *date)
+{
+    for (const char *p = date; *p;) {
+        const size_t n = strspn(p, "0123456789");
+        const int y = n == 4 || (n == 8 && p == date) ? (p[0] - '0') * 1000 + (p[1] - '0') * 100 + (p[2] - '0') * 10 + p[3] - '0' : 0;
+        if (y >= 1860 && y < 2100) return (uint16_t)y;
+        p += n ? n : 1;
+    }
+    return 0;
+}
 static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
 {
     snprintf(t->title, sizeof t->title, "%s", mi->title);
@@ -2199,6 +2223,7 @@ static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
     if (!t->title[0]) snprintf(t->title, sizeof t->title, "%s", file_name(t->path));
     if (!t->artist[0]) snprintf(t->artist, sizeof t->artist, "Unknown Artist");
     t->track_total = mi->track_total;
+    t->year = mi->ours ? 0 : year_in(mi->date);      /* of a recording it is the day it was made */
     t->duration_ms = mi->duration_ms;
     t->sample_rate = mi->sample_rate;
     t->channels = mi->channels;
@@ -2633,6 +2658,7 @@ static uint32_t find_file(uint64_t file)                      /* lock held */
     files_each(file, file_found, &f);
     return f.card != LIB_NONE ? f.card : f.served;
 }
+uint16_t library_year(uint32_t id) { LOCK(); const uint16_t y = alive(id) ? E(id)->of->year : 0; UNLOCK(); return y == YEAR_UNREAD ? 0 : y; }
 uint64_t library_song_key(uint32_t id) { LOCK(); const uint64_t k = alive(id) ? E(id)->song : 0; UNLOCK(); return k; }
 uint64_t library_file_key(uint32_t id) { LOCK(); const bool ok = alive(id); UNLOCK(); return ok ? file_of(id) : 0; }
 uint32_t library_of_song(uint64_t key)
@@ -2895,11 +2921,12 @@ static void tell_new(void)                        /* no lock held: who hears of 
 /* The song at path: known already, or read and taken in. LIB_NONE if it isn't playable. later: with the batch. anew: read it, known or not */
 static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool later, bool anew)
 {
+    bool is = false;                              /* here already; only the year is missing */
     LOCK();
     uint32_t id = find_path(path);
     if (id != LIB_NONE && !anew) {
         entry_t *e = E(id);
-        if (e->of->from && same_file(id, size, mtime)) { e->seen = s_pass; UNLOCK(); return id; }
+        if (e->of->from && same_file(id, size, mtime)) { e->seen = s_pass; is = true; if (e->of->year != YEAR_UNREAD) { UNLOCK(); return id; } }
     }
     UNLOCK();
 
@@ -2920,6 +2947,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         if (id != LIB_NONE && !anew && same_file(id, size, mtime)) {
             E(id)->seen = s_pass;
             if (!E(id)->of->from) now_from(id, t->from);
+            if (E(id)->of->year == YEAR_UNREAD) now_year(id, t->year);
             got = id;
         } else {
             const uint32_t was = id != LIB_NONE ? id : find_gone(path);
@@ -2938,6 +2966,10 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         UNLOCK();
         GIVE(s_file);
         if (fresh && got != LIB_NONE && s_tell_new && s_new && !t->ours) s_new(t);
+    } else if (is) {
+        LOCK();
+        if (alive(id) && same_file(id, size, mtime)) { now_year(id, 0); got = id; }
+        UNLOCK();
     } else {
         s_st.unreadable++;
     }
@@ -3041,7 +3073,10 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
         if (see_file(s_walk, e->size, e->mtime, true, false) != LIB_NONE) { LOCK(); s_st.bytes += e->size; UNLOCK(); }
         if (s_st.full) { ok = false; break; }
         TAKE(s_file);
-        const bool due = batch_due();
+        LOCK();
+        const bool years = s_ndirty >= BATCH_MAX;                     /* written down now and then: a pass through all files takes a while */
+        UNLOCK();
+        const bool due = batch_due() || years;
         GIVE(s_file);
         if (due) { if (s_index[0]) flush_index(); else settle(); tell_new(); }
     }
@@ -3171,6 +3206,7 @@ static void copy_out(uint32_t id, lib_track_t *o)
     o->partial = e->flags & F_PARTIAL;
     o->ours = e->flags & F_OURS;
     o->from = e->of->from;
+    o->year = e->of->year;
     o->served = e->flags & F_SERVED;
     snprintf(o->place, sizeof o->place, "%s", e->of->place);
     o->size = 0;

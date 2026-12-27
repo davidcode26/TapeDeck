@@ -34,6 +34,7 @@ const char *library_path(uint32_t id, char *out)              /* the first 100 o
     return out;
 }
 void library_reading(bool on) { (void)on; }
+uint16_t library_year(uint32_t id) { const int k = (int)id - FIRST; return k < 100 ? 1999 : k < 150 ? 1984 : 0; }
 bool library_scape(uint32_t id) { (void)id; return false; }
 uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
 uint64_t library_song_now(uint64_t key) { return key; }
@@ -118,6 +119,11 @@ int main(int argc, char **argv)
     t[0] = term(FK_GENRE, "Trip Hop"); id = finder_songs(f, t, 1, &n); OK(id && n == 400); free(id);           /* both ways to spell it */
     t[0] = term(FK_GENRE, "Trip Hop\x1fRock"); id = finder_songs(f, t, 1, &n); OK(id && n == 1198); free(id);
     t[0].other = true; id = finder_songs(f, t, 1, &n); OK(id && n == 802); free(id);
+    t[0] = term(FK_YEAR, "1984\x1f" "1999"); id = finder_songs(f, t, 1, &n); OK(id && n == 150); free(id);
+    t[0] = term(FK_YEAR, "1984"); id = finder_songs(f, t, 1, &n); OK(id && n == 50 && id[0] >= FIRST + 100); free(id);
+    { find_head_t *y = finder_heads(f, NULL, 0, FK_YEAR, &n); OK(y && n == 3 && !strcmp(y[0].term.text, "1984") && y[0].songs == 50 && y[1].songs == 100 && y[2].term.other && y[2].songs == N - 150); finder_heads_free(y, n); }
+    { find_value_t *y = finder_values(f, NULL, 0, FK_YEAR, NULL, &n); OK(y && n == 2 && !strcmp(y[0].value, "1999") && y[0].songs == 100); finder_values_free(y, n); }
+    { find_term_t *y = finder_about(f, FIRST + 7, NULL, 0, &n); bool has = false; for (uint32_t i = 0; i < n; i++) has |= y[i].kind == FK_YEAR && !strcmp(y[i].text, "1999"); OK(has); finder_drop(y, (int)n); free(y); }
     t[0] = term(FK_TITLE, "midni"); id = finder_songs(f, t, 1, &n); OK(id && n == 40); free(id);
     t[0] = term(FK_PATH, "Compilation"); id = finder_songs(f, t, 1, &n); OK(id && n == 100); free(id);
     t[1] = term(FK_PATH, "caf\xc3\xa9"); id = finder_songs(f, t, 2, &n); OK(id && n == 40); free(id);

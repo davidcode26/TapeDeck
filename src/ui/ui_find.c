@@ -256,7 +256,7 @@ static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
 static bool divides(int k) { return !FIND_ORDERS(k) && !FIND_TYPED(k); }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
-static bool apart(int k)  { return named(k) || k == FK_GENRE || k == FK_FORMAT; }     /* a song mostly has one of these: two of them at once would hardly find any */
+static bool apart(int k)  { return named(k) || k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR; }     /* a song mostly has one of these: two of them at once would hardly find any */
 static bool exact(const find_term_t *t) { return t->text && !t->other && !FIND_IS_WORDS(t->text) && !several(t->text); }
 static int  terms_copy(find_term_t *to, const find_term_t *t, int n)
 {
@@ -441,7 +441,7 @@ static lv_obj_t *kind_icon(lv_obj_t *p, int kind, lv_color_t c)
     static const uint8_t is[FK_KINDS] = {
         [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
         [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_ADDED] = UI_ICON_DECADE, [FK_PLAYS] = UI_ICON_PLAYS, [FK_PATH] = UI_ICON_PATH,
-        [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE,
+        [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE, [FK_YEAR] = UI_ICON_DECADE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
     lv_obj_t *i = lv_image_create(p);
@@ -522,7 +522,7 @@ static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s
 
 static const char *many_of(int k)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
     return k < FK_CHOICES ? many[k] : "";
 }
 static void top(const find_term_t *t, int from)              /* one more header over the list, for the filter from */
@@ -1487,7 +1487,7 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
         if (FIND_TYPED(k)) return;
-    } else if (k != FK_GENRE && k != FK_FORMAT) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
+    } else if (k != FK_GENRE && k != FK_FORMAT && k != FK_YEAR) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
         s.value = finder_values(NULL, NULL, 0, k, NULL, &s.values);
         lv_obj_t *o = s.pan_body = pan_flow(y, FH - y);
         lv_obj_set_style_pad_bottom(o, 14, 0);
@@ -1958,7 +1958,7 @@ static void ask_next(void)
     }
     if (!s.active) { if (s.close) { s.close = false; ask(J_CLOSE, NULL, 0); off(); } return; }
     if (s.look) {
-        if ((named(s.kind) && *s.typed) || s.kind == FK_GENRE || s.kind == FK_FORMAT) {
+        if ((named(s.kind) && *s.typed) || s.kind == FK_GENRE || s.kind == FK_FORMAT || s.kind == FK_YEAR) {
             n = 0;
             for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text && i != s.term) t[n++] = s.now.t[i];
             ask(J_VALUES, t, n);

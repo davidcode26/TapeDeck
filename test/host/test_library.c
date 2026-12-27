@@ -99,6 +99,16 @@ static void folders(const char *out)
     }
     CHECK(bus == 1);
     library_shelf_free(&s);
+
+    /* the year it came out: read once, kept in the table */
+    char dated[600];
+    snprintf(dated, sizeof dated, "%s/%s", lib, by[4]);
+    FILE *f = fopen(dated, "r+b");
+    CHECK(f && !fseek(f, 0, SEEK_END) && fwrite("LIST\26\0\0\0INFOICRD\12\0\0\0" "1999-05-31", 1, 30, f) == 30 && !fseek(f, 4, SEEK_SET) && fwrite((uint8_t[]){ (836 + 30) & 255, (836 + 30) >> 8 }, 1, 2, f) == 2 && !fclose(f));
+    for (int again = 0; again < 2; again++) {
+        CHECK(library_init_at(lib, idx) == 0 && library_count() == 10 && library_probe_count() == (again ? 0 : 1));
+        for (uint32_t i = 0; i < 10; i++) { lib_track_t x; CHECK(library_at(i, &x) && library_year(x.id) == (strcmp(x.path, dated) ? 0 : 1999)); }
+    }
 }
 
 int main(int argc, char **argv)

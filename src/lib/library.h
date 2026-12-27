@@ -48,6 +48,7 @@ typedef struct {
     bool     ours;           /* recorded or made here: it can be labelled */
     bool     served;         /* on a music server: has to be streamed */
     uint8_t  from;           /* media_from_t: how it got here */
+    uint16_t year;           /* it came out, as its file says; 0: that doesn't say. For others: library_year */
     char     place[64];      /* where, as it was labelled; served: the server's id of its cover */
     uint64_t size;
     uint32_t plays;          /* of the song, whichever of its files it was; see library_heard */
@@ -86,6 +87,7 @@ const char *library_path(uint32_t id, char *out);
 bool     library_is_at(uint32_t id, const char *path);       /* that is its file, or was. Without the card, like library_find */
 uint64_t library_path_hash(uint32_t id);     /* FNV-1a of its path */
 uint32_t library_pos_of(uint32_t id);        /* browse position, LIB_NONE if gone. It counts its way there: library_in and library_order are for the usual questions */
+uint16_t library_year(uint32_t id);          /* 0: its file doesn't say, or hasn't been asked yet: the next scan does. Without the card */
 bool     library_in(uint32_t id);            /* it is there, and in the lists */
 int      library_order(uint32_t a, uint32_t b);      /* which comes first in browse order: below 0, a */
 uint32_t library_add(const char *path);      /* after a recording is saved; returns id */
