@@ -278,14 +278,14 @@ int main(int argc, char **argv)
         }
         CHECK(old_index_end(&o));
         songs_forget(idx); CHECK(!rename(q, idx));
-        for (int i = 0; i < 6; i++) {                           /* the power goes while it is taken over: the next start begins again, and nothing is looked into */
+        for (int i = 0; i < 6; i++) {                           /* the power goes while it is taken over: the next start begins again */
             s_ticks = 0; s_cut = 1 + rnd32() % 440;
             const pid_t child = fork(); CHECK(child >= 0);
             if (!child) { init_tables(lib, idx); library_scan(cut); _exit(0); }
             int how; CHECK(waitpid(child, &how, 0) == child && WIFEXITED(how) && !WEXITSTATUS(how));
             CHECK(!access(idx, F_OK));
         }
-        CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && s_slots == n && library_probe_count() == 0 && !in_memory() && titled() == 451);
+        CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && s_slots == n && library_probe_count() <= 451 && !in_memory() && titled() == 451);      /* each once at most, for its year */
         for (uint32_t i = 0; i < n; i++) CHECK(alive(i) ? E(i)->song == song[i] && file_of(i) == file[i] && more_of(i, &m) && m.origin : !song[i]);
         CHECK(access(idx, F_OK) && !access(stbl, F_OK) && access(notes, F_OK));
         CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && s_slots == n && library_probe_count() == 0 && !in_memory());

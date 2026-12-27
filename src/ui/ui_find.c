@@ -256,6 +256,7 @@ static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
 static bool divides(int k) { return !FIND_ORDERS(k) && !FIND_TYPED(k); }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
+static bool one_each(int k) { return k == FK_ALBUM || k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR; }       /* a file has one: two can't both fit, but words of its name can */
 static bool apart(int k)  { return named(k) || k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR; }     /* a song mostly has one of these: two of them at once would hardly find any */
 static bool exact(const find_term_t *t) { return t->text && !t->other && !FIND_IS_WORDS(t->text) && !several(t->text); }
 static int  terms_copy(find_term_t *to, const find_term_t *t, int n)
@@ -1447,7 +1448,7 @@ static void choose(find_kind_t k, int term, bool either)
     for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += divides(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
     if (!by && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
-    if (t && t->text) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
+    if (t && t->text && (!one_each(k) || FIND_IS_WORDS(t->text))) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
     if (t && t->text && !t->other && !FIND_IS_WORDS(t->text) && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
     const bool some = t && several(t->text) && !t->other;
     if (t) word(f, 40, some ? LV_SYMBOL_CLOSE "  REMOVE ALL" : LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
