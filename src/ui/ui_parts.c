@@ -245,6 +245,9 @@ lv_obj_t *up_keys(lv_obj_t *p, int y, int h)
     lv_obj_set_style_bg_color(k, C_MUTED, LV_PART_ITEMS | LV_STATE_CHECKED);     /* shift, delete and the like */
     lv_obj_set_style_bg_color(k, C_AMBER, LV_PART_ITEMS | LV_STATE_PRESSED);
     lv_keyboard_set_popovers(k, false);
+#ifdef TD_ANY_WIDTH
+    if (ui_own_keys) { lv_obj_set_style_opa(k, LV_OPA_TRANSP, 0); lv_obj_set_clickable(k, false); }      /* it is only there to say which field is typed into */
+#endif
     return k;
 }
 

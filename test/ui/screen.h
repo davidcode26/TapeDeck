@@ -12,7 +12,7 @@
 /* 800, as on the boards; or, with WIDE=904 to run.sh, as on a phone */
 #ifdef TD_ANY_WIDTH
 #define W TD_ANY_WIDTH
-int ui_width = W, ui_tall = W;
+int ui_width = W, ui_tall = W, ui_own_keys;
 #else
 #define W 800
 #endif

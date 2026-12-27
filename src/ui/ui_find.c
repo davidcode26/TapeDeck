@@ -2,6 +2,7 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
@@ -196,9 +197,13 @@ static void worker(void *arg)
         job_t *j = &s.job;
         if (j->fresh || j->what == J_CLOSE) { finder_close(f); f = NULL; }
         for (int go = 0; go < 2 && j->what != J_CLOSE; go++) {       /* twice if the tables were made anew meanwhile */
+            const uint32_t t0 = lv_tick_get();
             if (!f && !(f = finder_open(TD_ROOT))) break;
+            const uint32_t t1 = lv_tick_get();
+            (void)t0, (void)t1;                       /* the tests have no log */
             finder_on(f, wanted, NULL);
             answer(f, j);
+            ESP_LOGI("find", "opened in %u ms, answered in %u ms", (unsigned)(t1 - t0), (unsigned)(lv_tick_get() - t1));
             if (!finder_old(f)) break;
             finder_close(f);
             f = NULL;
@@ -1129,7 +1134,7 @@ static void choose(find_kind_t k, int term, bool either)
     if (named(k) || k == FK_TITLE) {
         s.field = up_field(s.pan, 14, y, FW - 28, 42, 60);
         lv_textarea_set_placeholder_text(s.field, k == FK_TITLE ? "Words of its name" : "Name");
-        s.keys = up_keys(s.pan, FH - 240, 240);
+        s.keys = up_keys(s.pan, FH - UI_UP_KEYS, UI_UP_KEYS);
         lv_obj_set_width(s.keys, FW);
         lv_keyboard_set_textarea(s.keys, s.field);
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1151,7 +1156,7 @@ static void choose(find_kind_t k, int term, bool either)
         }
         return;
     }
-    const int ly = s.field ? y + 48 : y, lh = (s.field ? FH - 244 : FH - 4) - ly, rh = lh / 14 > 44 ? lh / 14 : 44;     /* it has 16 rows */
+    const int ly = s.field ? y + 48 : y, lh = (s.field ? FH - UI_UP_KEYS - 4 : FH - 4) - ly, rh = lh / 14 > 44 ? lh / 14 : 44;     /* it has 16 rows */
     up_list_init(&s.list, s.pan, 14, ly, FW - 28, lh, rh, fill_value);
     for (int r = 0; r < UL_ROWS; r++) {
         s.l_name[r] = up_text(s.list.row[r], 10, 9, FW - 110, F20, C_TEXT, "");
@@ -1653,6 +1658,16 @@ static void on_scroll_begin(lv_event_t *e)                   /* by hand: it does
 }
 
 /* ---- from outside ---- */
+void ui_find_keys(void)                                      /* the phone's keyboard is of another height than was thought */
+{
+    if (!s.pan || !s.keys) return;
+    lv_obj_set_pos(s.keys, 0, FH - UI_UP_KEYS);
+    lv_obj_set_height(s.keys, UI_UP_KEYS);
+    if (!s.list.box) return;
+    lv_obj_set_height(s.list.box, FH - UI_UP_KEYS - 4 - lv_obj_get_style_y(s.list.box, 0));
+    lv_obj_update_layout(s.list.box);
+    up_list_set(&s.list, s.list.n);
+}
 void ui_find_now(const char *title, const char *artist, uint32_t id)
 {
     if (!s.scr) return;

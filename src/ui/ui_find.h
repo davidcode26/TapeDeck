@@ -14,4 +14,5 @@ void      ui_find_now(const char *title, const char *artist, uint32_t id);     /
 void      ui_find_playing(bool on);                  /* or paused */
 void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
+void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */
 void      ui_find_library_changed(void);

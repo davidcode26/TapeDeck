@@ -109,7 +109,7 @@ static void draw(CGContextRef c, CGRect at)
         else if (c == NSCarriageReturnCharacter || c == NSEnterCharacter) mac_key(KEY_ENTER);
         else if (c == NSLeftArrowFunctionKey) mac_key(KEY_LEFT);
         else if (c == NSRightArrowFunctionKey) mac_key(KEY_RIGHT);
-        else if (c == KEY_TAB || c == KEY_ESC || (c >= ' ' && c < 127)) mac_key((char)c);
+        else if (c == KEY_TAB || c == KEY_ESC || (c >= ' ' && c < 127)) mac_key(c);
     }
 }
 - (void)scrollWheel:(NSEvent *)e
@@ -271,8 +271,8 @@ static void *script(void *arg)
             mac_scroll(TWO_UP, x, y, 0, 0);
             usleep(700000);
         }
-        else if (sscanf(l, "type %299[^\n]", f) == 1) { for (char *c = f; *c; c++) mac_key(*c); usleep(300000); }
-        else if (sscanf(l, "key %d", &x) == 1) { mac_key((char)x); usleep(300000); }
+        else if (sscanf(l, "type %299[^\n]", f) == 1) { for (char *c = f; *c; c++) mac_key((uint8_t)*c); usleep(300000); }
+        else if (sscanf(l, "key %d", &x) == 1) { mac_key((uint32_t)x); usleep(300000); }
         else if (!strncmp(l, "title", 5)) dispatch_sync(dispatch_get_main_queue(), ^{ fprintf(stderr, "title: %s\n", s_view.window.title.UTF8String); });
         else if (!strncmp(l, "remote", 6)) mac_remote_start();
         else if (sscanf(l, "press %d", &x) == 1) { mac_remote_press(x); usleep(500000); }

@@ -14,6 +14,9 @@ extern int ui_width;                         /* 800 … 1040, even */
 #ifdef TD_ANY_WIDTH
 extern int ui_tall;                          /* 800 … 1040, even */
 #define UI_UP_H ui_tall
+extern int ui_own_keys;                      /* 0: the deck's keyboard. Else the phone's own comes over the place of it, which stays empty: how high that is on the upright screen */
+#define UI_UP_KEYS (ui_own_keys ? ui_own_keys : 240)
 #else
 #define UI_UP_H 800
+#define UI_UP_KEYS 240
 #endif

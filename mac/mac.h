@@ -68,7 +68,9 @@ extern _Atomic bool    mac_lit, mac_led;
 void mac_touch(bool down, int x, int y);
 void mac_touch_lost(void);                              /* the finger was the phone's: nothing is pressed */
 typedef enum { TWO_DOWN, TWO_MOVE, TWO_UP, TWO_COAST, TWO_WHEEL } mac_two_t;      /* COAST: the Mac lets it run on */
-void mac_key(char c);                                    /* typed on the Mac: a letter, or one of these */
+void mac_key(uint32_t c);                                  /* typed on the Mac or on the phone's own keyboard: a letter, or one of these */
+void ios_keys(int want);                                /* ios/main.m: OWN_...; 0: nothing is typed into now */
+enum { OWN_KEYS = 1, OWN_SECRET = 2, OWN_CAPITAL = 4 };
 enum { KEY_BACK = 8, KEY_TAB = 9, KEY_ENTER = 13, KEY_LEFT = 14, KEY_RIGHT = 15, KEY_DEL = 16, KEY_ESC = 27 };
 void mac_scroll(mac_two_t what, int x, int y, float dx, float dy);
 void mac_boot_button(bool held);

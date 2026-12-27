@@ -16,15 +16,24 @@
 #include "board/board.h"
 #include "ui/ui.h"
 #include "ui/ui_about.h"
+#include "ui/ui_find.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
 
-int ui_width = 800, ui_tall = 800;
+int ui_width = 800, ui_tall = 800, ui_own_keys = 320;
 _Atomic bool mac_ready;
 void app_main(void);
 
-@interface DeckView : UIView
+@interface DeckView : UIView <UIKeyInput>              /* what is typed on iOS's keyboard goes into the deck's own field */
+@property(nonatomic) UITextAutocorrectionType autocorrectionType;
+@property(nonatomic) UITextAutocapitalizationType autocapitalizationType;
+@property(nonatomic) UITextSpellCheckingType spellCheckingType;
+@property(nonatomic) UITextSmartQuotesType smartQuotesType;
+@property(nonatomic) UITextSmartDashesType smartDashesType;
+@property(nonatomic) UIKeyboardAppearance keyboardAppearance;
+@property(nonatomic) UIReturnKeyType returnKeyType;
+@property(nonatomic, getter=isSecureTextEntry) BOOL secureTextEntry;
 @end
 @interface Deck : UIViewController
 @end
@@ -129,6 +138,9 @@ void ios_start(void)
 {
     self = [super initWithFrame:r];
     self.backgroundColor = UIColor.blackColor;
+    const NSInteger high = [NSUserDefaults.standardUserDefaults integerForKey:@"keys"];
+    if (high >= 40 && high <= 600) ui_own_keys = (int)high;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keysCome:) name:UIKeyboardWillShowNotification object:nil];
     CALayer *__strong *all[] = { &_left, &_right, &_mid };
     for (int i = 0; i < 3; i++) {
         *all[i] = [CALayer layer];
@@ -194,6 +206,43 @@ void ios_start(void)
     }
     _mid.contents = _left.contents = _right.contents = i;
 }
+/* ---- iOS's keyboard ---- */
+static int s_keys;                                      /* OWN_...: what the deck wants. The main thread's */
+- (BOOL)canBecomeFirstResponder { return s_keys != 0; }
+- (BOOL)hasText { return YES; }                         /* the deck's field knows; deleting in an empty one does nothing */
+- (void)insertText:(NSString *)t
+{
+    NSData *u = [t.precomposedStringWithCanonicalMapping dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+    const uint32_t *c = u.bytes;
+    for (NSUInteger i = 0; i < u.length / 4; i++) mac_key(c[i] == '\n' ? KEY_ENTER : c[i]);
+}
+- (void)deleteBackward { mac_key(KEY_BACK); }
+- (void)keys:(int)want
+{
+    s_keys = want;
+    if (!want) { [self resignFirstResponder]; return; }
+    self.autocorrectionType = UITextAutocorrectionTypeNo;
+    self.spellCheckingType = UITextSpellCheckingTypeNo;
+    self.smartQuotesType = UITextSmartQuotesTypeNo;
+    self.smartDashesType = UITextSmartDashesTypeNo;
+    self.keyboardAppearance = UIKeyboardAppearanceDark;
+    self.returnKeyType = UIReturnKeyDone;
+    self.secureTextEntry = want & OWN_SECRET ? YES : NO;
+    self.autocapitalizationType = want & OWN_CAPITAL ? UITextAutocapitalizationTypeAllCharacters : UITextAutocapitalizationTypeNone;
+    if (self.isFirstResponder) [self reloadInputViews]; else [self becomeFirstResponder];
+}
+- (void)keysCome:(NSNotification *)n                    /* the upright page ends where it begins. Lying, there is as much room as for the deck's own */
+{
+    if (!mac_up || !s_keys) return;
+    const CGRect k = [self convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+    const int high = (int)((CGRectGetMaxY(_mid.frame) - CGRectGetMinY(k)) * LCD_W / _mid.frame.size.width);
+    if (high < 40 || high > 600 || high == ui_own_keys) return;
+    [NSUserDefaults.standardUserDefaults setInteger:high forKey:@"keys"];
+    board_display_lock(0);
+    ui_own_keys = high;
+    ui_find_keys();
+    board_display_unlock();
+}
 - (void)touch:(BOOL)down
 {
     const CGPoint p = [_finger locationInView:self];
@@ -234,6 +283,8 @@ void mac_turned(void)                                   /* the search screen is 
         [s_view setNeedsLayout];
     });
 }
+
+void ios_keys(int want) { dispatch_async(dispatch_get_main_queue(), ^{ [s_view keys:want]; }); }
 
 /* ---- what the deck asks of the app ---- */
 void mac_redraw(void)

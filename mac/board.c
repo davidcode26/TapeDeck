@@ -11,6 +11,7 @@
 #include "audio/usb_spk.h"
 #include "board/board.h"
 #include "lvgl.h"
+#include "ui/ui_text.h"
 #include "src/misc/lv_event_private.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -151,12 +152,12 @@ static void two_fingers(void)                           /* LVGL's task, before e
 
 /* ---- the Mac's keyboard ----
  * It types where the deck's own keyboard would. With none on the screen the keys do nothing. */
-static struct { pthread_mutex_t m; char c[256]; unsigned in, out; } s_keys = { .m = PTHREAD_MUTEX_INITIALIZER };
-void mac_key(char c)
+static struct { pthread_mutex_t m; uint32_t c[256]; unsigned in, out; } s_keys = { .m = PTHREAD_MUTEX_INITIALIZER };
+void mac_key(uint32_t c)
 {
     if (!mac_lit) return;
     pthread_mutex_lock(&s_keys.m);
-    if (s_keys.in - s_keys.out < sizeof s_keys.c) s_keys.c[s_keys.in++ % sizeof s_keys.c] = c;
+    if (s_keys.in - s_keys.out < 256) s_keys.c[s_keys.in++ % 256] = c;
     pthread_mutex_unlock(&s_keys.m);
 }
 static lv_obj_t *find_keys(lv_obj_t *o)                 /* the one on top */
@@ -169,20 +170,40 @@ static lv_obj_t *find_keys(lv_obj_t *o)                 /* the one on top */
     }
     return NULL;
 }
+static lv_obj_t *keys_now(void) { lv_obj_t *k = find_keys(lv_layer_top()); return k ? k : find_keys(lv_screen_active()); }
+#ifdef TD_ANY_WIDTH
+static void own_keys(void)                              /* the phone's own keyboard is up as long as there is something to type into */
+{
+    static int was;
+    lv_obj_t *k = keys_now(), *t = k ? lv_keyboard_get_textarea(k) : NULL;
+    const int want = !t ? 0 : OWN_KEYS | (lv_textarea_get_password_mode(t) ? OWN_SECRET : 0) | (lv_keyboard_get_mode(k) == LV_KEYBOARD_MODE_TEXT_UPPER ? OWN_CAPITAL : 0);
+    if (want != was) ios_keys(was = want);
+}
+#endif
+static void beyond(lv_obj_t *t, uint32_t c)             /* the deck's letters are plain ones: what has an accent loses it, but not in a password */
+{
+    char u[5] = { 0 }, plain[12];
+    if (c < 0x800) { u[0] = (char)(0xC0 | c >> 6); u[1] = (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { u[0] = (char)(0xE0 | c >> 12); u[1] = (char)(0x80 | (c >> 6 & 63)); u[2] = (char)(0x80 | (c & 63)); }
+    else { u[0] = (char)(0xF0 | c >> 18); u[1] = (char)(0x80 | (c >> 12 & 63)); u[2] = (char)(0x80 | (c >> 6 & 63)); u[3] = (char)(0x80 | (c & 63)); }
+    ui_text(plain, sizeof plain, u);
+    if (lv_textarea_get_password_mode(t)) lv_textarea_add_text(t, u);
+    else if (*plain && strcmp(plain, "?")) lv_textarea_add_text(t, plain);        /* "?": it has no letter for that, such as a little picture */
+}
 static void typed(void)                                 /* LVGL's task, before each of its turns */
 {
     for (;;) {
         pthread_mutex_lock(&s_keys.m);
         const bool any = s_keys.in != s_keys.out;
-        const char c = any ? s_keys.c[s_keys.out++ % sizeof s_keys.c] : 0;
+        const uint32_t c = any ? s_keys.c[s_keys.out++ % 256] : 0;
         pthread_mutex_unlock(&s_keys.m);
         if (!any) return;
-        lv_obj_t *k = find_keys(lv_layer_top());
-        if (!k) k = find_keys(lv_screen_active());
+        lv_obj_t *k = keys_now();
         lv_obj_t *t = k ? lv_keyboard_get_textarea(k) : NULL;
         if (!t) continue;
         lv_display_trigger_activity(s_disp);
-        if (c >= ' ' && c < 127) lv_textarea_add_char(t, (uint32_t)c);
+        if (c >= ' ' && c < 127) lv_textarea_add_char(t, c);
+        else if (c >= 0xA0) beyond(t, c);
         else if (c == KEY_BACK) lv_textarea_delete_char(t);
         else if (c == KEY_DEL) lv_textarea_delete_char_forward(t);
         else if (c == KEY_LEFT) lv_textarea_cursor_left(t);
@@ -196,6 +217,7 @@ static void typed(void)                                 /* LVGL's task, before e
             }
         } else if (c == KEY_ENTER || c == KEY_ESC) {
             lv_obj_send_event(k, c == KEY_ENTER ? LV_EVENT_READY : LV_EVENT_CANCEL, NULL);
+            if (c == KEY_ENTER && lv_obj_is_valid(t)) lv_obj_send_event(t, LV_EVENT_READY, NULL);     /* as the deck's own does */
             return;                                     /* the page may be gone by the next turn, not yet in this one */
         }
     }
@@ -250,6 +272,10 @@ static void lvgl_task(void *arg)
         board_display_lock(0);
         two_fingers();
         typed();
+#ifdef TD_ANY_WIDTH
+        static int turns;
+        if (++turns % 5 == 0) own_keys();
+#endif
         const uint32_t ms = s_tick ? lv_timer_handler() : 100;
         board_display_unlock();
         vTaskDelay(ms < 2 ? 2 : ms > 10 ? (s_panel ? 10 : 30) : ms);     /* the mouse is asked as often */
