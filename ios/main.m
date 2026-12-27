@@ -102,6 +102,12 @@ static void start_deck(void)
         [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *each) { (void)each; group_look_out(); }];
     }];
 }
+/* How high the upright screen is: all of the phone but the camera's end and, below, the strip for going home */
+static int tall_for(CGFloat length, CGFloat breadth, CGFloat camera)
+{
+    const int t = (int)(UI_UP_W * (length - camera - 34) / breadth) & ~1;
+    return t < 800 ? 800 : t > LCD_MOST ? LCD_MOST : t;
+}
 static bool s_wide;                                     /* its width is settled */
 void ios_start(void)
 {
@@ -109,8 +115,9 @@ void ios_start(void)
         if (!s_wide) {
             const NSInteger w = [NSUserDefaults.standardUserDefaults integerForKey:@"wide"];
             if (w >= 800 && w <= LCD_MOST) ui_width = (int)w;
-            const NSInteger h = [NSUserDefaults.standardUserDefaults integerForKey:@"tall"];
-            if (h >= 800 && h <= LCD_MOST) ui_tall = (int)h;
+            const CGSize s = UIScreen.mainScreen.bounds.size;        /* which way it is held, nobody knows yet */
+            const CGFloat l = MAX(s.width, s.height), b = MIN(s.width, s.height);
+            ui_tall = tall_for(l, b, (l - ui_width * b / 480) / 2);
             s_wide = true;
         }
         start_deck();
@@ -149,9 +156,8 @@ void ios_start(void)
     }
     const CGFloat room = s.width - 2 * MAX(in.left, in.right);
     if (!s_wide) {
-        const int w = (int)(LCD_H * room / s.height) & ~1, t = (int)(UI_UP_W * (s.width - MAX(in.left, in.right) - 34) / s.height) & ~1;       /* 34: below, for going home */
-        ui_tall = t < 800 ? 800 : t > LCD_MOST ? LCD_MOST : t;
-        [NSUserDefaults.standardUserDefaults setInteger:ui_tall forKey:@"tall"];
+        const int w = (int)(LCD_H * room / s.height) & ~1;
+        ui_tall = tall_for(s.width, s.height, MAX(in.left, in.right));
         ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
         s_wide = true;
         [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
@@ -164,7 +170,7 @@ void ios_start(void)
     _right.contentsRect = CGRectMake(1 - 1.0 / ui_width, 0, 1.0 / ui_width, 1);
     if (_started) return;
     _started = true;
-    fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide\n", s.width, s.height, MAX(in.left, in.right), ui_width);
+    fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide, and %d high when it is upright\n", s.width, s.height, MAX(in.left, in.right), ui_width, ui_tall);
     start_deck();
     if (!ios_new) return;                               /* the first time, what this is */
     [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
