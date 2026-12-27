@@ -205,6 +205,14 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Mood", "Sad"); add("Artist", NULL); OK(sees("Whoever made the music") && sees("Sad") && !sees("The feeling that") && !sees(LV_SYMBOL_CLOSE));
     tap_text("Sad"); answers(); shot("search_edit"); OK(sees("REMOVE")); tap_text("GROUP BY"); answers(); OK(sees("Moods") && sees("The feeling that") && sees("Artists"));
     tap_text("Moods"); answers(); OK(!sees("GROUP BY  ")); tap_text("REMOVE"); answers(); OK(!sees("Moods") && sees("Artists"));
+    /* a finger that stays on a header carries it to another place: the albums, then their artists. A short drag scrolls, and one that comes back changes nothing */
+    add("Album", NULL); OK(sees("Albums  " LV_SYMBOL_DOWN));
+    { lv_area_t a, b; lv_obj_get_coords(seen("Artists", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
+      down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); run(100); shot("search_carried"); up(); answers(); shot("search_carried_over");
+      lv_area_t c; lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && sees("Artists  " LV_SYMBOL_DOWN) && !sees("REMOVE"));
+      down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); drag(200, a.y1 + 8, 300); up(); run(500); OK(sees("Artists  " LV_SYMBOL_DOWN) && !sees("REMOVE"));
+      down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); OK(sees("Albums  " LV_SYMBOL_DOWN)); swipe_by(-250); swipe_by(260); run(1500); }
+    tap_text("Albums"); answers(); tap_text("REMOVE"); answers(); OK(!sees("Albums"));
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
     /* the row of one album is its header */

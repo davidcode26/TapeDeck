@@ -128,6 +128,7 @@ static struct {
     search_t *old; int olds;                                 /* the last one last */
     search_t  from; bool has_from;                           /* the one that plays */
     group_t   root, *tops; int ntops;
+    int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
     bool      dirty, rebar, busy_rows, moving, follow, reveal, hunt, active;
 
@@ -507,6 +508,7 @@ static void top(const find_term_t *t, int from)              /* one more header 
     measure(g);
     s.ntops++;
 }
+static void let_go(void) { s.held = 0; lv_obj_set_scrollable(s.box, true); }
 /* Looks up the search that is in s.now, from the start */
 static void begin(void)
 {
@@ -516,6 +518,7 @@ static void begin(void)
     for (int i = 0; i < s.ntops; i++) { group_empty(&s.tops[i]); free(s.tops[i].term.text); }
     free(s.tops);
     s.tops = NULL;
+    let_go();
     s.ntops = s.nby = 0;
     s.one = s.hunt = false;
     bool copy = false;
@@ -826,6 +829,7 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g) { return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many_of(s.by[g->d + 1]); }
 static void on_edit(lv_event_t *e);
+static void on_hold(lv_event_t *e);
 static int32_t make_head(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
@@ -846,6 +850,7 @@ static int32_t make_head(row_t *r, int x, int w)
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
     const int right = g->top || lone ? 50 : 176, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, tw, HEAD_H - 8, g->top || lone ? on_edit : on_only);
+    if (g->top) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
@@ -1007,6 +1012,17 @@ static void look_at(view_t *v, group_t *g, int32_t y)
     }
 }
 static bool same_item(const item_t *a, const item_t *b) { return a->kind == b->kind && a->g == b->g && a->i == b->i; }
+/* The header that is carried is under the finger, and the others make room for it */
+static void carry(void)
+{
+    const int at = s.held - 1;
+    int32_t y = 0;
+    for (int k = 0; k < s.ntops; k++) {                      /* the kth place, and who is there now */
+        const int i = k == s.held_to ? at : k < s.held_to ? k + (k >= at) : k - (k <= at);
+        for (int n = 0; n < ROWS; n++) if (s.row[n].used && s.row[n].is.g == &s.tops[i]) lv_obj_set_y(s.row[n].o, i == at ? top_of(&s.tops[at]) + s.held_y : y);
+        y += s.tops[i].h;
+    }
+}
 static void rows(void)
 {
     if (s.busy_rows) return;
@@ -1047,6 +1063,7 @@ static void rows(void)
         }
         if (!again) break;
     }
+    if (s.held) carry();
     s.dirty = false;
     s.busy_rows = false;
 }
@@ -1345,7 +1362,7 @@ static int filter_of(const row_t *r)                         /* the filter that 
 static void on_edit(lv_event_t *e)                           /* a header: its filter is changed */
 {
     const int i = filter_of(row_of(e));
-    if (i < 0) return;
+    if (i < 0 || s.was_held) return;
     const find_term_t *t = &s.now.t[i];
     if (!single(t->kind)) { choose((find_kind_t)t->kind, i, several(t->text)); return; }
     char b[330];                                             /* there is nothing to choose: it can only go */
@@ -1355,6 +1372,60 @@ static void on_edit(lv_event_t *e)                           /* a header: its fi
     s.term = i;
     word(flex(s.pan, 14, 60, FW - 28, 10), 56, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
 }
+/* A finger that stays on a header picks it up: what divides the list first is what stands first */
+static void on_hold(lv_event_t *e)
+{
+    static int32_t from;
+    const lv_event_code_t c = lv_event_get_code(e);
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    if (c == LV_EVENT_PRESSED) { s.was_held = false; return; }
+    if (c == LV_EVENT_LONG_PRESSED) {
+        row_t *r = row_of(e);
+        if (!r || !r->is.g->top || s.ntops < 2) return;
+        s.held = (int)(r->is.g - s.tops) + 1;
+        s.held_to = s.held - 1;
+        s.held_y = 0;
+        s.was_held = true;
+        from = p.y;
+        lv_obj_set_scrollable(s.box, false);
+        lv_obj_move_foreground(r->o);
+        lv_obj_set_style_bg_color(r->o, C_FACE, 0);
+        lv_obj_set_style_bg_opa(r->o, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_side(r->o, LV_BORDER_SIDE_FULL, 0);
+        lv_obj_set_style_border_width(r->o, 2, 0);
+        lv_obj_set_style_border_color(r->o, C_AMBER, 0);
+        return;
+    }
+    if (!s.held) return;
+    const int at = s.held - 1;
+    if (c == LV_EVENT_PRESSING) {
+        s.held_y = p.y - from;
+        const int32_t up = top_of(&s.tops[at]) + s.held_y, down = up + s.tops[at].h;
+        s.held_to = at;                                      /* past the middle of another one it takes its place */
+        for (int i = 0; i < s.ntops; i++) {
+            const int32_t mid = top_of(&s.tops[i]) + s.tops[i].h / 2;
+            if (i < at && up < mid) { s.held_to = i; break; }
+            if (i > at && down > mid) s.held_to = i;
+        }
+        carry();
+        return;
+    }
+    const int to = s.held_to;
+    redo(&s.tops[at], true, 0);
+    let_go();
+    if (c != LV_EVENT_RELEASED || to == at) return;
+    find_term_t t[FIND_TERMS];
+    const int n = terms_copy(t, s.now.t, s.now.n), step = to > at ? 1 : -1;
+    for (int i = at; i != to; i += step) {                   /* one album has no header here, and stays where it is */
+        const int a = s.tops[i].from, b = s.tops[i + step].from;
+        const find_term_t was = t[a];
+        t[a] = t[b];
+        t[b] = was;
+    }
+    search(t, n, s.now.level);
+}
+
 /* ---- saved ones, earlier ones ---- */
 /* As text: the filters, and how far the list was opened with +/-, ";Open=2"; not if it was closed */
 #define OPEN ";Open="
