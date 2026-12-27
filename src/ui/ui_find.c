@@ -137,7 +137,7 @@ static struct {
     uint32_t  need, left; bool will, again;                  /* as in job_t; and how many of them aren't done */
     int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
-    bool      dirty, rebar, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
+    bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
     uint32_t  song, pos; bool playing;                       /* what plays */
     find_part_t *part; int parts; uint32_t part_of;
@@ -273,7 +273,8 @@ static void terms_name(const find_term_t *t, int n, char *out, size_t cap)
         if (at < cap) { finder_name(&t[i], out + at, cap - at); at += strlen(out + at); }
     }
 }
-static bool blank(void) { return !s.now.n; }
+static bool blank(void) { return !s.now.n; }                 /* no header: all songs */
+static bool none(void) { return blank() && !library_count(); }
 
 /* ---- what is open ---- */
 static flip_t *flip_of(uint64_t key, uint32_t song, uint8_t what)
@@ -1157,7 +1158,7 @@ static void rows(void)
         v = (view_t){ .lo = y0 - NEAR, .hi = y0 + lv_obj_get_height(s.box) + NEAR };
         int32_t y = 0;
         for (int i = 0; i < s.ntops; i++) { look_at(&v, &s.tops[i], y); y += s.tops[i].h; }
-        if (!blank()) { look_at(&v, &s.root, y); y += s.root.h; }
+        if (!none()) { look_at(&v, &s.root, y); y += s.root.h; }
         lv_obj_set_y(s.space, y + 8);
         bool again = false;
         for (int i = 0; i < ROWS; i++) s.row[i].stays = false;
@@ -1749,7 +1750,7 @@ static void on_follow(lv_event_t *e)
     if (s.song == LIB_NONE) return;
     bool same = s.has_from && s.from.n == s.now.n;
     for (int i = 0; same && i < s.now.n; i++) same = finder_same(&s.from.t[i], &s.now.t[i]);
-    if (s.has_from && s.from.n && !same) {                   /* back to the list it plays from, as it was left if it is among the earlier ones */
+    if (s.has_from && !same) {                   /* back to the list it plays from, as it was left if it is among the earlier ones */
         int old = -1;
         for (int i = 0; i < s.olds; i++) {
             bool is = s.old[i].n == s.from.n;
@@ -1785,8 +1786,9 @@ static void bar(void)
         if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
     }
     s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
-    if (blank()) {
-        lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, library_count() ? "Choose something from ADD to begin." : NO_SONGS);
+    s.none = none();
+    if (s.none) {
+        lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, NO_SONGS);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(l, FW - 16);
         lv_obj_set_height(l, LV_SIZE_CONTENT);
@@ -1806,7 +1808,7 @@ static void bar(void)
         s.moving = false;
     }
     lv_obj_set_hidden(s.back, !s.olds);
-    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], blank());
+    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], i ? s.none : blank());
     up_lit(s.tool[1], s.follow_l, s.follow);
     s.dirty = true;
 }
@@ -1916,7 +1918,7 @@ static void ask_next(void)
         s.look = false;
         if (s.busy) return;
     }
-    if (blank()) return;
+    if (none()) return;
     if (s.hunt) { hunt(); if (s.busy) return; }
     for (int go = 0; go < 2; go++) for (int i = -1; i < ROWS; i++) {         /* first the songs, then what is told about them */
         if (i >= 0 && !s.row[i].used) continue;
@@ -2107,6 +2109,7 @@ static void on_timer(lv_timer_t *t)
     if (here) { s.active = true; s.away = 0; }
     if (here) {
         bury();
+        if (s.none && !none()) s.rebar = true;               /* the first songs */
         if (s.rebar) bar();
         if (s.dirty) { rows(); lost(); }
         if (s.reveal) reveal();
@@ -2171,7 +2174,7 @@ void ui_find_open(void)
     shelf_read();                                            /* another device may have saved one */
     s.rebar = true;
     if (!s.read) kept_read();
-    if (s.stale && !blank()) { s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
+    if (s.stale) { s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
     else redo_all();
     ui_find_modes();
 }

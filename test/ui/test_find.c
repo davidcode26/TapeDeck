@@ -117,7 +117,7 @@ static int again(void)
     ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
     tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Newest first") && sees("By artist")); tap_text("CLOSE");
-    tap_text("NEW"); answers(); OK(sees("Choose something from ADD to begin."));
+    tap_text("NEW"); answers(); OK(sees("Tune ") && !sees("NEW"));
     return done("find after a restart");
 }
 static uint32_t s_first;
@@ -147,7 +147,7 @@ int main(int n_, char **v_)
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
     ui_show_deck(); run(500); shot("search_button"); tap_text("SEARCH"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
-    OK(sees("Choose something from ADD to begin.") && !earlier() && !sees("NEW"));
+    answers(); shot("search_all"); OK(sees("Tune ") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
     /* ---- a filter, and a list that has no end to ask for */
