@@ -131,7 +131,7 @@ lib_from_t library_shown(void);
 
 /* false: the title is one the recorder made up (a date, "Track 07"), or nobody knows the artist */
 bool     library_named(uint32_t id);
-uint32_t library_of_format(uint8_t format, uint32_t **ids);   /* media_fmt_t; on the card, in browse order, malloc'd. Returns how many */
+uint32_t library_of_format(uint8_t format, bool lent, uint32_t **ids);   /* media_fmt_t; on the card, in browse order, malloc'd. lent: and those that other decks lend. Returns how many */
 
 /* Recordings from a phone (.m4a, .opus) that are there more than once: same artist and title, and as long to
  * 3 s, or cut short while the other is complete. keep: the best of them: complete, then .m4a (nothing was lost

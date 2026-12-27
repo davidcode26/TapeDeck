@@ -278,7 +278,7 @@ int main(int n_, char **v_)
     plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Record 02") && !lit("Record 01") && !seen("Tune 013", 1, true) && !seen("Tune 012", 0, true));
     plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(lit("Record 16") && !lit("Record 02"));
     tap_nth("Record 16", 0); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16"));
-    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("Length: "));
+    { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("  -  Length: 0:20"));
     tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));

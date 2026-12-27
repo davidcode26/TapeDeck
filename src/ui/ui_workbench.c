@@ -278,8 +278,8 @@ static void find_files(void)
     uint32_t *flac = NULL, nf;
     free(w.wav);
     free(w.picked);
-    w.nwav = library_of_format(MF_WAV, &w.wav);
-    if (w.kbps && (nf = library_of_format(MF_FLAC, &flac))) {
+    w.nwav = library_of_format(MF_WAV, false, &w.wav);
+    if (w.kbps && (nf = library_of_format(MF_FLAC, false, &flac))) {
         uint32_t *all = realloc(w.wav, (w.nwav + nf) * sizeof *all);
         if (all) { memcpy(all + w.nwav, flac, nf * sizeof *all); w.wav = all; w.nwav += nf; }
     }

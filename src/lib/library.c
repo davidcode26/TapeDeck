@@ -3325,7 +3325,7 @@ bool library_label(const char *path, const char *title, const char *place, bool 
     return ok;
 }
 
-uint32_t library_of_format(uint8_t format, uint32_t **ids)
+uint32_t library_of_format(uint8_t format, bool lent, uint32_t **ids)
 {
     LOCK();
     uint32_t n = 0;
@@ -3333,7 +3333,7 @@ uint32_t library_of_format(uint8_t format, uint32_t **ids)
     mend();
     cur_t *c = cur_new(BY_ORDER, s_sorted, s_nx, true);
     *ids = malloc((COUNT() + 1) * sizeof **ids);
-    while (*ids && c && cur_next(c, &id, NULL)) if (E(id)->of->format == format && !(E(id)->flags & F_SERVED)) (*ids)[n++] = id;
+    while (*ids && c && cur_next(c, &id, NULL)) if (E(id)->of->format == format && (!(E(id)->flags & F_SERVED) || (lent && library_lent(id)))) (*ids)[n++] = id;
     cur_free(c);
     UNLOCK();
     return n;

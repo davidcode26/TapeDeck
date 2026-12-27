@@ -194,7 +194,7 @@ int main(int argc, char **argv)
     start();
     pthread_t t; pthread_create(&t, NULL, look, l2);
     CHECK(library_count() == 4);
-    uint32_t *ids; CHECK(library_of_format(MF_WAV, &ids) == 4); free(ids);
+    uint32_t *ids; CHECK(library_of_format(MF_WAV, false, &ids) == 4); free(ids);
 
     /* stereo, and the WAV goes: tags, length, playlist and library follow. Asked twice, done once. */
     s_deck = DECK_RECORDING;                             /* it goes on beside a recording, with what is left of the processor */

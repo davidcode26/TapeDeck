@@ -89,6 +89,7 @@ static const char *const FORMATS[] = { [MF_M4A] = "M4A", [MF_OPUS] = "Opus", [MF
                                        [MF_ALAC] = "Apple Lossless", [MF_VORBIS] = "Ogg Vorbis", [MF_AIFF] = "AIFF" };
 #define FORMAT_N ((int)(sizeof FORMATS / sizeof *FORMATS))
 
+const char *finder_format(uint8_t format) { return format < FORMAT_N && FORMATS[format] ? FORMATS[format] : "Other"; }
 static int tag_of(int kind, const char *v)
 {
     char p[200];
@@ -854,7 +855,7 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
         }
         case FK_FORMAT:
             for (int k = 0; k < FORMAT_N; k++) if (FORMATS[k] && !strcmp(FORMATS[k], v)) {
-                uint32_t *ids, n = library_of_format((uint8_t)k, &ids);
+                uint32_t *ids, n = library_of_format((uint8_t)k, true, &ids);
                 for (uint32_t i = 0; ids && i < n; i++) { const uint32_t at = place(f, ids[i]); if (at != LIB_NONE) c->in[at] = 1; }
                 free(ids);
             }
@@ -1168,7 +1169,7 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
         c = calloc(most, sizeof *c);
         ok = c != NULL;
         for (int k = 0; ok && k < FORMAT_N; k++) {
-            uint32_t *ids, m = FORMATS[k] ? library_of_format((uint8_t)k, &ids) : (ids = NULL, 0), songs = 0, first = LIB_NONE;
+            uint32_t *ids, m = FORMATS[k] ? library_of_format((uint8_t)k, true, &ids) : (ids = NULL, 0), songs = 0, first = LIB_NONE;
             for (uint32_t i = 0; ids && i < m; i++) { const uint32_t p = place(f, ids[i]); if (p != LIB_NONE && s.in[p] && !songs++) first = ids[i]; }
             free(ids);
             bool use = songs != 0;
@@ -1347,7 +1348,7 @@ find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_
         qsort(v, m, sizeof *v, by_value);
     } else if (of == FK_FORMAT && (v = calloc((size_t)FORMAT_N, sizeof *v))) {
         for (int k = 0; k < FORMAT_N; k++) {
-            uint32_t *ids, c = FORMATS[k] ? library_of_format((uint8_t)k, &ids) : (ids = NULL, 0), songs = 0;
+            uint32_t *ids, c = FORMATS[k] ? library_of_format((uint8_t)k, true, &ids) : (ids = NULL, 0), songs = 0;
             for (uint32_t i = 0; ids && i < c; i++) { const uint32_t p = place(f, ids[i]); songs += p != LIB_NONE && s.in[p]; }
             free(ids);
             if (songs && (v[m].value = strdup(FORMATS[k]))) { v[m].song = LIB_NONE; v[m++].songs = songs; }

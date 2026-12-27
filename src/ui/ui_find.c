@@ -14,6 +14,7 @@
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include "rec/recorder.h"
+#include "server/decks.h"
 #include "ui/ui_details.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -205,6 +206,11 @@ static void answer(finder_t *f, job_t *j)
     case J_PLAY:
         j->ok = (j->ids = finder_order(f, j->t, j->n, &j->count)) != NULL;
         if (j->ok && j->mine) put_together(j);
+        if (j->ok) {                                         /* what nobody can play now is left out, but not what was tapped */
+            uint32_t n = 0;
+            for (uint32_t i = 0; i < j->count; i++) if (j->ids[i] == j->first || !library_lent(j->ids[i]) || decks_reach(j->ids[i])) j->ids[n++] = j->ids[i];
+            j->count = n;
+        }
         break;
     default: break;
     }
@@ -1021,6 +1027,7 @@ static void boxes(row_t *r, const drop_t *d, bool out, int w)
         if (*up) lv_obj_align(up_text(b, 0, 0, 0, F14, c, up), LV_ALIGN_CENTER, 10, -6);
     }
 }
+static bool away(uint32_t id) { return library_lent(id) && !decks_reach(id); }       /* another deck has it, and that isn't here now */
 static int32_t make_song(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
@@ -1040,13 +1047,14 @@ static int32_t make_song(row_t *r, int x, int w)
     const int right = 52, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_parts);
     char t[LIB_TITLE_MAX + 200], b[LIB_TITLE_MAX + 260];
+    const bool far = away(r->id);
     lib_track_t *k = album || files ? malloc(sizeof *k) : NULL;
     const bool known = k && library_get(r->id, k);
     if (known && album && k->track_no) snprintf(b, sizeof b, "%u  ", (unsigned)k->track_no); else *b = 0;
     library_title(r->id, t);
     snprintf(b + strlen(b), sizeof b - strlen(b), "%s", t);
     ui_text(t, sizeof t, b);
-    up_text(n, 2, 3, tw - 4, F20, out ? C_MUTED : filtered ? C_AMBER : C_TEXT, t);
+    up_text(n, 2, 3, tw - 4, F20, out || far ? C_MUTED : filtered ? C_AMBER : C_TEXT, t);
     snprintf(b, sizeof b, "%s%s", up_sign(r->id), known && files ? k->path : library_text(r->id, LIB_ARTIST));
     if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
     ui_text(t, sizeof t, b);
@@ -1056,9 +1064,10 @@ static int32_t make_song(row_t *r, int x, int w)
     if (show != S_INFO) { free(k); return ROW_H; }
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
     if (!k) k = malloc(sizeof *k);
-    if (k && library_get(r->id, k) && k->duration_ms) {
-        const int m = snprintf(b, sizeof b, "Length: ");
-        ui_clock(b + m, sizeof b - (size_t)m, k->duration_ms);
+    if (k && library_get(r->id, k)) {
+        int m = snprintf(b, sizeof b, "%s", finder_format(k->format));
+        if (k->duration_ms) { m += snprintf(b + m, sizeof b - (size_t)m, "  -  Length: "); ui_clock(b + m, sizeof b - (size_t)m, k->duration_ms); }
+        if (far) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  The deck that has it isn't here");
         lv_obj_set_width(up_text(f, 0, 0, 0, F14, C_MUTED, b), w - 24);       /* a line of its own */
     }
     free(k);
