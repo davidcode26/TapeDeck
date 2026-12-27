@@ -182,6 +182,9 @@ void ios_start(void)
     _right.contentsRect = CGRectMake(1 - 1.0 / ui_width, 0, 1.0 / ui_width, 1);
     if (_started) return;
     _started = true;
+    CADisplayLink *l = [CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)];
+    l.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+    [l addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide, and %d high when it is upright\n", s.width, s.height, MAX(in.left, in.right), ui_width, ui_tall);
     start_deck();
     if (!ios_new) return;                               /* the first time, what this is */
@@ -193,6 +196,7 @@ void ios_start(void)
         board_display_unlock();
     }];
 }
+- (void)frame:(CADisplayLink *)l { (void)l; mac_frame(); }
 - (void)show
 {
     id i = nil;

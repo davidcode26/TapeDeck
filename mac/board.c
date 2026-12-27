@@ -13,6 +13,7 @@
 #include "lvgl.h"
 #include "ui/ui_text.h"
 #include "src/misc/lv_event_private.h"
+#include "src/indev/lv_indev_private.h"
 #include <math.h>
 #include <stdatomic.h>
 
@@ -55,6 +56,14 @@ static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
     const bool tap = atomic_exchange(&s_tap, false), down = s_down;
     if (atomic_exchange(&s_lost, false)) lv_indev_wait_release(i);     /* whatever is under it isn't pressed */
     d->state = down || tap ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+#ifdef TD_ANY_WIDTH
+    /* A list that was thrown goes a step with every picture, and those are twice as many here: steps half as long, and THROW in
+     * board_display_start(), take it about as far in about the same time as on the deck */
+    if (d->state == LV_INDEV_STATE_RELEASED && i->state == LV_INDEV_STATE_PRESSED) {
+        lv_point_t *v[] = { &i->pointer.scroll_throw_vect, &i->pointer.scroll_throw_vect_ori };
+        for (int k = 0; k < 2; k++) { v[k]->x /= 2; v[k]->y /= 2; }
+    }
+#endif
 }
 
 /* ---- two fingers on the trackpad, or a wheel ----
@@ -265,6 +274,11 @@ static uint32_t now(void)
 }
 bool board_display_lock(uint32_t ms) { return xSemaphoreTakeRecursive(s_lock, ms ? ms : portMAX_DELAY); }
 void board_display_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
+#ifdef TD_ANY_WIDTH
+#define THROW 4                                         /* % a list slows down with every picture; LVGL's own 10 is for 30 a second */
+static SemaphoreHandle_t s_frame;
+void mac_frame(void) { if (s_frame) xSemaphoreGive(s_frame); }
+#endif
 static void lvgl_task(void *arg)
 {
     (void)arg;
@@ -278,6 +292,9 @@ static void lvgl_task(void *arg)
 #endif
         const uint32_t ms = s_tick ? lv_timer_handler() : 100;
         board_display_unlock();
+#ifdef TD_ANY_WIDTH
+        if (s_panel && s_tick) { xSemaphoreTake(s_frame, pdMS_TO_TICKS(30)); continue; }      /* in the background no pictures are asked for */
+#endif
         vTaskDelay(ms < 2 ? 2 : ms > 10 ? (s_panel ? 10 : 30) : ms);     /* the mouse is asked as often */
     }
 }
@@ -293,6 +310,10 @@ esp_err_t board_display_start(void)
     lv_indev_t *i = lv_indev_create();
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(i, read_touch);
+#ifdef TD_ANY_WIDTH
+    lv_indev_set_scroll_throw(i, THROW);
+    s_frame = xSemaphoreCreateBinary();
+#endif
     return xTaskCreatePinnedToCore(lvgl_task, "lvgl", 0, NULL, 4, NULL, 0) ? ESP_OK : ESP_FAIL;
 }
 
