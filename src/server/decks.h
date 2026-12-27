@@ -2,8 +2,11 @@
 /*
  * Songs that are on another Tape Deck of the group (docs/SYNC.md, 7). Each deck has a music server of its own (server/own.h). What the
  * others have that isn't on this card stands in the library as "lent" songs (lib/library.h), under the track ID it has there. So
- * history, tapes and search find them like any other. The lists are kept (Tables/lent-<deck>.tsv), so the songs of a deck that isn't
- * here now stay, only paler; they go when this one leaves the group.
+ * history, tapes and search find them like any other. The lists are kept, so the songs of a deck that isn't here now stay, only paler;
+ * they go when this one leaves the group.
+ *
+ * Each deck writes down its own songs in Sync/<deck>/have.tsv, and that travels as the history does (net/share): this one also has the
+ * songs of a deck it has never met, if a third one has. An older version is asked for its list instead (Tables/lent-<deck>.tsv).
  *
  * Their prints are fetched, too, a few songs at a time: then such a song is recognized when it is on in the room (audio/ear).
  *
@@ -17,6 +20,9 @@
 /* For the group's asking task: who is there now, and their login. Asks them what they have, if that has changed. sure: nobody can be
  * there, as there is no network; else whoever is missed only once is still counted. true: the library has changed */
 bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*go_on)(void));
+void decks_write(void);                      /* the same task, before: what has changed on this card goes into its own list */
+uint32_t decks_own(void);                    /* changes with that */
+bool decks_written(void);                    /* all its songs are in there; server/own tells the others, who needn't ask for them then */
 bool decks_forget(void);                     /* it has left the group: their songs go, and the lists. true: there were some */
 void decks_none(void);                       /* it is in no group. One of these two is said at the start */
 void decks_expect(void);                     /* it is in a group: there may be lists, which decks_look is going to read */

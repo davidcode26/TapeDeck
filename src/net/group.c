@@ -380,7 +380,7 @@ static void answer_task(void *arg)
 }
 
 /* ---- asking ---- */
-static uint32_t own_news(void) { return history_own() + extras_own() + tapes_own() + playlist_changes(); }
+static uint32_t own_news(void) { return history_own() + extras_own() + tapes_own() + playlist_changes() + decks_own(); }
 static uint8_t tapes(void)                    /* 4: other tapes are here now */
 {
     const deck_state_t st = app_state_get();
@@ -489,6 +489,7 @@ static void ask_task(void *arg)
             const int64_t now = esp_timer_get_time();
             if (s_naps && own_news() == written && now - wrote < EVERY_S * 1000000ll) { idle(2000); continue; }        /* somebody may want the network any time */
             power_work(true);                /* the card is there meanwhile */
+            if (alone) decks_write();
             const bool less = !s_in ? decks_forget() : !s_rest && !s_naps && decks_look(NULL, 0, "", true, there);
             const uint8_t other = alone ? tapes() : 0;
             if (alone) { share_have(s_root, all_mine ? s_info.me : NULL, mine, s_info.me); all_mine = true; knows_save(); written = own_news(); wrote = now; }
@@ -517,6 +518,7 @@ static void ask_task(void *arg)
         char pass[OWN_PASS];
         music_pass(key, pass);
         uint8_t news = tapes();
+        decks_write();
         share_have(root, all_mine ? me : NULL, mine, me);
         all_mine = true;
         written = own_news();
@@ -536,6 +538,7 @@ static void ask_task(void *arg)
         knows_save();
         if (good && !bad) told = own;
         if (news & 1) news |= tapes();
+        if (news & 1 && look_on() && decks_look(peer, n, pass, false, look_on)) news |= 4;      /* perhaps their songs */
         s_busy = false;
         lock();
         if (asked == s_asked) {

@@ -13,6 +13,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "lib/device.h"
 #include "lib/prints.h"
 #include "net/near.h"
 #include "songid/song_id.h"
@@ -73,6 +74,7 @@ typedef struct {
     sub_answer_t ans;
     char         url[AIR_URL], stamp[12];
     unsigned     count, prints;
+    bool         writes;                     /* its songs are in its own file, which comes with the history */
     sub_song_t   songs[PAGE];
     lib_track_t  put[SERVE];
     uint64_t     file[SERVE];
@@ -84,6 +86,7 @@ static void on_status(void *ctx, const char *name, const char *key, const char *
     if (!key || strcmp(name, "scanStatus")) return;
     if (!strcmp(key, "stamp")) snprintf(t->stamp, sizeof t->stamp, "%s", value);
     if (!strcmp(key, "prints")) t->prints = (unsigned)strtoul(value, NULL, 10);
+    if (!strcmp(key, "written")) t->writes = !strcmp(value, "1");
     if (!strcmp(key, "count")) t->count = (unsigned)strtoul(value, NULL, 10);
 }
 static bool (*s_go_on)(void);                /* the asking task's */
@@ -94,21 +97,32 @@ static bool status(talk_t *t, const group_peer_t *p, const char *pass)
     const air_to_t to = { .ctx = t, .body = on_answer };
     t->stamp[0] = 0;
     t->prints = 0;
+    t->writes = false;
     sub_xml_begin(&t->xml, on_status, t);
     return p->music && request(t->url, sizeof t->url, p, pass, "getScanStatus", NULL, NULL, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && t->stamp[0];
 }
 
+static const struct { const char *s; uint8_t f; } k_end[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV }, { "aiff", MF_AIFF }, { "scape", MF_SCAPE }, { "m4a", MF_ALAC } };
 static uint8_t format_of(const char *suffix)
 {
-    static const struct { const char *s; uint8_t f; } k[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV }, { "aiff", MF_AIFF }, { "scape", MF_SCAPE } };
-    for (size_t i = 0; i < sizeof k / sizeof *k; i++) if (!strcasecmp(suffix, k[i].s)) return k[i].f;
+    for (size_t i = 0; i < sizeof k_end / sizeof *k_end; i++) if (!strcasecmp(suffix, k_end[i].s)) return k_end[i].f;
     return MF_UNKNOWN;
 }
 
-/* ---- their lists: Tables/lent-<deck>.tsv. A first line with the stamp it had there, then a song a line, then "#end" ---- */
+static const char *end_of(uint8_t format)
+{
+    for (size_t i = 0; i < sizeof k_end / sizeof *k_end; i++) if (k_end[i].f == format) return k_end[i].s;
+    return "";
+}
+
+/* ---- their lists ----
+ * Each deck writes its songs to Sync/<deck>/have.tsv, a line each, and only adds to it: a song that has changed gets another line, one that
+ * is gone "-" and its track ID. The last line about a song counts. It comes with the history (net/share), also by way of a third deck.
+ * One of an older version is asked for its list: Tables/lent-<deck>.tsv, a first line with the stamp it had there, then a song a line, then "#end" */
 #define LISTS   TD_ROOT "/Tables"
 #define HEAD    "#Tape Deck, songs of another one"
 #define LINE    900
+#define SYNC    TD_ROOT "/Sync"
 static char s_dev[LIB_DECKS][40];            /* the asking task's: whose lists there are. Song's mtime: the place here, from 1 */
 static _Atomic uint32_t s_there;             /* a bit for each: it is here now */
 static atomic_bool s_loaded, s_expect, s_told;
@@ -125,6 +139,22 @@ bool decks_reach(uint32_t id)
 
 static bool good_name(const char *s) { return s[0] && s[strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789-")] == 0; }        /* it comes from the network, and becomes a file's */
 static void list_path(char p[PATH], const char *dev, const char *end) { snprintf(p, PATH, LISTS "/lent-%s.%s", dev, end); }
+static void have_path(char p[PATH], const char *dev) { snprintf(p, PATH, SYNC "/%s/have.tsv", dev); }
+/* changes when that file does; 0: there is none */
+static uint64_t have_seen(const char *dev)
+{
+    char p[PATH];
+    struct stat st;
+    have_path(p, dev);
+    return stat(p, &st) == 0 && st.st_size > 0 ? (uint64_t)st.st_size << 32 | ((uint32_t)st.st_mtime ^ (uint32_t)st.st_ino) : 0;
+}
+static const char *own_name(void)            /* this deck's, "" if the card can't be written to */
+{
+    static char name[40];
+    char dir[240];
+    if (!name[0] && device_dir(TD_ROOT, dir, sizeof dir)) snprintf(name, sizeof name, "%s", device_name(dir));
+    return name;
+}
 static int place_of(const char *dev, bool make)
 {
     int at = -1;
@@ -146,6 +176,9 @@ static void look_for_lists(void)
         snprintf(name, sizeof name, "%.*s", (int)(n - 9), e->d_name + 5);
         place_of(name, true);
     }
+    if (d) closedir(d);
+    d = opendir(SYNC);
+    for (struct dirent *e; d && (e = readdir(d));) if (good_name(e->d_name) && strlen(e->d_name) < sizeof s_dev[0] && strcmp(e->d_name, own_name()) && have_seen(e->d_name)) place_of(e->d_name, true);
     if (d) closedir(d);
 }
 static void stamp_of(const char *dev, char out[12])
@@ -198,8 +231,125 @@ static bool fetch_list(talk_t *t, const group_peer_t *p, const char *pass, const
     return ok;
 }
 
-/* ---- all lists into the library, but for the songs that are here ---- */
+/* ---- which line of a list counts ---- */
+typedef struct { song_id_t id; uint32_t at; uint64_t sum; } row_t;           /* at: where the line begins; sum: of what it says, 0: the song is gone */
 static int by_id(const void *a, const void *b) { return memcmp(a, b, sizeof(song_id_t)); }
+static int by_row(const void *pa, const void *pb)
+{
+    const row_t *a = pa, *b = pb;
+    const int c = by_id(a, b);
+    return c ? c : a->at < b->at ? -1 : a->at > b->at;
+}
+static uint64_t sum_of(const char *s) { uint64_t h = 14695981039346656037ull; while (*s) h = (h ^ (uint8_t)*s++) * 1099511628211ull; return h ? h : 1; }
+/* The last line about each song, in the order of the IDs. malloc'd; NULL: no memory. whole: it ends with a whole line */
+static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
+{
+    uint32_t cap = 1024, k = 0;
+    row_t *r = heap_caps_malloc(cap * sizeof *r, MALLOC_CAP_SPIRAM);
+    *whole = true;
+    for (uint32_t at = 0, next; r && fgets(line, LINE, f); at = next) {
+        const size_t len = strlen(line);
+        next = (uint32_t)ftell(f);           /* a damaged list may have zeros in it */
+        *whole = len && line[len - 1] == '\n';
+        if (!*whole) continue;               /* the rest of it is still to come */
+        line[len - 1] = 0;
+        const bool gone = !strncmp(line, "-\t", 2);
+        char id[SONG_ID_TEXT];
+        const char *from = line + (gone ? 2 : 0);
+        const size_t l = strcspn(from, "\t");
+        row_t x = { .at = at, .sum = gone ? 0 : sum_of(line) };
+        if (l >= sizeof id) continue;
+        memcpy(id, from, l);
+        id[l] = 0;
+        if (!song_id_read(&x.id, id)) continue;
+        if (k == cap) {
+            row_t *more = heap_caps_realloc(r, (cap *= 2) * sizeof *r, MALLOC_CAP_SPIRAM);
+            if (!more) { heap_caps_free(r); return NULL; }
+            r = more;
+        }
+        r[k++] = x;
+    }
+    if (!r) return NULL;
+    qsort(r, k, sizeof *r, by_row);
+    *n = 0;
+    for (uint32_t i = 0; i < k; i++) if (i + 1 == k || by_id(&r[i], &r[i + 1])) r[(*n)++] = r[i];
+    return r;
+}
+
+/* ---- this deck's own ---- */
+static _Atomic uint32_t s_wrote;             /* so often something was added */
+static atomic_bool s_written;                /* all its songs are in the file */
+uint32_t decks_own(void)     { return s_wrote; }
+bool     decks_written(void) { return s_written; }
+
+static size_t clean(char *o, size_t cap, const char *s) { size_t n = 0; for (; *s && n + 1 < cap; s++) o[n++] = (uint8_t)*s < ' ' ? ' ' : *s; o[n] = 0; return n; }
+static bool song_text(uint32_t id, lib_track_t *t, char *line, song_id_t *is)
+{
+    char track[SONG_ID_TEXT];
+    uint64_t file = 0;
+    uint32_t ms;
+    if (!library_track(id, track) || !song_id_read(is, track) || !library_get(id, t) || library_next_file(id, &file, &ms) != id) return false;
+    size_t n = (size_t)snprintf(line, LINE, "%s\t%016llx\t%u\t%llu\t%s\t%u", track, (unsigned long long)file, (unsigned)t->duration_ms, (unsigned long long)t->size, end_of(t->format), (unsigned)t->track_no);
+    const char *const text[] = { t->title[0] ? t->title : "Untitled", t->artist[0] ? t->artist : "Unknown Artist", t->album, t->genre };
+    for (int i = 0; i < 4; i++) { line[n++] = '\t'; n += clean(line + n, LINE - 2 - n, text[i]); }
+    return true;
+}
+/* What has changed since the last time is added. False: later again */
+static bool write_own(void)
+{
+    lib_status_t st;
+    char p[PATH];
+    library_status(&st);
+    if (st.scanning || !own_name()[0]) return false;                         /* not all of them are known yet */
+    char *line = malloc(LINE);
+    lib_track_t *t = malloc(sizeof *t);
+    uint32_t *ids = NULL, n_was = 0, n = 0, added = 0;
+    row_t *was = NULL;
+    bool whole = true;
+    have_path(p, own_name());
+    FILE *f = line && t ? fopen(p, "a+b") : NULL;
+    bool ok = f != NULL;
+    if (ok) {
+        rewind(f);
+        ok = (was = rows_of(f, line, &n_was, &whole)) != NULL && fseek(f, 0, SEEK_END) == 0;
+        n = library_card_songs(&ids);
+        ok = ok && ids;
+    }
+    uint8_t *here = ok ? calloc(1, n_was + 1) : NULL;
+    ok = here != NULL;
+    if (ok && !whole) ok = fputc('\n', f) != EOF;       /* torn off by a power cut */
+    library_reading(true);
+    for (uint32_t i = 0; ok && i < n; i++) {
+        song_id_t id;
+        if (!song_text(ids[i], t, line, &id)) continue;
+        const row_t *r = bsearch(&id, was, n_was, sizeof *was, by_id);
+        if (r) here[r - was] = 1;
+        if (r && r->sum == sum_of(line)) continue;
+        ok = fputs(line, f) >= 0 && fputc('\n', f) != EOF;
+        added++;
+    }
+    library_reading(false);
+    /* only a complete look at the card can tell what is gone; and nothing may have changed meanwhile */
+    library_status(&st);
+    if (st.scanning) ok = false;
+    for (uint32_t i = 0; ok && st.whole && i < n_was; i++) if (was[i].sum && !here[i]) {
+        char track[SONG_ID_TEXT];
+        song_id_text(&was[i].id, track);
+        ok = fprintf(f, "-\t%s\n", track) > 0;
+        added++;
+    }
+    if (f && fclose(f)) ok = false;
+    if (added) { s_wrote++; ESP_LOGI(TAG, "%u changes written down for the others", (unsigned)added); }
+    if (ok) s_written = true;
+    free(here);
+    free(ids);
+    heap_caps_free(was);
+    free(t);
+    free(line);
+    return ok;
+}
+
+/* ---- all lists into the library, but for the songs that are here ---- */
 static song_id_t *own_songs(uint32_t *n)
 {
     uint32_t *ids, k = 0;
@@ -221,22 +371,28 @@ static bool lend_all(talk_t *t)
     for (int round = 0; round < 2; round++) for (int i = 0; room && i < LIB_DECKS; i++) {        /* who is here comes first */
         if (!s_dev[i][0] || (s_there >> i & 1) != (round == 0)) continue;
         char p[PATH];
-        list_path(p, s_dev[i], "tsv");
+        if (have_seen(s_dev[i])) have_path(p, s_dev[i]); else list_path(p, s_dev[i], "tsv");
         FILE *f = fopen(p, "rb");
         if (!f) continue;
         setvbuf(f, NULL, _IOFBF, 16384);
-        uint32_t k = 0;
+        uint32_t k = 0, n_rows = 0;
+        bool whole;
+        row_t *rows = rows_of(f, line, &n_rows, &whole);
+        room = rows != NULL;
+        rewind(f);
         for (bool more = true; more && room;) {
+            const uint32_t at = (uint32_t)ftell(f);
             more = fgets(line, LINE, f) != NULL;
             char *c[10] = { line };
             int n = 1;
             song_id_t id;
-            if (more && line[0] != '#') {
+            if (more && line[0] != '#' && line[0] != '-') {
                 line[strcspn(line, "\n")] = 0;
                 for (char *s = line; n < 10 && (s = strchr(s, '\t')); ) { *s++ = 0; c[n++] = s; }
                 lib_track_t *l = &t->put[k];
                 memset(l, 0, sizeof *l);
-                if (n == 10 && song_id_read(&id, c[0]) && (l->format = format_of(c[4])) != MF_UNKNOWN && !bsearch(&id, own, n_own, sizeof id, by_id)) {
+                const row_t *r = n == 10 && song_id_read(&id, c[0]) ? bsearch(&id, rows, n_rows, sizeof *rows, by_id) : NULL;
+                if (r && r->at == at && (l->format = format_of(c[4])) != MF_UNKNOWN && !bsearch(&id, own, n_own, sizeof id, by_id)) {
                     char track[SONG_ID_TEXT];
                     song_id_text(&id, track);              /* a name of a file is made of it */
                     snprintf(l->path, sizeof l->path, LIB_LENT "%s", track);
@@ -260,6 +416,7 @@ static bool lend_all(talk_t *t)
             lent += k;
             k = 0;
         }
+        heap_caps_free(rows);
         fclose(f);
     }
     if (own && line) library_lend_end();
@@ -333,10 +490,19 @@ static bool fetch_prints(talk_t *t, const group_peer_t *p, const char *pass, int
     return ok && s_go_on();
 }
 
+static uint32_t s_own;                       /* own_stamp, as of the last decks_write */
+void decks_write(void)
+{
+    static uint32_t done;
+    s_own = own_stamp(NULL);
+    if ((s_own != done || !s_written) && write_own()) done = s_own;
+}
+
 bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*still)(void))
 {
     static uint32_t had_own;                 /* own_stamp, as the library was made */
     static uint32_t prints_of[LIB_DECKS];    /* how many it had when it was asked for all; its number and 1 */
+    static uint64_t seen[LIB_DECKS];         /* their files, as the library was made */
     static bool missed;
     if (!s_lock) { SemaphoreHandle_t l = xSemaphoreCreateMutex(); if (!l) return false; s_lock = l; }
     lock();
@@ -351,8 +517,8 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     if (!t) return false;
     s_go_on = still;
     bool changed = !s_loaded;
-    if (changed) look_for_lists();
-    uint32_t there = 0, own = own_stamp(NULL);
+    look_for_lists();
+    uint32_t there = 0, own = s_own ? s_own : (s_own = own_stamp(NULL));
     unsigned has[LIB_DECKS] = { 0 };
     for (int i = 0; i < n; i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, true) : -1;      /* 0: an older version */
@@ -362,13 +528,21 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
         if (!still() || !status(t, &peer[i], pass)) continue;
         has[dev] = t->prints + 1;
         stamp_of(s_dev[dev], stamp);
-        if (strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) { changed = true; prints_of[dev] = 0; }
+        if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) { changed = true; prints_of[dev] = 0; }
     }
     if (s_there & ~there && !sure && !missed) { missed = true; there |= s_there; }
     else missed = false;
+    uint64_t now[LIB_DECKS];
+    for (int i = 0; i < LIB_DECKS; i++) if ((now[i] = s_dev[i][0] ? have_seen(s_dev[i]) : 0) != seen[i]) {
+        changed = true;
+        if (!now[i] || seen[i]) continue;    /* the first time: the list that was asked for isn't needed any more */
+        char p[PATH];
+        list_path(p, s_dev[i], "tsv");
+        remove(p);
+    }
     if (there != s_there || own != had_own) changed = true;
     s_there = there;
-    if (changed && lend_all(t)) { had_own = own; s_loaded = true; }
+    if (changed && lend_all(t)) { had_own = own; memcpy(seen, now, sizeof seen); s_loaded = true; }
     for (int i = 0; i < n && still(); i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, false) : -1;
         if (dev >= 0 && has[dev] > 1 && (has[dev] != prints_of[dev] || changed) && fetch_prints(t, &peer[i], pass, dev)) prints_of[dev] = has[dev];
@@ -385,6 +559,8 @@ bool decks_forget(void)
         char p[PATH];
         if (!s_dev[i][0]) continue;
         list_path(p, s_dev[i], "tsv");
+        remove(p);
+        have_path(p, s_dev[i]);
         remove(p);
         s_dev[i][0] = 0;
         any = true;

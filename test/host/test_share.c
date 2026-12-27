@@ -162,7 +162,7 @@ int main(int argc, char **argv)
         snprintf(p, sizeof p, "%s/%d/Sync", s_at, i); mkdir(p, 0775);
         name(p, sizeof p, i, i, NULL); mkdir(p, 0775);
     }
-    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv", "tapes.tsv" };
+    static const char *const FILES[] = { "2026-11.tsv", "2026-12.tsv", "songs.tsv", "tapes.tsv", "have.tsv" };
     share_got_t got;
     write_to(0, 0, "2026-12.tsv", 300, false);
     write_to(0, 0, "undated.tsv", 3, false);
@@ -198,7 +198,7 @@ int main(int argc, char **argv)
     int cut = 0, bent = 0;
     for (int i = 0; i < 1500; i++) {
         const int d = rand() % DEVS, a = rand() % DEVS, b = (a + 1 + rand() % (DEVS - 1)) % DEVS;
-        write_to(d, d, FILES[rand() % 3], rand() % 40, false);
+        write_to(d, d, FILES[rand() % 5], rand() % 40, false);
         const long left = rand() % 3 ? rand() % 20000 : -1, bend = rand() % 4 ? -1 : rand() % 20000;
         const share_end_t e = meet(a, b, s_key, left, bend, &got);
         cut += e == SHARE_BROKE_OFF;
@@ -206,7 +206,7 @@ int main(int argc, char **argv)
         OK(e != SHARE_CARD);
     }
     for (int round = 0; round < 2; round++) for (int a = 0; a < DEVS; a++) for (int b = 0; b < DEVS; b++) if (a != b) OK(meet(a, b, s_key, -1, -1, &got) == SHARE_OK);
-    for (int of = 0; of < DEVS; of++) for (int on = 0; on < DEVS; on++) for (int k = 0; k < 3; k++) OK(alike(of, on, of, FILES[k]));
+    for (int of = 0; of < DEVS; of++) for (int on = 0; on < DEVS; on++) for (int k = 0; k < 5; k++) OK(alike(of, on, of, FILES[k]));
     printf("  1500 meetings, %d broken off, %d tampered with: all alike. Memory: %u bytes\n", cut, bent, (unsigned)sizeof(share_t));
     if (!s_bad) printf("share: OK\n");
     return s_bad != 0;

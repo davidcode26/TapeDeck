@@ -9,6 +9,7 @@
 #include "songid/song_id.h"
 #include "audiofiles/media_read.h"
 #include "rec/recorder.h"
+#include "server/decks.h"
 #include "server/subsonic.h"
 #include "esp_timer.h"
 #include <ctype.h>
@@ -276,7 +277,7 @@ static void status(ask_t *a)
     unsigned songs;
     const unsigned stamp = own_stamp(&songs);
     begin(a, "ok");
-    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"%u\"/>", songs, stamp, (unsigned)prints_count());          /* stamp: for the other decks */
+    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"%u\" written=\"%d\"/>", songs, stamp, (unsigned)prints_count(), decks_written());          /* stamp: for the other decks */
     end(a);
 }
 
@@ -567,7 +568,9 @@ unsigned own_stamp(unsigned *songs)
         if (!id_text(ids[i], track) || !library_get(ids[i], t)) continue;
         for (const char *s = track; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
         h = (h ^ (uint32_t)t->size ^ t->format) * 16777619u;
-        for (const char *s = t->title; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;         /* it may be labelled anew */
+        const char *const text[] = { t->title, t->artist, t->album, t->genre };             /* it may be labelled anew */
+        for (int k = 0; k < 4; k++) { for (const char *s = text[k]; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u; h = (h ^ 1) * 16777619u; }
+        h = (h ^ t->track_no) * 16777619u;
     }
     free(ids);
     free(t);

@@ -257,9 +257,58 @@ static bool same(const char *a, const char *b)
 }
 static int files(void) { DIR *d = opendir(TD_ROOT "/.lent"); int n = 0; for (struct dirent *e; d && (e = readdir(d));) n += e->d_name[0] != '.'; if (d) closedir(d); return n; }
 
+/* ================ lists that come by way of others ================ */
+#define HAVE_C TD_ROOT "/Sync/deck-c/have.tsv"
+static void who(const char *name) { CHECK(rf_mkdirs(TD_ROOT "/Sync") == 0); FILE *f = fopen(TD_ROOT "/device.txt", "wb"); CHECK(f && fprintf(f, "%s\n", name) > 0 && !fclose(f)); }
+static int lines(const char *p, const char *with) { FILE *f = fopen(p, "rb"); CHECK(f); char l[1000]; int n = 0; while (fgets(l, sizeof l, f)) n += strstr(l, with) != NULL; fclose(f); return n; }
+static void add_to(const char *p, const char *text) { FILE *f = fopen(p, "ab"); CHECK(f && fputs(text, f) >= 0 && !fclose(f)); }
+static bool alone(void) { return decks_look(NULL, 0, "", true, on); }
+static void write_c(void)                     /* writes down what it has */
+{
+    CHECK(mkdir("c", 0775) == 0 && chdir("c") == 0);
+    who("deck-c");
+    song_file("Both", "Shared", "On both", 11);
+    song_file("Cee", "First", "Goes away", 5);
+    for (int i = 0; i < 30; i++) { char t[20]; snprintf(t, sizeof t, "See %02d", i); song_file("Cee", "First", t, 2 + i % 3); }
+    open_library();
+    CHECK(!decks_written()); decks_write();
+    CHECK(decks_written() && decks_own() == 1 && lines(HAVE_C, "\t") == 32);
+    decks_write(); CHECK(decks_own() == 1 && lines(HAVE_C, "\t") == 32);        /* nothing new */
+    CHECK(remove(TD_LIB_DIR "/Cee/First/Goes away.wav") == 0); song_file("Cee", "Second", "Came later", 4);
+    add_to(HAVE_C, "torn off");
+    CHECK(library_scan(NULL) == 0); decks_write();
+    CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 34 && lines(HAVE_C, "-\t") == 1 && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
+    decks_write(); CHECK(decks_own() == 2);
+}
+static void read_d(void)                      /* has never met it: the file came from a third one */
+{
+    CHECK(mkdir("d", 0775) == 0 && chdir("d") == 0);
+    who("deck-d"); CHECK(rf_mkdirs(TD_ROOT "/Sync/deck-c") == 0);
+    song_file("Both", "Shared", "On both", 11); open_library();
+    decks_expect(); alone(); CHECK(decks_ready() && !lent());
+    CHECK(system("cp ../c/" HAVE_C " " HAVE_C) == 0);
+    CHECK(alone() && lent() == 31 && !reach() && by_title("Goes away") == LIB_NONE && by_title("Came later") != LIB_NONE && !alone());
+    const uint32_t x = by_title("See 07"); lib_track_t t; char tr[SONG_ID_TEXT], l[400];
+    CHECK(library_get(x, &t) && !strcmp(t.artist, "Cee") && !strcmp(t.album, "First") && t.duration_ms == 3000 && t.format == MF_WAV && library_track(x, tr));
+    /* half a line is waited for; a song labelled anew; one that is gone */
+    snprintf(l, sizeof l, "%s\t0000000000000001\t3000\t9\twav\t3\tNew na", tr); add_to(HAVE_C, l); alone(); CHECK(lent() == 31 && by_title("See 07") != LIB_NONE && by_title("New na") == LIB_NONE);
+    add_to(HAVE_C, "me\tCee\tFirst\tPop\n"); CHECK(alone() && lent() == 31 && by_title("See 07") == LIB_NONE && by_title("New name") != LIB_NONE);
+    CHECK(library_track(by_title("See 08"), tr)); snprintf(l, sizeof l, "-\t%s\n", tr); add_to(HAVE_C, l); CHECK(alone() && lent() == 30 && by_title("See 08") == LIB_NONE);
+    decks_write(); CHECK(lines(TD_ROOT "/Sync/deck-d/have.tsv", "\t") == 1);     /* only its own */
+}
+static void again_d(void)                     /* started again, without a network */
+{
+    CHECK(chdir("d") == 0); open_library();
+    decks_expect(); CHECK(!lent() && alone() && lent() == 30 && by_title("New name") != LIB_NONE && !reach());
+    CHECK(decks_forget() && !lent() && access(HAVE_C, F_OK) && !access(TD_ROOT "/Sync/deck-d/have.tsv", F_OK));
+}
+static void on_its_own(void (*fn)(void)) { const pid_t p = fork(); int st; if (!p) { fn(); _exit(0); } waitpid(p, &st, 0); CHECK(WIFEXITED(st) && !WEXITSTATUS(st)); }
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && chdir(argv[1]) == 0);
+    on_its_own(write_c); on_its_own(read_d); on_its_own(again_d);
+    puts("lists by way of others, and after a restart: ok");
     setpgid(0, 0);
     v = mmap(NULL, sizeof *v, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
     const pid_t child = fork();
