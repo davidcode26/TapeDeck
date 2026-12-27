@@ -61,7 +61,7 @@ typedef struct {
 void sub_tag(void *ctx, const char *name, const char *key, const char *value);      /* for sub_xml_begin; ctx: a sub_answer_t */
 
 /* ---- files ---- */
-typedef enum { SUB_FILE_ODD, SUB_FILE_MP3, SUB_FILE_M4A, SUB_FILE_OPUS, SUB_FILE_FLAC, SUB_FILE_WAV, SUB_FILE_AIFF, SUB_FILE_JPEG, SUB_FILE_ANSWER } sub_file_t;
+typedef enum { SUB_FILE_ODD, SUB_FILE_MP3, SUB_FILE_M4A, SUB_FILE_OPUS, SUB_FILE_VORBIS, SUB_FILE_FLAC, SUB_FILE_WAV, SUB_FILE_AIFF, SUB_FILE_JPEG, SUB_FILE_ANSWER } sub_file_t;
 sub_file_t  sub_file_kind(const uint8_t *p, size_t n);     /* by its first bytes (64 are enough); ANSWER: XML or JSON, so there is no song */
 const char *sub_file_ext(sub_file_t k);                    /* "" for the others */
 bool        sub_playable(const char *suffix);              /* it might be: what is in an .m4a or .ogg shows when it is there */

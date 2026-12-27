@@ -449,6 +449,16 @@ static int ogg_cursor_page(ogg_cursor_t *c, uint64_t off)
     c->next_page = c->pg.body_off + c->pg.body_len;
     return 0;
 }
+/* on a new page: past the end of a packet that began on the one before */
+static void ogg_cursor_whole(ogg_cursor_t *c)
+{
+    if (!(c->pg.flags & 1)) return;
+    while (c->seg < c->pg.nseg) {
+        const uint8_t l = c->pg.hdr[27 + c->seg++];
+        c->read_off += l;
+        if (l < 255) break;
+    }
+}
 
 /* returns 1 = packet (len may exceed cap: then truncated & flagged by *len > cap), 0 = EOF */
 static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *len, uint64_t *end_granule)
@@ -458,15 +468,7 @@ static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *le
         if (!c->have_page || c->seg >= c->pg.nseg) {
             if (!c->have_page && n == 0) return 0;
             if (ogg_cursor_page(c, c->next_page)) return 0;
-            if (n == 0 && (c->pg.flags & 1)) {
-                /* continuation of a packet we didn't start: skip it */
-                while (c->seg < c->pg.nseg) {
-                    uint8_t l = c->pg.hdr[27 + c->seg++];
-                    c->read_off += l;
-                    if (l < 255) break;
-                }
-                continue;
-            }
+            if (n == 0) { ogg_cursor_whole(c); continue; }
         }
         uint8_t l = c->pg.hdr[27 + c->seg++];
         if (n + l <= cap) {
@@ -476,7 +478,9 @@ static int ogg_next_packet(ogg_cursor_t *c, uint8_t *buf, size_t cap, size_t *le
         c->read_off += l;
         if (l < 255) {
             *len = n;
-            if (end_granule) *end_granule = (c->seg == c->pg.nseg) ? c->pg.granule : UINT64_MAX;
+            bool last = true;                            /* the page's time is that of the last packet that ends on it */
+            for (int i = c->seg; i < c->pg.nseg; i++) last &= c->pg.hdr[27 + i] == 255;
+            if (end_granule) *end_granule = last ? c->pg.granule : UINT64_MAX;
             return 1;
         }
     }
@@ -1321,6 +1325,7 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
             off = next;
         }
         if (ogg_cursor_page(&r->c, start)) return -1;
+        ogg_cursor_whole(&r->c);
         r->pos_samples = start_g;
         if (r->mi.fmt == MF_VORBIS) vorbis_landed(r);
         return 0;

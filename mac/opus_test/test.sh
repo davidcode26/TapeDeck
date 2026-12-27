@@ -8,7 +8,8 @@ B=
 for d in "$HOME/Library/Caches/tapedeck-mac/build" "$HOME/Library/Caches/tapedeck-mac/build-store"; do [ -n "$B" ] || [ ! -f "$d/opus.a" ] || B=$d; done
 [ -n "$B" ] || { echo "Build the Mac app first: sh mac/build.sh -n" >&2; exit 1; }
 CODEC=$(ls -d "$HOME/Library/Caches/Espressif/ComponentManager"/*/espressif__esp_audio_codec_*/include | head -1)
-OPUS=$(ls -d "$HOME/Library/Caches/Espressif/ComponentManager/tapedeck"/opus-*/include | tail -1)
-clang -g -O1 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -I"$B/chip" -I"$ROOT/mac" -isystem "$CODEC" -isystem "$CODEC/encoder" -isystem "$CODEC/decoder" -isystem "$OPUS" \
-  "$HERE/test.c" "$ROOT/mac/codecs.c" "$B/opus.a" -framework AudioToolbox -o "$OUT/test"
+XIPH=$HOME/Library/Caches/Espressif/ComponentManager/tapedeck
+OPUS=$(ls -d "$XIPH"/opus-*/include | tail -1)
+clang -g -O1 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined -I"$B/chip" -I"$ROOT/mac" -isystem "$CODEC" -isystem "$CODEC/encoder" -isystem "$CODEC/decoder" -isystem "$OPUS" -isystem "$XIPH/vorbis-1.3.7/include" -isystem "$XIPH/ogg-1.3.5/include" \
+  "$HERE/test.c" "$ROOT/mac/codecs.c" "$B/opus.a" "$B/vorbis.a" -framework AudioToolbox -o "$OUT/test"
 "$OUT/test"

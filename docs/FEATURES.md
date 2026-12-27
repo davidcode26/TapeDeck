@@ -672,7 +672,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 | `.m4a` | No | Decode AAC → SBC (bitpool 53, or the highest the speaker accepts) |
 | `.opus` | Yes | Decode Opus → AAC 256k |
 | `.opus` | No | Decode Opus → SBC |
-| `.flac`, `.wav` | Either | Decode → AAC 256k or SBC, mixed to stereo and resampled as needed |
+| `.flac`, `.wav`, `.ogg` (Ogg Vorbis) | Either | Decode → AAC 256k or SBC, mixed to stereo and resampled as needed |
 | `.mp3` | Either | Decode MP3 → AAC 256k or SBC. Rates from 8 to 48 kHz; encoder delay and padding are trimmed when the file has a LAME header, so albums stay gapless. Free-format MP3 isn't supported. |
 
 Tape Deck asks the speaker for 44.1 kHz stereo (what recordings and almost all music are), so

@@ -280,6 +280,8 @@ static void language(void)
     for (int i = 0; i < 60000; i++) { char b[sizeof x]; size_t n = sizeof x - 1; memcpy(b, x, n); for (int k = rand() % 6; k >= 0; k--) b[(size_t)rand() % n] = (char)rand(); read_in(b, (size_t)rand() % n, 1 + (size_t)rand() % 50, i & 1, i & 2); }
 
     const uint8_t ogg[64] = "OggS"; uint8_t op[64] = "OggS"; memcpy(op + 28, "OpusHead", 8);
+    uint8_t vo[64] = "OggS"; memcpy(vo + 28, "\1vorbis", 7);
+    CHECK(sub_file_kind(vo, 64) == SUB_FILE_VORBIS && !strcmp(sub_file_ext(SUB_FILE_VORBIS), "ogg"));
     CHECK(sub_file_kind(ogg, 64) == SUB_FILE_ODD && sub_file_kind(op, 64) == SUB_FILE_OPUS && sub_file_kind((const uint8_t *)"\xEF\xBB\xBF <?xml version", 17) == SUB_FILE_ANSWER && sub_file_kind((const uint8_t *)"{\"subsonic-r", 12) == SUB_FILE_ANSWER);
     CHECK(sub_file_kind((const uint8_t *)"\xFF\xF1\x50\x80 adts...", 12) == SUB_FILE_ODD && sub_playable("FLAC") && !sub_playable("wma"));
     sub_album_t al = { .name = "../..", .artist = "a/../b" }; sub_song_t so = { .title = "..\\x:y", .track = 3 };

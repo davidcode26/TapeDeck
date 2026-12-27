@@ -111,3 +111,6 @@ NOTHING(ui_devices_drop_refresh)
 
 #include "lib/thumbs.h"
 int thumbs_get(uint32_t id, bool large, uint16_t *px) { (void)id; (void)large; (void)px; return -1; }
+
+/* lib/finder.c */
+const char *finder_format(uint8_t format) { (void)format; return "MP3"; }

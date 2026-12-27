@@ -125,6 +125,7 @@ static void test_alac(const char *path)
     puts("Apple Lossless: length, frames and seeks right, at 44.1 to 176.4 kHz");
 }
 
+static bool s_split;                                     /* the last packet of each page ends on the next one */
 static void page(uint8_t flags, uint64_t granule, const uint8_t *d, const size_t *len, int n)
 {
     put("OggS\0", 5); put(&flags, 1);
@@ -136,8 +137,7 @@ static void page(uint8_t flags, uint64_t granule, const uint8_t *d, const size_t
     for (int i = 0; i < n; i++) {
         size_t l = len[i];
         for (; l >= 255; l -= 255) { s_b[s_n++] = 255; s_b[count]++; }
-        s_b[s_n++] = (uint8_t)l;
-        s_b[count]++;
+        if (l || !s_split) { s_b[s_n++] = (uint8_t)l; s_b[count]++; }          /* 255 and no more: it goes on on the next page */
         all += len[i];
     }
     put(d, all);
@@ -147,6 +147,7 @@ static void bits(uint8_t *b, uint32_t v, int n) { for (int i = 0; i < n; i++, s_
 /* packets go long, long, short, short …; what the third header holds before its modes is of no interest */
 enum { PAGES = 60, PER = 10 };
 static bool is_long(int i) { return i % 5 < 2; }
+static size_t bytes_of(int i) { return is_long(i) ? 300 : s_split && i % PER == PER - 1 && i < PAGES * PER - 1 ? 295 : 40; }
 static uint32_t half(int i) { return is_long(i) ? 1024 : 128; }
 static uint64_t make_vorbis(const char *path, uint32_t rate, int modes, int junk)
 {
@@ -174,15 +175,20 @@ static uint64_t make_vorbis(const char *path, uint32_t rate, int modes, int junk
     uint64_t made = 0;
     for (int p = 0, i = 0; p < PAGES; p++) {
         static uint8_t d[PER * 400];
-        size_t len[PER], n = 0;
-        for (int q = 0; q < PER; q++, i++) {
-            len[q] = is_long(i) ? 300 : 40;
+        size_t len[PER + 1], n = 0;
+        const bool rest = s_split && p, on = s_split && p < PAGES - 1;
+        uint64_t whole = 0;
+        if (rest) { memset(d, (i - 1) & 255, n = len[0] = 40); }
+        for (int q = rest; q < PER + rest; q++, i++) {
+            whole = made;
+            len[q] = bytes_of(i);
             memset(d + n, i & 255, len[q]);
             d[n] = (uint8_t)((is_long(i) ? modes - 1 : 0) << 1);
             n += len[q];
             if (i) made += (half(i - 1) + half(i)) / 2;
         }
-        page(p == PAGES - 1 ? 4 : 0, p == PAGES - 1 ? made - 50 : made, d, len, PER);                                        /* the last one ends early */
+        if (on) len[PER - 1 + rest] = 255;
+        page((p == PAGES - 1 ? 4 : 0) | rest, p == PAGES - 1 ? made - 50 : on ? whole : made, d, len, PER + rest);                                        /* the last one ends early */
     }
     save(path);
     return made - 50;
@@ -191,9 +197,10 @@ static uint64_t make_vorbis(const char *path, uint32_t rate, int modes, int junk
 static void test_vorbis(const char *path)
 {
     static uint8_t buf[MEDIA_FRAME_MAX];
-    static const struct { uint32_t rate; int modes, junk; } k[] = { { 44100, 2, 999 }, { 48000, 1, 1004 }, { 32000, 5, 1003 }, { 44100, 2, 1001 }, { 44100, 64, 1 } };
+    static const struct { uint32_t rate; int modes, junk; bool split; } k[] = { { 44100, 2, 999, false }, { 48000, 1, 1004, false }, { 32000, 5, 1003, false }, { 44100, 2, 1001, false }, { 44100, 64, 1, false }, { 44100, 2, 999, true } };
     for (size_t t = 0; t < sizeof k / sizeof *k; t++) {
         const bool one = k[t].modes == 1;                /* every block is long */
+        s_split = k[t].split;
         const uint64_t all = make_vorbis(path, k[t].rate, k[t].modes, k[t].junk);
         media_info_t mi;
         CHECK(media_probe(path, &mi) == 0 && mi.fmt == MF_VORBIS && mi.channels == 2 && mi.sample_rate == k[t].rate && !mi.vorbis[0]);
@@ -208,10 +215,10 @@ static void test_vorbis(const char *path)
         uint32_t samples;
         uint64_t at = 0, begins[PAGES * PER];
         for (int i = 0; i < PAGES * PER; i++) {
-            CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && len == (is_long(i) ? 300u : 40u) && samples == (i ? (half(i - 1) + half(i)) / 2 : 0));
+            CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && len == bytes_of(i) && samples == (i ? (half(i - 1) + half(i)) / 2 : 0));
             begins[i] = at;
             at += samples;
-            if (i < PAGES * PER - 1) CHECK(mr_raw_samples(r) == at);
+            if (i < PAGES * PER - 1 && !s_split) CHECK(mr_raw_samples(r) == at);
         }
         CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 0);
         for (uint32_t ms = 0; ms < mi.duration_ms; ms += 131) {
@@ -221,7 +228,7 @@ static void test_vorbis(const char *path)
             CHECK(mr_read(r, buf, sizeof buf, &len, &samples) == 1 && samples == 0);          /* the first only starts the decoder */
             int i = 0;                                   /* which one was that */
             while (i < PAGES * PER && (i % PER || (i ? begins[i] + (half(i - 1) + half(i)) / 2 : 0) != where)) i++;
-            CHECK(i < PAGES * PER && len == (is_long(i) ? 300u : 40u));
+            CHECK(i < PAGES * PER && len == bytes_of(i));
         }
         mr_close(r);
     }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Fetches what the Mac app, the iPhone app and the screen tests need of the firmware's libraries: LVGL, the headers of
-Espressif's audio codecs, and those of FatFs; and Opus itself, which on a board is in Espressif's codecs. For a computer that hasn't built the firmware: python3 tools/libs/fetch.py
+Espressif's audio codecs, and those of FatFs; and Opus and Vorbis themselves, which on a board are in Espressif's codecs. For a computer that hasn't built the firmware: python3 tools/libs/fetch.py
 
 They are those of dependencies.lock. The first two go where Espressif's component manager keeps its own, FatFs' headers to
 components/fatfs, as tools/fatfs_patch makes them. What is there already stays. Prints where LVGL is.
@@ -21,8 +21,14 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CACHE = os.path.expanduser("~/Library/Caches/Espressif/ComponentManager")
 API = "https://components.espressif.com/api/components/"
-OPUS = "https://downloads.xiph.org/releases/opus/opus-{}.tar.gz"
-OPUS_IS = "1.6.1", "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"      # its SHA-256; mac/headers.sh names the version too
+XIPH = "https://downloads.xiph.org/releases/"
+# where in the cache, what, its SHA-256, and the files that are needed. mac/headers.sh names the versions too
+OPUS = "opus-1.6.1", "opus/opus-1.6.1.tar.gz", "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1", \
+    r"COPYING|\w+_sources\.mk|(include|src|celt|silk)/([\w-]+/)*[\w-]+\.[ch]"                 # without the neural networks: they are most of the download
+VORBIS = "vorbis-1.3.7", "vorbis/libvorbis-1.3.7.tar.xz", "b33cc4934322bcbf6efcbacf49e3ca01aadbea4114ec9589d1b1e9d20f72954b", \
+    r"COPYING|include/vorbis/codec\.h|lib/(?!vorbis|barkmel|psytune|tone)\w+\.[ch]"             # without the encoder's tables
+OGG = "ogg-1.3.5", "ogg/libogg-1.3.5.tar.xz", "c4d91be36fc8e54deae7575241e03f4211eb102afb3fc0775fbbc1b740016705", \
+    r"COPYING|include/ogg/(ogg|os_types)\.h|src/bitwise\.c"                                     # Vorbis reads its bits with it
 IDF = "https://raw.githubusercontent.com/espressif/esp-idf/v{}/components/fatfs/src/"
 
 
@@ -57,20 +63,19 @@ def fetch(name):
     return to
 
 
-def opus():
-    """the sources that its encoder and decoder are made of, without the neural networks: they are most of the download"""
-    version, digest = OPUS_IS
-    name = f"opus-{version}"
+def sources(name, path, digest, files):
+    """the sources that a decoder or encoder is made of"""
     to = os.path.join(CACHE, "tapedeck", name)
     if os.path.isdir(to):
         return
-    data = get(OPUS.format(version))
+    data = get(XIPH + path)
     if hashlib.sha256(data).hexdigest() != digest:
         sys.exit(f"{name} isn't what it was")
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
         for m in t:
-            if m.isfile() and re.fullmatch(rf"{re.escape(name)}/(COPYING|\w+_sources\.mk|(include|src|celt|silk)/([\w-]+/)*[\w-]+\.[ch])", m.name):
-                path = os.path.join(to + ".new", m.name[len(name) + 1:])
+            inside = m.name.partition("/")[2]
+            if m.isfile() and re.fullmatch(files, inside):
+                path = os.path.join(to + ".new", inside)
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "wb") as f:
                     f.write(t.extractfile(m).read())
@@ -92,5 +97,6 @@ def fatfs():
 if __name__ == "__main__":
     fatfs()
     fetch("espressif/esp_audio_codec")
-    opus()
+    for part in (OPUS, VORBIS, OGG):
+        sources(*part)
     print(fetch("lvgl/lvgl"))

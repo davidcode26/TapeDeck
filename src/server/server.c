@@ -254,7 +254,7 @@ static bool dl_address(talk_t *t, const char *url) { return dl_join(t->url, size
 /* ---- where a song goes, and whether it is there ---- */
 static bool on_card(const char *dir, const char *stem, char p[256])
 {
-    static const char *const e[] = { "mp3", "m4a", "opus", "flac", "wav", "aiff" };       /* the workbench may have converted it */
+    static const char *const e[] = { "mp3", "m4a", "opus", "ogg", "flac", "wav", "aiff" };       /* the workbench may have converted it */
     for (size_t i = 0; i < sizeof e / sizeof *e; i++) if ((size_t)snprintf(p, 256, "%s/%s.%s", dir, stem, e[i]) < 256 && rf_exists(p)) return true;
     return false;
 }

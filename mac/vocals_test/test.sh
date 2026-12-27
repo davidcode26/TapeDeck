@@ -13,5 +13,5 @@ find "$B/o/p/soundkit" "$B/o/p/audioprints" -name '*.o' > "$OUT/objects"
 ls "$B/o/src/work/render.o" "$B/o/src/play/decoder.o" "$B/o/src/play/media_scape.o" "$B/o/mac/codecs.c.o" "$B/o/mac/vocals.m.o" "$B/o/mac/chip.c.o" >> "$OUT/objects"
 clang -g -O1 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -DTD_VOCALS -DBIGFILE_PLAIN -I"$B/chip" -I"$ROOT/mac" -I"$ROOT/src" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/audioprints/include" \
   -isystem "$CODEC" -isystem "$CODEC/encoder" -isystem "$CODEC/decoder" \
-  "$HERE/test.c" "$ROOT"/components/audiofiles/src/*.c -Wl,-dead_strip -Wl,-filelist,"$OUT/objects" "$B/opus.a" -framework AudioToolbox -framework Foundation -o "$OUT/test"
+  "$HERE/test.c" "$ROOT"/components/audiofiles/src/*.c -Wl,-dead_strip -Wl,-filelist,"$OUT/objects" "$B/opus.a" "$B/vorbis.a" -framework AudioToolbox -framework Foundation -o "$OUT/test"
 "$OUT/test" "$OUT"

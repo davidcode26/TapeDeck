@@ -296,7 +296,7 @@ sub_file_t sub_file_kind(const uint8_t *p, size_t n)
     if (!memcmp(p, "RIFF", 4) && !memcmp(p + 8, "WAVE", 4)) return SUB_FILE_WAV;
     if (!memcmp(p, "RF64", 4)) return SUB_FILE_WAV;
     if (!memcmp(p, "FORM", 4) && !memcmp(p + 8, "AIF", 3)) return SUB_FILE_AIFF;
-    if (!memcmp(p, "OggS", 4)) return n >= 36 && !memcmp(p + 28, "OpusHead", 8) ? SUB_FILE_OPUS : SUB_FILE_ODD;      /* Vorbis can't be played */
+    if (!memcmp(p, "OggS", 4)) return n >= 36 && !memcmp(p + 28, "OpusHead", 8) ? SUB_FILE_OPUS : n >= 35 && !memcmp(p + 28, "\1vorbis", 7) ? SUB_FILE_VORBIS : SUB_FILE_ODD;
     if (p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return SUB_FILE_JPEG;
     size_t i = !memcmp(p, "\xEF\xBB\xBF", 3) ? 3 : 0;
     while (i < n && blank((char)p[i])) i++;
@@ -305,7 +305,7 @@ sub_file_t sub_file_kind(const uint8_t *p, size_t n)
 
 const char *sub_file_ext(sub_file_t k)
 {
-    static const char *const e[] = { [SUB_FILE_MP3] = "mp3", [SUB_FILE_M4A] = "m4a", [SUB_FILE_OPUS] = "opus", [SUB_FILE_FLAC] = "flac", [SUB_FILE_WAV] = "wav", [SUB_FILE_AIFF] = "aiff" };
+    static const char *const e[] = { [SUB_FILE_MP3] = "mp3", [SUB_FILE_M4A] = "m4a", [SUB_FILE_OPUS] = "opus", [SUB_FILE_VORBIS] = "ogg", [SUB_FILE_FLAC] = "flac", [SUB_FILE_WAV] = "wav", [SUB_FILE_AIFF] = "aiff" };
     return (size_t)k < sizeof e / sizeof *e && e[k] ? e[k] : "";
 }
 

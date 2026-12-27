@@ -1,4 +1,4 @@
-/* Espressif's codec library on the Mac's own codecs: AAC, ALAC, MP3 and Vorbis; and on libopus. SBC isn't among them, and only Bluetooth needs it. */
+/* Espressif's codec library on the Mac's own codecs: AAC, ALAC and MP3; and on libopus and libvorbis. SBC isn't among them, and only Bluetooth needs it. */
 #include "chip.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_alac_dec.h"
@@ -10,7 +10,9 @@
 #include "encoder/impl/esp_opus_enc.h"
 #include "encoder/impl/esp_sbc_enc.h"
 #include <AudioToolbox/AudioToolbox.h>
+#include <math.h>
 #include <opus.h>
+#include <vorbis/codec.h>
 
 #define NO_MORE 1                                       /* from the callback: the rest comes with the next call */
 
@@ -22,7 +24,7 @@ typedef struct {
     const uint8_t *p;                                   /* what is to go in, for one call */
     uint32_t len;
     AudioStreamPacketDescription d;
-    uint8_t *told;                                      /* ALAC, Vorbis: the file's own */
+    uint8_t *told;                                      /* ALAC: the file's own */
     uint32_t told_len;
     uint8_t bytes;                                      /* ALAC: of a sample; 0: 2, as all the others */
 } co_t;
@@ -168,29 +170,66 @@ esp_audio_err_t esp_alac_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_aud
 esp_audio_err_t esp_alac_dec_reset(void *h) { return co_reset(h); }
 esp_audio_err_t esp_alac_dec_close(void *h) { return co_close(h); }
 
-/* The Mac wants all three headers of Vorbis, as they are in the file, with the lengths of the first two before them */
+/* ---- Vorbis ---- libvorbis: iOS has no decoder for it, only the Mac has */
+typedef struct { vorbis_info i; vorbis_dsp_state d; vorbis_block b; bool runs; } vo_t;
+static bool vo_head(vo_t *o, vorbis_comment *c, uint8_t kind, const uint8_t *p, size_t n)       /* a header without its first 7 bytes */
+{
+    uint8_t *b = malloc(7 + n);
+    b[0] = kind;
+    memcpy(b + 1, "vorbis", 6);
+    memcpy(b + 7, p, n);
+    ogg_packet k = { .packet = b, .bytes = (long)(7 + n), .b_o_s = kind == 1 };
+    const int e = vorbis_synthesis_headerin(&o->i, c, &k);
+    free(b);
+    return !e;
+}
+esp_audio_err_t esp_vorbis_dec_close(void *h)
+{
+    vo_t *o = h;
+    if (!o) return ESP_AUDIO_ERR_OK;
+    if (o->runs) { vorbis_block_clear(&o->b); vorbis_dsp_clear(&o->d); }
+    vorbis_info_clear(&o->i);
+    free(o);
+    return ESP_AUDIO_ERR_OK;
+}
 esp_audio_err_t esp_vorbis_dec_open(void *cfg, uint32_t sz, void **h)
 {
     (void)sz;
     const esp_vorbis_dec_cfg_t *c = cfg;
-    static const uint8_t none[] = "\3vorbis\0\0\0\0\0\0\0\0\1";         /* no comments */
-    enum { NONE = sizeof none - 1, A = 23 };
-    if (c->info_size != A) return ESP_AUDIO_ERR_INVALID_PARAMETER;
-    co_t *o = calloc(1, sizeof *o);
-    const uint8_t *i = c->info_header;
-    *o = (co_t){ .id = 'vorb', .rate = i[5] | i[6] << 8 | i[7] << 16 | (uint32_t)i[8] << 24, .ch = i[4], .told_len = 3 + 7 + A + NONE + 7 + c->setup_size };
-    uint8_t *p = o->told = malloc(o->told_len);
-    *p++ = 2; *p++ = 7 + A; *p++ = NONE;
-    memcpy(p, "\1vorbis", 7); memcpy(p + 7, i, A); p += 7 + A;
-    memcpy(p, none, NONE); p += NONE;
-    memcpy(p, "\5vorbis", 7); memcpy(p + 7, c->setup_header, c->setup_size);
-    if (!dec_make(o)) { co_close(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
+    static const uint8_t none[9] = { [8] = 1 };                              /* no comments */
+    vo_t *o = calloc(1, sizeof *o);
+    vorbis_comment said;
+    vorbis_info_init(&o->i);
+    vorbis_comment_init(&said);
+    const bool ok = vo_head(o, &said, 1, c->info_header, c->info_size) && vo_head(o, &said, 3, none, sizeof none) && vo_head(o, &said, 5, c->setup_header, c->setup_size);
+    vorbis_comment_clear(&said);
+    if (ok && !vorbis_synthesis_init(&o->d, &o->i)) { vorbis_block_init(&o->d, &o->b); o->runs = true; }
+    if (!o->runs) { chip_log('W', "codecs", "not Vorbis that can be decoded"); esp_vorbis_dec_close(o); return ESP_AUDIO_ERR_NOT_SUPPORT; }
     *h = o;
     return ESP_AUDIO_ERR_OK;
 }
-esp_audio_err_t esp_vorbis_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info) { return dec_run(h, in, out, info); }
-esp_audio_err_t esp_vorbis_dec_reset(void *h) { return co_reset(h); }
-esp_audio_err_t esp_vorbis_dec_close(void *h) { return co_close(h); }
+esp_audio_err_t esp_vorbis_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_audio_dec_out_frame_t *out, esp_audio_dec_info_t *info)
+{
+    vo_t *o = h;
+    const int ch = o->i.channels;
+    const uint32_t most = (uint32_t)vorbis_info_blocksize(&o->i, 1) / 2 * 2 * (uint32_t)ch;
+    out->decoded_size = 0;
+    if (most > out->len) { out->needed_size = most; return ESP_AUDIO_ERR_BUFF_NOT_ENOUGH; }
+    in->consumed = in->len;
+    ogg_packet k = { .packet = in->buffer, .bytes = in->len, .granulepos = -1 };
+    if (vorbis_synthesis(&o->b, &k) || vorbis_synthesis_blockin(&o->d, &o->b)) return ESP_AUDIO_ERR_FAIL;
+    int16_t *to = (int16_t *)out->buffer;
+    float **pcm_;
+    for (int n; (n = vorbis_synthesis_pcmout(&o->d, &pcm_)) > 0; vorbis_synthesis_read(&o->d, n)) {     /* none for the first packet: it takes two */
+        for (int i = 0; i < n; i++) for (int c = 0; c < ch; c++) *to++ = (int16_t)lrintf(fmaxf(-32768, fminf(32767, pcm_[c][i] * 32768)));
+    }
+    out->decoded_size = (uint32_t)((uint8_t *)to - out->buffer);
+    info->sample_rate = (int)o->i.rate;
+    info->channel = (uint8_t)ch;
+    info->bits_per_sample = 16;
+    return ESP_AUDIO_ERR_OK;
+}
+esp_audio_err_t esp_vorbis_dec_reset(void *h) { vorbis_synthesis_restart(&((vo_t *)h)->d); return ESP_AUDIO_ERR_OK; }
 
 /* ---- Opus ---- libopus, as on a board. Apple's encoder is always in the mode for speech, which takes away what is below 70 Hz (5 dB at
  * 48 Hz, 11 at 32), and can't be told otherwise; Apple's decoder drops the first 2.5 ms, which the player counts on. */

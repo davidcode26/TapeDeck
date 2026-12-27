@@ -6,6 +6,7 @@
 #include "ui/ui_text.h"
 #include "app/app_events.h"
 #include "board/board.h"
+#include "lib/finder.h"
 #include "lib/library.h"
 #include "lib/thumbs.h"
 #include <stdio.h>
@@ -130,8 +131,7 @@ static lv_obj_t *row(const char *what, const char *v, bool wrap)
 
 static const char *format_name(uint8_t f)
 {
-    static const char *const names[] = { "", "AAC (M4A)", "Opus", "MP3", "WAV", "FLAC" };
-    return f < sizeof names / sizeof *names ? names[f] : "";
+    return f == MF_M4A ? "AAC (M4A)" : f == MF_ALAC ? "Apple Lossless (M4A)" : f == MF_UNKNOWN ? "" : finder_format(f);
 }
 
 static void sound(char *out, size_t cap, const media_info_t *mi)

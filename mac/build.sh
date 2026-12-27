@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the deck as a Mac app and starts it: sh mac/build.sh        (only build: sh mac/build.sh -n)
 # The deck's own code is in it unchanged, but for Bluetooth, USB and the boards. Needs the command line tools, and the
-# libraries that tools/libs/fetch.py gets: LVGL, the codecs' headers and Opus. SAN=address or SAN=thread builds it with that sanitizer.
+# libraries that tools/libs/fetch.py gets: LVGL, the codecs' headers, Opus and Vorbis. SAN=address or SAN=thread builds it with that sanitizer.
 # sh mac/build.sh store: as for the App Store, without recording the radio, looking for lyrics on the internet, keeping a server's songs, and letting others than the group play (TD_STORE).
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
@@ -27,6 +27,8 @@ P := $ROOT/components
 PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/minimdns/src/*.c)
 LV := $LVGL
 OP := $OPUS
+VB := $VORBIS
+OG := $OGG
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
 MAC := \$(filter-out %/icon.m,\$(wildcard $HERE/*.c $HERE/*.m))
@@ -35,14 +37,15 @@ LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_HEARING -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
-     -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include
+     -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include -isystem $VORBIS/include -isystem $OGG/include
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/voice.o o/ios/activity.o}
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 # Opus, as its own project builds it for a computer without the parts written for one processor
 include \$(OP)/opus_sources.mk \$(OP)/celt_sources.mk \$(OP)/silk_sources.mk
 OO := \$(patsubst %.c,o/op/%.o,\$(OPUS_SOURCES) \$(OPUS_SOURCES_FLOAT) \$(CELT_SOURCES) \$(SILK_SOURCES) \$(SILK_SOURCES_FLOAT))
-deck: \$(O) lvgl.a opus.a
-	clang \$(F) -o \$@ \$(O) lvgl.a opus.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreML -framework CoreBluetooth -framework Network -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -weak_framework AppIntents -weak_framework MediaIntents -weak_framework CoreSpotlight -Xlinker -dependency_info -Xlinker o/deck.dat -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
+VO := \$(patsubst \$(VB)/lib/%.c,o/vb/%.o,\$(wildcard \$(VB)/lib/*.c)) o/vb/ogg/bitwise.o
+deck: \$(O) lvgl.a opus.a vorbis.a
+	clang \$(F) -o \$@ \$(O) lvgl.a opus.a vorbis.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreML -framework CoreBluetooth -framework Network -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -weak_framework AppIntents -weak_framework MediaIntents -weak_framework CoreSpotlight -Xlinker -dependency_info -Xlinker o/deck.dat -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
 # they go through every song
 o/p/audioprints/src/%.o o/p/songparts/src/%.o o/src/lib/tags.o: C += -O3
 # mac/devices.c stands in for these
@@ -58,8 +61,14 @@ lvgl.a: \$(LO)
 	@rm -f \$@; echo LVGL; ar rcs \$@ \$(LO)
 opus.a: \$(OO)
 	@rm -f \$@; ar rcs \$@ \$(OO)
+vorbis.a: \$(VO)
+	@rm -f \$@; ar rcs \$@ \$(VO)
 o/op/%.o: \$(OP)/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -O2 -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@
+o/vb/ogg/%.o: \$(OG)/src/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) -O2 -w -I\$(OG)/include -c \$< -o \$@
+o/vb/%.o: \$(VB)/lib/%.c Makefile
+	@mkdir -p \$(@D); clang \$(F) -O2 -w -DHAVE_ALLOCA_H -I\$(VB)/include -I\$(VB)/lib -I\$(OG)/include -c \$< -o \$@
 o/lv/%.o: \$(LV)/src/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) -w \$(CONF) -I\$(LV) -c \$< -o \$@
 o/p/%.o: \$(P)/%.c Makefile
