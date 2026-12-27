@@ -106,11 +106,11 @@ beside it set how loud you hear it. Pulling the microphone out stops the tape an
 
 ### Audio interfaces: gains and inputs
 
-With a USB microphone or interface that has several inputs, **LEVELS** opens **INPUTS**, with a strip for each input, eight at a time:
+With a USB microphone or interface that has several inputs, **LEVELS** opens **INPUTS**, with a row for each input, eight at a time; the **1-8** button at the top goes to the next ones:
 
-- **REC** on a strip picks what goes on the tape. The meters run for all of them, so you can see which input is which.
-- The **fader** sets the gain, −20 to +50 dB. The device's own gain is used where it has one (*on device*); the deck does the rest. Tap the figure
-  for 0 dB. The red lamp means the sound is being clipped.
+- **REC** in a row picks what goes on the tape. The meters run for all of them, so you can see which input is which.
+- The **fader** sets the gain, −20 to +50 dB. The device's own gain is used where it has one (*on device*); the deck does the rest. Tap the figure at the right
+  for 0 dB; the line across the fader marks it. The red lamp means the sound is being clipped.
 - **LINK** gives every input the same gain, as an ambisonic microphone needs. It's on by itself for microphones with four channels.
 - **The kHz button** (for WAV and FLAC) shows the rate in use. Tap it to allow up to 48, 96 or 192 kHz; the deck takes the best the device offers.
 
@@ -233,8 +233,8 @@ The song's page behind the **i** in a circle ([What a song is](#what-a-song-is))
   Copy it to the card, or have it on your music server.
 - The fader stays where it is for the next songs with lyrics. Without the lyrics on the screen the whole song is heard.
 - All the way up, a song sounds as it always did. All the way down, a trace of the voice stays, and instruments that sound like one may get quieter.
-- **The karaoke copy is the same song,** not another one. The original isn't touched, and plays unless the fader is down. In the library the copy only shows under **ORIGINS › Karaoke** and in the list of the
-  song's files; if the original isn't there, the copy takes its place everywhere. Its album is called *Album (Karaoke)*, for other music players. Those play it as a whole song, or in four channels.
+- **The karaoke copy is the same song,** not another one. The original isn't touched, and plays unless the fader is down. The copy only shows in the list of the
+  song's files, on its **i** page; if the original isn't there, the copy takes its place everywhere. Its album is called *Album (Karaoke)*, for other music players. Those play it as a whole song, or in four channels.
 - **From this Tape Deck to others:** music players that use it as a server see that album. The Tape Decks of your group, which play each other's songs, get the original; copy the karaoke file to them for the fader.
 
 The **SING** button mixes your voice into the music: a USB microphone if one is plugged in, tap again for the deck's own. It works only
@@ -555,7 +555,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - **Window:** as large as the board's 4.3-inch display really is, on any screen that knows its own size. The dot at the top right is the board's LED.
 - **The Mac's keyboard** types wherever the deck shows its own: Return is the key with the tick, Esc is CANCEL, Tab goes to the next field.
 - **About:** *Settings › ABOUT* and the app's menu say what the app is, and show the licenses of the parts by others that are in it. The boards don't have that page.
-- **Two fingers** on the trackpad scroll the lists, turn the rack of tapes and swipe the tape's case, as a finger would. The keys take no notice of them.
+- **Two fingers** on the trackpad scroll the lists and swipe the tape's case, as a finger would. The keys take no notice of them.
 - **The window** has no title bar of its own: its buttons are above the deck's name, and it is dragged by the bar with the name.
 - **Adding music:** drop songs or folders on the window. They are copied into the music folder, sorted into `ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing in the folder is replaced.

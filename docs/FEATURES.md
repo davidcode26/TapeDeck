@@ -482,7 +482,7 @@ starts the tape (PLAY and REC do too).
   8 channels of 24-bit are 1.2 MB/s at 48 kHz, 2.3 at 96, 4.6 at 192. The SD card's limit is still to be measured.
 - **Level:** AUTO aims at −12 dB, looks one 20 ms block ahead so nothing goes over −3 dB, and rises 12 dB a second.
   MANUAL is −6 to +27 dB in 3 dB steps. A gain after the converter can't undo clipping inside the microphone.
-- **Inputs screen** (`ui_inputs`, `dsp/in_strip`, `app/inputs`): for each input a meter, a clip lamp, REC and a gain of −20 to +50 dB in steps of 1 dB. The device's own
+- **Inputs screen** (`ui_inputs`, `dsp/in_strip`, `app/inputs`): a row for each input, eight on a page, with a meter over its fader, a clip lamp, REC and a gain of −20 to +50 dB in steps of 1 dB. The device's own
   volume control is used as far as it goes and the deck adds the rest, gliding so it doesn't click. **LINK** gives all inputs one gain,
   and the split between device and deck is then the same for all, so an ambisonic microphone's channels stay matched; on by default for four channels. The kHz button sets the
   highest rate and shows the one in use. Gains can change while recording. Remembered for the last few devices by vendor and product number.
@@ -636,7 +636,7 @@ The songs of a Subsonic-compatible or DLNA server, one at a time, streamed like 
 ## 6. PLAY: Bluetooth speaker playback
 
 > **As built in M3 + M4 (first pass).** The library
-> is a turning tape carousel (§6.3), with the FM tuning dial for speakers in a drawer beside it (§6.1). REW/FF tap skip tracks; the speaker's own
+> is the search (§6.3), with the FM tuning dial for speakers in a drawer beside it (§6.1). REW/FF tap skip tracks; the speaker's own
 > FF/REW wind as long as they are held (§5.18). The song and position survive a reboot. See §6.6 for how
 > track info and cover art reach the speaker.
 
@@ -689,7 +689,7 @@ cut using the file's duration. Sending is paced to real time with ~120 ms queued
 - **The mix** is a short list of picks, not of songs: an album or a song by what it is, an artist or a genre by its name. It is the deck's tape as soon as something is on it (`TD_EVT_UI_MIX`), and every change follows at once. It plays by artist, an artist's albums one after another (`picks_in_order`).
 
 - **SEARCH** (`lib/finder`, `ui/ui_find`): filters by name, genre, format, plays and by what songs sound like, headings within headings, the parts of songs, and what sounds like a song, a part, an artist or an album. `lib/finder` answers from the library, `lib/fits` and `lib/sounds`; a task of its own asks it one question at a time, so the screen never waits. Only the rows in view exist, however long the list is.
-  - **Upright, 480 × 800** (on an iPhone as high as it is): `board_display_turn`. On the boards LVGL draws into a buffer of its own (768 KB, taken the first time), which is turned into the framebuffer that isn't shown (`board/turn.h`). The Mac's window and the iPhone turn as well. All other screens lie. Not tried on a board.
+  - **Upright, 480 × 800** (on an iPhone as high as it is): `board_display_turn`. On the boards LVGL draws into a buffer of its own (768 KB, taken the first time), which is turned into the framebuffer that isn't shown (`board/turn.h`). The Mac's window and the iPhone are upright as well. Not tried on a board.
 - **A tapped song** plays with its list in the list's own order, from its place on to the end; the ones before it stay before it (`queue_set`). Only shuffled is it first.
 - **History** goes back to the search when it was opened there, else to the deck.
 - **A song is shown once,** however many files it has (§6.8).
@@ -877,10 +877,9 @@ The first step of `docs/SYNC.md`. Groups, and playing the songs of other Tape De
 | Reels | White toothed hubs over the deck's spindles, tape seen through a clear pane between them | Spin while recording/playing, stand still while the radio is only listened to. Wound-tape amount tracks progress, for a radio song too where the station sends its length |
 | REC light | Red LED in the REC key | Blinks while ready and in a pause, steady while recording; the board's LED does the same |
 | Transport keys | Thin silver keys of a deck with full logic, which spring back and have lights | Symbols only (●, ▶, ⏮, ⏭, ■ ⏏, ⏸, 🔁); SPLIT and VOL keep their words. 44 px tall, with 8 px more around them for the finger. Lights: REC red, PLAY green, PAUSE amber. PAUSE is lit with the key it pauses; REC and PLAY together only while the radio is recorded. REC blinks while it waits for the music, PLAY while the speaker or the station isn't there yet; ⏮ and ⏭ blink once (0.2 s) for each skip, whoever asked for it, and stay lit while they wind. A microphone in standby lights PAUSE, which starts the tape. With nothing to skip they do nothing: no light, no sound. 🔁, like an auto-reverse key, goes through off, all and one: green while on, with a 1 beside the arrows for one song |
-| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 47-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing: queued audio, plus the delay a Bluetooth speaker reports (150 ms if it doesn't). Green with the top seven yellow while playing, yellow with them red while recording or ready to |
+| VU meter | Segmented LED level meters on a 90s deck | One meter driven by decoded PCM (≈30 Hz, VU ballistics): a 28-segment LED bar right across the deck, between the cassette and the keys (−36…0 dBFS). It follows the loudest channel, however many there are, so a clip on any of them shows; the inputs screen has one for each. M4A recordings and AAC passthrough are decoded on the side just for the meter; while playing, levels are delayed to match what the speaker is actually playing: queued audio, plus the delay a Bluetooth speaker reports (150 ms if it doesn't). Green with the top four yellow while playing, yellow with them red while recording or ready to |
 | Tuning dial | FM radio dial with a red needle | Speaker discovery, Wi-Fi networks and radio stations |
 | Dymo labels | Embossed label-maker tape | Device names, tape names, section headers |
-| Tape carousel | Spinning cassette rack on the shelf | Library |
 | Sounds | *Clunk* of keys, motor whirr, auto-stop | Taken out: the deck makes no sounds of its own |
 
 **Palette:** faceplate charcoal `#1A191D`, brushed-metal greys, label cream `#F2E8D0`, stripe
@@ -890,7 +889,7 @@ readouts, and a marker/handwriting face for label text.
 
 ---
 
-## 8. Screens (800 × 480)
+## 8. Screens (480 × 800, upright)
 
 The interactive mockups on the design canvas are the visual reference. Summary:
 
@@ -898,16 +897,16 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 2. **Deck (stopped):** cassette, amber display, VU meter at rest, transport keys (REC, PLAY, STOP/EJECT, REW, FF, PAUSE), status strip (SD free time, mode, BT, battery where fitted).
 3. **Rec standby:** REC blinking, "Tape Deck is ready. Pick it on your phone", source list and what it sends.
 4. **Recording:** label filled with title/artist/album + art, times (source and format are in the title bar), VU meter, SPLIT and PAUSE.
-5. **Library:** tape carousel (Artists · Albums · Genres · Songs · Tapes), a connected music server's among them on blue paper with a Wi-Fi sign, open case with J-card list, letters on the base, mix tray.
+5. **Search:** the start screen and the library: the filters at the top, the songs found under their headings, and a line with what plays at the bottom.
 6. **Speakers:** tuning dial with found speakers, list with signal bars, last used.
 7. **Now playing:** cassette with the recording's art, speaker name + output codec, shuffle/repeat, progress.
 8. **Settings:** one scrolling list in large type: recording, playing, deck, connections, history, storage, about.
-9. **History:** spiral-bound wall calendar beside a leather diary open at the chosen day.
+9. **History:** spiral-bound wall calendar above a leather diary open at the chosen day.
 10. **Workbench:** jobs with progress; convert picker; effects with sliders and LISTEN; speech filter; duplicates; clean up (songs on tapes that the connected music server no longer has).
 11. **Inputs:** gain, meter and REC for each input of a USB interface, with LINK and the rate.
 12. **Name:** name, place, suggestions and keyboard, for a recording or a tape.
 13. **Wi-Fi:** on/off, the tuning dial with up to 12 networks as stations, networks around and saved, with signal strength and FORGET; the same keyboard for the password.
-14. **Radio stations:** the FM dial, MUSIC SERVERS (16), MY STATIONS and BROWSE (country, state, search), in two columns with a plus to save one and a bin to remove it; a tap plays and goes back to the deck.
+14. **Radio stations:** the FM dial, MUSIC SERVERS (16), MY STATIONS and BROWSE (country, state, search), with a plus to save one and a bin to remove it; a tap plays and goes back to the deck.
 15. **Radio on air:** the deck with the song and station on the label; REC records it.
 16. **Music servers:** the servers found, with CONNECT and DISCONNECT, and *Another address*; of the connected one ALBUMS in seven orders, PLAYLISTS, SEARCH, and their songs with COPY; what is being copied, at the bottom, with STOP.
 
