@@ -541,6 +541,15 @@ static void was_at(uint32_t id, const char *path)
 }
 
 /* The title, from the list of titles if it is in there: songs that follow each other in it are read together. out: LIB_TITLE_MAX */
+static bool row_title(const flow_row_t *r, char *out)         /* the last column of BY_TITLE */
+{
+    flow_cols_t c = flow_cols(r);
+    flow_text(&c); flow_text(&c); flow_text(&c); flow_num(&c); flow_text(&c); flow_num(&c);
+    const char *t = flow_text(&c);
+    if (c.bad || strlen(t) >= LIB_TITLE_MAX) return false;
+    strcpy(out, t);
+    return true;
+}
 static const char *title_of(uint32_t id, char *out)
 {
     out[0] = 0;
@@ -554,13 +563,7 @@ static const char *title_of(uint32_t id, char *out)
         flow_row_t r;
         TAKE(s_read);
         bool got = s_lists[BY_TITLE] && flow_list_at(s_lists[BY_TITLE], row - 1, &r) && r.n == id;
-        if (got) {                                /* the last column */
-            flow_cols_t c = flow_cols(&r);
-            flow_text(&c); flow_text(&c); flow_text(&c); flow_num(&c); flow_text(&c); flow_num(&c);
-            const char *t = flow_text(&c);
-            got = !c.bad && strlen(t) < LIB_TITLE_MAX;
-            if (got) strcpy(out, t);
-        }
+        if (got) got = row_title(&r, out);
         rest_files();
         GIVE(s_read);
         if (got) return out;
@@ -762,6 +765,25 @@ static bool put_more(uint32_t id, const more_t *m)
 
 const char *library_title(uint32_t id, char *out) { return title_of(id, out); }
 void library_reading(bool on) { many_reads(on); }
+void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg)
+{
+    char t[LIB_TITLE_MAX];
+    many_reads(true);
+    for (uint32_t i = 0, got = 1; got; i++) {
+        flow_row_t r;
+        uint32_t id = LIB_NONE;
+        TAKE(s_read);
+        got = s_lists[BY_TITLE] && flow_list_at(s_lists[BY_TITLE], i, &r);
+        if (got && row_title(&r, t)) id = r.n;
+        GIVE(s_read);
+        if (id == LIB_NONE) continue;
+        LOCK();
+        const bool is = listed(id) && E(id)->name == i + 1;  /* else it is an old line */
+        UNLOCK();
+        if (is) on(arg, id, t);
+    }
+    many_reads(false);
+}
 const char *library_path(uint32_t id, char *out) { path_of(id, out); return out; }
 bool library_is_at(uint32_t id, const char *path)          /* also one that is gone */
 {

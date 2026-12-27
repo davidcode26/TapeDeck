@@ -206,11 +206,6 @@ static void answer(finder_t *f, job_t *j)
     case J_PLAY:
         j->ok = (j->ids = finder_order(f, j->t, j->n, &j->count)) != NULL;
         if (j->ok && j->mine) put_together(j);
-        if (j->ok) {                                         /* what nobody can play now is left out, but not what was tapped */
-            uint32_t n = 0;
-            for (uint32_t i = 0; i < j->count; i++) if (j->ids[i] == j->first || !library_lent(j->ids[i]) || decks_reach(j->ids[i])) j->ids[n++] = j->ids[i];
-            j->count = n;
-        }
         break;
     default: break;
     }
@@ -261,7 +256,7 @@ static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
 static bool divides(int k) { return !FIND_ORDERS(k) && !FIND_TYPED(k); }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
 static bool apart(int k)  { return named(k) || k == FK_GENRE || k == FK_FORMAT; }     /* a song mostly has one of these: two of them at once would hardly find any */
-static bool exact(const find_term_t *t) { return t->text && !t->other && *t->text != FIND_WORDS && !several(t->text); }
+static bool exact(const find_term_t *t) { return t->text && !t->other && !FIND_IS_WORDS(t->text) && !several(t->text); }
 static int  terms_copy(find_term_t *to, const find_term_t *t, int n)
 {
     int m = 0;
@@ -582,7 +577,7 @@ static void begin(void)
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
     s.tops = calloc(FIND_TERMS, sizeof *s.tops);
-    for (int i = 0; s.tops && i < s.now.n; i++) if (!s.one || s.now.t[i].kind != FK_ALBUM) top(&s.now.t[i], i);
+    for (int i = 0; s.tops && i < s.now.n; i++) top(&s.now.t[i], i);
     if (s.tops && blank()) {
         s.tops[s.ntops] = (group_t){ .top = true, .every = true, .from = -1, .there = true, .about_there = true, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H };
         measure(&s.tops[s.ntops++]);
@@ -974,8 +969,7 @@ static int32_t make_head(row_t *r, int x, int w)
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
-    const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
-    const bool folds = !g->top || g->every || (g->term.text && !FIND_TYPED(g->term.kind)), open = g->top ? any_open() : g->open;      /* one that names nothing yet, or typed words: a tap is for what it is to be */
+    const bool folds = !g->top || g->every, open = g->top ? any_open() : g->open;      /* a header stands for a filter: a tap changes it. The headings in the list open and close */
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top && !g->every) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
@@ -1004,7 +998,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
-    if (lone || g->top) {                                    /* a tap on one that names something only opens and closes */
+    if (g->top) {
         if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
         if (!single(g->term.kind)) word(f, 34, b, false, on_edit, NULL);
         word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
@@ -1444,7 +1438,7 @@ static void choose(find_kind_t k, int term, bool either)
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
     if (!by && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
     if (t && t->text) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
-    if (t && t->text && !t->other && *t->text != FIND_WORDS && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
+    if (t && t->text && !t->other && !FIND_IS_WORDS(t->text) && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
     const bool some = t && several(t->text) && !t->other;
     if (t) word(f, 40, some ? LV_SYMBOL_CLOSE "  REMOVE ALL" : LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
     if (t && !t->text && bys > 1) word(f, 40, LV_SYMBOL_UP "  GROUP BY THIS FIRST", false, on_way, (void *)5);
@@ -1470,7 +1464,7 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_set_width(s.keys, FW);
         lv_keyboard_set_textarea(s.keys, s.field);
         if (t && t->text && !either && !several(t->text) && *t->text != FIND_BY) {       /* what it is now: to be changed, not typed again */
-            if (FIND_TYPED(k) || *t->text == FIND_WORDS) snprintf(b, sizeof b, "%s", t->text + (*t->text == FIND_WORDS)); else finder_name(t, b, sizeof b);
+            if (FIND_TYPED(k) || FIND_IS_WORDS(t->text)) snprintf(b, sizeof b, "%s", t->text + FIND_IS_WORDS(t->text)); else finder_name(t, b, sizeof b);
             lv_textarea_set_text(s.field, b);
             snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
         }
@@ -1551,7 +1545,6 @@ static int filter_of(const row_t *r)                         /* the filter that 
 {
     if (!r) return -1;
     if (r->is.g->top) return r->is.g->from < s.now.n ? r->is.g->from : -1;
-    for (int i = 0; s.one && i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) return i;
     return -1;
 }
 static void on_gone(lv_event_t *e)                           /* a header goes */
@@ -2053,10 +2046,6 @@ static void take_answer(void)
             }
             if (j->what == J_HEADS) kids_of(g, j); else songs_of(g, j);
             if (g == &s.root) for (int i = 0; i < s.ntops; i++) redo(&s.tops[i], true, 0);              /* their arrows */
-            if (g == &s.root && s.one && !g->kids) {         /* there is no row of the album to change its filter with */
-                s.one = false;
-                for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == FK_ALBUM) top(&s.now.t[i], i);
-            }
             if (g == &s.root) { s.need = s.left = j->need; s.will = j->will; }
             g->there = true;
             grown(g);

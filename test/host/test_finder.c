@@ -25,6 +25,7 @@ static const char *genre(int k) { return k / 20 < 10 ? "Trip Hop" : k / 20 < 20 
 static int s_loved = 5;                                      /* played most */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { const int k = from < FIRST ? 0 : (int)from - FIRST; if (k >= N) return LIB_NONE; *file = key_of(k); *ms = 200000; return (uint32_t)k + FIRST; }
 const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? k / 10 == 196 ? "" : ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
+void library_titles(void (*on)(void *, uint32_t, const char *), void *arg) { for (uint32_t k = 0; k < N; k += 2) on(arg, k + FIRST, s_title[k]); }      /* the others one by one */
 const char *library_title(uint32_t id, char *out) { return strcpy(out, s_title[id - FIRST]); }
 const char *library_path(uint32_t id, char *out)              /* the first 100 on compilations, one folder of them with an accent of its own */
 {

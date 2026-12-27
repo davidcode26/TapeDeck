@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "songparts/songparts.h"
 
@@ -26,6 +27,7 @@ typedef enum {
 #define FIND_OR    '\x1f'
 #define FIND_BY    '\x1d'
 #define FIND_WORDS '*'
+#define FIND_IS_WORDS(v) (*(v) == FIND_WORDS && !strchr(v, FIND_BY))     /* and no album whose name begins so */
 #define FIND_TERMS 16
 typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* text: NULL: divides. other: whatever has none of the values. FK_ADDED and FK_PLAYS never have any: they only order */
 #define FIND_TYPED(kind) ((kind) == FK_TITLE || (kind) == FK_PATH)          /* any text; they can't divide */

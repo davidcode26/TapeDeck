@@ -161,6 +161,16 @@ void flow_free(flow_t *f)
 }
 
 /* ---- a table --------------------------------------------------------------------------------------- */
+#ifdef __ARM_FEATURE_CRC32
+#include <arm_acle.h>
+static uint32_t check(uint32_t c, const void *p, size_t n)             /* CRC-32: a Mac and a phone have an instruction for it */
+{
+    const uint8_t *b = p;
+    for (; n >= 8; b += 8, n -= 8) { uint64_t v; memcpy(&v, b, 8); c = __crc32d(c, v); }
+    while (n--) c = __crc32b(c, *b++);
+    return c;
+}
+#else
 static uint32_t check(uint32_t c, const void *p, size_t n)             /* CRC-32, four bits at a time */
 {
     static const uint32_t t[16] = { 0, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,
@@ -168,6 +178,7 @@ static uint32_t check(uint32_t c, const void *p, size_t n)             /* CRC-32
     for (const uint8_t *b = p; n--; b++) { c ^= *b; c = c >> 4 ^ t[c & 15]; c = c >> 4 ^ t[c & 15]; }
     return c;
 }
+#endif
 
 typedef struct { FILE *f; bool scratch; uint32_t rows, sum; char path[PATH], text[FLOW_TEXT]; } table_t;
 
@@ -324,6 +335,7 @@ struct flow_list {
     char    *piece[2];
     int32_t  has[2];                        /* which one is in there; -1: none */
     int      last;
+    uint32_t row[2], off[2];                /* in it: where the row after the one that was asked for last is, so that one after another costs nothing */
     char     path[PATH];
 };
 
@@ -389,6 +401,7 @@ static const char *piece(flow_list_t *l, uint32_t i)
     if (p != b + n || sum != l->marks[i + 1].sum) return NULL;
     l->has[k] = (int32_t)i;
     l->last = k;
+    l->row[k] = l->off[k] = 0;
     return b;
 }
 
@@ -396,10 +409,18 @@ bool flow_list_at(flow_list_t *l, uint32_t i, flow_row_t *r)
 {
     if (i >= l->t.rows) return false;
     const uint32_t m = i / l->t.apart;
-    const char *p = piece(l, m), *end = p ? p + (l->marks[m + 1].at - l->marks[m].at) : NULL;
+    const char *b = piece(l, m), *end = b ? b + (l->marks[m + 1].at - l->marks[m].at) : NULL, *p = b;
+    if (!b) return false;
+    const int at = l->last;
+    const uint32_t want = i % l->t.apart;
+    uint32_t k = 0;
     disk_t d;
-    for (uint32_t k = i % l->t.apart + 1; p && k; k--) p = row_at(p, end, r, &d);
-    return p != NULL;
+    if (l->row[at] <= want) { k = l->row[at]; p += l->off[at]; }
+    for (; p && k <= want; k++) p = row_at(p, end, r, &d);
+    if (!p) return false;
+    l->row[at] = k;
+    l->off[at] = (uint32_t)(p - b);
+    return true;
 }
 
 bool flow_list_find(flow_list_t *l, uint64_t key, const char *text, size_t len, uint32_t *at)

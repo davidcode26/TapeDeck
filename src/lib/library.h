@@ -172,6 +172,8 @@ typedef enum { LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVE
 const char *library_text(uint32_t id, lib_text_t what);
 bool        library_scape(uint32_t id);                         /* a soundscape, no song */
 /* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
+/* Those that are in the table, from first to last: much faster than one by one. Not the ones that came just now or are a server's */
+void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg);
 const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */

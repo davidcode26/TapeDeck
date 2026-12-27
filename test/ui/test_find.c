@@ -60,6 +60,8 @@ static void change(const char *head)
     lv_refr_now(NULL); lv_obj_t *o = seen(head, 0, false); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a);
     tap(s_w - 32, a.y2); answers(); OK(sees("REMOVE")); lv_obj_t *b = seen("Filter ", 0, false); if (!b) b = seen("Change...", 0, false); NEED(b); lv_obj_get_coords(b, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); answers();
 }
+/* the heading in the list, not the header at the top of the same name */
+static void tap_heading(const char *t) { lv_refr_now(NULL); lv_obj_t *o, *low = NULL; lv_area_t a, b; for (int i = 0; (o = seen(t, i, true)); i++) { lv_obj_get_coords(o, &a); if (low) lv_obj_get_coords(low, &b); if (a.y1 < s_h - 70 && (!low || a.y1 > b.y1)) low = o; } NEED(low); tap_on(low); }
 static void swipe_by(int dy) { down(240, dy < 0 ? 600 : 220); for (int i = 1; i <= 10; i++) { s_at.y = (dy < 0 ? 600 : 220) + dy * i / 10; run(20); } run(60); up(); run(100); }
 static void tap_play(void)                                   /* of the first header, under the filters: the list goes back to its start */
 {
@@ -235,9 +237,10 @@ int main(int n_, char **v_)
       tap_text("NEW"); answers(); add("Artist", NULL); }
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
-    /* the row of one album is its header */
+    /* one album: the header is the filter, and a tap changes it; the heading under it is the album, and a tap closes it */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); type_in(lv_screen_active(), "record 07"); answers(); tap_text("Record 07"); answers();
-    tap_text("Record 07"); answers(); shot("search_album_closed"); OK(sees("Record 07") && !sees("Tune 042") && !sees("GROUP BY")); tap_text("Record 07"); answers(); OK(sees("Tune 042"));
+    OK(seen("Record 07", 1, true)); tap_heading("Record 07"); answers(); shot("search_album_closed"); OK(seen("Record 07", 1, true) && !sees("Tune 042") && !sees("GROUP BY")); tap_heading("Record 07"); answers(); OK(sees("Tune 042"));
+    tap_nth("Record 07", 0); answers(); shot("search_album_tapped"); OK(sees("REMOVE") && sees("GROUP BY") && sees(LV_SYMBOL_OK "  Record 07")); tap_text("CLOSE"); answers(); OK(sees("Tune 042"));
     change("Record 07"); tap_text("GROUP BY"); answers(); OK(sees("Albums") && sees("Songs that came out") && !sees("Tune 042"));
 
     /* ---- the button of another artist is one more that will do, that of a mood has to fit as well; of several each can go */
@@ -260,10 +263,10 @@ int main(int n_, char **v_)
     tap_text("crew 05/rec"); answers(); shot("search_path_tapped"); OK(sees("REMOVE") && sees("AND ANOTHER") && !sees("Tune 060") && sees("crew 05/rec")); tap_text("CLOSE"); answers(); OK(sees("Tune 060"));      /* typed words: a tap is for them, it doesn't fold */
     tap_text("crew 05/rec"); answers(); shot("search_path_again"); OK(sees("crew 05/rec") && sees("REMOVE")); NEED(type_in(lv_screen_active(), "ord 11")); run(300); tap(435, s_h - 35); answers(); OK(sees("\"crew 05/record 11\"") && !sees("Tune 060") && sees("Tune 066"));
 
-    /* an artist and one album: a tap on the album shuts it, one on the artist too, and neither asks for a name */
+    /* an artist and one album: both headers are filters, and the album has a heading of its own */
     tap_text("NEW"); answers(); put_in("Artist"); tap_text("Artists"); run(200); type_in(lv_screen_active(), "crew 03"); answers(); tap_text("Crew 03"); answers();
     put_in("Album"); tap_text("Albums"); run(200); type_in(lv_screen_active(), "record 07"); answers(); tap_text("Record 07"); answers(); run(300); shot("search_artist_album"); OK(sees("Tune 042"));
-    tap_text("Record 07"); answers(); shot("search_artist_album_shut"); OK(!sees("Tune 042") && !sees("REMOVE") && sees("Record 07")); tap_text("Crew 03"); answers(); OK(sees("Tune 042") && !sees("REMOVE")); tap_text("Crew 03"); answers(); OK(!sees("Tune 042"));
+    tap_heading("Record 07"); answers(); shot("search_artist_album_shut"); OK(!sees("Tune 042") && !sees("REMOVE") && seen("Record 07", 1, true)); tap_nth("Crew 03", 0); answers(); OK(sees("REMOVE") && sees(LV_SYMBOL_OK "  Crew 03")); tap_text("CLOSE"); answers(); OK(!sees("Tune 042"));
     { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 07", 0, false), &a); tap(s_w - 32, a.y2); } answers(); shot("search_album_i"); OK(sees("Filter Albums by...")); tap_text("Filter Albums by..."); answers(); shot("search_album_change"); OK(sees("Every name with \"Record 07\" in it") && sees(LV_SYMBOL_OK "  Record 07")); tap_text("CLOSE"); answers();
     /* only one album is found, and the list is divided by album: its heading opens and closes, and doesn't become a filter */
     tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));

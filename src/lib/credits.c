@@ -121,38 +121,47 @@ int credits_of(const joint_t *j, const char *title, char out[][CREDIT], int most
 
 /* does it begin with this name? Both as text_plain has them, without The */
 static void known_by(char out[CREDIT], const char *t) { text_plain(out, CREDIT, t); if (!strncmp(out, "the ", 4)) memmove(out, out + 4, strlen(out + 4) + 1); }
-static bool begins(const char *t, const char *name, size_t n)
+bool credits_begins(const char *l, const char *name, size_t n)
 {
-    char l[CREDIT];
-    known_by(l, t);
     if (strncmp(l, name, n)) return false;
     return !l[n] || l[n] == ' ' || (l[n] == 's' && (!l[n + 1] || l[n + 1] == ' '));
 }
-int credits_name(const char *title, const char *name)
+bool credits_known(const char *name, char v[CREDIT])
+{
+    words_t w;
+    known_by(v, name);
+    words(v, strlen(v), &w);
+    return *v && !nobody(&w, w.n);
+}
+void credits_each(const char *title, void (*on)(void *arg, const char *known, int sure), void *arg)
 {
     enum { P = 8 };
     char v[CREDIT], part[P][CREDIT], t[CREDIT];
-    words_t w;
     size_t len;
-    if (!strpbrk(title, "([") && !strcasestr(title, "f")) return 0;
-    known_by(v, name);
-    words(v, strlen(v), &w);
-    const size_t n = strlen(v);
-    if (!n || nobody(&w, w.n)) return 0;
-    int is = 0;
+    if (!strpbrk(title, "([") && !strcasestr(title, "f")) return;
     const int k = joint_feat(NULL, title, part, P);
-    for (int i = 0; i < k; i++) if (begins(part[i], v, n)) return 2;
+    for (int i = 0; i < k; i++) { known_by(v, part[i]); on(arg, v, 2); }
     for (const char *p = title; (p = bracket(p, &len)); p += len) {
         bool made;
         const int sure = says_mix(p, len, &made) ? 2 : 1;
-        if (sure <= is) continue;
         snprintf(t, sizeof t, "%.*s", (int)len, p);
         const char *by = strcasestr(t, " by ");
-        if (begins(t, v, n) || (by && begins(by + 4, v, n))) { is = sure; continue; }
+        known_by(v, t);
+        on(arg, v, sure);
+        if (by) { known_by(v, by + 4); on(arg, v, sure); }
         const int m = joint_pieces(NULL, t, part, P);
-        for (int i = 0; i < m; i++) if (begins(part[i], v, n)) is = sure;
+        for (int i = 0; m > 1 && i < m; i++) { known_by(v, part[i]); on(arg, v, sure); }
     }
-    return is;
+}
+typedef struct { const char *v; size_t n; int is; } named_t;
+static void on_named(void *arg, const char *known, int sure) { named_t *a = arg; if (sure > a->is && credits_begins(known, a->v, a->n)) a->is = sure; }
+int credits_name(const char *title, const char *name)
+{
+    char v[CREDIT];
+    if (!credits_known(name, v)) return 0;
+    named_t a = { v, strlen(v), 0 };
+    credits_each(title, on_named, &a);
+    return a.is;
 }
 void credits_shorten(char name[CREDIT], const char *other)
 {
