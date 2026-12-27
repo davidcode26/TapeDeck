@@ -304,6 +304,16 @@ static void again_d(void)                     /* started again, without a networ
 }
 static void on_its_own(void (*fn)(void)) { const pid_t p = fork(); int st; if (!p) { fn(); _exit(0); } waitpid(p, &st, 0); CHECK(WIFEXITED(st) && !WEXITSTATUS(st)); }
 
+static int s_yes = -1; static bool on_yes(void *arg) { (void)arg; return s_yes < 0 || s_yes-- > 0; }
+static uint32_t s_lent_id[2]; static char s_lent_path[2][DECKS_PATH]; static bool s_lent_ok[2];
+static bool on_always(void *arg) { (void)arg; return true; }
+static void *borrower(void *arg)
+{
+    const int i = *(int *)arg; char to[40]; snprintf(to, sizeof to, "deck/.heard/%d", i);
+    s_lent_ok[i] = decks_borrow(s_lent_id[i], to, s_lent_path[i], on_always, NULL);
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc == 2 && chdir(argv[1]) == 0);
@@ -431,6 +441,18 @@ int main(int argc, char **argv)
     decks_want(s1, LIB_NONE); CHECK(wait_for(s1, path) == DECKS_HERE);
     v->no_file = 1; const uint32_t s2 = by_title("Song 102"); decks_want(s2, LIB_NONE); CHECK(wait_for(s2, path) == DECKS_GONE);
     v->no_file = 0; decks_want(s2, LIB_NONE); CHECK(wait_for(s2, path) == DECKS_HERE);
+    /* the workbench's, two at a time, beside one to play: whole, apart from the player's, and nothing is left of one that doesn't come */
+    { char b[DECKS_PATH]; const int had = files(); const uint32_t s3 = by_title("Song 050"); CHECK(decks_here(big) && !decks_here(both) && decks_there()); mkdir("deck/.heard", 0775);
+      s_lent_id[0] = big; s_lent_id[1] = kettle; pthread_t th[2]; static int k[2] = { 0, 1 };
+      for (int i = 0; i < 2; i++) pthread_create(&th[i], NULL, borrower, &k[i]);
+      decks_want(s3, LIB_NONE); CHECK(wait_for(s3, path) == DECKS_HERE);
+      for (int i = 0; i < 2; i++) pthread_join(th[i], NULL);
+      CHECK(s_lent_ok[0] && s_lent_ok[1] && same(s_lent_path[0], "../a/" TD_LIB_DIR "/Zed/Long/Big one.wav") && decks_song(s3, path) == DECKS_HERE); remove(s_lent_path[0]); remove(s_lent_path[1]);
+      v->cut = 700000; v->cuts = 2; CHECK(decks_borrow(big, "deck/.heard/9", b, on_yes, NULL) && same(b, "../a/" TD_LIB_DIR "/Zed/Long/Big one.wav")); v->cuts = 0; remove(b);
+      v->no_file = 1; CHECK(!decks_borrow(big, "deck/.heard/9", b, on_yes, NULL)); v->no_file = 0;
+      s_room = 1000; CHECK(!decks_borrow(big, "deck/.heard/9", b, on_yes, NULL)); s_room = 64000000000ull;
+      s_yes = 3; CHECK(!decks_borrow(big, "deck/.heard/9", b, on_yes, NULL)); s_yes = -1;
+      CHECK(!decks_borrow(both, "deck/.heard/9", b, on_yes, NULL) && rmdir("deck/.heard") == 0 && files() <= 3 && had); }
     puts("songs to play: ok");
 
     /* answers that break off anywhere, or are nonsense, take nothing away */

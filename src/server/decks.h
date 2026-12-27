@@ -27,10 +27,18 @@ bool decks_forget(void);                     /* it has left the group: their son
 void decks_none(void);                       /* it is in no group. One of these two is said at the start */
 void decks_expect(void);                     /* it is in a group: there may be lists, which decks_look is going to read */
 bool decks_ready(void);                      /* they have been read, or it was said that there are none. Until then a print may be of a song that isn't known yet */
+#define DECKS_PATH 128
 bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there, or can it be woken (net/near.h)? */
 
+/* Lent songs for the workbench, apart from what the player wants (work/listener.h). Is the deck there now that has it? No deck is woken for this */
+bool     decks_here(uint32_t id);
+uint32_t decks_there(void);                  /* another number: one has come or gone */
+/* Fetches such a song's file, in the caller's task: to is the path without its ending, path gets the whole of it, and the caller deletes the file.
+ * Any task, but not more than two at a time: a deck answers three, and one is for playing. false: it didn't come, or on said to stop */
+#define DECKS_BORROW 2
+bool     decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *arg), void *arg);
+
 typedef enum { DECKS_COMING, DECKS_HERE, DECKS_GONE } decks_song_t;      /* GONE: nobody who has it answered */
-#define DECKS_PATH 128
 /* The player's: these two are wanted, the first one first; LIB_NONE: none. One that was GONE is tried again. Ones that aren't lent are left out */
 void         decks_want(uint32_t now, uint32_t next);
 decks_song_t decks_song(uint32_t id, char path[DECKS_PATH]);              /* path: only if it is HERE */

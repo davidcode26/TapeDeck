@@ -1,5 +1,6 @@
 #include "audiofiles/pcm_conv.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,6 +22,7 @@ struct pconv {
 };
 
 static float s_h[HALF];
+static atomic_bool s_designed;               /* two may begin at once: both work out the same */
 
 static float bessel0(float x)
 {
@@ -31,7 +33,7 @@ static float bessel0(float x)
 
 static void design(void)
 {
-    if (s_h[0] != 0.0f) return;
+    if (s_designed) return;
     const float beta = 7.86f, mid = TAPS / 2;
     float h[HALF], sum = 0;
     for (int i = 0; i < HALF; i++) {
@@ -40,7 +42,8 @@ static void design(void)
         h[i] = sinf((float)M_PI * n / 2) / ((float)M_PI * n) * w;
         sum += 2 * h[i];
     }
-    for (int i = HALF - 1; i >= 0; i--) s_h[i] = h[i] * 0.5f / sum;      /* s_h[0] last: it says "ready" */
+    for (int i = HALF - 1; i >= 0; i--) s_h[i] = h[i] * 0.5f / sum;
+    s_designed = true;
 }
 
 static size_t halve(float *b, size_t phase, float *x, size_t n)

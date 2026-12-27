@@ -17,7 +17,6 @@
 static const char *TAG = "hearing";
 enum { DIM = 512 };
 static MLModel *s_model;
-static MLMultiArray *s_in;
 static NSString *s_in_name, *s_out_name;
 static NSData *s_ear;                                        /* the mean, and then the base */
 static songparts_model_t s_m;
@@ -68,11 +67,13 @@ static bool hear(void *arg, const float *spectrum, float *vector)
 {
     @autoreleasepool {
         NSError *e = nil;
-        [s_in getMutableBytesWithHandler:^(void *to, NSInteger size, NSArray<NSNumber *> *strides) {
+        MLMultiArray *a = [[MLMultiArray alloc] initWithShape:@[@1, @(SONGPARTS_FRAMES), @(SONGPARTS_BANDS)] dataType:MLMultiArrayDataTypeFloat32 error:&e];      /* each call its own: several songs are heard at a time */
+        if (!a) return false;
+        [a getMutableBytesWithHandler:^(void *to, NSInteger size, NSArray<NSNumber *> *strides) {
             const NSInteger row = strides[1].integerValue;
             for (int i = 0; i < SONGPARTS_FRAMES; i++) memcpy((float *)to + i * row, spectrum + i * SONGPARTS_BANDS, SONGPARTS_BANDS * sizeof(float));
         }];
-        id<MLFeatureProvider> in = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{ s_in_name: s_in } error:&e];
+        id<MLFeatureProvider> in = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{ s_in_name: a } error:&e];
         MLMultiArray *out = in ? [[s_model predictionFromFeatures:in error:&e] featureValueForName:s_out_name].multiArrayValue : nil;
         if (out.count != DIM) { ESP_LOGW(TAG, "the model gives nothing: %s", e.localizedDescription.UTF8String ?: "?"); return false; }
         const MLMultiArrayDataType kind = out.dataType;
@@ -99,8 +100,7 @@ const songparts_model_t *hearing_open(void)
         if (at && s_ear.length == (1 + SONGPARTS_SOUND) * DIM * sizeof(float)) s_model = [MLModel modelWithContentsOfURL:at configuration:c error:&e];
         s_in_name = s_model.modelDescription.inputDescriptionsByName.allKeys.firstObject;
         s_out_name = s_model.modelDescription.outputDescriptionsByName.allKeys.firstObject;
-        s_in = s_model ? [[MLMultiArray alloc] initWithShape:@[@1, @(SONGPARTS_FRAMES), @(SONGPARTS_BANDS)] dataType:MLMultiArrayDataTypeFloat32 error:&e] : nil;
-        if (!s_in || !s_in_name || !s_out_name) {
+        if (!s_model || !s_in_name || !s_out_name) {
             ESP_LOGE(TAG, "the model doesn't open: %s", e.localizedDescription.UTF8String ?: "a file is missing");
             hearing_close();
             return NULL;
@@ -110,4 +110,13 @@ const songparts_model_t *hearing_open(void)
     }
     return &s_m;
 }
-void hearing_close(void) { s_model = nil; s_in = nil; s_ear = nil; s_in_name = s_out_name = nil; }
+/* Measured on a Mac with an M4 Pro: 1 at a time 70 songs a minute, 2: 110, 4: 150, 6: 175, 8 and 12: 180. A phone would only get hot */
+int hearing_at_once(void)
+{
+#if TARGET_OS_IPHONE
+    return 1;
+#else
+    return HEARING_MOST;
+#endif
+}
+void hearing_close(void) { s_model = nil; s_ear = nil; s_in_name = s_out_name = nil; }

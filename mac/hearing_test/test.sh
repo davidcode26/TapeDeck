@@ -1,5 +1,5 @@
 #!/bin/sh
-# What songs sound like, with the model: sh mac/hearing_test/test.sh [-o FOLDER] [SONG ...]      (after a build of the Mac app with a model in it; without
+# What songs sound like, with the model: sh mac/hearing_test/test.sh [-j] [-o FOLDER] [SONG ...]      (after a build of the Mac app with a model in it; without
 # songs: those that the app brings along). Plays nothing
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

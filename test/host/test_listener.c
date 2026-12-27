@@ -5,9 +5,13 @@
 #include "lib/sounds.h"
 #include "lib/tags.h"
 #include "songparts/record.h"
+#include "server/decks.h"
 #include "work/hearing.h"
 #include "work/listener.h"
 #include "work/render.h"
+#include "fake.h"
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,12 +20,37 @@
 #include <unistd.h>
 #define OK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
-static int s_songs, s_read, s_opened, s_ready = 1, s_works = 1, s_left = -1; static uint32_t s_added;
+static int s_songs; static _Atomic int s_read, s_now_read, s_most, s_opened, s_ready = 1, s_works = 1; static int s_left = -1; static uint32_t s_added;
 static bool s_scanning;
+/* another deck's songs: ids from LENT on, the same songs as the numbers S_FROM and so on would have here */
+enum { LENT = 1000000 };
+static int s_lent, s_from; static _Atomic int s_here, s_borrowed, s_borrowing, s_borrow_most, s_wont;
+uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { if (from < LENT) from = LENT; if (from >= LENT + (uint32_t)s_lent) return LIB_NONE; *file = 0; *ms = 60000; return from; }
+bool     library_lent(uint32_t id) { return id >= LENT; }
+bool     decks_here(uint32_t id) { return library_lent(id) && s_here; }
+uint32_t decks_there(void) { return (uint32_t)s_here; }
+bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *), void *arg)
+{
+    const int n = ++s_borrowing; if (n > s_borrow_most) s_borrow_most = n;
+    usleep(300);
+    bool ok = s_here && !s_wont && on(arg);
+    if (ok) { snprintf(path, DECKS_PATH, "%s.%u", to, (unsigned)(id - LENT) + (unsigned)s_from); FILE *f = fopen(path, "wb"); OK(f); fclose(f); s_borrowed++; }
+    s_borrowing--;
+    return ok;
+}
+/* whoever is woken wakes all: each looks whether there is something for it */
+static pthread_mutex_t s_nm = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t s_nc = PTHREAD_COND_INITIALIZER; static int s_notes;
+void xTaskNotifyGive(TaskHandle_t t) { (void)t; pthread_mutex_lock(&s_nm); s_notes++; pthread_cond_broadcast(&s_nc); pthread_mutex_unlock(&s_nm); }
+uint32_t ulTaskNotifyTake(int clear, TickType_t w)
+{
+    static _Thread_local int seen; (void)clear; (void)w;
+    pthread_mutex_lock(&s_nm); while (seen == s_notes) pthread_cond_wait(&s_nc, &s_nm); seen = s_notes; pthread_mutex_unlock(&s_nm);
+    return 1;
+}
 static int s_lacks = -1;                     /* of a group: every seventh isn't on this device */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { while (s_lacks >= 0 && from % 7 == (uint32_t)s_lacks) from++; if (from >= (uint32_t)s_songs) return LIB_NONE; *file = 1000 + from; *ms = 60000; return from; }
 uint32_t library_files_between(uint32_t a, uint32_t b) { const uint32_t n = (uint32_t)s_songs; return (b < n ? b : n) - (a < n ? a : n); }
-uint64_t library_song_key(uint32_t id) { return (1000 + (uint64_t)id) * 0x9e3779b97f4a7c15u; }
+uint64_t library_song_key(uint32_t id) { if (id >= LENT) id = id - LENT + (uint32_t)s_from; return (1000 + (uint64_t)id) * 0x9e3779b97f4a7c15u; }
 uint64_t library_song_now(uint64_t key) { return key; }
 uint32_t library_of_file(uint64_t file) { return file >= 1000 && file < 1000 + (uint64_t)s_songs ? (uint32_t)(file - 1000) : LIB_NONE; }
 const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return ""; }
@@ -32,8 +61,12 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void
 {
     *out = NULL;
     for (int i = 0; i < 20; i++) if (!tick(ctx, 0)) return RN_STOPPED;
-    s_read++;
-    if (atoi(in) % 10 == 9) return RN_ERR_CODEC;
+    const int n = ++s_now_read; if (n > s_most) s_most = n;
+    const char *name = strrchr(in, '.');                     /* a borrowed one: its number is behind the point, and the file is there */
+    usleep(name ? 2000 : 100);                               /* and it takes longer than fetching it */
+    if (name) OK(access(in, R_OK) == 0);
+    s_now_read--; s_read++;
+    if (atoi(name ? name + 1 : in) % 10 == 9) return RN_ERR_CODEC;
     *out = malloc(1);
     return RN_OK;
 }
@@ -41,7 +74,7 @@ void songparts_destroy(songparts_t *s) { free(s); }
 uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *size)
 {
     (void)s;
-    static float x[SONGPARTS_SOUND]; float v[2];
+    float x[SONGPARTS_SOUND] = { 0 }; float v[2];
     for (int i = 0; i < 5; i++) if (!m->hear(m->arg, x, v)) return NULL;
     for (int i = 0; i < SONGPARTS_SOUND; i++) x[i] = TAG_WAY[TAG_RULE[tags_find("Mood/Sad")].way][i];
     const songparts_part_t p = { .to = 60 };
@@ -50,10 +83,11 @@ uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *
 static bool hear(void *arg, const float *s, float *v) { (void)arg; (void)s; v[0] = 1; return s_works; }
 bool hearing_ready(void) { return s_ready; }
 const songparts_model_t *hearing_open(void) { static const songparts_model_t m = { .hear = hear, .dim = 2, .version = TAG_MODEL }; s_opened = 1; return &m; }
-void hearing_close(void) { s_opened = 0; }
-static int64_t s_now; int64_t esp_timer_get_time(void) { return s_now += 1000; }
+void hearing_close(void) { OK(!s_now_read); s_opened = 0; }
+static int s_at_once = 1; int hearing_at_once(void) { return s_at_once; }
+static _Atomic int64_t s_now; int64_t esp_timer_get_time(void) { return s_now += 1000; }
 static bool on(void *ctx) { (void)ctx; return s_left < 0 || s_left-- > 0; }
-static int go(void) { int n = 0; while (listener_work(on, NULL)) OK(++n < 5000); return n; }
+static int go(void) { int n = 0; while (listener_work(on, NULL)) OK(++n < 100000); return n; }
 static uint32_t sad(void) { const int t = tags_find("Mood/Sad"); uint32_t n; free(fits_find(&t, 1, &n)); return n; }
 
 /* Three devices listen at the same time, and what they have written is passed on now and then: hardly anything is listened to twice */
@@ -69,7 +103,8 @@ static void device(int d, int in, int out)
         const int until = s_read + 10 + 8 * d;               /* one is faster than another. In a real library even less is done between two exchanges */
         s_now += 11 * 60 * 1000000ll; sounds_arrived();
         while (s_read < until && listener_work(on, NULL)) {}
-        OK(write(out, &s_read, sizeof s_read) == sizeof s_read);
+        while (s_now_read) usleep(100);
+        const int k = s_read; OK(write(out, &k, sizeof k) == sizeof k);
     }
     s_now += 11 * 60 * 1000000ll; sounds_arrived(); const int was = s_read; go();
     OK(s_read == was && fits_count() == sad() && fits_count() > GROUP * 6 / 7 * 9 / 10 - 5);        /* all of them are in its tables, whoever listened */
@@ -95,6 +130,24 @@ static void group(void)
     for (int d = 0; d < DEVS; d++) { int st; OK(write(in[d][1], "", 1) == 1); OK(waitpid(pid[d], &st, 0) == pid[d] && !st); }
 }
 
+/* Songs of another deck, several at a time */
+static void lending(void)
+{
+    uint32_t done, all; int was = s_read, had = 1300;
+    s_songs = had; s_at_once = 6; s_from = 1200; s_lent = 600; s_most = 0;           /* 100 of its songs are here as well */
+    s_here = 0; s_added++; s_works = 1; go(); OK(s_read == was && listener_count(&done, &all) && done == all);      /* it is away: they don't count */
+    s_here = 1; go(); OK(s_read == was + 500 && s_borrowed == 500 && listener_count(&done, &all) && done == 1800 && all == 1800);
+    printf("lent songs: up to %d at a time, %d fetched at a time\n", s_most, s_borrow_most);
+    OK(s_most > 2 && s_borrow_most <= DECKS_BORROW && sounds_open(TD_ROOT) && sounds_count() == 1800); sounds_close();
+    OK(rmdir(TD_ROOT "/.heard") == 0 && !mkdir(TD_ROOT "/.heard", 0775));              /* nothing is left of the files */
+    /* they don't come: not again at once, but later. And it goes away in the middle */
+    s_lent = 700; s_wont = 1; s_here = 3; was = s_read; go(); go(); OK(s_read == was); s_wont = 0; go(); OK(s_read == was); s_now += 11 * 60 * 1000000ll;
+    while (s_read < was + 30) OK(listener_work(on, NULL)); s_here = 0; go(); OK(s_read < was + 50 && listener_count(&done, &all) && done == all && all < 1900); s_here = 1; go(); OK(s_read == was + 100);
+    /* unplugged in the middle: those at hand are finished, and no more are begun */
+    s_lent = 900; s_here = 3; was = s_read; while (s_read < was + 30) OK(listener_work(on, NULL)); s_ready = 0; go(); OK(s_read < was + 50 && !s_opened); s_ready = 1; go(); s_now += 11 * 60 * 1000000ll; go(); OK(s_read == was + 200);      /* one that was broken off comes later */
+    s_lent = s_here = 0; s_at_once = 1;
+}
+
 int main(void)
 {
     group();
@@ -109,7 +162,8 @@ int main(void)
     const int was = s_read; go(); go(); OK(s_read == was);                             /* each once */
     s_songs = 70; s_added = 10; s_ready = 0; go(); OK(s_read == was && fits_count() == 54); s_ready = 1; go(); OK(s_read == was + 10 && fits_count() == 63 && sad() == 63);
     s_songs = 1300; go(); OK(s_read == was + 1240 && fits_count() == 1170 && sounds_open(TD_ROOT) && sounds_count() == 1300); sounds_close();
+    lending();
     /* the model fails: it is left alone, and the song isn't written down as one without a sound */
-    s_songs = 1301; s_works = 0; go(); go(); OK(s_read == was + 1241 && !listener_count(&done, &all) && sounds_open(TD_ROOT) && !sounds_has(library_song_key(1300), TAG_MODEL, NULL));
+    s_songs = 2200; s_works = 0; const int then = s_read; go(); go(); OK(s_read == then + 1 && !listener_count(&done, &all) && sounds_open(TD_ROOT) && !sounds_has(library_song_key(2199), TAG_MODEL, NULL));
     printf("listener: OK\n"); return 0;
 }

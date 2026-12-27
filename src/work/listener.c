@@ -5,27 +5,41 @@
 #include "lib/sounds.h"
 #include "lib/tags.h"
 #include "rec/recorder.h"
+#include "server/decks.h"
 #include "work/hearing.h"
 #include "work/render.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+#include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static const char *TAG = "listener";
 #define MANY     500                                         /* so many new songs, and the tables take them in already */
 #define LOOK_US  (10 * 60 * 1000000ll)                       /* what others send is looked at so often at most */
 
-typedef struct { uint64_t turn; uint32_t id; } todo_t;
+#define BORROWED TD_ROOT "/.heard"                           /* files of songs that another deck has, only while they are listened to */
+#define STACK    (16 * 1024)
+#ifndef WAIT_MS
+#define WAIT_MS  20
+#endif
+
+typedef struct { uint64_t turn; uint32_t id; bool known; } todo_t;
 typedef struct { uint32_t files, added, removed; } lib_t;    /* another one, and the library has changed */
 static struct {
     bool      begun, broken;
-    todo_t   *todo;                                          /* the songs still to be listened to; those before at are done */
+    todo_t   *todo;                                          /* the songs still to be listened to; those before at are done, or worked on */
     uint32_t  n, at;
-    bool      listed;
+    bool      listed, missed;                                /* missed: some couldn't be had, but perhaps later */
     lib_t     of;                                            /* what that list was made of */
+    uint32_t  there;
+    int64_t   made;
     bool      filled;
     lib_t     with;                                          /* and the tables; count: with so many records */
     uint32_t  count;
@@ -33,10 +47,26 @@ static struct {
     uint64_t  others;
     int64_t   looked;
     uint32_t  heard;
-    int64_t   spent;
+    int64_t   since;
 } l;
 static _Atomic uint32_t s_done, s_all;
 static _Atomic bool s_listens;
+
+/* Several songs at a time, each with a task of its own. All else is the workbench's: it hands out the songs, and writes down what they sound like */
+typedef enum { FREE, BUSY, DONE } state_t;
+typedef enum { KEEP, LATER, NO_MODEL } end_t;                /* KEEP: also that there is nothing to be heard. LATER: it may go better another time */
+typedef struct {
+    _Atomic int state;
+    TaskHandle_t task;
+    uint32_t id;
+    uint64_t song;
+    const songparts_model_t *m;
+    end_t    end;
+    uint8_t *rec;
+    size_t   size;
+} ear_t;
+static ear_t s_ear[HEARING_MOST];
+static _Atomic int s_borrows;
 
 bool listener_count(uint32_t *done, uint32_t *all)
 {
@@ -46,6 +76,8 @@ bool listener_count(uint32_t *done, uint32_t *all)
     return s_listens && *all;
 }
 static bool same(lib_t a, lib_t b) { return a.files == b.files && a.added == b.added && a.removed == b.removed; }
+static int  busy(void) { int n = 0; for (int i = 0; i < HEARING_MOST; i++) n += s_ear[i].state != FREE; return n; }
+static void count(void) { s_done = s_all - (l.n - l.at) - (uint32_t)busy(); }
 
 /* Each song has the devices that listen in an order of its own, which all of them work out alike from the IDs of the song and of the devices. A device
  * first does the songs that have it in front, then those that have it second, and so on. So what a slow one, or one that isn't there, leaves is shared
@@ -58,81 +90,151 @@ static uint64_t turn(uint64_t song, const uint64_t *who, int n, int me)
     for (int i = 0; i < n; i++) { const uint64_t m = mix(song ^ who[i]); if (m > most) most = m; before += m > mine; }
     return before << 56 | (before ? most : ~most) >> 8;
 }
-static int by_turn(const void *a, const void *b) { const uint64_t x = ((const todo_t *)a)->turn, y = ((const todo_t *)b)->turn; return (x > y) - (x < y); }
+static int by_turn(const void *a, const void *b) { const uint64_t x = ((const todo_t *)a)->turn, y = ((const todo_t *)b)->turn; return x != y ? (x > y) - (x < y) : (((const todo_t *)a)->id > ((const todo_t *)b)->id) - (((const todo_t *)a)->id < ((const todo_t *)b)->id); }
 
-/* What is still to be listened to. false: no memory, or stopped */
+/* What is still to be listened to: the songs of the card, and those of a deck that is there now. A song that is on both is taken from the card, whose
+ * IDs are smaller. false: no memory, or stopped */
 static bool list(lib_t now, bool (*on)(void *), void *ctx)
 {
-    todo_t *todo = malloc((now.files + 1) * sizeof *todo);
-    uint32_t n = 0, all = 0, id, ms;
+    uint32_t cap = now.files + 1024, n = 0, id, ms;
+    todo_t *todo = malloc(cap * sizeof *todo);
     uint64_t file, who[SOUNDS_DEVICES];
     int me = 0;
     const int devices = sounds_devices(who, &me);
+    bool missed = false;
+    l.there = decks_there();
+    for (int lent = 0; lent < 2; lent++)
+        for (uint32_t from = 0; todo && (id = lent ? library_lent_next(from, &file, &ms) : library_next_file(from, &file, &ms)) != LIB_NONE; from = id + 1) {
+            if (n % 256 == 0 && !on(ctx)) { free(todo); return false; }
+            const uint64_t song = library_song_key(id);
+            if (!song) continue;
+            const bool known = sounds_has(song, TAG_MODEL, NULL);
+            if (lent && !known && !decks_here(id)) { missed = true; continue; }
+            if (n == cap) {
+                todo_t *more = realloc(todo, (cap *= 2) * sizeof *todo);
+                if (!more) { free(todo); return false; }
+                todo = more;
+            }
+            todo[n++] = (todo_t){ turn(song, who, devices, me), id, known };
+        }
     if (!todo) return false;
-    for (uint32_t from = 0; n < now.files && (id = library_next_file(from, &file, &ms)) != LIB_NONE; from = id + 1) {
-        const uint64_t song = library_song_key(id);
-        if (++all % 256 == 0 && !on(ctx)) { free(todo); return false; }
-        if (song && !sounds_has(song, TAG_MODEL, NULL)) todo[n++] = (todo_t){ turn(song, who, devices, me), id };
-    }
     qsort(todo, n, sizeof *todo, by_turn);
+    uint32_t all = 0, left = 0;
+    uint64_t before = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const todo_t t = todo[i];
+        const bool again = i && t.turn == before;            /* the same song in another file */
+        before = t.turn;
+        if (again) continue;
+        all++;
+        if (!t.known) todo[left++] = t;
+    }
     free(l.todo);
     l.todo = todo;
-    l.n = n;
+    l.n = left;
     l.at = 0;
     l.of = now;
+    l.made = esp_timer_get_time();
+    l.missed = missed;
     l.listed = true;
     s_all = all;
-    s_done = all - n;
+    count();
     s_listens = true;
     return true;
 }
-static void next(void) { l.at++; s_done = s_all - (l.n - l.at); }
 
-typedef struct { bool (*on)(void *); void *ctx; const songparts_model_t *m; bool stopped; } ear_t;
-static bool tick(void *ctx, uint32_t permille) { (void)permille; const ear_t *e = ctx; return e->on(e->ctx); }
-static bool hear(void *arg, const float *spectrum, float *vector)
+/* ---- one song, in a task of its own ---- */
+static bool tick(void *ctx, uint32_t permille) { (void)ctx; (void)permille; return true; }
+static bool go_on(void *arg) { (void)arg; return hearing_ready(); }
+static bool borrow(ear_t *e, char path[DECKS_PATH])
 {
-    ear_t *e = arg;
-    if (!e->on(e->ctx)) { e->stopped = true; return false; }
-    return e->m->hear(e->m->arg, spectrum, vector);
+    char to[DECKS_PATH];
+    snprintf(to, sizeof to, BORROWED "/%d", (int)(e - s_ear));
+    while (atomic_fetch_add(&s_borrows, 1) >= DECKS_BORROW) { atomic_fetch_sub(&s_borrows, 1); vTaskDelay(pdMS_TO_TICKS(WAIT_MS)); }
+    const bool ok = decks_borrow(e->id, to, path, go_on, NULL);
+    atomic_fetch_sub(&s_borrows, 1);
+    return ok;
 }
-
-static void give_up(void) { l.broken = true; s_listens = false; }
-static void listen(uint32_t id, uint64_t song, ear_t *e)
+static void listen(ear_t *e)
 {
     char path[256];
-    if (!*library_path(id, path)) { next(); return; }        /* it was deleted meanwhile */
-    if (!(e->m = hearing_open())) { give_up(); return; }
-    const int64_t t = esp_timer_get_time();
+    const bool lent = library_lent(e->id);
+    e->rec = NULL;
+    e->size = 0;
+    e->end = LATER;
+    if (lent ? !borrow(e, path) : !*library_path(e->id, path)) return;
     songparts_t *s = NULL;
-    const rn_result_t rc = render_sound(path, &s, tick, e);
-    if (rc == RN_STOPPED) return;
-    uint8_t *rec = NULL;
-    size_t size = 0;
-    if (rc == RN_OK) {
-        songparts_model_t m = *e->m;
-        m.hear = hear;
-        m.arg = e;
-        rec = songparts_describe(s, &m, &size);
-    }
+    const rn_result_t rc = render_sound(path, &s, tick, NULL);
+    if (lent) remove(path);
+    if (rc == RN_OK) e->rec = songparts_describe(s, e->m, &e->size);
     songparts_destroy(s);
-    if (e->stopped) { free(rec); return; }
-    if (rc == RN_OK && !rec) { ESP_LOGE(TAG, "the model doesn't work; not again before the next start"); give_up(); return; }
-    if (rec || rc == RN_ERR_CODEC || rc == RN_ERR_KIND) {    /* anything else may go better another time */
-        if (sounds_add(song, 0, TAG_MODEL, rec, size)) { l.heard++; l.spent += esp_timer_get_time() - t; }
-        else ESP_LOGW(TAG, "%s: what it sounds like wasn't kept", path);
+    if (rc == RN_OK) e->end = e->rec ? KEEP : NO_MODEL;
+    else if (rc == RN_ERR_CODEC || rc == RN_ERR_KIND) e->end = KEEP;
+}
+static void ear_task(void *arg)
+{
+    ear_t *e = arg;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        if (e->state != BUSY) continue;
+        listen(e);
+        e->state = DONE;
     }
-    free(rec);
-    next();
+}
+
+/* ---- the workbench's part ---- */
+static void give_up(void) { l.broken = true; s_listens = false; }
+static void collect(void)                                    /* sounds are open */
+{
+    for (int i = 0; i < HEARING_MOST; i++) {
+        ear_t *e = &s_ear[i];
+        if (e->state != DONE) continue;
+        if (e->end == NO_MODEL && !l.broken) { ESP_LOGE(TAG, "the model doesn't work; not again before the next start"); give_up(); }
+        else if (e->end == LATER) l.missed = true;
+        else if (e->end == KEEP) {
+            if (sounds_add(e->song, 0, TAG_MODEL, e->rec, e->size)) l.heard++;
+            else ESP_LOGW(TAG, "%u: what it sounds like wasn't kept", (unsigned)e->id);
+        }
+        free(e->rec);
+        e->rec = NULL;
+        e->state = FREE;
+    }
+    count();
+}
+/* false: enough for now, there may be a message */
+static bool hand_out(void)
+{
+    const int most = hearing_at_once();
+    int looked = 0;
+    for (int i = 0; i < most && i < HEARING_MOST; i++) {
+        ear_t *e = &s_ear[i];
+        for (; e->state == FREE && l.at < l.n; l.at++) {
+            const uint32_t id = l.todo[l.at].id;
+            const uint64_t song = library_song_key(id);
+            bool skip = !song || sounds_has(song, TAG_MODEL, NULL);              /* it is gone, or somebody else has listened to it */
+            for (int k = 0; k < HEARING_MOST; k++) skip |= s_ear[k].state != FREE && s_ear[k].song == song;
+            if (!skip && library_lent(id) && !decks_here(id)) skip = l.missed = true;
+            if (skip) { if (++looked == 1024) { count(); return false; } continue; }
+            if (!(e->m = hearing_open())) { give_up(); return true; }
+            if (!e->task && xTaskCreatePinnedToCoreWithCaps(ear_task, "ear_song", STACK, e, 1, &e->task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { e->task = NULL; return true; }
+            if (!l.since) l.since = esp_timer_get_time();
+            e->id = id;
+            e->song = song;
+            e->state = BUSY;
+            xTaskNotifyGive(e->task);
+        }
+    }
+    count();
+    return true;
 }
 
 static void close_up(void)
 {
     hearing_close();
     sounds_close();
-    if (l.heard) ESP_LOGI(TAG, "%u songs listened to, %u ms each", (unsigned)l.heard, (unsigned)(l.spent / 1000 / l.heard));
+    if (l.heard) ESP_LOGI(TAG, "%u songs listened to, %u ms each", (unsigned)l.heard, (unsigned)((esp_timer_get_time() - l.since) / 1000 / l.heard));
     l.heard = 0;
-    l.spent = 0;
+    l.since = 0;
 }
 
 static void begin(void)
@@ -140,12 +242,19 @@ static void begin(void)
     char p[200];
     fits_init(TD_ROOT);
     if (device_dir(TD_ROOT, p, sizeof p - 12)) { strcat(p, "/sounds.bin"); remove(p); }       /* of the first day, 2026-12-26: under IDs that no other device knows */
+    mkdir(BORROWED, 0775);
+    for (bool any = true; any;) {                            /* of the last time; one by one, as a folder that changes while it is read may leave some out */
+        DIR *d = opendir(BORROWED);
+        p[0] = 0;
+        for (struct dirent *e; d && !p[0] && (e = readdir(d));) if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) snprintf(p, sizeof p, BORROWED "/%.60s", e->d_name);
+        if (d) closedir(d);
+        any = p[0] && remove(p) == 0;
+    }
     l.begun = true;
 }
 
 bool listener_work(bool (*on)(void *), void *ctx)
 {
-    ear_t e = { .on = on, .ctx = ctx };
     lib_status_t st;
     library_status(&st);
     if (st.scanning) return false;
@@ -153,27 +262,31 @@ bool listener_work(bool (*on)(void *), void *ctx)
 
     const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed };
     const bool ready = !l.broken && hearing_ready();
+    const int64_t t0 = esp_timer_get_time();
     const uint32_t came = sounds_arrivals();
-    if (came != l.arrivals && (!l.looked || esp_timer_get_time() - l.looked > LOOK_US)) {
+    if (came != l.arrivals && (!l.looked || t0 - l.looked > LOOK_US)) {
         const uint64_t others = sounds_others(TD_ROOT);
         l.arrivals = came;
-        l.looked = esp_timer_get_time();
+        l.looked = t0;
         if (others != l.others) { l.others = others; sounds_close(); l.listed = l.filled = false; }        /* read again, with theirs */
     }
-    const bool more = ready && (!l.listed || l.at < l.n || !same(l.of, now));
-    if (!more && l.filled && same(l.with, now) && (!l.heard || sounds_count() == l.count)) { close_up(); return false; }
+    if (l.listed && l.at == l.n && (!same(l.of, now) || l.there != decks_there() || (l.missed && t0 - l.made > LOOK_US))) l.listed = false;
+    const bool more = ready && (!l.listed || l.at < l.n);
+    if (!more && !busy() && l.filled && same(l.with, now) && (!l.heard || sounds_count() == l.count)) { close_up(); return false; }
 
     if (!sounds_open(TD_ROOT)) return false;
-    if (more) {
-        if ((!l.listed || l.at == l.n) && !list(now, on, ctx)) return !on(ctx);
-        for (int k = 0; l.at < l.n; k++) {
-            const uint64_t song = library_song_key(l.todo[l.at].id);
-            if (song && !sounds_has(song, TAG_MODEL, NULL)) break;
-            if (k == 1024) return true;                      /* there may be a message */
-            next();                                          /* it is gone, or another file of it was listened to */
-        }
-        if (l.at < l.n && sounds_count() < l.count + MANY) { listen(l.todo[l.at].id, library_song_key(l.todo[l.at].id), &e); return true; }
+    collect();
+    if (more && !l.broken) {
+        if (!l.listed && !list(now, on, ctx)) return !on(ctx);
+        if (sounds_count() < l.count + MANY && !hand_out()) return true;
     }
+    for (int i = 0; busy(); i++) {                           /* until one is done, or there is a message; the songs go on meanwhile */
+        bool done = i == 1000 / WAIT_MS || !on(ctx);
+        for (int k = 0; k < HEARING_MOST; k++) done |= s_ear[k].state == DONE;
+        if (done) break;
+        vTaskDelay(pdMS_TO_TICKS(WAIT_MS));
+    }
+    if (busy() && sounds_count() < l.count + MANY) return true;
 
     const int64_t t = esp_timer_get_time();
     (void)t;                                                 /* where nothing is logged */
@@ -185,7 +298,7 @@ bool listener_work(bool (*on)(void *), void *ctx)
     l.filled = true;
     l.with = now;
     l.count = sounds_count();
-    if (ready && l.listed && l.at < l.n) return true;        /* on with the next one */
+    if (busy() || (ready && !l.broken && l.listed && l.at < l.n)) return true;               /* on with the next ones */
     close_up();
     return false;
 }

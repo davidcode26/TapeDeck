@@ -574,11 +574,13 @@ bool decks_forget(void)
 }
 
 /* ---- a song's file ---- */
-typedef struct { air_t air; FILE *f; char url[AIR_URL], track[SONG_ID_TEXT]; uint64_t got; uint8_t first[64]; size_t n_first; bool bad, begun; } get_t;
+typedef struct { air_t air; FILE *f; char url[AIR_URL], track[SONG_ID_TEXT]; uint64_t got; uint8_t first[64]; size_t n_first; bool bad, begun;
+                 char part[DECKS_PATH]; bool (*on)(void *arg); void *arg; } get_t;       /* on: not the player's; who asks for it says how long */
 
 static bool wanted(void *arg)
 {
     const get_t *g = arg;
+    if (g->on) return !g->bad && g->on(g->arg);
     lock();
     bool is = !strcmp(s_want[0], g->track);
     if (!is && !strcmp(s_want[1], g->track)) {               /* the next one, unless the first one still has to come */
@@ -593,7 +595,7 @@ static void on_file(void *ctx, const uint8_t *d, size_t n)
     get_t *g = ctx;
     if (!g->begun) {                         /* from the beginning after all? */
         g->begun = true;
-        if (g->got && !g->air.partial) { g->got = 0; g->n_first = 0; fclose(g->f); if (!(g->f = fopen(DIR_LENT "/.part", "wb"))) g->bad = true; }
+        if (g->got && !g->air.partial) { g->got = 0; g->n_first = 0; fclose(g->f); if (!(g->f = fopen(g->part, "wb"))) g->bad = true; }
     }
     for (size_t i = 0; i < n && g->n_first < sizeof g->first; i++) g->first[g->n_first++] = d[i];
     if (!g->bad && g->f && fwrite(d, 1, n, g->f) != n) g->bad = true;
@@ -606,7 +608,7 @@ static bool get_from(get_t *g, const group_peer_t *p, const char *pass)
     g->got = 0;
     g->n_first = 0;
     g->bad = false;
-    if (!p->music || !(g->f = fopen(DIR_LENT "/.part", "wb"))) return false;
+    if (!p->music || !(g->f = fopen(g->part, "wb"))) return false;
     setvbuf(g->f, NULL, _IOFBF, 32768);
     bool ok = false;
     for (int i = 0; i < TRIES && !ok && wanted(g); i++) {
@@ -639,6 +641,17 @@ static void slot(const char *track, decks_song_t state, const char *path)       
     h->used = ++s_used;
 }
 
+/* It has come: from .part to its name, with the ending that fits what is in it */
+static bool put_there(get_t *g, uint8_t format, const char *to, char path[DECKS_PATH])
+{
+    const char *end = sub_file_ext(sub_file_kind(g->first, g->n_first));
+    if (*end == '.') end++;
+    if (!*end) end = format == MF_SCAPE ? "scape" : format == MF_VORBIS ? "ogg" : format == MF_MP3 ? "mp3" : "";
+    if (!*end || snprintf(path, DECKS_PATH, "%s.%s", to, end) >= DECKS_PATH) return false;
+    remove(path);
+    return rename(g->part, path) == 0;
+}
+
 static bool fetch_song(const char *track)
 {
     get_t *g = heap_caps_calloc(1, sizeof *g, MALLOC_CAP_SPIRAM);
@@ -650,6 +663,7 @@ static bool fetch_song(const char *track)
     group_awake(600);
     if (g && t && id != LIB_NONE && library_get(id, t)) {
         snprintf(g->track, sizeof g->track, "%s", track);
+        snprintf(g->part, sizeof g->part, DIR_LENT "/.part");
         if (board_sd_space(&all, &left) && left < t->size + ROOM_MIN) ESP_LOGW(TAG, "the card is full");
         else for (int round = 0; round < 2 && !ok && wanted(g); round++) {
             const uint32_t looks = s_looks;
@@ -683,20 +697,46 @@ static bool fetch_song(const char *track)
         }
     }
     const bool still = g && wanted(g);
-    char path[DECKS_PATH] = "";
-    if (ok) {
-        const char *end = sub_file_ext(sub_file_kind(g->first, g->n_first));
-        if (*end == '.') end++;
-        if (!*end) end = t->format == MF_SCAPE ? "scape" : t->format == MF_VORBIS ? "ogg" : t->format == MF_MP3 ? "mp3" : "";
-        snprintf(path, sizeof path, DIR_LENT "/%s.%s", track, end);
-        remove(path);
-        ok = *end && rename(DIR_LENT "/.part", path) == 0;
-    }
+    char path[DECKS_PATH] = "", to[DECKS_PATH];
+    snprintf(to, sizeof to, DIR_LENT "/%s", track);
+    ok = ok && put_there(g, t->format, to, path);
     if (!ok) remove(DIR_LENT "/.part");
     lock();
     if (ok || still) slot(track, ok ? DECKS_HERE : DECKS_GONE, ok ? path : "");
     unlock();
     ESP_LOGI(TAG, "%s: %s", track, ok ? "here" : still ? "nobody has it now" : "not wanted any more");
+    free(t);
+    heap_caps_free(g);
+    return ok;
+}
+
+uint32_t decks_there(void) { return s_there; }
+bool     decks_here(uint32_t id)
+{
+    const uint32_t by = library_served_by(id);
+    return by && by <= LIB_DECKS && s_there >> (by - 1) & 1;
+}
+bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *arg), void *arg)
+{
+    if (!s_lock || !decks_here(id)) return false;
+    get_t *g = heap_caps_calloc(1, sizeof *g, MALLOC_CAP_SPIRAM);
+    lib_track_t *t = malloc(sizeof *t);
+    const char *name = s_dev[library_served_by(id) - 1];
+    uint64_t all, left;
+    bool ok = false;
+    if (g && t && library_get(id, t) && library_track(id, g->track) && snprintf(g->part, sizeof g->part, "%s.part", to) < (int)sizeof g->part
+        && !(board_sd_space(&all, &left) && left < t->size + ROOM_MIN)) {
+        group_peer_t p = { 0 };
+        char pass[OWN_PASS];
+        lock();
+        for (int i = 0; i < s_n; i++) if (!strcmp(s_peer[i].name, name)) p = s_peer[i];
+        memcpy(pass, s_pass, sizeof pass);
+        unlock();
+        g->on = on;
+        g->arg = arg;
+        ok = p.music && get_from(g, &p, pass) && put_there(g, t->format, to, path);
+        if (!ok) remove(g->part);
+    }
     free(t);
     heap_caps_free(g);
     return ok;
