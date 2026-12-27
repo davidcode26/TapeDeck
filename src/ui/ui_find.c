@@ -412,8 +412,7 @@ static lv_obj_t *word(lv_obj_t *p, int h, const char *t, bool on, lv_event_cb_t 
     }
     return o;
 }
-/* the same with the icon of a kind of filter before the words */
-static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on, lv_event_cb_t cb, void *arg)
+static lv_obj_t *kind_icon(lv_obj_t *p, int kind, lv_color_t c)
 {
     static const uint8_t is[FK_KINDS] = {
         [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
@@ -421,10 +420,16 @@ static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on,
         [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
-    lv_obj_t *o = word(p, h, t, on, cb, arg), *l = lv_obj_get_child(o, 0), *i = lv_image_create(o);
+    lv_obj_t *i = lv_image_create(p);
     lv_image_set_src(i, &ui_icons[is[kind]]);
-    lv_obj_set_style_image_recolor(i, on && cb ? C_FACE : cb ? C_AMBER : C_MUTED, 0);
+    lv_obj_set_style_image_recolor(i, c, 0);
     lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
+    return i;
+}
+/* the same with the icon of a kind of filter before the words */
+static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on, lv_event_cb_t cb, void *arg)
+{
+    lv_obj_t *o = word(p, h, t, on, cb, arg), *l = lv_obj_get_child(o, 0), *i = kind_icon(o, kind, on && cb ? C_FACE : cb ? C_AMBER : C_MUTED);
     lv_obj_align(i, LV_ALIGN_LEFT_MID, 9, 0);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 33, 0);
     int32_t w = lv_obj_get_style_width(o, 0) + 21;
@@ -854,7 +859,9 @@ static int32_t make_head(row_t *r, int x, int w)
     if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    up_text(n, 2, 5, tw - 4, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
+    const int in = g->top || lone ? 28 : 2;                  /* the icon of its kind is before the name */
+    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), 2, 5 + (lv_font_get_line_height(F20) - ui_icons[0].header.h) / 2);
+    up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
