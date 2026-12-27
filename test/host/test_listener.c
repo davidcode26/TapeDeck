@@ -53,6 +53,7 @@ uint32_t library_files_between(uint32_t a, uint32_t b) { const uint32_t n = (uin
 uint64_t library_song_key(uint32_t id) { if (id >= LENT) id = id - LENT + (uint32_t)s_from; return (1000 + (uint64_t)id) * 0x9e3779b97f4a7c15u; }
 uint64_t library_song_now(uint64_t key) { return key; }
 uint32_t library_of_file(uint64_t file) { return file >= 1000 && file < 1000 + (uint64_t)s_songs ? (uint32_t)(file - 1000) : LIB_NONE; }
+void library_of_files(const uint64_t *f, uint32_t n, uint32_t *id) { for (uint32_t i = 0; i < n; i++) id[i] = library_of_file(f[i]); }
 const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; return ""; }
 const char *library_path(uint32_t id, char *out) { snprintf(out, 256, "%u", (unsigned)id); return out; }
 void library_status(lib_status_t *st) { *st = (lib_status_t){ .whole = true, .scanning = s_scanning, .added = s_added }; }

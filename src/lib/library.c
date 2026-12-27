@@ -2624,6 +2624,36 @@ uint32_t library_of_song(uint64_t key)
 }
 uint64_t library_song_now(uint64_t key) { LOCK(); const same_t *x = same_of(key); if (x) key = song_of(&x->to); UNLOCK(); return key; }
 uint32_t library_of_file(uint64_t file) { LOCK(); const uint32_t id = file ? find_file(file) : LIB_NONE; UNLOCK(); return id; }
+static void file_waits(uint32_t id, const uint64_t *file, uint32_t n, uint32_t *ids)
+{
+    const uint64_t f = E(id)->flags & F_DEAD ? 0 : waiting_file(id);
+    uint32_t lo = 0, hi = n;
+    if (!f) return;
+    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (file[mid] < f) lo = mid + 1; else hi = mid; }
+    for (; lo < n && file[lo] == f; lo++) if (ids[lo] == LIB_NONE || (id < SERVED_ID && ids[lo] >= SERVED_ID)) ids[lo] = id;
+}
+void library_of_files(const uint64_t *file, uint32_t n, uint32_t *ids)
+{
+    many_reads(true);
+    for (uint32_t from = 0, k; from < n; from += k) {        /* a few at a time: others want the lock too */
+        k = n - from < 256 ? n - from : 256;
+        const uint64_t *f = file + from;
+        uint32_t *id = ids + from, at = 0;
+        LOCK();
+        for (uint32_t i = 0; i < k; i++) id[i] = LIB_NONE;
+        for (uint32_t i = 0; i < s_nx; i++) file_waits(s_sorted[i], f, k, id);
+        for (uint32_t i = 0; i < s_nbatch; i++) file_waits(s_batch[i].id, f, k, id);
+        TAKE(s_read);
+        flow_row_t r;
+        for (uint32_t i = 0; s_lists[BY_FILE] && i < k; i++) {
+            if (!f[i] || (id[i] != LIB_NONE && id[i] < SERVED_ID) || !flow_list_find(s_lists[BY_FILE], f[i], "", 0, &at)) continue;
+            for (; flow_list_at(s_lists[BY_FILE], at, &r) && r.key == f[i]; at++) if (listed(r.n)) { id[i] = r.n; break; }
+        }
+        GIVE(s_read);
+        UNLOCK();
+    }
+    many_reads(false);
+}
 bool library_one_song(uint64_t fa, uint64_t fb)
 {
     LOCK();

@@ -28,6 +28,8 @@ void library_reading(bool on) { (void)on; }
 uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
 uint64_t library_song_now(uint64_t key) { return key; }
 uint32_t library_of_file(uint64_t file) { const int k = k_of(file); return k < 0 ? LIB_NONE : (uint32_t)k + FIRST; }
+void library_of_files(const uint64_t *f, uint32_t n, uint32_t *id) { for (uint32_t i = 0; i < n; i++) { OK(!i || f[i] >= f[i - 1]); id[i] = library_of_file(f[i]); } }
+bool library_served(uint32_t id) { (void)id; return false; }
 uint32_t library_of_song(uint64_t key) { return library_of_file(key); }
 bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->plays = (int)id - FIRST == s_loved ? 9 : id - FIRST == 777 ? 4 : 1; return true; }
 uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); return id == FIRST + 33 ? 2 : 1; }

@@ -23,6 +23,7 @@ const char *library_text(uint32_t id, lib_text_t what) { return what == LIB_GENR
 uint64_t library_song_key(uint32_t id) { return file_of((int)id - 99); }                       /* one file each */
 static uint64_t s_was, s_is; uint64_t library_song_now(uint64_t key) { return key == s_was ? s_is : key; }      /* two that turned out to be one */
 uint32_t library_of_file(uint64_t file) { for (int k = 1; k <= s_songs; k++) if (file_of(k) == file) return s_gone[k] ? LIB_NONE : (uint32_t)k + 99; return LIB_NONE; }
+void library_of_files(const uint64_t *f, uint32_t n, uint32_t *id) { for (uint32_t i = 0; i < n; i++) { OK(!i || f[i] >= f[i - 1]); id[i] = library_of_file(f[i]); } }
 
 static uint32_t s_seed = 5; static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
 static int s_sad, s_bells, s_rock;

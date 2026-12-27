@@ -12,6 +12,8 @@
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
 static size_t heap(void) { malloc_statistics_t s; malloc_zone_statistics(NULL, &s); return s.size_in_use; }
 
+static int up(const void *a, const void *b) { const uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
+
 int main(int argc, char **argv)
 {
     if (argc != 2) return 2;
@@ -48,6 +50,21 @@ int main(int argc, char **argv)
         CHECK(total == 20000);
         free(seen);
         library_shelf_free(&s);
+    }
+    /* whose files these are: all at once as one by one, also those that are nobody's */
+    {
+        uint64_t *f = malloc(20100 * sizeof *f);
+        uint32_t *id = malloc(20100 * sizeof *id);
+        for (uint32_t i = 0; i < 20000; i++) f[i] = library_file_key(i);
+        for (uint32_t i = 20000; i < 20100; i++) f[i] = i < 20050 ? f[i - 20000] : i * 0x9e3779b97f4a7c15ull;
+        qsort(f, 20100, sizeof *f, up);
+        t0 = now(); library_of_files(f, 20100, id);
+        printf("whose files: %.1f ms\n", now() - t0);
+        uint32_t none = 0;
+        for (uint32_t i = 0; i < 20100; i++) { CHECK(id[i] == library_of_file(f[i])); none += id[i] == LIB_NONE; }
+        CHECK(none == 50);
+        free(f);
+        free(id);
     }
     /* one genre opened into albums, one album in track order */
     CHECK(library_shelf(LIB_BY_GENRE, NULL, 0, &s));

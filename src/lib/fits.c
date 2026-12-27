@@ -270,6 +270,25 @@ fits_hit_t *fits_find(const int *tags, int count, uint32_t *n)
 
 /* ---- column by column ---- */
 struct fits_look { uint32_t made, main, side, *id; tag_scale_t scale; };
+/* Whose files these are, in their order; r is sorted by file then. LIB_NONE also for what is in not_in, which is sorted */
+static bool ids_of(row_t *r, uint32_t n, const row_t *not_in, uint32_t nots, uint32_t *id)
+{
+    enum { SOME = 512 };
+    uint64_t *f = malloc(SOME * sizeof *f);
+    uint32_t *got = malloc(SOME * sizeof *got);
+    const bool ok = f && got;
+    for (uint32_t i = 0; i < n; i++) r[i].facts = i;         /* nobody asks for them any more: where it was */
+    if (n) qsort(r, n, sizeof *r, by_file);
+    for (uint32_t from = 0, k; ok && from < n; from += k) {
+        k = n - from < SOME ? n - from : SOME;
+        for (uint32_t i = 0; i < k; i++) f[i] = r[from + i].file;
+        library_of_files(f, k, got);
+        for (uint32_t i = 0; i < k; i++) id[r[from + i].facts] = has(not_in, nots, f[i]) ? LIB_NONE : got[i];
+    }
+    free(f);
+    free(got);
+    return ok;
+}
 fits_look_t *fits_look(void)
 {
     head_t *h = calloc(2, sizeof *h);
@@ -291,11 +310,7 @@ fits_look_t *fits_look(void)
     flow_grid_free(g);
     flow_grid_free(small);
     pthread_mutex_unlock(&s_lock);
-    if (ok) {
-        for (uint32_t i = 0; i < l->side; i++) l->id[l->main + i] = library_of_file(few[i].file);
-        if (few) qsort(few, l->side, sizeof *few, by_file);
-        for (uint32_t i = 0; i < l->main; i++) l->id[i] = has(few, l->side, big[i].file) ? LIB_NONE : library_of_file(big[i].file);
-    }
+    ok = ok && ids_of(few, l->side, NULL, 0, l->id + l->main) && ids_of(big, l->main, few, l->side, l->id);
     free(big);
     free(few);
     free(h);
@@ -304,7 +319,7 @@ fits_look_t *fits_look(void)
     return NULL;
 }
 void fits_look_done(fits_look_t *l) { if (l) free(l->id); free(l); }
-uint32_t fits_look_rows(const fits_look_t *l, const uint32_t **ids) { *ids = l->id; return l->main + l->side; }
+uint32_t *fits_look_rows(fits_look_t *l, uint32_t *rows) { uint32_t *id = l->id; l->id = NULL; *rows = l->main + l->side; return id; }
 const tag_scale_t *fits_look_scale(const fits_look_t *l) { return &l->scale; }
 bool fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx)
 {
