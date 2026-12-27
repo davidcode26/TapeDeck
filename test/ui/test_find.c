@@ -6,6 +6,7 @@
 #include "lib/tags.h"
 #include "songparts/record.h"
 #include "ui/ui_find.h"
+#include "src/core/lv_obj_private.h"
 #include <unistd.h>
 
 static bool yes(void *c) { (void)c; return true; }
@@ -88,10 +89,10 @@ int main(void)
 
     /* ---- a filter, and a list that has no end to ask for */
     tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Mood"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
-    OK(sees("Tune") && sees("SAVE") && sees("NEW") && sees("Parts"));
+    OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && sees("Parts"));
     const int before = objects(lv_screen_active()); int most = before;
     for (int i = 0; i < 14; i++) { swipe_by(-250); const int n = objects(lv_screen_active()); if (n > most) most = n; } run(1500);
-    printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && !sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
+    printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
     for (int i = 0; i < 20; i++) swipe_by(260); run(1500); OK(sees(LV_SYMBOL_PLUS "  ADD"));
 
     /* ---- divided: by artist, closed; opened by hand it stays so */
@@ -120,8 +121,11 @@ int main(void)
     tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
 
     /* ---- saved, used, deleted */
-    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text("SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("Bells Percussion, Soul"));
-    tap_text("NEW"); answers(); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
+    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED") && !sees("Bells Percussion, Soul"));
+    add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(sees("Bells Percussion, Soul, Sad"));
+    tap(240, 700); run(200); OK(!sees("Bells Percussion, Soul, Sad")); tap_text("SAVED"); tap(s_w - 36, box("Bells Percussion, Soul, Sad", false)->coords.y1 + 8); run(200); OK(sees("Delete this search?") && sees("Bells Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Soul, Sad") && sees("Bells Percussion, Soul"));      /* the others are still there */
+    tap(240, 700); run(200);
+    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
 
     /* ---- one album: its row, then its songs in their order without covers */
@@ -133,12 +137,12 @@ int main(void)
     tap_text("NEW"); answers(); add("Order by plays", NULL); shot("search_plays"); OK(sees("Order by plays") && sees("Tune"));
 
     /* ---- more about a song: its tags are filters; one of two values is enough; its album is a new search */
-    tap(s_w - 32, 292); answers(); shot("search_info"); OK(sees("SIMILAR") && sees("Album: Record") && box("Soul", false));
+    tap(s_w - 32, 242); answers(); shot("search_info"); OK(sees("SIMILAR") && sees("Album: Record") && box("Soul", false));
     tap_box("Soul", false); answers(); OK(sees("Order by plays") && sees("Songs whose files are labeled so"));
     tap_text("Soul"); answers(); shot("search_genres"); OK(sees("Rock") && sees("120") && sees("REMOVE")); tap_text("OR ANOTHER"); answers(); tap_text("Rock"); answers(); shot("search_or"); OK(sees("Soul or Rock or..."));
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
     tap_text(LV_SYMBOL_CLOSE); run(300); shot("search_ways"); OK(sees("GROUP BY") && sees("REMOVE")); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("By genre") && sees("Rock") && sees("120 songs") && sees("Other"));
-    tap(s_w - 32, 238); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 238); answers();
+    tap(s_w - 32, 188); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 188); answers();
 
     /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
     tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
@@ -158,7 +162,7 @@ int main(void)
     tap(358, 24); run(1500); OK(beside("Tune 251", "P"));
 
     /* ---- a saved one is deleted after a question */
-    tap_text("NEW"); answers(); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete Bells Percussion, Soul?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells")); free(filters_all(&n)); OK(!n);
+    tap_text("NEW"); answers(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
 
     tap_text("LIBRARY"); OK(posted(TD_EVT_UI_BROWSE)); ui_show_browse(); run(500); shot("search_left"); OK(s_w == W && sees("FILTER"));
     return done("find");

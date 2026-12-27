@@ -27,6 +27,7 @@
 #define C_PLAYS2 lv_color_hex(0x7A5418)                       /* and the part of it */
 #define F20    (&lv_font_montserrat_20)
 #define BAR_H  48
+#define HEAD_MOST (8 + 4 * 50)                                   /* four lines of filters */
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
 #define PLAY_H 52                                            /* the player */
@@ -108,6 +109,7 @@ static struct {
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
     int32_t   head_h;
+    lv_obj_t *shelf_b;
 
     search_t  now;
     search_t *old; int olds;                                 /* the last one last */
@@ -319,7 +321,7 @@ static void grown(group_t *g) { for (; g; g = g->up) measure(g); s.dirty = true;
 
 static int32_t top_of(const group_t *g)                      /* where it begins, from the top of all */
 {
-    int32_t y = s.head_h;
+    int32_t y = 0;
     if (g->top) { for (const group_t *t = s.tops; t < g; t++) y += t->h; return y; }
     if (g == &s.root) { for (int i = 0; i < s.ntops; i++) y += s.tops[i].h; return y; }
     y = top_of(g->up) + own_h(g->up);
@@ -909,7 +911,7 @@ static void rows(void)
     for (int go = 0; go < 4; go++) {                         /* once more if a row turned out higher than it was thought to be */
         const int32_t y0 = lv_obj_get_scroll_y(s.box);
         v = (view_t){ .lo = y0 - NEAR, .hi = y0 + lv_obj_get_height(s.box) + NEAR };
-        int32_t y = s.head_h;
+        int32_t y = 0;
         for (int i = 0; i < s.ntops; i++) { look_at(&v, &s.tops[i], y); y += s.tops[i].h; }
         if (!blank()) { look_at(&v, &s.root, y); y += s.root.h; }
         lv_obj_set_y(s.space, y + 8);
@@ -951,7 +953,7 @@ static item_t anchor(int32_t *off)
     item_t a = { .g = NULL };
     for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind != I_NOTE && s.row[i].is.y >= y && (!a.g || s.row[i].is.y < a.y)) a = s.row[i].is;
     *off = a.y - y;
-    if (y <= s.head_h) a.g = NULL;
+    if (y <= 0) a.g = NULL;
     return a;
 }
 static void hold(const item_t *a, int32_t off)
@@ -1265,19 +1267,11 @@ static void on_save(lv_event_t *e)
 }
 static void on_saved(lv_event_t *e)
 {
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    const int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
     find_term_t t[FIND_TERMS];
+    pan_close();
     const int n = i < s.sets ? finder_read(s.set[i], t) : 0;
     if (n) search(t, n, 0);
-}
-static void on_forget(lv_event_t *e)
-{
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    pan_close();
-    if (i < 0 || i >= s.sets) return;
-    filters_drop(s.set[i]);
-    shelf_read();
-    s.rebar = true;
 }
 static void saved_name(int i, char *b, size_t cap)
 {
@@ -1286,17 +1280,66 @@ static void saved_name(int i, char *b, size_t cap)
     if (n) terms_name(t, n, b, cap); else snprintf(b, cap, "Made with a later version");
     finder_drop(t, n);
 }
+static void on_forget(lv_event_t *e);
 static void on_forget_ask(lv_event_t *e)
 {
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    const int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
     char b[300], t[330];
     if (i >= s.sets) return;
     saved_name(i, b, sizeof b);
-    snprintf(t, sizeof t, "Delete %s?", b);
-    pan_open(t);
-    lv_obj_t *f = flex(s.pan, 14, 60, FW - 28, 10);
+    pan_open("Delete this search?");
+    ui_text(t, sizeof t, b);
+    lv_obj_t *l = up_text(s.pan, 14, 60, FW - 28, F14, C_TEXT, t);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(l, LV_SIZE_CONTENT);
+    lv_obj_update_layout(l);
+    lv_obj_t *f = flex(s.pan, 14, 76 + lv_obj_get_height(l), FW - 28, 10);
     word(f, 56, "DELETE", false, on_forget, (void *)(intptr_t)i);
     word(f, 56, "KEEP", false, on_forget, (void *)(intptr_t)-1);
+}
+/* They hang from their button, over the list: a tap beside them closes them */
+static void on_shelf(lv_event_t *e)
+{
+    (void)e;
+    char b[400], mine[FILTERS_TEXT] = "";
+    pan_close();
+    if (!s.sets || !s.shelf_b) return;
+    finder_write(s.now.t, s.now.n, mine, sizeof mine);
+    lv_area_t a;
+    lv_obj_update_layout(s.scr);
+    lv_obj_get_coords(s.shelf_b, &a);
+    s.pan = up_box(s.scr, 0, 0, FW, FH, C_FACE, 0);
+    lv_obj_set_style_bg_opa(s.pan, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(s.pan, true);
+    lv_obj_add_event_cb(s.pan, on_pan_close, LV_EVENT_CLICKED, NULL);
+    const int y = a.y2 + 3, most = FH - PLAY_H - y - 8, h = s.sets * 52 + 2;
+    lv_obj_t *l = up_box(s.pan, 8, y, FW - 16, h < most ? h : most, C_BAR, 4);
+    lv_obj_set_style_border_width(l, 1, 0);
+    lv_obj_set_style_border_color(l, C_AMBER3, 0);
+    lv_obj_set_clickable(l, true);
+    lv_obj_set_scrollable(l, true);
+    lv_obj_set_scroll_dir(l, LV_DIR_VER);
+    for (int i = 0; i < s.sets; i++) {
+        lv_obj_t *o = touch(l, 0, i * 52, FW - 18 - 56, 52, on_saved), *x = touch(l, FW - 18 - 56, i * 52, 56, 52, on_forget_ask);
+        const bool on = !strcmp(s.set[i], mine);
+        saved_name(i, b, sizeof b);
+        char n[400];
+        ui_text(n, sizeof n, b);
+        lv_obj_t *w = up_text(o, 14, 17, FW - 18 - 56 - 20, F14, on ? C_AMBER : C_TEXT, n);
+        lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(w, lv_font_get_line_height(F14));
+        lv_obj_center(up_text(x, 0, 0, 0, F14, C_AMBER, LV_SYMBOL_CLOSE));
+        lv_obj_set_user_data(o, (void *)(intptr_t)i);
+        lv_obj_set_user_data(x, (void *)(intptr_t)i);
+        if (i) up_box(l, 8, i * 52, FW - 34, 1, C_LINE, 0);
+    }
+}
+static void bar(void);
+static void on_forget(lv_event_t *e)
+{
+    const int i = (int)(intptr_t)lv_event_get_user_data(e);
+    if (i >= 0 && i < s.sets) { filters_drop(s.set[i]); shelf_read(); bar(); }
+    on_shelf(NULL);                                          /* the others, if there are any */
 }
 static void on_old(lv_event_t *e)
 {
@@ -1375,26 +1418,29 @@ static void bar(void)
         for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
         if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
     }
+    s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
     if (blank()) {
         lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, "Choose something from ADD to begin.");
         lv_obj_set_style_pad_top(l, 13, 0);
     }
-    for (int i = 0; i < s.sets; i++) {
-        saved_name(i, b + 6, sizeof b - 6);
-        memcpy(b, LV_SYMBOL_SAVE "   ", 6);
-        const size_t skip = strlen(LV_SYMBOL_SAVE) + 2;
-        memmove(b + skip, b + 6, strlen(b + 6) + 1);
-        lv_obj_t *o = up_box(s.head, 0, 0, 10, 42, C_FACE, 0), *w = word(o, 42, b, !strcmp(s.set[i], mine), on_saved, (void *)(intptr_t)i);
-        if (!i) lv_obj_set_flex_in_new_track(o, true);
-        lv_obj_set_style_border_color(w, C_LINE, 0);
-        lv_obj_update_layout(w);
-        const int32_t at = lv_obj_get_width(w);
-        lv_obj_t *x = up_button(o, at - 1, 0, 40, 42, LV_SYMBOL_CLOSE, NULL, on_forget_ask, (void *)(intptr_t)i);
-        lv_obj_set_style_border_color(x, C_LINE, 0);
-        lv_obj_set_width(o, at + 39);
-    }
+    lv_obj_set_height(s.head, LV_SIZE_CONTENT);
     lv_obj_update_layout(s.head);
-    s.head_h = lv_obj_get_height(s.head);
+    int32_t h = lv_obj_get_height(s.head);
+    if (h > HEAD_MOST) {                                     /* so many that little would be left of the list: they scroll by themselves */
+        lv_obj_set_height(s.head, h = HEAD_MOST);
+        lv_obj_update_layout(s.head);
+        lv_obj_scroll_to_y(s.head, LV_COORD_MAX, LV_ANIM_OFF);
+    }
+    const int32_t by = h - s.head_h, at = lv_obj_get_scroll_y(s.box);
+    s.head_h = h;
+    if (by) {
+        s.moving = true;
+        lv_obj_set_pos(s.box, 0, BAR_H + h);
+        lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - h);
+        lv_obj_update_layout(s.box);
+        if (at > 0) lv_obj_scroll_to_y(s.box, at + by > 0 ? at + by : 0, LV_ANIM_OFF);        /* what is in view stays where it is */
+        s.moving = false;
+    }
     lv_obj_set_hidden(s.back, !s.olds);
     for (int i = 0; i < 4; i++) lv_obj_set_hidden(s.tool[i], blank());
     up_lit(s.tool[2], s.follow_l, s.follow);
@@ -1642,8 +1688,7 @@ static void on_timer(lv_timer_t *t)
     if (here) { s.active = true; s.away = 0; }
     if (here) {
         bury();
-        int32_t dy;
-        if (s.rebar) { const item_t a = anchor(&dy); bar(); hold(&a, dy); }
+        if (s.rebar) bar();
         if (s.dirty) rows();
         if (s.reveal) reveal();
         const uint32_t g = thumbs_generation();
@@ -1729,8 +1774,10 @@ lv_obj_t *ui_find_create(void)
     lv_obj_add_event_cb(s.box, on_scroll, LV_EVENT_SCROLL, NULL);
     lv_obj_add_event_cb(s.box, on_scroll_begin, LV_EVENT_SCROLL_BEGIN, NULL);
     s.space = up_box(s.box, 0, 0, 1, 1, C_FACE, 0);
-    s.head = flex(s.box, 0, 0, FW, 8);
+    s.head = flex(s.scr, 0, BAR_H, FW, 8);                   /* the filters stay while the list scrolls */
     lv_obj_set_style_pad_all(s.head, 8, 0);
+    lv_obj_set_scrollable(s.head, true);
+    lv_obj_set_scroll_dir(s.head, LV_DIR_VER);
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     up_button(b, 8, 4, 94, 40, LV_SYMBOL_LEFT " LIBRARY", NULL, on_library, NULL);
