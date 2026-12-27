@@ -60,7 +60,8 @@ static void stop(void)
 
 static void note(const char *m) { if (mac_ready) ui_flash(m); }       /* started by iOS in the background, the deck may not be up */
 static CFAbsoluteTime s_scanned;
-static void scan(void) { if (mac_ready) { s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
+static bool s_new;                                      /* songs came since the library was told */
+static void scan(void) { if (mac_ready) { s_new = false; s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
 /* Asks iOS to start the app again for this when the iPhone is on the charger and has a network: when, and for how long, is its choice */
 static bool unprinted(void)                             /* songs wait for their AudioPrint, or to be listened to */
 {
@@ -154,6 +155,7 @@ static unsigned s_wait;                                 /* s: the next wait */
 #define WAIT_MOST 900
 static bool nap(unsigned s, const char *why)
 {
+    if (s_new) scan();                                  /* it may be long until the next song comes */
     char m[160];
     if (s < 120) snprintf(m, sizeof m, "%s. It tries again in %u seconds", why, s); else snprintf(m, sizeof m, "%s. It tries again in %u minutes", why, (s + 30) / 60);
     note(m);
@@ -233,7 +235,7 @@ static bool fetch(NSURL *u, NSString *to, NSString *name, bool *twice)
     }
     s_row = 0;
     s_wait = WAIT_FIRST;
-    if (song(to)) { s_songs++; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
+    if (song(to)) { s_songs++; s_new = true; if (CFAbsoluteTimeGetCurrent() - s_scanned > 120) scan(); }       /* what has come is in the library within two minutes */
     s_bytes += got;
     return true;
 }

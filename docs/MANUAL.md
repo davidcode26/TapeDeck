@@ -187,15 +187,17 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 |:---:|:---:|
 | ![The search screen, upright: Sad is chosen, the songs that fit are listed, and the parts of the one that plays are open as boxes A, B and A'](screens/search.png)<br>Sad songs, and the parts of the one that plays | ![The same by artist and album: Crew 06 is open and shows its two albums](screens/search-headings.png)<br>The same by artist, then album |
 
-- **ADD** chooses what to look for: *Album, Artist, Copy, Decade, Format, Genre, Instrument, Mood, Order by plays, Sound, Sound group, Style, Tempo, Track* (words of a title) or *Voice*. Several of them have to fit all at once. Tap a filter to change it: **AND ANOTHER** adds a second of the kind, and both have to fit; with **OR ANOTHER** either is enough.
+- **ADD** chooses what to look for: *Album, Artist, Copy, Decade, Format, Genre, Instrument, Mood, Newest first, Order by plays, Sound, Sound group, Style, Tempo, Track* (words of a title) or *Voice*. Several of them have to fit all at once. Tap a filter to change it: **AND ANOTHER** adds a second of the kind, and both have to fit; with **OR ANOTHER** either is enough.
 - **GROUP BY**, on the same page, divides the list into headings instead: by mood, by artist, by decade. Do it more than once and they stand in each other. **Copy** shows only songs you have more than once, with their files. **+/-** at the top opens all of it one step deeper with each tap, down to the parts of the songs, and then closes it again.
 - The **✕** of a filter takes it away, or turns it into a GROUP BY.
+- **A song of several artists** (*A feat. B*, *A vs B*, *A & B*) is found under each of them, and its **i** has a button for each. *A & B* and *A, B* are taken apart only if one of them has other songs of their own, so *Simon & Garfunkel* stay together. Whoever a title names, *(feat. C)* or *(D Remix)*, gets a button too, and so does everybody on an album in its **i**. A mix that has a name of its own, like *(Sunset Mix)*, can look like a person.
+- **Newest first** puts the songs that came last first; the songs of an album stay in its order. Songs that were there before Tape Deck first looked have no date and come after those.
 - **Order by plays** puts what you have played most first.
 - **Tap a song** to play it; its list goes on after it. The **play** key at the top plays everything that was found, and the round key on a heading only that. While it plays, the list goes along; move it with a finger and it stays where you put it, until you tap the **arrow** beside it. The parts of the song that plays, if they are open, go along sideways.
 - **Orange** names fit what you look for. The song that plays has a brown background, and so has the part of it that plays.
-- **Parts** opens the parts of a song: A, B, then A' where A comes back changed. Tap one to play from there. The letter in the bar at the bottom is the part that plays now: tap it for songs with a part that sounds like it.
+- The button with a **sound wave in three pieces** opens the parts of a song: A, B, then A' where A comes back changed. Tap one to play from there. The letter in the bar at the bottom is the part that plays now: tap it for songs with a part that sounds like it.
 - **i** says what is heard in a song, an album or whatever the heading is. Each word is a filter, and **SIMILAR** finds what sounds like it.
-- **SAVE** keeps a search. It is then in the list under **SAVED**, on all decks of the group; the **✕** there deletes it. The **bent arrow** at the top has the last 24 searches, as you left them. They and the search you are in are still there after a restart, on this deck only.
+- **SAVE** keeps a search, and how far you opened it with **+/-**. It is then in the list under **SAVED**, on all decks of the group; the **✕** there deletes it. The **bent arrow** at the top has the last 24 searches, as you left them. They and the search you are in are still there after a restart, on this deck only.
 
 ## Lyrics and karaoke
 

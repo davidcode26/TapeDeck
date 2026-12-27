@@ -13,7 +13,7 @@
 #include "songparts/songparts.h"
 
 typedef enum {
-    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_PLAYS, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE,
+    FK_ALBUM, FK_ARTIST, FK_COPY, FK_DECADE, FK_FORMAT, FK_GENRE, FK_GROUP, FK_INSTRUMENT, FK_MOOD, FK_ADDED, FK_PLAYS, FK_SOUND, FK_STYLE, FK_TEMPO, FK_TITLE, FK_VOICE,
     FK_CHOICES,                                              /* those above can be added by hand, and stand in the order of their names */
     FK_LIKE = FK_CHOICES, FK_PART, FK_NEAR_ARTIST, FK_NEAR_ALBUM,        /* what sounds like that song, part, artist, album */
     FK_KINDS
@@ -26,7 +26,8 @@ typedef enum {
 #define FIND_BY    '\x1d'
 #define FIND_WORDS '*'
 #define FIND_TERMS 16
-typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* text: NULL: divides. other: whatever has none of the values. FK_PLAYS never has any: it only orders */
+typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* text: NULL: divides. other: whatever has none of the values. FK_ADDED and FK_PLAYS never have any: they only order */
+#define FIND_ORDERS(kind) ((kind) == FK_ADDED || (kind) == FK_PLAYS)
 
 const char *finder_kind(find_kind_t k);                      /* "Instrument"; "Sound group" */
 void finder_name(const find_term_t *t, char *out, size_t cap);       /* "Lonely Sad or Calm", "Other", "by mood" */
@@ -72,7 +73,7 @@ find_part_t *finder_parts(finder_t *f, uint32_t song, const find_term_t *t, int 
 /* A, then A' and A'' where it comes back changed, then A3. up: what is raised, "" for most */
 void finder_letter(const songparts_part_t *p, char letter[4], char up[4]);
 
-/* What is heard in a song (t NULL), or in most songs of what the terms let through, the most common first: as terms with one value */
+/* What is heard in a song (t NULL), after its artists, each by itself, or in most songs of what the terms let through, the most common first: as terms with one value */
 find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int n, uint32_t *count);
 
 /* A song, or a part of it, as what others are to sound like. false: no memory */

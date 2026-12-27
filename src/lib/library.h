@@ -197,6 +197,10 @@ uint32_t library_find_track(const char *track);      /* the best file of the son
 /* dst was made from src and has just been added. same: only in another format, so it is the same song. Else another one */
 void     library_made_from(const char *dst, const char *src, bool same);
 /* ---- the prints of the songs (work/printer.h) ---- */
+/* When the files came, of those of which it is known: their IDs, going up, and for each a number that is larger for a later one.
+ * Reads all of songs.tsv. Both malloc'd, returns how many */
+uint32_t library_came(uint64_t **file, uint32_t **at);
+
 /* The next song on the card with an id from `from` on; no soundscapes. LIB_NONE: no more. Ids only grow, so going on from the last
  * one finds what came since */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms);

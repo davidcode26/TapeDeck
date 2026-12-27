@@ -29,6 +29,15 @@ uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
 uint64_t library_song_now(uint64_t key) { return key; }
 uint32_t library_of_file(uint64_t file) { const int k = k_of(file); return k < 0 ? LIB_NONE : (uint32_t)k + FIRST; }
 void library_of_files(const uint64_t *f, uint32_t n, uint32_t *id) { for (uint32_t i = 0; i < n; i++) { OK(!i || f[i] >= f[i - 1]); id[i] = library_of_file(f[i]); } }
+/* songs 1995 to 1999 came one after another, 40, 900 and 41 before; of the others nobody knows */
+uint32_t library_came(uint64_t **file, uint32_t **at)
+{
+    static const struct { int k; uint32_t at; } C[] = { { 1995, 9 * 1440 + 5 }, { 1996, 9 * 1440 + 6 }, { 1997, 9 * 1440 + 7 }, { 1998, 9 * 1440 + 8 }, { 1999, 9 * 1440 + 9 }, { 40, 3 * 1440 + 1 }, { 41, 3 * 1440 + 90 }, { 900, 3 * 1440 + 50 } };
+    enum { C_N = sizeof C / sizeof *C };
+    *file = malloc(C_N * 8); *at = malloc(C_N * 4);
+    for (int i = 0; i < C_N; i++) { int j = i; for (; j && (*file)[j - 1] > key_of(C[i].k); j--) { (*file)[j] = (*file)[j - 1]; (*at)[j] = (*at)[j - 1]; } (*file)[j] = key_of(C[i].k); (*at)[j] = C[i].at; }
+    return C_N;
+}
 bool library_served(uint32_t id) { (void)id; return false; }
 uint32_t library_of_song(uint64_t key) { return library_of_file(key); }
 bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->plays = (int)id - FIRST == s_loved ? 9 : id - FIRST == 777 ? 4 : 1; return true; }
@@ -70,8 +79,10 @@ int main(int argc, char **argv)
     char p[400]; snprintf(p, sizeof p, "%s/Tables", argv[1]); mkdir(p, 0775);
     snprintf(p, sizeof p, "%s/device.txt", argv[1]); FILE *df = fopen(p, "wb"); OK(df); fprintf(df, "dev-0\n"); fclose(df);
     s_sad = tags_find("Mood/Sad"); s_bells = tags_find("Instrument/Percussion/Bells"); s_talk = tags_find("Voice/Talking"); OK(s_talk >= 0 && s_sad >= 0 && s_bells >= 0);
-    for (int a = 0; a < N / 20; a++) snprintf(s_artist[a], sizeof *s_artist, a == 3 ? "The Lamps" : "Band %02d", a);
+    for (int a = 0; a < N / 20; a++) snprintf(s_artist[a], sizeof *s_artist, a == 3 ? "The Lamps" : a == 97 ? "Band 96 feat. Guest" : "Band %02d", a);
     for (int k = 0; k < N; k++) snprintf(s_title[k], sizeof *s_title, k % 50 ? "Song %d" : "Midnight %d", k);
+    static const char *const MIXED[] = { "Home (Album Version)", "Home (Lamp 69 Paper Express)", "Home (Lamp 69 Future Mix)", "Home (The Lark's Late Mix)", "Home (Tonwright Mix)", "Home (Band 05 Remix)", "Home (Live)" };
+    for (int i = 0; i < 7; i++) strcpy(s_title[610 + i], MIXED[i]);          /* an album of band 30 */
 
     /* nothing was listened to yet: names work, sounds find nothing */
     uint32_t n; uint32_t *id;
@@ -105,6 +116,32 @@ int main(int argc, char **argv)
     t[0] = term(FK_PLAYS, NULL); id = finder_songs(f, t, 1, &n); OK(id && n == N && id[0] == FIRST + (uint32_t)s_loved && id[1] == FIRST + 777 && id[2] == FIRST + 1500 && id[3] == FIRST); free(id);
     t[1] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 2, &n); OK(id && n == sad && id[0] == FIRST + (uint32_t)s_loved); free(id);
     find_head_t *h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n == 100 && !strcmp(h[0].term.text, s_artist[s_loved / 20]) && !strcmp(h[1].term.text, "Band 38")); finder_heads_free(h, n);
+
+    /* what came last first, then what nobody knows of; an album is in its own order */
+    t[0] = term(FK_ADDED, NULL); id = finder_songs(f, t, 1, &n); OK(id && n == N);
+    static const int NEW[] = { 1999, 1998, 1997, 1996, 1995, 41, 900, 40, 0, 1 };
+    for (int i = 0; i < 10; i++) OK(id[i] == FIRST + (uint32_t)NEW[i]);
+    free(id);
+    h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n == 100 && !strcmp(h[0].term.text, s_artist[99]) && !strcmp(h[1].term.text, s_artist[2]) && !strcmp(h[2].term.text, s_artist[45]) && !strcmp(h[3].term.text, s_artist[0])); finder_heads_free(h, n);
+
+    t[1] = term(FK_ALBUM, "Live\x1d" "Band 99"); id = finder_songs(f, t, 2, &n); OK(id && n && n % 10 == 0); for (uint32_t i = 1; i < 10; i++) OK(id[i] == id[0] + i); free(id);
+
+    /* a song of two artists is found by each of them, by both as they are written, and stands under both */
+    t[0] = term(FK_ARTIST, "Guest"); id = finder_songs(f, t, 1, &n); OK(id && n == 20 && id[0] == FIRST + 97 * 20); free(id);
+    t[0] = term(FK_ARTIST, "band 96"); id = finder_songs(f, t, 1, &n); OK(id && n == 40); free(id);
+    t[0] = term(FK_ARTIST, "Band 96 feat. Guest"); id = finder_songs(f, t, 1, &n); OK(id && n == 20); free(id);
+    h = finder_heads(f, NULL, 0, FK_ARTIST, &n); OK(h); uint32_t guest = 0, both = 0; for (uint32_t i = 0; i < n; i++) { if (!strcmp(h[i].term.text, "Guest")) guest = h[i].songs; if (!strcmp(h[i].term.text, "Band 96")) both = h[i].songs; OK(!strstr(h[i].term.text, "feat")); } OK(guest == 20 && both == 40); finder_heads_free(h, n);
+    /* who a title names: a button on the track and on the album, and the filter finds the song */
+    static const char *const ALL[] = { "Band 30", "Lamp 69", "The Lark", "Tonwright", "Band 05" };
+    char al[80]; snprintf(al, sizeof al, "%s\x1d" "Band 30", ALBUM[610 / 10 % 3]); t[0] = term(FK_ALBUM, al);
+    find_term_t *w0 = finder_about(f, LIB_NONE, t, 1, &n); OK(w0 && n >= 5); for (uint32_t i = 0; i < n; i++) OK((w0[i].kind == FK_ARTIST) == (i < 5) && (i >= 5 || !strcmp(w0[i].text, ALL[i]))); finder_drop(w0, (int)n); free(w0);
+    w0 = finder_about(f, FIRST + 611, NULL, 0, &n); OK(w0 && n >= 2 && !strcmp(w0[0].text, "Band 30") && !strcmp(w0[1].text, "Lamp 69") && w0[1].kind == FK_ARTIST && (n == 2 || w0[2].kind != FK_ARTIST)); finder_drop(w0, (int)n); free(w0);
+    w0 = finder_about(f, FIRST + 616, NULL, 0, &n); OK(w0 && n && w0[0].kind == FK_ARTIST && (n == 1 || w0[1].kind != FK_ARTIST)); finder_drop(w0, (int)n); free(w0);
+    t[0] = term(FK_ARTIST, "Lamp 69"); id = finder_songs(f, t, 1, &n); OK(id && n == 2 && id[0] == FIRST + 611 && id[1] == FIRST + 612); free(id);
+    t[0] = term(FK_ARTIST, "The Lark"); id = finder_songs(f, t, 1, &n); OK(id && n == 1 && id[0] == FIRST + 613); free(id);
+    t[0] = term(FK_ARTIST, "Band 05"); id = finder_songs(f, t, 1, &n); OK(id && n == 21); free(id);
+    find_value_t *of = finder_values(f, NULL, 0, FK_ARTIST, "gue", &n); OK(of && n == 1 && !strcmp(of[0].value, "Guest") && of[0].songs == 20); finder_values_free(of, n);
+    find_term_t *ab = finder_about(f, FIRST + 97 * 20, NULL, 0, &n); OK(ab && n >= 2 && ab[0].kind == FK_ARTIST && !strcmp(ab[0].text, "Band 96") && !strcmp(ab[1].text, "Guest")); finder_drop(ab, (int)n); free(ab);
 
     /* ---- headings: every song is under one, or under Other */
     static const find_kind_t BY[] = { FK_MOOD, FK_STYLE, FK_GENRE, FK_FORMAT, FK_DECADE, FK_GROUP, FK_INSTRUMENT };
@@ -152,7 +189,7 @@ int main(int argc, char **argv)
     h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n > 20); int one = 0, two = 0; for (int i = 0; i < 12; i++) { one += like((int)h[i].song - FIRST) == s_sad; two += like((int)h[i].song - FIRST) == s_talk; } OK(one > 3 && two > 3); finder_heads_free(h, n); finder_drop(t, 1);
 
     /* ---- what it is like */
-    find_term_t *w = finder_about(f, FIRST + 7, NULL, 0, &n); OK(w && n > 1 && w[0].kind == FK_GENRE); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_MOOD && !strcmp(w[i].text, "Sad"); OK(in); finder_drop(w, (int)n); free(w);
+    find_term_t *w = finder_about(f, FIRST + 7, NULL, 0, &n); OK(w && n > 2 && w[0].kind == FK_ARTIST && w[1].kind == FK_GENRE); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_MOOD && !strcmp(w[i].text, "Sad"); OK(in); finder_drop(w, (int)n); free(w);
     t[0] = term(FK_ARTIST, "Band 12"); w = finder_about(f, LIB_NONE, t, 1, &n); OK(w && n && !strcmp(w[0].text, "Trip Hop")); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_INSTRUMENT && !strcmp(w[i].text, "Percussion/Bells"); OK(in); finder_drop(w, (int)n); free(w);
 
     /* ---- what can be chosen */

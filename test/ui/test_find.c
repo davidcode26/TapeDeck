@@ -6,9 +6,19 @@
 #include "lib/tags.h"
 #include "songparts/record.h"
 #include "ui/ui_find.h"
+#include "ui/ui_icons.h"
 #include "src/core/lv_obj_private.h"
 #include <unistd.h>
 
+/* the uppermost button for parts that a finger gets to: it has a picture instead of a word */
+static void parts_look(lv_obj_t *o, lv_obj_t **best)
+{
+    if (lv_obj_is_hidden(o)) return;
+    if (lv_obj_check_type(o, &lv_image_class) && lv_image_get_src(o) == &ui_icons[UI_ICON_PARTS] && reached(o, false) && (!*best || lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(o))) < lv_obj_get_y(lv_obj_get_parent(lv_obj_get_parent(*best))))) *best = o;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) parts_look(lv_obj_get_child(o, (int32_t)i), best);
+}
+static lv_obj_t *parts_button(void) { lv_obj_t *b = NULL; lv_refr_now(NULL); parts_look(lv_screen_active(), &b); return b; }
+static void tap_parts(void) { lv_obj_t *b = parts_button(); NEED(b); tap_on(b); run(250); }
 static bool yes(void *c) { (void)c; return true; }
 static uint32_t s_seed = 7;
 static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
@@ -116,22 +126,22 @@ int main(int n_, char **v_)
 
     /* ---- a filter, and a list that has no end to ask for */
     tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Mood"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
-    OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && sees("Parts"));
+    OK(sees("Tune") && sees(LV_SYMBOL_SAVE "  SAVE") && !sees("SAVED") && sees("NEW") && parts_button());
     const int before = objects(lv_screen_active()); int most = before;
     for (int i = 0; i < 14; i++) { swipe_by(-250); const int n = objects(lv_screen_active()); if (n > most) most = n; } run(1500);
     printf("find: %d objects at first, %d at most\n", before, most); OK(most < before * 2 + 60 && sees(LV_SYMBOL_PLUS "  ADD")); shot("search_sad_further");
     for (int i = 0; i < 20; i++) swipe_by(260); run(1500); OK(sees(LV_SYMBOL_PLUS "  ADD"));
 
     /* ---- divided: by artist, closed; opened by hand it stays so */
-    add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !sees("Parts"));
-    tap_text("Tracks"); answers(); shot("search_artist_open"); OK(sees("Parts") && sees("Tune"));
+    add("Artist", "GROUP BY"); covers(); shot("search_artists"); OK(sees("Crew") && sees("Tracks") && sees("songs") && !parts_button());
+    tap_text("Tracks"); answers(); shot("search_artist_open"); OK(parts_button() && sees("Tune"));
     add("Album", "GROUP BY"); OK(sees("Albums") && earlier());
     tap_text("Albums"); answers(); shot("search_albums"); OK(sees("Record"));
     tap(159, 24); run(250); shot("search_earlier"); OK(sees("Sad, By artist")); tap_text("Sad, By artist"); answers(); OK(sees("Tune") && !sees("Albums"));      /* it is open again */
     tap(159, 24); run(250); tap_nth("Sad", 1); answers(); OK(sees("Tune") && !sees("By artist"));
 
     /* ---- parts: what is sad is orange, the other one small */
-    tap_text("Parts"); answers(); shot("search_parts"); OK(box("A", false) && box("B", false) && sees("'"));
+    tap_parts(); answers(); shot("search_parts"); OK(box("A", false) && box("B", false) && sees("'"));
     const td_list_req_t *l = WITH(td_list_req_t);
     s_last = -1; tap_box("B", false); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->start_ms == 8000 && l->n > 50 && l->first != LIB_NONE);
     const uint32_t id = l->first; char title[LIB_TITLE_MAX]; library_title(id, title);
@@ -154,6 +164,10 @@ int main(int n_, char **v_)
     tap(240, 700); run(200);
     tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
+    /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
+    tap_text("+/-"); answers(); OK(box("B", false)); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
+    n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 1 && strstr(set[0], ";Open=1")); free(set);
+    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells Percussion, Soul"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
 
     /* ---- one album: its row, then its songs in their order without covers */
     tap_text("NEW"); answers(); tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Album"); run(200); shot("search_typing");
@@ -170,6 +184,8 @@ int main(int n_, char **v_)
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
     tap_text(LV_SYMBOL_CLOSE); run(300); shot("search_ways"); OK(sees("GROUP BY") && sees("REMOVE")); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("By genre") && sees("Rock") && sees("120 songs") && sees("Other"));
     tap(s_w - 32, 188); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 188); answers();
+
+    tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
     /* ---- it goes along with what plays: into another heading, which opens; not after a finger has moved the list; its button leads back */
     tap(309, 24); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 260);
@@ -192,7 +208,7 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
 
     /* ---- what is there when the deck goes off */
-    add("Artist", "GROUP BY"); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_text("Parts"); answers(); shot("search_before2");
+    add("Artist", "GROUP BY"); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_parts(); answers(); shot("search_before2");
 
     tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); ui_show_deck_anim(); run(500); shot("search_left"); OK(s_w == 480 && sees("SEARCH"));
     ui_show_find(); run(400); ui_flash("3 songs added"); run(200); shot("search_note"); OK(sees("3 songs added")); run(6000); OK(!sees("3 songs added"));

@@ -167,9 +167,14 @@ cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT
    "$HERE/test_fits.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_fits"
 rm -rf "$OUT/fits"; mkdir -p "$OUT/fits"; "$OUT/test_fits" "$OUT/fits"; rm -rf "$OUT/fits"
 
+echo "== one artist line, several artists"
+cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/songid/include" \
+   "$HERE/test_joint.c" "$ROOT/src/lib/joint.c" "$ROOT/src/lib/credits.c" "$ROOT/components/songid/src/song_id.c" -o "$OUT/test_joint"
+"$OUT/test_joint"
+
 echo "== the search screen's questions: filters, headings, parts, what sounds like something"
 cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
-   "$HERE/test_finder.c" "$ROOT/src/lib/finder.c" "$ROOT/src/lib/search.c" "$ROOT/src/lib/tags_says.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_finder"
+   "$HERE/test_finder.c" "$ROOT/src/lib/finder.c" "$ROOT/src/lib/joint.c" "$ROOT/src/lib/credits.c" "$ROOT/src/lib/search.c" "$ROOT/src/lib/tags_says.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_finder"
 rm -rf "$OUT/finder"; mkdir -p "$OUT/finder"; "$OUT/test_finder" "$OUT/finder"; rm -rf "$OUT/finder"
 
 echo "== listening to the songs: each once, stopped at any moment, and with a model that fails"

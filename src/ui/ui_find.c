@@ -231,7 +231,7 @@ static void worker(void *arg)
 }
 
 /* ---- terms ---- */
-static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || k == FK_PLAYS; }                /* there is one of it at most */
+static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k); }                /* there is one of it at most */
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
 static bool exact(const find_term_t *t) { return t->text && !t->other && *t->text != FIND_WORDS && !several(t->text); }
@@ -347,7 +347,7 @@ static int path_of(const group_t *g, find_term_t *t)         /* not copied */
 {
     if (g->top) { t[0] = g->term; return 1; }
     int n = 0;
-    if (g == &s.root) { for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text || s.now.t[i].kind == FK_PLAYS) t[n++] = s.now.t[i]; return n; }
+    if (g == &s.root) { for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text || FIND_ORDERS(s.now.t[i].kind)) t[n++] = s.now.t[i]; return n; }
     n = path_of(g->up, t);
     if (n < TERMS) t[n++] = g->term;
     return n;
@@ -414,7 +414,7 @@ static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on,
 {
     static const uint8_t is[FK_KINDS] = {
         [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
-        [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_PLAYS] = UI_ICON_PLAYS,
+        [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_ADDED] = UI_ICON_DECADE, [FK_PLAYS] = UI_ICON_PLAYS,
         [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
@@ -504,7 +504,7 @@ static void begin(void)
     for (int i = 0; i < s.now.n; i++) {
         const find_term_t *t = &s.now.t[i];
         if (!t->text && t->kind == FK_COPY) copy = true;
-        else if (!t->text && t->kind != FK_PLAYS) s.by[s.nby++] = (find_kind_t)t->kind;
+        else if (!t->text && !FIND_ORDERS(t->kind)) s.by[s.nby++] = (find_kind_t)t->kind;
         if (t->kind == FK_ALBUM && exact(t)) whole++;
     }
     if (whole == 1 && !s.nby && !copy) { s.one = true; s.by[s.nby++] = FK_ALBUM; }
@@ -669,7 +669,7 @@ static void alike(find_term_t v)                             /* what sounds like
     find_term_t t[FIND_TERMS];
     int n = 1;
     t[0] = v;
-    for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && s.now.t[i].kind != FK_PLAYS && finder_copy(&t[n], &s.now.t[i])) n++;
+    for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && !FIND_ORDERS(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
     search(t, n, v.kind == FK_PART ? FIND_TERMS + 1 : 0);
 }
 
@@ -800,14 +800,6 @@ static bool of_song(uint32_t id, find_kind_t k, find_term_t *out)      /* its ar
     *out = (find_term_t){ (uint8_t)k, false, strdup(v) };
     return out->text != NULL;
 }
-static void on_artist(lv_event_t *e)
-{
-    const row_t *r = row_of(e);
-    find_term_t t;
-    if (!r || !of_song(r->id, FK_ARTIST, &t)) return;
-    add_term(&t);
-    finder_drop(&t, 1);
-}
 static void on_album(lv_event_t *e)                          /* by itself: a new search */
 {
     const row_t *r = row_of(e);
@@ -816,16 +808,17 @@ static void on_album(lv_event_t *e)                          /* by itself: a new
 }
 
 /* ---- making rows ---- */
-static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there)
+/* who: only the artists, or only the others */
+static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool who)
 {
     char b[330];
     if (!there) { up_text(f, 0, 0, 0, F14, C_MUTED, "Looking..."); return; }
-    for (uint32_t i = 0; i < n; i++) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
+    for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static const char *what_in(const group_t *g)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "Sounds", "Styles", "Tempos", "", "Voices" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "Sounds", "Styles", "Tempos", "", "Voices" };
     return g->term.kind == FK_COPY ? "Files" : leaf(g) ? "Tracks" : many[s.by[g->d + 1]];
 }
 static int32_t make_head(row_t *r, int x, int w)
@@ -866,7 +859,8 @@ static int32_t make_head(row_t *r, int x, int w)
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
     if (like_word(&g->term)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
-    tags(f, g->about, g->abouts, g->about_there);
+    if (g->about_there) tags(f, g->about, g->abouts, true, true);
+    tags(f, g->about, g->abouts, g->about_there, false);
     lv_obj_update_layout(f);
     return HEAD_H + lv_obj_get_height(f) + 8;
 }
@@ -917,7 +911,7 @@ static int32_t make_song(row_t *r, int x, int w)
     r->cover[1] = LIB_NONE;
     play_place(r, 5, cover, on_play);
     const char *name = library_text(r->id, LIB_ALBUM);
-    const int right = 124, tw = w - 60 - right;
+    const int right = 104, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_play);
     char t[LIB_TITLE_MAX + 200], b[LIB_TITLE_MAX + 260];
     lib_track_t *k = album || files ? malloc(sizeof *k) : NULL;
@@ -932,17 +926,22 @@ static int32_t make_song(row_t *r, int x, int w)
     ui_text(t, sizeof t, b);
     up_text(n, 2, 29, tw - 4, F14, C_MUTED, t);
     free(k);
-    lv_obj_t *l, *o = up_button(r->o, w - 122, 6, 74, 42, "Parts " LV_SYMBOL_DOWN, &l, on_info, (void *)1);
+    lv_obj_t *l, *o = up_button(r->o, w - 102, 6, 54, 42, LV_SYMBOL_DOWN, &l, on_info, (void *)1);
     up_lit(o, l, show == S_PARTS);
+    lv_obj_align(l, LV_ALIGN_RIGHT_MID, -7, 0);
+    o = lv_image_create(o);                                  /* a sound in pieces */
+    lv_image_set_src(o, &ui_icons[UI_ICON_PARTS]);
+    lv_obj_set_style_image_recolor(o, show == S_PARTS ? C_FACE : C_AMBER, 0);
+    lv_obj_set_style_image_recolor_opa(o, LV_OPA_COVER, 0);
+    lv_obj_align(o, LV_ALIGN_LEFT_MID, 9, 0);
     ui_details_button(r->o, w - 46, 6, 44, 42, show == S_INFO ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (show == S_PARTS) { boxes(r, d, out, w); return ROW_H + PART_H; }
     if (show != S_INFO) return ROW_H;
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
     kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
-    find_term_t v;
-    if (of_song(r->id, FK_ARTIST, &v)) { kind_word(f, 34, FK_ARTIST, v.text, false, chosen(&v) ? NULL : on_artist, NULL); finder_drop(&v, 1); }
+    if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
     if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
-    tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there);
+    tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there, false);
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
 }
@@ -1239,7 +1238,7 @@ static void choose(find_kind_t k, int term, bool either)
     *s.typed = 0;
     bool by = false;
     int bys = 0;
-    for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += s.now.t[i].kind != FK_PLAYS; by |= s.now.t[i].kind == k; }
+    for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += !FIND_ORDERS(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
     if (!by && k != FK_TITLE) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
     if (t && t->text) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
@@ -1288,7 +1287,7 @@ static void on_kind(lv_event_t *e)
 {
     const find_kind_t k = (find_kind_t)(intptr_t)lv_event_get_user_data(e);
     int at = -1;
-    if (k == FK_COPY || k == FK_PLAYS) {                     /* nothing to choose from: there or not */
+    if (k == FK_COPY || FIND_ORDERS(k)) {                     /* nothing to choose from: there or not */
         find_term_t t[FIND_TERMS];
         int n = 0;
         bool had = false;
@@ -1348,11 +1347,30 @@ static void on_ways(lv_event_t *e)                           /* the ✕ of a fil
 }
 
 /* ---- saved ones, earlier ones ---- */
+/* As text: the filters, and how far the list was opened with +/-, ";Open=2"; not if it was closed */
+#define OPEN ";Open="
+static bool set_write(char out[FILTERS_TEXT])
+{
+    if (!finder_write(s.now.t, s.now.n, out, FILTERS_TEXT - 12)) return false;
+    if (s.now.level > 0) snprintf(out + strlen(out), 12, OPEN "%d", s.now.level);
+    return true;
+}
+static size_t set_filters(const char *set) { const char *o = strstr(set, OPEN); return o ? (size_t)(o - set) : strlen(set); }      /* a ; within a value is written otherwise */
+static bool set_same(const char *a, const char *b) { const size_t n = set_filters(a); return n == set_filters(b) && !strncmp(a, b, n); }
+static int set_read(const char *set, find_term_t t[FIND_TERMS], int *level)
+{
+    char w[FILTERS_TEXT];
+    const size_t n = set_filters(set);
+    snprintf(w, sizeof w, "%.*s", (int)n, set);
+    const int l = set[n] ? atoi(set + n + strlen(OPEN)) : 0;
+    if (level) *level = l < 0 ? 0 : l > FIND_TERMS + 1 ? FIND_TERMS + 1 : l;
+    return finder_read(w, t);
+}
 static void on_save(lv_event_t *e)
 {
     (void)e;
     char t[FILTERS_TEXT];
-    if (finder_write(s.now.t, s.now.n, t, sizeof t)) filters_save(t);
+    if (set_write(t) && filters_save(t)) for (int i = 0; i < s.sets; i++) if (set_same(s.set[i], t) && strcmp(s.set[i], t)) filters_drop(s.set[i]);        /* the same, opened otherwise: this one takes its place */
     shelf_read();
     s.rebar = true;
 }
@@ -1361,13 +1379,14 @@ static void on_saved(lv_event_t *e)
     const int i = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_current_target_obj(e));
     find_term_t t[FIND_TERMS];
     pan_close();
-    const int n = i < s.sets ? finder_read(s.set[i], t) : 0;
-    if (n) search(t, n, 0);
+    int level = 0;
+    const int n = i < s.sets ? set_read(s.set[i], t, &level) : 0;
+    if (n) search(t, n, level);
 }
 static void saved_name(int i, char *b, size_t cap)
 {
     find_term_t t[FIND_TERMS];
-    const int n = finder_read(s.set[i], t);
+    const int n = set_read(s.set[i], t, NULL);
     if (n) terms_name(t, n, b, cap); else snprintf(b, cap, "Made with a later version");
     finder_drop(t, n);
 }
@@ -1395,7 +1414,7 @@ static void on_shelf(lv_event_t *e)
     char b[400], mine[FILTERS_TEXT] = "";
     pan_close();
     if (!s.sets || !s.shelf_b) return;
-    finder_write(s.now.t, s.now.n, mine, sizeof mine);
+    if (!set_write(mine)) *mine = 0;
     lv_area_t a;
     lv_obj_update_layout(s.scr);
     lv_obj_get_coords(s.shelf_b, &a);
@@ -1412,7 +1431,7 @@ static void on_shelf(lv_event_t *e)
     lv_obj_set_scroll_dir(l, LV_DIR_VER);
     for (int i = 0; i < s.sets; i++) {
         lv_obj_t *o = touch(l, 0, i * 52, FW - 18 - 56, 52, on_saved), *x = touch(l, FW - 18 - 56, i * 52, 56, 52, on_forget_ask);
-        const bool on = !strcmp(s.set[i], mine);
+        const bool on = set_same(s.set[i], mine);
         saved_name(i, b, sizeof b);
         char n[400];
         ui_text(n, sizeof n, b);
@@ -1505,7 +1524,7 @@ static void bar(void)
     word(s.head, 42, LV_SYMBOL_PLUS "  ADD", false, on_add, NULL);
     char mine[FILTERS_TEXT] = "";
     bool saved = false;
-    if (!blank() && finder_write(s.now.t, s.now.n, mine, sizeof mine)) {
+    if (!blank() && set_write(mine)) {
         for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
         if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
     }

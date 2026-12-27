@@ -2654,6 +2654,43 @@ void library_of_files(const uint64_t *file, uint32_t n, uint32_t *ids)
     }
     many_reads(false);
 }
+typedef struct { uint64_t file; uint32_t at; } came_t;
+static int came_first(const void *pa, const void *pb)
+{
+    const came_t *a = pa, *b = pb;
+    return a->file != b->file ? (a->file < b->file ? -1 : 1) : a->at < b->at ? -1 : a->at > b->at;
+}
+uint32_t library_came(uint64_t **file, uint32_t **at)
+{
+    *file = NULL;
+    *at = NULL;
+    char p[260], *line = malloc(SONGS_LINE), *f[11];
+    TAKE(s_file);
+    if (s_songs) fflush(s_songs);
+    FILE *in = line && s_index[0] && songs_name(p, sizeof p) ? fopen(p, "rb") : NULL;
+    GIVE(s_file);                                 /* it is only added to: the rest needs no lock */
+    if (in) setvbuf(in, NULL, _IOFBF, 16384);
+    came_t *c = NULL;
+    uint32_t n = 0, cap = 0, m = 0;
+    while (in && fgets(line, SONGS_LINE, in)) {
+        unsigned y, mo, d, h, mi;
+        if (!split(line, f) || sscanf(f[6], "%4u-%2u-%2uT%2u:%2u", &y, &mo, &d, &h, &mi) != 5 || y < 2000 || y > 4000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) continue;
+        if (n == cap) {
+            came_t *t = realloc(c, (cap = cap ? cap * 2 : 256) * sizeof *t);
+            if (!t) break;
+            c = t;
+        }
+        c[n++] = (came_t){ strtoull(f[0], NULL, 16), (((y - 2000) * 12 + mo - 1) * 31 + d - 1) * 1440 + h * 60 + mi + 1 };
+    }
+    if (in) fclose(in);
+    free(line);
+    if (n) qsort(c, n, sizeof *c, came_first);
+    *file = malloc((n + 1) * sizeof **file);
+    *at = malloc((n + 1) * sizeof **at);
+    for (uint32_t i = 0; *file && *at && i < n; i++) if (!i || c[i].file != c[i - 1].file) { (*file)[m] = c[i].file; (*at)[m++] = c[i].at; }      /* one that was moved has several lines: it came with the first */
+    free(c);
+    return m;
+}
 bool library_one_song(uint64_t fa, uint64_t fb)
 {
     LOCK();
