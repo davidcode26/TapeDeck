@@ -40,6 +40,7 @@ static void draw(CGContextRef c, CGRect at)
 }
 
 @implementation DeckView                                /* its bounds are the deck's pixels, however large it is */
+- (void)frame:(CADisplayLink *)l { (void)l; mac_frame(); }
 - (BOOL)isOpaque { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
 - (void)drawRect:(NSRect)r
@@ -460,6 +461,9 @@ int main(int argc, const char **argv)
         w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
         w.releasedWhenClosed = NO;
         w.contentView = s_view = [[DeckView alloc] initWithFrame:r];
+        CADisplayLink *l = [s_view displayLinkWithTarget:s_view selector:@selector(frame:)];       /* rests while the window can't be seen */
+        l.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+        [l addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
         [s_view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
         size_window();
         [w center];
