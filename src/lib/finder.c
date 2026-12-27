@@ -55,14 +55,14 @@ static bool value(const char **p, char *out, size_t cap)
     *p = end ? end + 1 : NULL;
     return true;
 }
-/* "Sad/Lonely": Lonely Sad */
+/* "Sad/Lonely": Lonely | Sad */
 static void value_name(int kind, const char *v, char *out, size_t cap)
 {
     const char *s = strchr(v, '/');
     if (similar(kind) && kind <= FK_PART) {                  /* key, title, part */
         const char *t = strchr(v, FIND_BY), *e = t ? strchr(t + 1, FIND_BY) : NULL;
         snprintf(out, cap, "%.*s", t ? e ? (int)(e - t - 1) : (int)strlen(t + 1) : 0, t ? t + 1 : "");
-    } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s %.*s", s + 1, (int)(s - v), v);
+    } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s | %.*s", s + 1, (int)(s - v), v);
     else if (FIND_TYPED(kind) || ((kind == FK_ARTIST || kind == FK_ALBUM) && *v == FIND_WORDS)) snprintf(out, cap, "\"%s\"", v + (*v == FIND_WORDS));
     else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
     if (!*out && cap > 8) strcpy(out, "No name");

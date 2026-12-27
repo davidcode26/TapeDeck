@@ -158,16 +158,16 @@ int main(int n_, char **v_)
     tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
 
     /* ---- saved, used, deleted */
-    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED") && !sees("Bells Percussion, Soul"));
-    add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(sees("Bells Percussion, Soul, Sad"));
-    tap(240, 700); run(200); OK(!sees("Bells Percussion, Soul, Sad")); tap_text("SAVED"); tap(s_w - 36, box("Bells Percussion, Soul, Sad", false)->coords.y1 + 8); run(200); OK(sees("Delete this search?") && sees("Bells Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Soul, Sad") && sees("Bells Percussion, Soul"));      /* the others are still there */
+    tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED") && !sees("Bells | Percussion, Soul"));
+    add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(sees("Bells | Percussion, Soul, Sad"));
+    tap(240, 700); run(200); OK(!sees("Bells | Percussion, Soul, Sad")); tap_text("SAVED"); tap(s_w - 36, box("Bells | Percussion, Soul, Sad", false)->coords.y1 + 8); run(200); OK(sees("Delete this search?") && sees("Bells | Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Soul, Sad") && sees("Bells | Percussion, Soul"));      /* the others are still there */
     tap(240, 700); run(200);
-    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells Percussion, Soul")); tap_text("Bells Percussion, Soul"); answers(); OK(sees("Tune"));
+    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion, Soul")); tap_text("Bells | Percussion, Soul"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
     tap_text("+/-"); answers(); OK(box("B", false)); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
     n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 1 && strstr(set[0], ";Open=1")); free(set);
-    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells Percussion, Soul"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
+    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion, Soul"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
 
     /* ---- one album: its row, then its songs in their order without covers */
     tap_text("NEW"); answers(); tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text("Album"); run(200); shot("search_typing");

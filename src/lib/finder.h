@@ -32,7 +32,7 @@ typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* 
 #define FIND_ORDERS(kind) ((kind) == FK_ADDED || (kind) == FK_PLAYS)
 
 const char *finder_kind(find_kind_t k);                      /* "Instrument"; "Sound group" */
-void finder_name(const find_term_t *t, char *out, size_t cap);       /* "Lonely Sad or Calm", "Other", "by mood" */
+void finder_name(const find_term_t *t, char *out, size_t cap);       /* "Lonely | Sad or Calm", "Other", "by mood" */
 void finder_says(const find_term_t *t, char *out, size_t cap);       /* what that means, in a sentence. "": nothing to say */
 bool finder_copy(find_term_t *to, const find_term_t *t);     /* the text is its own then. false: no memory */
 void finder_drop(find_term_t *t, int n);                     /* the texts */
