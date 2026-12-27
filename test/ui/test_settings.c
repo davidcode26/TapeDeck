@@ -169,13 +169,13 @@ static void about(void)
     lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));                 /* the licenses, further down */
     while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);
     bool lvgl = false, qr = false, font = false, ofl = false, whole = false, end = false, board = false;
-    for (int i = 0; i < 40 && lv_obj_get_scroll_bottom(page) > 0; i++) {
-        lv_obj_scroll_by_bounded(page, 0, -300, LV_ANIM_OFF); run(50);
+    for (int i = 0; i < 80 && lv_obj_get_scroll_bottom(page) > 0; i++) {
+        down(240, UI_UP_H - 60); drag(240, UI_UP_H - 460, 300); run(200); up(); run(50);           /* with a finger */
         if (i == 1) shot("licenses");
         lvgl |= sees("LVGL Kft"); qr |= sees("Nayuki"); font |= sees("Montserrat Project Authors"); ofl |= sees("SIL OPEN FONT LICENSE"); board |= sees("Bluedroid");
         whole |= sees("to do so, subject to the following conditions:"); end |= sees("OTHER DEALINGS IN THE FONT SOFTWARE");
     }
-    OK(lvgl && qr && font && ofl && whole && end && !board && lv_obj_get_scroll_bottom(page) <= 0);
+    OK(lvgl && qr && font && ofl && whole && end && !board && lv_obj_get_scroll_bottom(page) <= 0); run(1000); shot("licenses_end");
     tap_text("BACK"); run(300); OK(!sees("open source"));
     ui_about_open(lv_screen_active(), opened); run(300); OK(sees("open source")); tap_text("BACK"); run(300); OK(!sees("open source"));
 }

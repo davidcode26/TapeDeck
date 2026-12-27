@@ -65,6 +65,13 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
     up_text(bar, 132, 12, 0, &lv_font_montserrat_20, C_TEXT, "ABOUT");
     lv_obj_t *page = up_box(s_over, 0, 48, UI_UP_W, UI_UP_H - 48, C_FACE, 0);
     lv_obj_set_scrollable(page, true);
+    lv_obj_set_clickable(page, true);                   /* or a finger on it goes to what is behind, which doesn't scroll */
+    lv_obj_set_style_width(page, 4, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(page, 4, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(page, 2, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(page, C_AMBER3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(page, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_ON);
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     int y = 18;
     y = para(page, y, "WHAT IT DOES", "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
