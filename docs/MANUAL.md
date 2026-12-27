@@ -203,7 +203,7 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 - The **✕** of a filter takes it away, or turns it into a GROUP BY.
 - **Order by plays** puts what you have played most first.
 - **Tap a song** to play it; its list goes on after it. **PLAY** plays everything that was found, and the round key on a heading only that. While it plays, the list goes along; move it with a finger and it stays where you put it, until you tap the **arrow** beside PLAY.
-- **Orange** names fit what you look for. The song that plays has a white outline.
+- **Orange** names fit what you look for. The song that plays has a brown background, and so has the part of it that plays.
 - **Parts** opens the parts of a song: A, B, then A' where A comes back changed. Tap one to play from there. The letter in the bar at the bottom is the part that plays now: tap it for songs with a part that sounds like it.
 - **i** says what is heard in a song, an album or whatever the heading is. Each word is a filter, and **SIMILAR** finds what sounds like it.
 - **SAVE** keeps a search. It then stands under the filters, on all decks of the group. **EARLIER** has the last ones since the deck was started, as you left them.

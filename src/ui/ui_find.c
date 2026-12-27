@@ -16,13 +16,14 @@
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 
-#include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define F14    (up_font_14())
+#define C_PLAYS  lv_color_hex(0x4A3416)                       /* the row of the song that plays */
+#define C_PLAYS2 lv_color_hex(0x7A5418)                       /* and the part of it */
 #define F20    (&lv_font_montserrat_20)
 #define BAR_H  48
 #define FW     UI_UP_W                                       /* it is upright */
@@ -132,7 +133,7 @@ static struct {
     atomic_bool done;
     SemaphoreHandle_t go;
     TaskHandle_t task;
-    uint32_t  heard, thumb_gen, beat, away;
+    uint32_t  heard, thumb_gen, away;
 } s;
 
 static void choose(find_kind_t k, int term, bool either);
@@ -775,6 +776,7 @@ static void boxes(row_t *r, const drop_t *d, bool out, int w)
         lv_obj_remove_event_cb(b, on_part);
         lv_obj_add_event_cb(b, on_part, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_style_bg_color(b, gray ? C_ROW : C_FACE, 0);
+        lv_obj_set_style_bg_color(b, C_PLAYS2, LV_STATE_CHECKED);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_border_width(b, 1, 0);
         lv_obj_set_style_border_color(b, fit ? C_AMBER : C_LINE, 0);
@@ -794,6 +796,7 @@ static int32_t make_song(row_t *r, int x, int w)
     for (int i = 0; i < s.nby; i++) cover &= s.by[i] != FK_ALBUM;            /* it is on the album's row then */
     for (int i = 0; i < s.now.n; i++) filtered |= s.now.t[i].text != NULL;
     r->o = up_box(s.box, x, 0, w, ROW_H - 4, C_ROW, 6);
+    lv_obj_set_style_bg_color(r->o, C_PLAYS, LV_STATE_CHECKED);
     r->cover[0] = r->id;
     r->cover[1] = LIB_NONE;
     play_place(r, 5, cover, on_play);
@@ -834,21 +837,14 @@ static void make_note(row_t *r, int x, int w)
     lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
     up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
 }
-static void outline(row_t *r)
+static void now_plays(row_t *r)                              /* the song that plays, and its part: another background */
 {
     r->plays = r->is.kind == I_SONG && r->id == s.song && s.song != LIB_NONE;
-    lv_obj_set_style_outline_width(r->o, r->plays ? 2 : 0, 0);         /* takes no room, as a border would */
-    lv_obj_set_style_outline_pad(r->o, -2, 0);
-    lv_obj_set_style_outline_color(r->o, C_WHITE, 0);
-    lv_obj_set_style_outline_opa(r->o, LV_OPA_COVER, 0);
+    lv_obj_set_state(r->o, LV_STATE_CHECKED, r->plays);
     const drop_t *d = r->boxes ? drop_at(r->is.g, r->is.i) : NULL;
     if (!d || !d->parts) return;
     const int at = r->plays ? part_at(d->part, d->parts, s.pos) : -1;
-    for (int i = 0; i < d->parts; i++) lv_obj_set_style_outline_width(lv_obj_get_child(r->boxes, i), i == at ? 2 : 0, 0);
-    if (at >= 0) {
-        lv_obj_set_style_outline_color(lv_obj_get_child(r->boxes, at), C_WHITE, 0);
-        lv_obj_set_style_outline_pad(lv_obj_get_child(r->boxes, at), -2, 0);
-    }
+    for (int i = 0; i < d->parts; i++) lv_obj_set_state(lv_obj_get_child(r->boxes, i), LV_STATE_CHECKED, i == at);
 }
 
 /* ---- which rows there are: those in view, and a few more ---- */
@@ -904,7 +900,7 @@ static void rows(void)
                 int32_t h = it->h;
                 if (it->kind == I_NOTE) make_note(r, x, w); else h = it->kind == I_HEAD ? make_head(r, x, w) : make_song(r, x, w);
                 lv_obj_set_height(r->o, h - 4);
-                outline(r);
+                now_plays(r);
                 if (h != it->h) {
                     if (it->kind == I_HEAD) it->g->info_h = h - HEAD_H;
                     else { drop_t *d = drop_at(it->g, it->i); if (d) d->h = h - ROW_H; }
@@ -1642,10 +1638,6 @@ static void on_timer(lv_timer_t *t)
         if (s.reveal) reveal();
         const uint32_t g = thumbs_generation();
         if (g != s.thumb_gen) { s.thumb_gen = g; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && s.row[i].wait) picture(&s.row[i]); }
-        if (++s.beat % 2 == 0) {                             /* the outline breathes while it plays */
-            const lv_opa_t o = s.playing ? (lv_opa_t)(170 + 85 * cosf((float)s.beat * .13f)) : LV_OPA_COVER;
-            for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && lv_obj_get_style_outline_opa(s.row[i].o, 0) != o) lv_obj_set_style_outline_opa(s.row[i].o, o, 0);
-        }
     }
     ask_next();
 }
@@ -1678,7 +1670,7 @@ void ui_find_now(const char *title, const char *artist, uint32_t id)
     if (!other && title) return;
     s.pos = 0;
     letter();
-    for (int i = 0; i < ROWS; i++) if (s.row[i].used) outline(&s.row[i]);
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
     if (s.follow && s.song != LIB_NONE) s.reveal = true;
 }
 void ui_find_playing(bool on)
@@ -1693,7 +1685,7 @@ void ui_find_pos(uint32_t ms)
     s.pos = ms;
     if (lv_screen_active() != s.scr) return;
     letter();
-    for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && s.row[i].boxes) outline(&s.row[i]);
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && s.row[i].boxes) now_plays(&s.row[i]);
 }
 void ui_find_library_changed(void) { s.stale = true; }       /* the next question sees it; the list in view stays as it is */
 
