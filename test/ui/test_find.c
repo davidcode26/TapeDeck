@@ -243,10 +243,10 @@ int main(int n_, char **v_)
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
     /* one album: the header is the filter, and a tap changes it; the heading under it is the album, and a tap closes it */
-    /* the key of an album plays all of it, that of anything else what fits; a song that is tapped has its album around it */
+    /* the key of an album plays all of it, that of the header Albums all of them, that of anything else what fits; a song that is tapped has its album around it */
     #define KEY_OF(t) { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen(t, 0, false), &a); tap(36, a.y1 + 14); answers(); OK(posted(TD_EVT_UI_PLAY_LIST)); }
     tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_keys");
-    OK(sees("Record 00") && sees("Record 01") && !sees("Record 02")); KEY_OF("tune 00"); OK(l->n == 10); KEY_OF("Albums"); OK(l->n == 10); KEY_OF("Record 01"); OK(l->n == 6);
+    OK(sees("Record 00") && sees("Record 01") && !sees("Record 02")); KEY_OF("tune 00"); OK(l->n == 10); KEY_OF("Albums"); OK(l->n == 12); KEY_OF("Record 01"); OK(l->n == 6);
     tap_heading("Record 01"); answers(); OK(sees("Tune 011")); tap_key("Tune 007"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 12);
     /* albums by words: each has its heading, also inside those of a group by, where only the songs that fit play */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); NEED(type_in(lv_screen_active(), "record 0")); run(300); tap(435, s_h - 35); answers(); run(300); shot("search_album_words");

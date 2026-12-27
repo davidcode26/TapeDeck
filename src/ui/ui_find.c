@@ -773,9 +773,9 @@ static void ask_play(const find_term_t *t, int n, const uint32_t *mine, uint32_t
     s.from.n = terms_copy(s.from.t, s.now.t, s.now.n);
     s.has_from = true;
 }
-/* What a play key plays: an album whole, as it is on the record; anything else only what fits. A song that is tapped: its own list whole, and around it what
+/* What a play key plays: an album whole, as it is on the record, and so all of them from the header by album; anything else only what fits. A song that is tapped: its own list whole, and around it what
  * fits. This is whether what doesn't fit stays out */
-static bool only_fits(const group_t *g) { return g->term.kind != FK_ALBUM || !g->term.text; }
+static bool only_fits(const group_t *g) { return g == &s.root || g->term.kind != FK_ALBUM; }
 static void go_along(void) { s.follow = s.rebar = true; s.by_hand = false; }              /* whatever is started here is followed */
 static void play_group(const group_t *g)
 {
