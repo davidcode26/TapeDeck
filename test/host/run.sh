@@ -40,6 +40,9 @@ sh "$ROOT/components/audioprints/test/run.sh" "$OUT/audioprints"
 echo "== track IDs: always the same ones, and right by Python's uuid too: SongID's own tests"
 sh "$ROOT/components/songid/test/run.sh" "$OUT/songid"
 
+echo "== SongParts' own tests"
+sh "$ROOT/components/songparts/test/run.sh" "$OUT/songparts"
+
 echo "== build and run library test"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/minimdns/include" \
    "$ROOT/src/lib/library.c" "$ROOT/src/lib/path_names.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/src/play/media_scape.c" "$ROOT/components/soundkit/src/scape.c" "$ROOT/components/soundkit/src/surf.c" "$ROOT/components/soundkit/src/rain.c" "$ROOT/components/soundkit/src/brook.c" "$ROOT/components/soundkit/src/synth.c" "$ROOT/components/soundkit/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \

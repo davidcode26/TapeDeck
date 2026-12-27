@@ -1,0 +1,74 @@
+# SongParts
+
+**Finds the parts of a song and says which of them are the same sound again: A, B, A, C, A'.**
+
+SongParts is given a song's sound and works out where it changes, to about a tenth of a second, and which parts come back. It is plain C, and it knows nothing of files, tags or music libraries. It is part of [Tape Deck](../../README.md) and will be what its search by sound stands on. **No app uses it yet, and it hasn't run on a real board.**
+
+## What it does
+
+- **Finds the changes.** What counts as a change comes from the song itself: in a quiet piano piece a small one does, in a DJ's mix only a large one. Slow changes are found too, and are placed in their middle.
+- **Knows a transition from a part.** Where one part ends before the next has settled, the seconds between them belong to neither.
+- **Says what to listen to.** It lists stretches of up to 10 seconds, none of them across a change. A model such as [CLAP](https://github.com/LAION-AI/CLAP) describes each as a vector.
+- **Gives the parts their letters.** Every part is compared with every other one of the song. One that comes back keeps its letter; one that comes back changed gets a mark: A, then A'.
+- **Finds hidden tracks.** Silence is no part of a song, and after 30 seconds of it another song begins, with letters of its own.
+- **Gives each part one vector,** to compare it with the parts of other songs.
+
+## What it isn't
+
+- **There is no model in it.** Without one you get the changes and the pieces, but no letters. The model runs where there is room for it, on a phone or a computer; a small device can be sent the finished parts.
+- **It doesn't say verse or chorus.** A letter says "this sound again", not what the part is for.
+- **It listens to whole songs,** not to a stream that goes on: what counts as a change is only known at the end.
+
+## How it works
+
+1. **Sound becomes prints.** [AudioPrints](../audioprints) says eight times a second how much there is of each of 36 tones; that and the loudness are all that is kept, about 180 bytes for each second.
+2. **The song is taken apart into short blocks** at its moments of greatest change, and blocks that are alike are put into groups.
+3. **Every moment goes to the group it is like,** where changing over has to be worth it. Then each change is pinned down between the old sound and the new one.
+4. **The model describes the pieces** (that is up to you), and pieces are grouped once more by its vectors. What counts as alike goes by the song here, too.
+5. **A letter changes easily where the sound changes suddenly,** and only with much to say for it where it changes slowly.
+
+## How well it does
+
+It was first worked out in Python on one music library, and this library was compared with that:
+
+| | |
+|---|---|
+| The same pieces, in 300 songs (22.7 hours) | 295 songs; 99.9% of all edges within 0.2 s |
+| The same letters, with the vectors of 1,938 songs | 99.9% of the songs |
+| Time to find the pieces, on a Mac with M4 Pro | about 0.25 s a song |
+| Time to find the letters, there | about 2 ms a song |
+
+That says it does what the first one did, not how often a person would put an edge elsewhere. That was judged by ear only.
+
+## Put it into your project
+
+**In an ESP-IDF or PlatformIO project,** copy this folder and [AudioPrints](../audioprints) into `components/`. **Anywhere else,** compile `src/*.c` and AudioPrints' `src/tones.c` and `src/print.c`, with both `include` folders and `-lm`.
+
+```c
+#include "songparts/songparts.h"
+
+songparts_t *s = songparts_create(44100, 2);
+while ((n = read_sound(pcm))) songparts_feed(s, pcm, n);          /* 16 bits, pieces of any size */
+
+const songparts_listen_t *l;
+int n = songparts_listens(s, &l);
+for (int i = 0; i < n; i++) my_model(l[i].from, l[i].secs, vectors + i * DIM);
+
+const songparts_part_t *p;
+char name[SONGPARTS_NAME];
+int parts = songparts_letters(s, vectors, DIM, mean, &p);         /* mean: the average vector of many songs */
+for (int i = 0; i < parts; i++) printf("%.1f s: %s\n", p[i].from, songparts_name(&p[i], name));
+songparts_destroy(s);
+```
+
+All of it is in [songparts.h](include/songparts/songparts.h). [examples/parts.c](examples/parts.c) is a whole program: it takes a WAV file and has a simple stand-in for the model.
+
+## Tests
+
+```bash
+sh test/run.sh
+```
+
+They make songs whose parts are known and look for them: at five sample rates, in stereo, in pieces of odd sizes, with silences, a hidden track and two hours of a mix.
+
+[Apache License 2.0](../../LICENSE), like Tape Deck.

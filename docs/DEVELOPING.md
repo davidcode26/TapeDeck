@@ -89,6 +89,7 @@ test/host/bigfile.sh fat32
 | `components/musicweb` | MusicWeb, a library of its own: what to ask the web for timed lyrics, album covers and radio stations and which answers to take, and a station's stream taken apart into frames and song titles. No network in it. Its own README, tests and example |
 | `components/netkit` | NetKit, a library of its own: messages sealed for a group of devices (ChaCha20-Poly1305), what a board and an app say to wake the board over Bluetooth LE, a list of who needs the Wi-Fi, and which saved network to join when. No radio in it. Its own README, tests and example |
 | `components/songid` | SongID, a library of its own: the same ID for the same song on every device, from what its tags say, and file IDs made by chance. Its own README, tests and example |
+| `components/songparts` | SongParts, a library of its own: where a song changes and which of its parts are the same sound again, from PCM. Nothing in the deck uses it yet: search by sound will. Its own README, tests and example |
 | `components/minimdns` | MiniMDNS, a library of its own: finds services on the local network and announces one, the way Bonjour does (mDNS and DNS-SD). Its own README, tests and example |
 | `tools/bt_patch` | Generates `components/bt` (git-ignored): Bluedroid + AVRCP Target track info and cover-art server |
 | `design/project` | Source of the UI mockup canvas (800×480 screens) |
