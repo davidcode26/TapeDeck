@@ -16,6 +16,8 @@
 static const char *TAG = "sound";
 _Atomic uint32_t mac_out_picked, mac_in_picked;         /* goes up when the sound has to be started anew. The microphone changes by itself: iOS moves it */
 
+_Atomic uint32_t ios_mic_may;                           /* mac/sound.c */
+
 /* ---- iOS lends the sound ----
  * With the microphone only while something listens to it: Bluetooth headphones sound like a telephone as long as it is on. */
 static pthread_mutex_t s_m = PTHREAD_MUTEX_INITIALIZER;
@@ -86,13 +88,15 @@ void ios_devices_start(void)
     [c addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:nil usingBlock:^(NSNotification *n) {      /* a call */
         const bool begins = [n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue] == AVAudioSessionInterruptionTypeBegan;
         ESP_LOGI(TAG, "iOS %s", begins ? "takes the sound away" : "gives it back");
-        if (begins) pause_deck(); else mac_out_picked++;
+        if (begins) pause_deck(); else { mac_out_picked++; if (ios_mic_may) ios_mic_may++; }
     }];
     [c addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {       /* pulled out: not on to the loudspeaker */
         if ([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) pause_deck();
         look_for_car();
     }];
     look_for_car();
+    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { ios_mic_may++; }];
+    dispatch_async(dispatch_get_main_queue(), ^{ if (!ios_mic_may && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) ios_mic_may++; });
     for (NSNotificationName n in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification, AVAudioSessionMediaServicesWereLostNotification,
                                    AVAudioSessionRouteChangeNotification, UIApplicationProtectedDataWillBecomeUnavailable, NSProcessInfoPowerStateDidChangeNotification])
         [c addObserverForName:n object:nil queue:nil usingBlock:^(NSNotification *x) {
@@ -123,7 +127,7 @@ void ios_devices_start(void)
     pthread_t id;
     pthread_create(&id, &at, held, NULL);
     pthread_attr_destroy(&at);
-    [c addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:nil usingBlock:^(NSNotification *n) { mac_out_picked++; }];
+    [c addObserverForName:AVAudioSessionMediaServicesWereResetNotification object:nil queue:nil usingBlock:^(NSNotification *n) { mac_out_picked++; if (ios_mic_may) ios_mic_may++; }];
 }
 
 /* ---- which ---- */

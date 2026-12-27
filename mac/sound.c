@@ -7,6 +7,7 @@
 #include <stdatomic.h>
 #if TARGET_OS_IPHONE
 void ios_session(bool in, bool on);                      /* ios/devices.m: asks iOS for the sound */
+extern _Atomic uint32_t ios_mic_may;                     /* there, too: goes up when iOS lets a microphone be opened that it refused before; 0: it doesn't yet */
 #endif
 
 #define BUFS (SND_AHEAD_MS / 10)                        /* of 10 ms */
@@ -219,7 +220,7 @@ static void store(snd_t *s, size_t frames)
 /* ---- the board's codec ----
  * On the board, reading the microphones sets the pace of the speaker, so the deck reads them all the time. Here the Mac's
  * microphone is opened only once the deck has set its level, which it does before it wants to hear anything. */
-struct chip_codec { snd_t *out, *in; uint32_t picked, in_picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic, wants_in; int64_t in_tried; };
+struct chip_codec { snd_t *out, *in; uint32_t picked, in_picked; esp_codec_dev_sample_info_t f; float gain; bool open, automatic, wants_in; int64_t in_tried; uint32_t in_may; };
 esp_codec_dev_handle_t board_codec(void);
 esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c = { .automatic = true }; return &c; }
 
@@ -291,6 +292,11 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
 static float mic_db(esp_codec_dev_handle_t d) { return d->automatic ? 0 : d->gain - 18.5f; }      /* what the Mac's own level comes to */
 static void open_in(esp_codec_dev_handle_t d)
 {
+#if TARGET_OS_IPHONE
+    /* iOS lets no app open one that wasn't on the screen yet: the deck is ready some 0.7 s before that, or is started while the iPhone is locked.
+     * So it waits until iOS says that it is there, instead of being refused */
+    if (!(d->in_may = ios_mic_may)) return;
+#endif
     char uid[128];
     d->in_picked = mac_in_picked;
     const bool picked = mac_device(true, uid);
@@ -322,12 +328,15 @@ int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
         for (size_t i = frames; i--;) for (int c = d->f.channel; c--;) o[i * d->f.channel + (size_t)c] = o[i];
         return 0;
     }
-    /* It didn't start: iOS lets no app open a microphone that isn't on the screen, such as one started while the iPhone is locked. The
-     * ear thought it listened, nothing held the app awake, and iOS put it to sleep. Tried again now and then, until it is there */
+    /* It isn't open yet, or was refused. The ear thought it listened, nothing held the app awake, and iOS put it to sleep */
+#if TARGET_OS_IPHONE
+    if (d->wants_in && d->in_may != ios_mic_may) open_in(d);
+#else
     if (d->wants_in && esp_timer_get_time() - d->in_tried > 10000000) {
         d->in_tried = esp_timer_get_time();
         open_in(d);
     }
+#endif
     memset(p, 0, (size_t)n);
     if (d->out) {                                       /* the speaker's clock */
         const size_t keep = d->f.sample_rate / 1000 * SND_KEEP_MS;
