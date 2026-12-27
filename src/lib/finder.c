@@ -973,16 +973,14 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
             break;
         }
         case FK_PATH: {                                      /* from the card's root on: what that is called isn't theirs */
-            char path[LIB_PATH_MAX], is[LIB_PATH_MAX + 8], want[LIB_PATH_MAX];
-            const char *z = strrchr(f->root, '/');
-            const size_t top = z ? (size_t)(z - f->root) : 0;
+            char path[LIB_PATH_MAX], want[LIB_PATH_MAX];
+            const bool in = *v && v[strlen(v) - 1] == '/';
             text_plain(want, sizeof want, v);
             library_reading(true);
             for (uint32_t i = 0; *want && i < f->n; i++) {
                 if (i % 256 == 255 && !on(f)) break;
                 library_path(get(f->id, i), path);
-                text_plain(is, sizeof is, path + (top && !strncmp(path, f->root, top) && path[top] == '/' ? top : 0));
-                c->in[i] |= strstr(is, want) != NULL;
+                c->in[i] |= search_path(search_path_own(path, f->root), want, in) != 0;
             }
             library_reading(false);
             break;

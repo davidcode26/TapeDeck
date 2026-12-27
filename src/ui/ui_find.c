@@ -12,6 +12,7 @@
 #include "lib/finder.h"
 #include "lib/fits.h"
 #include "lib/library.h"
+#include "lib/path_look.h"
 #include "lib/thumbs.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
@@ -152,8 +153,9 @@ static struct {
     /* the panel over it */
     lv_obj_t *pan, *pan_body, *field, *keys;
     find_kind_t kind; int term; bool either, look;           /* either: another value beside those it has */
-    char      typed[80];
+    char      typed[LIB_PATH_MAX];
     find_value_t *value; uint32_t values; bool values_there;
+    path_look_t *path; int paths; uint32_t path_seen; bool path_done;     /* what is found while a path is typed */
     up_list_t list; lv_obj_t *l_name[UL_ROWS], *l_sub[UL_ROWS];
 
     char    (*set)[FILTERS_TEXT]; int sets;
@@ -1288,6 +1290,10 @@ static void pan_close(void)
     s.value = NULL;
     s.values = 0;
     s.look = s.values_there = false;
+    if (s.path) path_look(TD_ROOT, NULL);
+    free(s.path);
+    s.path = NULL;
+    s.paths = 0;
     memset(&s.list, 0, sizeof s.list);
 }
 static void on_pan_close(lv_event_t *e) { (void)e; pan_close(); }
@@ -1355,13 +1361,43 @@ static void on_row(lv_event_t *e)
     const int r = (int)(intptr_t)lv_event_get_user_data(e);
     uint32_t i = s.list.at[r];
     if (i == UINT32_MAX) return;
-    if (*s.typed && !i--) { char w[90]; snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed); take(w); return; }
+    if (s.path) {                                            /* all that has it, or one of them: the / after it says that it is that very folder */
+        if (!i--) { if (*s.typed) take(s.typed); return; }
+        char w[LIB_PATH_MAX + 2];
+        if (i < (uint32_t)s.paths) { snprintf(w, sizeof w, "%s%s", s.path[i].path, s.path[i].folder ? "/" : ""); take(w); }
+        return;
+    }
+    if (*s.typed && !i--) { char w[sizeof s.typed + 2]; snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed); take(w); return; }
     if (i < s.values) take(s.value[i].value);
 }
 static bool has_value(const char *v)
 {
     if (s.term < 0 || s.term >= s.now.n || !s.now.t[s.term].text) return false;
     return is_among(s.now.t[s.term].text, v);
+}
+static void fill_path(int r, uint32_t i)
+{
+    char b[LIB_PATH_MAX + 40], in[LIB_PATH_MAX] = "";
+    if (!i--) {
+        snprintf(b, sizeof b, "Everything with \"%s\" in its path", s.typed);
+        snprintf(in, sizeof in, "%s", !s.path_done ? "Looking..." : !s.paths ? "Nothing has it" : s.paths == PATH_LOOKS ? "There are more than these: type on" : "");
+    } else {
+        if (i >= (uint32_t)s.paths) return;
+        const char *p = s.path[i].path, *z = strrchr(p, '/');
+        snprintf(b, sizeof b, "%s  %s", s.path[i].folder ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO, z ? z + 1 : p);
+        if (z) snprintf(in, sizeof in, "%.*s", (int)(z - p), p);
+    }
+    ui_label(s.l_name[r], b);
+    ui_label(s.l_sub[r], in);
+}
+static void show_paths(void)                                 /* as the search for it goes on */
+{
+    if (!s.path) return;
+    const bool was = s.path_done;
+    const int n = path_look_have(s.path, &s.path_seen, &s.path_done);
+    if (n < 0 && was == s.path_done) return;
+    if (n >= 0) s.paths = *s.typed ? n : 0;
+    up_list_set(&s.list, *s.typed ? (uint32_t)s.paths + 1 : 0);
 }
 static void fill_value(int r, uint32_t i)
 {
@@ -1387,6 +1423,10 @@ static void on_typed(lv_event_t *e)
     (void)e;
     snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
     s.look = !FIND_TYPED(s.kind);
+    if (!s.path) return;
+    path_look(TD_ROOT, s.typed);
+    s.path_seen = 0;                                         /* the first row says what is typed */
+    show_paths();
 }
 static void on_empty(lv_event_t *e) { (void)e; lv_textarea_set_text(s.field, ""); }
 static void on_enter(lv_event_t *e)
@@ -1394,7 +1434,7 @@ static void on_enter(lv_event_t *e)
     (void)e;
     on_typed(e);
     if (!*s.typed) return;
-    char w[90];
+    char w[sizeof s.typed + 2];
     if (FIND_TYPED(s.kind)) snprintf(w, sizeof w, "%s", s.typed); else snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed);
     take(w);
 }
@@ -1469,7 +1509,7 @@ static void choose(find_kind_t k, int term, bool either)
     lv_obj_update_layout(f);
     const int y = 60 + lv_obj_get_height(f);
     if (named(k) || FIND_TYPED(k)) {
-        s.field = up_field(s.pan, 14, y, FW - 28, 42, 60);
+        s.field = up_field(s.pan, 14, y, FW - 28, 42, k == FK_PATH ? LIB_PATH_MAX - 1 : 60);
         lv_textarea_set_placeholder_text(s.field, k == FK_TITLE ? "Words of its name" : k == FK_PATH ? "Part of a folder's or file's name" : "Name");
         s.keys = up_keys(s.pan, FH - UI_UP_KEYS, UI_UP_KEYS);
         lv_obj_set_width(s.keys, FW);
@@ -1487,7 +1527,7 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
-        if (FIND_TYPED(k)) return;
+        if (k == FK_TITLE) return;
     } else if (k != FK_GENRE && k != FK_FORMAT && k != FK_YEAR) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
         s.value = finder_values(NULL, NULL, 0, k, NULL, &s.values);
         lv_obj_t *o = s.pan_body = pan_flow(y, FH - y);
@@ -1504,14 +1544,24 @@ static void choose(find_kind_t k, int term, bool either)
         return;
     }
     const int ly = s.field ? y + 48 : y, lh = (s.field ? FH - UI_UP_KEYS - 4 : FH - 4) - ly, rh = lh / 14 > 44 ? lh / 14 : 44;     /* it has 16 rows */
-    up_list_init(&s.list, s.pan, 14, ly, FW - 28, lh, rh, fill_value);
+    up_list_init(&s.list, s.pan, 14, ly, FW - 28, lh, k == FK_PATH && rh < 52 ? 52 : rh, k == FK_PATH ? fill_path : fill_value);
     for (int r = 0; r < UL_ROWS; r++) {
         s.l_name[r] = up_text(s.list.row[r], 10, 9, FW - 110, F20, C_TEXT, "");
         s.l_sub[r] = up_text(s.list.row[r], FW - 90, 13, 50, F14, C_MUTED, "");
+        if (k == FK_PATH) {                                  /* where it is stands below it */
+            lv_obj_set_pos(s.l_name[r], 10, 4);
+            lv_obj_set_width(s.l_name[r], FW - 48);
+            lv_obj_set_pos(s.l_sub[r], 10, 30);
+            lv_obj_set_width(s.l_sub[r], FW - 48);
+        }
         lv_obj_set_clickable(s.list.row[r], true);
         lv_obj_add_event_cb(s.list.row[r], on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
     }
     up_list_set(&s.list, 0);
+    if (k == FK_PATH) {
+        if ((s.path = calloc(PATH_LOOKS, sizeof *s.path))) on_typed(NULL);
+        return;
+    }
     s.look = !s.field || *s.typed;
 }
 static void on_kind(lv_event_t *e)
@@ -1790,7 +1840,7 @@ static void on_back(lv_event_t *e)
         lv_obj_set_flex_in_new_track(w, true);
     }
 }
-static void on_fresh(lv_event_t *e) { (void)e; search(NULL, 0, 0); }
+static void on_fresh(lv_event_t *e) { search(NULL, 0, 0); on_add(e); }          /* a new one begins with its first filter */
 static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
 
 /* ---- the filters over the list ---- */
@@ -2177,6 +2227,7 @@ static void on_timer(lv_timer_t *t)
         const uint32_t g = thumbs_generation();
         if (g != s.thumb_gen) { s.thumb_gen = g; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && s.row[i].wait) picture(&s.row[i]); }
     }
+    show_paths();
     ask_next();
 }
 static void on_scroll(lv_event_t *e) { (void)e; rows(); lost(); }

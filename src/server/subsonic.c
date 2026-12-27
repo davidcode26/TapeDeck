@@ -293,7 +293,8 @@ sub_file_t sub_file_kind(const uint8_t *p, size_t n)
     if (!memcmp(p, "ID3", 3)) return SUB_FILE_MP3;                                  /* a few put it before other things: probing finds out */
     if (p[0] == 0xFF && (p[1] & 0xE6) == 0xE2) return SUB_FILE_MP3;
     if (!memcmp(p + 4, "ftyp", 4)) return SUB_FILE_M4A;
-    if (!memcmp(p, "RIFF", 4) && !memcmp(p + 8, "WAVE", 4)) return SUB_FILE_WAV;
+    if (!memcmp(p, "RIFF", 4) && !memcmp(p + 8, "WAVE", 4))                         /* some old programs wrapped an MP3 in one */
+        return n >= 22 && !memcmp(p + 12, "fmt ", 4) && p[20] == 0x55 && !p[21] ? SUB_FILE_MP3 : SUB_FILE_WAV;
     if (!memcmp(p, "RF64", 4)) return SUB_FILE_WAV;
     if (!memcmp(p, "FORM", 4) && !memcmp(p + 8, "AIF", 3)) return SUB_FILE_AIFF;
     if (!memcmp(p, "OggS", 4)) return n >= 36 && !memcmp(p + 28, "OpusHead", 8) ? SUB_FILE_OPUS : n >= 35 && !memcmp(p + 28, "\1vorbis", 7) ? SUB_FILE_VORBIS : SUB_FILE_ODD;

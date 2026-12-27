@@ -27,6 +27,9 @@ static void rules(void)
 {
     FOLDER("Music/some band/some band - first album", "some band - first album - 01 - one song.mp3", "some band - first album - 02 - other song.mp3");
     IS("some band - first album - 02 - other song.mp3", "", 2, "some band", "other song", "first album");
+    FOLDER("Music/Lamp7", "Lamp 7 - One Song (Some Remix).opus", "Lamp 7 - Two feat. Her.opus", "Other Man - Three.opus", "Third One - Four.opus");
+    IS("Lamp 7 - One Song (Some Remix).opus", "", 0, "Lamp 7", "One Song (Some Remix)", "Lamp7");
+    IS("Other Man - Three.opus", "", 0, "Other Man", "Three", "Lamp7");
     FOLDER("Music/A Band/An Album", "01 One.mp3", "02 Two (Live).mp3", "03 99 Balloons.mp3");
     IS("02 Two (Live).mp3", "", 2, "A Band", "Two (Live)", "An Album");
     IS("03 99 Balloons.mp3", "", 3, "A Band", "99 Balloons", "An Album");
@@ -125,7 +128,7 @@ int main(int argc, char **argv)
 
     /* a library from before this: looked through once */
     char mark[400];
-    snprintf(mark, sizeof mark, "%s/Tables/names.1", argv[1]);
+    snprintf(mark, sizeof mark, "%s/Tables/names.2", argv[1]);
     CHECK(!remove(mark) && library_init_at(s_lib, s_idx) == 0 && !access(mark, F_OK) && library_count() == 3);
     puts("PATH NAMES OK");
     return 0;

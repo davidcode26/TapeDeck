@@ -283,6 +283,7 @@ static void language(void)
     uint8_t vo[64] = "OggS"; memcpy(vo + 28, "\1vorbis", 7);
     CHECK(sub_file_kind(vo, 64) == SUB_FILE_VORBIS && !strcmp(sub_file_ext(SUB_FILE_VORBIS), "ogg"));
     CHECK(sub_file_kind(ogg, 64) == SUB_FILE_ODD && sub_file_kind(op, 64) == SUB_FILE_OPUS && sub_file_kind((const uint8_t *)"\xEF\xBB\xBF <?xml version", 17) == SUB_FILE_ANSWER && sub_file_kind((const uint8_t *)"{\"subsonic-r", 12) == SUB_FILE_ANSWER);
+    CHECK(sub_file_kind((const uint8_t *)"RIFF\x5A\x15\x83\0WAVEfmt \x1E\0\0\0\x55\0\2\0", 24) == SUB_FILE_MP3 && sub_file_kind((const uint8_t *)"RIFF\x5A\x15\x83\0WAVEfmt \x10\0\0\0\1\0\2\0", 24) == SUB_FILE_WAV);
     CHECK(sub_file_kind((const uint8_t *)"\xFF\xF1\x50\x80 adts...", 12) == SUB_FILE_ODD && sub_playable("FLAC") && !sub_playable("wma"));
     sub_album_t al = { .name = "../..", .artist = "a/../b" }; sub_song_t so = { .title = "..\\x:y", .track = 3 };
     CHECK(sub_place("/L", &al, &so, d, sizeof d, t, sizeof t)); CHECK(!strstr(d + 2, "/..") && !strchr(t, '\\') && !strcmp(t, "03 _x_y"));

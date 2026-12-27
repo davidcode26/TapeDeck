@@ -358,6 +358,20 @@ int main(int argc, char **argv)
     CHECK(library_init_at(lib, idx) == 0 && good(0) == 466 && in_memory() == 466);
     CHECK(!rmdir(q) && !rmdir(notes)); CHECK(library_remove(is_at(3, p)) && good(0) == 465 && !in_memory());
 
+    /* the track's number in the album's name: only if it is this song's */
+    static const struct { const char *album; uint16_t track; size_t n; } al[] = { { "Night Drive track 03", 3, 11 }, { "Night Drive - Track 12", 12, 11 }, { "Night Drive track 03", 4, 20 }, { "Night Drive Sound Track 2", 2, 25 },
+        { "Track 03", 3, 8 }, { "Backtrack 03", 3, 12 }, { "Night Drive 03", 3, 14 }, { "", 3, 0 }, { "Night Drive track 00", 0, 20 } };
+    for (size_t i = 0; i < sizeof al / sizeof *al; i++) CHECK(album_only(al[i].album, al[i].track) == al[i].n);
+    snprintf(p, sizeof p, "%s/Crew/Night Drive track 03/03 Song 9003.wav", lib); folder(p);
+    CHECK(!rename(is_at(20, q), p) && library_scan(NULL) == 0);
+    uint32_t id = library_find(p); CHECK(id != LIB_NONE && E(id)->track_no == 3 && !strcmp(library_text(id, LIB_ALBUM), "Night Drive"));
+    const uint64_t was_song = E(id)->song, was_file = file_of(id);
+    LOCK(); shared_t old_of = *E(id)->of; old_of.album = intern("Night Drive track 03"); E(id)->of = share(&old_of); touch(id); UNLOCK();       /* as it was kept before that was known */
+    CHECK(!strcmp(library_text(id, LIB_ALBUM), "Night Drive track 03"));
+    s_probes = 0; CHECK(library_scan(NULL) == 0 && library_probe_count() == 1);
+    id = library_find(p); CHECK(id != LIB_NONE && !strcmp(library_text(id, LIB_ALBUM), "Night Drive") && E(id)->song == was_song && file_of(id) == was_file);
+    CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && (id = library_find(p)) != LIB_NONE && !strcmp(library_text(id, LIB_ALBUM), "Night Drive") && E(id)->song == was_song);
+
     free_all();
     printf("paths: OK (%u read meanwhile)\n", (unsigned)s_reads);
     return 0;

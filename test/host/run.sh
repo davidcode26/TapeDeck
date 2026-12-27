@@ -177,6 +177,13 @@ cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT
    "$HERE/test_finder.c" "$ROOT/src/lib/finder.c" "$ROOT/src/lib/joint.c" "$ROOT/src/lib/credits.c" "$ROOT/src/lib/search.c" "$ROOT/src/lib/tags_says.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_finder"
 rm -rf "$OUT/finder"; mkdir -p "$OUT/finder"; "$OUT/test_finder" "$OUT/finder"; rm -rf "$OUT/finder"
 
+echo "== a path while it is typed: a short list that is always right, and a thread that keeps up"
+for SAN in address,undefined thread; do
+  cc -std=gnu11 -O1 -g -fsanitize=$SAN -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/songid/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
+     "$HERE/test_path_look.c" "$ROOT/src/lib/path_look.c" "$ROOT/src/lib/search.c" "$ROOT/components/songid/src/song_id.c" -lpthread -o "$OUT/test_path_look"
+  "$OUT/test_path_look"
+done
+
 echo "== listening to the songs: each once, stopped at any moment, and with a model that fails"
 cc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTD_HEARING -DWAIT_MS=1 -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"deck\"" -I"$HERE/fake" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/minimdns/include" -I"$ROOT/src" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" \
    "$HERE/test_listener.c" "$ROOT/src/work/listener.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" "$ROOT/src/lib/tags.c" "$ROOT/src/lib/tags_data.c" "$ROOT/src/lib/device.c" "$ROOT/components/songid/src/song_id.c" "$ROOT/components/songparts/src/record.c" "$ROOT/components/streamdb/src/flow.c" "$ROOT/components/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/test_listener"

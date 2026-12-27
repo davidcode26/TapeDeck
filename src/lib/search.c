@@ -52,6 +52,35 @@ bool search_same(const char *name, const char *words)
     return w.n && which(&w, name) == (1u << w.n) - 1;
 }
 
+const char *search_path_own(const char *path, const char *root)
+{
+    const char *z = strrchr(root, '/');
+    const size_t all = strlen(root), top = z ? (size_t)(z - root) : 0;
+    if (!strncmp(path, root, all) && !strncmp(path + all, "/Library/", 9)) path += all + 9;
+    else if (!strncmp(path, root, top) && path[top] == '/') path += top;
+    while (*path == '/') path++;
+    return path;
+}
+size_t search_path(const char *path, const char *plain, bool slash)
+{
+    char is[LIB_PATH_MAX + 8], part[LIB_PATH_MAX];
+    text_plain(is, sizeof is, path);
+    const char *at = *plain ? strstr(is, plain) : NULL;
+    const size_t want = strlen(plain), all = strlen(path);
+    if (!at || all >= sizeof part) return 0;
+    const size_t to = (size_t)(at - is) + want;
+    for (size_t n = *path == '/' ? 1 : 0; n < all; n++) {    /* the folders one after the other, and the file */
+        n += strcspn(path + n, "/");
+        memcpy(part, path, n);
+        part[n] = 0;
+        text_plain(is, sizeof is, part);
+        const size_t has = strlen(is);
+        if (!slash) { if (has >= to) return n; }
+        else if (n < all && has >= want && !strcmp(is + has - want, plain)) return n + 1 + strcspn(path + n + 1, "/");
+    }
+    return slash ? 0 : all;
+}
+
 bool search_open(search_t *s)
 {
     static const lib_by_t by[] = { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_SONG };

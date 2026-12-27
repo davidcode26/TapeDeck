@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -2196,6 +2197,19 @@ static uint16_t year_in(const char *date)
     }
     return 0;
 }
+/* "Night Drive track 03" for song 3: some programs wrote the number into the album's name, and each song had an album of its own. How long the name is
+ * without it. With one figure it may be the second volume ("Sound Track 2") */
+static size_t album_only(const char *album, uint16_t track)
+{
+    size_t n = strlen(album), end = n;
+    while (n && isdigit((uint8_t)album[n - 1])) n--;
+    if (!track || end - n < 2 || end - n > 4 || strtoul(album + n, NULL, 10) != track) return end;
+    size_t at = n;
+    while (at && album[at - 1] == ' ') at--;
+    if (at < 6 || strncasecmp(album + at - 5, "track", 5) || !strchr(" -,", album[at - 6])) return end;
+    for (at -= 5; at && strchr(" -,", album[at - 1]); at--) { }
+    return at ? at : end;
+}
 static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
 {
     snprintf(t->title, sizeof t->title, "%s", mi->title);
@@ -2220,6 +2234,7 @@ static void fill_from_probe(lib_track_t *t, const media_info_t *mi)
         GIVE(s_file);
     }
     free(n);
+    if (!mi->ours) t->album[album_only(t->album, t->track_no)] = 0;
     if (!t->title[0]) snprintf(t->title, sizeof t->title, "%s", file_name(t->path));
     if (!t->artist[0]) snprintf(t->artist, sizeof t->artist, "Unknown Artist");
     t->track_total = mi->track_total;
@@ -2924,6 +2939,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
     bool is = false;                              /* here already; only the year is missing */
     LOCK();
     uint32_t id = find_path(path);
+    if (id != LIB_NONE && !(E(id)->flags & F_OURS) && E(id)->of->album[album_only(E(id)->of->album, E(id)->track_no)]) anew = true;     /* from before that was known */
     if (id != LIB_NONE && !anew) {
         entry_t *e = E(id);
         if (e->of->from && same_file(id, size, mtime)) { e->seen = s_pass; is = true; if (e->of->year != YEAR_UNREAD) { UNLOCK(); return id; } }
@@ -3101,7 +3117,7 @@ int library_scan(void (*tick)(void))
     GIVE(s_file);
     snprintf(s_walk, sizeof s_walk, "%s", s_dir);
     char mark[300];
-    const bool marks = s_index[0] && table_name(mark, sizeof mark, "names.1");
+    const bool marks = s_index[0] && table_name(mark, sizeof mark, "names.2");
     s_folder_old = marks && s_tell_new && access(mark, F_OK);
     many_reads(true);                             /* each file is held against its row: a folder's rows are beside each other, a piece has 32 */
     bool ok = walk(strlen(s_walk), 1, tick);

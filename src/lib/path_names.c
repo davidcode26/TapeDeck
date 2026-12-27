@@ -249,7 +249,8 @@ void path_names(const path_folder_t *f, const char *file, const char *title, pat
     if (take) out->track = (uint16_t)no.value;
     char *const *p = o->p + a;
     int n = o->n - a;
-    if (n > 1 && f->album[0] && alike(p[0], f->album) && !alike(f->album, f->artist)) p++, n--;
+    const char *folder = NULL;
+    if (n > 1 && f->album[0] && alike(p[0], f->album) && !alike(f->album, f->artist)) { folder = p[0]; p++, n--; }
     bool pair = n > 1 && !version(p[1]) && (take || !f->artist[0] || alike(p[0], f->artist) || f->pairs * 2 >= f->files);
     if (pair) {
         snprintf(out->artist, sizeof out->artist, "%s", p[0]);
@@ -257,6 +258,7 @@ void path_names(const path_folder_t *f, const char *file, const char *title, pat
         if (n > 1 && !take && f->album[0] && alike(p[0], f->album)) p++, n--;
     } else if (f->artist[0]) snprintf(out->artist, sizeof out->artist, "%s", f->artist);
     else if (a && !alike(o->p[0], f->album)) snprintf(out->artist, sizeof out->artist, "%s", o->p[0]);
+    else if (folder) snprintf(out->artist, sizeof out->artist, "%s", folder);       /* Lamp7/Lamp 7 - Song: nobody else is named, so the folder is somebody's */
     join(out->title, sizeof out->title, p, n);
     if (!out->title[0]) snprintf(out->title, sizeof out->title, "%.*s", PN_TEXT - 1, stem);
     if (!out->track && path_no_name(stem) && (stem[0] == 't' || stem[0] == 'T')) out->track = (uint16_t)atoi(stem + strcspn(stem, "0123456789"));      /* Track 07 */

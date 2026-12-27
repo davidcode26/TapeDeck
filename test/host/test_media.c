@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 
@@ -119,6 +120,16 @@ static void test_alac(const char *path)
         mr_close(r);
     }
     media_info_t mi;
+    make_alac(path, 44100, 16, false);                       /* its last frames never arrived: it ends there, that is no fault of the card */
+    CHECK(truncate(path, (off_t)(s_n - size_of(FRAMES - 1) - 10)) == 0);
+    media_reader_t *r = mr_open(path, &mi);
+    CHECK(r);
+    size_t len;
+    uint32_t samples;
+    int n = 0, rc;
+    while ((rc = mr_read(r, buf, sizeof buf, &len, &samples)) == 1) n++;
+    CHECK(rc == 0 && n == FRAMES - 2 && mr_read(r, buf, sizeof buf, &len, &samples) == 0);
+    mr_close(r);
     make_alac(path, 0, 16, false);
     CHECK(media_probe(path, &mi) != 0);
     make_alac(path, 44100, 16, false);

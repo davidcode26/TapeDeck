@@ -128,6 +128,8 @@ int main(int argc, char **argv)
     t[0] = term(FK_PATH, "Compilation"); id = finder_songs(f, t, 1, &n); OK(id && n == 100); free(id);
     t[1] = term(FK_PATH, "caf\xc3\xa9"); id = finder_songs(f, t, 2, &n); OK(id && n == 40); free(id);
     t[0] = term(FK_PATH, "compilations/vol 1"); id = finder_songs(f, t, 1, &n); OK(id && n == 60); free(id);
+    t[0] = term(FK_PATH, "compilations/vol 1/"); id = finder_songs(f, t, 1, &n); OK(id && n == 60); free(id);        /* a folder of that name, and no other that begins so */
+    t[0] = term(FK_PATH, "compilations/vol/"); id = finder_songs(f, t, 1, &n); OK(!n); free(id);
     t[0] = term(FK_PATH, "/"); id = finder_songs(f, t, 1, &n); OK(!n); free(id);
     t[0] = term(FK_ARTIST, "*band 1"); id = finder_songs(f, t, 1, &n); OK(id && n == 200); free(id);           /* Band 10 to 19 */
     t[0] = term(FK_COPY, "x"); id = finder_songs(f, t, 1, &n); OK(id && n == 1 && id[0] == FIRST + 33); free(id);

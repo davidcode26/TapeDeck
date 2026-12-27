@@ -43,7 +43,8 @@ static void heard_long(uint32_t id)
 }
 /* the worker is a real thread, and the time here is a pretended one */
 static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) return; } NEED(!"no answer"); }
-static void put_in(const char *kind) { tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); }
+static void fresh(void) { tap_text("NEW"); answers(); OK(sees("Add a filter")); tap_text("CLOSE"); answers(); OK(!sees("Add a filter")); }     /* it asks for the first filter at once */
+static void put_in(const char *kind) { if (!sees("Add a filter")) tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); }
 /* without a value: it only divides, or orders; with one: a tap on its header, and there it is */
 static bool lit(const char *t)                               /* a row with this text has the background of what plays */
 {
@@ -121,7 +122,7 @@ static int again(void)
     ui_show_find(); answers(); run(500); covers(); shot("search_restarted");
     OK(sees("Crew 03") && beside("Tune 036", "A") && !beside("Tune 037", "A") && earlier());
     tap(159, 24); run(250); shot("search_restarted_earlier"); OK(sees("Order by plays") && sees("Newest first")); tap_text("CLOSE");
-    tap_text("NEW"); answers(); OK(sees("Tune ") && !sees("NEW"));
+    fresh(); OK(sees("Tune ") && !sees("NEW"));
     return done("find after a restart");
 }
 static uint32_t s_first;
@@ -201,12 +202,12 @@ int main(int n_, char **v_)
     add("Mood", "Sad"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); swipe_by(-250); tap_text("SAVED"); shot("search_saved_over"); OK(seen("Bells | Percussion", 1, true) && sees("Soul") && seen("Sad", 0, true));
     tap(240, 700); run(200); OK(!sees("Delete this search?")); tap_text("SAVED"); shelf_x("Bells | Percussion", 1); run(200); OK(sees("Delete this search?") && sees("Bells | Percussion, Soul, Sad")); shot("search_forget"); OK(true); tap_text("DELETE"); run(200); shot("search_saved_left"); OK(!sees("Delete this search?"));      /* the others are still there */
     tap(240, 700); run(200);
-    tap_text("NEW"); answers(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion") && sees("Soul")); tap_text("Bells | Percussion"); answers(); OK(sees("Tune"));
+    fresh(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion") && sees("Soul")); tap_text("Bells | Percussion"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
     tap_text("+/-"); answers(); OK(box("B", false)); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
     n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 1 && strstr(set[0], ";Open=1")); free(set);
-    tap_text("NEW"); answers(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
+    fresh(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
 
     /* ---- one album: its row, then its songs in their order without covers */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); shot("search_typing");
@@ -273,7 +274,10 @@ int main(int n_, char **v_)
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
-    tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
+    tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 0")); for (int i = 0; i < 40 && !sees("  Crew 05"); i++) { usleep(5000); run(60); } shot("search_path_typing"); OK(sees("Everything with \"crew 0\"") && sees("  Crew 00") && sees("  Crew 05") && !sees("  Crew 1"));
+    NEED(type_in(lv_screen_active(), "5/")); for (int i = 0; i < 40 && (sees("  Crew 05") || !sees("  Record 1")); i++) { usleep(5000); run(60); } shot("search_path_folder"); OK(sees("  Record 10") && !sees("  Crew 0"));
+    tap_text("  Record 10"); answers(); shot("search_path_picked"); OK(sees("Record 10/\"") && sees("Tune 060") && !sees("Tune 066")); tap_text("NEW"); answers(); add("Path", NULL);
+    NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
     tap_text("crew 05/rec"); answers(); shot("search_path_tapped"); OK(sees("REMOVE") && sees("AND ANOTHER") && !sees("Tune 060") && sees("crew 05/rec")); tap_text("CLOSE"); answers(); OK(sees("Tune 060"));      /* typed words: a tap is for them, it doesn't fold */
     tap_text("crew 05/rec"); answers(); shot("search_path_again"); OK(sees("crew 05/rec") && sees("REMOVE")); NEED(type_in(lv_screen_active(), "ord 11")); run(300); tap(435, s_h - 35); answers(); OK(sees("\"crew 05/record 11\"") && !sees("Tune 060") && sees("Tune 066"));
 
@@ -328,7 +332,7 @@ int main(int n_, char **v_)
     OK(beside("Tune 251", "P") && !beside("Tune 251", "A")); ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_reopened");
 
     /* ---- a saved one is deleted after a question */
-    tap_text("NEW"); answers(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
+    fresh(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
 
     /* ---- what is there when the deck goes off */
     add("Artist", NULL); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_parts(); answers(); shot("search_before2");

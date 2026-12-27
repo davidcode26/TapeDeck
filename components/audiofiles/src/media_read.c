@@ -1203,7 +1203,7 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         if (r->sample >= r->m.nsamples) return 0;
         uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
         *len = sz;
-        if (sz <= cap && (bf_seek(r->f, r->off) || bf_read(r->f, buf, sz) != sz)) return -1;
+        if (sz <= cap && (bf_seek(r->f, r->off) || bf_read(r->f, buf, sz) != sz)) return r->off + sz > bf_size(r->f) ? 0 : -1;       /* a file that was cut off ends there */
         *samples = r->m.per;
         r->off += sz;
         r->sample++;
