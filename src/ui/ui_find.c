@@ -1344,6 +1344,8 @@ static void choose(find_kind_t k, int term, bool either)
         s.keys = up_keys(s.pan, FH - UI_UP_KEYS, UI_UP_KEYS);
         lv_obj_set_width(s.keys, FW);
         lv_keyboard_set_textarea(s.keys, s.field);
+        const bool words = t && t->text && *t->text == FIND_WORDS && !several(t->text);
+        if (t && t->text && !either && (words || FIND_TYPED(k))) { lv_textarea_set_text(s.field, t->text + words); snprintf(s.typed, sizeof s.typed, "%s", t->text + words); }       /* what was typed: to be changed, not typed again */
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
@@ -1372,7 +1374,7 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_add_event_cb(s.list.row[r], on_row, LV_EVENT_CLICKED, (void *)(intptr_t)r);
     }
     up_list_set(&s.list, 0);
-    s.look = !s.field;
+    s.look = !s.field || *s.typed;
 }
 static void on_kind(lv_event_t *e)
 {

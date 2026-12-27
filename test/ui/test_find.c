@@ -233,6 +233,7 @@ int main(int n_, char **v_)
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
+    tap_text("crew 05/rec"); run(300); shot("search_path_again"); OK(sees("crew 05/rec") && sees("REMOVE")); NEED(type_in(lv_screen_active(), "ord 11")); run(300); tap(435, s_h - 35); answers(); OK(sees("\"crew 05/record 11\"") && !sees("Tune 060") && sees("Tune 066"));
 
     /* only one album is found, and the list is divided by album: its heading opens and closes, and doesn't become a filter */
     tap_text("NEW"); answers(); add("Path", NULL); NEED(type_in(lv_screen_active(), "record 10")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_one_of"); OK(sees("Albums") && sees("Record 10") && sees("Tune 060"));
