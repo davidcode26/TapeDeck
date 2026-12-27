@@ -257,7 +257,8 @@ int main(int n_, char **v_)
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));
-    tap_text("crew 05/rec"); run(300); OK(!sees("Tune 060") && !sees("GROUP BY")); tap_text("crew 05/rec"); run(300); OK(sees("Tune 060")); change("crew 05/rec"); shot("search_path_again"); OK(sees("crew 05/rec") && sees("REMOVE")); NEED(type_in(lv_screen_active(), "ord 11")); run(300); tap(435, s_h - 35); answers(); OK(sees("\"crew 05/record 11\"") && !sees("Tune 060") && sees("Tune 066"));
+    tap_text("crew 05/rec"); answers(); shot("search_path_tapped"); OK(sees("REMOVE") && sees("AND ANOTHER") && !sees("Tune 060") && sees("crew 05/rec")); tap_text("CLOSE"); answers(); OK(sees("Tune 060"));      /* typed words: a tap is for them, it doesn't fold */
+    tap_text("crew 05/rec"); answers(); shot("search_path_again"); OK(sees("crew 05/rec") && sees("REMOVE")); NEED(type_in(lv_screen_active(), "ord 11")); run(300); tap(435, s_h - 35); answers(); OK(sees("\"crew 05/record 11\"") && !sees("Tune 060") && sees("Tune 066"));
 
     /* an artist and one album: a tap on the album shuts it, one on the artist too, and neither asks for a name */
     tap_text("NEW"); answers(); put_in("Artist"); tap_text("Artists"); run(200); type_in(lv_screen_active(), "crew 03"); answers(); tap_text("Crew 03"); answers();

@@ -975,7 +975,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, on_play);
     const bool lone = s.one && !g->top;                      /* the album that was looked for: the header of its filter as well */
-    const bool folds = !g->top || g->every || g->term.text, open = g->top ? any_open() : g->open;      /* one that names nothing yet: what it is to be is chosen by a tap */
+    const bool folds = !g->top || g->every || (g->term.text && !FIND_TYPED(g->term.kind)), open = g->top ? any_open() : g->open;      /* one that names nothing yet, or typed words: a tap is for what it is to be */
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top && !g->every) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
