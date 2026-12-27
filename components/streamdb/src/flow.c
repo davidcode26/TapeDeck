@@ -226,6 +226,7 @@ flow_t *flow_table(const char *path, void *head, size_t head_len)
 #define INDEX  0x31584454u                  /* "TDX1" */
 typedef struct { uint64_t key; uint32_t at, sum; } mark_t;
 typedef struct { uint32_t marks, apart, rows, end, sum, check, magic; } foot_t;     /* end: where the rows end */
+#define GRID   0x31474454u                  /* "TDG1" */
 
 /* A table to read. flow_done takes the old one away before the new one gets its name, since FAT can't do both at once. If the power went
  * between the two, the new one is whole and still has its other name: it gets its name now. One that isn't whole is left alone. */
@@ -237,7 +238,7 @@ static FILE *table_open(const char *path)
     uint32_t last = 0;
     uint16_t end = 0;
     const bool whole = !fseek(f, -(long)sizeof last, SEEK_END) && fread(&last, 1, sizeof last, f) == sizeof last &&
-                       (last == INDEX || (!fseek(f, -(long)sizeof(tail_t), SEEK_END) && fread(&end, 1, sizeof end, f) == sizeof end && end == END));
+                       (last == INDEX || last == GRID || (!fseek(f, -(long)sizeof(tail_t), SEEK_END) && fread(&end, 1, sizeof end, f) == sizeof end && end == END));
     fclose(f);
     return whole && rename(tmp, path) == 0 ? fopen(path, "rb") : NULL;
 }
@@ -288,6 +289,16 @@ bool flow_put(void *out, const flow_row_t *r)
     return o->ok;
 }
 
+/* The new file takes the place of the old one, if all of it is on the card */
+static bool replace(FILE *f, bool ok, const char *tmp, const char *path)
+{
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = fclose(f) == 0 && ok;
+    if (ok) { remove(path); ok = rename(tmp, path) == 0; }             /* FAT doesn't rename over a file */
+    if (!ok) remove(tmp);
+    return ok;
+}
+
 bool flow_done(flow_out_t *o, bool keep)
 {
     if (!o) return false;
@@ -299,10 +310,7 @@ bool flow_done(flow_out_t *o, bool keep)
         t.check = check(check(~0u, o->marks, n), &t, offsetof(foot_t, check));
         ok = fwrite(o->marks, 1, n, o->f) == n && fwrite(&t, 1, sizeof t, o->f) == sizeof t;
     }
-    ok = ok && fflush(o->f) == 0 && fsync(fileno(o->f)) == 0;
-    ok = fclose(o->f) == 0 && ok;
-    if (ok) { remove(o->path); ok = rename(o->tmp, o->path) == 0; }    /* FAT doesn't rename over a file */
-    if (!ok) remove(o->tmp);
+    ok = replace(o->f, ok, o->tmp, o->path);
     free(o->marks);
     free(o);
     return ok;
@@ -428,6 +436,149 @@ void flow_list_free(flow_list_t *l)
     free(l->piece[1]);
     free(l->marks);
     free(l);
+}
+
+/* ---- a grid -------------------------------------------------------------------------------------------------
+ * After the head: blocks of `deep` rows. In a block one column stands after the other, each with its checksum, so what is asked of a column
+ * is one read from each block. The last block has the rows that are left. Then grid_t */
+typedef struct { uint32_t rows, cols, deep, from, check, magic; } grid_t;           /* from: where the blocks begin */
+struct flow_grid_out { FILE *f; bool ok; grid_t t; uint32_t n; uint8_t *mem; char path[PATH], tmp[PATH + 4]; };
+struct flow_grid { FILE *f; grid_t t; uint8_t *mem; uint32_t has; char path[PATH]; };          /* has: which piece is in mem, from 1 */
+
+flow_grid_out_t *flow_grid_out(const char *path, const void *head, size_t head_len, uint32_t cols, size_t room)
+{
+    flow_grid_out_t *o = calloc(1, sizeof *o);
+    if (!o) return NULL;
+    const top_t top = { GRID, (uint32_t)head_len };
+    uint32_t piece = 4096;                                             /* with its checksum */
+    while (piece >= 64 && (uint64_t)piece * cols > room) piece /= 2;
+    o->t = (grid_t){ .cols = cols, .deep = piece - 4, .from = (uint32_t)(sizeof top + head_len), .magic = GRID };
+    if (!cols || piece < 64 || (size_t)snprintf(o->path, sizeof o->path, "%s", path) >= sizeof o->path || !(o->mem = ALLOC((size_t)piece * cols))) goto no;
+    snprintf(o->tmp, sizeof o->tmp, "%s.tmp", o->path);
+    if (!(o->f = fopen(o->tmp, "wb"))) goto no;
+    o->ok = fwrite(&top, 1, sizeof top, o->f) == sizeof top && fwrite(head, 1, head_len, o->f) == head_len;
+    return o;
+no:
+    free(o->mem);
+    free(o);
+    return NULL;
+}
+
+static bool block(flow_grid_out_t *o)
+{
+    for (uint32_t c = 0; o->ok && c < o->t.cols; c++) {
+        uint8_t *p = o->mem + (size_t)c * (o->t.deep + 4);
+        const uint32_t sum = check(~c, p, o->n);                       /* a column that stands in another's place doesn't fit either */
+        memcpy(p + o->n, &sum, sizeof sum);
+        o->ok = fwrite(p, 1, o->n + sizeof sum, o->f) == o->n + sizeof sum;
+    }
+    o->n = 0;
+    return o->ok;
+}
+
+bool flow_grid_put(flow_grid_out_t *o, const uint8_t *row)
+{
+    for (uint32_t c = 0; c < o->t.cols; c++) o->mem[(size_t)c * (o->t.deep + 4) + o->n] = row[c];
+    o->t.rows++;
+    return ++o->n < o->t.deep ? o->ok : block(o);
+}
+
+bool flow_grid_done(flow_grid_out_t *o, bool keep)
+{
+    if (!o) return false;
+    bool ok = keep && o->ok && (!o->n || block(o));
+    o->t.check = check(~0u, &o->t, offsetof(grid_t, check));
+    ok = replace(o->f, ok && fwrite(&o->t, 1, sizeof o->t, o->f) == sizeof o->t, o->tmp, o->path);
+    free(o->mem);
+    free(o);
+    return ok;
+}
+
+static bool grid_file(flow_grid_t *g)
+{
+    if (!g->f && (g->f = table_open(g->path))) setvbuf(g->f, NULL, _IONBF, 0);       /* a piece is read at once, into its place */
+    return g->f != NULL;
+}
+
+flow_grid_t *flow_grid(const char *path, void *head, size_t head_len)
+{
+    flow_grid_t *g = calloc(1, sizeof *g);
+    if (!g) return NULL;
+    grid_t *t = &g->t;
+    top_t top;
+    if ((size_t)snprintf(g->path, sizeof g->path, "%s", path) >= sizeof g->path || !grid_file(g)) goto no;
+    if (fread(&top, 1, sizeof top, g->f) != sizeof top || top.magic != GRID || top.head != head_len || fread(head, 1, head_len, g->f) != head_len) goto no;
+    if (fseek(g->f, -(long)sizeof *t, SEEK_END) || fread(t, 1, sizeof *t, g->f) != sizeof *t || t->magic != GRID ||
+        t->check != check(~0u, t, offsetof(grid_t, check)) || !t->deep || !t->cols || t->from != sizeof top + head_len) goto no;
+    const uint32_t blocks = (t->rows + t->deep - 1) / t->deep;         /* is it as long as it says? */
+    if ((uint64_t)ftell(g->f) != t->from + ((uint64_t)t->rows + 4 * (uint64_t)blocks) * t->cols + sizeof *t || !(g->mem = ALLOC(t->deep + 4))) goto no;
+    return g;
+no:
+    flow_grid_free(g);
+    return NULL;
+}
+
+uint32_t flow_grid_rows(const flow_grid_t *g) { return g->t.rows; }
+uint32_t flow_grid_cols(const flow_grid_t *g) { return g->t.cols; }
+
+/* a column's part of a block */
+static const uint8_t *grid_piece(flow_grid_t *g, uint32_t b, uint32_t col, uint32_t rows)
+{
+    const uint32_t which = b * g->t.cols + col + 1;
+    if (g->has == which) return g->mem;
+    g->has = 0;
+    const uint64_t at = g->t.from + (uint64_t)b * g->t.cols * (g->t.deep + 4) + (uint64_t)col * (rows + 4);
+    uint32_t sum;
+    if (!grid_file(g) || fseek(g->f, (long)at, SEEK_SET) || fread(g->mem, 1, rows + 4, g->f) != rows + 4) return NULL;
+    memcpy(&sum, g->mem + rows, sizeof sum);
+    if (sum != check(~col, g->mem, rows)) return NULL;
+    g->has = which;
+    return g->mem;
+}
+
+static uint32_t rows_in(const flow_grid_t *g, uint32_t b) { const uint32_t left = g->t.rows - b * g->t.deep; return left < g->t.deep ? left : g->t.deep; }
+
+bool flow_grid_read(flow_grid_t *g, uint32_t col, uint32_t from, uint32_t n, uint8_t *out)
+{
+    if (col >= g->t.cols || from > g->t.rows || n > g->t.rows - from) return false;
+    while (n) {
+        const uint32_t b = from / g->t.deep, at = from % g->t.deep, all = rows_in(g, b), k = n < all - at ? n : all - at;
+        const uint8_t *p = grid_piece(g, b, col, all);
+        if (!p) return false;
+        memcpy(out, p + at, k);
+        out += k; from += k; n -= k;
+    }
+    return true;
+}
+
+bool flow_grid_pick(flow_grid_t *g, uint32_t col, uint8_t least, uint8_t *set, bool keep, uint32_t *n)
+{
+    *n = 0;
+    if (col >= g->t.cols) return false;
+    for (uint32_t b = 0, row = 0; row < g->t.rows; b++) {
+        const uint32_t all = rows_in(g, b), end = row + all;
+        const uint8_t *p = NULL;
+        for (uint32_t r = row; r < end; ) {
+            if (r % 8 == 0 && !set[r / 8]) { r += 8; continue; }       /* what isn't in the set isn't looked at, or even read */
+            if (set[r / 8] >> r % 8 & 1) {
+                if (!p && !(p = grid_piece(g, b, col, all))) return false;
+                if (p[r - row] >= least) ++*n; else if (keep) set[r / 8] &= (uint8_t)~(1 << r % 8);
+            }
+            r++;
+        }
+        row = end;
+    }
+    return true;
+}
+
+void flow_grid_rest(flow_grid_t *g) { if (g && g->f) { fclose(g->f); g->f = NULL; } }
+
+void flow_grid_free(flow_grid_t *g)
+{
+    if (!g) return;
+    flow_grid_rest(g);
+    free(g->mem);
+    free(g);
 }
 
 /* ---- changes -------------------------------------------------------------------------------------------- */

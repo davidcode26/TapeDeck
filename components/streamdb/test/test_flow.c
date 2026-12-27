@@ -310,6 +310,98 @@ static void damage(void)
     printf("  400 damaged lists: %d weren't opened, %d had a piece missing, %d were whole where it matters\n", none, some, all);
 }
 
+/* a grid: every number is known from its place; what the questions say is counted by hand */
+static uint8_t cell(uint32_t r, uint32_t c) { uint32_t h = (r * 2654435761u) ^ (c * 40503u + 77); h ^= h >> 15; h *= 2246822519u; return (uint8_t)(h >> 24); }
+
+static void grid_of(const char *path, uint32_t rows, uint32_t cols, size_t room)
+{
+    uint8_t row[200];
+    flow_grid_out_t *o = flow_grid_out(path, "songs", 5, cols, room);
+    CHECK(o);
+    for (uint32_t r = 0; r < rows; r++) { for (uint32_t c = 0; c < cols; c++) row[c] = cell(r, c); CHECK(flow_grid_put(o, row)); }
+    CHECK(flow_grid_done(o, true));
+}
+
+static void grids(void)
+{
+    char path[400], tmp[410], head[5];
+    snprintf(path, sizeof path, "%s/grid", s_dir); snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    const uint32_t N = (uint32_t)s_n, COLS = 160;
+    uint8_t *set = malloc(N / 8 + 1), *col = malloc(N);
+    CHECK(set && col);
+    start(); grid_of(path, N, COLS, 150 * 1024); report("a grid of 160 columns, written with 150 KB");
+    grid_of(path, N, COLS, 700 * 1024);
+    uint32_t n, want = 0;
+    start();
+    flow_grid_t *g = flow_grid(path, head, 5);
+    CHECK(g && !memcmp(head, "songs", 5) && flow_grid_rows(g) == N && flow_grid_cols(g) == COLS);
+    memset(set, 0xFF, N / 8 + 1);
+    CHECK(flow_grid_pick(g, 7, 200, set, true, &n) && flow_grid_pick(g, 159, 128, set, true, &n) && flow_grid_pick(g, 0, 100, set, true, &n));
+    flow_grid_free(g);
+    report("three questions put to it");
+    for (uint32_t r = 0; r < N; r++) {
+        const bool in = cell(r, 7) >= 200 && cell(r, 159) >= 128 && cell(r, 0) >= 100;
+        want += in;
+        CHECK((set[r / 8] >> r % 8 & 1) == in);
+    }
+    CHECK(n == want && n);
+    start();
+    CHECK((g = flow_grid(path, head, 5)));
+    for (uint32_t c = 0; c < COLS; c++) {                    /* without keep: only counted */
+        uint32_t k = 0;
+        for (uint32_t r = 0; r < N; r++) k += (set[r / 8] >> r % 8 & 1) && cell(r, c) >= 128;
+        CHECK(flow_grid_pick(g, c, 128, set, false, &n) && n == k);
+        if (c == 40) flow_grid_rest(g);
+    }
+    CHECK(!flow_grid_pick(g, COLS, 1, set, true, &n) && !flow_grid_read(g, COLS, 0, 1, col) && !flow_grid_read(g, 0, 1, N, col) && flow_grid_read(g, 0, N, 0, col));
+    for (int i = 0; i < 300; i++) {
+        const uint32_t c = chance(COLS), from = chance(N), k = chance(N - from + 1);
+        CHECK(flow_grid_read(g, c, from, k, col));
+        for (uint32_t r = 0; r < k; r++) CHECK(col[r] == cell(from + r, c));
+    }
+    flow_grid_free(g);
+    CHECK(!flow_grid(path, head, 4) && !flow_grid(s_tab, head, 5) && !flow_table(path, head, 5) && !flow_grid_out(path, "", 0, COLS, 9999) && !flow_grid_out(path, "", 0, 0, 9999));
+
+    /* the power fails: between taking the old one away and naming the new one; and while it is written */
+    CHECK(!rename(path, tmp) && (g = flow_grid(path, head, 5)));
+    flow_grid_free(g);
+    flow_grid_out_t *o = flow_grid_out(path, "songs", 5, 3, 4096 * 3);
+    CHECK(o && flow_grid_put(o, (const uint8_t *)"abc") && !flow_grid_done(o, false) && (g = flow_grid(path, head, 5)) && flow_grid_cols(g) == COLS);
+    flow_grid_free(g);
+
+    /* all sizes around those of a piece, then damage: wherever a byte is wrong, nothing wrong is given out */
+    static const uint32_t some[] = { 0, 1, 7, 8, 9, 59, 60, 61, 119, 120, 121, 500 };
+    for (size_t i = 0; i < sizeof some / sizeof *some; i++) {
+        grid_of(path, some[i], 3, 64 * 3);
+        CHECK((g = flow_grid(path, head, 5)) && flow_grid_rows(g) == some[i]);
+        for (uint32_t c = 0; c < 3; c++) { CHECK(flow_grid_read(g, c, 0, some[i], col)); for (uint32_t r = 0; r < some[i]; r++) CHECK(col[r] == cell(r, c)); }
+        memset(set, 0xFF, some[i] / 8 + 1);
+        CHECK(flow_grid_pick(g, 1, 0, set, true, &n) && n == some[i]);
+        flow_grid_free(g);
+    }
+    long size;
+    FILE *f = fopen(path, "rb");
+    CHECK(f && !fseek(f, 0, SEEK_END) && (size = ftell(f)) > 0 && !fclose(f));
+    int no = 0, part = 0;
+    for (long at = 0; at < size; at++) {
+        int c;
+        CHECK((f = fopen(path, "r+b")) && !fseek(f, at, SEEK_SET) && (c = fgetc(f)) >= 0 && !fseek(f, at, SEEK_SET) && fputc(c ^ 0x10, f) >= 0 && !fclose(f));
+        g = flow_grid(path, head, 5);
+        bool bad = !g || memcmp(head, "songs", 5);
+        if (bad) no++;
+        else {
+            for (uint32_t k = 0; k < 3; k++) if (!flow_grid_read(g, k, 0, 500, col)) bad = true; else for (uint32_t r = 0; r < 500; r++) CHECK(col[r] == cell(r, k));
+            part += bad;
+        }
+        CHECK(bad);
+        flow_grid_free(g);
+        CHECK((f = fopen(path, "r+b")) && !fseek(f, at, SEEK_SET) && fputc(c, f) >= 0 && !fclose(f));
+    }
+    printf("  a grid damaged in %ld places: %d weren't opened, %d had a piece missing\n", size, no, part);
+    free(set); free(col);
+    remove(path);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc > 1);
@@ -343,6 +435,7 @@ int main(int argc, char **argv)
     is_right(as_it_is());
     lists();
     same();
+    grids();
     if (s_n <= 5000) damage();
 
     /* small ones, and what isn't there */

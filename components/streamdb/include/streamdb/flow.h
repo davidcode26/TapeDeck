@@ -90,6 +90,26 @@ uint64_t     flow_text_key(const char *text, size_t len);
 void         flow_list_rest(flow_list_t *l);
 void         flow_list_free(flow_list_t *l);
 
+/* A grid: a byte for every thing and each of many columns, such as how well every song fits every mood. Things go by numbers from 0. A question
+ * reads only the columns it is about: a byte a thing, some kilobytes at a time, and each piece is checked. What fits is a set, a bit for each
+ * thing (thing i: bit i % 8 of byte i / 8), so questions can be put to it one after the other, those of other tables too.
+ * Memory: 4 KB to read. room: what writing may take; with less than 4 KB for each column the pieces are smaller, and reading is slower.
+ * One task at a time, and as with flow_list: replaced only while it rests. */
+typedef struct flow_grid_out flow_grid_out_t;
+flow_grid_out_t *flow_grid_out(const char *path, const void *head, size_t head_len, uint32_t cols, size_t room);  /* NULL: no memory, no file, or less than 64 bytes a column */
+bool     flow_grid_put(flow_grid_out_t *o, const uint8_t *row);                  /* the next thing: its byte in each column */
+bool     flow_grid_done(flow_grid_out_t *o, bool keep);                          /* as flow_done */
+typedef struct flow_grid flow_grid_t;
+flow_grid_t *flow_grid(const char *path, void *head, size_t head_len);           /* NULL: no such grid, damaged, another head_len, or no memory */
+uint32_t flow_grid_rows(const flow_grid_t *g);
+uint32_t flow_grid_cols(const flow_grid_t *g);
+bool     flow_grid_read(flow_grid_t *g, uint32_t col, uint32_t from, uint32_t n, uint8_t *out);                   /* false: beyond the end, or damaged */
+/* How many of a set have at least so much in this column. keep: the others leave the set. set: (rows + 7) / 8 bytes. false: damaged, and the set is
+ * worth nothing then */
+bool     flow_grid_pick(flow_grid_t *g, uint32_t col, uint8_t least, uint8_t *set, bool keep, uint32_t *n);
+void     flow_grid_rest(flow_grid_t *g);
+void     flow_grid_free(flow_grid_t *g);
+
 /* Changes to a table, added to a small file as they happen, so that the table needn't be written anew each time. A row that was cut off
  * by a power cut is passed over, those after it are not. They come out as they were written:
  *     flow_latest(flow_merge(flow_table(path), flow_sort(flow_notes(notes))))  is the table as it is now.

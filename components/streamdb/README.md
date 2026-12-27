@@ -1,6 +1,6 @@
 # StreamDB
 
-Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file of 770 lines, made for a microcontroller with little memory and a slow card.
+Tables on an SD card, and questions put to them as a graph of small steps. Rows flow through one at a time, so a million take as little memory as ten. No SQL and no server: one C file of 920 lines, made for a microcontroller with little memory and a slow card.
 
 It is part of [Tape Deck](../../README.md), which keeps its library in it: the songs with what changed since as notes; lists of them in order by title, by album, by genre and by where they came from, which the screen and the player read a few rows at a time; tables that find a song by its file or by its folder and name, so that no path stays in memory; the pairs of songs that are one; and the play counts. **It hasn't run on a real board yet.**
 
@@ -25,6 +25,10 @@ Measured on a Mac with 50,000 made-up songs, by its own test:
 | Where a title begins in a list sorted by title | 0.025 ms | 22 KB | 1 |
 | Searching through all titles | 11 ms | 1 KB | 1 |
 | Joining two tables and adding up counts | 209 ms | 104 KB | 6 |
+| Writing a grid of 160 columns, with 150 KB allowed | 69 ms | 80 KB | 1 |
+| Which songs fit three of its columns | 1.6 ms | 4 KB | 1 |
+
+A grid with one real library, 22,559 songs and 157 columns (moods, styles, instruments), takes 3.6 MB. 200 questions of one to three columns were put to it: each read 35 KB, in 9 pieces of 4 KB, or in 36 of 1 KB if it was written with a quarter of the memory.
 
 A board's card is much slower than a Mac's disk; how fast it is there is still to be measured.
 
@@ -65,6 +69,7 @@ So: with memory to spare, a file system with a journal, or questions you can't n
 - **Steps** draw rows from the steps before them: read a table, take rows from your own function, merge, sort, add up, pick, change, join, keep the newest version of each thing, and show each row to another branch.
 - **Sorting** takes the memory you give it; what doesn't fit goes to a few temporary files. It never has more than 6 files open.
 - **Lists for a screen:** a table with a small index gives any row by its number, forwards or backwards, with one or two reads from the card, and finds where a text begins.
+- **Grids:** a byte for every thing in each of many columns, such as how well every song fits every mood. A question reads only the columns it is about, and passes over what was ruled out before. What fits is a set with one bit for each thing: 3 KB for 22,559 songs.
 - **Changes** are added to a small file beside a table as they happen, so the table needn't be written anew each time. A change cut off by a power cut is passed over.
 
 All of it is in [flow.h](include/streamdb/flow.h), with what each step expects.
@@ -92,10 +97,11 @@ That is [examples/count.c](examples/count.c), whole.
 
 ## What to expect
 
-- **There is no index but the order.** A table answers quickly what its order answers. For another order, write another table.
+- **There is no index but the order.** A table answers quickly what its order answers. For another order, write another table. A grid answers by any of its columns, but reads that whole column.
 - **One task at a time** for each table or list.
 - **Nothing is changed in place.** A change is a note beside the table, or a new table.
 - **A text is 1,400 bytes at most.**
+- **A grid has no notes beside it:** when things are added, it is written anew.
 
 ## Build and test
 
@@ -105,7 +111,7 @@ As an ESP-IDF component: copy this folder into your project's `components/`. Any
 cc -std=c11 -O2 -Iinclude src/flow.c examples/count.c -o count
 ```
 
-The tests build tables of 1,000 and 50,000 songs, damage them, cut the power in the middle of changes, and run the example. They measure memory with macOS's `malloc_size`, so they run on a Mac:
+The tests build tables and grids of 1,000 and 50,000 songs, damage them, cut the power in the middle of changes, and run the example. They measure memory with macOS's `malloc_size`, so they run on a Mac:
 
 ```bash
 sh test/run.sh
