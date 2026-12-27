@@ -204,6 +204,8 @@ void ios_start(void)
 - (void)frame:(CADisplayLink *)l { (void)l; mac_frame(); }
 - (void)show
 {
+    static bool lit;
+    if (lit != mac_lit) { lit = mac_lit; [self.window.rootViewController setNeedsStatusBarAppearanceUpdate]; }
     id i = nil;
     if ((self.bounds.size.width <= self.bounds.size.height) != mac_up) { _mid.contents = _left.contents = _right.contents = nil; return; }     /* iOS turns it just now */
     if (mac_lit) {
@@ -275,11 +277,14 @@ static int s_keys;                                      /* OWN_...: what the dec
 
 @implementation Deck
 - (void)loadView { self.view = s_view = [[DeckView alloc] initWithFrame:UIScreen.mainScreen.bounds]; }
-- (BOOL)prefersStatusBarHidden { return YES; }
+/* The time, the battery and so on stand beside the camera, where there is nothing else: upright, if there is a camera in the screen. A dark deck has none */
+- (BOOL)prefersStatusBarHidden { return !mac_up || !mac_lit || s_view.safeAreaInsets.top < 40; }
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeTop; }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations { return mac_up ? UIInterfaceOrientationMaskPortrait : UIInterfaceOrientationMaskLandscape; }
-- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [s_view show]; }
+- (void)viewDidLayoutSubviews { [super viewDidLayoutSubviews]; [s_view show]; [self setNeedsStatusBarAppearanceUpdate]; }
+- (void)viewSafeAreaInsetsDidChange { [super viewSafeAreaInsetsDidChange]; [self setNeedsStatusBarAppearanceUpdate]; }
 @end
 
 void mac_turned(void)                                   /* the search screen is upright */
