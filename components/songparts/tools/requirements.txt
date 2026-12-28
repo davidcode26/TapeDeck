@@ -1,5 +1,5 @@
-# What tools/make_model.py was last run with (2026-12-26, Python 3 on a Mac with Apple silicon). transformers: any version of 2026 that has ClapModel.
+# What tools/make_model.py was last run with: 2026-12-28, Python 3.11 on a Mac with Apple silicon.
 torch==2.16.0
 coremltools==9.0
-transformers
-numpy
+transformers==5.27.1
+numpy==2.4.6

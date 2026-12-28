@@ -5,7 +5,7 @@ It leaves FOLDER/Ear8.mlpackage, about 70 MB: CLAP's audio half with its weights
 Its input is what songparts_spectrum makes, 1 x 1001 x 64; its output a vector of 512 numbers, of length 1.
 
 Needs a Mac, Python 3 and what tools/requirements.txt lists:   python3 -m venv env && env/bin/pip install -r tools/requirements.txt
-The first run downloads CLAP (laion/larger_clap_music_and_speech, Apache License 2.0, about 0.8 GB) from Hugging Face.
+The first run downloads CLAP (laion/larger_clap_music_and_speech, Apache License 2.0, about 1.4 GB) from Hugging Face.
 Before use, Xcode compiles it:   xcrun coremlcompiler compile FOLDER/Ear8.mlpackage FOLDER
 """
 import os, sys, time, warnings
