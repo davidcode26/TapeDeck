@@ -4,6 +4,9 @@
 # with your Apple account in its settings, and tools/libs/fetch.py run once. sh ios/build.sh sim [ID]: in the simulator that is running.
 # sh ios/build.sh store, or store sim: as for the App Store, with only the library: no deck, recording, radio or music
 # servers, and lyrics only for what the ear hears. It takes the place of the other one on the iPhone, with the same music.
+# BUNDLE_ID=com.you.tapedeck sh ios/build.sh store upload: makes the app as the App Store wants it, signed to give away, and sends it to
+# App Store Connect. That needs the paid Apple Developer Program, and an app there with that bundle ID, which is yours to choose and then
+# stays. With "upload check" it is only built that way, unsigned, and nothing is sent. KEEP=1: the .ipa is kept and not sent.
 # TAPS=1 before it: an app that can be tapped from this Mac, for pictures of it (ios/main.m, taps). Not one to give away.
 # sh ios/build.sh check, or store check: only builds it, unsigned. For that no Apple account is needed.
 set -eu
@@ -18,11 +21,16 @@ CACHE=$HOME/Library/Caches/tapedeck-ios
 stop() { echo "$1" >&2; exit 1; }
 mkdir -p "$CACHE"
 build() {
-  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" TD_TAPS="${TAPS:-}" TD_WHY_MIC="$WHY_MIC" TD_WHY_NET="$WHY_NET" ${STORE:+SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) TD_STORE'} "$@" build > "$CACHE/build.log" 2>&1 && return
+  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" TD_TAPS="${TAPS:-}" TD_WHY_MIC="$WHY_MIC" TD_WHY_NET="$WHY_NET" ${STORE:+SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) TD_STORE'} "$@" ${ACTION:-build} > "$CACHE/build.log" 2>&1 && return
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }
 if [ "${1:-}" = check ]; then build -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO; exit; fi
+if [ "${1:-}" = upload ] && [ "${2:-}" = check ]; then
+  rm -rf "$CACHE/Tape Deck.xcarchive"
+  ACTION=archive build -configuration Release -destination 'generic/platform=iOS' -archivePath "$CACHE/Tape Deck.xcarchive" CODE_SIGNING_ALLOWED=NO TD_BUNDLE="${BUNDLE_ID:-com.example.tapedeck}"
+  echo "Built as for the App Store, unsigned: $CACHE/Tape Deck.xcarchive"; exit
+fi
 if [ "${1:-}" = sim ]; then
   SIM=${2:-$(xcrun simctl list devices booted | sed -nE 's/.*\(([0-9A-F-]{36})\) \(Booted\).*/\1/p')}
   [ "$(echo "$SIM" | wc -w)" -eq 1 ] || stop "Not one simulator is running but none or several: sh ios/build.sh sim ID, from xcrun simctl list devices booted"
@@ -62,6 +70,32 @@ P
 HOW=${FOUND% *} PHONE=${FOUND#* }
 [ -n "$FOUND" ] || stop "No iPhone found. Plug it in, unlock it, and tap Trust if it asks. After that it also works over Wi-Fi."
 [ "$HOW" != away ] || stop "The iPhone is known, but can't be reached. Unlock it, and have it on the same Wi-Fi as this Mac; or plug it in."
+
+if [ "${1:-}" = upload ]; then
+  [ -n "$STORE" ] || stop "Only the app for the App Store is sent there: sh ios/build.sh store upload"
+  [ -z "${TAPS:-}" ] || stop "Not with TAPS: that app can be tapped from outside"
+  [ -n "${BUNDLE_ID:-}" ] || stop "Say what the app is called for Apple, as in App Store Connect: BUNDLE_ID=com.you.tapedeck sh ios/build.sh store upload"
+  ARCHIVE="$CACHE/Tape Deck.xcarchive"
+  TO=upload; [ -z "${KEEP:-}" ] || TO=export
+  rm -rf "$ARCHIVE" "$CACHE/export"
+  echo "Building it for the App Store"
+  ACTION=archive build -configuration Release -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM" TD_BUNDLE="$BUNDLE_ID"
+  cat > "$CACHE/export.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>$TO</string>
+  <key>teamID</key><string>$TEAM</string>
+  <key>signingStyle</key><string>automatic</string>
+</dict></plist>
+P
+  if [ "$TO" = export ]; then echo "Signing it"; else echo "Sending it to App Store Connect"; fi
+  xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$CACHE/export.plist" -exportPath "$CACHE/export" -allowProvisioningUpdates > "$CACHE/export.log" 2>&1 || {
+    grep -E "error:|Error" "$CACHE/export.log" | sort -u | head -10 >&2; stop "That didn't work. All of it is in $CACHE/export.log"; }
+  if [ "$TO" = export ]; then echo "It is in $CACHE/export"; else echo "It is at App Store Connect. It shows up under the app's TestFlight builds after Apple has processed it, which takes a while."; fi
+  exit
+fi
 echo "iPhone found, by $HOW"
 echo "Building, a few minutes the first time"
 build -destination "id=$PHONE" -destination-timeout 90 -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM"

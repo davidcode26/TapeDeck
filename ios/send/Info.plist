@@ -9,7 +9,7 @@
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>TDGroup</key><string>$(AppIdentifierPrefix)local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)</string>
+  <key>TDGroup</key><string>$(AppIdentifierPrefix)$(TD_BUNDLE)</string>
   <key>NSExtension</key><dict>
     <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
     <key>NSExtensionPrincipalClass</key><string>Send</string>

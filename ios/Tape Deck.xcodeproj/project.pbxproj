@@ -61,7 +61,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = nearby/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).nearby";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE).nearby";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = NEARBY_WIDGET;
@@ -77,7 +77,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = nearby/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).nearby";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE).nearby";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = NEARBY_WIDGET;
@@ -108,7 +108,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = send/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).send";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE).send";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};
@@ -125,7 +125,7 @@
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = send/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios).send";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE).send";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};
@@ -187,12 +187,12 @@
 		D00000000000000000000007 = { isa = XCConfigurationList; buildConfigurations = (D00000000000000000000041, D00000000000000000000043); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 		D00000000000000000000040 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			buildSettings = { CURRENT_PROJECT_VERSION = 1; ARCHS = arm64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_DEBUG_DYLIB = NO; };
+			buildSettings = { TD_BUNDLE = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)"; CURRENT_PROJECT_VERSION = 1; ARCHS = arm64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_DEBUG_DYLIB = NO; };
 			name = Debug;
 		};
 		D00000000000000000000042 /* Release */ = {
 			isa = XCBuildConfiguration;
-			buildSettings = { CURRENT_PROJECT_VERSION = 1; ARCHS = arm64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; DEBUG_INFORMATION_FORMAT = dwarf; VALIDATE_PRODUCT = NO; };
+			buildSettings = { TD_BUNDLE = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)"; CURRENT_PROJECT_VERSION = 1; ARCHS = arm64; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; TARGETED_DEVICE_FAMILY = 1; DEBUG_INFORMATION_FORMAT = dwarf; VALIDATE_PRODUCT = NO; };
 			name = Release;
 		};
 		D00000000000000000000041 /* Debug */ = {
@@ -207,7 +207,7 @@
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreML, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				SWIFT_OBJC_BRIDGING_HEADER = voice.h;
@@ -229,7 +229,7 @@
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				OTHER_LDFLAGS = ("$(DECK_CACHE)/$(PLATFORM_NAME)/libdeck.a", "-ObjC", "-lobjc", "-framework", Foundation, "-framework", UIKit, "-framework", BackgroundTasks, "-framework", UniformTypeIdentifiers, "-framework", AVFoundation, "-framework", AVKit, "-framework", CoreML, "-framework", CoreBluetooth, "-framework", AudioToolbox, "-framework", MediaPlayer, "-framework", Security, "-framework", CoreGraphics, "-framework", CoreMedia, "-framework", CoreVideo, "-framework", QuartzCore, "-framework", ImageIO);
-				PRODUCT_BUNDLE_IDENTIFIER = "local.tapedeck.$(DEVELOPMENT_TEAM:default=ios)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(TD_BUNDLE)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				SWIFT_OBJC_BRIDGING_HEADER = voice.h;
