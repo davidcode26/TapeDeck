@@ -54,7 +54,7 @@
 #define TERMS  (FIND_TERMS * 2)
 #define C_WHITE lv_color_hex(0xFFFFFF)
 
-enum { S_NONE, S_PARTS, S_INFO };                            /* what is open under a song */
+enum { S_NONE, S_INFO = 2 };                                 /* what is open under a song. 1 was its parts, in what earlier versions kept */
 
 /* A song that has something of its own: only those that were looked at closely */
 typedef struct {
@@ -304,7 +304,6 @@ static void flip(uint64_t key, uint32_t song, uint8_t what, uint8_t is)
     s.keep = KEEP_SOON;
 }
 static int     deepest(void) { int n = s.nby; for (int i = 0; i < s.nby; i++) n += finder_finer(&(find_term_t){ (uint8_t)s.by[i], false, NULL }); return n; }      /* so many headings can be in each other */
-static uint8_t usual_show(void) { return s.now.level > deepest() ? S_PARTS : S_NONE; }
 
 /* ---- the tree ---- */
 static void group_empty(group_t *g)
@@ -336,25 +335,24 @@ static drop_t *drop_make(group_t *g, uint32_t at)
     }
     memmove(&g->drop[i + 1], &g->drop[i], (g->drops - i) * sizeof *g->drop);
     g->drops++;
-    g->drop[i] = (drop_t){ .at = at, .show = usual_show(), .h = NOTE_H };
+    g->drop[i] = (drop_t){ .at = at, .h = NOTE_H };
     return &g->drop[i];
 }
-static int32_t usual_h(void) { return ROW_H + (usual_show() == S_PARTS ? PART_H : 0); }
-static int32_t drop_h(const drop_t *d) { return ROW_H + (d->show == S_PARTS ? PART_H : d->show == S_INFO ? d->h : 0); }
+static int32_t drop_h(const drop_t *d) { return ROW_H + (d->show == S_INFO ? d->h : 0); }
 static int32_t own_h(const group_t *g) { return g == &s.root ? 0 : HEAD_H + (g->info ? g->info_h : 0); }
 static bool    leaf(const group_t *g) { return !g->fine && g->at >= s.nby; }
 static find_kind_t by_of(const group_t *g) { return g->fine ? (find_kind_t)g->term.kind : s.by[g->at]; }
 static int32_t songs_h(const group_t *g, uint32_t to)        /* of the first ones */
 {
-    int32_t h = (int32_t)to * usual_h();
-    for (uint32_t i = 0; i < g->drops && g->drop[i].at < to; i++) h += drop_h(&g->drop[i]) - usual_h();
+    int32_t h = (int32_t)to * ROW_H;
+    for (uint32_t i = 0; i < g->drops && g->drop[i].at < to; i++) h += drop_h(&g->drop[i]) - ROW_H;
     return h;
 }
 static void measure(group_t *g)
 {
     g->h = own_h(g);
     if (!g->open || g->top) return;
-    if (!g->there) { g->h += leaf(g) && g->songs ? (int32_t)(g->of > g->songs ? g->of : g->songs) * usual_h() : NOTE_H; return; }
+    if (!g->there) { g->h += leaf(g) && g->songs ? (int32_t)(g->of > g->songs ? g->of : g->songs) * ROW_H : NOTE_H; return; }
     if (!g->kids && !g->n) { g->h += NOTE_H; return; }
     for (uint32_t i = 0; i < g->kids; i++) g->h += g->kid[i].h;
     g->h += songs_h(g, g->n);
@@ -756,7 +754,7 @@ static void alike(find_term_t v)                             /* what sounds like
     int n = 1;
     t[0] = v;
     for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && divides(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
-    search(t, n, v.kind == FK_PART ? TERMS + 1 : 0);
+    search(t, n, 0);
 }
 
 /* ---- playing ---- */
@@ -888,7 +886,6 @@ static void drop(row_t *r, uint8_t want)
     redo(g, false, r->is.i);
 }
 static void on_info_i(lv_event_t *e) { drop(row_of(e), S_INFO); }
-static void on_parts(lv_event_t *e)  { drop(row_of(e), S_PARTS); }            /* a tap on a song opens it, and closes it */
 static void on_part(lv_event_t *e)
 {
     const row_t *r = row_of(e);
@@ -1024,10 +1021,10 @@ static int32_t make_head(row_t *r, int x, int w)
     lv_obj_update_layout(f);
     return HEAD_H + lv_obj_get_height(f) + 8;
 }
-static void boxes(row_t *r, const drop_t *d, bool out, int w)
+static void boxes(row_t *r, lv_obj_t *in, const drop_t *d, bool out, int w)      /* its parts, a line of their own */
 {
     r->shown = 0;
-    lv_obj_t *f = r->boxes = up_box(r->o, 58, ROW_H - 4, w - 66, PART_H - 2, C_ROW, 0);
+    lv_obj_t *f = r->boxes = up_box(in, 0, 0, w, PART_H - 2, C_ROW, 0);
     lv_obj_set_style_bg_opa(f, LV_OPA_TRANSP, 0);
     lv_obj_set_flex_flow(f, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_gap(f, 6, 0);
@@ -1062,7 +1059,7 @@ static int32_t make_song(row_t *r, int x, int w)
     const bool out = g->id[r->is.i] & FIND_OUT, files = g->term.kind == FK_COPY, album = !g->top && g->term.kind == FK_ALBUM && g != &s.root;
     r->id = g->id[r->is.i] & ~FIND_OUT;
     const drop_t *d = drop_at(g, r->is.i);
-    const uint8_t show = d ? d->show : usual_show();
+    const uint8_t show = d ? d->show : S_NONE;
     bool cover = true, filtered = false;
     for (int i = 0; i < s.nby; i++) cover &= s.by[i] != FK_ALBUM;            /* it is on the album's row then */
     for (int i = 0; i < s.now.n; i++) filtered |= s.now.t[i].text != NULL;
@@ -1073,7 +1070,7 @@ static int32_t make_song(row_t *r, int x, int w)
     play_place(r, 5, cover, on_play);
     const char *name = library_text(r->id, LIB_ALBUM);
     const int right = 52, tw = w - 60 - right;
-    lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_parts);
+    lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_play);
     char t[LIB_TITLE_MAX + 200], b[LIB_TITLE_MAX + 260];
     const bool far = away(r->id);
     lib_track_t *k = album || files ? malloc(sizeof *k) : NULL;
@@ -1088,7 +1085,6 @@ static int32_t make_song(row_t *r, int x, int w)
     ui_text(t, sizeof t, b);
     up_text(n, 2, 29, tw - 4, F14, C_MUTED, t);
     ui_details_button(r->o, w - 46, 6, 44, 42, show == S_INFO ? C_AMBER : C_MUTED, on_info_i, NULL);
-    if (show == S_PARTS) { free(k); boxes(r, d, out, w); return ROW_H + PART_H; }
     if (show != S_INFO) { free(k); return ROW_H; }
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
     if (!k) k = malloc(sizeof *k);
@@ -1099,11 +1095,12 @@ static int32_t make_song(row_t *r, int x, int w)
         lv_obj_set_width(up_text(f, 0, 0, 0, F14, C_MUTED, b), w - 24);       /* a line of its own */
     }
     free(k);
+    boxes(r, f, d, out, w - 24);
     kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
     if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
     if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
     tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there, false);
-    if (d && d->about_there && d->will) up_text(f, 0, 0, 0, F14, C_MUTED, SOON);
+    if (d && d->about_there && d->parts && d->will) up_text(f, 0, 0, 0, F14, C_MUTED, SOON);
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
 }
@@ -1178,7 +1175,7 @@ static void look_at(view_t *v, group_t *g, int32_t y)
     for (uint32_t i = 0; i < g->n && y < v->hi; ) {
         const uint32_t to = k < g->drops ? g->drop[k].at : g->n;
         if (i == to) { const int32_t h = drop_h(&g->drop[k++]); see(v, I_SONG, g, i++, y, h); y += h; continue; }
-        const int32_t h = usual_h();
+        const int32_t h = ROW_H;
         uint32_t skip = y < v->lo ? (uint32_t)((v->lo - y) / h) : 0;
         if (skip > to - i) skip = to - i;
         if (skip) { i += skip; y += (int32_t)skip * h; continue; }
@@ -1275,7 +1272,7 @@ static void reveal(void)                                     /* nothing is opene
     lv_obj_update_layout(s.box);
     const item_t it = { i == UINT32_MAX ? I_HEAD : I_SONG, g, i == UINT32_MAX ? 0 : i, 0, 0 };
     const int32_t y = place_of(&it), at = lv_obj_get_scroll_y(s.box), h = lv_obj_get_height(s.box);
-    if (y >= at && y + ROW_H + PART_H <= at + h) return;
+    if (y >= at && y + ROW_H <= at + h) return;
     s.moving = true;
     lv_obj_scroll_to_y(s.box, y > h / 3 ? y - h / 3 : 0, LV_ANIM_ON);
     s.moving = false;
@@ -1871,7 +1868,7 @@ static void on_follow(lv_event_t *e)
 static void on_level(lv_event_t *e)                          /* everything open down to here: what was opened by hand goes with it */
 {
     (void)e;
-    s.now.level = s.now.level > deepest() ? 0 : s.now.level + 1;             /* one deeper; after the parts all is closed again */
+    s.now.level = s.now.level >= deepest() ? 0 : s.now.level + 1;            /* one deeper; after the songs all is closed again */
     free(s.now.flip);
     s.now.flip = NULL;
     s.now.flips = 0;
@@ -2037,10 +2034,9 @@ static void ask_next(void)
         if (it->kind == I_HEAD && g->info && !g->about_there) { n = path_of(g, t); ask(J_ABOUT, t, n); s.job.id = LIB_NONE; s.job.g = g; s.job.at = UINT32_MAX; off(); return; }
         if (it->kind != I_SONG) continue;
         const drop_t *d = drop_at(g, it->i);
-        const uint8_t show = d ? d->show : usual_show();
-        if ((show == S_PARTS && !(d && d->part_there)) || (show == S_INFO && !(d && d->about_there))) {
+        if (d && d->show == S_INFO && !(d->part_there && d->about_there)) {
             n = path_of(g, t);
-            ask(show == S_PARTS ? J_PARTS : J_ABOUT, t, show == S_PARTS ? n : 0);
+            ask(d->part_there ? J_ABOUT : J_PARTS, t, d->part_there ? 0 : n);
             s.job.id = s.row[i].id; s.job.g = g; s.job.at = it->i;
             off();
             return;
@@ -2075,7 +2071,7 @@ static void songs_of(group_t *g, job_t *j)
     for (uint32_t i = 0; i < s.now.flips; i++) {
         const flip_t f = s.now.flip[i];
         if (f.key != g->key || f.song == LIB_NONE) continue;
-        for (uint32_t k = 0; k < g->n; k++) if ((g->id[k] & ~FIND_OUT) == f.song) { drop_t *d = drop_make(g, k); if (d) d->show = f.is; break; }
+        for (uint32_t k = 0; k < g->n; k++) if ((g->id[k] & ~FIND_OUT) == f.song) { drop_t *d = drop_make(g, k); if (d) d->show = f.is == S_INFO ? S_INFO : S_NONE; break; }
     }
 }
 static void soon(drop_t *d, const job_t *j)                  /* a song that was opened is listened to next, if nobody has yet */

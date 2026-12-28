@@ -11,9 +11,10 @@
 #include <unistd.h>
 
 /* the uppermost button for parts that a finger gets to: it has a picture instead of a word */
-/* a song's name opens its parts; the round key before it plays it */
+/* a song's name plays it, as the round key before it does; its parts are under its i */
 static lv_obj_t *a_song(void) { lv_refr_now(NULL); return seen("Tune ", 0, false); }
-static void tap_parts(void) { lv_obj_t *o = a_song(); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); tap(a.x1 + 20, (a.y1 + a.y2) / 2); run(250); }
+static void tap_i(const char *title) { lv_refr_now(NULL); lv_obj_t *o = NULL; lv_area_t a; for (int i = 0; (o = seen(title, i, false)); i++) { lv_obj_get_coords(o, &a); if (a.y2 < s_h - 60) break; } NEED(o); tap(s_w - 32, a.y1 + 14); run(250); }
+static void tap_parts(void) { tap_i("Tune "); }
 static void tap_key(const char *title) { lv_refr_now(NULL); lv_obj_t *o = seen(title, 0, false); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); tap(a.x1 - 34, a.y2); run(250); }
 static bool yes(void *c) { (void)c; return true; }
 static uint32_t s_seed = 7;
@@ -98,7 +99,7 @@ static bool beside(const char *title, const char *l)
     if (!o) return false;
     for (int i = 0; (o = seen(l, i, false)); i++) {
         lv_obj_get_coords(o, &a);
-        if (!strcmp(lv_label_get_text(o), l) && a.y1 > w.y1 && a.y1 < w.y1 + 80 && a.x1 >= 58 && a.x2 <= s_w - 8) return true;
+        if (!strcmp(lv_label_get_text(o), l) && a.y1 > w.y1 && a.y1 < w.y1 + 130 && a.x1 >= 20 && a.x2 <= s_w - 8) return true;
     }
     return false;
 }
@@ -186,7 +187,7 @@ int main(int n_, char **v_)
     s_last = -1; tap_key(title); OK(quiet());     /* it plays already */
 
     /* a song that is started in the list is followed */
-    s_last = -1; tap_key("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST)); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
+    s_last = -1; tap_text("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == s_first + 190 && l->start_ms == 0); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
     plays(s_first + 75, "Tune 075"); answers(); run(1500); OK(seen("Tune 075", 1, true)); plays(id, title); answers(); run(1500); for (int i = 0; i < 30; i++) swipe_by(260); run(1500);
 
     /* ---- more about it: its tags are filters */
@@ -194,8 +195,8 @@ int main(int n_, char **v_)
     ui_set_play_pos(1000); answers();
     s_last = -1; tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
 
-    /* ---- from the letter in the player: songs with a part like it, their parts open */
-    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && box("B", false));
+    /* ---- from the letter in the player: songs with a part like it */
+    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && !box("B", false) && sees("Tune")); tap_i("Tune 223"); answers(); OK(box("B", false));
 
     /* ---- saved, used, deleted */
     tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED"));
@@ -205,12 +206,13 @@ int main(int n_, char **v_)
     fresh(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion") && sees("Soul")); tap_text("Bells | Percussion"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
-    tap_text("+/-"); answers(); OK(box("B", false)); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
-    n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 1 && strstr(set[0], ";Open=1")); free(set);
-    fresh(); OK(!box("B", false)); tap_text("SAVED"); tap_text("Bells | Percussion"); answers(); shot("search_saved_open"); OK(box("B", false) && !sees(LV_SYMBOL_SAVE "  SAVE"));
+    add("Album", NULL); OK(!sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); tap_text("+/-"); answers(); OK(sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
+    n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 2); int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
+    fresh(); tap_text("SAVED"); shot("search_saved_two"); tap_nth("Bells | Percussion", k_); answers(); shot("search_saved_open"); OK(sees("Albums") && sees("Tune 19") && !sees(LV_SYMBOL_SAVE "  SAVE"));
+    fresh(); tap_text("SAVED"); shelf_x("Albums", 0); run(200); tap_text("DELETE"); run(200); tap(240, 700); run(200); free(filters_all(&n)); OK(n == 1);
 
     /* ---- one album: its row, then its songs in their order without covers */
-    tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); shot("search_typing");
+    put_in("Album"); tap_text("Albums"); run(200); shot("search_typing");
     type_in(lv_screen_active(), "record 07"); answers(); shot("search_typed"); tap_text("Record 07"); answers(); covers(); shot("search_album");
     OK(sees("Record 07") && sees("Tune 042") && sees("Tune 043") && sees("Crew 03"));
 
@@ -260,7 +262,7 @@ int main(int n_, char **v_)
 
     /* ---- the button of another artist is one more that will do, that of a mood has to fit as well; of several each can go */
     tap_text("NEW"); answers(); put_in("Artist"); tap_text("Artists"); run(200); type_in(lv_screen_active(), "crew 03"); answers(); tap_text("Crew 03"); answers();
-    { lv_refr_now(NULL); lv_obj_t *o = seen("Tune 044", 0, false); NEED(o); lv_area_t c; lv_obj_get_coords(o, &c); tap(s_w - 32, c.y2); } answers(); shot("search_remixer"); tap_box("Crew 05", false); run(200); shot("search_or_sheet"); OK(sees(LV_SYMBOL_PLUS "  Crew 05") && sees("Only Crew 05")); tap(240, 130); run(200); OK(!sees("Only Crew 05") && sees("Tune 044"));
+    { lv_refr_now(NULL); lv_obj_t *o = seen("Tune 044", 0, false); NEED(o); lv_area_t c; lv_obj_get_coords(o, &c); tap(s_w - 32, c.y2); } answers(); swipe_by(-200); run(1500); shot("search_remixer"); tap_box("Crew 05", false); run(200); shot("search_or_sheet"); OK(sees(LV_SYMBOL_PLUS "  Crew 05") && sees("Only Crew 05")); tap(240, 130); run(200); OK(!sees("Only Crew 05") && sees("Tune 044"));
     tap_box("Crew 05", false); run(200); tap_text("Only Crew 05"); answers(); OK(sees("Tune 060") && !sees("Tune 043")); tap(159, 24); run(250); tap_nth("Crew 03", 0); answers();
     tap_box("Crew 05", false); run(200); tap_text(LV_SYMBOL_PLUS "  Crew 05"); answers(); shot("search_or_artist"); OK(sees("Crew 03 or Crew 05"));
     change("Crew 03 or Crew 05"); run(300); shot("search_or_edit"); OK(sees("REMOVE ALL") && sees(LV_SYMBOL_CLOSE "  Crew 03") && sees(LV_SYMBOL_CLOSE "  Crew 05"));
@@ -268,7 +270,7 @@ int main(int n_, char **v_)
 
     /* ---- what sounds like something that nobody has listened to: that comes first, and then there it is */
     tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 250")); run(300); tap(435, s_h - 35); answers();
-    s_ear_open = 0; tap_text("Tune 250"); answers(); shot("search_parts_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now")); tap_text("Tune 250"); s_ear_open = 0; answers(); OK(!sees("Listening to it now"));
+    s_ear_open = 0; tap_i("Tune 250"); answers(); shot("search_parts_soon"); OK(s_ear_open == s_first + 250 && sees("Listening to it now")); tap_i("Tune 250"); s_ear_open = 0; answers(); OK(!sees("Listening to it now"));
     { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Crew 20", 0, false), &a); tap(s_w - 32, a.y1); } answers(); shot("search_info_soon"); OK(!sees("REMOVE") && s_ear_open == s_first + 250 && sees("Listening to it now"));
     tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
@@ -320,15 +322,15 @@ int main(int n_, char **v_)
 
     /* ---- the parts of the song that plays go along sideways, unless it was switched off; the button for how deep goes round */
     tap_text("NEW"); answers(); add("Order by plays", NULL); OK(!box("B", false));
-    tap(396, 24); answers(); OK(box("B", false)); tap(396, 24); answers(); OK(sees("Tune") && !box("B", false)); tap(396, 24); answers(); OK(box("B", false));
+    for (int i = 0; i < 3; i++) { tap(396, 24); answers(); OK(sees("Tune") && !box("B", false)); }      /* songs are as deep as it goes */
     tap_play(); answers(); plays(s_first + 251, "Tune 251"); ui_set_play_pos(100); answers(); run(1500);
-    OK(seen("Tune 251", 1, true) && beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_first");
+    OK(seen("Tune 251", 1, true)); tap_i("Tune 251"); answers(); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_first");
     ui_set_play_pos(19500); run(1500); shot("search_parts_last"); OK(beside("Tune 251", "P") && !beside("Tune 251", "A"));
     ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A"));
     tap(322, 24); run(300); ui_set_play_pos(19500); run(1500); shot("search_parts_stay"); OK(beside("Tune 251", "A") && !beside("Tune 251", "P"));             /* it doesn't follow now */
     tap(322, 24); run(1500); OK(beside("Tune 251", "P"));
     /* closing and opening the parts of what plays doesn't end that */
-    { lv_area_t w = { 0 }; lv_obj_t *o; for (int i = 0; (o = seen("Tune 251", i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; } NEED(o); const int y = w.y1 + 18; tap(s_w - 75, y); answers(); run(300); OK(!beside("Tune 251", "P")); tap(s_w - 75, y); answers(); run(1500); }
+    { lv_area_t w = { 0 }; lv_obj_t *o; for (int i = 0; (o = seen("Tune 251", i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; } NEED(o); const int y = w.y1 + 18; tap(s_w - 32, y); answers(); run(300); OK(!beside("Tune 251", "P")); tap(s_w - 32, y); answers(); run(1500); }
     OK(beside("Tune 251", "P") && !beside("Tune 251", "A")); ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_reopened");
 
     /* ---- a saved one is deleted after a question */
