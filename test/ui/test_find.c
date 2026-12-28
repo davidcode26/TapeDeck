@@ -314,7 +314,7 @@ int main(int n_, char **v_)
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
-    tap_text("NEW"); answers(); add("Path", NULL); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 0")); for (int i = 0; i < 40 && !sees("  Crew 05"); i++) { usleep(5000); run(60); } shot("search_path_typing"); OK(sees("Everything with \"crew 0\"") && sees("  Crew 00") && sees("  Crew 05") && !sees("  Crew 1"));
+    tap_text("NEW"); answers(); add("Path", NULL); tap_text("BACK"); answers(); OK(sees("Add a filter") && !sees("BACK")); tap_text("Path"); answers(); OK(sees("BACK")); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 0")); for (int i = 0; i < 40 && !sees("  Crew 05"); i++) { usleep(5000); run(60); } shot("search_path_typing"); OK(sees("Everything with \"crew 0\"") && sees("  Crew 00") && sees("  Crew 05") && !sees("  Crew 1"));
     NEED(type_in(lv_screen_active(), "5/")); for (int i = 0; i < 40 && (sees("  Crew 05") || !sees("  Record 1")); i++) { usleep(5000); run(60); } shot("search_path_folder"); OK(sees("  Record 10") && !sees("  Crew 0"));
     tap_text("  Record 10"); answers(); shot("search_path_picked"); OK(sees("Record 10/\"") && sees("Tune 060") && !sees("Tune 066")); tap_text("NEW"); answers(); add("Path", NULL);
     NEED(type_in(lv_screen_active(), "crew 05/rec")); run(300); tap(435, s_h - 35); answers(); shot("search_path_typed"); OK(sees("Tune 060") && !sees("Tune 000"));

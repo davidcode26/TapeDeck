@@ -1738,6 +1738,7 @@ static void choose(find_kind_t k, int term, bool either)
     }
     s.look = !s.field || *s.typed;
 }
+static void on_add(lv_event_t *e);
 static void on_kind(lv_event_t *e)
 {
     const find_kind_t k = (find_kind_t)(intptr_t)lv_event_get_user_data(e);
@@ -1753,7 +1754,12 @@ static void on_kind(lv_event_t *e)
         return;
     }
     for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == k && (at < 0 || s.now.t[at].text)) at = i;       /* one that has no value yet */
-    if (FIND_TYPED(k) || (at >= 0 && !s.now.t[at].text)) { choose(k, at, false); return; }       /* nothing can be divided by what is typed */
+    if (FIND_TYPED(k) || (at >= 0 && !s.now.t[at].text)) {   /* nothing can be divided by what is typed */
+        choose(k, at, false);
+        up_button(s.pan, FW - 130 - 90, 4, 82, 40, "BACK", NULL, on_add, NULL);      /* to the other kinds */
+        lv_obj_set_width(lv_obj_get_child(s.pan, 0), FW - 152 - 90);
+        return;
+    }
     find_term_t t[FIND_TERMS];                               /* a header, to begin with: what it is to be is chosen by a tap on it */
     int n = terms_copy(t, s.now.t, s.now.n);
     if (n < FIND_TERMS) t[n++] = (find_term_t){ (uint8_t)k, false, NULL };
