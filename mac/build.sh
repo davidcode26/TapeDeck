@@ -2,7 +2,7 @@
 # Builds the deck as a Mac app and starts it: sh mac/build.sh        (only build: sh mac/build.sh -n)
 # The deck's own code is in it unchanged, but for Bluetooth, USB and the boards. Needs the command line tools, and the
 # libraries that tools/libs/fetch.py gets: LVGL, the codecs' headers, Opus and Vorbis. SAN=address or SAN=thread builds it with that sanitizer.
-# sh mac/build.sh store: as for the App Store, with only the library: no deck, recording, radio or music servers, lyrics only for what the ear hears, and nobody but the group plays (TD_STORE).
+# sh mac/build.sh store: as for the App Store, with only the library: no deck, recording, radio or music servers, no looking for lyrics or covers, and nobody but the group plays (TD_STORE).
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -1,4 +1,10 @@
 #include "radio/words.h"
+#ifdef TD_STORE                              /* the apps for the App Store look for none: they show what is in the song, beside it or in the group */
+void          words_find(const char *path, bool on_card, const lf_song_t *s, bool wait) { (void)path; (void)on_card; (void)s; (void)wait; }
+void          words_no_wait(void) {}
+bool          words_busy(const char *path) { (void)path; return false; }
+words_state_t words_take(char *path, size_t cap, char **text) { (void)path; (void)cap; *text = NULL; return WORDS_IDLE; }
+#else
 #include "radio/fetch.h"
 #include "app/app_events.h"
 #include "netkit/net_hold.h"
@@ -169,3 +175,4 @@ words_state_t words_take(char *path, size_t cap, char **text)
     unlock();
     return st;
 }
+#endif

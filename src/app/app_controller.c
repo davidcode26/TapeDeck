@@ -683,22 +683,17 @@ static void start_tape(void)
 
 /* ---- timed lyrics from the internet ---- */
 /* The user's own .lrc file is never replaced, so with one there is nothing to look for */
-static ui_find_t words_can_find(uint32_t id, bool timed)
-{
-    char song[LIB_PATH_MAX];
-    library_path(id, song);
-    if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
-    return words_busy(song) ? FIND_BUSY : FIND_CAN;
-}
-/* For the buttons. The apps for the App Store have none for it: there only the ear looks for them, for the song it hears */
 static ui_find_t words_find_state(uint32_t id, bool timed)
 {
-#ifdef TD_STORE
+#ifdef TD_STORE                             /* the apps for the App Store look for none */
     (void)id;
     (void)timed;
     return FIND_CANT;
 #else
-    return words_can_find(id, timed);
+    char song[LIB_PATH_MAX];
+    library_path(id, song);
+    if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
+    return words_busy(song) ? FIND_BUSY : FIND_CAN;
 #endif
 }
 
@@ -791,7 +786,7 @@ static void room_finds(uint32_t id)
     s_room_asked[s_room_asked[0] != LIB_NONE] = id;
     const bool have = near_load(id, &w), timed = have && w.timed;
     if (have) lyrics_free(&w);
-    if (timed || !library_get(id, &t) || (t.served && !library_lent(id)) || words_can_find(id, false) != FIND_CAN) return;
+    if (timed || !library_get(id, &t) || (t.served && !library_lent(id)) || words_find_state(id, false) != FIND_CAN) return;
     s_room_quiet = true;
     find_words_of(&t, true);
 }

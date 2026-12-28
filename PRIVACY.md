@@ -2,7 +2,7 @@
 
 *For Tape Deck on the Mac, on the iPhone, and as firmware for a board you put together yourself. December 27, 2026.*
 
-*The version for the App Store has only the library: it can't record, has no radio, no music servers and no cover search. Its policy, which is this one without those parts, is at [davidcode26.github.io/TapeDeck/privacy.html](https://davidcode26.github.io/TapeDeck/privacy.html).*
+*The version for the App Store has only the library: it can't record, has no radio, no music servers, and it doesn't look for covers or lyrics. Its policy, which is this one without those parts, is at [davidcode26.github.io/TapeDeck/privacy.html](https://davidcode26.github.io/TapeDeck/privacy.html).*
 
 **Tape Deck collects nothing about you.** It has no accounts, no ads, no analytics and no tracking, and its developer runs no server that it could report to. Your music, recordings, history and settings stay on your own devices.
 

@@ -277,8 +277,8 @@
   <div class="step">
     <div>
       <h4>3. Its lyrics, in time with the room</h4>
-      <p>If the song has timed lyrics, a window opens with the line that is being sung. Lyrics in the song's file or in a <code>.lrc</code> file next to it are used first.</p>
-      <p>If it has none, the ear asks <a href="https://lrclib.net">LRCLIB</a> for them, a free collection that people put together. LRCLIB is told the song's title, artist and length, and nothing else. What it finds is kept with the song.</p>
+      <p>If the song has timed lyrics, a window opens with the line that is being sung. They come from the song's file or from a <code>.lrc</code> file next to it.</p>
+      <p>The app doesn't look for lyrics on the internet. A song without any is recognized just the same.</p>
       <p>Close the window by hand, and the ear stops listening.</p>
     </div>
     <figure><div class="shot"><img src="site/ear-lyrics-a.png" alt="The lyrics window names the song that is on in the room" style="border-radius:14px 14px 0 0;border-bottom:0"><img src="site/ear-lyrics-b.png" alt="The line that is being sung, large and bright" style="border-radius:0 0 14px 14px;border-top:0"></div><figcaption>The song's name, and the line being sung (the picture leaves out the other lines)</figcaption></figure>
@@ -314,7 +314,7 @@
 <section id="privacy">
   <h2>Privacy</h2>
   <h3>It works offline</h3>
-  <p class="lead">The whole app works without the internet: playing, the filters, the sections, what songs sound like, and recognizing a song in the room. <strong>By itself it asks the internet only for lyrics</strong>, and only when the ear has recognized a song that has no timed lyrics yet. Besides that, it fetches a song from a link if you share one with it.</p>
+  <p class="lead">The whole app works without the internet: playing, the filters, the sections, what songs sound like, and recognizing a song in the room. <strong>The one thing it uses the internet for</strong> is to fetch a song from a link, if you share one with it.</p>
   <ul class="lead">
     <li><strong>Nothing about what you play</strong> is sent anywhere. There are no ads, no account and no statistics.</li>
     <li><strong>What the AI says is a guess.</strong> Moods, styles, instruments, voices and sections are assigned by AI and are not 100% accurate.</li>
@@ -322,7 +322,6 @@
     <li><strong>What you played</strong> is written down for one thing: the filter <em>Order by plays</em>. That list is kept locally in the app; it never goes to the internet or to anybody else, only to the other devices of your own group.</li>
     <li><strong>Siri</strong> is told the names of your artists, albums and songs, and which song begins to play. That goes to iOS on your iPhone and nowhere else.</li>
     <li><strong>The microphone</strong> is on only after you tap the ear. What it hears is compared on the device and not kept.</li>
-    <li><strong>LRCLIB</strong> gets a song's title, artist and length when the ear looks for its lyrics.</li>
     <li><strong>Your group</strong> gets what the devices share. They talk to each other directly over your own Wi-Fi, not over the internet.</li>
     <li><strong>Importing</strong> from a cloud drive is done by the iPhone's Files, which fetches the songs you picked.</li>
   </ul>

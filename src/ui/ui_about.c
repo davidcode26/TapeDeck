@@ -103,15 +103,13 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void), void (*guide)(void))
     }
     y = para(page, y, "WHAT IT DOES", 
 #ifdef TD_STORE
-                                      "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room, with its lyrics in time.");
+                                      "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room. If you have timed lyrics for it, they are shown along with it.");
 #else
                                       "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
                                       "and from internet radio, "
                                       "shows lyrics in time, and tells you which song of your library is on in the room.");
 #endif
 #ifdef TD_STORE
-    y = para(page, y, "LYRICS", "When the ear knows a song that has no timed lyrics, Tape Deck asks LRCLIB (lrclib.net) for them, a free collection that people "
-                                "put together. LRCLIB is told the song's title, artist and length, and nothing else.");
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub.");
 #else
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub, for the Mac and the iPhone. The same code is made for a pocket cassette deck, too, that you can put "

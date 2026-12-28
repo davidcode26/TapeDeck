@@ -596,8 +596,8 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 
 - It opens there and stays there. Where **DECK** is, it has **SETTINGS**, and those are few: the Tape Deck group, the storage with **REBUILD LIBRARY** and the import, and **ABOUT**.
 - It plays, listens to your songs to find their parts and what they sound like, hears with the ear which song is on in the room, and shares what it knows with the other devices of your group.
-- **Not in it:** the deck with its cassette, recording of any kind, the radio, music servers, the workbench, the history's pages, the clock, and looking for covers on the internet. Music players outside your group can't play your songs.
-- **Lyrics** are looked for on LRCLIB only by the ear, for the song it hears. There is no **FIND LYRICS**.
+- **Not in it:** the deck with its cassette, recording of any kind, the radio, music servers, the workbench, the history's pages, the clock, and looking for covers or lyrics on the internet. Music players outside your group can't play your songs.
+- **Lyrics** are shown if they are in the song's file, in a `.lrc` file beside it, or on another device of your group.
 - **What you play is still written down,** though the history's pages are gone: *Order by plays* needs it. It stays in the app and in your group.
 - **Siri** knows the library, but neither *Record* nor radio stations.
 
