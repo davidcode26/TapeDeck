@@ -246,6 +246,7 @@ static void start(void)
     setenv("TZ", "UTC", 1);
     card();
     NEED(ui_init() == ESP_OK);
+    run(50); shot("hello");                             /* the cassette that says hello, with its cover */
     ui_show_deck();
     state(DECK_STOPPED, TD_PLAY_STOPPED);
     run(500);

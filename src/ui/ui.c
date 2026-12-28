@@ -1210,6 +1210,7 @@ static void build_blank(void)
 #else
 #define TAG_LINE "Record off the radio"
 #endif
+#include "ui_hello.h"
 static void boot_screen(void)
 {
     lv_obj_t *scr = lv_screen_active();
@@ -1221,6 +1222,7 @@ static void boot_screen(void)
     lv_obj_align(c, LV_ALIGN_CENTER, 0, -20);
     ui_cassette_set_label(c, "Tape Deck", TAG_LINE);
     ui_cassette_set_footer(c, "HELLO");
+    ui_cassette_set_art(c, k_hello_art, 80, 80);
     ui_cassette_set_spinning(c, 1);
     lv_obj_t *tag = label(scr, 0, 0, 0, &lv_font_montserrat_20, lv_color_hex(0xF2E8D0), TAG_LINE " with Tape Deck");
     lv_obj_align(tag, LV_ALIGN_CENTER, 0, 170);
