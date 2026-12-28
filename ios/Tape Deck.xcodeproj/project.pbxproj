@@ -212,6 +212,8 @@
 				SWIFT_VERSION = 5.0;
 				SWIFT_OBJC_BRIDGING_HEADER = voice.h;
 				OTHER_SWIFT_FLAGS = "-parse-as-library";
+				TD_WHY_MIC = "To record with the deck's microphones, which are the phone's here.";
+				TD_WHY_NET = "To find your other Tape Decks and the music servers in the house.";
 			};
 			name = Debug;
 		};
@@ -232,6 +234,8 @@
 				SWIFT_VERSION = 5.0;
 				SWIFT_OBJC_BRIDGING_HEADER = voice.h;
 				OTHER_SWIFT_FLAGS = "-parse-as-library";
+				TD_WHY_MIC = "To record with the deck's microphones, which are the phone's here.";
+				TD_WHY_NET = "To find your other Tape Decks and the music servers in the house.";
 			};
 			name = Release;
 		};

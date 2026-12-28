@@ -2,7 +2,7 @@
 # Builds the deck as a Mac app and starts it: sh mac/build.sh        (only build: sh mac/build.sh -n)
 # The deck's own code is in it unchanged, but for Bluetooth, USB and the boards. Needs the command line tools, and the
 # libraries that tools/libs/fetch.py gets: LVGL, the codecs' headers, Opus and Vorbis. SAN=address or SAN=thread builds it with that sanitizer.
-# sh mac/build.sh store: as for the App Store, without recording the radio, looking for lyrics on the internet, keeping a server's songs, and letting others than the group play (TD_STORE).
+# sh mac/build.sh store: as for the App Store, with only the library: no deck, recording, radio or music servers, lyrics only for what the ear hears, and nobody but the group plays (TD_STORE).
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -111,6 +111,10 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 [ -d "$CACHE/songs/Library" ] || python3 "$HERE/demo_songs.py" "$CACHE/songs/Library"
 cp -cR "$CACHE/songs/Library" "$APP/Contents/Resources/"
 cp "$HERE/Info.plist" "$APP/Contents/"
+if [ -n "${STORE:-}" ]; then            # the store's app doesn't record and knows no music servers
+  plutil -replace NSMicrophoneUsageDescription -string "To hear which song of your library is on in the room, after you tap the ear. Nothing is recorded." "$APP/Contents/Info.plist"
+  plutil -replace NSLocalNetworkUsageDescription -string "To find the other devices of your Tape Deck group, and to share with them what is known about your songs." "$APP/Contents/Info.plist"
+fi
 [ -z "${SAN:-}" ] || plutil -remove CFBundleURLTypes "$APP/Contents/Info.plist"      # its links open the real one
 if [ ! -f "$OUT/icon.icns" ] || [ "$HERE/icon.m" -nt "$OUT/icon.icns" ]; then
   clang -fobjc-arc "$HERE/icon.m" -framework Cocoa -o "$OUT/icon" && "$OUT/icon" "$OUT/icon.iconset" && iconutil -c icns "$OUT/icon.iconset" -o "$OUT/icon.icns"

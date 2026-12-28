@@ -2,18 +2,23 @@
 # Puts Tape Deck on your iPhone: sh ios/build.sh. The first time it has to be plugged in; later the same Wi-Fi will do.
 # With a free Apple account it runs for 7 days; the same command again gives it 7 more and keeps the music on it. Needs Xcode
 # with your Apple account in its settings, and tools/libs/fetch.py run once. sh ios/build.sh sim [ID]: in the simulator that is running.
-# sh ios/build.sh store, or store sim: as for the App Store, without recording the radio and without looking for lyrics on the
-# internet. It takes the place of the other one on the iPhone, with the same music.
+# sh ios/build.sh store, or store sim: as for the App Store, with only the library: no deck, recording, radio or music
+# servers, and lyrics only for what the ear hears. It takes the place of the other one on the iPhone, with the same music.
 # TAPS=1 before it: an app that can be tapped from this Mac, for pictures of it (ios/main.m, taps). Not one to give away.
 # sh ios/build.sh check, or store check: only builds it, unsigned. For that no Apple account is needed.
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
+# what iOS says when it asks for the microphone and the network: the store's app doesn't record and knows no music servers
+WHY_MIC="To record with the deck's microphones, which are the phone's here."
+WHY_NET="To find your other Tape Decks and the music servers in the house."
+[ -z "$STORE" ] || { WHY_MIC="To hear which song of your library is on in the room, after you tap the ear. Nothing is recorded."
+  WHY_NET="To find the other devices of your Tape Deck group, and to share with them what is known about your songs."; }
 IOS=$(cd "$(dirname "$0")" && pwd)
 CACHE=$HOME/Library/Caches/tapedeck-ios
 stop() { echo "$1" >&2; exit 1; }
 mkdir -p "$CACHE"
 build() {
-  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" TD_TAPS="${TAPS:-}" "$@" build > "$CACHE/build.log" 2>&1 && return
+  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" TD_TAPS="${TAPS:-}" TD_WHY_MIC="$WHY_MIC" TD_WHY_NET="$WHY_NET" "$@" build > "$CACHE/build.log" 2>&1 && return
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }
