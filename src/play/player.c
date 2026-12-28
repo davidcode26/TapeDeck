@@ -1065,7 +1065,7 @@ static void *tape_open(void *arg)
     if (!t) return NULL;
     if (s_list) t->picked = picked_open(s_list, s_nlist); else t->all = library_all(s_shuffle, s_asked);
     if (!t->picked && !t->all) { free(t); return NULL; }
-    if (s_shuffle) s_sh = library_shuffle(s_seed);
+    if (s_shuffle) s_sh = library_shuffle(s_seed, s_list && s_nlist && s_list[0].often);
     return t;
 }
 static bool tape_next(void *arg, uint32_t *id)

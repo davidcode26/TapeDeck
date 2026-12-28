@@ -11,6 +11,9 @@
  * second one is left out wherever the history is read, also when the other's file arrives days later. The same for a song two of
  * them heard: one line of the two is left. The files stay as they are.
  *
+ * One device that hears a song in the room may lose it and find it again, and writes a line each time. Lines of one song that begin
+ * within its own length from the first of them are one listening, too: nobody can have begun it again and heard it through by then.
+ *
  * An entry is one thing that happened, with two facts about it: heard, recorded, or both. The radio's songs are
  * written twice when they are taped, once by the listening (no file) and once by the recording, each as soon as
  * it is over, so neither waits for the other and a power cut can't lose what is done. Reading a month makes
@@ -25,7 +28,7 @@
 #include <stdint.h>
 
 enum { HIST_HEARD = 1, HIST_RECORDED = 2, HIST_ADDED = 4, HIST_NEARBY = 8 };    /* the first two: one or both; NEARBY with HEARD: something else played it */
-typedef enum { HIST_TITLE, HIST_ARTIST, HIST_ALBUM, HIST_PATH, HIST_OF, HIST_TRACK, HIST_FILE } hist_field_t;      /* the last three: "" in old lines */
+typedef enum { HIST_TITLE, HIST_ARTIST, HIST_ALBUM, HIST_PATH, HIST_OF, HIST_TRACK, HIST_FILE, HIST_MS } hist_field_t;      /* the last four: "" in old lines */
 typedef struct {
     uint32_t text;                  /* into hist_month_t.text */
     uint32_t at;                    /* seconds since midnight; without a date: since power-on */

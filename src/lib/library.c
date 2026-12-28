@@ -5,6 +5,7 @@
 #include "streamdb/flow.h"
 #include "songid/song_id.h"
 #include "audiofiles/media_read.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4727,13 +4728,14 @@ void library_all_end(lib_all_t *a)                 /* behind the last one: libra
 
 void library_all_free(lib_all_t *a) { if (a) { cur_free(a->c); free(a->x); } free(a); }
 
-struct lib_shuffle { uint32_t seed, last, nt; hot_t *all; };
+struct lib_shuffle { uint32_t seed, last, nt; bool often; hot_t *all; };
 
-lib_shuffle_t *library_shuffle(uint32_t seed)
+lib_shuffle_t *library_shuffle(uint32_t seed, bool often)
 {
     lib_shuffle_t *s = calloc(1, sizeof *s);
     if (!s) return NULL;
     s->seed = seed ? seed : 0x9E3779B9u;
+    s->often = often;
     LOCK();
     s->last = s_heard_last;
     UNLOCK();
@@ -4754,7 +4756,12 @@ uint32_t library_shuffle_pos(void *shuffle, uint32_t id)
     h ^= h >> 29; h *= 0xBF58476D1CE4E5B9ull; h ^= h >> 32;
     uint32_t lo = 0, hi = s->nt;
     while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (s->all[mid].song < E(id)->song) lo = mid + 1; else hi = mid; }
-    const uint32_t heard = lo < s->nt && s->all[lo].song == E(id)->song ? s->all[lo].heard : 0, last = s->last ? s->last : 1;
+    const bool was = lo < s->nt && s->all[lo].song == E(id)->song;
+    if (s->often) {                         /* the smallest of as many throws as it has plays: 1 - (1 - h)^(1 / plays) */
+        const double one = ((double)(uint32_t)h + 0.5) / 4294967296.0;
+        return (uint32_t)(-expm1(log1p(-one) / (was && s->all[lo].plays ? s->all[lo].plays : 1)) * 4294967295.0);
+    }
+    const uint32_t heard = was ? s->all[lo].heard : 0, last = s->last ? s->last : 1;
     const uint64_t when = heard ? (uint64_t)heard * 0xA0000000ull / last : 0;
     return (uint32_t)(when + (((h & UINT32_MAX) * 0x60000000ull) >> 32));
 }

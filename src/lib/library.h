@@ -276,9 +276,10 @@ void       library_all_end(lib_all_t *a);                       /* behind the la
 void       library_all_free(lib_all_t *a);
 /* Where a song plays on a shuffled tape, 0 … UINT32_MAX: its own place, the same whatever else is on the tape, so songs can be added
  * and taken off without the others moving. Songs never heard come first, then those heard longest ago, loosely: a song comes at most
- * three eighths of the tape early. Another seed is another shuffle. */
+ * three eighths of the tape early. Another seed is another shuffle.
+ * often: the other way round. Of the songs left on the tape each is the next one as many times more likely as it was played more often. */
 typedef struct lib_shuffle lib_shuffle_t;
-lib_shuffle_t *library_shuffle(uint32_t seed);
+lib_shuffle_t *library_shuffle(uint32_t seed, bool often);
 uint32_t   library_shuffle_pos(void *shuffle, uint32_t id);     /* fits queue_pos_fn */
 void       library_shuffle_free(lib_shuffle_t *s);
 uint32_t library_probe_count(void);          /* files probed since init (tests: index hits) */

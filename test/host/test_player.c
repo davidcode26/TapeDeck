@@ -255,7 +255,7 @@ uint64_t library_file_key(uint32_t id) { (void)id; return 0; }
 uint32_t library_of_song(uint64_t k) { (void)k; return LIB_NONE; }
 uint32_t library_of_file(uint64_t k) { (void)k; return LIB_NONE; }
 uint32_t library_changes(uint32_t *since, lib_change_t *out, uint32_t cap) { (void)since; (void)out; (void)cap; return 0; }
-lib_shuffle_t *library_shuffle(uint32_t seed) { (void)seed; return NULL; }
+lib_shuffle_t *library_shuffle(uint32_t seed, bool often) { (void)seed; (void)often; return NULL; }
 uint32_t library_shuffle_pos(void *s, uint32_t id) { (void)s; return id; }
 void library_shuffle_free(lib_shuffle_t *s) { (void)s; }
 void library_reading(bool on) { (void)on; }

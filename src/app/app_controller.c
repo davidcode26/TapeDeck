@@ -337,6 +337,7 @@ static pick_t *req_picks(const td_list_req_t *r, uint32_t *n)
     else free(r->ids);
     if (r->npicks) memcpy(p + (list ? 1 : 0), r->picks, r->npicks * sizeof *p);      /* and what they hold */
     free(r->picks);
+    p[0].often = r->often;
     *n = m;
     return p;
 }

@@ -261,6 +261,7 @@ int main(int argc, char **argv)
     pass(60); n0 = s_n; before = s_last;
     history_nearby("Bonus", "Björk", "Post", path, 200000, 3000, 20); CHECK(s_n == n0);          /* only for a moment */
     history_nearby("Bonus", "Björk", "Post", path, 200000, 150000, 170); CHECK(s_n == n0 + 1 && s_last && !strcmp(s_path, path));
+    history_nearby("Bonus", "Björk", "Post", path, 200000, 40000, 45); CHECK(s_n == n0 + 1);        /* lost and found again: still that one */
     CHECK(history_month(2106, 12, &m));
     { int k = 0; for (uint32_t i = 0; i < m.n; i++) if (m.e[i].kind & HIST_NEARBY) { CHECK(m.e[i].kind == (HIST_HEARD | HIST_NEARBY) && !strcmp(history_text(&m, i, HIST_TITLE), "Bonus")); k++; } CHECK(k == 1); }
     history_month_free(&m);

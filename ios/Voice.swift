@@ -90,7 +90,7 @@ struct StopTapeDeck: AppIntent {
 /// The songs played most, shuffled.
 struct PlaySomething: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play Something"
-    static let description = IntentDescription("Shuffles the 100 songs you have played most.")
+    static let description = IntentDescription("Shuffles the 100 songs you have played most. Those you played more often tend to come sooner.")
     func perform() async throws -> some IntentResult {
         let why: String? = await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {

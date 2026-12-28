@@ -522,6 +522,32 @@ int main(int argc, char **argv)
     CHECK(playlist_rename(tapes, "Mix 01", "Mix 02", &made) == 0 && !strcmp(made.name, "Mix 02 (2)"));       /* taken: both stay */
     CHECK(playlist_rename(tapes, "Mix 02 (2)", "Road trip", &made) == 0 && !strcmp(made.name, "Road trip") && playlist_load(tapes, "Road trip", &got) == n); free(got);
     CHECK(playlist_rename(tapes, "Road trip", "road trip", &made) == 0 && playlist_list(tapes, &lists) == 3); free(lists);
+    /* "play something": shuffled, but a song played 18 times comes before one played twice in 9 of 10 shuffles */
+    {
+        uint32_t two[2], k = 0;
+        lib_shelf_t all;
+        CHECK(library_shelf(LIB_BY_SONG, NULL, 0, &all) && all.n >= 2);
+        lib_shuffle_t *any = library_shuffle(1, false);                   /* two files of one song have one place */
+        two[0] = two[1] = all.ids[0];
+        for (uint32_t i = 1; i < all.n && two[1] == two[0]; i++) if (library_shuffle_pos(any, all.ids[i]) != library_shuffle_pos(any, two[0])) two[1] = all.ids[i];
+        library_shuffle_free(any);
+        CHECK(two[0] != two[1]);
+        library_unheard();
+        for (; k < 2; k++) { char at[LIB_PATH_MAX]; library_played(library_path(two[k], at), "", "", "", 5000 + k, k ? 2 : 18); }
+        library_heard_done();
+        library_shelf_free(&all);
+        CHECK(library_shelf(LIB_BY_PLAYS, NULL, 0, &all) && all.n >= 2 && all.ids[0] == two[0]);
+        library_shelf_free(&all);
+        int sooner = 0, evenly = 0;
+        for (uint32_t seed = 1; seed <= 4000; seed++) for (int often = 0; often < 2; often++) {
+            lib_shuffle_t *s = library_shuffle(seed * 2654435761u, often);
+            const bool is = library_shuffle_pos(s, two[0]) < library_shuffle_pos(s, two[1]);
+            if (often) sooner += is; else evenly += is;
+            library_shuffle_free(s);
+        }
+        printf("18 plays before 2: in %d of 4000 shuffles for what is played most, %d of others\n", sooner, evenly);
+        CHECK(sooner > 3500 && sooner < 3700 && evenly > 1800 && evenly < 2200);
+    }
     folders(out);
     last_look(out);
     last_look_large(out);
