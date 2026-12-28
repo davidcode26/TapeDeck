@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tape Deck: how to use it</title>
+<meta name="description" content="Tape Deck plays your own songs, finds them by how they sound, and hears which song of your library is on in the room.">
+<style>
+  :root { --bg: #141416; --face: #1d1d20; --line: #33333a; --text: #ece6da; --dim: #a9a399; --amber: #f5a623; --brown: #5a3b12; }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 -apple-system, "Helvetica Neue", "Segoe UI", sans-serif; }
+  a { color: var(--amber); }
+  header { padding: 56px 24px 32px; text-align: center; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 44px; letter-spacing: 0.02em; }
+  header p { margin: 12px auto 0; max-width: 620px; color: var(--dim); font-size: 19px; }
+  nav { position: sticky; top: 0; z-index: 2; background: rgba(20, 20, 22, 0.94); border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: center; }
+  nav a { display: inline-block; margin: 3px 4px; padding: 5px 12px; border: 1px solid var(--amber); border-radius: 6px; text-decoration: none; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  main { max-width: 980px; margin: 0 auto; padding: 8px 24px 64px; }
+  section { padding-top: 56px; }
+  h2 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); }
+  h3 { margin: 0 0 14px; font-size: 30px; line-height: 1.2; }
+  h4 { margin: 0 0 6px; font-size: 20px; }
+  p { margin: 0 0 14px; }
+  .lead { max-width: 700px; }
+  .step { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 36px; align-items: center; padding: 28px 0; border-top: 1px solid var(--line); }
+  .step:nth-of-type(even) { grid-template-columns: 340px minmax(0, 1fr); }
+  .step:nth-of-type(even) figure { order: -1; }
+  figure { margin: 0; }
+  figure img { display: block; width: 100%; border-radius: 14px; border: 1px solid var(--line); background: var(--face); }
+  figcaption { margin-top: 8px; font-size: 13px; color: var(--dim); text-align: center; }
+  .shot { position: relative; }
+  .m { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #fff; color: #141416; font: 700 13px/24px -apple-system, "Helvetica Neue", sans-serif; text-align: center; box-shadow: 0 0 0 2px #141416, 0 2px 6px rgba(0, 0, 0, 0.6); }
+  figcaption ol { margin: 8px 0 0; padding: 0; list-style: none; counter-reset: n; text-align: left; color: var(--text); font-size: 14px; }
+  figcaption li { counter-increment: n; margin: 0 0 5px; padding-left: 28px; position: relative; }
+  figcaption li::before { content: counter(n); position: absolute; left: 0; top: 1px; width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #141416; font: 700 12px/20px -apple-system, "Helvetica Neue", sans-serif; text-align: center; }
+  figure img { border-radius: 14px; }
+  .key { display: inline-block; padding: 0 7px; border: 1px solid var(--amber); border-radius: 5px; color: var(--amber); font-size: 0.82em; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+  .orange { color: var(--amber); font-weight: 600; }
+  .gray { color: #8a8a8a; font-weight: 600; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 18px; }
+  .card { background: var(--face); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+  .card p:last-child { margin-bottom: 0; }
+  footer { border-top: 1px solid var(--line); padding: 28px 24px 48px; text-align: center; color: var(--dim); font-size: 14px; }
+  @media (max-width: 720px) {
+    .step, .step:nth-of-type(even) { grid-template-columns: 1fr; gap: 18px; }
+    .step:nth-of-type(even) figure { order: 0; }
+    figure { max-width: 340px; margin: 0 auto; }
+    header h1 { font-size: 34px; }
+    h3 { font-size: 25px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Tape Deck</h1>
+  <p>Plays your own songs, finds them by how they sound, and hears which song of your library is on in the room. All on your device, offline.</p>
+</header>
+
+<nav>
+  <a href="#start">Start</a>
+  <a href="#library">Library</a>
+  <a href="#filters">Filters</a>
+  <a href="#info">The i</a>
+  <a href="#playing">Playing</a>
+  <a href="#ear">The ear</a>
+  <a href="#group">Group</a>
+  <a href="#privacy">Privacy</a>
+</nav>
+
+<main>
+
+<section id="start">
+  <h2>Start</h2>
+  <h3>Bring your music</h3>
+  <p class="lead">Tape Deck plays music files that you own: MP3, AAC, Apple Lossless, FLAC, Opus and Ogg Vorbis. It has no store and no streaming service, and it is free, without ads.</p>
+  <div class="step">
+    <div>
+      <h4>Import a folder</h4>
+      <p>Tap <span class="key">SETTINGS</span>, then <span class="key">IMPORT A FOLDER</span> under <em>STORAGE</em>. The iPhone's own list of places opens: iCloud Drive, OneDrive, Google Drive, a drive in the plug. Pick the folder with your music.</p>
+      <p>Tape Deck fetches the songs one by one. A file that can't be fetched doesn't stop it, and songs that are here already are passed over, so you can import the same folder again later.</p>
+      <p>You can also hold a finger on a folder in the Files app, tap <em>Share</em> and pick <em>Tape Deck</em>.</p>
+    </div>
+    <figure><div class="shot"><img src="site/settings.png" alt="The settings: the Tape Deck group, the storage with IMPORT A FOLDER and REBUILD LIBRARY, and ABOUT"><span class="m" style="left:93.0%;top:93.1%">1</span><span class="m" style="left:55.6%;top:27.4%">2</span><span class="m" style="left:93.0%;top:67.9%">3</span></div><figcaption>The settings are few<ol><li>IMPORT A FOLDER fetches your music</li><li>The group of your devices</li><li>Looks through the files again</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>It listens to each song once</h4>
+      <p>After that, in the background, Tape Deck listens through every song one time, with an AI model that is part of the app. It finds the sections of the song, what it sounds like (mood, style, instruments, tempo, voice), and keeps a small <em>audio print</em> so that the ear can recognize it later.</p>
+      <p>All of that happens on your device. A large library takes a while: the song that plays goes first, the others have their turn while the device is plugged in.</p>
+    </div>
+    <figure><div class="shot"><img src="site/library-everything.png" alt="The library with the header Everything and the albums below it"><span class="m" style="left:51.9%;top:19.6%">1</span><span class="m" style="left:66.9%;top:-1.8%">2</span><span class="m" style="left:82.4%;top:-1.8%">3</span><span class="m" style="left:87.0%;top:30.0%">4</span><span class="m" style="left:12.6%;top:-1.8%">5</span></div><figcaption>Everything, by artist and album<ol><li>Everything: all songs, and how long they play</li><li>The ear</li><li>+/- opens the list a step deeper</li><li>The i of a song</li><li>SETTINGS</li></ol></figcaption></figure>
+  </div>
+</section>
+
+<section id="library">
+  <h2>Library</h2>
+  <h3>One screen: a list with headers</h3>
+  <p class="lead">The app has one screen, the library. At the top of the list are <strong>headers</strong>. They say what you are looking at, and each one you add narrows the list or divides it. Below them are <strong>headings</strong> that open and close, and in those are the songs.</p>
+  <div class="cards">
+    <div class="card"><h4>Everything</h4><p>With no filter the first header is <em>Everything</em>: all your songs, by artist and album, and how many hours they play.</p></div>
+    <div class="card"><h4>Tap to open</h4><p>Tap a heading to open it, and again to close it. <span class="key">+/-</span> opens the whole list one step deeper with each tap, down to the songs, then closes it again.</p></div>
+    <div class="card"><h4>Orange and gray</h4><p><span class="orange">Orange</span> names fit what you look for. <span class="gray">Gray</span> ones don't, but belong to an album that is in the list.</p></div>
+  </div>
+</section>
+
+<section id="filters">
+  <h2>Filters</h2>
+  <h3>Ask for what you want to hear</h3>
+  <div class="step">
+    <div>
+      <h4>1. ADD a filter</h4>
+      <p><span class="key">+ ADD</span> lists what you can ask for: Album, Artist, Decade, Format, Genre, Instrument, Mood, Path, Release year, Sound, Sound group, Style, Tempo, Track, Voice, and how to order the list: newest first, or by plays.</p>
+      <p><em>Path</em> and <em>Track</em> ask for words. The others put a header over the list, and the list is divided by it.</p>
+    </div>
+    <figure><div class="shot"><img src="site/add-filter.png" alt="The list of kinds of filters after tapping ADD"><span class="m" style="left:60.4%;top:42.3%">1</span><span class="m" style="left:29.0%;top:70.5%">2</span><span class="m" style="left:60.4%;top:56.4%">3</span></div><figcaption>The kinds of filters<ol><li>What a song feels like</li><li>What it sounds like</li><li>Words of a folder or file name</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>2. Divide, then choose</h4>
+      <p>Add <em>Mood</em>, and the list is divided into moods. Tap the header to choose one, <em>Sad</em>, and only what fits stays.</p>
+      <p>What a song sounds like is found for each part of it by itself, never for an average. A song with a ballad, an opera and a rock ending is under <em>Rock</em>, too.</p>
+    </div>
+    <figure><div class="shot"><img src="site/two-headers.png" alt="The list divided by mood: Sad, Uplifting, Dreamy and the others, each with its number of songs"><span class="m" style="left:55.6%;top:21.9%">1</span><span class="m" style="left:36.2%;top:36.9%">2</span><span class="m" style="left:7.7%;top:41.9%">3</span><span class="m" style="left:87.0%;top:36.9%">4</span></div><figcaption>Divided by mood<ol><li>The header: tap it to choose a mood</li><li>A heading: tap it to open</li><li>Plays the sad songs</li><li>Its i</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>3. Several at once</h4>
+      <p>Each further filter has to fit as well: <em>Sad</em>, <em>Piano</em>, <em>No voice</em>. In a filter's list, <span class="key">AND ANOTHER</span> adds a second of its kind that must fit too, and with <span class="key">OR ANOTHER</span> either is enough.</p>
+      <p>Headers that only divide stack up: add <em>Artist</em>, then <em>Album</em>, and the albums stand inside the artists. Keep a finger on a header and drag it to change the order.</p>
+    </div>
+    <figure><div class="shot"><img src="site/several.png" alt="Three headers over the list: like one song, Dreamy, and Albums"><span class="m" style="left:93.0%;top:15.5%">1</span><span class="m" style="left:55.6%;top:27.9%">2</span><span class="m" style="left:55.6%;top:37.4%">3</span><span class="m" style="left:72.5%;top:60.3%">4</span></div><figcaption>Several filters together<ol><li>Sounds like one song</li><li>and is dreamy</li><li>listed by album</li><li>Not all of this album fits</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>4. Change your mind</h4>
+      <p>Tap a header to change it. Swipe it out of the list to either side to remove it. The <span class="key">bent arrow</span> at the top brings back your last searches, as you left them.</p>
+      <p><span class="key">NEW</span> starts over with everything.</p>
+    </div>
+    <figure><div class="shot"><img src="site/mood-pick.png" alt="The moods to choose from, with REMOVE and GROUP BY THIS FIRST above them"><span class="m" style="left:13.8%;top:7.2%">1</span><span class="m" style="left:47.1%;top:7.2%">2</span><span class="m" style="left:24.2%;top:94.8%">3</span><span class="m" style="left:81.4%;top:-1.6%">4</span></div><figcaption>Tap a header to change it<ol><li>Takes the header away</li><li>Divide by mood before the rest</li><li>A mood, and finer ones beside it</li><li>Leave it as it is</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>5. SAVE it</h4>
+      <p><span class="key">SAVE</span> keeps a search, and how far you had opened it. It is then under <span class="key">SAVED</span>, on all devices of your group. Each filter has the icon of its kind there.</p>
+    </div>
+    <figure><div class="shot"><img src="site/saved.png" alt="The list of saved searches under SAVED"><span class="m" style="left:11.4%;top:5.5%">1</span><span class="m" style="left:58.0%;top:14.8%">2</span><span class="m" style="left:85.7%;top:21.0%">3</span></div><figcaption>Saved searches<ol><li>SAVED lists your searches</li><li>Each filter with the icon of its kind</li><li>Deletes it</li></ol></figcaption></figure>
+  </div>
+</section>
+
+<section id="info">
+  <h2>The i</h2>
+  <h3>Every row can tell you more, and take you further</h3>
+  <p class="lead">The <span class="key">i</span> at the end of each row is the other way into the filters. You don't have to know what to ask for: open the i of something you like, and tap what you want more of.</p>
+  <div class="step">
+    <div>
+      <h4>The i of a song</h4>
+      <p>It says what is heard in the song, the year it came out, its format and how long it is. <strong>Each word is a filter:</strong> tap <em>Piano</em>, and the library shows your songs with piano.</p>
+      <p>The artists are buttons too, also the ones a title names with <em>feat.</em> or <em>Remix</em>.</p>
+    </div>
+    <figure><div class="shot"><img src="site/info-song.png" alt="A song's i is open: words for its sound, its year and format, and its parts as boxes A, B, A'"><span class="m" style="left:87.0%;top:9.1%">1</span><span class="m" style="left:51.9%;top:20.7%">2</span><span class="m" style="left:9.7%;top:33.3%">3</span><span class="m" style="left:66.4%;top:28.5%">4</span><span class="m" style="left:65.2%;top:62.0%">5</span></div><figcaption>A song's i<ol><li>The i opens and closes this</li><li>The sections of the song</li><li>Songs that sound like it</li><li>Its artist</li><li>Each word is a filter</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>The sections of a song</h4>
+      <p>Under a song's i are its sections as boxes, in the order they come: <strong>A</strong>, <strong>B</strong>, then <strong>A'</strong> where A comes back changed. A verse, a refrain, a quiet middle, a loud ending.</p>
+      <p>Nobody typed these in, and they don't come from the internet. Tape Deck finds them by <strong>listening to the music itself, with an AI model that is part of the app</strong> and runs on your device. The same model hears what each section sounds like: its mood, its instruments, whether somebody sings.</p>
+      <p><strong>It is not always right.</strong> These words are given by AI, and AI makes mistakes. In the picture, Queen's <em>Bohemian Rhapsody</em> has eight sections, with the opera in the middle as E. It is also marked <em>Woman</em>, which is wrong: the model took a high voice for a woman's.</p>
+      <ul>
+        <li><strong>Tap a section</strong> to play the song from there.</li>
+        <li>While the song plays, the section that plays is lit, and the boxes go along.</li>
+        <li>Each section has its own sound. That is why a song with a quiet start and a loud ending is found under both.</li>
+      </ul>
+    </div>
+    <figure><div class="shot"><img src="site/sections.png" alt="The sections of a song as boxes A, B, A' under its i, the one that plays lit"><span class="m" style="left:48.6%;top:23.0%">1</span><span class="m" style="left:58.5%;top:39.3%">2</span><span class="m" style="left:58.0%;top:68.9%">3</span><span class="m" style="left:64.0%;top:60.7%">4</span></div><figcaption>Sections A, B, A'<ol><li>E plays now: the opera</li><li>C and B come back later</li><li>What is heard in the song</li><li>Wrong: the AI took a high voice for a woman</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>More like this section</h4>
+      <p>Sometimes it is one moment of a song that you want more of: here the opera part of <em>Bohemian Rhapsody</em>. While a song plays, the letter in the bar at the bottom is the section that plays now. Tap it, and the library shows songs that have a section which sounds like that one.</p>
+    </div>
+    <figure><div class="shot"><img src="site/similar-section.png" alt="The library shows songs with a section that sounds like the one that plays"><span class="m" style="left:93.0%;top:14.1%">1</span><span class="m" style="left:49.5%;top:6.2%">2</span><span class="m" style="left:77.3%;top:95.3%">3</span></div><figcaption>Songs with a section like this one<ol><li>Songs with a section like section E</li><li>Keep the search</li><li>Still plays, in section E</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>SIMILAR: more like this song, album or artist</h4>
+      <p><span class="key">SIMILAR</span> is under every i:</p>
+      <ul>
+        <li><strong>Of a song:</strong> songs that sound like it.</li>
+        <li><strong>Of an album:</strong> what sounds like the album's songs.</li>
+        <li><strong>Of an artist:</strong> what sounds like that artist's songs, by anybody.</li>
+      </ul>
+      <p>The result is a search like any other: add filters to it, play it, or <span class="key">SAVE</span> it.</p>
+    </div>
+    <figure><div class="shot"><img src="site/similar.png" alt="The library after SIMILAR: songs that sound like the chosen one"><span class="m" style="left:93.0%;top:15.5%">1</span><span class="m" style="left:49.5%;top:6.9%">2</span><span class="m" style="left:72.5%;top:96.2%">3</span></div><figcaption>What sounds like it<ol><li>The search: like that song</li><li>Keep it</li><li>14 of its 15 songs sound like it</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>The i of an album, an artist, a mood</h4>
+      <p>Every heading in the list has an i, too. It says what is heard in all of it, and each word is a filter again.</p>
+      <ul>
+        <li><span class="key">ONLY THIS</span> leaves out all the others.</li>
+        <li><span class="key">SIMILAR</span> finds what sounds like it.</li>
+      </ul>
+      <p>If you already look for an artist and tap another one, you are asked: <span class="key">+</span> finds the songs of both, <span class="key">Only</span> just those of the new one.</p>
+    </div>
+    <figure><div class="shot"><img src="site/info-heading.png" alt="An album's i is open, with ONLY THIS, SIMILAR, its artist and words for its sound"><span class="m" style="left:14.5%;top:12.0%">1</span><span class="m" style="left:36.2%;top:12.0%">2</span><span class="m" style="left:59.2%;top:12.0%">3</span><span class="m" style="left:87.0%;top:6.1%">4</span><span class="m" style="left:58.0%;top:56.5%">5</span></div><figcaption>An album's i<ol><li>Only this album</li><li>What sounds like the album</li><li>Its artist</li><li>The i of the album</li><li>No voice: a filter, too</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>The i of a header</h4>
+      <p>The headers at the top have one as well. It says what the header does, and has <span class="key">REMOVE</span> to take it away. A header that you chose something in, like <em>Sad</em>, also has <span class="key">GROUP BY</span>: it becomes <em>Moods</em> again, and the list is divided by mood.</p>
+    </div>
+    <figure><div class="shot"><img src="site/info-header.png" alt="The i of the header Albums is open, with REMOVE"><span class="m" style="left:87.0%;top:45.6%">1</span><span class="m" style="left:48.3%;top:93.3%">2</span><span class="m" style="left:19.8%;top:93.3%">3</span></div><figcaption>A header's i<ol><li>The i of the header</li><li>Takes the header away</li><li>Narrow it down</li></ol></figcaption></figure>
+  </div>
+</section>
+
+<section id="playing">
+  <h2>Playing</h2>
+  <h3>What the play keys play</h3>
+  <p class="lead">Every row has a round play key. There are two rules, and the key's color says which one applies.</p>
+  <div class="cards">
+    <div class="card"><h4>An album plays whole</h4><p>The play key of an album plays <strong>all of the album</strong>, in its order, also the <span class="gray">gray</span> songs that don't fit your filters. If it has gray ones, the key is half orange and half gray. The key of the header <em>Albums</em> plays all the albums in the list like that.</p></div>
+    <div class="card"><h4>Everything else plays what fits</h4><p>The key of a mood, a decade, an artist, a sound or any other header is <span class="orange">orange</span>. It plays <strong>only the songs that fit</strong> and skips the gray ones.</p></div>
+    <div class="card"><h4>A song</h4><p>Tap a song, or its key, to play it. The rest of its list goes on after it, by the same two rules.</p></div>
+  </div>
+  <div class="step">
+    <div>
+      <h4>An example</h4>
+      <p>Here <em>Dreamy</em> is chosen. The album says <em>17 of 18 songs</em>: its first song is gray, because it isn't dreamy. The album's key is half gray, so it plays all 18.</p>
+      <p>The key on the header <em>Dreamy</em> plays your dreamy songs and nothing else.</p>
+    </div>
+    <figure><div class="shot"><img src="site/gray-orange.png" alt="An open album with 17 of 18 songs: the first song is gray, the others orange, and the album's play key is half gray"><span class="m" style="left:7.7%;top:20.4%">1</span><span class="m" style="left:72.5%;top:23.9%">2</span><span class="m" style="left:60.4%;top:29.1%">3</span><span class="m" style="left:60.4%;top:39.8%">4</span></div><figcaption>One gray song in an album<ol><li>Half gray: plays all 18</li><li>17 of 18 fit</li><li>Gray: not dreamy</li><li>Orange: fits</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>The list goes along</h4>
+      <p>The song that plays has a bright orange outline, and a brown background as far as it has played. The arrow at the top follows it through the list.</p>
+      <p>A song you start under a heading is followed by what else is there, not by the other groups. Shuffle and repeat are at the bottom right.</p>
+    </div>
+    <figure><div class="shot"><img src="site/playing.png" alt="A song plays: its row has an orange outline and is brown as far as it has played"><span class="m" style="left:93.0%;top:35.4%">1</span><span class="m" style="left:4.8%;top:56.9%">2</span><span class="m" style="left:16.9%;top:93.1%">3</span><span class="m" style="left:80.9%;top:93.1%">4</span></div><figcaption>The song that plays<ol><li>Bright outline: the song that plays</li><li>Brown as far as it has played</li><li>Pause</li><li>The section that plays: tap for more like it</li></ol></figcaption></figure>
+  </div>
+</section>
+
+<section id="ear">
+  <h2>The ear</h2>
+  <h3>Which of my songs is that?</h3>
+  <p class="lead">A record in the living room, a radio next door: if the song is in your library, Tape Deck knows it by its sound. It needs no internet and no service for that. It compares what the microphone hears with the audio prints of your own songs, on your device.</p>
+  <div class="step">
+    <div>
+      <h4>1. Tap the ear</h4>
+      <p>While nothing plays, the button at the top is an ear. Tap it and Tape Deck listens. It never listens by itself, and it stops when you tap the ear again, play something, or leave the app.</p>
+      <p>Until it knows the song, it says how many days of audio it searches. The bar goes from the left, where it could be any song, to the right, where only a few are left.</p>
+    </div>
+    <figure><div class="shot"><img src="site/ear-searching.png" alt="A window says Searching, with the number of days of audio and a bar"><span class="m" style="left:68.9%;top:7.8%">1</span><span class="m" style="left:77.6%;top:88.4%">2</span><span class="m" style="left:12.4%;top:93.1%">3</span></div><figcaption>Searching<ol><li>The ear is lit: it listens</li><li>How much audio it searches</li><li>The bar moves right as songs drop out</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>2. It opens at the song</h4>
+      <p>Usually after 10 to 20 seconds the ear wiggles, and the library opens at that song. Its background fills up along with the music in the room, as for a song that plays.</p>
+      <p>In a loud room it can take several rounds; each adds to what the one before found. It would rather say nothing than something wrong.</p>
+    </div>
+    <figure><div class="shot"><img src="site/ear-found.png" alt="The library has opened at Bohemian Rhapsody in its album, its row filled"><span class="m" style="left:72.5%;top:49.7%">1</span><span class="m" style="left:48.3%;top:43.3%">2</span><span class="m" style="left:66.9%;top:5.3%">3</span></div><figcaption>Recognized<ol><li>The song it heard: Bohemian Rhapsody</li><li>Its album has opened</li><li>The ear: tap it to listen again</li></ol></figcaption></figure>
+  </div>
+  <div class="step">
+    <div>
+      <h4>3. Its lyrics, in time with the room</h4>
+      <p>If the song has timed lyrics, a window opens with the line that is being sung. Lyrics in the song's file or in a <code>.lrc</code> file next to it are used first.</p>
+      <p>If it has none, the ear asks <a href="https://lrclib.net">LRCLIB</a> for them, a free collection that people put together. LRCLIB is told the song's title, artist and length, and nothing else. What it finds is kept with the song.</p>
+      <p>Close the window by hand, and the ear stops listening.</p>
+    </div>
+    <figure><div class="shot"><img src="site/ear-lyrics-a.png" alt="The lyrics window names the song that is on in the room" style="border-radius:14px 14px 0 0;border-bottom:0"><img src="site/ear-lyrics-b.png" alt="The line that is being sung, large and bright" style="border-radius:0 0 14px 14px;border-top:0"></div><figcaption>The song's name, and the line being sung (the picture leaves out the other lines)</figcaption></figure>
+  </div>
+</section>
+
+<section id="group">
+  <h2>Group</h2>
+  <h3>Your devices know the same</h3>
+  <p class="lead">Your iPhone and your Mac with Tape Deck can form a group. Go to <span class="key">SETTINGS</span>, <em>Tape Deck group</em>, and start one. The other device joins with its code, or by scanning the QR code beside it.</p>
+  <div class="cards">
+    <div class="card"><h4>Only what is known about the songs</h4><p>The sync carries <strong>metadata, never the audio files</strong>: what each song sounds like, its sections, how often you played it, your saved searches, and the covers and lyrics one device has. Your music files stay where you put them.</p></div>
+    <div class="card"><h4>Songs are streamed, not copied</h4><p>A song that only your Mac has is in the iPhone's library, too. While both are <strong>on the same network</strong>, the iPhone plays it by streaming it from the Mac. When the Mac isn't there, the song is pale and is skipped.</p></div>
+    <div class="card"><h4>Nothing over the internet</h4><p>The devices talk to each other directly on your own Wi-Fi. There is no account, no cloud and no server in between, and nothing is shared over the internet.</p></div>
+    <div class="card"><h4>Only the group</h4><p>A device has to be a member of the group. Nothing else on your network can see or play your songs.</p></div>
+  </div>
+</section>
+
+<section id="privacy">
+  <h2>Privacy</h2>
+  <h3>It works offline</h3>
+  <p class="lead">The whole app works without the internet: playing, the filters, the sections, what songs sound like, and recognizing a song in the room. <strong>The one thing it asks the internet for is lyrics</strong>, and only when the ear has recognized a song that has no timed lyrics yet.</p>
+  <ul class="lead">
+    <li><strong>Nothing about what you play</strong> is sent anywhere. There are no ads, no account and no statistics.</li>
+    <li><strong>What the AI says is a guess.</strong> Moods, styles, instruments, voices and sections are assigned by AI and are not 100% accurate.</li>
+    <li><strong>The AI</strong> that listens to your songs is inside the app. Your music is never sent to a service to be analyzed.</li>
+    <li><strong>The microphone</strong> is on only after you tap the ear. What it hears is compared on the device and not kept.</li>
+    <li><strong>LRCLIB</strong> gets a song's title, artist and length when the ear looks for its lyrics.</li>
+    <li><strong>Your group</strong> gets what the devices share. They talk to each other directly over your own Wi-Fi, not over the internet.</li>
+    <li><strong>Importing</strong> from a cloud drive is done by the iPhone's Files, which fetches the songs you picked.</li>
+  </ul>
+  <p class="lead">Tape Deck is open source under the Apache License 2.0: <a href="https://github.com/davidcode26/TapeDeck">github.com/davidcode26/TapeDeck</a>.</p>
+</section>
+
+</main>
+
+<footer>Tape Deck &middot; free, without ads &middot; <a href="https://github.com/davidcode26/TapeDeck">Source on GitHub</a></footer>
+
+</body>
+</html>
