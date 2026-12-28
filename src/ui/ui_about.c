@@ -56,7 +56,7 @@ static int notice(lv_obj_t *p, int y)
         const size_t n = e ? (size_t)(e - s) : strlen(s);
         size_t k = 0;
         for (size_t i = 0; i < n && k < sizeof b - 1; i++) {
-            if (s[i] == ' ' && k && b[k - 1] == ' ') continue;
+            if (s[i] == ' ' && (!k || b[k - 1] == ' ')) continue;         /* LICENSE is indented */
             b[k++] = s[i] == '\n' && i + 1 < n && s[i + 1] != '-' && s[i + 1] != '\n' && s[i + 1] >= ' ' ? ' ' : s[i];
         }
         while (k && b[k - 1] == '\n') k--;

@@ -30,7 +30,7 @@ if [ ! -f "$LIB" ]; then
 fi
 
 rm -rf "$OUT/pictures" "$OUT/run" "$OUT/o" && mkdir -p "$OUT/pictures" "$OUT/run" "$OUT/o"
-sed -e '/^ONLY IN THE FIRMWARE/,$d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' "$ROOT/NOTICE" > "$OUT/o/td_notice.h"      # as mac/headers.sh does
+{ sed -e '/^ONLY IN THE FIRMWARE/,$d' "$ROOT/NOTICE"; echo; cat "$ROOT/LICENSE"; } | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' > "$OUT/o/td_notice.h"      # as mac/headers.sh does
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
 exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${STORE:+-DTD_STORE} ${WIDE:+-DTD_ANY_WIDTH=$WIDE -DTD_VOCALS} -DTD_ROOT='"card"' \\
