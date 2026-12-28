@@ -153,7 +153,7 @@ static struct {
 
     uint32_t  song, pos, dur; bool playing, waits;           /* what plays, or is on in the room */
     struct { uint32_t song, pos, dur; } own;                 /* near: what is in the player meanwhile */
-    bool      near, placed, unfold;                          /* near: `song` is on in the room. placed: `pos` is known, and near_at is when it was 0. unfold: the headings over it are to be opened */
+    bool      near, placed, ended, unfold;                   /* near: `song` is on in the room, or was the last that was (ended). placed: `pos` is known, and near_at is when it was 0. unfold: the headings over it are to be opened */
     uint32_t  near_at;
     ear_now_t ear;                                           /* as it was last shown */
     find_part_t *part; int parts; uint32_t part_of;
@@ -1250,6 +1250,8 @@ static void now_plays(row_t *r)                              /* the song that pl
         const group_t *g = stands(&in);
         r->plays = g && in == UINT32_MAX && (g == r->is.g || (g == &s.root && r->is.g == &s.tops[s.ntops - 1]));       /* all are closed: the last header stands for them */
     } else r->plays = false;
+    lv_obj_set_style_outline_width(r->o, 2, LV_STATE_CHECKED);                 /* around all of the row, also where its background isn't filled yet */
+    lv_obj_set_style_outline_color(r->o, C_AMBER, LV_STATE_CHECKED);
     lv_obj_set_state(r->o, LV_STATE_CHECKED, r->plays);
     if (r->is.kind == I_SONG && (r->plays || r->bar)) {
         if (!r->bar) {
@@ -1259,7 +1261,7 @@ static void now_plays(row_t *r)                              /* the song that pl
         }
         lv_obj_set_hidden(r->bar, !r->plays);
         const int32_t all = lv_obj_get_style_width(r->o, 0), least = 6;           /* there is a little of it at once, or nobody would see which one it is */
-        int32_t w = s.near && !s.placed ? least : !s.dur ? all : (int32_t)((uint64_t)all * s.pos / s.dur);
+        int32_t w = s.near && s.ended ? all : s.near && !s.placed ? least : !s.dur ? all : (int32_t)((uint64_t)all * s.pos / s.dur);
         w = w < least ? least : w > all ? all : w;
         if (w != r->bar_w) { r->bar_w = w; lv_obj_set_width(r->bar, w); }
     }
@@ -2005,6 +2007,8 @@ static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); 
 
 /* ---- the filters over the list ---- */
 static bool rests(void) { return !s.playing && !s.waits; }
+static bool by_album(void) { return s.now.n == 1 && s.now.t[0].kind == FK_ALBUM && !s.now.t[0].text; }
+static void all_by_album(void) { find_term_t t[FIND_TERMS] = { { FK_ALBUM, false, NULL } }; search(t, 1, 0); }        /* where the ear shows what it hears */
 static void tool_look(void)                                  /* the button beside NEW: while nothing plays it is an ear */
 {
     const bool ear = rests();
@@ -2034,7 +2038,13 @@ static void ear_look(void)
 static void on_follow(lv_event_t *e)
 {
     (void)e;
-    if (rests()) { ear_ask(ear_asked() != EAR_ON); ear_look(); return; }
+    if (rests()) {
+        const bool on = ear_asked() != EAR_ON;
+        ear_ask(on);
+        ear_look();
+        if (on && !by_album()) all_by_album();
+        return;
+    }
     s.rebar = true;
     if (s.follow) { s.follow = false; return; }
     if (s.song == LIB_NONE) return;
@@ -2190,8 +2200,8 @@ static void hunt(void)                                       /* for the song tha
     }
     const bool show = s.unfold;
     s.unfold = false;
-    if (show && !seen_home(&at) && !blank()) {               /* this search doesn't have it: then all songs */
-        search(NULL, 0, 0);
+    if (show && !seen_home(&at) && !by_album()) {            /* this search doesn't have it */
+        all_by_album();
         s.unfold = true;
         return;
     }
@@ -2469,7 +2479,7 @@ static void show_pos(void) { for (int i = 0; i < ROWS; i++) if (s.row[i].used &&
 static void near_over(void)                                  /* what the player has is shown again. The list stays where it is */
 {
     if (!s.near) return;
-    s.near = s.placed = s.unfold = false;
+    s.near = s.placed = s.ended = s.unfold = false;
     s.song = s.own.song;
     s.pos = s.own.pos;
     s.dur = s.own.dur;
@@ -2477,16 +2487,33 @@ static void near_over(void)                                  /* what the player 
     letter();
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
 }
+/* A song was recognized: the ear wiggles, larger for a moment, and is still again. v: from 0 to 1000 */
+static void wiggle_step(void *ear, int32_t v)
+{
+    lv_image_set_rotation(ear, (lv_trigo_sin((int16_t)(v * 4 * 360 / 1000 % 360)) * 280 >> LV_TRIGO_SHIFT) * (1000 - v) / 1000);
+    lv_image_set_scale(ear, LV_SCALE_NONE + (lv_trigo_sin((int16_t)(v * 180 / 1000)) * 140 >> LV_TRIGO_SHIFT));
+}
+static void wiggle(void)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s.ear_i);
+    lv_anim_set_exec_cb(&a, wiggle_step);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_duration(&a, 1200);
+    lv_anim_start(&a);
+}
 void ui_find_heard(const char *title, uint32_t id)
 {
     if (!s.scr) return;
-    if (!title) { near_over(); return; }
+    if (!title) { if (s.near) { s.ended = true; s.placed = false; show_pos(); } return; }           /* it stays until another one is heard, or something plays */
     if (!s.near) { s.own.song = s.song; s.own.pos = s.pos; s.own.dur = s.dur; }
     lib_track_t *t = malloc(sizeof *t);
     s.dur = t && library_get(id, t) ? t->duration_ms : 0;
     free(t);
     s.near = true;
-    s.placed = false;
+    wiggle();
+    s.placed = s.ended = false;
     s.song = id;
     s.pos = 0;
     s.by_hand = false;
@@ -2497,7 +2524,7 @@ void ui_find_heard(const char *title, uint32_t id)
 }
 void ui_find_heard_at(uint32_t ms)
 {
-    if (!s.scr || !s.near) return;
+    if (!s.scr || !s.near || s.ended) return;
     s.placed = true;
     s.near_at = lv_tick_get() - ms;
     s.pos = ms;
@@ -2636,6 +2663,7 @@ lv_obj_t *ui_find_create(void)
     lv_image_set_src(s.ear_i, &ui_icons[UI_ICON_EAR]);
     lv_obj_set_style_image_recolor_opa(s.ear_i, LV_OPA_COVER, 0);
     lv_obj_align(s.ear_i, LV_ALIGN_CENTER, 0, 0);
+    lv_image_set_pivot(s.ear_i, ui_icons[0].header.w / 2, ui_icons[0].header.h);                  /* a cat's: it twitches from where it grows */
     s.tool[2] = up_button(b, 362, 4, 68, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
 
     s.prog = up_box(s.scr, 0, FH - PLAY_H - PROG_H, FW, PROG_H, C_BAR, 0);

@@ -25,7 +25,7 @@ ICON = {
     'like': '<circle cx="8.5" cy="12" r="6"/><circle cx="15.5" cy="12" r="6"/>',
     'path': '<path d="M3 20V4h6.5l2.5 3h9v13z"/>',
     'fan': '<circle cx="12" cy="9.5" r="8.3" stroke-width="1.6"/><path stroke-width="3.8" d="M12.0 6.3L14.2 5.7"/><path stroke-width="3.8" d="M14.8 11.1L14.2 13.3"/><path stroke-width="3.8" d="M9.2 11.1L7.6 9.5"/><circle cx="12" cy="9.5" r="1.3" fill="1"/><path stroke-width="2.4" d="M12 18l-4.5 4h9z"/>',
-    'ear': '<path d="M6 9.2a6.3 6.3 0 1 1 12.6 0c0 5.6-5.6 5.6-5.6 9.8a3.3 3.3 0 0 1-6.4 0.8"/><path d="M9.8 9.4a2.6 2.6 0 0 1 5.2 0c0 2.2-2.8 2-2.8 4.8"/>',
+    'ear': '<path d="M3 21C4 13 6 7 9 2C14 5 19 11 21 21"/><path stroke-width="3" d="M10 10L9 19M10 10L14.5 19M10.5 12L11.8 19"/>',
     'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
 }
 

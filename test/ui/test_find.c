@@ -353,12 +353,12 @@ int main(int n_, char **v_)
 
     /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
     { extern int s_ear; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
-      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.")); tap(322, 24); run(200); OK(!s_ear); tap(322, 24); run(200); OK(s_ear == 1);
-      ui_set_nearby("Tune 030", "Crew 02", s_first + 30); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
+      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear); tap(322, 24); run(200); OK(s_ear == 1);
+      ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
       ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }
-      ui_set_nearby(NULL, "", LIB_NONE); run(1000); OK(!lit("Tune 030") && seen("Tune 030", 0, true));      /* over: the list stays */
-      /* a search that doesn't have it: then all songs. And when something plays again it is the arrow, for that song */
-      tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); ui_set_nearby("Tune 200", "Crew 16", s_first + 200); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard_all"); OK(!sees("tune 00") && lit("Tune 200"));
+      ui_set_nearby(NULL, "", LIB_NONE); run(1000); shot("search_heard_over"); OK(lit("Tune 030") && played("Tune 030") > 420);      /* over: it stays, and is full */
+      /* a search that doesn't have it: then all songs by album. And when something plays again it is the arrow, for that song */
+      tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); ui_set_nearby("Tune 200", "Crew 16", s_first + 200); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard_all"); OK(!sees("tune 00") && lit("Tune 200") && !lit("Tune 030"));
       s_ear = 2; run(200); OK(sees("The microphone is silent")); s_ear = 0; plays(s_first + 13, "Tune 013"); answers(); OK(sees(LV_SYMBOL_GPS) && !lit("Tune 200")); ui_set_nearby(NULL, "", LIB_NONE); run(6000); add("Tempo", NULL); }
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
