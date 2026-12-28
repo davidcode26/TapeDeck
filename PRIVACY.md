@@ -1,13 +1,15 @@
 # Privacy policy
 
-*For Tape Deck on the Mac, on the iPhone, and as firmware for a board you put together yourself. December 25, 2026.*
+*For Tape Deck on the Mac, on the iPhone, and as firmware for a board you put together yourself. December 27, 2026.*
+
+*The version for the App Store has only the library: it can't record, has no radio, no music servers and no cover search. Its policy, which is this one without those parts, is at [davidcode26.github.io/TapeDeck/privacy.html](https://davidcode26.github.io/TapeDeck/privacy.html).*
 
 **Tape Deck collects nothing about you.** It has no accounts, no ads, no analytics and no tracking, and its developer runs no server that it could report to. Your music, recordings, history and settings stay on your own devices.
 
 ## The microphone
 
 - **Recording:** the microphone is recorded only after you press REC. The recording is a file on your device and goes nowhere by itself.
-- **Recognizing music in the room:** if you switch this on, Tape Deck listens and compares what it hears with the songs in your own library. That is done on the device. The sound isn't kept and isn't sent to anybody, and neither is what was recognized. The song's name goes into the history on your device.
+- **Recognizing music in the room:** after you tap the ear, Tape Deck listens and compares what it hears with the songs in your own library. That is done on the device. The sound isn't kept and isn't sent to anybody. What was recognized is told to nobody either, except that the lyrics of a song that has no timed ones are looked for on LRCLIB, as in the table below. The song's name goes into the history on your device.
 
 ## The camera
 
@@ -20,7 +22,7 @@ Only for what you ask it to do. As with every connection, the service at the oth
 | What you do | Who is contacted | What is sent |
 |---|---|---|
 | Search for a cover | [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), whose pictures are kept by the [Internet Archive](https://archive.org) | The artist and the album or song you search for |
-| Search for lyrics, in versions that have this | [LRCLIB](https://lrclib.net) | The song's artist and title |
+| Search for lyrics, or tap the ear and it recognizes a song that has no timed lyrics | [LRCLIB](https://lrclib.net) | The song's title, artist and length |
 | Look for a radio station, or listen to one | [Radio Browser](https://www.radio-browser.info), a public directory, and the station itself | Your search words and the country you pick; which station from the directory you listen to, so that it can count listeners |
 | Use a music server | The server you enter | The login you gave for it, and which songs you play or copy |
 
