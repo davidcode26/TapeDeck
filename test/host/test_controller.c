@@ -230,6 +230,7 @@ void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
 void ui_heard(const char *m) { note("hears %s", m ? m : "nothing"); }
 void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms) { (void)l; (void)find; note("room at %u", (unsigned)ms); }
+void ui_set_nearby_places(const uint32_t *ms, int n, uint32_t heard) { (void)heard; note("may be at %u, %d places", ms[n - 1], n); }
 void ui_set_nearby_at(uint32_t ms) { (void)ms; note("heard at"); }
 void ui_set_nearby(const char *title, const char *artist, uint32_t id) { (void)title; (void)artist; (void)id; }
 void ui_show_inputs(void) { note("inputs"); }
@@ -498,6 +499,7 @@ static void nearby(void)
     clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears Heard nearby:  by "));
     /* where in it: 41 s, half a second ago */
     td_nearby_at_t at = { .id = 0, .ms = 41000, .when = (uint32_t)-500 };
+    { td_nearby_places_t p = { .when = (uint32_t)-500, .n = 2, .ms = { 41000, 90000 } }; clear(); event(TD_EVT_NEARBY_PLACES, &p, sizeof p); OK(did("may be at 90500, 2 places")); }
     clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(did("room at 41500"));
     id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("hears nothing"));
     clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("room at"));                  /* it is over */

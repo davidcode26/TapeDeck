@@ -96,6 +96,7 @@ typedef struct { item_kind_t kind; group_t *g; uint32_t i; int32_t y, h; } item_
 typedef struct {
     item_t    is;
     lv_obj_t *o, *pic, *boxes;
+    lv_obj_t *marks;                                         /* over all of it: the places where it may be */
     lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
@@ -155,6 +156,7 @@ static struct {
     struct { uint32_t song, pos, dur; } own;                 /* near: what is in the player meanwhile */
     bool      near, placed, ended, unfold;                   /* near: `song` is on in the room, or was the last that was (ended). placed: `pos` is known, and near_at is when it was 0. unfold: the headings over it are to be opened */
     uint32_t  near_at;
+    struct { uint32_t ms[TD_PLACES], heard, at; int n; } may;                /* not placed yet: where it may have been at that tick, after so much was heard */
     ear_now_t ear;                                           /* as it was last shown */
     find_part_t *part; int parts; uint32_t part_of;
     struct { bool on; find_term_t t[TERMS]; int n; uint32_t first, ms, *mine, mines; bool only; } play;
@@ -1238,6 +1240,29 @@ static bool holds(const group_t *g)                          /* what plays is to
     for (const group_t *k = stands(&at); k; k = k->up) if (k == g) return true;
     return false;
 }
+/* Each place where it may be: what was heard of it there, up to now, which is a bright edge */
+static void marks_draw(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t all, a;
+    lv_obj_get_coords(lv_event_get_current_target_obj(e), &all);
+    const int32_t w = lv_area_get_width(&all);
+    const uint32_t since = lv_tick_get() - s.may.at, heard = s.may.heard + since;
+    for (int go = 0; go < 2 && s.dur; go++) for (int i = 0; i < s.may.n; i++) {       /* the edges over all of them */
+        const uint32_t to = s.may.ms[i] + since < s.dur ? s.may.ms[i] + since : s.dur, from = to > heard ? to - heard : 0;
+        const int32_t x = (int32_t)((uint64_t)w * to / s.dur);
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_color = go ? C_AMBER : C_PLAYS;
+        d.radius = go ? 1 : 4;
+        a = all;
+        a.x2 = all.x1 + (x > 3 ? x : 3) - 1;
+        a.x1 = go ? a.x2 - 2 : all.x1 + (int32_t)((uint64_t)w * from / s.dur);
+        if (a.x1 > a.x2 - 2) a.x1 = a.x2 - 2;
+        lv_draw_rect(layer, &d, &a);
+    }
+}
+static bool may_be(void) { return s.near && !s.placed && !s.ended && s.may.n && s.dur; }
 static void now_plays(row_t *r)                              /* the song that plays, and its part, or the closed heading that it is under: another background */
 {
     uint32_t in;
@@ -1259,7 +1284,16 @@ static void now_plays(row_t *r)                              /* the song that pl
             lv_obj_set_height(r->bar, lv_pct(100));
             lv_obj_move_background(r->bar);
         }
-        lv_obj_set_hidden(r->bar, !r->plays);
+        const bool many = r->plays && may_be();
+        if (many && !r->marks) {
+            r->marks = up_box(r->o, 0, 0, lv_obj_get_style_width(r->o, 0), 1, C_PLAYS, 0);
+            lv_obj_set_style_bg_opa(r->marks, LV_OPA_TRANSP, 0);
+            lv_obj_set_height(r->marks, lv_pct(100));
+            lv_obj_add_event_cb(r->marks, marks_draw, LV_EVENT_DRAW_MAIN, NULL);
+            lv_obj_move_to_index(r->marks, 1);               /* behind what is written */
+        }
+        if (r->marks) { lv_obj_set_hidden(r->marks, !many); lv_obj_invalidate(r->marks); }
+        lv_obj_set_hidden(r->bar, !r->plays || many);
         const int32_t all = lv_obj_get_style_width(r->o, 0), least = 6;           /* there is a little of it at once, or nobody would see which one it is */
         int32_t w = s.near && s.ended ? all : s.near && !s.placed ? least : !s.dur ? all : (int32_t)((uint64_t)all * s.pos / s.dur);
         w = w < least ? least : w > all ? all : w;
@@ -1267,7 +1301,7 @@ static void now_plays(row_t *r)                              /* the song that pl
     }
     const drop_t *d = r->boxes ? drop_at(r->is.g, r->is.i) : NULL;
     if (!d || !d->parts) return;
-    const int at = r->plays ? part_at(d->part, d->parts, s.pos) : -1;
+    const int at = r->plays && !(s.near && !s.placed) ? part_at(d->part, d->parts, s.pos) : -1;
     for (int i = 0; i < d->parts; i++) lv_obj_set_state(lv_obj_get_child(r->boxes, i), LV_STATE_CHECKED, i == at);
     if (at >= 0 && s.follow && r->shown != at + 1) {         /* another one than before: a finger may move them meanwhile */
         lv_obj_update_layout(r->boxes);
@@ -2067,6 +2101,7 @@ static void bar(void)
 {
     s.rebar = false;
     lv_obj_clean(s.head);
+    s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
     word(s.head, 42, LV_SYMBOL_PLUS "  ADD", false, on_add, NULL);
     char mine[FILTERS_TEXT] = "";
     bool saved = false;
@@ -2074,7 +2109,6 @@ static void bar(void)
         for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
         if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
     }
-    s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
     s.none = none();
     if (s.none) {
         lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, NO_SONGS);
@@ -2514,6 +2548,7 @@ void ui_find_heard(const char *title, uint32_t id)
     s.near = true;
     wiggle();
     s.placed = s.ended = false;
+    s.may.n = 0;
     s.song = id;
     s.pos = 0;
     s.by_hand = false;
@@ -2521,6 +2556,15 @@ void ui_find_heard(const char *title, uint32_t id)
     s.unfold = true;
     letter();
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
+}
+void ui_find_heard_places(const uint32_t *ms, int n, uint32_t heard_ms)
+{
+    if (!s.scr || !s.near || s.ended || s.placed) return;
+    s.may.n = n < TD_PLACES ? n : TD_PLACES;
+    memcpy(s.may.ms, ms, (size_t)s.may.n * sizeof *ms);
+    s.may.heard = heard_ms;
+    s.may.at = lv_tick_get();
+    show_pos();
 }
 void ui_find_heard_at(uint32_t ms)
 {
@@ -2532,6 +2576,8 @@ void ui_find_heard_at(uint32_t ms)
 }
 static void near_goes_on(void)
 {
+    static uint32_t drawn;
+    if (may_be() && lv_tick_get() - drawn >= 250) { drawn = lv_tick_get(); show_pos(); }
     if (!s.near || !s.placed) return;
     const uint32_t ms = lv_tick_get() - s.near_at;
     if (ms - s.pos < 250) return;

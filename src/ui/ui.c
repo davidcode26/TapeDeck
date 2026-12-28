@@ -1835,6 +1835,12 @@ void ui_show_settings(void)
     board_display_unlock();
 }
 
+void ui_set_nearby_places(const uint32_t *ms, int n, uint32_t heard_ms)
+{
+    board_display_lock(0);
+    ui_find_heard_places(ms, n, heard_ms);
+    board_display_unlock();
+}
 void ui_set_nearby_at(uint32_t ms)
 {
     board_display_lock(0);

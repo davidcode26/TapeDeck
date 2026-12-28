@@ -355,6 +355,8 @@ int main(int n_, char **v_)
     { extern int s_ear; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
       ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear); tap(322, 24); run(200); OK(s_ear == 1);
       ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
+      ui_set_nearby_places((uint32_t[]){ 4000, 9000, 16000 }, 3, 2500); run(300); shot("search_heard_places"); OK(played("Tune 030") == 0 && lit("Tune 030"));
+      ui_set_nearby_places((uint32_t[]){ 6000, 11000 }, 2, 4500); run(300); shot("search_heard_places2");
       ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }
       ui_set_nearby(NULL, "", LIB_NONE); run(1000); shot("search_heard_over"); OK(lit("Tune 030") && played("Tune 030") > 420);      /* over: it stays, and is full */
       /* a search that doesn't have it: then all songs by album. And when something plays again it is the arrow, for that song */

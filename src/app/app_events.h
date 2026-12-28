@@ -89,6 +89,7 @@ typedef enum {
     TD_EVT_BT_MIC,                 /* td_bt_mic_t: the headset being recorded    */
     TD_EVT_JOBS,                   /* td_job_ev_t: a workbench job has moved on   */
     TD_EVT_NEARBY,                 /* uint32_t: this song of the library is on in the room; LIB_NONE: it is over */
+    TD_EVT_NEARBY_PLACES,          /* td_nearby_places_t: until that is known, all the places where it may be, whenever there are others */
     TD_EVT_NEARBY_AT,              /* td_nearby_at_t: and now it is known where in it. After TD_EVT_NEARBY, and again if that was wrong */
     TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
     TD_EVT_UI_LEVELS,              /* set the microphone's level, seeing the meter */
@@ -243,6 +244,8 @@ typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
 typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
+#define TD_PLACES 8
+typedef struct { uint32_t when, heard_ms, n, ms[TD_PLACES]; } td_nearby_places_t;       /* it was at one of these ms then, after that much of it had been heard */
 typedef struct { uint32_t id, ms, when; } td_nearby_at_t;    /* that file was at ms when the deck had been on for `when` ms (esp_timer) */
 typedef struct { uint32_t id; char of[96]; } td_added_t;      /* of: the album or playlist, "" for one song alone */
 /* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */

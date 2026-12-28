@@ -134,6 +134,7 @@ static struct {
     int           files, is;
     uint32_t      told, told_begin;         /* the song whose place was told */
     bool          placed;
+    uint32_t      mark[TD_PLACES]; int marks;                /* the places that were told, by when it began */
 } e;
 
 static int read_some(void *arg, uint32_t song, int step, int n, uint8_t *out) { (void)arg; return prints_read(song, step, n, out, false); }
@@ -179,7 +180,7 @@ static void tell(uint32_t id) { td_post(TD_EVT_NEARBY, &id, sizeof id); }
 static void show(uint32_t id)
 {
     static uint32_t shown = LIB_NONE;
-    if (id != shown) { shown = id; e.placed = false; tell(id); }
+    if (id != shown) { shown = id; e.placed = false; e.marks = 0; tell(id); }
 }
 
 /* that song is over, or somebody else wants the microphones */
@@ -516,6 +517,27 @@ static bool one_place(void)
     return is;
 }
 
+/* As long as there are several: which ones, by the file that is named, when one is gone or new */
+static void tell_places(void)
+{
+    uint32_t mark[TD_PLACES];
+    int n = 0;
+    if (!e.on || e.placed) return;
+    for (int i = 0; i < e.places && n < TD_PLACES; i++) {
+        bool had = e.at[i].file != e.is || e.at[i].like < 0;
+        for (int k = 0; k < n && !had; k++) had = abs((int32_t)(mark[k] - e.at[i].begin)) <= NEAR * TONES_STEP;
+        if (!had) mark[n++] = e.at[i].begin;
+    }
+    if (!n || (n == e.marks && !memcmp(mark, e.mark, (size_t)n * sizeof *mark))) return;
+    memcpy(e.mark, mark, sizeof mark);
+    e.marks = n;
+    td_nearby_places_t p = { .when = (uint32_t)(esp_timer_get_time() / 1000), .n = (uint32_t)n };
+    const uint32_t late = m.sent - e.now;                    /* as in tell_place */
+    p.heard_ms = (e.now - e.first + late) * VALUE_MS;
+    for (int i = 0; i < n; i++) p.ms[i] = (e.now - mark[i] + late + TONES_STEP - 1) * VALUE_MS;
+    td_post(TD_EVT_NEARBY_PLACES, &p, sizeof p);
+}
+
 /* Once only one place is left it is known where in the song the room is: for whoever wants to go along with it */
 static void tell_place(void)
 {
@@ -556,7 +578,7 @@ static void following(const value_t *x)
     if (fits) {
         e.last = e.now;
         idle(0);                                             /* a word in between: no search */
-        if (e.on) { tell_place(); return; }
+        if (e.on) { tell_place(); tell_places(); return; }
         e.on = true;
         lib_track_t *t = malloc(sizeof *t);
         if (t && song_of(e.info.file, t)) show(t->id);

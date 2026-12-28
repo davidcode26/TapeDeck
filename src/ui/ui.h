@@ -93,6 +93,7 @@ void      ui_workbench_say(const char *msg);
 /* settings, screen */
 void      ui_show_settings(void);
 void      ui_show_history(void);
+void      ui_set_nearby_places(const uint32_t *ms, int n, uint32_t heard_ms);      /* it is at one of these places in it now, and so much of it was heard */
 void      ui_set_nearby_at(uint32_t ms);         /* and it is there in it now */
 void      ui_set_nearby(const char *title, const char *artist, uint32_t id);    /* this song plays in the room; title NULL: it is over. A deck that is stopped shows it as its tape until then */
 void      ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms);          /* and that is where in it the room is now; l as in ui_set_lyrics */

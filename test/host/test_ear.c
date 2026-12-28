@@ -30,7 +30,8 @@ static void give(const int16_t *pcm, size_t n) { pthread_mutex_lock(&s_giving); 
  bool mic_ear_on(void) { return s_tap != NULL; }
 bool library_one_song(uint64_t a, uint64_t b);
 static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
-esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
+static td_nearby_places_t s_may; static uint32_t s_may_fed;
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } if (id == TD_EVT_NEARBY_PLACES) { CHECK(n == sizeof s_may); memcpy(&s_may, d, n); s_may_fed = s_fed; CHECK(s_may.n && s_may.n <= TD_PLACES && s_shown != LIB_NONE); return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
 /* a song's file ID is its number + 1, its library id the number + 100. 10 and 11 are files of one song, and 11 is the better one */
 /* 0 has a file on another deck, too: 0x1000. The library takes it for another song, and only the prints tell that it isn't */
 #define THERE 0x1000
@@ -138,6 +139,9 @@ int main(int argc, char **argv)
     for (int i = 0; i < 2; i++) {
         const int was = s_told; play(2, i ? 71 : 11.48, 22, 0.1); CHECK(s_told == was + 1 && s_shown == 102);
         const int ats = s_ats;                              /* the name is known, but not yet where in it: that comes later */
+        /* until then it says that there are two places, the right one and the other refrain */
+        { bool here = false, there = false; for (uint32_t k = 0; k < s_may.n; k++) { const int off = (int)s_may.ms[k] - (int)s_may_fed, other = off - (i ? -59520 : 59520); here |= abs(off) < 2500; there |= abs(other) < 2500; }
+          fprintf(stderr, "places: %u, %u ms heard\n", (unsigned)s_may.n, (unsigned)s_may.heard_ms); CHECK(here && there && s_may.heard_ms > 3000 && s_may.heard_ms < 23000); }
         play(2, i ? 93 : 33.48, 12, 0.1); fprintf(stderr, "where it is: %d ms off\n", s_off); CHECK(s_ats == ats + 1 && s_at > (i ? 93000 : 33000) && s_at < (i ? 105200 : 45700));
         play(2, i ? 105 : 45.48, i ? 14 : 28, 0.1); CHECK(s_told == was + 1 && s_ats == ats + 1); play(-1, 0, 100, 0.01);
         written(14 + i); CHECK(s_log[13 + i].song == 2 && near(s_log[13 + i].heard, i ? 48 : 62, 6, 5));

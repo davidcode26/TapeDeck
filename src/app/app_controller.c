@@ -1520,6 +1520,13 @@ static void handle(int32_t id, void *data)
         ui_set_find_art(art_find_state(s_near, &text, &artists));
         break;
     }
+    case TD_EVT_NEARBY_PLACES: {
+        td_nearby_places_t p = *(const td_nearby_places_t *)data;
+        const uint32_t since = (uint32_t)(esp_timer_get_time() / 1000) - p.when;
+        for (uint32_t i = 0; i < p.n; i++) p.ms[i] += since;
+        if (st == DECK_STOPPED || st == DECK_SPEAKER_PICK || st == DECK_PAUSED) ui_set_nearby_places(p.ms, (int)p.n, p.heard_ms + since);
+        break;
+    }
     case TD_EVT_NEARBY_AT: {
         const td_nearby_at_t *a = data;
         if (st == DECK_STOPPED || st == DECK_SPEAKER_PICK || st == DECK_PAUSED) ui_set_nearby_at((uint32_t)(esp_timer_get_time() / 1000) - a->when + a->ms);
