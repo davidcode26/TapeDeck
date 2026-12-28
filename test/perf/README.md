@@ -32,6 +32,33 @@ What these numbers are worth:
 - **Memory**: how much the code asks for is real. Where it lands isn't proof: the emulator's chip memory may be laid out differently from the real chip's, so "chip KB" shows which share stays out of PSRAM, not whether it fits.
 - **Card**: whole sectors as the driver reads them, so the file system's own reading is counted, which the computer's run leaves out.
 
+## Where it started, and where it is
+
+![How long each step takes, at the start and on December 28, 2026](../../docs/speed.svg)
+
+All 75 steps give the same number of results in both runs. Together, on the emulated chip:
+
+| | At the start | Now |
+|---|---|---|
+| A real board, estimated | 974 s | 112 s |
+| Processor time | 142 s | 26 s |
+| Read from the card | 2.2 GB | 195 MB |
+| Commands to the card | 723,316 | 76,692 |
+| Most memory held at once by a step | 3.9 MB | 3.9 MB |
+
+What changed:
+
+- **Typed words for a track or a path**: their tables are read once from first to last, instead of looking up each song's row.
+- **What sounds like an artist**: the S31's SIMD does the comparing, and one pass through the records is gone.
+- **What is heard in a song**: from the song's own record, instead of a row out of every column of a large table.
+- **Is every song still there?** Folders and files are opened by the handles a listing gives, and held against what the last look found. The start had no such list, so every look was like its first.
+
+Both runs had the same card image, on exFAT, and the same test. The start is the code of commit `425131e` with one line from later: without it the search broke off in `sound_clusters`. The estimate counts a millisecond for each command to the card, which may be too much where the card reads on in order, so the largest numbers of the start are the least certain. Every number is in [speed.csv](../../docs/speed.csv). To draw it from two runs of your own, with `SCAN=1`:
+
+```bash
+python3 test/perf/chart.py BEFORE.txt NOW.txt docs
+```
+
 ## The library it runs on
 
 [tools/mocklib](../../tools/mocklib) makes it, and can be used by itself:

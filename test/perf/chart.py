@@ -8,10 +8,14 @@ BEFORE.txt and NOW.txt are what emu.sh printed (SCAN=1 for the card's part, too)
 import csv, re, sys
 from html import escape
 
-ROW = re.compile(r'(.{58}) (first|again|once)\s+(\d+)' + r'\s+(-?[\d.]+)' * 11)
+ROW = re.compile(r'(.{58,75}?) (first|again|once)\s+(\d+)' + r'\s+(-?[\d.]+)' * 11)
 COLS = ['results', 'board ms', 'clock ms', 'ms', 'Mcycles', 'peak KB', 'kept KB', 'in use KB', 'chip KB', 'read KB', 'wrote KB', 'commands']
-CARD = {'look whether the card changed, with no list of the last look': 'Look through the card',
-        'once more, by what the last look wrote down': 'Look through it again'}
+CARD = {'look whether the card changed': 'Look through the card, the first time', 'once more, by what the last look': 'Every time after that'}
+MORE = ('the folder with the most names', 'songs in it opened', 'the same, while a file')         # SCAN=1's other rows: no part of either
+
+
+def card_of(key):
+    return next((v for k, v in CARD.items() if key[0].lower().startswith(k)), None)
 
 
 def read(path):
@@ -19,7 +23,8 @@ def read(path):
     for line in open(path, encoding='utf-8', errors='replace'):
         m = ROW.match(line)
         if m:
-            rows[(m[1].strip(), m[2])] = dict(zip(COLS, map(float, m.groups()[2:])))
+            if not m[1].strip().lower().startswith(MORE):
+                rows[(m[1].strip(), m[2])] = dict(zip(COLS, map(float, m.groups()[2:])))
     return rows
 
 
@@ -30,6 +35,8 @@ def label(key):
 
 
 def seconds(v):
+    if v >= 300:
+        return f'{v / 60:.0f} min'
     return f'{v:.0f} s' if v >= 9.95 else f'{v:.1f} s' if v >= 0.095 else f'{v:.2f} s'
 
 
@@ -66,12 +73,12 @@ def main(before, now, folder):
             w.writerow([k[0], k[1]] + [f'{r[k][c]:g}' if k in r else '' for c in COLS for r in (a, b)])
 
     s = lambda r, k: r[k]['board ms'] / 1000 if k in r else None
-    both = [k for k in keys if k in a and k in b and k[0] not in CARD]
+    both = [k for k in keys if k in a and k in b and not card_of(k)]
     slow = sorted((k for k in both if max(s(a, k), s(b, k)) >= 1), key=lambda k: -s(a, k))
     rest = [k for k in both if k not in slow]
     bars = [(label(k), s(a, k), s(b, k)) for k in slow]
     bars.append((f'The other {len(rest)} steps together', sum(s(a, k) for k in rest), sum(s(b, k) for k in rest)))
-    card = [(CARD[k[0]], s(a, k), s(b, k)) for k in keys if k[0] in CARD]
+    card = [(card_of(k), s(a, k), s(b, k)) for k in keys if card_of(k)]
     ta, tb = sum(s(a, k) for k in both), sum(s(b, k) for k in both)
 
     left, wide, width = 330, 400, 820
@@ -91,7 +98,7 @@ text {{ font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fi
 </style>
 <rect width="{width}" height="{y}" fill="#fcfcfb"/>
 <text class="title" x="24" y="34">How long the search and the card check take</text>
-<text class="sub" x="24" y="54">39,000 songs, in the ESP32-S31 emulator. Seconds a real board might take: an estimate, not measured on one.</text>
+<text class="sub" x="24" y="54">39,000 songs, in the ESP32-S31 emulator. What a real board might take: an estimate, not measured on one.</text>
 <rect class="was" x="24" y="66" width="12" height="10" rx="2"/><text class="key" x="42" y="75">at the start</text>
 <rect class="now" x="134" y="66" width="12" height="10" rx="2"/><text class="key" x="152" y="75">now</text>
 '''
@@ -100,6 +107,9 @@ text {{ font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fi
     for name, x, n in card + bars:
         print(f'{name:<60} {seconds(x) if x is not None else "-":>8} {seconds(n) if n is not None else "-":>8}')
     print(f'{"all of the search":<60} {ta:7.1f}s {tb:7.1f}s')
+    for c in ('ms', 'read KB', 'commands'):
+        print(f'  {c:<58} {sum(a[k][c] for k in both):8.0f} {sum(b[k][c] for k in both):8.0f}')
+    print(f'  {"most KB held at once":<58} {max(a[k]["peak KB"] for k in both):8.0f} {max(b[k]["peak KB"] for k in both):8.0f}')
     for k in both:
         if a[k]['results'] != b[k]['results']:
             print('other results:', k, a[k]['results'], b[k]['results'])
