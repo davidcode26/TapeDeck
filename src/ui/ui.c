@@ -99,8 +99,6 @@ static struct {
     ui_find_t find, find_art;
     lv_obj_t *art_btn, *art_l;          /* between LYRICS and SING, while the song has no cover */
     bool      words_on;                 /* wanted; shown when the song has some */
-    bool      popped, words_were, from_find;      /* they opened by themselves; and what was before */
-    bool      room; uint32_t room_begin;          /* a tape is paused, and the words are those of what is on in the room, which began then */
     sing_t    sing;
     lv_obj_t *vu, *vu_seg[VU_SEGS];
     bool vu_rec;
@@ -769,7 +767,7 @@ static void refresh_level(void)
     lv_obj_set_state(u.near_btn, LV_STATE_DISABLED, ask && u.find == FIND_BUSY);
     up_lit(u.near_btn, u.near_l, have && u.words_on);
     lv_obj_set_hidden(u.words, !(have && u.words_on));
-    const bool voice = play && !u.radio && have && u.words_on && !u.room && player_can_voice();
+    const bool voice = play && !u.radio && have && u.words_on && player_can_voice();
     lv_obj_set_hidden(u.voice_row, !voice);
     player_voice(voice ? lv_slider_get_value(u.voice_fader) : 100);       /* it stays down from song to song, as long as the words are there */
     const bool art = play && !u.radio && u.find_art != FIND_CANT && u.sing == SING_OFF;       /* a microphone's name needs the room */
@@ -862,8 +860,8 @@ static void tick_cb(lv_timer_t *t)
      * running from its battery. The idle time counts from the last touch or key, or from when the
      * tape stopped or the power was unplugged, whichever is later. */
     static uint32_t busy_at;
-    bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || ((u.near_placed || u.room) && (!lv_obj_is_hidden(u.words) || ui_case_is_open()))) && !u.on_battery;
-    if (s_lit) busy = true;
+    bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || (u.near_placed && (!lv_obj_is_hidden(u.words) || ui_case_is_open()))) && !u.on_battery;
+    if (s_lit || ui_lyrics_window_open()) busy = true;
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
@@ -923,7 +921,7 @@ static void vu_cb(lv_timer_t *t)
         set_light(K_FF, wind > 0);
         reels();
     }
-    if (!lv_obj_is_hidden(u.words)) ui_lyrics_at(u.room ? lv_tick_elaps(u.room_begin) : u.near_placed ? lv_tick_elaps(u.near_begin) : player_heard_ms());
+    if (!lv_obj_is_hidden(u.words)) ui_lyrics_at(u.near_placed ? lv_tick_elaps(u.near_begin) : player_heard_ms());
     int16_t db = -600;
     bool fresh = vu_take(&db);
     bool live = u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.state == DECK_REC_STANDBY ||
@@ -970,7 +968,6 @@ static void words_cb(lv_event_t *e)
 {
     if (!ui_lyrics_have() || rests_song()) { find_cb(e); return; }       /* a stopped tape shows none: looked for only */
     u.words_on = !u.words_on;
-    u.popped = false;                                        /* now it is as was tapped */
     refresh_level();
 }
 static void voice_cb(lv_event_t *e) { player_voice(lv_slider_get_value(lv_event_get_target_obj(e))); }
@@ -1639,7 +1636,6 @@ void ui_set_play_state(td_play_state_t st)
 void ui_set_lyrics(lyrics_t *l, ui_find_t find)
 {
     board_display_lock(0);
-    u.room = false;
     ui_lyrics_set(l);
     u.find = find;
     refresh_level();
@@ -1662,35 +1658,16 @@ void ui_set_find_art(ui_find_t find)
     board_display_unlock();
 }
 
-void ui_set_room_words(lyrics_t *l, uint32_t ms)
+void ui_pop_words(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open)
 {
     board_display_lock(0);
-    if (u.state != DECK_PAUSED) { lyrics_free(l); board_display_unlock(); return; }
-    ui_lyrics_set(l);
-    u.find = FIND_CANT;
-    u.room = true;
-    u.room_begin = lv_tick_get() - ms;
-    refresh_level();
+    ui_lyrics_window(l, title, artist, ms, open);
     board_display_unlock();
 }
-void ui_pop_lyrics(void)
+void ui_pop_words_over(void)
 {
     board_display_lock(0);
-    if (!u.popped) { u.words_were = u.words_on; u.from_find = false; }
-    u.popped = u.words_on = true;
-    if (lv_screen_active() == u.scr_find) { u.from_find = true; go(u.scr_deck); refresh_state(); }
-    refresh_level();
-    board_display_unlock();
-}
-void ui_unpop_lyrics(bool library)
-{
-    board_display_lock(0);
-    if (u.popped) {
-        u.popped = false;
-        u.words_on = u.words_were;
-        if (library && u.from_find && lv_screen_active() == u.scr_deck) go(u.scr_find);
-        refresh_level();
-    }
+    ui_lyrics_window_close();
     board_display_unlock();
 }
 

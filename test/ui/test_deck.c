@@ -476,9 +476,16 @@ static void in_the_room(void)
     ui_set_heard_words(&l, FIND_CANT, 9000); run(300); OK(sees("LYRICS") && sees("RADIO") && !sees("The first line")); shot("near_button");
     tap_text("LYRICS"); run(500); OK(sees("The first line")); shot("near_words");
     run(3000); shot("near_words_later");
-    /* by themselves: over the library, which is there again afterwards; also while a tape is paused, whose own words come back */
-    ui_unpop_lyrics(true); tap_text("LYRICS"); run(300); OK(!sees("The second line")); ui_show_find(); run(700); OK(sees("+/-"));
-    ui_pop_lyrics(); run(900); OK(!sees("+/-") && sees("The second line")); shot("near_popped"); ui_unpop_lyrics(true); run(900); OK(sees("+/-")); ui_show_deck_anim(); run(700); OK(!sees("The second line"));
+    /* in a window by themselves, over the library: nothing under it changes, and it goes with its X or when the song is over */
+    ui_show_find(); run(700); lv_obj_t *const under = lv_screen_active();
+    for (int i = 0; i < 2; i++) {
+        lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n[00:11.00]Two in the room\n[00:20.00]Three in the room\n"), &r));
+        ui_pop_words(&r, "Paper Lanterns", "Juniper Heights", 9000, true); run(300); OK(sees("One in the room") && sees("Paper Lanterns") && sees("Juniper Heights") && lv_screen_active() == under); shot("near_window"); run(2500); shot("near_window_later");
+        { extern int s_ear; s_ear = 1; if (i) ui_pop_words_over(); else tap(UI_UP_W - 32, 84); run(300); OK(s_ear == i); s_ear = 0; }       /* by hand: the ear stops, too */
+        OK(!sees("in the room") && !sees("Paper Lanterns") && lv_screen_active() == under && sees("DECK"));
+    }
+    { lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n"), &r)); ui_pop_words(&r, "Paper Lanterns", "", 9000, false); run(300); OK(!sees("in the room")); }      /* closed by hand it stays closed */
+    ui_show_deck_anim(); run(700);
     /* another song at once: not with the words of the one before */
     ui_set_nearby(t.title, t.artist, t.id); run(300); OK(sees("Hoppipolla") && !sees("The second line") && !sees("LYRICS"));
     ui_set_heard_words(NULL, FIND_CAN, 1000); run(200); OK(sees("FIND LYRICS")); s_last = -1; tap_text("FIND LYRICS"); OK(posted(TD_EVT_UI_FIND_WORDS) && *WITH(uint32_t) == t.id);
@@ -508,11 +515,6 @@ static void in_the_room(void)
     state(DECK_SPEAKER_PICK, TD_PLAY_STOPPED); state(DECK_PLAYING, TD_PLAY_PLAYING); run(200); OK(sees("Hoppipolla") && !sees(n.title) && !sees("NEARBY"));
     ui_set_now_playing(&np); ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(sees("Hoppipolla"));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); OK(sees("Hoppipolla") && !sees("KFJC"));
-    ui_set_now_playing(&np); state(DECK_PLAYING, TD_PLAY_PLAYING); state(DECK_PAUSED, TD_PLAY_PAUSED); ui_show_find(); run(700);
-    { lyrics_t r, own; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n[00:11.00]Two in the room\n"), &r) && lyrics_parse(strdup("[00:01.00]One on the tape\n"), &own));
-      ui_set_room_words(&r, 9000); ui_pop_lyrics(); run(900); OK(sees("One in the room") && !sees("+/-")); shot("near_paused"); run(2500); OK(sees("Two in the room"));
-      ui_set_lyrics(&own, FIND_CANT); ui_unpop_lyrics(true); run(900); OK(sees("+/-")); ui_show_deck_anim(); run(700); OK(!sees("in the room") && sees("LYRICS")); }
-    state(DECK_STOPPED, TD_PLAY_STOPPED); ui_set_lyrics(NULL, FIND_CANT); run(200);
     ui_set_last(t.id, 0); ui_set_nearby(n.title, n.artist, n.id); run(100); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); ui_set_nearby(NULL, "", LIB_NONE); run(200); OK(!sees(n.title) && !sees("Hoppipolla"));
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(200); OK(sees("Side A"));
 }

@@ -141,6 +141,7 @@ static struct {
 
     search_t  now;
     search_t *old; int olds;                                 /* the last one last */
+    bool      eared;                                         /* the ear was used since something played last */
     search_t  from; bool has_from;                           /* the one that plays */
     struct { uint64_t key[TERMS]; int n, base; } home;       /* the headings that what plays was started in, the outermost first; a song may stand in others as well. base: how many of them it stays in: all but its album */
     group_t   root, *tops; int ntops;
@@ -2097,6 +2098,7 @@ static void on_follow(lv_event_t *e)
         const bool on = ear_asked() != EAR_ON;
         ear_ask(on);
         ear_look();
+        s.eared |= on;
         if (on && !by_album()) all_by_album();
         return;
     }
@@ -2450,7 +2452,7 @@ static void take_answer(void)
 /* ---- all the time ---- */
 static void lost(void)                                       /* it goes along until a finger has moved what plays out of view */
 {
-    if (!s.follow || !s.by_hand || s.moving) return;
+    if (!s.follow || !s.by_hand || s.moving || (s.eared && rests())) return;      /* while the ear has the list, nothing plays that could be left */
     const int32_t at = lv_obj_get_scroll_y(s.box), h = lv_obj_get_height(s.box);
     for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && s.row[i].is.y + s.row[i].is.h > at && s.row[i].is.y < at + h) return;
     s.follow = false;
@@ -2630,6 +2632,10 @@ void ui_find_playing(bool on, bool waits)
     s.playing = on;
     s.waits = waits;
     if (on || waits) near_over();
+    if ((on || waits) && s.eared) {                          /* the ear had the list: what plays now comes into view again. Not in another search than its own */
+        s.eared = false;
+        if (s.follow && (!s.has_from || from_here())) { s.hunt = s.unfold = true; s.by_hand = false; }
+    }
     tool_look();
     ui_label(s.play_l, on ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }

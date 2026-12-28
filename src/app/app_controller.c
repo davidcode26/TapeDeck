@@ -29,7 +29,6 @@
 #include "rec/recorder.h"
 #include "server/server.h"
 #include "ui/ui.h"
-#include "audio/ear.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/spk_out.h"
@@ -374,7 +373,7 @@ static void play_from(uint32_t id) { play_from_at(id, 0); }
 
 static uint32_t s_near = LIB_NONE, s_near_begin;   /* the song that is on in the room, which the deck shows as its tape, though PLAY goes on with the one that is in; when it began, by esp_timer in ms */
 static bool     s_near_placed;                      /* that is known */
-/* The same song also while a tape is paused, for its words; the file whose place is known; the ones whose words were asked for; whether they opened */
+/* The same song also while a tape is paused, for its words; the file whose place is known; the ones whose words were asked for; whether their window opened */
 static uint32_t s_room = LIB_NONE, s_room_file = LIB_NONE, s_room_asked[2] = { LIB_NONE, LIB_NONE };
 static bool     s_room_up, s_room_quiet;            /* quiet: nobody tapped, so nobody wants to know that there are none */
 static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on the tape that is in; the one the deck offers searches for while it is stopped */
@@ -742,14 +741,19 @@ static bool near_load(uint32_t id, lyrics_t *out)
     if (have) *out = words;
     return have;
 }
-/* They open by themselves, once for each song */
+/* A window with them opens by itself, once for each song. A stopped deck also has them behind LYRICS */
 static void room_shows(lyrics_t *w)                         /* NULL: none */
 {
-    const bool timed = w && w->timed;
-    if (s_near != LIB_NONE) ui_set_heard_words(w, words_find_state(s_near, timed), near_ms());
-    else if (timed) ui_set_room_words(w, near_ms());
-    else if (w) lyrics_free(w);
-    if (timed && !s_room_up) { s_room_up = true; ui_pop_lyrics(); }
+    static lib_track_t t;                                   /* this task's */
+    if (s_near != LIB_NONE) {
+        lyrics_t d;
+        const bool have = near_load(s_room_file, &d), timed = have && d.timed;
+        ui_set_heard_words(have ? &d : NULL, words_find_state(s_near, timed), near_ms());
+    }
+    if (!w) return;
+    if (!w->timed || !library_get(s_room, &t)) { lyrics_free(w); return; }
+    ui_pop_words(w, t.title, t.artist, near_ms(), !s_room_up);
+    s_room_up = true;
 }
 static void room_words(void)
 {
@@ -770,21 +774,9 @@ static void room_finds(uint32_t id)
     s_room_quiet = true;
     find_words_of(&t);
 }
-static void own_words(uint32_t id)                          /* of the tape that is in */
-{
-    char song[LIB_PATH_MAX];
-    lyrics_t words;
-    const bool have = lyrics_load(library_path(id, song), &words);
-    s_timed = have && words.timed;
-    ui_set_lyrics(have ? &words : NULL, words_find_state(id, s_timed));
-}
 static void room_over(void)
 {
-    if (s_room_up) {
-        const uint32_t now = player_current_id();
-        if (now != LIB_NONE) own_words(now);
-        ui_unpop_lyrics(ear_asked() == EAR_ON);
-    }
+    if (s_room_up) ui_pop_words_over();
     s_room = s_room_file = s_room_asked[0] = s_room_asked[1] = LIB_NONE;
     s_room_up = false;
 }
@@ -1361,7 +1353,10 @@ static void handle(int32_t id, void *data)
         char song[LIB_PATH_MAX];
         history_play_start(np->title, np->artist, np->album, library_path(np->id, song), np->duration_ms);
         ui_set_now_playing(np);
-        own_words(np->id);
+        lyrics_t words;
+        const bool have = lyrics_load(song, &words);
+        s_timed = have && words.timed;
+        ui_set_lyrics(have ? &words : NULL, words_find_state(np->id, s_timed));
         const char *text;
         bool artists;
         ui_set_find_art(art_find_state(np->id, &text, &artists));

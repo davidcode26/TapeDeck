@@ -365,7 +365,14 @@ int main(int n_, char **v_)
       ui_set_nearby(NULL, "", LIB_NONE); run(1000); shot("search_heard_over"); OK(lit("Tune 030") && played("Tune 030") > 420);      /* over: it stays, and is full */
       /* a search that doesn't have it: then all songs by album. And when something plays again it is the arrow, for that song */
       tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); ui_set_nearby("Tune 200", "Crew 16", s_first + 200); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard_all"); OK(!sees("tune 00") && lit("Tune 200") && !lit("Tune 030"));
-      s_ear = 2; run(200); OK(sees("The microphone is silent")); s_ear = 0; plays(s_first + 13, "Tune 013"); answers(); OK(sees(LV_SYMBOL_GPS) && !lit("Tune 200")); ui_set_nearby(NULL, "", LIB_NONE); run(6000); add("Tempo", NULL); }
+      s_ear = 2; run(200); OK(sees("The microphone is silent"));
+      /* PLAY goes on with the song that was paused. Started in this list it comes into view again, though that was scrolled meanwhile */
+      s_ear = 0; ui_set_play_state(TD_PLAY_PLAYING); tap_play(); answers(); plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(lit("Tune 100")); ui_set_play_state(TD_PLAY_PAUSED); run(100); tap(322, 24); run(200); OK(s_ear == 1);
+      for (int i = 0; i < 30; i++) swipe_by(260); run(1500); OK(!seen("Tune 100", 1, true)); s_ear = 0; ui_set_play_state(TD_PLAY_PLAYING); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_ear_play"); OK(lit("Tune 100") && seen("Tune 100", 1, true));
+      /* started in another search: this list stays as it is, and the arrow is gray; as soon as nothing plays, the ear is there, and works */
+      tap_text("NEW"); answers(); add("Tempo", NULL); tap_play(); answers(); plays(s_first + 101, "Tune 101"); answers(); ui_set_play_state(TD_PLAY_PAUSED); run(100); tap(322, 24); run(200); answers(); OK(s_ear == 1 && sees("Albums")); s_ear = 0; ui_set_play_state(TD_PLAY_PLAYING); for (int i = 0; i < 4; i++) answers(); run(1500); OK(!seen("Tune 101", 1, true) && sees(LV_SYMBOL_GPS));
+      for (int i = 0; i < 2; i++) { tap(322, 24); run(200); OK(!s_ear); ui_set_play_state(i ? TD_PLAY_STOPPED : TD_PLAY_PAUSED); run(200); OK(!sees(LV_SYMBOL_GPS)); if (!i) shot("search_ear_again"); tap(322, 24); run(200); OK(s_ear == 1); tap(322, 24); run(200); OK(!s_ear); ui_set_play_state(TD_PLAY_PLAYING); run(200); OK(sees(LV_SYMBOL_GPS)); }
+      plays(s_first + 13, "Tune 013"); answers(); OK(sees(LV_SYMBOL_GPS) && !lit("Tune 200")); ui_set_nearby(NULL, "", LIB_NONE); run(6000); add("Tempo", NULL); }
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 
