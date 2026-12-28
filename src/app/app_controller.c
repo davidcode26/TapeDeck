@@ -374,6 +374,9 @@ static void play_from(uint32_t id) { play_from_at(id, 0); }
 
 static uint32_t s_near = LIB_NONE, s_near_begin;   /* the song that is on in the room, which the deck shows as its tape, though PLAY goes on with the one that is in; when it began, by esp_timer in ms */
 static bool     s_near_placed;                      /* that is known */
+/* The same song also while a tape is paused, for its words; the file whose place is known; the ones whose words were asked for; whether they opened */
+static uint32_t s_room = LIB_NONE, s_room_file = LIB_NONE, s_room_asked[2] = { LIB_NONE, LIB_NONE };
+static bool     s_room_up, s_room_quiet;            /* quiet: nobody tapped, so nobody wants to know that there are none */
 static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on the tape that is in; the one the deck offers searches for while it is stopped */
 
 /* PLAY with nothing chosen: the station, or the song and spot, from last time */
@@ -689,6 +692,15 @@ static uint32_t resting(void)
 static bool s_timed;                                        /* the song that plays has timed ones */
 static const char *offline(void) { return !net_on() ? "Wi-Fi is off in Settings" : !net_known() ? "This needs Wi-Fi: see Settings" : NULL; }
 
+static void find_words_of(const lib_track_t *t)
+{
+    static lf_song_t s;
+    s.ms = t->duration_ms;
+    snprintf(s.title, sizeof s.title, "%s", t->title);
+    snprintf(s.artist, sizeof s.artist, "%s", strcmp(t->artist, "Unknown Artist") ? t->artist : "");
+    words_find(t->path, !t->served, &s);
+}
+
 static void find_words(uint32_t id)
 {
     static lib_track_t t;                                   /* this task's */
@@ -699,11 +711,8 @@ static void find_words(uint32_t id)
         ui_flash(net_on() ? "Lyrics need Wi-Fi: see Settings" : "Lyrics need Wi-Fi: it is off in Settings");
         return;
     }
-    static lf_song_t s;
-    s.ms = t.duration_ms;
-    snprintf(s.title, sizeof s.title, "%s", t.title);
-    snprintf(s.artist, sizeof s.artist, "%s", strcmp(t.artist, "Unknown Artist") ? t.artist : "");
-    words_find(t.path, !t.served, &s);
+    s_room_quiet = false;
+    find_words_of(&t);
     if (now != LIB_NONE) ui_set_find(words_find_state(now, s_timed));          /* a newer question takes the place of an older one */
     else if ((id == s_near && s_near_placed) || id == resting()) ui_set_find(FIND_BUSY);
     ui_details_find(id, UI_WORDS, FIND_BUSY, NULL);
@@ -712,12 +721,12 @@ static void find_words(uint32_t id)
 static uint32_t near_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000) - s_near_begin; }
 
 /* The words of a song that is on in the room: beside that very file, or else a copy that is as long. Another one may begin sooner or later */
-static void near_words(uint32_t id)
+static bool near_load(uint32_t id, lyrics_t *out)
 {
     static lib_track_t t;                                   /* this task's */
     char song[LIB_PATH_MAX];
     lyrics_t words, w;
-    if (!library_get(id, &t)) return;
+    if (!library_get(id, &t)) return false;
     bool have = lyrics_load(library_path(id, song), &words);
     const uint32_t ms = t.duration_ms;
     uint32_t *ids = NULL;
@@ -730,7 +739,54 @@ static void near_words(uint32_t id)
         have = true;
     }
     free(ids);
-    ui_set_heard_words(have ? &words : NULL, words_find_state(s_near, have && words.timed), near_ms());
+    if (have) *out = words;
+    return have;
+}
+/* They open by themselves, once for each song */
+static void room_shows(lyrics_t *w)                         /* NULL: none */
+{
+    const bool timed = w && w->timed;
+    if (s_near != LIB_NONE) ui_set_heard_words(w, words_find_state(s_near, timed), near_ms());
+    else if (timed) ui_set_room_words(w, near_ms());
+    else if (w) lyrics_free(w);
+    if (timed && !s_room_up) { s_room_up = true; ui_pop_lyrics(); }
+}
+static void room_words(void)
+{
+    lyrics_t w;
+    if (s_room_file != LIB_NONE) room_shows(near_load(s_room_file, &w) ? &w : NULL);
+}
+/* Timed ones are looked for as soon as the song has a name, so that they are there when its place is known. If that is in another file of it,
+ * whose times are others, then for that one */
+static void room_finds(uint32_t id)
+{
+    static lib_track_t t;                                   /* this task's */
+    lyrics_t w;
+    if (id == s_room_asked[0] || id == s_room_asked[1]) return;
+    s_room_asked[s_room_asked[0] != LIB_NONE] = id;
+    const bool have = near_load(id, &w), timed = have && w.timed;
+    if (have) lyrics_free(&w);
+    if (timed || offline() || !library_get(id, &t) || (t.served && !library_lent(id)) || words_find_state(id, false) != FIND_CAN) return;
+    s_room_quiet = true;
+    find_words_of(&t);
+}
+static void own_words(uint32_t id)                          /* of the tape that is in */
+{
+    char song[LIB_PATH_MAX];
+    lyrics_t words;
+    const bool have = lyrics_load(library_path(id, song), &words);
+    s_timed = have && words.timed;
+    ui_set_lyrics(have ? &words : NULL, words_find_state(id, s_timed));
+}
+static void room_over(void)
+{
+    if (s_room_up) {
+        const uint32_t now = player_current_id();
+        if (now != LIB_NONE) own_words(now);
+        ui_unpop_lyrics(ear_asked() == EAR_ON);
+    }
+    s_room = s_room_file = s_room_asked[0] = s_room_asked[1] = LIB_NONE;
+    s_room_up = false;
 }
 
 static void words_came(void)
@@ -740,17 +796,18 @@ static void words_came(void)
     words_state_t st = words_take(path, sizeof path, &text);
     if (st == WORDS_IDLE) return;
     const uint32_t now = player_current_id();
-    const bool plays = now != LIB_NONE && library_is_at(now, path);
-    const bool near = now == LIB_NONE && s_near != LIB_NONE && s_near_placed && library_is_at(s_near, path);
+    const bool near = s_room_file != LIB_NONE && (library_is_at(s_room_file, path) || library_is_at(s_room, path));
+    const bool plays = !near && now != LIB_NONE && library_is_at(now, path);
     const bool rests = resting() != LIB_NONE && library_is_at(resting(), path);
-    const uint32_t id = plays ? now : near ? s_near : rests ? resting() : library_find(path);
+    const uint32_t id = plays ? now : near ? library_is_at(s_room_file, path) ? s_room_file : s_room : rests ? resting() : library_find(path);
     lyrics_t words;
     if (text && st == WORDS_FOUND && library_lent(id) && !extras_keep_words(id, text)) st = WORDS_NOT_SAVED;       /* it has no file here to be beside of */
     if (text && lyrics_parse(text, &words)) {
         if (st == WORDS_FOUND) extras_found(id, true);
         const char *bad = st == WORDS_NOT_SAVED ? "These lyrics couldn't be saved on the card" : NULL;
         if (plays) { s_timed = true; ui_set_lyrics(&words, FIND_CANT); ui_show_lyrics(); }
-        else if (near) { ui_set_heard_words(&words, FIND_CANT, near_ms()); ui_show_lyrics(); }
+        else if (near && id == s_room_file) room_shows(&words);
+        else if (near) { lyrics_free(&words); room_words(); }        /* beside another file: they fit if that is as long */
         else lyrics_free(&words);                           /* its file is there for when it plays */
         if (rests) { ui_show_lyrics(); ui_set_find(bad ? FIND_CAN : FIND_CANT); ui_flash("Timed lyrics found: they come with PLAY"); }
         ui_details_find(id, UI_WORDS, FIND_CANT, bad ? "Found, but not saved" : library_lent(id) ? "Timed" : "Timed, beside the song");
@@ -759,7 +816,8 @@ static void words_came(void)
     }
     ui_details_find(id, UI_WORDS, st == WORDS_NONE ? FIND_CANT : FIND_CAN, st == WORDS_NONE ? "No timed ones found" : st == WORDS_NO_WIFI ? "The deck can't get online" : "No proper answer: try again");
     if (!plays && !near && !rests) return;
-    ui_set_find(FIND_CAN);
+    if (!near || s_near != LIB_NONE) ui_set_find(FIND_CAN);
+    if (s_room_quiet) return;
     ui_flash(st == WORDS_NONE ? "No timed lyrics found for this song" : st == WORDS_NO_WIFI ? "No lyrics: the deck can't get online" : "The lyrics service didn't answer properly");
 }
 
@@ -874,7 +932,8 @@ static void extras_came(void)
     covers_came();
     s_rest_told = LIB_NONE;
     const uint32_t now = player_current_id();
-    if (now == LIB_NONE) { if (s_near != LIB_NONE && s_near_placed) near_words(s_near); return; }
+    if (s_room_file != LIB_NONE) { room_words(); return; }
+    if (now == LIB_NONE) return;
     char song[LIB_PATH_MAX];
     lyrics_t words;
     if (s_timed || (library_served(now) && !library_lent(now)) || !lyrics_load(library_path(now, song), &words)) return;
@@ -1302,10 +1361,7 @@ static void handle(int32_t id, void *data)
         char song[LIB_PATH_MAX];
         history_play_start(np->title, np->artist, np->album, library_path(np->id, song), np->duration_ms);
         ui_set_now_playing(np);
-        lyrics_t words;
-        const bool have = lyrics_load(song, &words);
-        s_timed = have && words.timed;
-        ui_set_lyrics(have ? &words : NULL, words_find_state(np->id, s_timed));
+        own_words(np->id);
         const char *text;
         bool artists;
         ui_set_find_art(art_find_state(np->id, &text, &artists));
@@ -1508,9 +1564,11 @@ static void handle(int32_t id, void *data)
         const bool idle = st == DECK_STOPPED || st == DECK_SPEAKER_PICK, paused = st == DECK_PAUSED;       /* with a song paused only the library shows it */
         s_near = LIB_NONE;
         s_near_placed = false;
+        room_over();
         if (*(const uint32_t *)data == LIB_NONE) { ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); break; }
         if ((!idle && !paused) || !library_get(*(const uint32_t *)data, &t)) break;
-        if (paused) { ui_set_nearby(t.title, t.artist, t.id); break; }
+        s_room = t.id;
+        if (paused) { ui_set_nearby(t.title, t.artist, t.id); room_finds(t.id); break; }
         snprintf(b, sizeof b, "Heard nearby: %.90s by %.70s", t.title, t.artist);
         ui_heard(b);
         s_near = t.id;
@@ -1518,6 +1576,7 @@ static void handle(int32_t id, void *data)
         const char *text;
         bool artists;
         ui_set_find_art(art_find_state(s_near, &text, &artists));
+        room_finds(t.id);
         break;
     }
     case TD_EVT_NEARBY_PLACES: {
@@ -1530,10 +1589,12 @@ static void handle(int32_t id, void *data)
     case TD_EVT_NEARBY_AT: {
         const td_nearby_at_t *a = data;
         if (st == DECK_STOPPED || st == DECK_SPEAKER_PICK || st == DECK_PAUSED) ui_set_nearby_at((uint32_t)(esp_timer_get_time() / 1000) - a->when + a->ms);
-        if (s_near == LIB_NONE || (st != DECK_STOPPED && st != DECK_SPEAKER_PICK)) break;
+        if (s_room == LIB_NONE || (st != DECK_STOPPED && st != DECK_SPEAKER_PICK && st != DECK_PAUSED)) break;
         s_near_begin = a->when - a->ms;
-        s_near_placed = true;
-        near_words(a->id);
+        s_near_placed = s_near != LIB_NONE;
+        s_room_file = a->id;
+        room_finds(a->id);
+        room_words();
         break;
     }
     case TD_EVT_JOBS: {

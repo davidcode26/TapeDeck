@@ -522,6 +522,11 @@ bool library_own_folder(uint32_t id, bool *artists) { (void)id; if (artists) *ar
 uint32_t library_album_next(uint32_t id, uint32_t from) { return from <= id ? id : from <= 3 ? 3 : LIB_NONE; }
 void ui_set_find(ui_find_t f) { note("words %d", (int)f); }
 void ui_show_lyrics(void) { note("shows words"); }
+void ui_pop_lyrics(void) { note("words open"); }
+void ui_unpop_lyrics(bool library) { note("words close %d", library); }
+void ui_set_room_words(lyrics_t *l, uint32_t ms) { (void)l; note("room's words at %u", (unsigned)ms); }
+static ear_now_t s_ear; ear_now_t ear_asked(void) { return s_ear; }
+static bool s_beside; bool lyrics_load(const char *song, lyrics_t *l) { (void)song; memset(l, 0, sizeof *l); l->timed = s_beside; return s_beside; }
 void art_find(uint32_t id, const char *album, const char *artist) { (void)album; (void)artist; note("looks for art %u", id); }
 void words_find(const char *path, bool keep, const lf_song_t *s) { (void)path; (void)keep; (void)s; note("looks for words"); }
 words_state_t words_take(char *path, size_t cap, char **text) { snprintf(path, cap, "%s", s_wpath); *text = s_words == WORDS_FOUND ? "x" : NULL; return s_words; }
@@ -549,6 +554,19 @@ static void resting_tape(void)
     /* a song from the room takes its place for a while */
     id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(!did("words 1"));
     id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words 1") && did("art 1"));
+    /* its words are looked for as soon as it has a name, and once its place is known they open; when it is over the library is back. None: nobody is told */
+    { td_nearby_at_t at = { .id = 2, .ms = 41000 }; s_ear = EAR_ON;
+      for (int paused = 0; paused < 2; paused++) {
+        if (paused) { play(1); key(TD_KEY_PAUSE); IS(DECK_PAUSED); }
+        id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(times("looks for words") == 1 && !did("words open"));
+        s_wpath = "/a/song.mp3"; s_words = WORDS_NONE; clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("words open") && !did("looks for words")); clear(); event(TD_EVT_WORDS, NULL, 0); OK(!strstr(s_log, "No timed"));
+        s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(times("words open") == 1 && did(paused ? "room's words at 41000" : "room at 41000")); s_words = WORDS_IDLE;
+        clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("words open"));      /* closed by hand they stay closed */
+        id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words close 1"));
+        s_beside = true; id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(!did("looks for words") && !did("words open")); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(did("words open"));      /* they were here */
+        s_ear = EAR_OFF; id = LIB_NONE; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(did("words close 0")); s_beside = false; s_ear = EAR_ON;
+      }
+      s_ear = EAR_OFF; play(1); stop(); }
     /* one from the room that only another Tape Deck has: found, and kept without a file */
     td_nearby_at_t at = { .id = 5, .ms = 41000 };
     for (s_far = LIB_NONE;; s_far = 5) {
