@@ -2529,6 +2529,17 @@ lv_obj_t *ui_find_create(void)
     up_button(b, 114, 4, 46, 44, LV_SYMBOL_NEXT, NULL, on_key, (void *)(intptr_t)TD_KEY_FF);
     s.title = up_text(b, 168, 7, FW - 328, F14, C_TEXT, "");
     s.who = up_text(b, 168, 28, FW - 328, F14, C_MUTED, "");
+    static lv_anim_t crawl;                                  /* what is too long goes by, and stands still for a while at its beginning */
+    lv_anim_init(&crawl);
+    lv_anim_set_delay(&crawl, 2000);
+    lv_anim_set_repeat_delay(&crawl, 3000);
+    lv_anim_set_repeat_count(&crawl, LV_ANIM_REPEAT_INFINITE);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *l = i ? s.who : s.title;
+        lv_obj_set_style_anim(l, &crawl, 0);
+        lv_obj_set_style_anim_duration(l, lv_anim_speed(30), 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    }
     s.letter = up_button(b, FW - 154, 4, 72, 44, "", &s.letter_l, on_letter, NULL);      /* what sounds like this part */
     lv_obj_align(kind_icon(s.letter, FK_LIKE, NULL, C_AMBER), LV_ALIGN_LEFT_MID, 9, 0);
     lv_obj_set_style_text_font(s.letter_l, F20, 0);

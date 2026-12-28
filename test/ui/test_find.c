@@ -9,6 +9,7 @@
 #include "ui/ui_find.h"
 #include "ui/ui_icons.h"
 #include "src/core/lv_obj_private.h"
+#include "src/widgets/label/lv_label_private.h"
 #include <unistd.h>
 
 /* the uppermost button for parts that a finger gets to: it has a picture instead of a word */
@@ -377,6 +378,13 @@ int main(int n_, char **v_)
     /* closing and opening the parts of what plays doesn't end that */
     { lv_area_t w = { 0 }; lv_obj_t *o; for (int i = 0; (o = seen("Tune 251", i, true)); i++) { lv_obj_get_coords(o, &w); if (w.y2 < s_h - 60) break; } NEED(o); const int y = w.y1 + 18; tap(s_w - 32, y); answers(); run(300); OK(!beside("Tune 251", "P")); tap(s_w - 32, y); answers(); run(1500); }
     OK(beside("Tune 251", "P") && !beside("Tune 251", "A")); ui_set_play_pos(100); run(1500); OK(beside("Tune 251", "A") && !beside("Tune 251", "P")); shot("search_parts_reopened");
+
+    /* ---- in the bar with the player a long name goes by, after a while, and stands still again at its beginning; a short one stays */
+    { const char *const name = "Tune 251 (The Long Way Home Through the Hills Extended Night Version)"; plays(s_first + 251, name); lv_obj_t *l = seen(name, 0, false); NEED(l);
+      const int32_t *const x = &((lv_label_t *)l)->offset.x; run(1000); shot("search_crawl0"); OK(*x == 0); int32_t far = 0;
+      for (int i = 0; i < 4; i++) { run(1000); if (*x < far) far = *x; } shot("search_crawl"); OK(far < -40);
+      int still = 0; for (int32_t i = 0, was = 0; i < 300; i++) { run(100); still = *x == was ? still + 1 : 0; was = *x; if (still > 20) break; } shot("search_crawl_again"); OK(still > 20);
+      plays(s_first + 251, "Tune 251"); run(4000); OK(*x == 0); }
 
     /* ---- a saved one is deleted after a question */
     fresh(); tap_text("SAVED"); tap_text(LV_SYMBOL_CLOSE); OK(sees("Delete this search?")); tap_text("KEEP"); OK(sees("Bells")); tap_text(LV_SYMBOL_CLOSE); tap_text("DELETE"); run(200); OK(!sees("Bells") && !sees("SAVED")); free(filters_all(&n)); OK(!n);
