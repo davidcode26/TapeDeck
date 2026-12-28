@@ -2,6 +2,8 @@
 
 **A pocket cassette deck for the digital age.** It records, plays, and keeps everything in one library.
 
+**[How to use the app](https://davidcode26.github.io/TapeDeck/)** · [Manual](docs/MANUAL.md) · [Build it for a Mac](#the-deck-on-a-mac) · [for an iPhone](#the-deck-on-an-iphone) · [for a board](#build-and-flash)
+
 ![Tape Deck playing a song, its level meter moving in green and the cassette's spindles turning, and then recording from a phone, with the meter in yellow and red](docs/screens/tape-deck.png)
 
 | | |
