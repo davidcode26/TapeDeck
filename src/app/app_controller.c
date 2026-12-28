@@ -691,13 +691,13 @@ static uint32_t resting(void)
 static bool s_timed;                                        /* the song that plays has timed ones */
 static const char *offline(void) { return !net_on() ? "Wi-Fi is off in Settings" : !net_known() ? "This needs Wi-Fi: see Settings" : NULL; }
 
-static void find_words_of(const lib_track_t *t)
+static void find_words_of(const lib_track_t *t, bool wait)
 {
     static lf_song_t s;
     s.ms = t->duration_ms;
     snprintf(s.title, sizeof s.title, "%s", t->title);
     snprintf(s.artist, sizeof s.artist, "%s", strcmp(t->artist, "Unknown Artist") ? t->artist : "");
-    words_find(t->path, !t->served, &s);
+    words_find(t->path, !t->served, &s, wait);
 }
 
 static void find_words(uint32_t id)
@@ -711,7 +711,7 @@ static void find_words(uint32_t id)
         return;
     }
     s_room_quiet = false;
-    find_words_of(&t);
+    find_words_of(&t, false);
     if (now != LIB_NONE) ui_set_find(words_find_state(now, s_timed));          /* a newer question takes the place of an older one */
     else if ((id == s_near && s_near_placed) || id == resting()) ui_set_find(FIND_BUSY);
     ui_details_find(id, UI_WORDS, FIND_BUSY, NULL);
@@ -761,7 +761,7 @@ static void room_words(void)
     if (s_room_file != LIB_NONE) room_shows(near_load(s_room_file, &w) ? &w : NULL);
 }
 /* Timed ones are looked for as soon as the song has a name, so that they are there when its place is known. If that is in another file of it,
- * whose times are others, then for that one */
+ * whose times are others, then for that one. Without a network it waits for one as long as the song is on */
 static void room_finds(uint32_t id)
 {
     static lib_track_t t;                                   /* this task's */
@@ -770,13 +770,14 @@ static void room_finds(uint32_t id)
     s_room_asked[s_room_asked[0] != LIB_NONE] = id;
     const bool have = near_load(id, &w), timed = have && w.timed;
     if (have) lyrics_free(&w);
-    if (timed || offline() || !library_get(id, &t) || (t.served && !library_lent(id)) || words_find_state(id, false) != FIND_CAN) return;
+    if (timed || !library_get(id, &t) || (t.served && !library_lent(id)) || words_find_state(id, false) != FIND_CAN) return;
     s_room_quiet = true;
-    find_words_of(&t);
+    find_words_of(&t, true);
 }
 static void room_over(void)
 {
     if (s_room_up) ui_pop_words_over();
+    words_no_wait();
     s_room = s_room_file = s_room_asked[0] = s_room_asked[1] = LIB_NONE;
     s_room_up = false;
 }

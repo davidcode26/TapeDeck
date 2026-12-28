@@ -4,6 +4,7 @@
  */
 #define CHIP_NET
 #include "chip.h"
+#include "net/net_wifi.h"
 #include <Network/Network.h>
 #include <Security/SecureTransport.h>
 #include <arpa/inet.h>
@@ -67,7 +68,7 @@ static int near_by(const struct ifaddrs *i)
     if (a >> 16 == 0xa9fe) return 2;         /* 169.254: made up, as nobody gave it one */
     return strncmp(i->ifa_name, "en", 2) ? 3 : 4;        /* 3: its own hotspot, bridges */
 }
-static uint32_t my_address(void)
+static uint32_t my_address(int *kind)         /* kind: near_by's, NULL is fine */
 {
     struct ifaddrs *all = NULL;
     uint32_t a = htonl(INADDR_LOOPBACK);
@@ -76,15 +77,32 @@ static uint32_t my_address(void)
         for (struct ifaddrs *i = all; i; i = i->ifa_next)
             if (near_by(i) > best) { best = near_by(i); a = ((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr.s_addr; }
     if (all) freeifaddrs(all);
+    if (kind) *kind = best;
     return a;
 }
 static _Atomic uint32_t s_told;
 static void tell_address(void)
 {
-    const ip_event_got_ip_t e = { .ip_info.ip.addr = s_told = my_address() };
+    const ip_event_got_ip_t e = { .ip_info.ip.addr = s_told = my_address(NULL) };
     chip_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &e, sizeof e);
 }
-/* A phone goes from one Wi-Fi to another while the app is open */
+/* A phone goes from one Wi-Fi to another while the app is open, or has none for a while: then the deck is told so, and tries again at once when there
+ * is one. Its own hotspot is a network too, also without internet */
+static _Atomic bool s_none;
+static void changed(bool internet)
+{
+    int kind = 0;
+    const uint32_t a = my_address(&kind);
+    const bool none = !internet && kind < 3, was = s_none;
+    s_none = none;
+    if (none && s_online) {
+        s_online = false;
+        cut_all();
+        const wifi_event_sta_disconnected_t e = { WIFI_REASON_NO_AP_FOUND };
+        chip_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &e, sizeof e);
+    } else if (!none && was && s_radio && !s_online) net_join(TD_NET, "", false);
+    else if (s_online && a != s_told) tell_address();
+}
 static void watch(void)
 {
     static dispatch_once_t once;
@@ -92,23 +110,22 @@ static void watch(void)
         static nw_path_monitor_t m;
         m = nw_path_monitor_create();
         nw_path_monitor_set_queue(m, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
-        nw_path_monitor_set_update_handler(m, ^(nw_path_t p) { (void)p; if (s_online && my_address() != s_told) tell_address(); });
+        nw_path_monitor_set_update_handler(m, ^(nw_path_t p) { changed(nw_path_get_status(p) == nw_path_status_satisfied); });
         nw_path_monitor_start(m);
     });
 }
 esp_err_t esp_wifi_init(const wifi_init_config_t *c) { (void)c; return ESP_OK; }
 esp_err_t esp_wifi_deinit(void) { return ESP_OK; }
-esp_err_t esp_wifi_start(void) { s_radio = true; mac_says(false, true); return ESP_OK; }
+esp_err_t esp_wifi_start(void) { s_radio = true; mac_says(false, true); watch(); return ESP_OK; }
 esp_err_t esp_wifi_stop(void) { s_radio = s_online = false; mac_says(false, false); cut_all(); return ESP_OK; }
 esp_err_t esp_wifi_set_config(int itf, wifi_config_t *c) { (void)itf; memcpy(s_want, c->sta.ssid, 32); s_want[32] = 0; return ESP_OK; }
 static void connect_task(void *arg)
 {
     (void)arg;
     vTaskDelay(600);
-    if (s_radio && !strcmp(s_want, TD_NET)) {
+    if (s_radio && !s_none && !strcmp(s_want, TD_NET)) {
         s_online = true;
         tell_address();
-        watch();
     } else if (s_radio) {
         const wifi_event_sta_disconnected_t e = { WIFI_REASON_NO_AP_FOUND };
         chip_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &e, sizeof e);

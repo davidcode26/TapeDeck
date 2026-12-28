@@ -21,7 +21,8 @@ uint32_t ulTaskNotifyTake(int c, TickType_t w) { (void)c; (void)w; pthread_mutex
 int64_t esp_timer_get_time(void) { return 0; }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)d; (void)n; CHECK(id == TD_EVT_WORDS); s_events++; return 0; }
 bool net_on(void) { return true; }
-net_hold_t *net_acquire(net_cb_t cb, void *arg) { s_holds++; cb(s_online, arg); return (net_hold_t *)&s_holds; }
+static net_cb_t s_cb; static void *s_cb_arg;
+net_hold_t *net_acquire(net_cb_t cb, void *arg) { s_cb = cb; s_cb_arg = arg; s_holds++; cb(s_online, arg); return (net_hold_t *)&s_holds; }
 void net_release(net_hold_t *h) { CHECK(h); s_holds--; }
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go)(void *), void *arg)
 {
@@ -44,7 +45,7 @@ static words_state_t find(const char *title, const char *artist, uint32_t ms, bo
     lf_song_t s = { .ms = ms };
     snprintf(s.title, sizeof s.title, "%s", title); snprintf(s.artist, sizeof s.artist, "%s", artist);
     const int before = s_events;
-    words_find(s_file, card, &s);
+    words_find(s_file, card, &s, false);
     while (s_events == before) usleep(200);
     CHECK(!words_busy(s_file));
     char p[300];
@@ -211,15 +212,30 @@ int main(int argc, char **argv)
     s_result = FETCH_NO_ANSWER; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_FAILED);
     s_result = FETCH_OK; s_online = false; s_calls = 0; CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NO_WIFI && !s_calls);
     s_online = true; s_get = T("Song", "Abc", "200", W("got"));
+    for (int i = 0; i < 3; i++) {               /* no network, and it waits: 0 for one, 1 till the song is over, 2 till another is asked for */
+        lf_song_t sg = { "Song", "Abc", 200000 };
+        const int before = s_events;
+        char p[300];
+        s_online = false; s_calls = 0;
+        words_find(s_file, false, &sg, true);
+        while (!s_holds) usleep(100);
+        s_cb(false, s_cb_arg); usleep(20000);
+        CHECK(s_events == before && words_busy(s_file) && !s_calls);
+        s_online = true;
+        if (i == 0) s_cb(true, s_cb_arg); else if (i == 1) words_no_wait(); else words_find(s_file, false, &sg, false);
+        while (s_events == before) usleep(100);
+        CHECK(words_take(p, sizeof p, &text) == (i == 1 ? WORDS_NO_WIFI : WORDS_FOUND) && !strcmp(p, s_file) && s_events == before + 1); free(text);
+        while (s_holds) usleep(100);
+    }
     remove(s_file); CHECK(find("Song", "Abc", 200000, true, &text) == WORDS_NOT_SAVED && is(s_lrc, NULL)); free(text);    /* deleted meanwhile */
     fclose(fopen(s_file, "w"));
     for (int i = 0; i < 200; i++) {             /* asked for the next one while it is still looking: one answer, for the last */
         const int before = s_events;
         lf_song_t s = { "Song", "Abc", 200000 };
         s_slow = 1;
-        words_find("/nowhere/first.mp3", false, &s);
+        words_find("/nowhere/first.mp3", false, &s, false);
         if (i % 3) usleep((useconds_t)(i * 7));
-        words_find(s_file, false, &s);
+        words_find(s_file, false, &s, false);
         CHECK(!words_busy("/nowhere/first.mp3"));
         s_slow = 0;
         while (s_events == before) usleep(100);

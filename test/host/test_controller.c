@@ -525,7 +525,9 @@ void ui_pop_words(lyrics_t *l, const char *title, const char *artist, uint32_t m
 void ui_pop_words_over(void) { note("words close"); }
 static bool s_beside; bool lyrics_load(const char *song, lyrics_t *l) { (void)song; memset(l, 0, sizeof *l); l->timed = s_beside; return s_beside; }
 void art_find(uint32_t id, const char *album, const char *artist) { (void)album; (void)artist; note("looks for art %u", id); }
-void words_find(const char *path, bool keep, const lf_song_t *s) { (void)path; (void)keep; (void)s; note("looks for words"); }
+static bool s_words_wait;
+void words_find(const char *path, bool keep, const lf_song_t *s, bool wait) { (void)path; (void)keep; (void)s; s_words_wait = wait; note("looks for words"); }
+void words_no_wait(void) { s_words_wait = false; }
 words_state_t words_take(char *path, size_t cap, char **text) { snprintf(path, cap, "%s", s_wpath); *text = s_words == WORDS_FOUND ? "x" : NULL; return s_words; }
 bool lyrics_parse(char *t, lyrics_t *l) { (void)t; memset(l, 0, sizeof *l); l->timed = true; return true; }
 static void comes_to_rest(void) { clear(); for (int i = 0; i < 3 && app_state_get() != DECK_STOPPED; i++) key(TD_KEY_STOP); IS(DECK_STOPPED); }      /* stop() clears the log */
@@ -537,7 +539,7 @@ static void resting_tape(void)
     uint32_t id = 1;
     clear(); event(TD_EVT_UI_FIND_ART, &id, sizeof id); OK(did("looks for art 1") && did("art 2"));
     s_art = (art_status_t){ .state = ART_DONE, .id = 1 }; clear(); event(TD_EVT_ART, NULL, 0); OK(did("art 0")); s_art = (art_status_t){ 0 };
-    clear(); event(TD_EVT_UI_FIND_WORDS, &id, sizeof id); OK(did("looks for words") && did("words 2"));
+    clear(); event(TD_EVT_UI_FIND_WORDS, &id, sizeof id); OK(did("looks for words") && did("words 2") && !s_words_wait);
     s_wpath = "/a/song.mp3"; s_words = WORDS_NONE; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("words 1"));
     s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(did("words 0") && did("shows words"));
     s_wpath = "/a/other.mp3"; clear(); event(TD_EVT_WORDS, NULL, 0); OK(!strstr(s_log, "words "));                       /* not for this one */
@@ -555,7 +557,7 @@ static void resting_tape(void)
     { td_nearby_at_t at = { .id = 2, .ms = 41000 };
       for (int paused = 0; paused < 2; paused++) {
         if (paused) { play(1); key(TD_KEY_PAUSE); IS(DECK_PAUSED); }
-        id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(times("looks for words") == 1 && !did("words open"));
+        id = 2; clear(); event(TD_EVT_NEARBY, &id, sizeof id); OK(times("looks for words") == 1 && !did("words open") && s_words_wait);
         s_wpath = "/a/song.mp3"; s_words = WORDS_NONE; clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("words open") && !did("looks for words")); clear(); event(TD_EVT_WORDS, NULL, 0); OK(!strstr(s_log, "No timed"));
         s_words = WORDS_FOUND; clear(); event(TD_EVT_WORDS, NULL, 0); OK(times("words open at 41000") == 1); s_words = WORDS_IDLE;
         clear(); event(TD_EVT_NEARBY_AT, &at, sizeof at); OK(!did("words open"));      /* once for each song */

@@ -29,7 +29,7 @@ static words_state_t s_state;                /* of s_path */
 static char         *s_text;
 
 static TaskHandle_t  s_task;
-static atomic_bool   s_net, s_no_net;
+static atomic_bool   s_net, s_no_net, s_wait;
 static atomic_uint   s_asked;                /* goes up with every question */
 
 static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
@@ -94,7 +94,7 @@ static void words_task(void *arg)
 
         s_net = s_no_net = false;
         net_hold_t *net = net_acquire(on_net, NULL);
-        for (const int64_t t0 = esp_timer_get_time(); net && !s_net && !s_no_net && net_on() && esp_timer_get_time() - t0 < WAIT_US;) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+        for (const int64_t t0 = esp_timer_get_time(); net && !s_net && go_on(&asked) && (s_wait || (!s_no_net && net_on() && esp_timer_get_time() - t0 < WAIT_US));) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
         const bool online = s_net;
         air_t *a = online ? heap_caps_malloc(sizeof *a, MALLOC_CAP_SPIRAM) : NULL;
         lf_t *f = a ? heap_caps_malloc(sizeof *f, MALLOC_CAP_SPIRAM) : NULL;
@@ -113,7 +113,12 @@ static void words_task(void *arg)
 }
 
 /* ---- from the outside: the controller only ---- */
-void words_find(const char *path, bool on_card, const lf_song_t *s)
+void words_no_wait(void)
+{
+    s_wait = false;
+    if (s_task) xTaskNotifyGive(s_task);
+}
+void words_find(const char *path, bool on_card, const lf_song_t *s, bool wait)
 {
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_lock) return;
@@ -121,6 +126,7 @@ void words_find(const char *path, bool on_card, const lf_song_t *s)
     snprintf(s_path, sizeof s_path, "%s", path);
     s_on_card = on_card;
     s_song = *s;
+    s_wait = wait;
     s_asked++;
     free(s_text);
     s_text = NULL;
