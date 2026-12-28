@@ -15,6 +15,16 @@
 static lv_obj_t *a_song(void) { lv_refr_now(NULL); return seen("Tune ", 0, false); }
 static void tap_i(const char *title) { lv_refr_now(NULL); lv_obj_t *o = NULL; lv_area_t a; for (int i = 0; (o = seen(title, i, false)); i++) { lv_obj_get_coords(o, &a); if (a.y2 < s_h - 60) break; } NEED(o); tap(s_w - 32, a.y1 + 14); run(250); }
 static void tap_parts(void) { tap_i("Tune "); }
+/* the first song in the list that isn't this one: which one it is goes by how well they fit */
+static void other_song(const char *than, char t[LIB_TITLE_MAX])
+{
+    lv_refr_now(NULL);
+    for (int i = 0; ; i++) {
+        lv_obj_t *o = seen("Tune ", i, false); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a);
+        const char *is = lv_label_get_text(o);
+        if (!strncmp(is, "Tune ", 5) && strcmp(is, than) && a.y2 < s_h - 60) { snprintf(t, LIB_TITLE_MAX, "%s", is); return; }
+    }
+}
 static void tap_key(const char *title) { lv_refr_now(NULL); lv_obj_t *o = seen(title, 0, false); NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); tap(a.x1 - 34, a.y2); run(250); }
 static bool yes(void *c) { (void)c; return true; }
 static uint32_t s_seed = 7;
@@ -187,7 +197,8 @@ int main(int n_, char **v_)
     s_last = -1; tap_key(title); OK(quiet());     /* it plays already */
 
     /* a song that is started in the list is followed */
-    s_last = -1; tap_text("Tune 190"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == s_first + 190 && l->start_ms == 0); plays(s_first + 190, "Tune 190"); answers(); swipe_by(-40); run(1000);
+    char next[LIB_TITLE_MAX]; other_song(title, next); const uint32_t nid = s_first + (uint32_t)atoi(next + 5);
+    s_last = -1; tap_text(next); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == nid && l->start_ms == 0); plays(nid, next); answers(); swipe_by(-40); run(1000);
     plays(s_first + 75, "Tune 075"); answers(); run(1500); OK(seen("Tune 075", 1, true)); plays(id, title); answers(); run(1500); for (int i = 0; i < 30; i++) swipe_by(260); run(1500);
 
     /* ---- more about it: its tags are filters */
@@ -196,7 +207,7 @@ int main(int n_, char **v_)
     s_last = -1; tap_play(); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == LIB_NONE && l->n > 50);
 
     /* ---- from the letter in the player: songs with a part like it */
-    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && !box("B", false) && sees("Tune")); tap_i("Tune 223"); answers(); OK(box("B", false));
+    tap_box("A", true); answers(); covers(); shot("search_like_part"); OK(sees("Like part of") && !box("B", false) && sees("Tune")); other_song(title, next); tap_i(next); answers(); OK(box("B", false));
 
     /* ---- saved, used, deleted */
     tap_text("NEW"); answers(); add("Instrument", "Bells"); add("Genre", "Soul"); shot("search_two"); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE") && sees("SAVED"));
@@ -206,6 +217,7 @@ int main(int n_, char **v_)
     fresh(); tap_text("SAVED"); shot("search_saved"); OK(sees("Bells | Percussion") && sees("Soul")); tap_text("Bells | Percussion"); answers(); OK(sees("Tune"));
     int n = 0; free(filters_all(&n)); OK(n == 1);
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
+    plays(s_first + 223, "Tune 223"); answers();             /* the player names it, too */
     add("Album", NULL); OK(!sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); tap_text("+/-"); answers(); OK(sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
     n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 2); int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
     fresh(); tap_text("SAVED"); shot("search_saved_two"); tap_nth("Bells | Percussion", k_); answers(); shot("search_saved_open"); OK(sees("Albums") && sees("Tune 19") && !sees(LV_SYMBOL_SAVE "  SAVE"));

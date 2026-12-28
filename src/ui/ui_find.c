@@ -437,7 +437,8 @@ static lv_obj_t *word(lv_obj_t *p, int h, const char *t, bool on, lv_event_cb_t 
     }
     return o;
 }
-static lv_obj_t *kind_icon(lv_obj_t *p, int kind, lv_color_t c)
+/* text: what is chosen of the kind, or NULL. A soundscape has a desk fan, the machine for that before there were any */
+static lv_obj_t *kind_icon(lv_obj_t *p, int kind, const char *text, lv_color_t c)
 {
     static const uint8_t is[FK_KINDS] = {
         [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
@@ -446,15 +447,15 @@ static lv_obj_t *kind_icon(lv_obj_t *p, int kind, lv_color_t c)
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
     lv_obj_t *i = lv_image_create(p);
-    lv_image_set_src(i, &ui_icons[is[kind]]);
+    lv_image_set_src(i, &ui_icons[kind == FK_FORMAT && text && !strcmp(text, "Soundscape") ? UI_ICON_FAN : is[kind]]);
     lv_obj_set_style_image_recolor(i, c, 0);
     lv_obj_set_style_image_recolor_opa(i, LV_OPA_COVER, 0);
     return i;
 }
 /* the same with the icon of a kind of filter before the words */
-static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *t, bool on, lv_event_cb_t cb, void *arg)
+static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *text, const char *t, bool on, lv_event_cb_t cb, void *arg)
 {
-    lv_obj_t *o = word(p, h, t, on, cb, arg), *l = lv_obj_get_child(o, 0), *i = kind_icon(o, kind, on && cb ? C_FACE : cb ? C_AMBER : C_MUTED);
+    lv_obj_t *o = word(p, h, t, on, cb, arg), *l = lv_obj_get_child(o, 0), *i = kind_icon(o, kind, text, on && cb ? C_FACE : cb ? C_AMBER : C_MUTED);
     lv_obj_align(i, LV_ALIGN_LEFT_MID, 9, 0);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 33, 0);
     int32_t w = lv_obj_get_style_width(o, 0) + 21;
@@ -933,14 +934,14 @@ static void tags(lv_obj_t *f, const find_term_t *a, uint32_t n, bool there, bool
 {
     char b[330];
     if (!there) { up_text(f, 0, 0, 0, F14, C_MUTED, "Looking..."); return; }
-    for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
+    for (uint32_t i = 0; i < n; i++) if ((a[i].kind == FK_ARTIST) == who) { finder_name(&a[i], b, sizeof b); kind_word(f, 34, a[i].kind, a[i].text, b, false, chosen(&a[i]) ? NULL : on_tag, (void *)(uintptr_t)i); }
 }
 /* The filters of a search in one line, each with the icon of its kind before it; what only divides the list has the name of its headings. Returns how wide it is */
 static int32_t terms_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const find_term_t *t, int n, lv_color_t c)
 {
     char b[340], w[340];
     for (int i = 0; i < n && x + 24 < end; i++) {
-        lv_obj_set_pos(kind_icon(p, t[i].kind, C_AMBER), x, mid - ui_icons[0].header.h / 2);
+        lv_obj_set_pos(kind_icon(p, t[i].kind, t[i].text, C_AMBER), x, mid - ui_icons[0].header.h / 2);
         x += 24;
         const char *many = t[i].text ? "" : many_of(t[i].kind);
         if (t[i].text || FIND_ORDERS(t[i].kind) || *many) {
@@ -988,7 +989,7 @@ static int32_t make_head(row_t *r, int x, int w)
     ui_text(t, sizeof t, b);
     const int at = g->top && !g->every ? 28 : 2, in = file || g->every ? 2 : at + 26, mid = 5 + lv_font_get_line_height(F20) / 2;      /* the icon of its kind is before the name, and before that one the funnel of a filter */
     if (at > 2) { lv_obj_t *o = up_funnel(n); lv_obj_update_layout(o); lv_obj_align(o, LV_ALIGN_TOP_LEFT, 2, mid - lv_obj_get_height(o) / 2); }
-    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, C_AMBER), at, mid - ui_icons[0].header.h / 2);
+    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, g->term.text, C_AMBER), at, mid - ui_icons[0].header.h / 2);
     up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
@@ -1015,7 +1016,7 @@ static int32_t make_head(row_t *r, int x, int w)
         word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
     }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
-    if (like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
+    if (like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
     if (g->about_there) tags(f, g->about, g->abouts, true, true);
     tags(f, g->about, g->abouts, g->about_there, false);
     lv_obj_update_layout(f);
@@ -1096,9 +1097,9 @@ static int32_t make_song(row_t *r, int x, int w)
     }
     free(k);
     boxes(r, f, d, out, w - 24);
-    kind_word(f, 34, FK_LIKE, "SIMILAR", false, on_like, NULL);
+    kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
     if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
-    if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, b, false, on_album, NULL); }
+    if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, NULL, b, false, on_album, NULL); }
     tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there, false);
     if (d && d->about_there && d->parts && d->will) up_text(f, 0, 0, 0, F14, C_MUTED, SOON);
     lv_obj_update_layout(f);
@@ -1597,7 +1598,7 @@ static void on_add(lv_event_t *e)
     for (int i = 0; i < FK_CHOICES; i++) {
         bool on = false;
         for (int j = 0; j < s.now.n; j++) on |= s.now.t[j].kind == k[i];
-        lv_obj_t *w = kind_word(o, 56, (int)k[i], finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
+        lv_obj_t *w = kind_word(o, 56, (int)k[i], NULL, finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
         lv_obj_set_width(w, (FW - 28 - 16) / 3);
     }
 }

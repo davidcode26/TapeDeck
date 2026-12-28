@@ -406,6 +406,13 @@ int main(int argc, char **argv)
     CHECK(library_lent(big) && library_lent(kettle) && both != LIB_NONE && !library_served(both));
     { char tr[SONG_ID_TEXT]; CHECK(library_track(big, tr) && !strcmp(tr, id) && library_find_track(id) == big); }
     CHECK(!strcmp(library_text(kettle, LIB_ARTIST), "Ann & \"Bob\""));
+    /* they are among the files of their kind, if those of other decks are asked for */
+    for (int theirs = 0; theirs < 2; theirs++) {
+        lib_track_t *t = malloc(sizeof *t); uint32_t *of, had = 0; CHECK(t && library_get(big, t));
+        const uint32_t m = library_of_format(t->format, theirs, &of);
+        for (uint32_t i = 0; i < m; i++) had += of[i] == big;
+        CHECK(had == (uint32_t)theirs); free(of); free(t);
+    }
     /* a music server that comes and goes leaves them alone, and the other way round */
     lib_track_t *l = calloc(1, sizeof *l);
     snprintf(l->path, sizeof l->path, "sub:/x/1"); strcpy(l->title, "Served"); strcpy(l->artist, "S"); l->mtime = 77; l->format = 3;

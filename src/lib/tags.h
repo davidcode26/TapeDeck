@@ -4,7 +4,8 @@
  * tag a byte: how much the song is like it, and whether that is enough to be found by it.
  *
  * A tag is one sound or several ("Trance" isn't one), each with a border of its own, so that a library without an organ has no organ music and one
- * of piano music is all piano. Half of the song has to be inside. A broad tag fits as well if one of its finer ones does. Mostly the sound decides, and a
+ * of piano music is all piano. Each part of the song is compared by itself: one that lands far inside is enough, those at the border need more of the song
+ * (no song is ever averaged). A broad tag fits as well if one of its finer ones does. Mostly the sound decides, and a
  * genre in the file that says "rock" counts, too. Portable C, no files, any task.
  */
 #include <stdbool.h>

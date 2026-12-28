@@ -24,6 +24,7 @@ ICON = {
     'voice': '<rect x="8.5" y="2" width="7" height="12" rx="3.5"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
     'like': '<circle cx="8.5" cy="12" r="6"/><circle cx="15.5" cy="12" r="6"/>',
     'path': '<path d="M3 20V4h6.5l2.5 3h9v13z"/>',
+    'fan': '<circle cx="12" cy="9.5" r="8.3" stroke-width="1.6"/><path stroke-width="3.8" d="M12.0 6.3L14.2 5.7"/><path stroke-width="3.8" d="M14.8 11.1L14.2 13.3"/><path stroke-width="3.8" d="M9.2 11.1L7.6 9.5"/><circle cx="12" cy="9.5" r="1.3" fill="1"/><path stroke-width="2.4" d="M12 18l-4.5 4h9z"/>',
     'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
 }
 

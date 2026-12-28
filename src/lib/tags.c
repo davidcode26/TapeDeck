@@ -50,7 +50,7 @@ static bool open_song(song_t *s, const uint8_t *rec)
 }
 static void close_song(song_t *s) { free(s->raw); }
 
-/* What at least half of the song has: a solo doesn't make it a piano piece */
+/* What at least half of the song has: for what a song is as a whole, like how fast */
 static float most(const song_t *s, const float *v)
 {
     float seen = -INFINITY;
@@ -65,6 +65,16 @@ static float most(const song_t *s, const float *v)
 }
 static float larger(const float *v, int n) { float m = v[0]; for (int i = 1; i < n; i++) m = fmaxf(m, v[i]); return m; }
 
+/* How hard the parts land in it, each by the time it takes: one that is clearly inside brings the song in by itself, those at the border need more of
+ * the song behind them. An opera in the middle of a rock song doesn't take the rock away */
+static float landing(const song_t *s, const float *v, float soft)
+{
+    const float top = larger(v, s->n);
+    float sum = 0;
+    for (int k = 0; k < s->n; k++) sum += s->len[k] * expf((v[k] - top) / soft);
+    return top + soft * logf(fmaxf(sum / s->secs, 1e-9f));
+}
+
 /* The value of each tag for the song. v: room for a number a sound */
 static void values(const song_t *s, float *v, float out[TAGS])
 {
@@ -73,10 +83,10 @@ static void values(const song_t *s, float *v, float out[TAGS])
         float in = 0;
         for (int k = 0; k < s->n; k++) {
             const float *x = s->raw + (size_t)k * TAG_RAWS;
-            if (q->kind == TAG_GROUP) in += x[q->way] >= larger(x + TAG_GROUPS_AT, TAG_RAWS - TAG_GROUPS_AT) ? s->len[k] : 0;      /* how much of it is nearer to this group than to any other */
+            if (q->kind == TAG_GROUP) in += larger(x + q->way, q->many) >= larger(x + TAG_GROUPS_AT, TAG_RAWS - TAG_GROUPS_AT) ? s->len[k] : 0;      /* how much of it is nearer to this group than to any other */
             else v[k] = q->kind == TAG_TALK ? larger(x + q->way, 4) - larger(x + q->way + 4, 4) : larger(x + q->way, q->many);
         }
-        out[t] = q->kind != TAG_GROUP ? most(s, v) : s->secs > 0 ? in / s->secs : 0;
+        out[t] = s->n < 1 || s->secs <= 0 ? 0 : q->kind == TAG_GROUP ? in / s->secs : q->soft > 0 ? landing(s, v, q->soft) : most(s, v);
     }
 }
 
@@ -118,7 +128,7 @@ bool tags_of(const uint8_t *rec, const tag_facts_t *f, uint8_t out[TAGS])
     song_t s;
     memset(out, 0, TAGS);
     if (!open_song(&s, rec)) return false;
-    float *v = s.n && s.secs > 0 ? malloc((size_t)s.n * sizeof *v) : NULL, x[TAGS], z[TAGS], latest = -INFINITY;
+    float *v = s.n && s.secs > 0 ? malloc((size_t)s.n * sizeof *v) : NULL, x[TAGS], z[TAGS];
     if (!v) { close_song(&s); return false; }
     values(&s, v, x);
     char genre[200], album[260], artist[260];
@@ -126,17 +136,13 @@ bool tags_of(const uint8_t *rec, const tag_facts_t *f, uint8_t out[TAGS])
     plain(album, sizeof album, f->album);
     text_plain(artist, sizeof artist, f->artist);
     const char *who = strncmp(artist, "the ", 4) ? artist : artist + 4;
-    for (int t = 0; t < TAGS; t++) {
-        z[t] = (x[t] - TAG_RULE[t].mean) / TAG_RULE[t].std;
-        if (TAG_RULE[t].kind == TAG_DECADE) latest = fmaxf(latest, z[t]);
-    }
+    for (int t = 0; t < TAGS; t++) z[t] = (x[t] - TAG_RULE[t].mean) / TAG_RULE[t].std;
     const int piano = tags_find("Instrument/Piano"), organ = tags_find("Instrument/Organ");
     for (int t = 0; t < TAGS; t++) {
         const tag_rule_t *q = &TAG_RULE[t];
         bool fits;
         float more = 0;
         switch (q->kind) {
-        case TAG_DECADE: fits = z[t] > .25f && z[t] > latest - .5f; break;
         case TAG_TALK:   fits = x[t] > TALKS; break;
         case TAG_GROUP:  fits = x[t] > IN_GROUP; z[t] = x[t] * 6 - 2; break;       /* none of it is nothing, and not less than usual */
         default:         fits = x[t] >= 0 && (t != piano || x[t] >= x[organ] + BOTH) && (t != organ || x[t] >= x[piano] - BOTH);

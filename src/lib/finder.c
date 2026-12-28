@@ -131,7 +131,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     }
     const bool several = strchr(t->text, FIND_OR) != NULL;
     switch (t->kind) {
-    case FK_DECADE:      snprintf(out, cap, "By its sound, whatever year it is from"); return;
+    case FK_DECADE:      snprintf(out, cap, "Sounds like what was in the charts then, whatever year it is from"); return;
     case FK_GROUP:       snprintf(out, cap, "Songs that sound alike"); return;
     case FK_GENRE:       snprintf(out, cap, "Songs whose files are labeled so"); return;
     case FK_YEAR:        snprintf(out, cap, "Songs whose files say they came out then. On a collection that can be its own year"); return;
@@ -140,7 +140,8 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     case FK_FORMAT:
         if (several) return;
         snprintf(out, cap, "%s", !strcmp(t->text, "FLAC") || !strcmp(t->text, "Apple Lossless") ? "Compressed files that sound exactly like the original"
-                               : !strcmp(t->text, "WAV") || !strcmp(t->text, "AIFF") ? "Uncompressed files, exactly like the original" : "Compressed files that leave out what is hard to hear");
+                               : !strcmp(t->text, "WAV") || !strcmp(t->text, "AIFF") ? "Uncompressed files, exactly like the original"
+                               : !strcmp(t->text, "Soundscape") ? "Settings for the soundscapes, which are made while they play" : "Compressed files that leave out what is hard to hear");
         return;
     case FK_LIKE:        snprintf(out, cap, "Songs that sound like this one"); return;
     case FK_PART:        snprintf(out, cap, "Songs with a part that sounds like this one"); return;
@@ -1177,7 +1178,7 @@ static find_head_t *crowds(finder_t *f, const find_term_t *t, int n, find_kind_t
 }
 
 /* the values there are of a kind: what is heard by its place in the list, a genre by its number, a format */
-typedef struct { char text[120]; uint32_t songs, first; uint8_t *in; } cand_t;
+typedef struct { char text[120]; uint32_t songs, first; } cand_t;
 static bool begins(const char *t, const char *with) { const size_t n = strlen(with); return !strncmp(t, with, n) && t[n] == '/'; }
 static int more_first(const void *a, const void *b) { const cand_t *x = a, *y = b; return x->songs != y->songs ? (x->songs > y->songs ? -1 : 1) : strcmp(x->text, y->text); }
 
@@ -1192,16 +1193,8 @@ static void count_tag(void *ctx, int k, const uint8_t *col)
         if (!t->in[i] || get(t->f->row, i) == LIB_NONE || !(col[get(t->f->row, i)] & TAG_FITS)) continue;
         const uint32_t like = (uint32_t)col[get(t->f->row, i)] + t->score[i] / 256u;
         c->songs++;
-        c->in[i / 8] |= (uint8_t)(1 << i % 8);
         if (like > best) { best = like; c->first = get(t->f->id, i); }
     }
-}
-static uint32_t bits(uint32_t v) { return (uint32_t)__builtin_popcount(v); }
-static bool much_alike(const cand_t *a, const cand_t *b, uint32_t n)
-{
-    uint32_t both = 0, any = 0;
-    for (uint32_t i = 0; i < (n + 7) / 8; i++) { both += bits(a->in[i] & b->in[i]); any += bits(a->in[i] | b->in[i]); }
-    return both * 5 > any * 4;
 }
 
 /* The years of these songs, the first one first */
@@ -1227,7 +1220,7 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
     if (by == FK_ARTIST || by == FK_ALBUM) { find_head_t *h = crowds(f, t, n, by, &s, count); set_drop(&s); return h; }
     uint32_t all = 0, most = 0, e = 0;
     for (uint32_t i = 0; i < f->n; i++) all += s.in[i];
-    const uint32_t enough = by == FK_FORMAT || by == FK_COPY || by == FK_YEAR ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
+    const uint32_t enough = by == FK_FORMAT || by == FK_COPY || by == FK_YEAR || by == FK_GROUP ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
     cand_t *c = NULL;
     int *tag = NULL;
     bool ok = true;
@@ -1264,7 +1257,7 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
                 char v[300];
                 for (const char *q = t[i].text; value(&q, v, sizeof v);) if (!strcmp(v, p) || (begins(v, p) && !t[i].other)) use = false;
             }
-            if (!use || !(c[e].in = calloc(f->n / 8 + 1, 1))) continue;
+            if (!use) continue;
             snprintf(c[e].text, sizeof c[e].text, "%s", p);
             tag[e++] = k;
         }
@@ -1308,12 +1301,10 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
     uint32_t m = 0;
     if (ok && c) {
         if (by != FK_DECADE && by != FK_YEAR) qsort(c, e, sizeof *c, more_first);
-        const uint32_t top = by == FK_GENRE || by == FK_GROUP ? 16 : e;
+        const uint32_t top = by == FK_GENRE ? 16 : e;
         uint32_t small = 0, last = 0;
         for (uint32_t i = 0; i < e; i++) {
-            bool use = c[i].songs >= enough && m < top, same = false;
-            for (uint32_t j = 0; use && by == FK_GROUP && j < m; j++) same |= much_alike(&c[j], &c[i], f->n);
-            if (use && !same) { const cand_t x = c[m]; c[m] = c[i]; c[i] = x; m++; }        /* the others stay behind */
+            if (c[i].songs >= enough && m < top) { const cand_t x = c[m]; c[m] = c[i]; c[i] = x; m++; }        /* the others stay behind */
         }
         for (uint32_t i = m; i < e; i++) if (c[i].songs) { small++; last = i; }
         if (small == 1) { const cand_t x = c[m]; c[m] = c[last]; c[last] = x; m++; }
@@ -1339,7 +1330,6 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
         }
         *count = m;
     }
-    for (uint32_t i = 0; heard(by) && c && i < most; i++) free(c[i].in);
     free(c);
     free(tag);
     set_drop(&s);
@@ -1521,14 +1511,13 @@ find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_
     *count = 0;
     find_value_t *v = NULL;
     uint32_t m = 0;
-    if (heard(of)) {                                         /* always the same list, whatever else is chosen */
+    if (heard(of)) {                                         /* always the same list, whatever else is chosen; the sound groups with the largest first, as the tags have them */
         const size_t skip = strlen(KIND[of].name) + 1;
         v = calloc(TAGS, sizeof *v);
         for (int k = 0; v && k < TAGS; k++) {
             const char *p = tags_path(k);
             if (!strncmp(p, KIND[of].name, skip - 1) && p[skip - 1] == '/' && (v[m].value = strdup(p + skip))) { v[m].song = LIB_NONE; m++; }
         }
-        if (v && of == FK_GROUP) qsort(v, m, sizeof *v, by_value);
         *count = m;
         return v;
     }
