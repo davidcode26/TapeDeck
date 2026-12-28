@@ -110,6 +110,33 @@ bool     flow_grid_pick(flow_grid_t *g, uint32_t col, uint8_t least, uint8_t *se
 void     flow_grid_rest(flow_grid_t *g);
 void     flow_grid_free(flow_grid_t *g);
 
+/* A grid that keeps up with things that come and go: a big one, and a small one beside it for what came since, so that the big one needn't be
+ * written for every new thing. Both are asked as one. When the small one has grown, the big one is made anew, and the small one goes.
+ * Rows are the big one's, then the small one's. Each has a thing's key, and a number for what its row was made of: when that is another
+ * one, the row is made again. A thing in both is the small one's, and its row in the big one is old. A thing that is gone keeps its row until
+ * the big one is made anew: whoever asks knows which things there still are. */
+typedef struct { uint64_t key; uint32_t of; } flow_thing_t;
+typedef struct {
+    void *arg;
+    int  (*next)(void *arg, bool first, flow_thing_t *t);          /* 1: the next thing there is; first: from the beginning. 0: no more. -1: leave it */
+    bool (*row)(void *arg, const flow_thing_t *t, uint8_t *row);   /* the byte in each column of the thing that next gave last. false: it can't */
+    void (*hold)(void *arg, bool on);                              /* NULL, or called around the moment a file takes another's place */
+} flow_pair_of_t;
+/* Brings both up to date: things are gone through once or twice. kind, version: yours; a pair of another kind or version is made anew. least: so
+ * many new or gone things, or an eighth of all if that is more, and the big one is made anew. *rows: so many things there are. *written:
+ * files that were. false: it was left, or couldn't be done. Memory: 16 bytes a thing, and up to 4 KB a column */
+bool flow_pair_update(const char *big, const char *small, uint32_t kind, uint32_t version, uint32_t cols, uint32_t least,
+                      const flow_pair_of_t *of, uint32_t *rows, int *written);
+typedef struct flow_pair flow_pair_t;
+flow_pair_t *flow_pair(const char *big, const char *small, uint32_t kind, uint32_t version, uint32_t cols);     /* NULL: no big one that can be used, or no memory */
+uint32_t flow_pair_rows(const flow_pair_t *p);
+uint32_t flow_pair_made(const flow_pair_t *p);                                   /* another number: the big one was made anew */
+/* The thing of each row. old: NULL, or a set as for flow_grid_pick: the rows that are old. false: no memory, or damaged */
+bool     flow_pair_things(flow_pair_t *p, flow_thing_t *out, uint8_t *old);
+bool     flow_pair_read(flow_pair_t *p, uint32_t col, uint8_t *out);             /* a column, a byte a row */
+bool     flow_pair_pick(flow_pair_t *p, uint32_t col, uint8_t least, uint8_t *set, bool keep, uint32_t *n);     /* as flow_grid_pick */
+void     flow_pair_free(flow_pair_t *p);
+
 /* Changes to a table, added to a small file as they happen, so that the table needn't be written anew each time. A row that was cut off
  * by a power cut is passed over, those after it are not. They come out as they were written:
  *     flow_latest(flow_merge(flow_table(path), flow_sort(flow_notes(notes))))  is the table as it is now.

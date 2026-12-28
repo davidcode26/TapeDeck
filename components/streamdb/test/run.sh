@@ -1,5 +1,5 @@
 #!/bin/sh
-# StreamDB's own tests: sh test/run.sh [FOLDER for what it makes]. On a Mac: the test measures memory with macOS's malloc_size.
+# StreamDB's own tests: sh test/run.sh [FOLDER for what it makes]. On a Mac or on Linux: the test measures memory with malloc_size or malloc_usable_size.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-${TMPDIR:-/tmp}/streamdb-test}

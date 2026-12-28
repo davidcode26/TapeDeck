@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef ESP_PLATFORM
@@ -600,6 +601,172 @@ void flow_grid_free(flow_grid_t *g)
     flow_grid_rest(g);
     free(g->mem);
     free(g);
+}
+
+/* ---- a big grid and a small one beside it ------------------------------------------------------------- */
+#define THING 12                            /* columns before yours: the key, and what the row was made of */
+typedef struct { uint32_t kind, version, made; } pair_head_t;          /* made: which big one a small one belongs to */
+struct flow_pair { flow_grid_t *big, *small; uint32_t nb, ns, made; };
+
+static flow_grid_t *pair_grid(const char *path, uint32_t kind, uint32_t version, uint32_t cols, pair_head_t *h)
+{
+    flow_grid_t *g = flow_grid(path, h, sizeof *h);
+    if (g && h->kind == kind && h->version == version && flow_grid_cols(g) == cols + THING) return g;
+    flow_grid_free(g);
+    return NULL;
+}
+
+/* the things of a grid, in its order, into t */
+static bool pair_things(flow_grid_t *g, uint32_t n, flow_thing_t *t)
+{
+    uint8_t *col = ALLOC(n + 1);
+    bool ok = col != NULL;
+    if (ok && n) memset(t, 0, n * sizeof *t);
+    for (uint32_t c = 0; ok && n && c < THING; c++) {
+        ok = flow_grid_read(g, c, 0, n, col);
+        for (uint32_t i = 0; ok && i < n; i++) {
+            if (c < 8) t[i].key |= (uint64_t)col[i] << 8 * c;
+            else t[i].of |= (uint32_t)col[i] << 8 * (c - 8);
+        }
+    }
+    free(col);
+    return ok;
+}
+static int by_thing(const void *a, const void *b) { const uint64_t x = ((const flow_thing_t *)a)->key, y = ((const flow_thing_t *)b)->key; return x < y ? -1 : x > y; }
+static const flow_thing_t *thing_of(const flow_thing_t *t, uint32_t n, uint64_t key)
+{
+    const flow_thing_t k = { .key = key };
+    return t && n ? bsearch(&k, t, n, sizeof *t, by_thing) : NULL;
+}
+
+flow_pair_t *flow_pair(const char *big, const char *small, uint32_t kind, uint32_t version, uint32_t cols)
+{
+    pair_head_t h, hs;
+    flow_pair_t *p = calloc(1, sizeof *p);
+    if (!p || !(p->big = pair_grid(big, kind, version, cols, &h))) { free(p); return NULL; }
+    p->small = pair_grid(small, kind, version, cols, &hs);
+    if (p->small && hs.made != h.made) { flow_grid_free(p->small); p->small = NULL; }
+    p->nb = flow_grid_rows(p->big);
+    p->ns = p->small ? flow_grid_rows(p->small) : 0;
+    p->made = h.made;
+    return p;
+}
+uint32_t flow_pair_rows(const flow_pair_t *p) { return p->nb + p->ns; }
+uint32_t flow_pair_made(const flow_pair_t *p) { return p->made; }
+void flow_pair_free(flow_pair_t *p) { if (p) { flow_grid_free(p->big); flow_grid_free(p->small); free(p); } }
+
+bool flow_pair_things(flow_pair_t *p, flow_thing_t *out, uint8_t *old)
+{
+    if (!pair_things(p->big, p->nb, out) || (p->ns && !pair_things(p->small, p->ns, out + p->nb))) return false;
+    if (!old) return true;
+    memset(old, 0, (p->nb + p->ns + 7) / 8);
+    if (!p->ns) return true;
+    flow_thing_t *few = ALLOC(p->ns * sizeof *few);
+    if (!few) return false;
+    memcpy(few, out + p->nb, p->ns * sizeof *few);
+    qsort(few, p->ns, sizeof *few, by_thing);
+    for (uint32_t i = 0; i < p->nb; i++) if (thing_of(few, p->ns, out[i].key)) old[i / 8] |= (uint8_t)(1 << i % 8);
+    free(few);
+    return true;
+}
+
+bool flow_pair_read(flow_pair_t *p, uint32_t col, uint8_t *out)
+{
+    if (col + THING >= flow_grid_cols(p->big)) return false;
+    return (!p->nb || flow_grid_read(p->big, col + THING, 0, p->nb, out)) && (!p->ns || flow_grid_read(p->small, col + THING, 0, p->ns, out + p->nb));
+}
+
+bool flow_pair_pick(flow_pair_t *p, uint32_t col, uint8_t least, uint8_t *set, bool keep, uint32_t *n)
+{
+    if (!flow_grid_pick(p->big, col + THING, least, set, keep, n)) return false;
+    if (!p->ns) return true;
+    uint8_t *v = ALLOC(p->ns);                                         /* the small one's rows don't begin at a whole byte of the set */
+    const bool ok = v && flow_grid_read(p->small, col + THING, 0, p->ns, v);
+    for (uint32_t i = 0, r = p->nb; ok && i < p->ns; i++, r++) {
+        if (!(set[r / 8] >> r % 8 & 1)) continue;
+        if (v[i] >= least) ++*n; else if (keep) set[r / 8] &= (uint8_t)~(1 << r % 8);
+    }
+    free(v);
+    return ok;
+}
+
+static flow_grid_out_t *pair_out(const char *path, const pair_head_t *h, uint32_t cols)
+{
+    static const size_t EACH[] = { 4096, 1024, 256 };                  /* a column, with less and less memory */
+    flow_grid_out_t *o = NULL;
+    for (size_t i = 0; !o && i < sizeof EACH / sizeof *EACH; i++) o = flow_grid_out(path, h, sizeof *h, cols + THING, EACH[i] * (cols + THING));
+    return o;
+}
+static bool pair_put(flow_grid_out_t *o, const flow_pair_of_t *of, const flow_thing_t *t, uint8_t *row)
+{
+    for (int i = 0; i < 8; i++) row[i] = (uint8_t)(t->key >> 8 * i);
+    for (int i = 0; i < 4; i++) row[8 + i] = (uint8_t)(t->of >> 8 * i);
+    return of->row(of->arg, t, row + THING) && flow_grid_put(o, row);
+}
+static bool pair_done(flow_grid_out_t *o, bool ok, const flow_pair_of_t *of, int *written)
+{
+    if (of->hold) of->hold(of->arg, true);
+    ok = flow_grid_done(o, ok) && ok;
+    if (ok) ++*written;
+    if (of->hold) of->hold(of->arg, false);
+    return ok;
+}
+
+bool flow_pair_update(const char *big, const char *small, uint32_t kind, uint32_t version, uint32_t cols, uint32_t least,
+                      const flow_pair_of_t *of, uint32_t *rows, int *written)
+{
+    pair_head_t h = { 0 }, hs = { 0 };
+    *written = 0;
+    flow_grid_t *g = pair_grid(big, kind, version, cols, &h), *s = g ? pair_grid(small, kind, version, cols, &hs) : NULL;
+    if (s && hs.made != h.made) { flow_grid_free(s); s = NULL; }
+    const uint32_t nb = g ? flow_grid_rows(g) : 0, ns = s ? flow_grid_rows(s) : 0;
+    flow_thing_t *all = ALLOC((nb + ns + 1) * sizeof *all), *few = all ? all + nb : NULL, t;
+    uint8_t *row = ALLOC(cols + THING);
+    bool ok = all && row, has = g != NULL, side = s != NULL;
+    if (ok && g && !pair_things(g, nb, all)) has = side = false;       /* damaged: as if there were none */
+    if (ok && side && !pair_things(s, ns, few)) side = false;
+    flow_grid_free(g);
+    flow_grid_free(s);
+    if (ok && has) qsort(all, nb, sizeof *all, by_thing);
+    if (ok && side) qsort(few, ns, sizeof *few, by_thing);
+    #define IN_BIG(t)   (has && (q = thing_of(all, nb, (t).key)) && q->of == (t).of)
+    #define IN_SMALL(t) (side && (q = thing_of(few, ns, (t).key)) && q->of == (t).of)
+    #define NEWER(t)    (side && thing_of(few, ns, (t).key))
+    const flow_thing_t *q;
+    uint32_t n = 0, same = 0, fresh = 0;                               /* same: as in the big one. fresh: in neither, or made of something else now */
+    int more = 0;
+    for (bool first = true; ok && (more = of->next(of->arg, first, &t)) > 0; first = false, n++) {
+        if (IN_BIG(t) && !NEWER(t)) same++;
+        else if (!IN_SMALL(t)) fresh++;
+    }
+    const uint32_t most = nb / 8 > least ? nb / 8 : least, late = n - same, gone = nb > same ? nb - same : 0;
+    if (!ok || more < 0) ok = false;
+    else if (!has && !n) *rows = 0;
+    else if (!has || late > most || gone > most) {                     /* all of it */
+        const uint32_t now = (uint32_t)time(NULL);
+        const pair_head_t nh = { kind, version, (has && h.made > now ? h.made : now) + 1 };
+        flow_grid_out_t *o = pair_out(big, &nh, cols);
+        uint32_t k = 0;
+        ok = o != NULL;
+        for (bool first = true; ok && (more = of->next(of->arg, first, &t)) > 0; first = false, k++) ok = pair_put(o, of, &t, row);
+        if (o) ok = pair_done(o, ok && !more, of, written);
+        if (ok) {
+            remove(small);                                             /* it belongs to the one before; and wouldn't be taken */
+            *rows = k;
+        }
+    } else {
+        if (fresh) {
+            flow_grid_out_t *o = pair_out(small, &h, cols);
+            ok = o != NULL;
+            for (bool first = true; ok && (more = of->next(of->arg, first, &t)) > 0; first = false)
+                if (!IN_BIG(t) || NEWER(t)) ok = pair_put(o, of, &t, row);
+            if (o) ok = pair_done(o, ok && !more, of, written);
+        }
+        if (ok) *rows = n;
+    }
+    free(all);
+    free(row);
+    return ok;
 }
 
 /* ---- changes -------------------------------------------------------------------------------------------- */

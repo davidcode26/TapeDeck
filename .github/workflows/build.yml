@@ -1,4 +1,4 @@
-# Builds the firmware for both boards on GitHub's own machines, free for a public repository.
+# Builds the firmware for both boards on GitHub's own machines, free for a public repository, and runs StreamDB's tests there, on Linux.
 # The newest build of main that worked is always under Releases, as "latest-build". Each run also keeps its own files for 7 days.
 name: Build
 
@@ -17,6 +17,15 @@ concurrency:                      # a newer push replaces a build that is still 
   cancel-in-progress: true
 
 jobs:
+  streamdb:
+    name: StreamDB's tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        run: CC=clang sh components/streamdb/test/run.sh "$RUNNER_TEMP/streamdb"
+
   firmware:
     name: Firmware (${{ matrix.board }})
     runs-on: ubuntu-latest

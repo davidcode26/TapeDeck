@@ -1,7 +1,12 @@
 /* test_flow DIR [SONGS]: tables of made-up songs, and everything a library asks of them, each against the same worked out in memory */
 #include "streamdb/flow.h"
 
+#ifdef __APPLE__
 #include <malloc/malloc.h>
+#else
+#include <malloc.h>
+#define malloc_size malloc_usable_size
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -534,6 +539,112 @@ static void logs(void)
     CHECK(!s_mem && !s_files);
 }
 
+/* bringing a pair up to date takes 16 bytes for each thing, however little memory there is */
+static void report_things(const char *what) { printf("  %-52s %6.1f ms, %3zu KB, %d files\n", what, now() - s_t0, s_most / 1024, s_files_most); CHECK(!s_mem && !s_files && s_most < 200 * 1024 + 20 * (size_t)s_n); }
+/* ---- a big grid and a small one beside it: things that come, change and go, against the same in memory ---- */
+enum { PCOLS = 20, PLEAST = 50 };
+typedef struct { uint64_t key; uint32_t of; bool gone; } thing_t;
+static thing_t *s_thing;
+static uint32_t s_things, s_at, s_stop;
+static char s_big[340], s_small[340];
+static uint8_t pcell(const flow_thing_t *t, uint32_t c) { return (uint8_t)(t->key * 31 + t->of * 7 + c * 13); }
+static int next_thing(void *arg, bool first, flow_thing_t *t)
+{
+    (void)arg;
+    if (first) s_at = 0;
+    if (s_stop && s_at == s_stop) return -1;
+    while (s_at < s_things && s_thing[s_at].gone) s_at++;
+    if (s_at == s_things) return 0;
+    *t = (flow_thing_t){ s_thing[s_at].key, s_thing[s_at].of };
+    s_at++;
+    return 1;
+}
+static bool row_of(void *arg, const flow_thing_t *t, uint8_t *row) { (void)arg; for (uint32_t c = 0; c < PCOLS; c++) row[c] = pcell(t, c); return true; }
+static int s_held;
+static void hold(void *arg, bool on) { (void)arg; s_held += on ? 1 : -1; CHECK(s_held == (on ? 1 : 0)); }
+static const flow_pair_of_t s_of = { NULL, next_thing, row_of, hold };
+static int by_tkey(const void *a, const void *b) { const thing_t *x = a, *y = b; return x->key < y->key ? -1 : x->key > y->key; }
+
+/* brings them up to date and asks them everything. Returns how many files were written, -1 if it couldn't */
+static int pair(uint32_t version)
+{
+    uint32_t rows = ~0u, alive = 0;
+    int written;
+    if (!flow_pair_update(s_big, s_small, 0x50414952, version, PCOLS, PLEAST, &s_of, &rows, &written)) return -1;
+    for (uint32_t i = 0; i < s_things; i++) alive += !s_thing[i].gone;
+    CHECK(rows == alive);
+    flow_pair_t *p = flow_pair(s_big, s_small, 0x50414952, version, PCOLS);
+    if (!alive && !p) return written;
+    CHECK(p);
+    const uint32_t n = flow_pair_rows(p);
+    flow_thing_t *t = malloc((n + 1) * sizeof *t);
+    uint8_t *old = malloc(n / 8 + 1), *set = malloc(n / 8 + 1), *col = malloc(n + 1);
+    bool *seen = calloc(s_things + 1, 1);
+    CHECK(t && old && set && col && seen && flow_pair_things(p, t, old));
+    uint32_t found = 0, fit = 0, said = 0;
+    const uint32_t c = chance(PCOLS);
+    CHECK(flow_pair_read(p, c, col) && !flow_pair_read(p, PCOLS, col));
+    memset(set, 0xff, n / 8 + 1);
+    CHECK(flow_pair_pick(p, c, 100, set, true, &said));
+    for (uint32_t i = 0; i < n; i++) {
+        CHECK(col[i] == pcell(&t[i], c) && (set[i / 8] >> i % 8 & 1) == (col[i] >= 100));
+        fit += col[i] >= 100;
+        if (old[i / 8] >> i % 8 & 1) continue;
+        const thing_t want = { .key = t[i].key }, *x = bsearch(&want, s_thing, s_things, sizeof *s_thing, by_tkey);
+        CHECK(x && !seen[x - s_thing]);                      /* each thing once */
+        seen[x - s_thing] = true;
+        if (!x->gone) { CHECK(x->of == t[i].of); found++; }  /* and as it is now */
+    }
+    CHECK(found == alive && said == fit);
+    CHECK(flow_pair_pick(p, (c + 1) % PCOLS, 200, set, false, &said) && said <= fit);
+    flow_pair_free(p);
+    free(t); free(old); free(set); free(col); free(seen);
+    return written;
+}
+static bool there(const char *p) { return !access(p, F_OK); }
+static void change(uint32_t add, uint32_t other, uint32_t go)
+{
+    for (uint32_t i = 0; i < other; i++) s_thing[chance(s_things)].of++;
+    for (uint32_t i = 0; i < go; i++) s_thing[chance(s_things)].gone = true;
+    for (uint32_t i = 0; i < add; i++, s_things++) s_thing[s_things] = (thing_t){ ((uint64_t)(s_things + 1) << 20) | chance(1 << 20), chance(~0u), false };
+}
+static void pairs_of_grids(void)
+{
+    const uint32_t n = (uint32_t)s_n;
+    snprintf(s_big, sizeof s_big, "%s/pair.grid", s_dir); snprintf(s_small, sizeof s_small, "%s/pair-new.grid", s_dir);
+    remove(s_big); remove(s_small);
+    CHECK((s_thing = calloc(n + n / 8 + 200, sizeof *s_thing)));
+    s_things = 0;
+    CHECK(pair(1) == 0 && !there(s_big));                    /* nothing: no file */
+    change(n, 0, 0);
+    start(); CHECK(pair(1) == 1 && there(s_big) && !there(s_small)); report("a grid of things, and all of it asked");
+    CHECK(pair(1) == 0);
+    change(10, 5, 0);
+    start(); CHECK(pair(1) == 1 && there(s_small)); report_things("a few new and changed ones, in a small grid beside it");
+    CHECK(pair(1) == 0);
+    change(10, 5, 3);
+    CHECK(pair(1) == 1 && there(s_small) && pair(1) == 0);
+    change(0, 0, 5);                                         /* only gone ones: nothing to write */
+    CHECK(pair(1) == 0);
+    s_stop = 20; change(3, 0, 0);                            /* left in the middle: everything stays */
+    CHECK(pair(1) == -1 && s_held == 0);
+    s_stop = 0;
+    CHECK(pair(1) == 1);
+    change(n / 8 + PLEAST + 1, 0, 0);                        /* many: the big one anew, and the small one is gone */
+    CHECK(pair(1) == 1 && !there(s_small) && pair(1) == 0);
+    change(5, 0, 0);
+    CHECK(pair(1) == 1 && there(s_small));
+    CHECK(!flow_pair(s_big, s_small, 0x50414952, 2, PCOLS) && !flow_pair(s_big, s_small, 0x50414952, 1, PCOLS + 1));
+    CHECK(pair(2) == 1 && !there(s_small));                  /* rows that mean something else */
+    FILE *f = fopen(s_big, "r+b");                           /* damaged: made anew */
+    CHECK(f && !fseek(f, 40, SEEK_SET) && fputc(0x5a, f) != EOF && fputc(0xa5, f) != EOF && !fclose(f));
+    CHECK(pair(2) == 1 && pair(2) == 0);
+    for (uint32_t i = 0; i < s_things; i++) s_thing[i].gone = true;     /* all gone */
+    CHECK(pair(2) == 1 && pair(2) == 0);
+    free(s_thing);
+    CHECK(!s_mem && !s_files);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc > 1);
@@ -571,6 +682,7 @@ int main(int argc, char **argv)
     same();
     grids();
     logs();
+    pairs_of_grids();
     if (s_n <= 5000) damage();
 
     /* small ones, and what isn't there */
