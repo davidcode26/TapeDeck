@@ -211,7 +211,7 @@ static const char *take(table_t *t, size_t n, void *out)
 static bool take_to(table_t *t, void *out, size_t n)
 {
     const char *p = take(t, n, out);
-    if (p && p != out) memcpy(out, p, n);
+    if (n && p && p != out) memcpy(out, p, n);               /* an empty text has no place to go */
     return p != NULL;
 }
 
