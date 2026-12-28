@@ -250,6 +250,13 @@ int main(int n_, char **v_)
       lv_area_t c; lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && !sees("REMOVE"));
       down(200, a.y1 + 8); run(700); drag(200, b.y1 + 20, 300); drag(200, a.y1 + 8, 300); up(); run(500); lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.y1 == a.y1 && !sees("REMOVE"));
       down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); lv_obj_get_coords(seen("Artists", 0, true), &c); OK(c.y1 == a.y1); swipe_by(-250); swipe_by(260); run(1500); }
+    /* a finger that goes sideways pushes it out of the list, to either side; not if it comes back, doesn't go far, or goes down more than across; and it isn't a tap */
+    { lv_area_t a, c; lv_refr_now(NULL); lv_obj_t *al = seen("Albums", 0, true); lv_obj_get_coords(al, &a); const int y = a.y1 + 12;
+      down(150, y); drag(150 + s_w / 5, y, 200); up(); run(500); lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.x1 == a.x1 && !sees("REMOVE"));
+      down(120, y); drag(120 + s_w / 2, y + 6, 300); shot("search_pushed"); lv_obj_get_coords(al, &c); OK(c.x1 > a.x1 + s_w / 3); drag(125, y, 200); up(); run(500); lv_obj_get_coords(seen("Albums", 0, true), &c); OK(c.x1 == a.x1 && !sees("REMOVE"));
+      down(120, y); run(700); drag(120 + s_w / 2, y, 300); up(); answers(); OK(sees("Albums") && !sees("REMOVE"));      /* it is carried then */
+      down(120, y); drag(120 + s_w / 2, y, 200); up(); answers(); shot("search_pushed_out"); OK(!sees("Albums") && sees("Artists") && !sees("REMOVE"));
+      add("Album", NULL); down(400, y); drag(400 - s_w / 2, y, 200); up(); answers(); OK(!sees("Albums") && sees("Artists")); add("Album", NULL); }
     tap_text("Albums"); answers(); tap_text("REMOVE"); answers(); OK(!sees("Albums"));
     /* albums stay under what sorts by sound, whichever came first and wherever a finger puts them */
     { lv_area_t a, b; tap_text("NEW"); answers(); add("Album", NULL); add("Mood", NULL); lv_obj_get_coords(seen("Moods", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
@@ -275,7 +282,11 @@ int main(int n_, char **v_)
     /* ---- the button of another artist is one more that will do, that of a mood has to fit as well; of several each can go */
     tap_text("NEW"); answers(); put_in("Artist"); tap_text("Artists"); run(200); type_in(lv_screen_active(), "crew 03"); answers(); tap_text("Crew 03"); answers();
     { lv_refr_now(NULL); lv_obj_t *o = seen("Tune 044", 0, false); NEED(o); lv_area_t c; lv_obj_get_coords(o, &c); tap(s_w - 32, c.y2); } answers(); swipe_by(-200); run(1500); shot("search_remixer"); tap_box("Crew 05", false); run(200); shot("search_or_sheet"); OK(sees(LV_SYMBOL_PLUS "  Crew 05") && sees("Only Crew 05")); tap(240, 130); run(200); OK(!sees("Only Crew 05") && sees("Tune 044"));
-    tap_box("Crew 05", false); run(200); tap_text("Only Crew 05"); answers(); OK(sees("Tune 060") && !sees("Tune 043")); tap(159, 24); run(250); tap_nth("Crew 03", 0); answers();
+    tap_box("Crew 05", false); run(200); tap_text("Only Crew 05"); answers(); OK(sees("Tune 060") && !sees("Tune 043"));
+    /* the picture is of that artist's albums, not of somebody's who is on a song with them */
+    covers(); run(500); { static uint16_t own[THUMB_S * THUMB_S]; lv_area_t c; lv_obj_get_coords(seen("Crew 05", 0, false), &c); lv_point_t at = { 36, c.y2 }; lv_obj_t *o = lv_indev_search_obj(lv_screen_active(), &at); NEED(o && lv_obj_get_child_count(o));
+      const lv_image_dsc_t *is = lv_image_get_src(lv_obj_get_child(o, 0)); shot("search_artist_picture"); NEED(thumbs_get(s_first + 60, false, own) == 1); OK(is && !memcmp(is->data, own, sizeof own)); }
+    tap(159, 24); run(250); tap_nth("Crew 03", 0); answers();
     tap_box("Crew 05", false); run(200); tap_text(LV_SYMBOL_PLUS "  Crew 05"); answers(); shot("search_or_artist"); OK(sees("Crew 03 or Crew 05"));
     change("Crew 03 or Crew 05"); run(300); shot("search_or_edit"); OK(sees("REMOVE ALL") && sees(LV_SYMBOL_CLOSE "  Crew 03") && sees(LV_SYMBOL_CLOSE "  Crew 05"));
     tap_text(LV_SYMBOL_CLOSE "  Crew 03"); answers(); shot("search_or_less"); OK(sees("Crew 05") && !sees("Crew 03 or") && !sees("Tune 043") && sees("Tune 060"));

@@ -142,6 +142,7 @@ static struct {
     find_term_t extra;                                       /* the name that was tapped, while it is asked what to do with it */
     uint32_t  firsts;
     uint32_t  need, left; bool will, again;                  /* as in job_t; and how many of them aren't done */
+    int       swiped; int32_t swiped_x;                      /* a header that a finger pushes out to the side, and 1; 0: none. And how far */
     int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
     bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
@@ -539,7 +540,7 @@ static void top(const find_term_t *t, int from)              /* one more header 
     measure(g);
     s.ntops++;
 }
-static void let_go(void) { s.held = 0; lv_obj_set_scrollable(s.box, true); }
+static void let_go(void) { s.held = s.swiped = 0; lv_obj_set_scrollable(s.box, true); }
 /* An album is one whole and not divided by how it sounds: albums and tracks stand after what tells songs apart by that, wherever they were
  * put. Artists may stand anywhere */
 static bool sorts(int k) { return !named(k) && k != FK_COPY && divides(k); }
@@ -1196,6 +1197,16 @@ static void carry(void)
         y += s.tops[i].h;
     }
 }
+/* The header that is pushed out goes along with the finger, and is pale once it is far enough to go for good */
+#define FAR (FW / 3)
+static void push(void)
+{
+    for (int n = 0; n < ROWS; n++) if (s.row[n].used && s.row[n].is.g == &s.tops[s.swiped - 1]) {
+        lv_obj_set_style_translate_x(s.row[n].o, s.swiped_x, 0);
+        lv_obj_set_style_opa(s.row[n].o, LV_ABS(s.swiped_x) > FAR ? LV_OPA_40 : LV_OPA_COVER, 0);
+    }
+}
+static void slide(void *o, int32_t x) { lv_obj_set_style_translate_x(o, x, 0); }
 static void rows(void)
 {
     if (s.busy_rows) return;
@@ -1237,6 +1248,7 @@ static void rows(void)
         if (!again) break;
     }
     if (s.held) carry();
+    if (s.swiped) push();
     s.dirty = false;
     s.busy_rows = false;
 }
@@ -1608,9 +1620,8 @@ static int filter_of(const row_t *r)                         /* the filter that 
     if (r->is.g->top) return r->is.g->from < s.now.n ? r->is.g->from : -1;
     return -1;
 }
-static void on_gone(lv_event_t *e)                           /* a header goes */
+static void take_out(int i)                                  /* a header goes: its filter by its number */
 {
-    const int i = filter_of(row_of(e));
     if (i < 0) return;
     find_term_t t[FIND_TERMS];
     int n = terms_copy(t, s.now.t, s.now.n);
@@ -1619,6 +1630,7 @@ static void on_gone(lv_event_t *e)                           /* a header goes */
     memmove(&t[i], &t[i + 1], (size_t)(--n - i) * sizeof *t);
     search(t, n, s.now.level);
 }
+static void on_gone(lv_event_t *e) { take_out(filter_of(row_of(e))); }
 static void on_edit(lv_event_t *e)                           /* a header: its filter is changed */
 {
     const int i = filter_of(row_of(e));
@@ -1632,14 +1644,48 @@ static void on_edit(lv_event_t *e)                           /* a header: its fi
     s.term = i;
     word(flex(s.pan, 14, 60, FW - 28, 10), 56, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
 }
-/* A finger that stays on a header picks it up: what divides the list first is what stands first */
+/* A finger that stays on a header picks it up: what divides the list first is what stands first. One that goes sideways pushes it out of the list */
 static void on_hold(lv_event_t *e)
 {
     static int32_t from;
+    static lv_point_t at_first;
     const lv_event_code_t c = lv_event_get_code(e);
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    if (c == LV_EVENT_PRESSED) { s.was_held = false; return; }
+    if (c == LV_EVENT_PRESSED) { s.was_held = false; at_first = p; return; }
+    if (c == LV_EVENT_PRESSING && !s.held && !s.swiped && !lv_indev_get_scroll_obj(lv_indev_active())) {
+        const int32_t dx = LV_ABS(p.x - at_first.x), dy = LV_ABS(p.y - at_first.y);
+        const row_t *r = dx > 14 && dx > 2 * dy ? row_of(e) : NULL;
+        if (filter_of(r) >= 0) {
+            s.swiped = (int)(r->is.g - s.tops) + 1;
+            s.was_held = true;                               /* no tap */
+            lv_obj_set_scrollable(s.box, false);
+            lv_anim_delete(r->o, slide);                     /* still on its way back from the last time */
+        }
+    }
+    if (s.swiped) {
+        const group_t *g = &s.tops[s.swiped - 1];
+        if (c == LV_EVENT_PRESSING) { s.swiped_x = p.x - at_first.x; push(); return; }
+        if (c == LV_EVENT_LONG_PRESSED) return;
+        const int32_t x = s.swiped_x;
+        const int which = g->from;
+        s.swiped_x = 0;
+        push();                                              /* as it was, and it glides back */
+        let_go();
+        if (c == LV_EVENT_RELEASED && LV_ABS(x) > FAR) { take_out(which); return; }
+        for (int n = 0; n < ROWS; n++) if (s.row[n].used && s.row[n].is.g == g) {
+            slide(s.row[n].o, x);
+            lv_anim_t a;
+            lv_anim_init(&a);
+            lv_anim_set_var(&a, s.row[n].o);
+            lv_anim_set_exec_cb(&a, slide);
+            lv_anim_set_values(&a, x, 0);
+            lv_anim_set_duration(&a, 160);
+            lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+            lv_anim_start(&a);
+        }
+        return;
+    }
     if (c == LV_EVENT_LONG_PRESSED) {
         row_t *r = row_of(e);
         if (!r || !r->is.g->top || s.ntops < 2) return;
@@ -2123,7 +2169,13 @@ static void take_answer(void)
             break;
         case J_TOP:
             g->there = true;
-            if (j->count) { g->song = j->head[0].song; memcpy(g->covers, j->head[0].covers, sizeof g->covers); }
+            if (j->count) {                                  /* whoever has a song together with this one is there, too */
+                uint32_t k = 0;
+                while (k < j->count && (!j->head[k].term.text || strcasecmp(j->head[k].term.text, g->term.text))) k++;
+                if (k == j->count) for (uint32_t i = k = 0; i < j->count; i++) if (j->head[i].songs > j->head[k].songs) k = i;
+                g->song = j->head[k].song;
+                memcpy(g->covers, j->head[k].covers, sizeof g->covers);
+            }
             redo(g, true, 0);
             break;
         case J_PARTS: {
@@ -2372,13 +2424,14 @@ lv_obj_t *ui_find_create(void)
     up_button(b, 6, 4, 46, 44, LV_SYMBOL_PREV, NULL, on_key, (void *)(intptr_t)TD_KEY_REW);
     up_button(b, 56, 4, 54, 44, LV_SYMBOL_PLAY, &s.play_l, on_key, (void *)(intptr_t)TD_KEY_TOGGLE);
     up_button(b, 114, 4, 46, 44, LV_SYMBOL_NEXT, NULL, on_key, (void *)(intptr_t)TD_KEY_FF);
-    s.title = up_text(b, 168, 7, FW - 304, F14, C_TEXT, "");
-    s.who = up_text(b, 168, 28, FW - 304, F14, C_MUTED, "");
-    s.letter = up_button(b, FW - 130, 4, 48, 44, "", &s.letter_l, on_letter, NULL);
+    s.title = up_text(b, 168, 7, FW - 328, F14, C_TEXT, "");
+    s.who = up_text(b, 168, 28, FW - 328, F14, C_MUTED, "");
+    s.letter = up_button(b, FW - 154, 4, 72, 44, "", &s.letter_l, on_letter, NULL);      /* what sounds like this part */
+    lv_obj_align(kind_icon(s.letter, FK_LIKE, NULL, C_AMBER), LV_ALIGN_LEFT_MID, 9, 0);
     lv_obj_set_style_text_font(s.letter_l, F20, 0);
-    lv_obj_align(s.letter_l, LV_ALIGN_CENTER, -4, 0);
+    lv_obj_align(s.letter_l, LV_ALIGN_CENTER, 9, 0);
     s.letter_up = up_text(s.letter, 0, 0, 0, F14, C_AMBER, "");
-    lv_obj_align(s.letter_up, LV_ALIGN_CENTER, 12, -7);
+    lv_obj_align(s.letter_up, LV_ALIGN_CENTER, 25, -7);
     lv_obj_set_hidden(s.letter, true);
     lv_obj_t *m = up_button(b, FW - 78, 4, 72, 44, "", NULL, on_mode, NULL);
     s.mode_s = up_text(m, 11, 13, 0, F14, C_LINE, LV_SYMBOL_SHUFFLE);

@@ -1,4 +1,4 @@
-/* Tape Deck for the iPhone: the display, the finger, the phone's battery. The deck runs in threads of its own, app_main() as on
+/* Tape Deck for the iPhone: the display, the finger. The deck runs in threads of its own, app_main() as on
  * the board. What the phone's screen is longer than the board's, the deck's pages use. */
 #import <CoreSpotlight/CoreSpotlight.h>
 #import <AVKit/AVKit.h>
@@ -333,21 +333,8 @@ void ios_volume(float v)
     });
 }
 
-/* The phone's battery, for the sign in the corner. To the deck it is plugged in: iOS decides when the phone sleeps. */
-static _Atomic int s_percent = -1;
-static _Atomic bool s_charging;
-static void read_battery(void)
-{
-    UIDevice *d = UIDevice.currentDevice;
-    s_percent = d.batteryLevel < 0 ? -1 : (int)lroundf(d.batteryLevel * 100);
-    s_charging = d.batteryState == UIDeviceBatteryStateCharging;
-}
-bool board_battery_read(board_battery_t *o)
-{
-    if (s_percent < 0) return false;
-    *o = (board_battery_t){ .percent = (uint8_t)s_percent, .charging = s_charging };
-    return true;
-}
+/* No sign of the battery: iOS shows it itself. To the deck the phone is plugged in: iOS decides when it sleeps */
+bool board_battery_read(board_battery_t *o) { (void)o; return false; }
 
 /* ---- start ---- */
 @interface Scene : UIResponder <UIWindowSceneDelegate>
@@ -439,11 +426,7 @@ void ios_deck_start(void) { dispatch_async(dispatch_get_main_queue(), ^{ start_d
 - (UIInterfaceOrientationMask)application:(UIApplication *)a supportedInterfaceOrientationsForWindow:(UIWindow *)w { return UIInterfaceOrientationMaskLandscape | UIInterfaceOrientationMaskPortrait; }
 - (BOOL)application:(UIApplication *)a didFinishLaunchingWithOptions:(NSDictionary *)o
 {
-    UIDevice.currentDevice.batteryMonitoringEnabled = YES;
-    for (NSString *n in @[UIDeviceBatteryLevelDidChangeNotification, UIDeviceBatteryStateDidChangeNotification])
-        [NSNotificationCenter.defaultCenter addObserverForName:n object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { read_battery(); }];
     [NSNotificationCenter.defaultCenter addObserverForName:NSSystemTimeZoneDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *m) { (void)m; if (mac_ready) mac_zone_look(); }];
-    read_battery();
     if (o[UIApplicationLaunchOptionsBluetoothCentralsKey]) { s_for_a_board = true; near_away(true); start_deck(); }
     return YES;
 }
