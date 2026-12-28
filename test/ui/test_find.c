@@ -1,6 +1,7 @@
 /* The search screen over 260 songs whose sounds are known: filters, headings, a list without an end, parts, what was opened stays so, playing */
 #include "pages.h"
 #include "lib/filters.h"
+#include "lib/finder.h"
 #include "lib/fits.h"
 #include "lib/sounds.h"
 #include "lib/tags.h"
@@ -73,7 +74,7 @@ static void change(const char *head)
     tap(s_w - 32, a.y2); answers(); OK(sees("REMOVE")); lv_obj_t *b = seen("Filter ", 0, false); if (!b) b = seen("Change...", 0, false); NEED(b); lv_obj_get_coords(b, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); answers();
 }
 /* the heading in the list, not the header at the top of the same name */
-static void tap_heading(const char *t) { lv_refr_now(NULL); lv_obj_t *o, *low = NULL; lv_area_t a, b; for (int i = 0; (o = seen(t, i, true)); i++) { lv_obj_get_coords(o, &a); if (low) lv_obj_get_coords(low, &b); if (a.y1 < s_h - 70 && (!low || a.y1 > b.y1)) low = o; } NEED(low); tap_on(low); }
+static void tap_heading(const char *t) { lv_refr_now(NULL); lv_obj_t *o, *low = NULL; lv_area_t a, b; for (int i = 0; (o = seen(t, i, true)); i++) { lv_obj_get_coords(o, &a); if (low) lv_obj_get_coords(low, &b); if (a.y1 < s_h - 70 && (!low || a.y1 > b.y1)) low = o; } if (!low) shot("fail"); NEED(low); tap_on(low); }
 static void swipe_by(int dy) { down(240, dy < 0 ? 600 : 220); for (int i = 1; i <= 10; i++) { s_at.y = (dy < 0 ? 600 : 220) + dy * i / 10; run(20); } run(60); up(); run(100); }
 static void tap_play(void)                                   /* of the first header, under the filters: the list goes back to its start */
 {
@@ -275,6 +276,8 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); add("Album", NULL); shot("search_keys");
     OK(sees("Record 00") && sees("Record 01") && !sees("Record 02")); KEY_OF("tune 00"); OK(l->n == 10); KEY_OF("Albums"); OK(l->n == 12); KEY_OF("Record 01"); OK(l->n == 6);
     tap_heading("Record 01"); answers(); OK(sees("Tune 011")); tap_key("Tune 007"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 12);
+    /* a heading is like a filter: a song that is started in one is followed by what else is in it, and no more */
+    { tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); KEY_OF("Soul"); const uint32_t soul = l->n; OK(soul > 100 && soul < 160); plays(s_first, "Tune 000"); tap_heading("Soul"); answers(); run(1500); tap_heading("Record 00"); answers(); tap_key("Tune 001"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == s_first + 1 && l->n == soul); plays(s_first + 223, "Tune 223"); answers(); }
     /* albums by words: each has its heading, also inside those of a group by, where only the songs that fit play */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); NEED(type_in(lv_screen_active(), "record 0")); run(300); tap(435, s_h - 35); answers(); run(300); shot("search_album_words");
     OK(sees("Record 00") && sees("Record 01")); tap_heading("Record 00"); answers(); OK(sees("Tune 000") && !sees("Tune 006"));
@@ -346,7 +349,21 @@ int main(int n_, char **v_)
     swipe_by(-60); run(1500); OK(seen("Tune 020", 1, true)); plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(seen("Tune 100", 1, true));       /* moved, but still in view */
     plays(s_first + 20, "Tune 020"); answers(); run(1500); OK(seen("Tune 020", 1, true));
     swipe_by(-250); swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
-    tap_text("NEW"); answers(); add("Tempo", NULL); swipe_by(260); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true));
+    /* with other filters it is gray and does nothing; back in the search it plays from it works again */
+    { const lv_color_t was = lv_obj_get_style_text_color(seen(LV_SYMBOL_GPS, 0, false), 0);
+      tap_text("NEW"); answers(); add("Tempo", NULL); shot("search_follow_gray"); OK(!lv_color_eq(lv_obj_get_style_text_color(seen(LV_SYMBOL_GPS, 0, false), 0), was)); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(sees("Tempo") && !seen("Tune 021", 1, true));
+      tap(159, 24); run(250); tap_nth("Newest first", 0); answers(); swipe_by(260); run(1500); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true)); }
+    /* a song that stands under several headings is followed in the one it was started in, though it is under a closed one over that, too */
+    { finder_t *fi = finder_open(TD_ROOT); NEED(fi); uint32_t hn, m, other, x = LIB_NONE, y = LIB_NONE; find_head_t *h = finder_heads(fi, NULL, 0, FK_GROUP, &hn); NEED(h); uint32_t b = 1, a = 0;
+      for (; b < hn && b < 7 && x == LIB_NONE; b++) { uint32_t *id = finder_songs(fi, &h[b].term, 1, &m); NEED(id);
+        for (a = 0; m > 2 && !h[b].term.other && a < b && x == LIB_NONE; a++) { uint32_t *up = finder_songs(fi, &h[a].term, 1, &other); for (uint32_t i = 0; up && i < other; i++) if (up[i] == id[0]) { x = id[0]; y = id[1]; } free(up); if (x != LIB_NONE) break; }
+        free(id); if (x != LIB_NONE) break; }
+      NEED(x != LIB_NONE); char tx[LIB_TITLE_MAX], ty[LIB_TITLE_MAX]; library_title(x, tx); library_title(y, ty); printf("find: %s is under %s and %s\n", tx, h[a].term.text, h[b].term.text);
+      tap_text("NEW"); answers(); add("Sound group", NULL); tap_heading(h[b].term.text); answers(); tap_text(tx); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == x && l->n == h[b].songs);
+      plays(x, tx); answers(); run(1500); shot("search_follow_here"); OK(lit(tx) && !lit(h[a].term.text) && !lit(h[b].term.text)); plays(y, ty); answers(); run(1500); OK(lit(ty) && !lit(tx) && !lit(h[a].term.text));
+      tap_heading(h[b].term.text); answers(); run(1500); OK(lit(h[b].term.text) && !lit(h[a].term.text));      /* closed, it stands for it */
+      finder_heads_free(h, hn); finder_close(fi); }
+    plays(s_first + 21, "Tune 021"); answers();
 
     /* ---- the parts of the song that plays go along sideways, unless it was switched off; the button for how deep goes round */
     tap_text("NEW"); answers(); add("Order by plays", NULL); OK(!box("B", false));
