@@ -11,6 +11,10 @@
 - **Recording:** the microphone is recorded only after you press REC. The recording is a file on your device and goes nowhere by itself.
 - **Recognizing music in the room:** after you tap the ear, Tape Deck listens and compares what it hears with the songs in your own library. That is done on the device. The sound isn't kept and isn't sent to anybody. What was recognized is told to nobody either, except that the lyrics of a song that has no timed ones are looked for on LRCLIB, as in the table below. The song's name goes into the history on your device.
 
+## Siri and the phone's search
+
+So that you can ask Siri for your music or find it in the iPhone's search, the iPhone app tells iOS the names of the artists, albums, tapes, radio stations and songs you have, and what begins to play. This goes to iOS on the device and nowhere else; Tape Deck sends none of it to Apple or to anybody. What you say to Siri is handled by Apple under its own privacy policy.
+
 ## The camera
 
 On the iPhone and the Mac it is used only while you scan the QR code of your Tape Deck group or of a board that joins it. No picture is kept.

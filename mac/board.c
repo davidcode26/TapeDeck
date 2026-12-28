@@ -292,9 +292,10 @@ esp_err_t board_display_start(void)
     s_lock = xSemaphoreCreateRecursiveMutex();
     lv_init();
     lv_tick_set_cb(now);
-    s_disp = lv_display_create(UI_W, 480);
+    /* upright from the first picture on, as the deck's first screen is (ui_init): one that lies would have the iPhone start lying and then turn */
+    s_disp = lv_display_create(UI_UP_W, UI_UP_H);
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)(UI_W * 480 * 2), LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], (uint32_t)(UI_UP_W * UI_UP_H * 2), LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(s_disp, flush);
     lv_indev_t *i = lv_indev_create();
     lv_indev_set_type(i, LV_INDEV_TYPE_POINTER);

@@ -598,6 +598,8 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - It plays, listens to your songs to find their parts and what they sound like, hears with the ear which song is on in the room, and shares what it knows with the other devices of your group.
 - **Not in it:** the deck with its cassette, recording of any kind, the radio, music servers, the workbench, the history's pages, the clock, and looking for covers on the internet. Music players outside your group can't play your songs.
 - **Lyrics** are looked for on LRCLIB only by the ear, for the song it hears. There is no **FIND LYRICS**.
+- **What you play is still written down,** though the history's pages are gone: *Order by plays* needs it. It stays in the app and in your group.
+- **Siri** knows the library, but neither *Record* nor radio stations.
 
 In the code all of that is behind `TD_STORE`. `STORE=1 sh test/ui/run.sh` tries its screens.
 
@@ -660,6 +662,8 @@ The cable is only for the first time. After that the command finds the phone ove
 - **In the car:** CarPlay's *Now Playing* shows the song, with play, pause and skip. To start the music without touching the phone, say to Siri *Start Tape Deck*, which goes on with what you
   heard last, or *Find music in Tape Deck*; Siri asks what, and an artist, an album, a tape or a song will do. The deck needn't be open. Both are in the Shortcuts app too, so that an automation can start the music when CarPlay connects.
   A screen of its own in CarPlay needs Apple's leave.
+- **Siri:** say the app's name with it. *Start Tape Deck* (or *Resume*, *Play*, *Continue*) goes on with what you heard last; *Stop Tape Deck* stops. *Next song in Tape Deck* and *Previous song in Tape Deck* skip. *Find music in Tape Deck* asks what, and plays an artist, an album, a tape or a song. *Play something in Tape Deck*, *Shuffle Tape Deck* or *Play my favorites in Tape Deck* plays the songs you played most, in any order. *What's playing in Tape Deck* says the song that plays, or the one that is heard in the room. *Record with Tape Deck* records from the microphones, and a saved radio station can be asked for by its name; neither is in the app for the App Store. With iOS 27 Siri also takes *play* and the name of an artist, an album, a tape or a song, and *add this song to the tape Summer*. All of these are in the Shortcuts app as well.
+  For that the app tells iOS the names of what you have, and what begins to play. It stays on the iPhone, in iOS's own index, where the phone's search finds your artists, albums and tapes too; Tape Deck sends it to nobody.
   With iOS 26 the lock screen's large picture is the cover with the cassette before it, its reels turning: a loop of 4 seconds that iOS plays by itself. While paused they stand still. The deck's own screen is off while the app isn't in front.
 - **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
 - **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
