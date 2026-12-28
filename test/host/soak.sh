@@ -83,4 +83,9 @@ i=0
 while [ $i -lt 20 ]; do "$OUT/a/jobs" crash $(( (i * 7) % 25 + 1 )) > "$OUT/crash.log" 2>&1 || { cat "$OUT/crash.log"; exit 1; }; i=$((i + 1)); done
 "$OUT/a/jobs" doomed > "$OUT/finish.log" 2>&1 || { tail -20 "$OUT/finish.log"; exit 1; }
 tail -1 "$OUT/finish.log"
+echo "== the same, killed when its old list was gone and the new one didn't have its name yet"
+rm -rf "$OUT/a/card"; "$OUT/a/jobs" doom 200 > /dev/null 2>&1
+mv "$OUT/a/card/.jobs/tape1.m3u8" "$OUT/a/card/.jobs/tape1.m3u8.tmp"
+"$OUT/a/jobs" doomed > "$OUT/finish.log" 2>&1 || { tail -20 "$OUT/finish.log"; exit 1; }
+tail -1 "$OUT/finish.log"
 echo "SOAK PASSED"
