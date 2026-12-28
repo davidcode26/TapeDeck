@@ -47,6 +47,23 @@ jobs:
           CC: ${{ matrix.cc }}
         run: sh components/soundcategories/test/run.sh "$RUNNER_TEMP/soundcategories"
 
+  perf:
+    name: How fast the search is, over 39,000 made-up songs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Make the library and ask
+        run: sh test/perf/run.sh 39000 "$RUNNER_TEMP/perf"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: search-perf
+          path: ${{ runner.temp }}/perf/perf.csv
+          retention-days: 30
+
   firmware:
     name: Firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
