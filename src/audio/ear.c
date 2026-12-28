@@ -1,7 +1,6 @@
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
-#include "app/awake.h"
 #include "app/disk.h"
 #include "app/power.h"
 #include "audio/mic.h"
@@ -73,6 +72,10 @@ typedef struct { float v[TONES]; float level; } value_t;
 static struct { tones_t *t; float sum; uint32_t n; _Atomic uint32_t lost, sent; } m;
 static QueueHandle_t s_q;
 static _Atomic bool s_on;
+static _Atomic ear_now_t s_asked;
+void ear_ask(bool on) { s_asked = on ? EAR_ON : EAR_OFF; }
+ear_now_t ear_asked(void) { return s_asked; }
+static void ask_ends(ear_now_t how) { ear_now_t was = EAR_ON; atomic_compare_exchange_strong(&s_asked, &was, how); }
 
 static void on_tones(void *arg, uint32_t n, const float v[TONES])
 {
@@ -95,6 +98,7 @@ typedef enum { IDLE, SEARCH } phase_t;
 static struct {
     phase_t       phase;
     uint32_t      now;                      /* values since the microphones went on */
+    bool          sound;                    /* there was any */
     uint32_t      loud, still, from, wait_until;      /* loud: values since it was silent; still: silent ones since then */
     int           part;                     /* steps heard at the last block, 0: none yet */
     int           old, looked;              /* steps heard before the search began, and since then, when songs were picked last */
@@ -589,6 +593,8 @@ static void heard(const value_t *x)
     why_not(x);
     memcpy(e.late[e.now % LATE], x->v, sizeof e.late[0]);
     e.now++;
+    if (x->level > 0) e.sound = true;
+    else if (!e.sound && e.now == SECS(3)) ask_ends(EAR_NO_SOUND);        /* nothing at all, not even hiss: the app may not use the microphone */
     if (x->level >= EAR_QUIET) { e.loud++; e.still = 0; }
     else if (e.loud && ++e.still <= GONE) e.loud++;          /* a pause */
     else { e.loud = 0; if (e.phase == SEARCH) idle(0); }
@@ -643,20 +649,16 @@ static bool idles(void) { const deck_state_t s = app_state_get(); return s == DE
 
 static bool wanted(void)
 {
-    const deck_settings_t *c = app_settings();
-    bool want = c->history && idles() && prints_count();        /* who has the deck write down what they listen to has it listen */
-#ifdef EAR_KEEPS_AWAKE
-    /* In a car (CarPlay) it doesn't listen: "Hey Siri" isn't heard while an app has the microphones, and there it is what one has */
-    extern bool ios_in_car(void);           /* ios/devices.m */
-    if (ios_in_car()) want = false;
-#endif
-#ifdef EAR_KEEPS_AWAKE                      /* the iPhone app: whoever switches it on wants it with the screen locked, too. The deck's battery is for music */
-    static awake_t *awake;
-    awake_keep(&awake, "listening", want);
-#endif
-    return want && !power_rest();
+    bool want = false;
+    if (s_asked == EAR_ON) {
+        if (!(idles() || (app_state_get() == DECK_PAUSED && !spk_out_running())) || power_rest()) ask_ends(EAR_OFF);
+        else if (!prints_count()) ask_ends(EAR_NO_PRINTS);
+        else want = true;
+    }
+    return want;
 }
 
+static void nap(int ms) { for (; ms > 0 && s_asked != EAR_ON; ms -= 100) vTaskDelay(pdMS_TO_TICKS(100)); vTaskDelay(pdMS_TO_TICKS(100)); }      /* the button has it look at once */
 static void ear_task(void *arg)
 {
     (void)arg;
@@ -664,11 +666,11 @@ static void ear_task(void *arg)
     disk_back();
     for (;;) {
         if (!s_on) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            if (wanted() && !start()) vTaskDelay(pdMS_TO_TICKS(10000));
+            nap(1000);
+            if (wanted() && !start()) { ask_ends(EAR_NO_SOUND); nap(10000); }
             continue;
         }
-        if (!mic_ear_on() || !wanted()) { stop(); vTaskDelay(pdMS_TO_TICKS(3000)); continue; }      /* somebody took them: he comes first */
+        if (!mic_ear_on() || !wanted()) { stop(); nap(3000); continue; }      /* somebody took them: he comes first */
         if (m.lost) { ESP_LOGW(TAG, "the search was too slow"); m.lost = 0; if (e.phase != IDLE) idle(0); }
         const bool more = look_on();
         if (xQueueReceive(s_q, &x, more ? 0 : pdMS_TO_TICKS(TICK_MS)) == pdTRUE) heard(&x);

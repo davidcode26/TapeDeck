@@ -68,19 +68,6 @@ static void *held(void *arg)
     return arg;
 }
 
-/* The sound goes to a car's CarPlay, or comes from it. A car that is only a Bluetooth speaker can't be told from any other one */
-static _Atomic bool s_car;
-bool ios_in_car(void);
-bool ios_in_car(void) { return s_car; }
-static void look_for_car(void)
-{
-    AVAudioSessionRouteDescription *r = AVAudioSession.sharedInstance.currentRoute;
-    bool car = false;
-    for (AVAudioSessionPortDescription *p in [r.outputs arrayByAddingObjectsFromArray:r.inputs]) if ([p.portType isEqualToString:AVAudioSessionPortCarAudio]) car = true;
-    if (car != s_car) ESP_LOGI(TAG, "%s", car ? "in a car: it doesn't listen for music there, so that \"Hey Siri\" is heard" : "out of the car");
-    s_car = car;
-}
-
 static void pause_deck(void) { if (app_state_get() == DECK_PLAYING) td_key(TD_KEY_PAUSE, false); }
 void ios_devices_start(void)
 {
@@ -92,9 +79,7 @@ void ios_devices_start(void)
     }];
     [c addObserverForName:AVAudioSessionRouteChangeNotification object:nil queue:nil usingBlock:^(NSNotification *n) {       /* pulled out: not on to the loudspeaker */
         if ([n.userInfo[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue] == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) pause_deck();
-        look_for_car();
     }];
-    look_for_car();
     [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { ios_mic_may++; }];
     dispatch_async(dispatch_get_main_queue(), ^{ if (!ios_mic_may && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) ios_mic_may++; });
     for (NSNotificationName n in @[UIApplicationDidEnterBackgroundNotification, UIApplicationWillEnterForegroundNotification, AVAudioSessionMediaServicesWereLostNotification,

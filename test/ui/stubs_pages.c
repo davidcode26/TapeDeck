@@ -5,6 +5,9 @@
 _Bool s_reach = 1;                                     /* the other Tape Decks are here */
 _Bool decks_reach(uint32_t id); _Bool decks_reach(uint32_t id) { (void)id; return s_reach; }
 NOTHING(decks_song)
+int s_ear;                                             /* the ear button */
+void ear_ask(_Bool on); void ear_ask(_Bool on) { s_ear = on; }
+int ear_asked(void); int ear_asked(void) { return s_ear; }
 NOTHING(board_backlight)
 NOTHING(board_display_lock)
 NOTHING(board_display_unlock)

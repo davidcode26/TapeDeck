@@ -1,5 +1,6 @@
 #include "ui/ui_find.h"
 #include "ui/ui_icons.h"
+#include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "esp_heap_caps.h"
@@ -95,6 +96,7 @@ typedef struct { item_kind_t kind; group_t *g; uint32_t i; int32_t y, h; } item_
 typedef struct {
     item_t    is;
     lv_obj_t *o, *pic, *boxes;
+    lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
     bool      used, stays, wait, plays, redo;
@@ -124,7 +126,7 @@ typedef struct {
 
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
-    lv_obj_t *tool[3], *follow_l;                            /* new, follow, deeper */
+    lv_obj_t *tool[3], *follow_l, *ear_i;                    /* new, follow or the ear, deeper */
     lv_obj_t *title, *who, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
@@ -149,7 +151,11 @@ static struct {
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
     bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
-    uint32_t  song, pos; bool playing;                       /* what plays */
+    uint32_t  song, pos, dur; bool playing, waits;           /* what plays, or is on in the room */
+    struct { uint32_t song, pos, dur; } own;                 /* near: what is in the player meanwhile */
+    bool      near, placed, unfold;                          /* near: `song` is on in the room. placed: `pos` is known, and near_at is when it was 0. unfold: the headings over it are to be opened */
+    uint32_t  near_at;
+    ear_now_t ear;                                           /* as it was last shown */
     find_part_t *part; int parts; uint32_t part_of;
     struct { bool on; find_term_t t[TERMS]; int n; uint32_t first, ms, *mine, mines; bool only; } play;
 
@@ -840,7 +846,7 @@ static void play_song(const group_t *g, uint32_t i, uint32_t ms, bool jump)
     const uint32_t id = g->id[i] & ~FIND_OUT;
     starts_in(g);
     go_along();
-    if (id == s.song) {                                      /* it plays: on to that part */
+    if (id == (s.near ? s.own.song : s.song)) {              /* it plays: on to that part */
         s.hunt = true;
         if (jump) td_post(TD_EVT_UI_SEEK, &ms, sizeof ms);
         if (!s.playing) td_key(TD_KEY_PLAY, false);
@@ -1116,7 +1122,6 @@ static int32_t make_song(row_t *r, int x, int w)
     for (int i = 0; i < s.now.n; i++) filtered |= s.now.t[i].text != NULL;
     for (const group_t *k = g; !g->top && k && k != &s.root; k = k->up) filtered |= k->term.kind != FK_ALBUM && k->term.kind != FK_COPY;       /* a heading it stands under is something to fit, too */
     r->o = up_box(s.box, x, 0, w, ROW_H - 4, C_ROW, 6);
-    lv_obj_set_style_bg_color(r->o, C_PLAYS, LV_STATE_CHECKED);
     r->cover[0] = r->id;
     r->cover[1] = LIB_NONE;
     play_place(r, 5, cover, PK_SONG, on_play);
@@ -1175,6 +1180,7 @@ static group_t *seen_song(group_t *g, uint32_t *at)
 }
 static bool from_here(void)                                  /* what plays was started in the search that is there now */
 {
+    if (s.near) return false;
     bool same = s.has_from && s.from.n == s.now.n;
     for (int i = 0; same && i < s.now.n; i++) same = finder_same(&s.from.t[i], &s.now.t[i]);
     return same;
@@ -1245,6 +1251,18 @@ static void now_plays(row_t *r)                              /* the song that pl
         r->plays = g && in == UINT32_MAX && (g == r->is.g || (g == &s.root && r->is.g == &s.tops[s.ntops - 1]));       /* all are closed: the last header stands for them */
     } else r->plays = false;
     lv_obj_set_state(r->o, LV_STATE_CHECKED, r->plays);
+    if (r->is.kind == I_SONG && (r->plays || r->bar)) {
+        if (!r->bar) {
+            r->bar = up_box(r->o, 0, 0, 1, 1, C_PLAYS, 6);
+            lv_obj_set_height(r->bar, lv_pct(100));
+            lv_obj_move_background(r->bar);
+        }
+        lv_obj_set_hidden(r->bar, !r->plays);
+        const int32_t all = lv_obj_get_style_width(r->o, 0), least = 6;           /* there is a little of it at once, or nobody would see which one it is */
+        int32_t w = s.near && !s.placed ? least : !s.dur ? all : (int32_t)((uint64_t)all * s.pos / s.dur);
+        w = w < least ? least : w > all ? all : w;
+        if (w != r->bar_w) { r->bar_w = w; lv_obj_set_width(r->bar, w); }
+    }
     const drop_t *d = r->boxes ? drop_at(r->is.g, r->is.i) : NULL;
     if (!d || !d->parts) return;
     const int at = r->plays ? part_at(d->part, d->parts, s.pos) : -1;
@@ -1986,9 +2004,37 @@ static void on_fresh(lv_event_t *e) { search(NULL, 0, 0); on_add(e); }          
 static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
 
 /* ---- the filters over the list ---- */
+static bool rests(void) { return !s.playing && !s.waits; }
+static void tool_look(void)                                  /* the button beside NEW: while nothing plays it is an ear */
+{
+    const bool ear = rests();
+    const bool on = ear ? s.ear == EAR_ON : s.follow;
+    up_lit(s.tool[1], s.follow_l, on);
+    lv_obj_set_hidden(s.follow_l, ear);
+    lv_obj_set_hidden(s.ear_i, !ear);
+    lv_obj_set_style_image_recolor(s.ear_i, on ? C_FACE : C_AMBER, 0);
+    const bool gray = !ear && s.has_from && !from_here();    /* it plays from another search: there is nothing to follow in this one */
+    if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
+    lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
+}
+static void ear_look(void)
+{
+    const ear_now_t now = ear_asked();
+    if (now == s.ear) return;
+    s.ear = now;
+    tool_look();
+    if (now == EAR_ON) ui_find_note("Listening. A song that you have opens in the list");
+#ifdef TD_ON_A_PHONE
+    if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent. Is it allowed in the iPhone's settings?");
+#else
+    if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent, or can't be used");
+#endif
+    if (now == EAR_NO_PRINTS) ui_find_note("No song has an audio print yet, so none can be recognized");
+}
 static void on_follow(lv_event_t *e)
 {
     (void)e;
+    if (rests()) { ear_ask(ear_asked() != EAR_ON); ear_look(); return; }
     s.rebar = true;
     if (s.follow) { s.follow = false; return; }
     if (s.song == LIB_NONE) return;
@@ -2042,10 +2088,7 @@ static void bar(void)
     }
     lv_obj_set_hidden(s.back, !s.olds);
     for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], i ? s.none : blank());
-    up_lit(s.tool[1], s.follow_l, s.follow);
-    const bool gray = s.has_from && !from_here();            /* it plays from another search: there is nothing to follow in this one */
-    if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
-    lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
+    tool_look();
     s.dirty = true;
 }
 
@@ -2069,7 +2112,7 @@ static void on_letter(lv_event_t *e)                         /* songs with a par
 static void letter(void)
 {
     char l[4] = "", up[4] = "";
-    const int k = s.part && s.part_of == s.song ? part_at(s.part, s.parts, s.pos) : -1;
+    const int k = s.part && s.part_of == s.song && !s.near ? part_at(s.part, s.parts, s.pos) : -1;       /* of what the player has */
     if (k >= 0) finder_letter(&s.part[k].p, l, up);
     lv_obj_set_hidden(s.letter, k < 0);
     ui_label(s.letter_l, l);
@@ -2116,12 +2159,20 @@ static void rather(const group_t *g)
         if (go ? k->open && k->key != key && !named(k->term.kind) : key && k->key == key) s.job.firsts += finder_copy(&s.job.first_of[s.job.firsts], &k->term);
     }
 }
-static void hunt(void)                                       /* for the song that plays, down from heading to heading, as far as they are open */
+static void unfold(group_t *g)
+{
+    g->open = true;
+    if (g != &s.root) flip(g->key, LIB_NONE, 0, true);
+    grown(g);
+    redo_all();
+}
+static void hunt(void)                                       /* for the song that plays, down from heading to heading, as far as they are open. For one in the room they are opened */
 {
     group_t *g = &s.root;
     uint32_t at;
+    if (s.unfold && s.song != LIB_NONE && !g->open) unfold(g);
     while (s.song != LIB_NONE && g->open && !seen_home(&at)) {
-        if (!g->there) { if (!s.follow) break; look_into(g); return; }        /* else when it comes into view */
+        if (!g->there) { if (!s.follow && !s.unfold) break; look_into(g); return; }        /* else when it comes into view */
         if (leaf(g) || (g != &s.root && g->term.kind == FK_COPY)) break;
         if (g->under_of != s.song + 1) {
             find_term_t t[TERMS + 1];
@@ -2135,10 +2186,18 @@ static void hunt(void)                                       /* for the song tha
         }
         if (g->under < 0) break;
         g = &g->kid[g->under];
+        if (s.unfold && !g->open) unfold(g);
+    }
+    const bool show = s.unfold;
+    s.unfold = false;
+    if (show && !seen_home(&at) && !blank()) {               /* this search doesn't have it: then all songs */
+        search(NULL, 0, 0);
+        s.unfold = true;
+        return;
     }
     s.hunt = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
-    if (s.follow && !s.by_hand) s.reveal = true;
+    if ((s.follow || show) && !s.by_hand) s.reveal = true;
 }
 static void ask_next(void)
 {
@@ -2189,7 +2248,7 @@ static void ask_next(void)
             return;
         }
     }
-    if (s.song != LIB_NONE && s.part_of != s.song) { ask(J_PARTS, NULL, 0); s.job.id = s.song; off(); }
+    if (s.song != LIB_NONE && !s.near && s.part_of != s.song) { ask(J_PARTS, NULL, 0); s.job.id = s.song; off(); }
 }
 static void kids_of(group_t *g, job_t *j)
 {
@@ -2346,6 +2405,7 @@ static void forget(group_t *g, uint32_t id)
         d->part_there = d->about_there = false;
     }
 }
+static void near_goes_on(void);
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
@@ -2373,6 +2433,8 @@ static void on_timer(lv_timer_t *t)
     if (s.active && !here && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need */
     if (here) { s.active = true; s.away = 0; }
     if (here) {
+        ear_look();
+        near_goes_on();
         bury();
         if (s.none && !none()) s.rebar = true;               /* the first songs */
         if (s.rebar) bar();
@@ -2403,11 +2465,60 @@ void ui_find_keys(void)                                      /* the phone's keyb
     lv_obj_update_layout(s.list.box);
     up_list_set(&s.list, s.list.n);
 }
-void ui_find_now(const char *title, const char *artist, uint32_t id)
+static void show_pos(void) { for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_SONG && s.row[i].plays) now_plays(&s.row[i]); }
+static void near_over(void)                                  /* what the player has is shown again. The list stays where it is */
+{
+    if (!s.near) return;
+    s.near = s.placed = s.unfold = false;
+    s.song = s.own.song;
+    s.pos = s.own.pos;
+    s.dur = s.own.dur;
+    s.by_hand = s.hunt = true;
+    letter();
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
+}
+void ui_find_heard(const char *title, uint32_t id)
+{
+    if (!s.scr) return;
+    if (!title) { near_over(); return; }
+    if (!s.near) { s.own.song = s.song; s.own.pos = s.pos; s.own.dur = s.dur; }
+    lib_track_t *t = malloc(sizeof *t);
+    s.dur = t && library_get(id, t) ? t->duration_ms : 0;
+    free(t);
+    s.near = true;
+    s.placed = false;
+    s.song = id;
+    s.pos = 0;
+    s.by_hand = false;
+    s.hunt = true;
+    s.unfold = true;
+    letter();
+    for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
+}
+void ui_find_heard_at(uint32_t ms)
+{
+    if (!s.scr || !s.near) return;
+    s.placed = true;
+    s.near_at = lv_tick_get() - ms;
+    s.pos = ms;
+    show_pos();
+}
+static void near_goes_on(void)
+{
+    if (!s.near || !s.placed) return;
+    const uint32_t ms = lv_tick_get() - s.near_at;
+    if (ms - s.pos < 250) return;
+    s.pos = ms;
+    show_pos();
+}
+void ui_find_now(const char *title, const char *artist, uint32_t id, uint32_t duration_ms)
 {
     if (!s.scr) return;
     ui_label(s.title, title ? title : "");
     ui_label(s.who, title ? artist : "");
+    if (!title && s.near) { s.own.song = LIB_NONE; return; }                  /* it was stopped, and the room is still heard */
+    near_over();
+    s.dur = duration_ms;
     const bool other = id != s.song;
     s.song = title ? id : LIB_NONE;
     if (!other && title) { if (s.follow && !s.by_hand) s.hunt = true; return; }        /* begun again: the list may be elsewhere */
@@ -2417,19 +2528,23 @@ void ui_find_now(const char *title, const char *artist, uint32_t id)
     s.by_hand = false;
     s.hunt = true;
 }
-void ui_find_playing(bool on)
+void ui_find_playing(bool on, bool waits)
 {
     if (!s.scr) return;
     s.playing = on;
+    s.waits = waits;
+    if (on || waits) near_over();
+    tool_look();
     ui_label(s.play_l, on ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 }
 void ui_find_pos(uint32_t ms)
 {
     if (!s.scr) return;
+    if (s.near) { s.own.pos = ms; return; }
     s.pos = ms;
     if (lv_screen_active() != s.scr) return;
     letter();
-    for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays && s.row[i].boxes) now_plays(&s.row[i]);
+    show_pos();
 }
 void ui_find_library_changed(void) { s.stale = true; }       /* the next question sees it; the list in view stays as it is */
 
@@ -2517,6 +2632,10 @@ lv_obj_t *ui_find_create(void)
     up_funnel(s.tool[0]);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);
     s.tool[1] = up_button(b, 288, 4, 68, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
+    s.ear_i = lv_image_create(s.tool[1]);
+    lv_image_set_src(s.ear_i, &ui_icons[UI_ICON_EAR]);
+    lv_obj_set_style_image_recolor_opa(s.ear_i, LV_OPA_COVER, 0);
+    lv_obj_align(s.ear_i, LV_ALIGN_CENTER, 0, 0);
     s.tool[2] = up_button(b, 362, 4, 68, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
 
     s.prog = up_box(s.scr, 0, FH - PLAY_H - PROG_H, FW, PROG_H, C_BAR, 0);

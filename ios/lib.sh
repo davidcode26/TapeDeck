@@ -48,7 +48,6 @@ libdeck.a: \$(O) \$(LO) \$(OO) \$(VO)
 o/p/audioprints/src/%.o o/p/songparts/src/%.o o/src/lib/tags.o: C += -O3
 # ios/devices.m stands in for these, as mac/devices.c does in the Mac app
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
-o/src/audio/ear.o: C += -DEAR_KEEPS_AWAKE
 o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_IMPORT=ios_import_pick -DTD_IMPORTING=ios_importing
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC

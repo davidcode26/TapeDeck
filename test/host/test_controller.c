@@ -230,6 +230,7 @@ void ui_skipped(int by) { note("skip light %d", by); }
 void ui_flash(const char *m) { note("says %s", m); }
 void ui_heard(const char *m) { note("hears %s", m ? m : "nothing"); }
 void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms) { (void)l; (void)find; note("room at %u", (unsigned)ms); }
+void ui_set_nearby_at(uint32_t ms) { (void)ms; note("heard at"); }
 void ui_set_nearby(const char *title, const char *artist, uint32_t id) { (void)title; (void)artist; (void)id; }
 void ui_show_inputs(void) { note("inputs"); }
 void ui_show_levels(void) { note("levels"); }

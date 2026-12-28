@@ -10,8 +10,10 @@
 
 lv_obj_t *ui_find_create(void);
 void      ui_find_open(void);                        /* just before the screen shows */
-void      ui_find_now(const char *title, const char *artist, uint32_t id);     /* what plays; title NULL: nothing. id LIB_NONE: not a song of the library */
-void      ui_find_playing(bool on);                  /* or paused */
+void      ui_find_now(const char *title, const char *artist, uint32_t id, uint32_t duration_ms);     /* what plays; title NULL: nothing. id LIB_NONE: not a song of the library */
+void      ui_find_playing(bool on, bool waits);      /* neither: paused, or stopped. waits: it will in a moment */
+void      ui_find_heard(const char *title, uint32_t id);       /* this one is on in the room; title NULL: it is over */
+void      ui_find_heard_at(uint32_t ms);             /* and there in it now */
 void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
 void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */

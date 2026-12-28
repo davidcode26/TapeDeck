@@ -59,6 +59,12 @@ static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000
 static void fresh(void) { tap_text("NEW"); answers(); OK(sees("Add a filter")); tap_text("CLOSE"); answers(); OK(!sees("Add a filter")); }     /* it asks for the first filter at once */
 static void put_in(const char *kind) { if (!sees("Add a filter")) tap_text(LV_SYMBOL_PLUS "  ADD"); tap_text(kind); answers(); }
 /* without a value: it only divides, or orders; with one: a tap on its header, and there it is */
+static int32_t played(const char *t)                         /* how far the background of a song goes */
+{
+    lv_refr_now(NULL);
+    for (lv_obj_t *o = seen(t, 0, true); o; o = lv_obj_get_parent(o)) if (lv_obj_has_state(o, LV_STATE_CHECKED)) { lv_obj_t *b = lv_obj_get_child(o, 0); return lv_obj_is_hidden(b) ? 0 : lv_obj_get_width(b); }
+    return -1;
+}
 static bool lit(const char *t)                               /* a row with this text has the background of what plays */
 {
     lv_refr_now(NULL);
@@ -340,6 +346,20 @@ int main(int n_, char **v_)
     tap_nth("Record 16", 0); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16"));
     { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("  -  Length: 0:20"));
     tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
+
+    /* ---- the background of a song goes as far as it has played */
+    tap_nth("Record 16", 0); answers(); plays(s_first + 100, "Tune 100"); ui_set_play_pos(5000); run(200); shot("search_progress"); { const int32_t w = played("Tune 100"); OK(w > 90 && w < 130); }
+    ui_set_play_pos(15000); run(200); { const int32_t w = played("Tune 100"); OK(w > 300 && w < 370); } ui_set_play_pos(0); run(200); { const int32_t w = played("Tune 100"); OK(w > 0 && w < 12); }
+
+    /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
+    { extern int s_ear; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
+      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.")); tap(322, 24); run(200); OK(!s_ear); tap(322, 24); run(200); OK(s_ear == 1);
+      ui_set_nearby("Tune 030", "Crew 02", s_first + 30); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
+      ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }
+      ui_set_nearby(NULL, "", LIB_NONE); run(1000); OK(!lit("Tune 030") && seen("Tune 030", 0, true));      /* over: the list stays */
+      /* a search that doesn't have it: then all songs. And when something plays again it is the arrow, for that song */
+      tap_text("NEW"); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); ui_set_nearby("Tune 200", "Crew 16", s_first + 200); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard_all"); OK(!sees("tune 00") && lit("Tune 200"));
+      s_ear = 2; run(200); OK(sees("The microphone is silent")); s_ear = 0; plays(s_first + 13, "Tune 013"); answers(); OK(sees(LV_SYMBOL_GPS) && !lit("Tune 200")); ui_set_nearby(NULL, "", LIB_NONE); run(6000); add("Tempo", NULL); }
 
     tap_text("NEW"); answers(); add("Newest first", NULL); shot("search_added"); OK(sees("Newest first") && sees("Tune"));
 

@@ -96,7 +96,7 @@ rm -rf "$OUT/copies"
 
 echo "== listening to the room: found, followed, written down"
 for x in address,undefined thread; do
-  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DEAR_KEEPS_AWAKE -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/minimdns/include" \
+  cc -std=gnu11 -O1 -g -fsanitize=$x -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/minimdns/include" \
      "$ROOT/src/audio/ear.c" "$ROOT/src/app/disk.c" "$ROOT/src/lib/prints.c" "$ROOT/components/audioprints/src/print.c" "$ROOT/components/audioprints/src/rough.c" "$ROOT/src/lib/roughs.c" "$ROOT/components/audiofiles/src/bigfile.c" "$ROOT/components/audioprints/src/tones.c" \
      "$HERE/test_ear.c" -o "$OUT/test_ear" -lm
   rm -rf "$OUT/ear"; mkdir -p "$OUT/ear" && "$OUT/test_ear" "$OUT/ear"

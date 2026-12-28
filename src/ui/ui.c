@@ -1616,7 +1616,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     if (u.radio) { static station_t st; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
     ui_history_mark_playing(np->id);
     ui_history_now(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->radio ? LIB_NONE : np->id, false);
-    ui_find_now(np->title[0] ? np->title : np->album, np->artist, np->radio ? LIB_NONE : np->id);
+    ui_find_now(np->title[0] ? np->title : np->album, np->artist, np->radio ? LIB_NONE : np->id, np->duration_ms);
     refresh_state();
     ui_devices_drop_refresh();             /* the list of sources is another one for the radio */
     peek_now();
@@ -1627,8 +1627,8 @@ void ui_set_play_state(td_play_state_t st)
 {
     board_display_lock(0);
     u.play_state = st;
-    if (st == TD_PLAY_STOPPED) { ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); ui_find_now(NULL, "", LIB_NONE); }
-    ui_find_playing(st == TD_PLAY_PLAYING);
+    if (st == TD_PLAY_STOPPED) { ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); ui_find_now(NULL, "", LIB_NONE, 0); }
+    ui_find_playing(st == TD_PLAY_PLAYING, st == TD_PLAY_WAITING);
     refresh_state();
     board_display_unlock();
 }
@@ -1835,10 +1835,17 @@ void ui_show_settings(void)
     board_display_unlock();
 }
 
+void ui_set_nearby_at(uint32_t ms)
+{
+    board_display_lock(0);
+    ui_find_heard_at(ms);
+    board_display_unlock();
+}
 void ui_set_nearby(const char *title, const char *artist, uint32_t id)
 {
     board_display_lock(0);
     ui_history_now(title, artist, id, true);
+    ui_find_heard(title, id);
     if (!title) near_away(true);
     else if ((u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) && library_has(id)) {
         near_words(NULL, FIND_CANT);

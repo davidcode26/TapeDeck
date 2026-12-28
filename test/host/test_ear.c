@@ -17,17 +17,17 @@
 #define SECS  120
 
 /* ---- the rest of the deck ---- */
-static deck_settings_t s_set = { .history = true }; deck_settings_t *app_settings(void) { return &s_set; }
 static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(void) { return s_deck; }
-#include "app/awake.h"
 #include <time.h>
 int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000LL + t.tv_nsec / 1000; }
-static _Atomic bool s_awake; void awake_keep(awake_t **h, const char *n, bool on) { (void)h; (void)n; s_awake = on; }      /* the iPhone app's */
 static _Atomic int s_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
-bool ios_in_car(void); bool ios_in_car(void) { return false; }          /* the iPhone app's: no car here */
 static _Atomic bool s_sounds; bool spk_out_running(void) { return s_sounds; }
 static uint32_t of(uint64_t f) { return (uint32_t)f - 1 == 10 ? 11 : (uint32_t)f - 1; }
-static _Atomic(mic_tap_t) s_tap; esp_err_t mic_ear(mic_tap_t t) { s_tap = t; return ESP_OK; } bool mic_ear_on(void) { return s_tap != NULL; }
+/* as the real one, it waits for what is being given to the ear */
+static pthread_mutex_t s_giving = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(mic_tap_t) s_tap; esp_err_t mic_ear(mic_tap_t t) { pthread_mutex_lock(&s_giving); s_tap = t; pthread_mutex_unlock(&s_giving); return ESP_OK; }
+static void give(const int16_t *pcm, size_t n) { pthread_mutex_lock(&s_giving); const mic_tap_t t = s_tap; if (t) t(pcm, n); pthread_mutex_unlock(&s_giving); }
+ bool mic_ear_on(void) { return s_tap != NULL; }
 bool library_one_song(uint64_t a, uint64_t b);
 static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
@@ -68,11 +68,11 @@ static void play(int which, double from, double secs, double noise)
     static int16_t b[5760 * 2];                              /* a value of the tones */
     for (double t = 0; t < secs; t += 0.12) {
         const mic_tap_t tap = s_tap;
-        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) if (s_tap) tap(b + i * 960 * 2, 960); s_fed = (uint32_t)((from + t + 0.12) * 1000); }
+        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) give(b + i * 960 * 2, 960); s_fed = (uint32_t)((from + t + 0.12) * 1000); }
         usleep(700);
     }
 }
-static void on(bool want) { for (int i = 0; (s_tap != NULL) != want || (want && !ear_listening()); i++) { CHECK(i < 8000); usleep(1000); } usleep(20000); }
+static void on(bool want) { if (want) ear_ask(true); for (int i = 0; (s_tap != NULL) != want || (want && !ear_listening()); i++) { CHECK(i < 8000); usleep(1000); } usleep(20000); }
 static void written(int n) { for (int i = 0; s_n < n; i++) { if (i > 3000) { fprintf(stderr, "%d written, not %d\n", s_n, n); for (int k = 0; k < s_n; k++) fprintf(stderr, "%d: %u ms\n", s_log[k].song, s_log[k].heard); _exit(1); } usleep(1000); } usleep(20000); CHECK(s_n == n); }
 static bool near(uint32_t ms, double want, double less, double more) { if (ms >= (want - less) * 1000 && ms <= (want + more) * 1000) return true; fprintf(stderr, "%u ms heard, not %.0f\n", (unsigned)ms, want * 1000); return false; }
 
@@ -84,16 +84,11 @@ int main(int argc, char **argv)
     memcpy(s_f[10], s_f[3], sizeof s_f[3]);                  /* … and 10 as 3: look-alikes, but 3 and 4 are gone from the library's prints */
     for (int v = 0; v < 3; v++) for (int n = 32 / (v + 1); n <= 114 / (v + 1); n++) s_f[2][v][n + 192 / (v + 1)] = s_f[2][v][n];       /* 2 has a refrain from 10 to 35 s, and again 59.52 s later */
     for (int v = 0; v < 3; v++) for (int n = 220 / (v + 1); n <= 371 / (v + 1); n++) if (n % 8) s_f[1][v][n] = s_f[8][v][n];      /* 1 and 8 are nearly the same from 62 to 104 s, and have the same beat */
-#if __has_feature(thread_sanitizer)                          /* the settings are read without a lock, as everywhere in the deck */
-#define SWITCH(on) (s_deck = (on) ? DECK_STOPPED : DECK_REC_STANDBY)
-    s_set.history = true;
-#else
-#define SWITCH(on) (s_set.history = (on))
-#endif
+#define SWITCH(on) ear_ask(on)
     SWITCH(false);
     CHECK(ear_init());
     usleep(1500000); CHECK(!ear_listening());                /* off: nothing listens; nor without prints */
-    CHECK(!s_awake); SWITCH(true); usleep(1500000); CHECK(!s_tap && !s_work && !s_awake);
+    ear_ask(true); for (int i = 0; ear_asked() == EAR_ON; i++) { CHECK(i < 2000); usleep(1000); } CHECK(ear_asked() == EAR_NO_PRINTS && !s_tap); ear_ask(false); CHECK(ear_asked() == EAR_OFF);
     static int16_t b[5760 * 2];
     for (int s = 0; s < SONGS; s++) {
         if (s == 3 || s == 4) continue;
@@ -103,10 +98,10 @@ int main(int argc, char **argv)
         if (!s) CHECK(prints_add(THERE, SECS * 1000, 0, s_print, (uint16_t)s_steps));      /* the other deck's first: the one here is named all the same */
         CHECK(prints_add((uint64_t)s + 1, SECS * 1000, 0, s_print, (uint16_t)s_steps));
     }
-    on(true); CHECK(s_work == 1 && s_awake);
+    on(true); CHECK(s_work == 1);
 
     /* silence and noise; then a song from the middle, with noise beside it, that stops before its end */
-    play(-1, 0, 20, 0); play(-1, 0, 5, 0.01); play(5, 20, 80, 0.7); play(-1, 0, 100, 0.01);
+    play(-1, 0, 20, 0.001); play(-1, 0, 5, 0.01); play(5, 20, 80, 0.7); play(-1, 0, 100, 0.01);
     written(1); CHECK(s_shown == LIB_NONE && s_told == 1 && s_told_id == 105 && s_log[0].song == 5 && near(s_log[0].heard, 78, 16, 17));
     /* somebody talks for 20 s in the middle: its name goes and comes back, and it is still one listen */
     play(6, 0, 45, 0.3); play(-1, 0, 20, 2); play(6, 65, 54, 0.3); play(-1, 0, 100, 0.01);
@@ -123,7 +118,7 @@ int main(int argc, char **argv)
     s_deck = DECK_STOPPED; on(true);
     /* taken away without a word, as by mic_start; and before the deck sleeps */
     play(9, 10, 70, 0.3); mic_ear(NULL); for (int i = 0; ear_listening(); i++) { CHECK(i < 3000); usleep(1000); } written(6); CHECK(s_log[5].song == 9); on(true);
-    s_rest = true; on(false); CHECK(!s_work && s_awake); s_rest = false; on(true);
+    s_rest = true; on(false); CHECK(!s_work); s_rest = false; on(true);
     /* the next track, in the middle of one: known as soon as the one before is given up, from what was kept since */
     play(9, 10, 50, 0.3); CHECK(s_told_id == 109); play(5, 30, 15, 0.3); CHECK(s_told_id == 105); play(-1, 0, 100, 0.01);
     written(8); CHECK(s_log[6].song == 9 && near(s_log[6].heard, 50, 6, 4) && s_log[7].song == 5 && near(s_log[7].heard, 15, 9, 4));
@@ -157,7 +152,13 @@ int main(int argc, char **argv)
     play(0, 54, 66, 0.1); play(-1, 0, 100, 0.01); written(17); CHECK(s_told == two + 1 && s_log[16].song == 0 && near(s_log[16].heard, 90, 6, 5));
     /* deleted, but its print is still there */
     s_gone[0] = true; s_there = false; play(0, 0, 60, 0); CHECK(s_n == 17); s_gone[0] = false;
-    SWITCH(false); on(false); CHECK(!s_work && s_n == 17 && !s_awake);
+    SWITCH(false); on(false); CHECK(!s_work && s_n == 17);
+    /* also while a song is paused; not once that plays, nor afterwards by itself */
+    s_deck = DECK_PAUSED; usleep(1500000); CHECK(!s_tap); ear_ask(true); on(true); { const int was = s_told; play(5, 20, 40, 0.1); CHECK(s_told == was + 1 && s_shown == 105 && ear_asked() == EAR_ON); }
+    s_deck = DECK_PLAYING; on(false); CHECK(ear_asked() == EAR_OFF && s_shown == LIB_NONE); s_deck = DECK_PAUSED; usleep(4000000); CHECK(!s_tap);
+    ear_ask(true); on(true); ear_ask(false); on(false); CHECK(ear_asked() == EAR_OFF);
+    /* a microphone that isn't allowed gives nothing at all: it says so, and stops */
+    ear_ask(true); on(true); { static int16_t none[960 * 2]; for (int i = 0; i < 6 * 40 && s_tap; i++) { give(none, 960); usleep(500); } } on(false); CHECK(ear_asked() == EAR_NO_SOUND);
     puts("ear: OK");
     return 0;
 }

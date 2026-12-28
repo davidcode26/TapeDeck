@@ -75,12 +75,20 @@ static void visit_goes_on(void)
     if (gone > 2 && !g.waits_near && g.ago_s < (uint32_t)gone) { ESP_LOGI("near", "synced in %d s, in the background", gone); visit_over(); return; }
     if (gone % 4 == 3) group_now();                     /* the board may just have joined the Wi-Fi */
 }
+uint32_t ios_nearby_song(void);                         /* nearby.m */
+bool ios_importing(void);                               /* import.m */
 static void group_look_out(void)
 {
     static UIBackgroundTaskIdentifier more;
     static bool has;
     void (^enough)(void) = ^{ if (has) { has = false; [UIApplication.sharedApplication endBackgroundTask:more]; } };
     if (!mac_ready) return;
+    /* While the ear button is on the screen stays on, or iOS would lock it, and the listening would be over: for as long as a song is known, else for 3 minutes */
+    static int ear_s;
+    ear_s = ear_listening() ? ear_s + 1 : 0;
+    if (ios_nearby_song() != LIB_NONE) ear_s = 1;
+    static bool bright;
+    if (bright != (ear_s && ear_s < 180)) { bright = !bright; if (!ios_importing()) UIApplication.sharedApplication.idleTimerDisabled = bright; }
     const deck_state_t st = app_state_get();
     if (!s_away || st == DECK_PLAYING || st == DECK_RECORDING || recorder_radio() || ear_listening()) { quiet = 0; visit_over(); group_rest(false); enough(); return; }
     if (s_for_a_board) { s_for_a_board = false; quiet = 12; ios_visit(); return; }
@@ -411,7 +419,7 @@ bool board_battery_read(board_battery_t *o) { (void)o; return false; }
         ui_show_history();
     });
 }
-- (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); s_away = true; if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
+- (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); s_away = true; ear_ask(false); if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
 - (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); near_away(false); mac_zone_look(); group_look_out(); } }
 - (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_sent_look(); }); }
 @end

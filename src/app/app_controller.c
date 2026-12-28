@@ -555,7 +555,7 @@ static void apply_setting(const td_setting_change_t *c)
     case TD_SET_REPEAT:         cfg->repeat = (uint8_t)v; break;
     case TD_SET_SOUNDS: case TD_SET_NEARBY: break;        /* not used any more */
     case TD_SET_LED_MIRROR:     cfg->led_mirror = v; break;
-    case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;       /* and audio/ear listens to the room, or not: it looks once a second */
+    case TD_SET_HISTORY:        cfg->history = v; history_enable(v); break;
 #ifdef TD_STORE
     case TD_SET_KEEP_SERVED: case TD_SET_GROUP_ONLY: return;             /* always off, always on: app_state.c */
 #else
@@ -1505,11 +1505,12 @@ static void handle(int32_t id, void *data)
     case TD_EVT_NEARBY: {
         static lib_track_t t;
         char b[200];
-        const bool idle = st == DECK_STOPPED || st == DECK_SPEAKER_PICK;
+        const bool idle = st == DECK_STOPPED || st == DECK_SPEAKER_PICK, paused = st == DECK_PAUSED;       /* with a song paused only the library shows it */
         s_near = LIB_NONE;
         s_near_placed = false;
         if (*(const uint32_t *)data == LIB_NONE) { ui_heard(NULL); ui_set_nearby(NULL, "", LIB_NONE); break; }
-        if (!idle || !library_get(*(const uint32_t *)data, &t)) break;
+        if ((!idle && !paused) || !library_get(*(const uint32_t *)data, &t)) break;
+        if (paused) { ui_set_nearby(t.title, t.artist, t.id); break; }
         snprintf(b, sizeof b, "Heard nearby: %.90s by %.70s", t.title, t.artist);
         ui_heard(b);
         s_near = t.id;
@@ -1521,6 +1522,7 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_NEARBY_AT: {
         const td_nearby_at_t *a = data;
+        if (st == DECK_STOPPED || st == DECK_SPEAKER_PICK || st == DECK_PAUSED) ui_set_nearby_at((uint32_t)(esp_timer_get_time() / 1000) - a->when + a->ms);
         if (s_near == LIB_NONE || (st != DECK_STOPPED && st != DECK_SPEAKER_PICK)) break;
         s_near_begin = a->when - a->ms;
         s_near_placed = true;
