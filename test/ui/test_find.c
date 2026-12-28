@@ -353,12 +353,14 @@ int main(int n_, char **v_)
     ui_set_play_pos(15000); run(200); { const int32_t w = played("Tune 100"); OK(w > 300 && w < 370); } ui_set_play_pos(0); run(200); { const int32_t w = played("Tune 100"); OK(w > 0 && w < 12); }
 
     /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
-    { extern int s_ear, s_left_is; extern uint32_t s_left_n; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
+    { extern int s_ear, s_left_is; extern uint32_t s_left_n; extern int s_left_sure; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
       ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Searching ") && sees("Everything") && sees("All your songs") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear && !sees("Searching")); tap(322, 24); run(200); OK(s_ear == 1);
       /* how far the search is, until one is named: the bar grows as fewer are left, and doesn't go back when it looks again */
       #define FAR() ({ lv_refr_now(NULL); lv_obj_t *t_ = seen("Searching ", 0, true); NEED(t_); lv_obj_get_width(lv_obj_get_child(lv_obj_get_child(lv_obj_get_parent(t_), 1), 0)); })
-      OK(sees("audio...") && FAR() < 12); s_left_is = 1; s_left_n = 39131; run(600); OK(FAR() < 12); s_left_n = 1000; run(1500); shot("search_ear_left"); const int32_t part = FAR(); OK(part > 120 && part < 200);
-      s_left_n = 30000; run(500); OK(FAR() == part); s_left_is = 2; s_left_n = 4; run(2000); shot("search_ear_few"); OK(FAR() > 350); s_left_is = 0; run(2000); OK(FAR() < 12); s_left_is = 2; run(1000);
+      OK(sees("audio...") && FAR() < 12); s_left_is = 1; s_left_n = 39131; run(600); OK(FAR() < 12); s_left_n = 1000; run(1500); shot("search_ear_left"); const int32_t part = FAR(); OK(part > 70 && part < 130);
+      s_left_n = 30000; run(500); OK(FAR() == part); s_left_is = 2; s_left_sure = 10; run(2000); const int32_t few = FAR(); OK(few > 260 && few < 300); s_left_sure = 80; run(2000); shot("search_ear_few"); OK(FAR() > 380);
+      s_left_is = 0; run(1000); OK(FAR() > 380); s_left_is = 1; s_left_n = 39131; run(1000); OK(FAR() > 380); s_left_is = 2; s_left_sure = 10; run(2000); OK(FAR() == few);      /* the next search goes on from there; less sure, and it goes back */
+      s_left_is = 0; run(6000); OK(FAR() < 12); s_left_is = 2; run(1000);
       ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); OK(!sees("Searching")); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
       ui_set_nearby_places((uint32_t[]){ 4000, 9000, 16000 }, 3, 2500); run(300); shot("search_heard_places"); OK(played("Tune 030") == 0 && lit("Tune 030"));
       ui_set_nearby_places((uint32_t[]){ 6000, 11000 }, 2, 4500); run(300); shot("search_heard_places2");

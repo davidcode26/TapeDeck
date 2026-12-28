@@ -78,13 +78,13 @@ static _Atomic ear_now_t s_asked;
 void ear_ask(bool on) { s_asked = on ? EAR_ON : EAR_OFF; }
 ear_now_t ear_asked(void) { return s_asked; }
 static _Atomic uint32_t s_left;             /* files, and: */
+static _Atomic int s_sure;
 #define LEFT_IS   0x80000000u               /* there is a search */
-#define LEFT_DONE 0x40000000u               /* all were compared */
-bool ear_left(uint32_t *files, bool *compared)
+bool ear_left(uint32_t *files, int *sure)
 {
     const uint32_t v = s_left;
-    *files = v & ~(LEFT_IS | LEFT_DONE);
-    *compared = v & LEFT_DONE;
+    *files = v & ~LEFT_IS;
+    *sure = *files ? 0 : s_sure;
     return v & LEFT_IS;
 }
 static void ask_ends(ear_now_t how) { ear_now_t was = EAR_ON; atomic_compare_exchange_strong(&s_asked, &was, how); }
@@ -288,8 +288,17 @@ static void follow(const print_hit_t *h, const print_info_t *p)
 
 static bool is_here(const print_info_t *p) { const uint32_t id = library_of_file(p->file); return id != LIB_NONE && !library_lent(id); }
 
+/* A search ends, and none was sure enough: three times in four the right song was the first all the same, and else often among the best. The next
+ * search has newer sound, so what is among the best again, at the place where it would be by now, counts together with what it had. Tried with 35
+ * songs in a noisy room: the right one came back like that in 49 clips. Of others hardly any did but look-alikes, such as another version of it,
+ * so it has to be ahead of those. Only at the same place: some songs fit a bit of everything, and are the first again somewhere else */
+#define AGAIN    0.2f                       /* with 0.1 a few more were known, but with the right song missing 14 of 140 clips got a wrong name instead of 9; without all this 8 */
+typedef struct { uint32_t song, begin; float worth; int n; } cand_t;       /* n: searches that had it */
+static struct { cand_t c[PRINT_BEST]; int n; } was;
+
 static void found(const print_hit_t *best)
 {
+    was.n = 0;
     print_info_t p;
     print_hit_t near[PRINT_BEST], hit = *best;
     const print_hit_t *h = &hit;
@@ -331,6 +340,38 @@ static void found(const print_hit_t *best)
     }
     e.on = e.kept = true;
     idle(0);
+}
+
+/* The best ones now, with what they had before. Returns how sure the best of those that came back is, of 1; *h is that one */
+static float came_back(cand_t c[PRINT_BEST], int *k, print_hit_t *h)
+{
+    print_hit_t best[PRINT_BEST];
+    const int n = *k = print_find_best(e.f, best, NULL, NULL, NULL);
+    int top = -1;
+    for (int i = 0; i < n; i++) {
+        c[i] = (cand_t){ best[i].song, e.from - (uint32_t)(best[i].at * TONES_STEP) + (uint32_t)best[i].phase, print_find_worth(e.f, &best[i]), 1 };
+        for (int j = 0; j < was.n; j++) {
+            if (abs((int32_t)(c[i].begin - was.c[j].begin)) >= TONES_STEP || (was.c[j].song != c[i].song && !kin(NULL, was.c[j].song, c[i].song))) continue;
+            c[i].worth += was.c[j].worth;
+            c[i].n += was.c[j].n;
+            break;
+        }
+        if (c[i].n > 1 && (top < 0 || c[i].worth > c[top].worth)) top = i;
+    }
+    if (top < 0) return 0;
+    float lead = AGAIN;
+    for (int i = 0; i < n; i++) if (i != top && c[top].worth - c[i].worth < lead && !kin(NULL, c[i].song, c[top].song)) lead = c[top].worth - c[i].worth;
+    *h = best[top];
+    return (lead < c[top].worth ? lead : c[top].worth) / AGAIN;
+}
+static bool sure_by_now(print_hit_t *h)
+{
+    cand_t c[PRINT_BEST];
+    int n;
+    const bool is = came_back(c, &n, h) >= 1;
+    memcpy(was.c, c, sizeof c);
+    was.n = n;
+    return is;
 }
 
 static int heard_steps(void) { return print_find_steps(e.f) - e.old; }
@@ -385,17 +426,21 @@ static void compare(uint32_t song, int steps)
     print_find_look(e.f, e.steps, (size_t)(n - end));
 }
 
-/* For whoever looks on. What fits about as well as the best could be it */
+/* For whoever looks on */
 static void tell_left(void)
 {
     if (e.phase != SEARCH || !e.count) { s_left = 0; return; }
-    if (!e.all) { s_left = LEFT_IS | ((e.count - e.next) + (uint32_t)(e.picks - e.pick_at) + (uint32_t)(e.fews - e.few_at)); return; }
-    print_hit_t best[PRINT_BEST];
-    float sure;
-    const int n = print_find_best(e.f, best, &sure, kin, NULL);
-    uint32_t fit = 0;
-    for (int i = 0; i < n; i++) fit += best[i].like > 0 && best[i].like >= PRINT_ABOUT * best[0].like;
-    s_left = LEFT_IS | LEFT_DONE | fit;
+    const uint32_t files = (e.count - e.next) + (uint32_t)(e.picks - e.pick_at) + (uint32_t)(e.fews - e.few_at);
+    if (!e.all) { s_left = LEFT_IS | (files ? files : 1); return; }
+    print_hit_t h;
+    cand_t c[PRINT_BEST];
+    int n;
+    float sure = 0;
+    print_find_best(e.f, (print_hit_t[PRINT_BEST]){ 0 }, &sure, kin, NULL);
+    sure /= PRINT_SURE;
+    const float all = came_back(c, &n, &h), most = all > sure ? all : sure;
+    s_sure = most < 0 ? 0 : most > 0.99f ? 99 : (int)(most * 100);
+    s_left = LEFT_IS;
 }
 
 /* A piece of the search that fits between two values. The thin prints of all songs pick some, the rough prints of those pick a few, and
@@ -489,6 +534,8 @@ static void searching(const value_t *x)
     if (!end || e.part < PRINT_LONG) return;
     /* Before it gives up, what the rough prints left out is looked at again, further down the list */
     if (!e.last_look) { e.last_look = e.again = true; look_at_all(ROUGH); return; }
+    if (sure_by_now(&h)) { ESP_LOGI(TAG, "sure by several searches"); found(&h); return; }
+    ESP_LOGI(TAG, "no answer after %d steps, %d of them old: the search goes on", print_find_steps(e.f), e.old);
     /* Some of this may have been the song before, or talk: again, from the newest both ways, for as long as it takes */
     idle_since(e.now - LATE);
 }

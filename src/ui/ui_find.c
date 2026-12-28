@@ -2067,18 +2067,20 @@ static void tool_look(void)                                  /* the button besid
     if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
     lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
 }
-/* While it listens and no song is named: a bar from the left, where it can be any file, to the right, where it can be only a few. By the
- * logarithm, so that each halving is as long a step. The place of a note, which comes first */
+/* While it listens and no song is named: a bar from the left, where it can be any file. Up to BY_FEW it can be fewer and fewer, by the logarithm, so
+ * that each halving is as long a step; from there on it is how sure the best one is, which may also get less. The place of a note, which comes first */
 static lv_obj_t *s_note;
 static void ear_says(void)
 {
     enum { W = FW - 40, H = 62 };
     static lv_obj_t *box, *l, *bar;
     static uint32_t most;
+#define BY_FEW (W * 6 / 10)
     static int32_t to, at;
+    static uint32_t since;
     static bool timed;
     uint32_t n;
-    bool all;
+    int sure;
     if (s.ear != EAR_ON || (s.near && !s.ended) || s_note) { if (box) lv_obj_delete(box); box = NULL; return; }
     if (!box) {
         box = up_box(s.scr, 8, 0, FW - 16, H, C_BAR, 6);
@@ -2102,11 +2104,12 @@ static void ear_says(void)
         else snprintf(b, sizeof b, "Searching all your audio...");
         ui_label(l, b);
     }
-    if (!ear_left(&n, &all)) to = 10;                        /* nothing to search for yet, or it begins anew */
-    else if (n) {
+    if (!ear_left(&n, &sure)) { if (lv_tick_elaps(since) > 3000) to = 10; }      /* nothing to search for. Between two searches it is only a moment */
+    else {
+        since = lv_tick_get();
         if (n > most) most = n;
-        const int32_t w = most < 2 ? W : 10 + (int32_t)((W - 10) * (1 - logf((float)n) / logf((float)most)));
-        if (w > to) to = w;                                  /* it looks at all of them again with more of the sound: what was ruled out stays so here */
+        const int32_t w = !n ? BY_FEW + (W - BY_FEW) * sure / 100 : most < 2 ? 10 : 10 + (int32_t)((BY_FEW - 10) * (1 - logf((float)n) / logf((float)most)));
+        if (w > to || !n) to = w;                            /* it looks at all of them again with more of the sound: what was ruled out stays so here */
     }
     if (at != to) { const int32_t d = (to - at) / 6; at += d ? d : to > at ? 1 : -1; lv_obj_set_width(bar, at); }
     lv_obj_set_y(box, FH - PLAY_H - s.prog_h - 6 - H);
