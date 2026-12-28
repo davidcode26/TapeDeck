@@ -1,6 +1,6 @@
 #pragma once
 /*
- * Small covers for the carousel, one per album (name + folder). Each is made once from the full
+ * Small covers for lists, one per album (name + folder). Each is made once from the full
  * picture, in the background, and kept on the card (thumbs.bin, thumbs.idx), so scrolling through
  * thousands of tapes only ever reads ready-made ones. Baseline JPEG only: PNG and progressive JPEG
  * covers count as "no cover" (LVGL's decoder can't read them).

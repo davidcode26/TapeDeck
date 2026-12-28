@@ -17,7 +17,7 @@ Nothing here has run on a real board yet: the steps are tried every day in the a
 
 ## Finding your way
 
-The deck is held **upright**, and starts on the [search](#search-by-what-songs-sound-like): that is where you find and play music. Its button with the **cassette** opens the deck, and **SEARCH** on the deck goes back.
+The deck is held **upright**, and starts on the [library](#the-library-screen): that is where you find and play music. Its button with the **cassette** opens the deck, and **LIBRARY** on the deck goes back.
 
 - **The deck** records and plays, and has the lists of sources and speakers, the **RADIO**, **NEW SOUNDSCAPE**, the lyrics and the level meter.
 - **The calendar** at the top of the deck is the [history](#history), and **the gear** the [settings](#settings).
@@ -36,7 +36,7 @@ The deck is held **upright**, and starts on the [search](#search-by-what-songs-s
 
 The keys on the screen carry symbols only, in three sizes: ● REC and ⏸ PAUSE, then ⏮ REW, a wide ▶ PLAY and ⏭ F.FWD, then ■ ⏏ STOP/EJECT, and repeat and shuffle at the right. PLAY starts and resumes; it does nothing while a song plays, PAUSE is for that. A board's one button does both. They spring back, and their lights
 show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. PAUSE lights up together with the key it pauses, and REC and PLAY together only while you record the radio. REC blinks while it waits for the music, PLAY
-while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the search.
+while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the library.
 
 **Tap ⏮ or ⏭ to skip, hold them to wind.** Songs on the card are heard while they wind, forwards or backwards: quieter, an octave up, and
 at 4 times the speed. Let go, and it plays on from there. Rewind and fast-forward on a
@@ -144,8 +144,8 @@ headsets, and you can't listen to music while recording. For better sound use th
 2. Press **PLAY**: it goes on where you stopped, with the same tape or mix, or tunes in again if the radio was on last. That holds after a restart too.
    It plays on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right of the
    deck, then **FIND ANOTHER**. Put the speaker in pairing mode and tap it on the dial. From then on PLAY calls it by itself, and it is in the list.
-   Speakers are picked on the deck only. To choose a song, press **SEARCH**, tap the cassette, or press **STOP/EJECT** on a stopped deck.
-3. Tap a song in the search and it plays, and the list goes on after it. The search stays open, so you can try another. [More about it](#search-by-what-songs-sound-like).
+   Speakers are picked on the deck only. To choose a song, press **LIBRARY**, tap the cassette, or press **STOP/EJECT** on a stopped deck.
+3. Tap a song in the library and it plays, and the list goes on after it. The library stays open, so you can try another. [More about it](#the-library-screen).
 4. To delete a song, play it, tap the **i** on the deck, and then **DELETE**. The deck asks first, and says how many tapes the song is on. It leaves the library at once and the card when it isn't playing and nothing is being recorded. Until then,
    CANCEL in the workbench brings it back; afterwards nothing does.
 5. The deck's display shows what plays **NEXT**. Tap it for the whole tape and tap a song to jump to it. A song you picked from an album keeps its place there: those before it stand above it, and it plays on to the album's end.
@@ -177,15 +177,15 @@ the list by name. Music goes there from then on, unless a song is already playin
 - **AAC and Apple Lossless (`.m4a`) and Ogg Vorbis with more than two channels can't be played**. The deck skips the song and says so.
 - USB hubs aren't supported. On the Waveshare the device needs the same cable as a USB microphone.
 
-## Search by what songs sound like
+## The library screen
 
-This is the screen the deck starts on; **DECK**, with the cassette, leaves it, and **SEARCH** on the deck comes back. Here you look for *sad*, *bells* or *a woman's voice* as well as for names.
+This is the screen the deck starts on; **DECK**, with the cassette, leaves it, and **LIBRARY** on the deck comes back. Here you look for *sad*, *bells* or *a woman's voice* as well as for names.
 
 What songs sound like is found out by the apps: a Mac or an iPhone listens to each song once, and passes on what it heard to the other decks of the [group](#sharing-between-your-tape-decks). A board alone can't, so without an app in its group it only searches by names, genre, format and plays.
 
 | | |
 |:---:|:---:|
-| ![The search screen, upright: Sad is chosen, the songs that fit are listed, and under the i of the one that plays are its parts as boxes A, B and A'](screens/search.png)<br>Sad songs, and the parts of the one that plays | ![The same by artist and album: Crew 06 is open and shows its two albums](screens/search-headings.png)<br>The same by artist, then album |
+| ![The library screen, upright: Sad is chosen, the songs that fit are listed, and under the i of the one that plays are its parts as boxes A, B and A'](screens/search.png)<br>Sad songs, and the parts of the one that plays | ![The same by artist and album: Crew 06 is open and shows its two albums](screens/search-headings.png)<br>The same by artist, then album |
 
 - **Everything** is the header as long as you haven't chosen anything: all your songs, by artist and album, and its play key plays them all. **NEW** goes back to that, and asks for the first filter at once.
 - **ADD** puts a header over the list, and the list is divided by it: *Moods*, *Artists*, *Decades*. Such a header has a funnel and a line under it; the albums, artists and so on in the list stand in boxes. Tap the header to choose which one you want: *Sad*. *Path* and *Track* ask for the words at once. There are *Album, Artist, Copy, Decade, Format, Genre, Instrument, Mood, Newest first, Order by plays, Path, Release year, Sound, Sound group, Style, Tempo, Track* (words of a title; *Path* is any piece of a folder's or file's name, so "compilations" finds all that is in such a folder. While you type, the folders and files that have it are listed: tap one, or the first row for all of them. A **/** at the end means a folder of exactly that name, and lists what is in it) or *Voice*. Several of them have to fit all at once. To change one, tap it. An artist or album is written there already, and has a check mark among the names that match; the **✕** in the field empties it. **AND ANOTHER** adds a second of the kind, and both have to fit (not for what a file has only one of, like its release year); with **OR ANOTHER** either is enough. If there are several, each has a **✕** of its own there.
@@ -629,7 +629,7 @@ The cable is only for the first time. After that the command finds the phone ove
 - **A whole folder from the cloud or a drive:** *Settings › STORAGE › IMPORT A FOLDER* opens the phone's own list of places, with iCloud Drive, OneDrive, Google Drive and a drive in the plug, as far as they are in the Files app. Pick the folder with your music. Tape Deck fetches its songs one by one, with the covers and `.lrc` lyrics beside them, and copies them into a folder of the same name, so nothing has to be downloaded to a Mac first. While it goes on the button says **STOP THE IMPORT**; after that, pick the same folder again and it passes over what is there already.
   - The deck's display says how many songs have come, and they are in the library within two minutes while it goes on.
   - It goes on by itself where it left off when the app is opened again, and passes over what is there already. Tap the button again while it runs to stop it for good.
-  - **How far it is stays on the screen** while it runs, under the deck's name and above the player of the search page: how many songs are new, how many were here already, how many are to be tried again, and when it waits, for how long. The ✕ beside it stops the import.
+  - **How far it is stays on the screen** while it runs, under the deck's name and above the player of the library page: how many songs are new, how many were here already, how many are to be tried again, and when it waits, for how long. The ✕ beside it stops the import.
   - **A file that can't be fetched doesn't stop it.** It is set aside and the import goes on with the others. When nothing comes any more (no network, or the cloud drive's helper has stopped), it waits and tries again by itself:
     after 30 seconds at first, then twice as long each time, up to a quarter of an hour. What was set aside is tried again at the end, up to four times.
   - **Songs you have already are not copied twice,** even if the folder has another name or lies elsewhere this time. A song with the same file name and exactly the same size as one on the phone is

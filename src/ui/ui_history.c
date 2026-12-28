@@ -559,7 +559,7 @@ void ui_history_names_changed(void) { if (h.scr && h.year && lv_screen_active() 
 void ui_history_open(bool library)
 {
     h.library = library;
-    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  SEARCH" : "DECK");
+    ui_label(h.back_l, library ? LV_SYMBOL_LEFT "  LIBRARY" : "DECK");
     lv_obj_set_hidden(h.back_tape, library);
     lv_obj_set_style_translate_x(h.back_l, library ? 0 : 15, 0);
     struct tm t;

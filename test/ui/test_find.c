@@ -153,7 +153,7 @@ int main(int n_, char **v_)
     for (uint32_t i = 0, id; i < 8; i++) { lib_track_t t; NEED(library_at(i, &t)); id = t.id; if (id < s_first) heard(id, -1); }
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
-    ui_show_deck(); run(500); shot("search_button"); tap_text("SEARCH"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
+    ui_show_deck(); run(500); shot("search_button"); tap_text("LIBRARY"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
     answers(); shot("search_all"); OK(sees("Everything") && sees("Tune ") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
@@ -339,7 +339,7 @@ int main(int n_, char **v_)
     /* ---- what is there when the deck goes off */
     add("Artist", NULL); tap_text("Crew 03"); answers(); run(300); shot("search_before"); tap_parts(); answers(); shot("search_before2");
 
-    tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); ui_show_deck_anim(); run(500); shot("search_left"); OK(s_w == 480 && sees("SEARCH"));
+    tap_text("DECK"); OK(posted(TD_EVT_UI_DECK)); ui_show_deck_anim(); run(500); shot("search_left"); OK(s_w == 480 && sees("LIBRARY"));
     ui_show_find(); run(400); ui_flash("3 songs added"); run(200); shot("search_note"); OK(sees("3 songs added")); run(6000); OK(!sees("3 songs added"));
     /* ---- what goes on for long stays on the screen, on both pages, under what passes by */
     ui_progress("Import: 123 new, 4567 here already, 8 to retry", "Import: 1234 new songs", halt); run(7000); shot("search_import"); OK(sees("Import: 123 new, 4567 here already, 8 to retry"));

@@ -141,7 +141,7 @@ uint32_t library_of_format(uint8_t format, bool lent, uint32_t **ids);   /* medi
 typedef struct { uint32_t drop, keep; } lib_double_t;
 uint32_t library_doubles(lib_double_t **out);
 
-/* ---- shelves: songs sorted into tapes, the way the carousel shows them ---- */
+/* ---- shelves: songs put together by artist, album and so on ---- */
 typedef enum { LIB_BY_ARTIST, LIB_BY_ALBUM, LIB_BY_GENRE, LIB_BY_SONG, LIB_BY_PLAYS, LIB_BY_ORIGIN } lib_by_t;      /* PLAYS: the songs that were played, most often first. ORIGIN: media_from_t, in that order */
 typedef struct { uint32_t first, count; } lib_group_t;       /* a run of lib_shelf_t.ids */
 typedef struct {

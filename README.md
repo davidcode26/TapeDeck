@@ -7,7 +7,7 @@
 | | |
 |:---:|:---:|
 | ![The deck: a cassette with the song's title and cover on its label, turning, over an amber display that says PLAYING, a level meter and a row of keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album below it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
-| ![The search: the songs that fit Sad, and the parts of the one that plays as boxes A, B and A'](docs/screens/search.png)<br>The search, where it starts: by name, or by what songs sound like | ![The history: a wall calendar with highlighter strokes for the time listened each day, over a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
+| ![The library: the songs that fit Sad, and the parts of the one that plays as boxes A, B and A'](docs/screens/search.png)<br>The library, where it starts: songs by name, or by what songs sound like | ![The history: a wall calendar with highlighter strokes for the time listened each day, over a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
 | ![Lyrics in place of the cassette, with the line that is being sung large and bright](docs/screens/lyrics.png)<br>Lyrics, in time with the song | ![A radio song on the cassette's label, with the lights on REC and PLAY both on](docs/screens/radio.png)<br>Internet radio, recorded while you listen |
 
 *The deck's own screens, drawn by its code on a Mac. The songs are made up.*

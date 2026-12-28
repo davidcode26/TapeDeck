@@ -1006,7 +1006,7 @@ static void build_deck(void)
     lv_obj_t *bar = panel(u.scr_deck, 0, 0, UI_UP_W, 56, C_BAR, 0);
     lv_obj_add_event_cb(u.scr_deck, batt_y_cb, LV_EVENT_SCREEN_LOAD_START, NULL);
     lv_obj_add_event_cb(u.scr_deck, batt_y_cb, LV_EVENT_SCREEN_UNLOAD_START, NULL);
-    u.search = up_button(bar, 8, 4, 96, 48, "SEARCH", NULL, search_cb, NULL);
+    u.search = up_button(bar, 8, 4, 96, 48, "LIBRARY", NULL, search_cb, NULL);
     label(bar, 116, 10, 212, &lv_font_montserrat_20, C_TEXT, DECK_NAME);
     u.sub = label(bar, 116, 32, 212, &lv_font_montserrat_14, C_MUTED, SUBTITLE);
     u.sub_x = up_button(bar, 302, 28, 28, 24, LV_SYMBOL_CLOSE, NULL, prog_stop_cb, NULL);
