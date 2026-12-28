@@ -23,7 +23,10 @@ int main(void)
     OK(sees("ADD") && !ui_deck_visible()); shot("store_stays");
     s_last = -1; tap_text("SETTINGS"); OK(posted(TD_EVT_UI_SETTINGS));
     ui_settings_info("1204 songs in the library\nThe music takes 5.8 GB\n58.0 GB free of 64.0 GB", "Tape Deck 0.1 on the iPhone");
-    ui_show_settings(); run(600); shot("store_settings");
+    lv_obj_t *lib = lv_screen_active();
+    ui_show_settings(); run(100);                            /* it comes in from the left, straight: neither page is higher or lower meanwhile */
+    printf("library at %d, %d\n", (int)lv_obj_get_x(lib), (int)lv_obj_get_y(lib)); OK(lv_obj_get_y(lib) == 0 && lv_obj_get_x(lib) > 0);
+    run(500); shot("store_settings");
     OK(sees("LIBRARY") && sees("Tape Deck group") && !sees("WORKBENCH") && !sees("Music server") && !sees("Microphones start the tape") && !sees("Phones and speakers"));
     OK(row("REBUILD") && !row("Erase") && !row("CHECK FOR UPDATE") && !row("Clock")); shot("store_settings_end");
     lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 0, LV_ANIM_OFF); run(100);

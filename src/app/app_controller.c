@@ -499,8 +499,12 @@ static void settings_info(void)
         snprintf(st, sizeof st, "No SD card");
     }
     const esp_app_desc_t *d = esp_app_get_description();
+#ifdef TD_STORE
+    snprintf(ab, sizeof ab, "Tape Deck %s\nbuilt %s %s", update_version(), d->date, d->time);
+#else
     snprintf(ab, sizeof ab, "Tape Deck %s\nESP-IDF %s, built %s %s\nRecord off the radio.",
              update_version(), esp_get_idf_version(), d->date, d->time);
+#endif
     ui_settings_info(st, ab);
 }
 

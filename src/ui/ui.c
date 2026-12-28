@@ -483,7 +483,11 @@ static void set_art(artwork_t *a)               /* takes ownership */
 static bool placed(const lv_obj_t *s, int *x, int *y)
 {
     const struct { const lv_obj_t *s; int x, y; } at[] = {
+#ifdef TD_STORE                             /* only the library and, left of it, the settings */
+        { u.scr_find, 0, 0 },
+#else
         { u.scr_deck, 0, 0 }, { u.scr_case, 0, -1 }, { u.scr_find, 0, 1 }, { u.scr_history, 1, 0 },
+#endif
         { u.scr_settings, -1, 0 }, { u.scr_bench, -2, 0 }, { u.scr_inputs, -1, -1 },
     };
     for (size_t i = 0; i < sizeof at / sizeof *at; i++) if (s && at[i].s == s) { *x = at[i].x; *y = at[i].y; return true; }
@@ -1201,6 +1205,11 @@ static void build_blank(void)
     lv_obj_set_hidden(u.blank, true);
 }
 
+#ifdef TD_STORE                             /* nothing records there */
+#define TAG_LINE "Find your songs by ear"
+#else
+#define TAG_LINE "Record off the radio"
+#endif
 static void boot_screen(void)
 {
     lv_obj_t *scr = lv_screen_active();
@@ -1210,10 +1219,10 @@ static void boot_screen(void)
     lv_obj_align(t, LV_ALIGN_CENTER, 0, -230);
     lv_obj_t *c = ui_cassette_create(scr);
     lv_obj_align(c, LV_ALIGN_CENTER, 0, -20);
-    ui_cassette_set_label(c, "Tape Deck", "Record off the radio");
+    ui_cassette_set_label(c, "Tape Deck", TAG_LINE);
     ui_cassette_set_footer(c, "HELLO");
     ui_cassette_set_spinning(c, 1);
-    lv_obj_t *tag = label(scr, 0, 0, 0, &lv_font_montserrat_20, lv_color_hex(0xF2E8D0), "Record off the radio with Tape Deck");
+    lv_obj_t *tag = label(scr, 0, 0, 0, &lv_font_montserrat_20, lv_color_hex(0xF2E8D0), TAG_LINE " with Tape Deck");
     lv_obj_align(tag, LV_ALIGN_CENTER, 0, 170);
 }
 
