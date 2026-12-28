@@ -4,7 +4,8 @@
   python3 test/perf/chart.py BEFORE.txt NOW.txt FOLDER
 
 BEFORE.txt and NOW.txt are what emu.sh printed (SCAN=1 for the card's part, too). FOLDER gets speed.svg and speed.csv. The bars are the column
-"board ms", which is a guess at a real board's time: README.md says how it is made. Steps that take under a second in both runs are one bar."""
+"board ms", which is a guess at a real board's time: README.md says how it is made. Steps that take under a second in both runs are one bar. A bar of the first
+run that is far longer than any of the second goes off the chart, and says how long it is."""
 import csv, re, sys
 from html import escape
 
@@ -12,18 +13,21 @@ ROW = re.compile(r'(.{58,75}?) (first|again|once)\s+(\d+)' + r'\s+(-?[\d.]+)' * 
 COLS = ['results', 'board ms', 'clock ms', 'ms', 'Mcycles', 'peak KB', 'kept KB', 'in use KB', 'chip KB', 'read KB', 'wrote KB', 'commands']
 CARD = {'look whether the card changed': 'Look through the card, the first time', 'once more, by what the last look': 'Every time after that'}
 MORE = ('the folder with the most names', 'songs in it opened', 'the same, while a file')         # SCAN=1's other rows: no part of either
+PATHS, HANDLES = 'songs in it opened by their paths', 'songs in it opened by their handles'                # one pair, both of the second run
 
 
 def card_of(key):
     return next((v for k, v in CARD.items() if key[0].lower().startswith(k)), None)
 
 
-def read(path):
+def read(path, only=None):
+    """only: the rows that begin so, and otherwise all that are a step of the search or a look through the card"""
     rows = {}
     for line in open(path, encoding='utf-8', errors='replace'):
         m = ROW.match(line)
         if m:
-            if not m[1].strip().lower().startswith(MORE):
+            name = m[1].strip().lower()
+            if name.startswith(only) if only else not name.startswith(MORE):
                 rows[(m[1].strip(), m[2])] = dict(zip(COLS, map(float, m.groups()[2:])))
     return rows
 
@@ -42,9 +46,9 @@ def seconds(v):
 
 def panel(out, y, title, bars, left, wide):
     """bars: [(label, before or None, now or None)] in seconds. Returns where the next thing goes"""
-    most = max(max(b or 0, n or 0) for _, b, n in bars) or 1
     out.append(f'<text class="head" x="24" y="{y}">{escape(title)}</text>')
     y += 16
+    most = max(n or 0 for _, _, n in bars) * 1.15 or 1       # the longest of today's has room; of the start's, those that are longer go off the chart
     for name, before, now in bars:
         out.append(f'<text class="name" x="{left - 10}" y="{y + 18}" text-anchor="end">{escape(name)}</text>')
         for k, (v, kind) in enumerate(((before, 'was'), (now, 'now'))):
@@ -52,9 +56,12 @@ def panel(out, y, title, bars, left, wide):
             if v is None:
                 out.append(f'<text class="none" x="{left + 6}" y="{top + 9}">not there yet</text>')
                 continue
-            w = max(v / most * wide, 1.5)
+            off = v > most
+            w = wide if off else max(v / most * wide, 1.5)
             r = min(3, w / 2)
             out.append(f'<path class="{kind}" d="M{left} {top}h{w - r:.1f}q{r} 0 {r} {r}v{10 - 2 * r}q0 {r} -{r} {r}h-{w - r:.1f}z"/>')
+            if off:                                          # broken off: two slanted cuts before its end
+                out.extend(f'<path class="cut" d="M{left + w - x} {top + 12}l5 -14"/>' for x in (26, 20))
             out.append(f'<text class="value" x="{left + w + 6:.1f}" y="{top + 9}">{seconds(v)}</text>')
         y += 32
     out.append(f'<line class="base" x1="{left}" x2="{left}" y1="{y - 32 * len(bars)}" y2="{y - 4}"/>')
@@ -83,24 +90,29 @@ def main(before, now, folder):
 
     left, wide, width = 330, 400, 820
     out = []
-    y = 104
+    y = 126
     if card:
         if len(card) == 2 and card[1][1] is None:            # the start had no list to go by: each look was like the first
             card[1] = (card[1][0], card[0][1], card[1][2])
         y = panel(out, y, 'Is every song still there, and unchanged?', card, left, wide)
+    pair = [next((r['board ms'] / 1000 for r in read(now, k).values()), None) for k in (PATHS, HANDLES)]
+    if None not in pair:
+        y = panel(out, y, 'What the change to the file system does by itself: by paths (gray), by handles (blue)', [('Open 200 songs of a large folder', *pair)], left, wide)
+        print(f'by paths {pair[0]:.1f} s, by handles {pair[1]:.1f} s')
     y = panel(out, y, f"The search's {len(both)} steps: {ta:.0f} s at the start, {tb:.0f} s now", bars, left, wide)
     head = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {y}" width="{width}" height="{y}" role="img" aria-label="How long Tape Deck's steps take, at the start and now">
 <style>
 text {{ font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1a1a19 }}
 .title {{ font-size: 19px; font-weight: 600 }} .sub, .key {{ font-size: 13px; fill: #5c5b56 }} .head {{ font-size: 14px; font-weight: 600 }}
 .name {{ font-size: 13px }} .value {{ font-size: 11px }} .none {{ font-size: 11px; fill: #5c5b56 }}
-.was {{ fill: #a9a79f }} .now {{ fill: #2a78d6 }} .base {{ stroke: #c9c7bf; stroke-width: 1 }}
+.was {{ fill: #a9a79f }} .now {{ fill: #2a78d6 }} .base {{ stroke: #c9c7bf; stroke-width: 1 }} .cut {{ stroke: #fcfcfb; stroke-width: 2.5 }}
 </style>
 <rect width="{width}" height="{y}" fill="#fcfcfb"/>
 <text class="title" x="24" y="34">How long the search and the card check take</text>
 <text class="sub" x="24" y="54">39,000 songs, in the ESP32-S31 emulator. What a real board might take: an estimate, not measured on one.</text>
-<rect class="was" x="24" y="66" width="12" height="10" rx="2"/><text class="key" x="42" y="75">at the start</text>
-<rect class="now" x="134" y="66" width="12" height="10" rx="2"/><text class="key" x="152" y="75">now</text>
+<text class="sub" x="24" y="72">A bar with a cut through it is longer than the chart is wide. Each part of the chart has its own scale.</text>
+<rect class="was" x="24" y="86" width="12" height="10" rx="2"/><text class="key" x="42" y="95">at the start</text>
+<rect class="now" x="134" y="86" width="12" height="10" rx="2"/><text class="key" x="152" y="95">now</text>
 '''
     with open(f'{folder}/speed.svg', 'w', encoding='utf-8') as f:
         f.write(head + '\n'.join(out) + '\n</svg>\n')

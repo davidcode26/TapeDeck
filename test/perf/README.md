@@ -41,18 +41,35 @@ All 75 steps give the same number of results in both runs. Together, on the emul
 
 | | At the start | Now |
 |---|---|---|
-| A real board, estimated | 974 s | 112 s |
-| Processor time | 142 s | 26 s |
-| Read from the card | 2.2 GB | 195 MB |
-| Commands to the card | 723,316 | 76,692 |
+| A real board, estimated | 974 s | 75 s |
+| Processor time | 142 s | 18 s |
+| Read from the card | 2.2 GB | 172 MB |
+| Commands to the card | 723,316 | 48,456 |
 | Most memory held at once by a step | 3.9 MB | 3.9 MB |
 
 What changed:
 
 - **Typed words for a track or a path**: their tables are read once from first to last, instead of looking up each song's row.
-- **What sounds like an artist**: the S31's SIMD does the comparing, and one pass through the records is gone.
+- **What sounds like an artist**: the S31's SIMD does the comparing, one pass through the records is gone, and which song a record belongs to is found without taking the library's lock.
 - **What is heard in a song**: from the song's own record, instead of a row out of every column of a large table.
-- **Is every song still there?** Folders and files are opened by the handles a listing gives, and held against what the last look found. The start had no such list, so every look was like its first.
+- **Opening the library, and what sounds like something**: large tables are read in aligned pieces of 64 KB, which the card's driver takes in one or two commands. Tables that are only asked now and then aren't read from first to last to see whether they are whole: each piece is checked when it is asked for.
+- **Is every song still there?** Folders and files are opened by handles, which a change to the file system made possible (below), and held against what the last look found. The start had no such list, so every look was like its first.
+
+### What the change to the file system did
+
+FatFs, the file system in ESP-IDF, knows a file only by its path, and it finds a path by reading: the list of artists from its beginning until the artist is there, the artist's folder until the album is there, the album's until the song is. The look through the card did that again for every folder it came to, though its own listing had just been at that very place. (What it wants to know of the files, their size and date, is in the listing.) That is most of the 64 minutes, 3.5 million commands to the card and 1.8 GB for a card on which nothing had changed.
+
+`tools/fatfs_patch` lets a listing hand out a handle with each name: where on the card that file or folder is. Opening it by the handle looks for nothing. The second part of the chart shows this alone, in one build, with 200 songs of a folder with 4,622 names:
+
+| | By their paths | By their handles |
+|---|---|---|
+| A real board, estimated | 121 s | 2.4 s |
+| Commands to the card for each song | 559 | 11 |
+| Read from the card | 55 MB | 1.2 MB |
+
+A handle would be dangerous if the card changed behind its back, so the patched file system notes when a name comes into a folder or leaves it, and refuses the handles from before. The look then begins anew: with a song being saved in the middle of it, it took 43 s instead of 24 s and still found every song.
+
+The rest of the way, from 100 s for the first look to 24 s for those after it, isn't the file system's: it is the list of what the last look found, in the order in which the card itself lists things. And the search's steps don't gain from the handles. They read a few large tables, and got faster by the changes above.
 
 Both runs had the same card image, on exFAT, and the same test. The start is the code of commit `425131e` with one line from later: without it the search broke off in `sound_clusters`. The estimate counts a millisecond for each command to the card, which may be too much where the card reads on in order, so the largest numbers of the start are the least certain. Every number is in [speed.csv](../../docs/speed.csv). To draw it from two runs of your own, with `SCAN=1`:
 
