@@ -29,7 +29,7 @@ VORBIS = "vorbis-1.3.7", "vorbis/libvorbis-1.3.7.tar.xz", "b33cc4934322bcbf6efcb
     r"COPYING|include/vorbis/codec\.h|lib/(?!vorbis|barkmel|psytune|tone)\w+\.[ch]"             # without the encoder's tables
 OGG = "ogg-1.3.5", "ogg/libogg-1.3.5.tar.xz", "c4d91be36fc8e54deae7575241e03f4211eb102afb3fc0775fbbc1b740016705", \
     r"COPYING|include/ogg/(ogg|os_types)\.h|src/bitwise\.c"                                     # Vorbis reads its bits with it
-IDF = "https://raw.githubusercontent.com/espressif/esp-idf/v{}/components/fatfs/src/"
+IDF = "https://raw.githubusercontent.com/espressif/esp-idf/v{}/components/fatfs/"
 
 
 def get(url):
@@ -86,10 +86,10 @@ def fatfs():
     if os.path.exists(os.path.join(ROOT, "components", "fatfs", ".tapedeck-patch")):
         return
     with tempfile.TemporaryDirectory() as t:
-        src = os.path.join(t, "components", "fatfs", "src")
-        os.makedirs(src)
-        for name in ("ff.h", "ffconf.h", "diskio.h"):
-            with open(os.path.join(src, name), "wb") as f:
+        fat = os.path.join(t, "components", "fatfs")
+        for name in ("src/ff.h", "src/ffconf.h", "src/diskio.h", "src/ff.c", "vfs/vfs_fat.c"):      # what the apps include, and what is patched
+            os.makedirs(os.path.dirname(os.path.join(fat, name)), exist_ok=True)
+            with open(os.path.join(fat, name), "wb") as f:
                 f.write(get(IDF.format(locked("idf")[0]) + name))
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "fatfs_patch", "patch_fatfs.py"), t], check=True, stdout=sys.stderr)
 

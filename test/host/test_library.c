@@ -54,10 +54,12 @@ static void looked(const char *lib, uint32_t songs, uint32_t added, uint32_t rem
 {
     struct stat a = { 0 }, b = { 0 };
     lib_status_t st;
+    FILE *old = fopen(list, "rb");                                /* held open, or Linux gives its number to the next file */
     stat(list, &a);
     CHECK(library_scan(NULL) == 0);
     library_status(&st);
     CHECK(stat(list, &b) == 0);
+    if (old) fclose(old);
     if (library_count() != songs || st.added != added || st.removed != removed || st.same != same || (a.st_ino != b.st_ino) != rewritten)
         { fprintf(stderr, "FAIL: %u songs, %u added, %u removed, %u the same, list %s\n", library_count(), st.added, st.removed, st.same, a.st_ino != b.st_ino ? "rewritten" : "kept"); exit(1); }
     CHECK(library_scan(NULL) == 0);                               /* and after that all is as it was */
