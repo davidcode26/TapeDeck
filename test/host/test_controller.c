@@ -132,10 +132,10 @@ bool picks_take(const pick_t *p, uint32_t n, uint32_t id) { for (uint32_t k = 0;
 bool pick_takes(const pick_t *p, uint32_t id) { for (uint32_t j = 0; j < p->n; j++) if (p->ids[j] == id) return true; return false; }
 bool pick_save(const char *f, const pick_t *p, uint32_t n) { (void)f; const char *s = said(p, n, true); if (*s) note("tape %s", s); return true; }
 pick_t *pick_load(const char *f, uint32_t *n) { (void)f; *n = 0; return NULL; }
-struct picks_view { const pick_t *p; uint32_t n, k, j; };
-picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse) { (void)reverse; picks_view_t *v = calloc(1, sizeof *v); v->p = p; v->n = n; return v; }
-bool picks_view_next(picks_view_t *v, uint32_t *id) { for (; v->k < v->n; v->k++, v->j = 0) if (v->j < v->p[v->k].n) { *id = v->p[v->k].ids[v->j++]; return true; } return false; }
-void picks_view_free(picks_view_t *v) { free(v); }
+struct picked { const pick_t *p; uint32_t n, k, j; };
+picked_t *picked_open(const pick_t *p, uint32_t n) { picked_t *v = calloc(1, sizeof *v); v->p = p; v->n = n; return v; }
+bool picked_next(void *c, uint32_t *id) { picked_t *v = c; for (; v->k < v->n; v->k++, v->j = 0) if (v->j < v->p[v->k].n) { *id = v->p[v->k].ids[v->j++]; return true; } return false; }
+void picked_close(picked_t *v) { free(v); }
 esp_err_t player_play_picks_at(pick_t *p, uint32_t n, uint32_t first, bool sh, uint32_t ms)
 {
     (void)sh; if (first == LIB_NONE && p[0].n) first = p[0].ids[0];

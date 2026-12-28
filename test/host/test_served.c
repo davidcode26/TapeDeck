@@ -96,22 +96,22 @@ int main(int argc, char **argv)
         pick_tapes(tapes); pick_server(jazz);
         pick_t sv[3]; memset(sv, 0, sizeof sv); sv[0].by = PICK_SERVER;
         bool has = false;
-        picks_view_t *v = picks_view(sv, 1, false); while (picks_view_next(v, &id)) { CHECK(library_served(id) && pick_takes(&sv[0], id)); has |= id == miles; n++; } picks_view_free(v);
+        picked_t *v = picked_open(sv, 1); while (picked_next(v, &id)) { CHECK(library_served(id) && pick_takes(&sv[0], id)); has |= id == miles; n++; } picked_close(v);
         CHECK(has && n >= 4 && n <= 6);
         CHECK(pick_named(&sv[1], PICK_SERVER_TAPE, "Jazz", NULL) && pick_takes(&sv[1], blue) && !pick_takes(&sv[1], library_find(t[5].path)));
-        v = picks_view(sv + 1, 1, false); CHECK(picks_view_next(v, &id) && id == blue && picks_view_next(v, &id) && id == miles && !picks_view_next(v, &id) && picks_view_prev(v, &id) && id == miles); picks_view_free(v);
+        v = picked_open(sv + 1, 1); CHECK(picked_next(v, &id) && id == blue && picked_next(v, &id) && id == miles && !picked_next(v, &id)); picked_close(v);
         CHECK(pick_song(&sv[2], miles) && (sv[2].by == PICK_PATH || sv[2].by == PICK_TRACK) && pick_takes(&sv[2], miles) && !pick_takes(&sv[2], blue));
-        v = picks_view(sv + 2, 1, false); CHECK(picks_view_next(v, &id) && id == miles && !picks_view_next(v, &id)); picks_view_free(v);
+        v = picked_open(sv + 2, 1); CHECK(picked_next(v, &id) && id == miles && !picked_next(v, &id)); picked_close(v);
         pick_t two[2] = { sv[1], sv[0] };                    /* the playlist first, in its order, then the rest of the server: each once */
-        v = picks_view(two, 2, false); CHECK(picks_view_next(v, &id) && id == blue && picks_view_next(v, &id) && id == miles); k = 2; while (picks_view_next(v, &id)) { CHECK(id != blue && id != miles); k++; } picks_view_free(v); CHECK(k == n);
+        v = picked_open(two, 2); CHECK(picked_next(v, &id) && id == blue && picked_next(v, &id) && id == miles); k = 2; while (picked_next(v, &id)) { CHECK(id != blue && id != miles); k++; } picked_close(v); CHECK(k == n);
         pick_t less[2] = { sv[0], sv[2] }; less[1].except = true;       /* all of it without that song */
-        v = picks_view(less, 2, false); k = 0; while (picks_view_next(v, &id)) { CHECK(id != miles); k++; } picks_view_free(v); CHECK(k == n - 1);
+        v = picked_open(less, 2); k = 0; while (picked_next(v, &id)) { CHECK(id != miles); k++; } picked_close(v); CHECK(k == n - 1);
         char f[600]; snprintf(f, sizeof f, "%s/served/picks", argv[1]);
         uint32_t m = 0; pick_t *r;
         CHECK(pick_save(f, sv, 3) && (r = pick_load(f, &m)) && m == 3 && pick_same(&r[0], &sv[0]) && pick_same(&r[1], &sv[1]) && pick_same(&r[2], &sv[2]));
         pick_free(r, m);
         pick_server(NULL); CHECK(!pick_takes(&sv[1], blue));              /* nobody to ask: it has none */
-        v = picks_view(sv + 1, 1, false); CHECK(!picks_view_next(v, &id)); picks_view_free(v);
+        v = picked_open(sv + 1, 1); CHECK(!picked_next(v, &id)); picked_close(v);
         pick_drop(&sv[1]); pick_drop(&sv[2]);
     }
     in_order();

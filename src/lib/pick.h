@@ -40,8 +40,6 @@ bool     pick_song(pick_t *p, uint32_t id);
 bool     pick_named(pick_t *p, pick_by_t by, const char *text, const char *dir);      /* copies them */
 void     pick_tapes(const char *dir);                     /* where the tapes are (lib/playlist.h); once, at the start */
 /* who knows the server's playlists: the songs of the one of that name as library ids, malloc'd, and how many (sv_tape_named). None set: they have none */
-/* A tape's or a server playlist's songs, read once: for whoever asks about many songs. malloc'd; 0 and NULL for the other kinds */
-uint32_t pick_list(const pick_t *p, uint32_t **ids);
 void     pick_server(uint32_t (*list)(const char *name, uint32_t **ids));
 void     pick_free(pick_t *p, uint32_t n);                /* the picks and what they hold */
 void     pick_drop(pick_t *p);                            /* what one holds */
@@ -61,52 +59,21 @@ picked_t *picked_open(const pick_t *p, uint32_t n);
 bool      picked_next(void *picked, uint32_t *id);        /* fits queue_next_fn */
 void      picked_close(picked_t *c);
 
-/* A list for the screen: the songs one pick takes, in the library's order. It reads on from where it stands, either way, so scrolling
- * back finds the earlier ones and scrolling on the later ones, and nothing is kept of those passed. It stands between two songs: next gives
- * the one after and goes past it, prev the one before. Not for PICK_TAPE and PICK_SONGS. */
+/* The songs one pick takes, in the library's order. Not for PICK_TAPE and PICK_SONGS */
 typedef struct pick_view pick_view_t;
-pick_view_t *pick_view(const pick_t *p, bool reverse);       /* reverse: it starts behind the last song, for a list looked at from its end */
+pick_view_t *pick_view(const pick_t *p);
 bool         pick_view_next(pick_view_t *v, uint32_t *id);
-bool         pick_view_prev(pick_view_t *v, uint32_t *id);
 void         pick_view_free(pick_view_t *v);
-
-/* The same over any number of picks, as the tape that plays has them: pick after pick, and a song that an earlier pick takes isn't
- * given again. The picks have to stay until it is freed. A tape's songs are read once, when it is opened. reverse goes to each pick's
- * own reading: the view starts behind the last song of the last pick. */
-typedef struct picks_view picks_view_t;
-picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse);
-bool          picks_view_next(picks_view_t *v, uint32_t *id);
-bool          picks_view_prev(picks_view_t *v, uint32_t *id);
-void          picks_view_free(picks_view_t *v);
-/* Nobody knows how many songs a pick gives before it has been gone through, so the view counts as it goes: a pick's count is known
- * once the view has left it at the far side from where it came in. The row it stands at is counted from the first song, in a reverse
- * view from the last, and known while the counts of the picks it has been through are. All rows: once every pick has a count. False:
- * not known yet. A scroll bar is drawn from these, and gets exact as the list is looked at. */
-bool          picks_view_count(const picks_view_t *v, uint32_t k, uint32_t *n);
-bool          picks_view_row(const picks_view_t *v, uint32_t *row);
-bool          picks_view_rows(const picks_view_t *v, uint32_t *n);
-/* A song came to the library (after it is there) or went (before it is gone): it is run through the picks, and the count of the first
- * one that takes it follows, if it has one. */
-void          picks_view_changed(picks_view_t *v, uint32_t id, bool came);
-/* The same for all that happened in the library since it last looked (library_changes). next and prev do it by themselves; this is for
- * a screen that only asks for the counts. */
-void          picks_view_sync(picks_view_t *v);
 
 /* Written down for the next start, and read again: malloc'd, *n of them. A list of songs is kept without those of a server */
 bool     pick_save(const char *path, const pick_t *p, uint32_t n);
 pick_t  *pick_load(const char *path, uint32_t *n);
 
-/* ---- the items of a shelf (artists, albums, genres, songs, origins), one after another, both ways ----
+/* ---- the items of a shelf (artists, albums, genres, songs, origins), one after another ----
  * Nothing is held but the place: an item is read from the card's tables when it is asked for. With picks, only the songs that all of
- * them take (the filter of the library screen), and an item has only those. */
+ * them take, and an item has only those. */
 typedef struct pick_rows pick_rows_t;
 typedef struct { uint32_t song, n; lib_at_t at, end; } pick_row_t;       /* its first song, how many it has, where it begins and ends */
 pick_rows_t *pick_rows(lib_by_t by, const pick_t *all, uint32_t n);      /* the picks are copied */
 bool     pick_rows_next(pick_rows_t *v, pick_row_t *out);                /* the item behind where it stands, and it stands behind that then */
-bool     pick_rows_prev(pick_rows_t *v, pick_row_t *out);                /* the one before, and it stands before that then */
-lib_at_t pick_rows_tell(const pick_rows_t *v);                           /* where it stands */
-void     pick_rows_seek(pick_rows_t *v, lib_at_t at);                    /* pick_row_t.at or .end */
-void     pick_rows_letter(pick_rows_t *v, char letter);                  /* before the first item under that letter; 0: the first of all */
-bool     pick_rows_song(pick_rows_t *v, uint32_t id);                    /* before the item with this song. false: before the first of all */
-uint32_t pick_rows_songs(pick_rows_t *v, const pick_row_t *r, uint32_t *ids, uint32_t cap);     /* its songs, cap at most; it stands where it stood */
 void     pick_rows_free(pick_rows_t *v);

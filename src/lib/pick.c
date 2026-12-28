@@ -278,10 +278,10 @@ bool picked_next(void *picked, uint32_t *id)
     return false;
 }
 
-/* ---- a list on the screen: the songs one pick takes, in the library's order, forwards and backwards from where it stands ---- */
+/* ---- the songs one pick takes, in the library's order ---- */
 struct pick_view { pick_t p; lib_all_t *all; };
 
-pick_view_t *pick_view(const pick_t *p, bool reverse)
+pick_view_t *pick_view(const pick_t *p)
 {
     pick_view_t *v = calloc(1, sizeof *v);
     if (!v) return NULL;
@@ -289,196 +289,17 @@ pick_view_t *pick_view(const pick_t *p, bool reverse)
     v->p.part = p->part;
     v->p.key = p->key;                  /* by what songs have; a list or a tape is one already */
     if (!(v->all = every())) { pick_drop(&v->p); free(v); return NULL; }
-    if (reverse) library_all_end(v->all);
     return v;
 }
-static bool view_step(pick_view_t *v, uint32_t *id, bool back)
+bool pick_view_next(pick_view_t *v, uint32_t *id)
 {
     bool got = false;
     library_reading(true);
-    while (!got && (back ? library_all_prev(v->all, id) : library_all_next(v->all, id))) got = takes(&v->p, *id);
+    while (!got && library_all_next(v->all, id)) got = takes(&v->p, *id);
     library_reading(false);
     return got;
 }
-bool pick_view_next(pick_view_t *v, uint32_t *id) { return view_step(v, id, false); }
-bool pick_view_prev(pick_view_t *v, uint32_t *id) { return view_step(v, id, true); }
 void pick_view_free(pick_view_t *v) { if (v) { library_all_free(v->all); pick_drop(&v->p); free(v); } }
-
-/* ---- the same over several picks: pick after pick, a song that an earlier pick takes not again ---- */
-/* count: how many songs each pick gives, once the view has been through it; NONE: not yet. Of the pick it is in: idx songs are before
- * where it stands and behind after it, each known or not. A view that starts at the front learns idx, and the count at the pick's end;
- * one that starts at the back (reverse) learns behind, and the count at the pick's front. */
-#define NONE UINT32_MAX
-struct picks_view {
-    const pick_t *p;
-    uint32_t n, at, i;
-    uint32_t **list, *nl;
-    lib_all_t *all;
-    uint32_t *count, idx, behind, since;
-    bool reverse, idx_known, behind_known;
-    ex_t ex;
-    bool ord;                                     /* in a shelf's order: it is gone through as one pick, n is 1, and all has pn of them */
-    uint32_t pn;
-    bits_t bits;
-};
-
-uint32_t pick_list(const pick_t *p, uint32_t **ids) { *ids = NULL; return loaded(p) ? songs_of(p, ids) : 0; }
-static bool listed(const pick_t *p) { return p->by == PICK_SONGS || loaded(p) || one(p); }
-static bool owned(const pick_t *p) { return p->by != PICK_SONGS && listed(p); }      /* the view's own list of them */
-/* pick k gives this song, if no pick before it does */
-static bool has(const picks_view_t *v, uint32_t k, uint32_t id) { if (v->ord) return whole_takes(v->p, v->pn, &v->bits, &v->ex, id); return !v->p[k].except && (listed(&v->p[k]) ? in_list(v->list[k], v->nl[k], id) : takes(&v->p[k], id)); }
-/* the song at place i of pick k counts: it is there, and nothing before it has it */
-static bool counts(const picks_view_t *v, uint32_t k, uint32_t i, uint32_t id)
-{
-    if (!library_has(id)) return false;
-    if (v->ord) return whole_takes(v->p, v->pn, &v->bits, &v->ex, id);
-    if (listed(&v->p[k]) ? in_list(v->list[k], i, id) : !takes(&v->p[k], id)) return false;
-    for (uint32_t j = 0; j < k; j++) if (has(v, j, id)) return false;
-    return !ex_takes(&v->ex, id);
-}
-static bool lst(const picks_view_t *v, uint32_t k) { return !v->ord && (listed(&v->p[k]) || v->p[k].except); }      /* gone through as a list */
-static void at_front(picks_view_t *v) { v->idx = 0; v->idx_known = true; v->behind_known = v->count[v->at] != NONE; v->behind = v->behind_known ? v->count[v->at] : 0; }
-static void at_back(picks_view_t *v) { v->behind = 0; v->behind_known = true; v->idx_known = v->count[v->at] != NONE; v->idx = v->idx_known ? v->count[v->at] : 0; }
-static void view_at(picks_view_t *v, uint32_t k, bool end)
-{
-    library_all_free(v->all);
-    v->all = NULL;
-    v->at = k;
-    if (k >= v->n) return;
-    if (end) at_back(v); else at_front(v);
-    if (lst(v, k)) { v->i = end ? v->nl[k] : 0; return; }      /* one that leaves out is gone through as a list of none */
-    if ((v->all = v->ord ? ordered(v->p, v->pn) : every()) && end) library_all_end(v->all);
-}
-
-picks_view_t *picks_view(const pick_t *p, uint32_t n, bool reverse)
-{
-    picks_view_t *v = calloc(1, sizeof *v);
-    if (!v) return NULL;
-    v->p = p; v->n = n;
-    v->reverse = reverse;
-    v->list = calloc(n + 1, sizeof *v->list);
-    v->nl = calloc(n + 1, sizeof *v->nl);
-    v->count = malloc((n + 1) * sizeof *v->count);
-    if (!v->list || !v->nl || !v->count) { picks_view_free(v); return NULL; }
-    for (uint32_t k = 0; k <= n; k++) v->count[k] = NONE;
-    ex_open(&v->ex, p, n);
-    if (n && p[0].order) { v->ord = true; v->pn = n; v->n = n = 1; bits_open(&v->bits, p, v->pn); }
-    for (uint32_t k = 0; !v->ord && k < n; k++) {
-        if (p[k].except) continue;
-        if (p[k].by == PICK_SONGS) { v->list[k] = p[k].ids; v->nl[k] = p[k].n; }
-        else if (loaded(&p[k])) v->nl[k] = songs_of(&p[k], &v->list[k]);
-        else if (owned(&p[k]) && (v->list[k] = malloc(sizeof **v->list))) { v->list[k][0] = one_of(&p[k]); v->nl[k] = v->list[k][0] != LIB_NONE; }
-    }
-    library_changes(&v->since, NULL, 0);          /* from now on */
-    if (n) view_at(v, reverse ? n - 1 : 0, reverse);
-    return v;
-}
-
-/* A song came (after it is there) or went (before it is gone). A song is the first pick's that takes it; if that pick has a count, it
- * follows, and if it is the pick the view is in, where it stands isn't known again until it reaches one of that pick's ends. Picks
- * the view hasn't been through have no count, and nothing to set right. */
-void picks_view_changed(picks_view_t *v, uint32_t id, bool came)
-{
-    if (came && !library_has(id)) return;
-    if (ex_takes(&v->ex, id)) return;             /* left out: no pick gives it */
-    for (uint32_t k = 0; k < v->n; k++) {
-        if (!has(v, k, id)) continue;
-        if (v->count[k] != NONE) { if (came) v->count[k]++; else if (v->count[k]) v->count[k]--; }
-        if (k == v->at) {
-            const bool front = v->idx_known && !v->idx, back = v->behind_known && !v->behind;
-            if (front && !back) at_front(v);
-            else if (back && !front) at_back(v);
-            else v->idx_known = v->behind_known = false;      /* also in a pick that had none: before or behind it? */
-        }
-        return;
-    }
-}
-
-/* What happened in the library since it last looked: a song that came is run through the picks; after one that went or changed, or
- * after too many, nothing is known and it counts again as it goes */
-void picks_view_sync(picks_view_t *v)
-{
-    lib_change_t c[64];
-    const uint32_t n = library_changes(&v->since, c, 64);
-    bool forget = n == LIB_NONE;
-    for (uint32_t i = 0; !forget && i < n; i++) forget = !c[i].came;
-    if (!forget) { for (uint32_t i = 0; i < n; i++) picks_view_changed(v, c[i].id, true); return; }
-    const bool front = v->idx_known && !v->idx, back = v->behind_known && !v->behind;
-    for (uint32_t k = 0; k < v->n; k++) v->count[k] = NONE;
-    v->idx_known = v->behind_known = false;
-    if (v->at < v->n) { if (front) at_front(v); else if (back) at_back(v); }
-}
-
-bool picks_view_next(picks_view_t *v, uint32_t *id)
-{
-    bool got = false;
-    picks_view_sync(v);
-    library_reading(true);
-    while (!got && v->at < v->n) {
-        const uint32_t k = v->at;
-        if (lst(v, k)) { while (!got && v->i < v->nl[k]) { *id = v->list[k][v->i]; got = counts(v, k, v->i++, *id); } }
-        else while (!got && v->all && library_all_next(v->all, id)) got = counts(v, k, 0, *id);
-        if (got) { if (v->idx_known) v->idx++; if (v->behind_known && v->behind) v->behind--; continue; }
-        if (v->idx_known) v->count[k] = v->idx;       /* past its last one: so many it has */
-        at_back(v);
-        if (k + 1 >= v->n) break;
-        view_at(v, k + 1, false);
-    }
-    library_reading(false);
-    return got;
-}
-
-bool picks_view_prev(picks_view_t *v, uint32_t *id)
-{
-    bool got = false;
-    picks_view_sync(v);
-    library_reading(true);
-    while (!got && v->at < v->n) {
-        const uint32_t k = v->at;
-        if (lst(v, k)) { while (!got && v->i) { *id = v->list[k][--v->i]; got = counts(v, k, v->i, *id); } }
-        else while (!got && v->all && library_all_prev(v->all, id)) got = counts(v, k, 0, *id);
-        if (got) { if (v->idx_known && v->idx) v->idx--; if (v->behind_known) v->behind++; continue; }
-        if (v->behind_known) v->count[k] = v->behind;     /* before its first one */
-        at_front(v);
-        if (!k) break;
-        view_at(v, k - 1, true);
-    }
-    library_reading(false);
-    return got;
-}
-
-void picks_view_free(picks_view_t *v)
-{
-    if (!v) return;
-    library_all_free(v->all);
-    for (uint32_t k = 0; v->list && !v->ord && k < v->n; k++) if (owned(&v->p[k])) free(v->list[k]);
-    ex_close(&v->ex);
-    free(v->bits.in);
-    free(v->list); free(v->nl); free(v->count); free(v);
-}
-
-bool picks_view_count(const picks_view_t *v, uint32_t k, uint32_t *n)
-{
-    if (k >= v->n || v->count[k] == NONE) return false;
-    *n = v->count[k];
-    return true;
-}
-
-bool picks_view_row(const picks_view_t *v, uint32_t *row)
-{
-    uint32_t r = 0;
-    if (v->at >= v->n || !(v->reverse ? v->behind_known : v->idx_known)) return false;
-    for (uint32_t k = v->reverse ? v->at + 1 : 0; k < (v->reverse ? v->n : v->at); k++) { if (v->count[k] == NONE) return false; r += v->count[k]; }
-    *row = r + (v->reverse ? v->behind : v->idx);
-    return true;
-}
-
-bool picks_view_rows(const picks_view_t *v, uint32_t *n)
-{
-    *n = 0;
-    for (uint32_t k = 0; k < v->n; k++) { if (v->count[k] == NONE) return false; *n += v->count[k]; }
-    return true;
-}
 
 void picked_close(picked_t *c) { if (c) { if (c->n && c->p[0].order) { library_all_free(c->all); c->all = NULL; c->open = false; } shut(c); ex_close(&c->ex); free(c->bits.in); free(c->had); free(c->has); free(c); } }
 
@@ -615,42 +436,4 @@ bool pick_rows_next(pick_rows_t *v, pick_row_t *out)
     }
     out->end = library_all_tell(v->a);
     return out->n != 0;
-}
-
-bool pick_rows_prev(pick_rows_t *v, pick_row_t *out)
-{
-    uint32_t id;
-    out->n = 0;
-    out->end = library_all_tell(v->a);
-    while (library_all_prev(v->a, &id)) {
-        if (out->n && !library_together(v->by, out->song, id)) { library_all_next(v->a, &id); break; }
-        if (!rows_take(v, id)) { if (!out->n) out->end = library_all_tell(v->a); continue; }
-        out->n++;
-        out->song = id;                               /* the first of them at last */
-        if (v->single) break;
-    }
-    out->at = library_all_tell(v->a);
-    return out->n != 0;
-}
-
-lib_at_t pick_rows_tell(const pick_rows_t *v) { return library_all_tell(v->a); }
-void pick_rows_seek(pick_rows_t *v, lib_at_t at) { library_all_seek(v->a, at); }
-void pick_rows_letter(pick_rows_t *v, char letter) { library_all_letter(v->a, letter); }
-
-bool pick_rows_song(pick_rows_t *v, uint32_t id)
-{
-    uint32_t x;
-    if (!library_all_song(v->a, id)) { library_all_seek(v->a, (lib_at_t){ 0, 0 }); return false; }
-    while (library_all_prev(v->a, &x)) if (!library_together(v->by, id, x)) { library_all_next(v->a, &x); break; }     /* to where its item begins */
-    return true;
-}
-
-uint32_t pick_rows_songs(pick_rows_t *v, const pick_row_t *r, uint32_t *ids, uint32_t cap)
-{
-    const lib_at_t was = library_all_tell(v->a);
-    uint32_t n = 0, id;
-    library_all_seek(v->a, r->at);
-    while (n < cap && n < r->n && library_all_next(v->a, &id)) if (rows_take(v, id)) ids[n++] = id;
-    library_all_seek(v->a, was);
-    return n;
 }

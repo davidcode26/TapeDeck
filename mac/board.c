@@ -63,7 +63,7 @@ static void read_touch(lv_indev_t *i, lv_indev_data_t *d)
 }
 
 /* ---- two fingers on the trackpad, or a wheel ----
- * A list is scrolled as it is. The rack of tapes and the case follow a finger by themselves: they get one, and coast by their
+ * A list is scrolled as it is. The case follows a finger by itself: it gets one, and coasts by its
  * own rules. All else, like the keys, takes no notice. The window only leaves word here: LVGL's lock is held for as long as the deck sleeps. */
 static struct { pthread_mutex_t m; bool begin, up; int x, y; float dx, dy, coast; } s_two = { .m = PTHREAD_MUTEX_INITIALIZER };
 void mac_scroll(mac_two_t what, int x, int y, float dx, float dy)

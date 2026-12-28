@@ -351,9 +351,9 @@ static bool on_tape(uint32_t id)
 static uint32_t tape_first(void)                  /* its first song that is there */
 {
     uint32_t id = LIB_NONE, x;
-    picks_view_t *v = s_ntape ? picks_view(s_tape, s_ntape, false) : NULL;
-    while (v && id == LIB_NONE && picks_view_next(v, &x)) if (library_in(x)) id = x;
-    picks_view_free(v);
+    picked_t *v = s_ntape ? picked_open(s_tape, s_ntape) : NULL;
+    while (v && id == LIB_NONE && picked_next(v, &x)) if (library_in(x)) id = x;
+    picked_close(v);
     return id;
 }
 static bool play_tape(uint32_t id, uint32_t start_ms)

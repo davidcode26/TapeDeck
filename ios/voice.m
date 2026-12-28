@@ -251,7 +251,7 @@ static uint32_t first_of(pick_by_t by, const char *name)
     pick_t p = { 0 };
     uint32_t id = LIB_NONE;
     if (!pick_named(&p, by, name, NULL)) return LIB_NONE;
-    pick_view_t *v = pick_view(&p, false);
+    pick_view_t *v = pick_view(&p);
     if (v && !pick_view_next(v, &id)) id = LIB_NONE;
     if (v) pick_view_free(v);
     pick_drop(&p);

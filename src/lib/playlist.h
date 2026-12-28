@@ -1,6 +1,6 @@
 #pragma once
-/* Tapes: .m3u8 playlists in a folder, both recording sessions ("Tape 07") and mixes made on the
- * carousel ("Mix 03"). Paths inside are relative, so other players read them too. Portable C. */
+/* Tapes: .m3u8 playlists in a folder, both recording sessions ("Tape 07") and mixes
+ * ("Mix 03"). Paths inside are relative, so other players read them too. Portable C. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
