@@ -505,14 +505,15 @@ static float places(const value_t *x)
     return like;
 }
 
-/* All that is left is one place: that of the file that is named, and of its copies */
+/* All that is left of the file that is named is one place. Others may fit as well: a single or an extended version of it fits as long as
+ * they play the same, and which one it is may never show. If it was another one, that is named, and its place is told then */
 static bool one_place(void)
 {
     bool is = false;
     for (int i = 0; i < e.places; i++) {
+        if (e.at[i].file != e.is) continue;
         if (abs((int32_t)(e.at[i].begin - e.begin)) > NEAR * TONES_STEP) return false;
-        if (e.at[i].file == e.is) is = true;
-        else if (!kin(NULL, e.file[e.at[i].file].song, e.song)) return false;
+        is = true;
     }
     return is;
 }

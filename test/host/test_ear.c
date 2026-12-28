@@ -148,7 +148,9 @@ int main(int argc, char **argv)
     }
     /* two songs with a part in common, nearly: it is named as the one, and then goes on as the other. That is known at once, and only the
      * other is written down, from the beginning and up to its end, which is 4 s later */
-    const int both = s_told; play(8, 63, 40, 0.1); CHECK(s_told == both + 1 && s_shown == 108); play(1, 103, 13, 0.1); CHECK(s_told == both + 2 && s_shown == 101);
+    const int both = s_told, where = s_ats; play(8, 63, 40, 0.1); CHECK(s_told == both + 1 && s_shown == 108);
+    CHECK(s_ats == where + 1 && s_at > 63000 && s_at < 105500);      /* there is one place in that one, so it is told, though the other still fits */
+    play(1, 103, 13, 0.1); CHECK(s_told == both + 2 && s_shown == 101 && s_ats == where + 2);
     play(-1, 0, 100, 0.01); written(16); CHECK(s_log[15].song == 1 && near(s_log[15].heard, 57, 6, 6));
     /* also on another deck, and the library doesn't know that they are one: neither is ever ahead of the other, and still it is known as soon
      * as any, as the file that is here, and where in it the room is */
