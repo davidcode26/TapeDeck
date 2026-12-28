@@ -59,7 +59,13 @@ static void head(void)
     printf("%-58s %-6s %7s %9s %9s %9s %9s %9s %9s %9s %9s %9s %9s %9s\n", "", "", "results", "board ms", "clock ms", "ms", "Mcycles", "peak KB", "kept KB", "in use KB", "chip KB", "read KB", "wrote KB", "commands");
     if (s_csv) fputs("step,pass,results,board_ms_guess,clock_ms,ms,cycles,peak_bytes,kept_bytes,in_use_bytes,chip_kb,read_bytes,written_bytes,commands\n", s_csv);
 }
+#ifdef PERF_ONLY                                              /* only the questions with this word in their names: the others find nothing, and that is no failure */
+#define IN_QUOTES(x)  IN_QUOTES_(x)
+#define IN_QUOTES_(x) #x
+#define NEED(c, what) ((void)(c))
+#else
 #define NEED(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); s_failed++; } } while (0)
+#endif
 
 /* ---- terms */
 static find_term_t term(find_kind_t k, const char *text) { return (find_term_t){ .kind = (uint8_t)k, .text = text ? strdup(text) : NULL }; }
@@ -74,6 +80,9 @@ static uint32_t ask_about(const find_term_t *t, int n, find_kind_t by) { (void)b
 static uint32_t twice(const char *what, ask_t ask, const find_term_t *t, int n, find_kind_t by)
 {
     uint32_t got = 0;
+#ifdef PERF_ONLY
+    if (!strstr(what, IN_QUOTES(PERF_ONLY))) return 0;
+#endif
     for (int pass = 0; pass < 2; pass++) {
         perf_t p;
         perf_begin();

@@ -20,6 +20,7 @@ This needs Espressif's [esp-emu](https://github.com/espressif/esp-emulator) in t
 |---|---|
 | `SCAN=1` | After the questions, also what a deck does with the card's folders when it starts: the folder with the most names listed, 200 songs in it opened by their paths and then where the listing found them (see below), the whole card looked through for changed files, and the same again while a file is written into the library, which must make the look begin anew once and still find every song. `SCAN OK` at the end |
 | `SCAN=only` | Only that, without the questions |
+| `ONLY=sounds` | Only the questions with that word in their names, for trying something out. The whole firmware is built anew when this changes |
 | `LOCKS=1` | A firmware that notes who takes locks while a question runs: a list of the callers at the end, and before each row a line `STEP` with how many critical sections, mutexes and recursive mutexes it took. It is slower, so its other numbers don't count |
 | `PLATFORMIO_BUILD_FLAGS=-DLIB_SPINLOCKS=1` | The library's own locks as spinlocks instead of FreeRTOS mutexes (`src/lib/library.c`); off otherwise |
 | `TRACE=1` | Leave the emulator's trace in `trace.json`: which task ran when, and the addresses the processor was at most often, with their functions |

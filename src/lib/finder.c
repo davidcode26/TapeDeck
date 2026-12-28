@@ -233,6 +233,7 @@ struct finder {
     u24_t    *id, *at;                                       /* place → id, id → place: those of the card, up to `card`, then those of servers, from `served` */
     uint32_t  card, served, ats;
     u24_t    *by_song;                                       /* places in the order of their songs' keys: place_song */
+    uint32_t *keys;                                          /* and the upper half of these: asking the library for them takes its lock each time */
     lib_group_t *artist; uint32_t artists; u24_t *artist_of;     /* runs of places; one for each artist line, "A feat. B" too */
     joint_t  *joint;                                         /* the artists who are in those lines */
     lib_group_t *album;  uint32_t albums; u24_t *album_of, *on_album;    /* runs of on_album: places */
@@ -263,7 +264,7 @@ void finder_close(finder_t *f)
     fits_look_done(f->fits);
     sounds_look_done(f->sounds);
     joint_free(f->joint);
-    free(f->id); free(f->at); free(f->by_song); free(f->artist); free(f->artist_of); free(f->album); free(f->album_of); free(f->on_album); free(f->row);
+    free(f->id); free(f->at); free(f->by_song); free(f->keys); free(f->artist); free(f->artist_of); free(f->album); free(f->album_of); free(f->on_album); free(f->row);
     free(f->genre_of); free(f->genre); free(f->plays); free(f->added); free(f->copies); free(f->names); free(f->named); free(f->same); free(f->next);
     free(f);
 }
@@ -285,15 +286,18 @@ static uint32_t place_song(finder_t *f, uint64_t song)
         for (uint32_t i = 0; l && i < f->n; i++) k[i] = (keyed_t){ (uint32_t)(library_song_key(get(f->id, i)) >> 32), i };
         if (l) qsort(k, f->n, sizeof *k, by_key);
         for (uint32_t i = 0; l && i < f->n; i++) set(l, i, k[i].p);
-        free(k);
+        uint32_t *h = (uint32_t *)k;                         /* only they stay, in the first half of the same memory */
+        for (uint32_t i = 0; l && i < f->n; i++) h[i] = k[i].key;
+        if (l) { uint32_t *x = realloc(h, (f->n + 1) * sizeof *h); f->keys = x ? x : h; }
+        else free(k);
         f->by_song = l;
     }
     uint32_t lo = 0, hi = f->by_song ? f->n : 0, one = LIB_NONE;
     #define KEY_AT(i) library_song_key(get(f->id, get(f->by_song, i)))
-    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (KEY_AT(mid) >> 32 < song >> 32) lo = mid + 1; else hi = mid; }
+    while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (f->keys[mid] < song >> 32) lo = mid + 1; else hi = mid; }
     for (; f->by_song && lo < f->n; lo++) {
+        if (f->keys[lo] != song >> 32) break;
         const uint64_t k = KEY_AT(lo);
-        if (k >> 32 != song >> 32) break;
         if (k != song) continue;
         if (one == LIB_NONE) { one = get(f->by_song, lo); continue; }
         const uint32_t id = library_of_song(song);           /* the best of them */
@@ -571,8 +575,8 @@ static bool scan(void *ctx, uint64_t song, const uint8_t *rec)
         const int32_t own = songparts_sum(v);
         for (int i = 0; i < s->q->n; i++) {
             const float x = songparts_alike_ask(&s->ask[i], v, own);
-            near[s->of[i]] = fmaxf(near[s->of[i]], x);
-            back[i] = fmaxf(back[i], x);
+            if (x > near[s->of[i]]) near[s->of[i]] = x;      /* fmaxf is a call into the C library: millions of them */
+            if (x > back[i]) back[i] = x;
         }
         for (int c = 0; c < s->k; c++) sum[c] = s->whole ? sum[c] + near[c] * len : fmaxf(j ? sum[c] : -9, near[c]);
         all += len;
@@ -583,7 +587,7 @@ static bool scan(void *ctx, uint64_t song, const uint8_t *rec)
     if (g != LIB_NONE) {
         for (int c = 0; c < s->k; c++) s->ghis[(size_t)g * (size_t)s->k + (size_t)c] += sum[c];
         s->glen[g] += all;
-        for (int i = 0; i < s->q->n; i++) { float *m = &s->mine[(size_t)g * (size_t)s->q->n + (size_t)i]; *m = fmaxf(*m, back[i]); }
+        for (int i = 0; i < s->q->n; i++) { float *m = &s->mine[(size_t)g * (size_t)s->q->n + (size_t)i]; if (back[i] > *m) *m = back[i]; }
     } else if (s->whole) {                                   /* one song and another: both ways count */
         float x = 0, len = 0;
         for (int i = 0; i < s->q->n; i++) { x += back[i] * s->q->s[i].len; len += s->q->s[i].len; }
@@ -622,6 +626,7 @@ static void in_order(finder_t *f, col_t *c, const rank_t *r, uint32_t m)
     for (uint32_t j = 0; j < few; j++) { c->in[r[j].i] = 1; c->like[r[j].i] = (uint16_t)(32512 - 26000ull * j / (few + 1)); }
 }
 
+static bool one_more(void *ctx, uint64_t song, const uint8_t *rec) { (void)song; return sound_list_add(ctx, rec, -1); }
 static bool like(finder_t *f, int kind, const char *v, col_t *c)
 {
     sound_list_t q = { 0 };
@@ -649,13 +654,14 @@ static bool like(finder_t *f, int kind, const char *v, col_t *c)
         for (uint32_t g = 0; ok && g < groups; g++) {
             if (!(who ? artist_is(f, g, v, is) : album_is(f, g, v))) continue;
             const lib_group_t *a = who ? &f->artist[g] : &f->album[g];
-            for (uint32_t i = 0; ok && i < a->count; i++) {
-                const uint32_t p = who ? a->first + i : get(f->on_album, a->first + i);
-                self[p] = 1;
-                uint8_t *rec = sounds_look_get(f->sounds, library_song_key(get(f->id, p)), TAG_MODEL);
-                ok = !rec || sound_list_add(&q, rec, -1);
-                free(rec);
-                if (i % 32 == 31 && !on(f)) ok = false;
+            uint64_t key[32];
+            for (uint32_t i = 0, n; ok && i < a->count; i += n) {
+                for (n = 0; n < 32 && i + n < a->count; n++) {
+                    const uint32_t p = who ? a->first + i + n : get(f->on_album, a->first + i + n);
+                    self[p] = 1;
+                    key[n] = library_song_key(get(f->id, p));
+                }
+                ok = sounds_look_some(f->sounds, key, n, TAG_MODEL, one_more, &q) && (n < 32 || on(f));
             }
         }
         if (ok && q.n) ok = (k = sound_clusters(&q, of)) > 0;

@@ -35,5 +35,7 @@ typedef struct sounds sounds_t;
 sounds_t *sounds_look(const char *root);                     /* NULL: no memory */
 void      sounds_look_done(sounds_t *l);
 uint8_t  *sounds_look_get(const sounds_t *l, uint64_t song, uint16_t model);          /* as sounds_get */
+/* Those of some songs, in this order, with the file opened once. fn false: that's enough */
+bool      sounds_look_some(const sounds_t *l, const uint64_t *song, uint32_t n, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);
 /* Every record, in the order they are read fastest. fn returns false: enough. False: that, or no memory */
 bool      sounds_look_each(const sounds_t *l, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);
