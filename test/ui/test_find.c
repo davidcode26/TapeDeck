@@ -346,6 +346,8 @@ int main(int n_, char **v_)
     tap_nth("Record 16", 0); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16"));
     { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("  -  Length: 0:20"));
     tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
+    ui_set_play_pos(5000); run(200); shot("search_progress_closed"); { const int32_t w = played("Record 16"); OK(w > 90 && w < 130); }        /* the closed heading that stands for it shows it, too */
+    ui_set_play_pos(15000); run(200); { const int32_t w = played("Record 16"); OK(w > 300 && w < 370); } ui_set_play_pos(0);
 
     /* ---- the background of a song goes as far as it has played */
     tap_nth("Record 16", 0); answers(); plays(s_first + 100, "Tune 100"); ui_set_play_pos(5000); run(200); shot("search_progress"); { const int32_t w = played("Tune 100"); OK(w > 90 && w < 130); }

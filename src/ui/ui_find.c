@@ -1028,13 +1028,11 @@ static int32_t make_head(row_t *r, int x, int w)
     const bool kind = g->top && !g->term.text;
     if (g->top) {                                            /* a filter or a group by: a line under it and no box, so that it doesn't look like one of those in the list */
         lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_bg_opa(r->o, LV_OPA_COVER, LV_STATE_CHECKED);
         lv_obj_set_style_radius(r->o, 0, 0);
         lv_obj_set_style_border_side(r->o, LV_BORDER_SIDE_BOTTOM, 0);
         lv_obj_set_style_border_width(r->o, 2, 0);
         lv_obj_set_style_border_color(r->o, C_AMBER3, 0);
     }
-    lv_obj_set_style_bg_color(r->o, C_PLAYS, LV_STATE_CHECKED);
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
     play_place(r, 9, pic, !only_fits(g) && some_gray(g->top ? &s.root : g) ? PK_SOME : PK_ALL, on_play);
@@ -1278,7 +1276,7 @@ static void now_plays(row_t *r)                              /* the song that pl
     lv_obj_set_style_outline_width(r->o, 2, LV_STATE_CHECKED);                 /* around all of the row, also where its background isn't filled yet */
     lv_obj_set_style_outline_color(r->o, C_AMBER, LV_STATE_CHECKED);
     lv_obj_set_state(r->o, LV_STATE_CHECKED, r->plays);
-    if (r->is.kind == I_SONG && (r->plays || r->bar)) {
+    if (r->plays || r->bar) {                                /* on a closed heading, too */
         if (!r->bar) {
             r->bar = up_box(r->o, 0, 0, 1, 1, C_PLAYS, 6);
             lv_obj_set_height(r->bar, lv_pct(100));
@@ -2509,7 +2507,7 @@ void ui_find_keys(void)                                      /* the phone's keyb
     lv_obj_update_layout(s.list.box);
     up_list_set(&s.list, s.list.n);
 }
-static void show_pos(void) { for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_SONG && s.row[i].plays) now_plays(&s.row[i]); }
+static void show_pos(void) { for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].plays) now_plays(&s.row[i]); }
 static void near_over(void)                                  /* what the player has is shown again. The list stays where it is */
 {
     if (!s.near) return;
