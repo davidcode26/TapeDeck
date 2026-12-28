@@ -4,13 +4,18 @@
  * With a number of songs: how much memory they take, and how long things last. */
 #include "lib/library.c"
 #include "songs_files.h"
-#include <malloc/malloc.h>
+#include "heap.h"
+#ifdef __APPLE__
+#define MTIME_NS(s) ((s).st_mtimespec.tv_nsec)
+#else
+#define MTIME_NS(s) ((s).st_mtim.tv_nsec)
+#endif
 #include <sys/wait.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
 static uint32_t rnd32(void) { static uint32_t s = 2463534242u; s ^= s << 13; s ^= s >> 17; return s ^= s << 5; }
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
-static size_t heap(void) { malloc_statistics_t s; malloc_zone_statistics(NULL, &s); return s.size_in_use; }
+static size_t heap(void) { return heap_in_use(); }
 
 static char dir[300], lib[300], idx[300], tbl[300], stbl[300], notes[300];
 /* what the path of song k is; its title says k */
@@ -236,7 +241,7 @@ int main(int argc, char **argv)
     CHECK(library_label(is_at(9, p), "Another Song 9", "Cellar", false) && good(0) == 451);
     char old[8 << 10], one[LIB_TITLE_MAX];         /* nothing is rewritten for one: the table is that of 450 still */
     CHECK(titled() < 451 && !strcmp(library_title(library_find(is_at(9, p)), one), "Another Song 9"));
-    struct stat now; CHECK(!stat(stbl, &now) && now.st_mtimespec.tv_nsec == was.st_mtimespec.tv_nsec && now.st_size == was.st_size && !stat(notes, &now) && now.st_size < 2000);      /* the table wasn't touched for it */
+    struct stat now; CHECK(!stat(stbl, &now) && MTIME_NS(now) == MTIME_NS(was) && now.st_size == was.st_size && !stat(notes, &now) && now.st_size < 2000);      /* the table wasn't touched for it */
     CHECK(library_init_at(lib, idx) == 0 && good(0) == 451 && library_probe_count() == 0 && titled() > 400 && in_memory() == 3);
     shelves_same();                               /* some from the tables, some from memory */
     CHECK(!strcmp(library_title(library_find(is_at(9, p)), one), "Another Song 9") && !library_has(gone) && library_find(is_at(7, p)) > gone);

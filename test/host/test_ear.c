@@ -69,14 +69,15 @@ static uint8_t s_print[(SECS + 1) * 1000 / 480 * PRINT_STEP]; static int s_steps
 static void keep(void *a, uint32_t n, const float v[TONES]) { (void)a; if (n % TONES_STEP) return; print_pack(v, s_print + n / TONES_STEP * PRINT_STEP); s_steps = (int)(n / TONES_STEP) + 1; }
 
 static bool s_slow;                                         /* the place is measured */
+static unsigned s_pace = 1;                                 /* TD_TEST_PACE: so many times slower, for a computer that can't keep up with 90 s of sound a second */
 /* so much of it is in the room. Slower than the ear, or it would miss some */
 static void play(int which, double from, double secs, double noise)
 {
     static int16_t b[5760 * 2];                              /* a value of the tones */
     for (double t = 0; t < secs; t += 0.12) {
         const mic_tap_t tap = s_tap;
-        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) { feeds((uint32_t)((from + t + (i + 1) * 0.02) * 1000)); give(b + i * 960 * 2, 960); usleep(s_slow ? 1000 : 100); } }
-        usleep(700);
+        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) { feeds((uint32_t)((from + t + (i + 1) * 0.02) * 1000)); give(b + i * 960 * 2, 960); usleep(s_slow ? 1000 : 100 * s_pace); } }
+        usleep(700 * s_pace);
     }
 }
 static void on(bool want) { if (want) ear_ask(true); for (int i = 0; (s_tap != NULL) != want || (want && !ear_listening()); i++) { CHECK(i < 8000); usleep(1000); } usleep(20000); }
@@ -85,6 +86,7 @@ static bool near(uint32_t ms, double want, double less, double more) { if (ms >=
 
 int main(int argc, char **argv)
 {
+    if (getenv("TD_TEST_PACE")) s_pace = (unsigned)atoi(getenv("TD_TEST_PACE")) ? (unsigned)atoi(getenv("TD_TEST_PACE")) : 1;
     CHECK(argc == 2 && prints_open(argv[1]));
     for (int s = 0; s <= SONGS; s++) { s_seed = (uint32_t)s * 7919 + 1; for (int n = 0; n < 400; n++) for (int v = 0; v < 3; v++) s_f[s][v][n] = 220 * pow(2, v + chance()); }
     memcpy(s_f[11], s_f[4], sizeof s_f[4]);                  /* beats differ: 11 % 7 is 4 % 7, so 11 sounds as 4 … */

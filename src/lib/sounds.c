@@ -162,7 +162,7 @@ static bool read_all(sounds_t *s, const char *root)
     for (int i = 0; ok && i < s->devs; i++) ok = s->path[i] && read_one(s, i, buf);
     free(buf);
     if (!ok) { drop(s); return false; }
-    qsort(s->e, s->n, sizeof *s->e, in_order);
+    if (s->n) qsort(s->e, s->n, sizeof *s->e, in_order);
     uint32_t n = 0;
     for (uint32_t i = 0; i < s->n; i++) if (i + 1 == s->n || s->e[i].song != s->e[i + 1].song) s->e[n++] = s->e[i];
     s->n = n;

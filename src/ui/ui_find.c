@@ -734,7 +734,7 @@ static void search(find_term_t *t, int n, int level)         /* takes the texts 
     remember();
     s.again = false;
     search_free(&s.now);
-    memcpy(s.now.t, t, (size_t)n * sizeof *t);
+    if (n) memcpy(s.now.t, t, (size_t)n * sizeof *t);
     s.now.n = n;
     s.now.level = level;
     s.follow = false;

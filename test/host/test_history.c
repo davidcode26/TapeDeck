@@ -236,7 +236,7 @@ int main(int argc, char **argv)
     printf("first and last month found in %.1f ms\n", ms() - t0);
     t0 = ms();
     CHECK(history_month(2066, 7, &m) && m.n == 31 * 120 && m.heard[31] == 7 * 3600 && m.first[31] == 30 * 120);
-    printf("a month 40 years back: %u entries in %.1f ms, %.0f KB of memory\n", m.n, ms() - t0, (strlen(p), m.n * sizeof *m.e + bytes / 960) / 1e3);
+    printf("a month 40 years back: %u entries in %.1f ms, %.0f KB of memory\n", m.n, ms() - t0, ((void)strlen(p), m.n * sizeof *m.e + bytes / 960) / 1e3);
     history_month_free(&m);
     hist_test_now = at(2106, 12, 31, 23, 0);
     t0 = ms();

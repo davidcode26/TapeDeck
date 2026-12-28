@@ -206,7 +206,9 @@ static void deck_a(void)
         if (v->rescan == 1) { song_file("New", "Later", "Came later", 3); CHECK(library_scan(NULL) == 0); v->rescan = 0; }
         if (s < 0) { usleep(2000); continue; }
         fcntl(s, F_SETFL, 0);
+#ifdef SO_NOSIGPIPE
         setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+#endif
         pthread_t t; pthread_create(&t, NULL, one, (void *)(intptr_t)s); pthread_detach(t);
     }
     usleep(200000);
@@ -220,7 +222,9 @@ static size_t ask(const char *head)           /* the whole answer, as text */
     struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = htons((uint16_t)v->port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     CHECK(connect(fd, (struct sockaddr *)&a, sizeof a) == 0);
+#ifdef SO_NOSIGPIPE
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+#endif
     send(fd, head, strlen(head), 0);
     size_t n = 0; ssize_t k;
     while (n < sizeof s_got - 1 && (k = recv(fd, s_got + n, sizeof s_got - 1 - n, 0)) > 0) n += (size_t)k;
@@ -316,6 +320,7 @@ static void *borrower(void *arg)
 
 int main(int argc, char **argv)
 {
+    signal(SIGPIPE, SIG_IGN);                                /* Linux has no SO_NOSIGPIPE */
     CHECK(argc == 2 && chdir(argv[1]) == 0);
     on_its_own(write_c); on_its_own(read_d); on_its_own(again_d);
     puts("lists by way of others, and after a restart: ok");

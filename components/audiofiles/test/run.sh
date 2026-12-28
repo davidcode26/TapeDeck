@@ -25,8 +25,10 @@ echo "== any number of channels to any other"
 $CC -O2 "$S/chan_mix.c" "$HERE/test/test_chan_mix.c" -o "$OUT/test_chan_mix" -lm
 "$OUT/test_chan_mix"
 
-if command -v afconvert >/dev/null && command -v sips >/dev/null; then
-echo "== make 10 s stereo test tone and encode AAC-LC 256k with afconvert"
+# AAC and Opus are made by macOS's encoders. Without them the same tone as they encoded it once is taken from test/fixtures, so that
+# everything but what macOS itself checks runs on Linux too. The cover is one that Soundscapes painted.
+MAC=; if command -v afconvert >/dev/null && command -v afinfo >/dev/null; then MAC=1; fi
+echo "== a 10 s stereo test tone as AAC-LC 256k${MAC:+, encoded with afconvert}"
 python3 - "$OUT/tone.wav" <<'EOF'
 import math, struct, sys, wave
 sr = 44100
@@ -41,14 +43,16 @@ with wave.open(sys.argv[1], "wb") as w:
         frames += struct.pack("<hh", l, r)
     w.writeframes(bytes(frames))
 EOF
-afconvert -f m4af -d aac -b 256000 "$OUT/tone.wav" "$OUT/ref.m4a"
+if [ -n "$MAC" ]; then afconvert -f m4af -d aac -b 256000 "$OUT/tone.wav" "$OUT/ref.m4a"; else cp "$HERE/test/fixtures/ref.m4a" "$OUT/ref.m4a"; fi
 python3 -I "$HERE/test/mp4dump.py" aus "$OUT/ref.m4a" "$OUT/in.aus" >/dev/null
-sips -Z 200 /System/Library/CoreServices/DefaultBackground.jpg --out "$OUT/cover.jpg" >/dev/null
+cp "$HERE/test/fixtures/cover.jpg" "$OUT/cover.jpg"
 
 echo "== M4A writer: tags, cover, a power cut"
+# a power cut is a writer that is never closed: what it held is no leak to look for, here and for Opus below
 $CC "$S/m4a_writer.c" "$HERE/test/test_m4a.c" -o "$OUT/test_m4a"
-"$OUT/test_m4a" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT"
+ASAN_OPTIONS=detect_leaks=0 "$OUT/test_m4a" "$OUT/in.aus" "$OUT/cover.jpg" "$OUT"
 
+if [ -n "$MAC" ]; then
 echo "== CoreAudio reads both files"
 afinfo "$OUT/full.m4a" | grep -E "File type|Data format|estimated duration|audio packets"
 afinfo "$OUT/crash.m4a" | grep -E "estimated duration"
@@ -56,6 +60,7 @@ afinfo "$OUT/crash.m4a" | grep -E "estimated duration"
 echo "== decodes cleanly"
 afconvert -f WAVE -d LEI16 "$OUT/full.m4a" "$OUT/full.wav"
 afconvert -f WAVE -d LEI16 "$OUT/crash.m4a" "$OUT/crash.wav"
+fi
 
 echo "== AAC payload is bit-identical to the input"
 python3 -I "$HERE/test/mp4dump.py" aus "$OUT/full.m4a" "$OUT/out.aus" >/dev/null
@@ -66,8 +71,10 @@ python3 -I "$HERE/test/mp4dump.py" tags "$OUT/full.m4a"
 python3 -I "$HERE/test/mp4dump.py" tags "$OUT/crash.m4a"
 
 echo "== Opus: real packets from CoreAudio's encoder (48 kHz stereo, 160k)"
-afconvert -f WAVE -d LEI16@48000 "$OUT/tone.wav" "$OUT/tone48.wav"
-afconvert -f caff -d opus -b 160000 "$OUT/tone48.wav" "$OUT/ref.caf"
+if [ -n "$MAC" ]; then
+  afconvert -f WAVE -d LEI16@48000 "$OUT/tone.wav" "$OUT/tone48.wav"
+  afconvert -f caff -d opus -b 160000 "$OUT/tone48.wav" "$OUT/ref.caf"
+else cp "$HERE/test/fixtures/ref.caf" "$OUT/ref.caf"; fi
 INFO=$(python3 -I "$HERE/test/oggdump.py" caf2pkts "$OUT/ref.caf" "$OUT/in.pkts")
 echo "$INFO"
 PRIME=$(echo "$INFO" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["priming"])')
@@ -75,7 +82,7 @@ VALID=$(echo "$INFO" | python3 -I -c 'import json,sys; print(json.load(sys.stdin
 
 echo "== Opus writer: tags, cover, a power cut"
 $CC "$S/ogg_opus_writer.c" "$S/bigfile.c" "$HERE/test/test_ogg.c" -o "$OUT/test_ogg"
-"$OUT/test_ogg" "$OUT/in.pkts" "$OUT/cover.jpg" "$PRIME" "$VALID" "$OUT"
+ASAN_OPTIONS=detect_leaks=0 "$OUT/test_ogg" "$OUT/in.pkts" "$OUT/cover.jpg" "$PRIME" "$VALID" "$OUT"
 
 echo "== structure, CRCs, tags"
 for f in full nofit synced crash; do
@@ -87,6 +94,7 @@ echo "== Opus payload is bit-identical to the input"
 python3 -I "$HERE/test/oggdump.py" pkts "$OUT/full.opus" "$OUT/out.pkts"
 cmp "$OUT/in.pkts" "$OUT/out.pkts" && echo "identical: $(wc -c < "$OUT/in.pkts") bytes"
 
+if [ -n "$MAC" ]; then
 echo "== CoreAudio reads and decodes the .opus files"
 for f in full nofit synced crash; do
   afinfo "$OUT/$f.opus" | grep -E "estimated duration" | sed "s/^/$f: /"
@@ -98,9 +106,7 @@ echo "decoded full.opus: $FRAMES frames (source $VALID, afinfo duration above is
 # CoreAudio's Ogg Opus decode drops the pre-skip a second time (its own CAF decodes fine),
 # so allow exactly that much.
 [ "$FRAMES" -eq "$VALID" ] || [ "$FRAMES" -eq $(( VALID - PRIME )) ] || { echo "FAIL: end trim / pre-skip"; exit 1; }
-else
-  echo "== SKIPPED: the M4A and Opus writers (they are tested with macOS's encoders)"
-fi
+else echo "== SKIPPED: macOS reading the files back (no afconvert here)"; fi
 
 echo "== the example: a WAV into a FLAC with a title, and that one into another"
 $CC -O1 $S/*.c "$HERE/examples/to_flac.c" -o "$OUT/to_flac" -lm

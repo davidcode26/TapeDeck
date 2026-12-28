@@ -16,7 +16,7 @@
 #define heap_caps_realloc(p, n, c) realloc(p, n)
 #define heap_caps_free free
 #ifdef __APPLE__
-#include <malloc/malloc.h>
+#include "../heap.h"
 #define heap_caps_get_allocated_size(p) malloc_size(p)
 #else
 #include <malloc.h>

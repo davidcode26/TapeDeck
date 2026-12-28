@@ -1,0 +1,200 @@
+/*
+ * The libraries on an emulated ESP32-S31, the boards' chip: 32 bits, its C library and memory, and FAT in flash where a board
+ * has its card. Each part checks itself and says so; "EMULATOR TESTS OK" at the end is what test/emulator/run.sh looks for.
+ * Kept small: the big cases run on a computer (each library's test/run.sh).
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_heap_caps.h"
+#include "esp_vfs_fat.h"
+
+#include "audioprints/print.h"
+#include "audioprints/tones.h"
+#include "songid/song_id.h"
+#include "soundscapes/scape.h"
+#include "streamdb/flow.h"
+
+#define CHECK(x) do { if (!(x)) { printf("EMULATOR TESTS FAILED %s:%d: %s\n", __FILE__, __LINE__, #x); fflush(stdout); abort(); } } while (0)
+#define D "/fat"
+
+static uint32_t s_seed = 7;
+static uint32_t chance(uint32_t n) { s_seed = s_seed * 1664525u + 1013904223u; return (uint32_t)((uint64_t)s_seed * n >> 32); }
+
+/* ---- StreamDB ---- */
+enum { ROWS = 1500 };
+static bool made_up(void *arg, flow_row_t *r)
+{
+    static flow_new_t x;
+    int *i = arg;
+    if (*i == ROWS) return false;
+    char title[32];
+    snprintf(title, sizeof title, "Song %u", (unsigned)((uint32_t)*i * 2654435761u % 100000));
+    flow_new(&x, (uint64_t)((uint32_t)*i * 2654435761u), 1, 2 + (uint32_t)*i);          /* keys in no order */
+    flow_add_text(&x, title);
+    flow_add_num(&x, (uint64_t)*i);
+    ++*i;
+    *r = x.r;
+    return true;
+}
+static bool things(void *arg, int *at, flow_thing_t *t) { (void)arg; if (*at == 600) return false; *t = (flow_thing_t){ 1000u + (uint32_t)*at * 7, (uint32_t)*at }; ++*at; return true; }
+static int s_at;
+static int next_thing(void *arg, bool first, flow_thing_t *t) { if (first) s_at = 0; return things(arg, &s_at, t); }
+static bool row_of(void *arg, const flow_thing_t *t, uint8_t *row) { (void)arg; for (int c = 0; c < 8; c++) row[c] = (uint8_t)(t->key * 31 + (uint32_t)c * 13); return true; }
+
+static void streamdb(void)
+{
+    flow_row_t r;
+    int i = 0;
+    /* sorted with too little memory for all of it, so that it has to go by files */
+    flow_out_t *o = flow_out_list(D "/songs.tbl", "head", 4);
+    flow_t *f = flow_tee(flow_sort(flow_calls(made_up, &i), 4 * FLOW_TEXT, D "/run-"), flow_put, o);
+    uint64_t last = 0;
+    uint32_t n = 0;
+    CHECK(o && f);
+    while (flow_next(f, &r)) { CHECK(!n || r.key > last); last = r.key; n++; }
+    CHECK(n == ROWS && flow_ok(f));
+    flow_free(f);
+    CHECK(flow_done(o, true));
+
+    /* a change and a deletion noted beside it, and the table as it is now */
+    static flow_new_t x;
+    flow_row_t note[2];
+    char head[4];
+    flow_new(&x, 2654435761u, 1, 100000); flow_add_text(&x, "Changed"); flow_add_num(&x, 1);
+    note[0] = x.r;
+    note[1] = (flow_row_t){ .key = (uint64_t)(2u * 2654435761u), .n = 0, .at = 100001 };
+    remove(D "/songs.new");
+    CHECK(flow_note(D "/songs.new", &note[0], 1) && flow_note(D "/songs.new", &note[1], 1));
+    f = flow_now(flow_table(D "/songs.tbl", head, 4), D "/songs.new", 4 * FLOW_TEXT, D "/run-");
+    bool changed = false;
+    for (n = 0; flow_next(f, &r); n++) {
+        CHECK(r.key != (uint64_t)(2u * 2654435761u));
+        if (r.key == 2654435761u) { flow_cols_t c = flow_cols(&r); changed = !strcmp(flow_text(&c), "Changed") && flow_num(&c) == 1; }
+    }
+    CHECK(n == ROWS - 1 && changed && flow_ok(f) && !memcmp(head, "head", 4));
+    flow_free(f);
+
+    /* any row by its number, and where a key is */
+    flow_list_t *l = flow_list(D "/songs.tbl");
+    uint32_t at;
+    CHECK(l && flow_list_rows(l) == ROWS);
+    for (int k = 0; k < 50; k++) {
+        const uint32_t row = chance(ROWS);
+        CHECK(flow_list_at(l, row, &r));
+        const uint64_t key = r.key;
+        CHECK(flow_list_find(l, key, "", 0, &at) && at == row);
+    }
+    flow_list_free(l);
+
+    /* a grid with a small one beside it */
+    const flow_pair_of_t of = { NULL, next_thing, row_of, NULL };
+    uint32_t rows = 0, fit = 0, said = 0;
+    int written = 0;
+    remove(D "/fits.grid"); remove(D "/fits-new.grid");
+    CHECK(flow_pair_update(D "/fits.grid", D "/fits-new.grid", 1, 1, 8, 50, &of, &rows, &written) && rows == 600 && written == 1);
+    flow_pair_t *p = flow_pair(D "/fits.grid", D "/fits-new.grid", 1, 1, 8);
+    static uint8_t set[600 / 8 + 1], col[600];
+    memset(set, 0xff, sizeof set);
+    CHECK(p && flow_pair_rows(p) == 600 && flow_pair_read(p, 3, col) && flow_pair_pick(p, 3, 128, set, true, &said));
+    for (int k = 0; k < 600; k++) { CHECK(col[k] == (uint8_t)((1000u + (uint32_t)k * 7) * 31 + 39)); fit += col[k] >= 128; }
+    CHECK(said == fit && fit > 100);
+    flow_pair_free(p);
+    printf("StreamDB: %d rows sorted by way of files, changes, a list, a grid of %u: ok\n", ROWS, (unsigned)rows);
+}
+
+/* ---- Soundscapes ---- */
+static void soundscapes(void)
+{
+    static const char *const text[] = { "scene = surf\nseed = 3\nlength = 10 s\nfade = 0\n", "scene = rain\nseed = 3\nlength = 10 s\nfade = 0\nthunder = 0.5\n",
+                                        "scene = brook\nseed = 3\nlength = 10 s\nfade = 0\n" };
+    static int16_t pcm[2 * 1024];
+    for (int k = 0; k < 3; k++) {
+        static scape_t sc;
+        CHECK(scape_parse(text[k], strlen(text[k]), &sc));
+        scape_player_t *p = scape_open(&sc);
+        CHECK(p);
+        double sum = 0;
+        int peak = 0;
+        size_t all = 0;
+        for (int b = 0; b < 12; b++) {                       /* a quarter of a second */
+            const size_t n = scape_read(p, pcm, 1024);
+            CHECK(n == 1024);
+            for (size_t i = 0; i < 2 * n; i++) { sum += (double)pcm[i] * pcm[i]; if (abs(pcm[i]) > peak) peak = abs(pcm[i]); }
+            all += 2 * n;
+        }
+        scape_close(p);
+        const double db = 10 * log10(sum / (double)all / (32768.0 * 32768.0) + 1e-12);
+        printf("Soundscapes: scene %d at %.1f dB, peak %d\n", k, db, peak);
+        CHECK(db > -70 && db < -6 && peak < 32767);
+    }
+    CHECK(!scape_parse("scene = desert\n", 15, &(scape_t){ 0 }));
+}
+
+/* ---- SongID ---- */
+static void songid(void)
+{
+    song_id_t id, back;
+    char t[SONG_ID_TEXT];
+    song_id_of(&id, "Africa", "Toto", "Toto IV", "1982", 295000);
+    song_id_text(&id, t);
+    CHECK(!strcmp(t, "506d4581-c7b8-5601-89ab-b220208496a4"));         /* what a Mac gives for it */
+    CHECK(song_id_read(&back, t) && !memcmp(&back, &id, sizeof id) && !song_id_read(&back, "not one"));
+    CHECK(file_id_random() != file_id_random());
+    printf("SongID: %s: ok\n", t);
+}
+
+/* ---- AudioPrints ---- */
+typedef struct { uint8_t steps[80 * PRINT_STEP]; int n; } heard_t;
+static void to_print(void *arg, uint32_t n, const float v[TONES])
+{
+    heard_t *h = arg;
+    if (n % TONES_STEP || h->n == 80) return;
+    print_pack(v, h->steps + (size_t)h->n++ * PRINT_STEP);
+}
+/* a tune of its own for each number, 12 s at 8 kHz */
+static void tune(int which, heard_t *h)
+{
+    static int16_t pcm[800];
+    tones_t *t = tones_create(8000, 1, to_print, h);
+    CHECK(t);
+    h->n = 0;
+    uint32_t s = 99u + (uint32_t)which * 7919u;
+    double ph = 0, hz = 440;
+    for (int b = 0; b < 120; b++) {
+        if (b % 3 == 0) { s = s * 1664525u + 1013904223u; hz = 220 * pow(2, (double)(s >> 24) / 256.0 * 2.5); }
+        for (int i = 0; i < 800; i++) { ph += 2 * 3.14159265358979 * hz / 8000; pcm[i] = (int16_t)(9000 * sin(ph) + 3000 * sin(2 * ph)); }
+        tones_feed(t, pcm, 800);
+    }
+    tones_destroy(t);
+}
+static void audioprints(void)
+{
+    static heard_t a, again, b;
+    uint8_t wa[PRINT_STEP], wagain[PRINT_STEP], wb[PRINT_STEP];
+    tune(1, &a); tune(1, &again); tune(2, &b);
+    CHECK(a.n >= 20 && a.n == again.n && !memcmp(a.steps, again.steps, (size_t)a.n * PRINT_STEP));
+    print_whole(a.steps, a.n, wa); print_whole(again.steps, again.n, wagain); print_whole(b.steps, b.n, wb);
+    const float same = print_alike(wa, wagain), other = print_alike(wa, wb);
+    printf("AudioPrints: %d steps; a tune is %.2f like itself and %.2f like another\n", a.n, (double)same, (double)other);
+    CHECK(same >= PRINT_ALIKE && other < same);
+}
+
+void app_main(void)
+{
+    wl_handle_t wl;
+    const esp_vfs_fat_mount_config_t cfg = { .format_if_mount_failed = true, .max_files = 8, .allocation_unit_size = 4096 };
+    CHECK(esp_vfs_fat_spiflash_mount_rw_wl(D, "storage", &cfg, &wl) == ESP_OK);
+    const size_t before = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+    songid();
+    streamdb();
+    soundscapes();
+    audioprints();
+    const size_t after = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+    printf("memory: %u bytes free before, %u after\n", (unsigned)before, (unsigned)after);
+    CHECK(after + 4096 > before);                            /* nothing was kept */
+    puts("EMULATOR TESTS OK");
+    fflush(stdout);
+}
