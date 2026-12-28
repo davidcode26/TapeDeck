@@ -72,7 +72,7 @@
 <p style="margin-top:32px;font-size:20px"><strong>Tape Deck collects nothing about you.</strong> It has no accounts, no ads, no analytics and no tracking, and its developer runs no server that it could report to. Your music, what you played and your settings stay on your own devices.</p>
 
 <h3>It works offline</h3>
-<p>Playing, searching, and recognizing a song in the room all happen on your device, without the internet. The only time the app contacts a service on the internet is to look for lyrics, as described below.</p>
+<p>Playing, searching, and recognizing a song in the room all happen on your device, without the internet. The app contacts the internet in two cases only: to look for lyrics, and to fetch a song from a link that you share with it. Both are described below.</p>
 
 <h3>Your music and the AI</h3>
 <p>Tape Deck listens through each of your songs once to find its sections and what it sounds like. That is done by an AI model that is part of the app and runs on your device. Your music is never sent anywhere to be analyzed. What the model says about a song is a guess and can be wrong.</p>
@@ -93,8 +93,9 @@
 <table>
   <tr><th>When</th><th>Who is contacted</th><th>What is sent</th></tr>
   <tr><td>The ear has recognized a song that has no timed lyrics yet</td><td><a href="https://lrclib.net">LRCLIB</a>, a free collection of lyrics</td><td>The song's title, artist and length</td></tr>
+  <tr><td>You share a link to a song with Tape Deck from another app</td><td>The website that the link leads to</td><td>Only the request for that link</td></tr>
 </table>
-<p>As with every connection, LRCLIB sees your IP address, and its own terms apply. The lyrics it returns are kept with the song on your device. If you never tap the ear, the app never contacts the internet.</p>
+<p>As with every connection, LRCLIB or that website sees your IP address, and its own terms apply. The lyrics LRCLIB returns are kept with the song on your device. If you never tap the ear and never share a link with it, the app never contacts the internet.</p>
 <p>Importing a folder from a cloud drive is done through the iPhone's Files, by the app of that drive. Tape Deck only receives the files you picked.</p>
 
 <h3>Between your own devices</h3>

@@ -28,6 +28,7 @@ Only for what you ask it to do. As with every connection, the service at the oth
 | Search for a cover | [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org), whose pictures are kept by the [Internet Archive](https://archive.org) | The artist and the album or song you search for |
 | Search for lyrics, or tap the ear and it recognizes a song that has no timed lyrics | [LRCLIB](https://lrclib.net) | The song's title, artist and length |
 | Look for a radio station, or listen to one | [Radio Browser](https://www.radio-browser.info), a public directory, and the station itself | Your search words and the country you pick; which station from the directory you listen to, so that it can count listeners |
+| Share a link to a song with the iPhone app | The website that the link leads to | Only the request for that link |
 | Use a music server | The server you enter | The login you gave for it, and which songs you play or copy |
 
 ## Between your own devices
