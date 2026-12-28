@@ -74,7 +74,9 @@ int          finder_under(finder_t *f, const find_head_t *h, uint32_t count, uin
 /* A term with other and without a text stands for the finer kinds in the last one before it that has a text */
 uint32_t *finder_order(finder_t *f, const find_term_t *t, int n, bool only, uint32_t *count);
 
-/* What can be chosen of a kind, among what the terms let through: values as in a term. typed: words of the name, for artists, albums; else NULL */
+/* What can be chosen of a kind, among what the terms let through: values as in a term. typed: words of the name, for artists, albums and titles; else NULL.
+ * Of titles the TITLES_MOST that fit best, `song` being the one */
+#define TITLES_MOST 100
 typedef struct { char *value; uint32_t song, songs; } find_value_t;
 find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_t of, const char *typed, uint32_t *count);
 void          finder_values_free(find_value_t *v, uint32_t count);
@@ -92,6 +94,7 @@ find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int 
 bool finder_like(find_term_t *to, uint32_t song, int part);      /* part -1: all of it */
 /* the songs that such a term is about and that nobody has listened to, at most so many: nothing can be compared with them */
 const char *finder_format(uint8_t format);                    /* media_fmt_t: "MP3" */
+const char *finder_path(const char *path, const char *root);            /* a file, as Path has it: from the folder with the music on */
 bool finder_known(finder_t *f, uint32_t song);               /* it has been listened to */
 uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most);
 bool finder_near(find_term_t *to, const find_term_t *who);       /* an artist or an album, from its own term */

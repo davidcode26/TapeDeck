@@ -865,7 +865,7 @@ static void tick_cb(lv_timer_t *t)
      * tape stopped or the power was unplugged, whichever is later. */
     static uint32_t busy_at;
     bool busy = (u.state == DECK_RECORDING || u.state == DECK_PLAYING || (u.near_placed && (!lv_obj_is_hidden(u.words) || ui_case_is_open()))) && !u.on_battery;
-    if (s_lit || ui_lyrics_window_open()) busy = true;
+    if (s_lit || ui_find_words_shown()) busy = true;
     if (busy) busy_at = now;
     uint32_t quiet = lv_display_get_inactive_time(NULL);
     if (now - busy_at < quiet) quiet = now - busy_at;
@@ -1653,7 +1653,7 @@ void ui_set_play_state(td_play_state_t st)
 {
     board_display_lock(0);
     u.play_state = st;
-    if (st == TD_PLAY_STOPPED) { ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); ui_find_now(NULL, "", LIB_NONE, 0); }
+    if (st == TD_PLAY_STOPPED) { ui_find_words(false); ui_history_mark_playing(LIB_NONE); ui_history_now(NULL, "", LIB_NONE, false); ui_find_now(NULL, "", LIB_NONE, 0); }
     ui_find_playing(st == TD_PLAY_PLAYING, st == TD_PLAY_WAITING);
     refresh_state();
     board_display_unlock();
@@ -1663,6 +1663,7 @@ void ui_set_lyrics(lyrics_t *l, ui_find_t find)
 {
     board_display_lock(0);
     ui_lyrics_set(l);
+    ui_find_words(ui_lyrics_have());
     u.find = find;
     refresh_level();
     board_display_unlock();
@@ -1687,13 +1688,13 @@ void ui_set_find_art(ui_find_t find)
 void ui_pop_words(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open)
 {
     board_display_lock(0);
-    ui_lyrics_window(l, title, artist, ms, open);
+    ui_find_room_words(l, title, artist, ms, open);
     board_display_unlock();
 }
 void ui_pop_words_over(void)
 {
     board_display_lock(0);
-    ui_lyrics_window_close();
+    ui_find_room_words_over();
     board_display_unlock();
 }
 

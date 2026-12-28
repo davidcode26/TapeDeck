@@ -10,8 +10,8 @@ bool      ui_lyrics_timed(void);
 void      ui_lyrics_room(int high);                /* how much of it words without times may fill: a button may be below them */
 void      ui_lyrics_at(uint32_t ms);               /* the spot being heard, many times a second */
 
-/* The words of a song that is on in the room, in a window over whatever is shown, with the song's name above it. l as above; ms: that is where
- * in it the room is now. open: false changes only what is in it, if it is open */
-void      ui_lyrics_window(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open);
-void      ui_lyrics_window_close(void);
-bool      ui_lyrics_window_open(void);
+/* A second place for them, on the search screen: what is being sung in few lines. set: l as above; NULL: those that ui_lyrics_set got, without a copy.
+ * Whether there are any */
+void      ui_lyrics_panel_create(lv_obj_t *parent);
+bool      ui_lyrics_panel_set(lyrics_t *l);
+void      ui_lyrics_panel_at(uint32_t ms);

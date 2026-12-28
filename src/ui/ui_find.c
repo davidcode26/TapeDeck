@@ -17,6 +17,8 @@
 #include "lib/thumbs.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
+#include "play/player.h"
+#include "ui/ui_lyrics.h"
 #include "ui/ui_details.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -129,7 +131,7 @@ typedef struct {
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
     lv_obj_t *tool[3], *follow_l, *ear_i;                    /* new, follow or the ear, deeper */
-    lv_obj_t *title, *who, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
+    lv_obj_t *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
@@ -153,6 +155,9 @@ static struct {
     int       swiped; int32_t swiped_x;                      /* a header that a finger pushes out to the side, and 1; 0: none. And how far */
     int       held, held_to; int32_t held_y; bool was_held;  /* a header that a finger carries, and 1; 0: none. Where it would go, and how far it is from its place */
     find_kind_t by[FIND_TERMS]; int nby; bool one;           /* one album: its own row stands over its songs */
+    int       words_h;                                       /* of the panel with the lyrics; 0: closed */
+    uint32_t  words_begin;                                   /* when the room's song began */
+    bool      words_have, words_timed, words_room, words_want;      /* room: of what the ear hears; want: those of what plays are to be seen, as soon as it has any */
     bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
     uint32_t  song, pos, dur; bool playing, waits;           /* what plays, or is on in the room */
@@ -562,7 +567,7 @@ static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s
 
 static const char *many_of(int k)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Copies", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Duplicates", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
     return k < FK_CHOICES ? many[k] : "";
 }
 static void top(const find_term_t *t, int from)              /* one more header over the list, for the filter from */
@@ -1151,7 +1156,8 @@ static int32_t make_song(row_t *r, int x, int w)
     snprintf(b + strlen(b), sizeof b - strlen(b), "%s", t);
     ui_text(t, sizeof t, b);
     up_text(n, 2, 3, tw - 4, F20, out || far ? C_MUTED : filtered ? C_AMBER : C_TEXT, t);
-    snprintf(b, sizeof b, "%s%s", up_sign(r->id), known && files ? k->path : library_text(r->id, LIB_ARTIST));
+    if (known && files) snprintf(b, sizeof b, "%s%s  -  %s", up_sign(r->id), finder_format(k->format), finder_path(k->path, TD_ROOT));      /* which of them it is */
+    else snprintf(b, sizeof b, "%s%s", up_sign(r->id), library_text(r->id, LIB_ARTIST));
     if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
     ui_text(t, sizeof t, b);
     up_text(n, 2, 29, tw - 4, F14, C_MUTED, t);
@@ -1183,7 +1189,7 @@ static void make_note(row_t *r, int x, int w)
     if (s.will) snprintf(b, sizeof b, "Listening to it first, then comparing: %u of %u done", (unsigned)(s.need - s.left), (unsigned)s.need);
     r->o = up_box(s.box, x, 0, w, NOTE_H - 4, C_ROW, 6);
     lv_obj_set_style_bg_opa(r->o, LV_OPA_TRANSP, 0);
-    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard && by_sound() && !listener_tabled() ? "Working out which songs fit. They come by themselves" : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : "Nothing fits all of these.");
+    up_text(r->o, 14, 12, w - 28, F14, C_MUTED, !g->there ? "Looking..." : g == &s.root && s.need ? b : g == &s.root && !s.heard && by_sound() && !listener_tabled() ? "Working out which songs fit. They come by themselves" : g == &s.root && !s.heard ? "No song has been listened to yet: what they sound like isn't known" : s.now.n == 1 && s.now.t[0].kind == FK_COPY ? "No song is here more than once" : "Nothing fits all of these.");
 }
 static group_t *seen_song(group_t *g, uint32_t *at)
 {
@@ -1453,6 +1459,84 @@ static void reveal(void)                                     /* nothing is opene
     s.moving = false;
 }
 
+/* ---- the lyrics, over the player ---- */
+#define WORDS_BAR 34                                         /* whose they are, and the X */
+#define WORDS_H 190                                          /* the line being sung, in up to two rows, the one before it and the next */
+#define WORDS_READ 250                                       /* without times they are read, and scrolled by hand */
+static int foot(void) { return PLAY_H + s.prog_h + s.words_h; }          /* what is below the list */
+static void footed(void)
+{
+    s.moving = true;
+    if (s.words_h) lv_obj_set_y(s.words, FH - foot());
+    lv_obj_set_height(s.box, FH - BAR_H - foot() - s.head_h);
+    lv_obj_update_layout(s.box);
+    s.moving = false;
+    s.dirty = true;
+    if ((s.follow || s.near) && !s.by_hand) s.reveal = true;
+}
+static void words_look(void)
+{
+    const bool on = s.words_have && (s.words_room || s.words_want);
+    const int h = !on ? 0 : WORDS_BAR + (s.words_timed ? WORDS_H : WORDS_READ);
+    lv_obj_set_style_bg_color(s.words_b, on && !s.words_room ? C_PLAYS2 : C_FACE, 0);
+    if (h == s.words_h) return;
+    s.words_h = h;
+    lv_obj_set_hidden(s.words, !h);
+    if (h) { lv_obj_set_height(s.words, h); lv_obj_set_height(s.words_in, h - WORDS_BAR); }
+    footed();
+}
+static void words_of(const char *title, const char *artist)
+{
+    char b[600];
+    snprintf(b, sizeof b, "%s%s%s", title, *artist ? "  -  " : "", artist);
+    ui_label(s.words_l, b);
+}
+static void words_go(void)                                   /* many times a second */
+{
+    if (s.words_h) ui_lyrics_panel_at(s.words_room ? lv_tick_elaps(s.words_begin) : player_heard_ms());
+}
+static void on_words(lv_event_t *e) { (void)e; s.words_want = !s.words_want; words_look(); words_go(); }
+static void on_words_x(lv_event_t *e)                        /* by hand: the ear stops listening, too, or the next song would open it again */
+{
+    (void)e;
+    if (s.words_room) { ear_ask(false); ui_find_room_words_over(); return; }
+    s.words_want = false;
+    words_look();
+}
+bool ui_find_words_shown(void) { return s.scr && s.words_h && lv_screen_active() == s.scr; }
+void ui_find_words(bool have)
+{
+    if (!s.scr) return;
+    s.words_room = false;
+    s.words_have = ui_lyrics_panel_set(NULL) && have;
+    s.words_timed = ui_lyrics_timed();
+    const int x = have ? 212 : 168;
+    lv_obj_set_hidden(s.words_b, !have);
+    lv_obj_set_pos(s.title, x, 7); lv_obj_set_width(s.title, FW - 160 - x);
+    lv_obj_set_pos(s.who, x, 28);  lv_obj_set_width(s.who, FW - 160 - x);
+    if (have) words_of(lv_label_get_text(s.title), lv_label_get_text(s.who));
+    words_look();
+    words_go();
+}
+void ui_find_room_words(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open)
+{
+    if (!s.scr || (!s.words_room && !open)) { lyrics_free(l); return; }
+    s.words_room = true;
+    s.words_timed = l->timed;
+    s.words_have = ui_lyrics_panel_set(l);
+    s.words_begin = lv_tick_get() - ms;
+    words_of(title, artist);
+    words_look();
+    words_go();
+}
+void ui_find_room_words_over(void)
+{
+    if (!s.scr || !s.words_room) return;
+    s.words_room = s.words_have = false;
+    ui_lyrics_panel_set(NULL);
+    words_look();
+}
+
 /* ---- the panel: what can be added ---- */
 static void pan_close(void)
 {
@@ -1541,7 +1625,7 @@ static void on_row(lv_event_t *e)
         if (i < (uint32_t)s.paths) { snprintf(w, sizeof w, "%s%s", s.path[i].path, s.path[i].folder ? "/" : ""); take(w); }
         return;
     }
-    if (*s.typed && !i--) { char w[sizeof s.typed + 2]; snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed); take(w); return; }
+    if (*s.typed && !i--) { char w[sizeof s.typed + 2]; if (s.kind == FK_TITLE) snprintf(w, sizeof w, "%s", s.typed); else snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed); take(w); return; }
     if (i < s.values) take(s.value[i].value);
 }
 static bool has_value(const char *v)
@@ -1563,6 +1647,18 @@ static void fill_path(int r, uint32_t i)
     }
     ui_label(s.l_name[r], b);
     ui_label(s.l_sub[r], in);
+}
+static void fill_title(int r, uint32_t i)
+{
+    char b[LIB_TITLE_MAX + 60], who[200] = "";
+    if (!i--) snprintf(b, sizeof b, "Every track with \"%s\" in its name", s.typed);
+    else {
+        if (i >= s.values) return;
+        ui_text(b, sizeof b, s.value[i].value);
+        ui_text(who, sizeof who, library_text(s.value[i].song, LIB_ARTIST));
+    }
+    ui_label(s.l_name[r], b);
+    ui_label(s.l_sub[r], who);
 }
 static void show_paths(void)                                 /* as the search for it goes on */
 {
@@ -1596,7 +1692,7 @@ static void on_typed(lv_event_t *e)
 {
     (void)e;
     snprintf(s.typed, sizeof s.typed, "%s", lv_textarea_get_text(s.field));
-    s.look = !FIND_TYPED(s.kind);
+    s.look = s.kind != FK_PATH;
     if (!s.path) return;
     path_look(TD_ROOT, s.typed);
     s.path_seen = 0;                                         /* the first row says what is typed */
@@ -1701,7 +1797,6 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
-        if (k == FK_TITLE) return;
     } else if (k != FK_GENRE && k != FK_FORMAT && k != FK_YEAR) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
         s.value = finder_values(NULL, NULL, 0, k, NULL, &s.values);
         lv_obj_t *o = s.pan_body = pan_flow(y, FH - y);
@@ -1718,11 +1813,11 @@ static void choose(find_kind_t k, int term, bool either)
         return;
     }
     const int ly = s.field ? y + 48 : y, lh = (s.field ? FH - UI_UP_KEYS - 4 : FH - 4) - ly, rh = lh / 14 > 44 ? lh / 14 : 44;     /* it has 16 rows */
-    up_list_init(&s.list, s.pan, 14, ly, FW - 28, lh, k == FK_PATH && rh < 52 ? 52 : rh, k == FK_PATH ? fill_path : fill_value);
+    up_list_init(&s.list, s.pan, 14, ly, FW - 28, lh, FIND_TYPED(k) && rh < 52 ? 52 : rh, k == FK_PATH ? fill_path : k == FK_TITLE ? fill_title : fill_value);
     for (int r = 0; r < UL_ROWS; r++) {
         s.l_name[r] = up_text(s.list.row[r], 10, 9, FW - 110, F20, C_TEXT, "");
         s.l_sub[r] = up_text(s.list.row[r], FW - 90, 13, 50, F14, C_MUTED, "");
-        if (k == FK_PATH) {                                  /* where it is stands below it */
+        if (FIND_TYPED(k)) {                                 /* where it is, or whose, stands below it */
             lv_obj_set_pos(s.l_name[r], 10, 4);
             lv_obj_set_width(s.l_name[r], FW - 48);
             lv_obj_set_pos(s.l_sub[r], 10, 30);
@@ -1972,7 +2067,7 @@ static lv_obj_t *hang(lv_obj_t *from, int x, int w, int h, bool above)
     lv_obj_set_clickable(s.pan, true);
     lv_obj_add_event_cb(s.pan, on_pan_close, LV_EVENT_CLICKED, NULL);
     int y = a.y2 + 3;
-    const int most = FH - PLAY_H - s.prog_h - y - 8;
+    const int most = FH - foot() - y - 8;
     if (h > most && above) y = a.y1 - 3 - h; else if (h > most) h = most;
     if (x < 0) x = a.x1 + w > FW - 8 ? FW - 8 - w : a.x1;
     lv_obj_t *l = up_box(s.pan, x, y, w, h, C_BAR, 4);
@@ -2122,7 +2217,7 @@ static void ear_says(void)
         if (w > to || !n) to = w;                            /* it looks at all of them again with more of the sound: what was ruled out stays so here */
     }
     if (at != to) { const int32_t d = (to - at) / 6; at += d ? d : to > at ? 1 : -1; lv_obj_set_width(bar, at); }
-    lv_obj_set_y(box, FH - PLAY_H - s.prog_h - 6 - H);
+    lv_obj_set_y(box, FH - foot() - 6 - H);
 }
 static void ear_look(void)
 {
@@ -2194,7 +2289,7 @@ static void bar(void)
     if (by) {
         s.moving = true;
         lv_obj_set_pos(s.box, 0, BAR_H + h);
-        lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - s.prog_h - h);
+        lv_obj_set_height(s.box, FH - BAR_H - foot() - h);
         lv_obj_update_layout(s.box);
         if (at > 0) lv_obj_scroll_to_y(s.box, at + by > 0 ? at + by : 0, LV_ANIM_OFF);        /* what is in view stays where it is */
         s.moving = false;
@@ -2327,7 +2422,7 @@ static void ask_next(void)
     }
     if (!s.active) { if (s.close) { s.close = false; ask(J_CLOSE, NULL, 0); off(); } return; }
     if (s.look) {
-        if ((named(s.kind) && *s.typed) || s.kind == FK_GENRE || s.kind == FK_FORMAT || s.kind == FK_YEAR) {
+        if (((named(s.kind) || s.kind == FK_TITLE) && *s.typed) || s.kind == FK_GENRE || s.kind == FK_FORMAT || s.kind == FK_YEAR) {
             n = 0;
             for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text && i != s.term) t[n++] = s.now.t[i];
             ask(J_VALUES, t, n);
@@ -2481,7 +2576,7 @@ static void take_answer(void)
             s.values = j->value ? j->count : 0;
             j->value = NULL;
             up_list_set(&s.list, s.values + (*s.typed != 0));
-            for (uint32_t i = 0; i < s.values; i++) if (has_value(s.value[i].value)) { up_list_to(&s.list, i + (*s.typed != 0)); break; }
+            for (uint32_t i = 0; i < s.values && s.kind != FK_TITLE; i++) if (has_value(s.value[i].value)) { up_list_to(&s.list, i + (*s.typed != 0)); break; }
             break;
         default: break;
         }
@@ -2552,6 +2647,7 @@ static void on_timer(lv_timer_t *t)
         near_goes_on();
         bury();
         if (s.none && !none()) s.rebar = true;               /* the first songs */
+        words_go();
         if (s.rebar) bar();
         if (s.dirty) { rows(); lost(); }
         if (s.reveal) reveal();
@@ -2721,7 +2817,7 @@ void ui_find_progress(const char *msg, void (*stop)(void))
     if ((msg != NULL) == (s.prog_h != 0)) return;
     s.prog_h = msg ? PROG_H : 0;
     lv_obj_set_hidden(s.prog, !msg);
-    lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - s.prog_h - s.head_h);
+    footed();
 }
 
 static void note_over(lv_timer_t *t) { lv_timer_pause(t); if (s_note) lv_obj_delete(s_note); s_note = NULL; }
@@ -2737,7 +2833,7 @@ void ui_find_note(const char *msg)
     lv_obj_update_layout(l);
     const int h = lv_obj_get_height(l) + 22;
     lv_obj_set_height(s_note, h);
-    lv_obj_set_y(s_note, FH - PLAY_H - s.prog_h - 6 - h);
+    lv_obj_set_y(s_note, FH - foot() - 6 - h);
     static lv_timer_t *t;
     if (!t) t = lv_timer_create(note_over, 5000, NULL);
     lv_timer_resume(t);
@@ -2795,10 +2891,23 @@ lv_obj_t *ui_find_create(void)
     s.prog_l = up_text(s.prog, 12, 12, FW - 72, F14, C_AMBER, "");
     up_button(s.prog, FW - 52, 3, 46, 34, LV_SYMBOL_CLOSE, NULL, on_prog_stop, NULL);
     lv_obj_set_hidden(s.prog, true);
+    s.words = up_box(s.scr, 0, FH - PLAY_H, FW, WORDS_BAR + WORDS_H, C_BAR, 0);
+    lv_obj_set_style_border_side(s.words, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(s.words, 2, 0);
+    lv_obj_set_style_border_color(s.words, C_AMBER3, 0);
+    s.words_l = up_text(s.words, 14, 9, FW - 74, F14, C_MUTED, "");
+    lv_label_set_long_mode(s.words_l, LV_LABEL_LONG_MODE_DOTS);
+    up_button(s.words, FW - 52, 2, 46, 30, LV_SYMBOL_CLOSE, NULL, on_words_x, NULL);
+    s.words_in = up_box(s.words, 0, WORDS_BAR, FW, WORDS_H, C_BAR, 0);
+    ui_lyrics_panel_create(s.words_in);
+    lv_obj_set_hidden(s.words, true);
     b = up_box(s.scr, 0, FH - PLAY_H, FW, PLAY_H, C_BAR, 0);
     up_button(b, 6, 4, 46, 44, LV_SYMBOL_PREV, NULL, on_key, (void *)(intptr_t)TD_KEY_REW);
     up_button(b, 56, 4, 54, 44, LV_SYMBOL_PLAY, &s.play_l, on_key, (void *)(intptr_t)TD_KEY_TOGGLE);
     up_button(b, 114, 4, 46, 44, LV_SYMBOL_NEXT, NULL, on_key, (void *)(intptr_t)TD_KEY_FF);
+    s.words_b = up_button(b, 164, 4, 42, 44, "", NULL, on_words, NULL);      /* the lyrics of what plays */
+    { lv_obj_t *o = lv_image_create(s.words_b); lv_image_set_src(o, &ui_icons[UI_ICON_WORDS]); lv_obj_set_style_image_recolor(o, C_AMBER, 0); lv_obj_set_style_image_recolor_opa(o, LV_OPA_COVER, 0); lv_obj_center(o); }
+    lv_obj_set_hidden(s.words_b, true);
     s.title = up_text(b, 168, 7, FW - 328, F14, C_TEXT, "");
     s.who = up_text(b, 168, 28, FW - 328, F14, C_MUTED, "");
     static lv_anim_t crawl;                                  /* what is too long goes by, and stands still for a while at its beginning */

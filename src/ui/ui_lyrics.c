@@ -1,5 +1,4 @@
 #include "ui/ui_lyrics.h"
-#include "audio/ear.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include <stdio.h>
@@ -15,12 +14,13 @@
 #define C_WAIT lv_color_hex(0x7D5E30)        /* amber, not lit yet */
 #define GAP_MS 5000                          /* a pause this long gets a count-in */
 
-/* the deck's, and the one in the window: `y` is the one at work */
+/* the deck's, and the one on the search screen: `y` is the one at work */
 typedef struct {
     lv_obj_t *box, *at[LINES], *now, *plain_box, *plain;     /* now: at[PREV], always at NOW_Y */
     int32_t   is[LINES];                     /* which line of the song each shows, -1: none */
     int32_t   top[LINES], off;               /* where they belong, and how far they still have to glide */
     lyrics_t  l;
+    bool      lent;                          /* the panel has the deck's: not its own to free */
     int32_t   shown;                         /* line, or -2: nothing drawn yet */
     int       dots;
     uint32_t  sung;                          /* bytes of the line */
@@ -118,7 +118,10 @@ bool ui_lyrics_timed(void) { return y.l.n && y.l.timed; }
 
 void ui_lyrics_set(lyrics_t *l)
 {
-    lyrics_free(&y.l);
+    if (s_y == &s_view[0] && s_view[1].lent) memset(&s_view[1].l, 0, sizeof s_view[1].l);      /* they go now */
+    if (!y.lent) lyrics_free(&y.l);
+    y.lent = false;
+    memset(&y.l, 0, sizeof y.l);
     if (l) { y.l = *l; memset(l, 0, sizeof *l); }
     y.shown = -2;
     y.dots = 0;
@@ -190,68 +193,23 @@ void ui_lyrics_at(uint32_t ms)
     arrange(is);
 }
 
-/* ---- the window ---- */
-#define WIN_Y 124
-#define WIN_H 330
-static struct { lv_obj_t *over, *title, *artist; lv_timer_t *t; uint32_t begin; } w;
-
-static void win_tick(lv_timer_t *t)
+/* ---- the panel ---- */
+void ui_lyrics_panel_create(lv_obj_t *parent)
 {
-    (void)t;
     s_y = &s_view[1];
-    ui_lyrics_at(lv_tick_elaps(w.begin));
+    ui_lyrics_create(parent);
+    ui_lyrics_set(NULL);
     s_y = &s_view[0];
 }
-bool ui_lyrics_window_open(void) { return w.over != NULL; }
-void ui_lyrics_window_close(void)
+bool ui_lyrics_panel_set(lyrics_t *l)
 {
-    if (!w.over) return;
+    lyrics_t w = l ? *l : s_view[0].l;
     s_y = &s_view[1];
-    lyrics_free(&y.l);
-    lv_anim_delete(s_y, glide_cb);
-    memset(s_y, 0, sizeof *s_y);
+    ui_lyrics_set(&w);
+    y.lent = !l;
+    const bool have = y.l.n != 0;
     s_y = &s_view[0];
-    lv_timer_delete(w.t);
-    lv_obj_delete(w.over);
-    memset(&w, 0, sizeof w);
+    if (l) memset(l, 0, sizeof *l);
+    return have;
 }
-static void win_gone(void *arg) { (void)arg; ui_lyrics_window_close(); }
-static void win_close_cb(lv_event_t *e)                      /* by hand: then the ear stops listening, too, or the next song would open it again */
-{
-    if (lv_event_get_target(e) != lv_event_get_current_target(e)) return;
-    ear_ask(false);
-    lv_async_call(win_gone, NULL);
-}
-
-void ui_lyrics_window(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open)
-{
-    char b[256];
-    if (!w.over && !open) { lyrics_free(l); return; }
-    const bool fresh = !w.over;
-    if (fresh) {
-        w.over = up_box(lv_layer_top(), 0, 0, UI_UP_W, UI_UP_H, lv_color_black(), 0);
-        lv_obj_move_to_index(w.over, 0);                     /* under the dark screen */
-        lv_obj_set_style_bg_opa(w.over, LV_OPA_80, 0);
-        lv_obj_set_clickable(w.over, true);                  /* beside the window closes it, as its X does */
-        lv_obj_add_event_cb(w.over, win_close_cb, LV_EVENT_CLICKED, NULL);
-        w.title = up_text(w.over, 16, 54, UI_UP_W - 80, &lv_font_montserrat_28, C_AMBER, "");
-        w.artist = up_text(w.over, 16, 92, UI_UP_W - 80, &lv_font_montserrat_20, C_TEXT, "");
-        up_button(w.over, UI_UP_W - 56, 60, 48, 48, LV_SYMBOL_CLOSE, NULL, win_close_cb, NULL);
-        lv_obj_t *win = up_box(w.over, 8, WIN_Y, UI_UP_W - 16, WIN_H, C_BAR, 12);
-        lv_obj_set_style_border_width(win, 2, 0);
-        lv_obj_set_style_border_color(win, C_AMBER, 0);
-        s_y = &s_view[1];
-        ui_lyrics_create(win);
-        s_y = &s_view[0];
-        w.t = lv_timer_create(win_tick, 40, NULL);
-    }
-    ui_text(b, sizeof b, title);
-    ui_label(w.title, b);
-    ui_text(b, sizeof b, artist);
-    ui_label(w.artist, b);
-    w.begin = lv_tick_get() - ms;
-    s_y = &s_view[1];
-    ui_lyrics_set(l);
-    s_y = &s_view[0];
-    win_tick(NULL);
-}
+void ui_lyrics_panel_at(uint32_t ms) { s_y = &s_view[1]; ui_lyrics_at(ms); s_y = &s_view[0]; }

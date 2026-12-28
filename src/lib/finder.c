@@ -35,7 +35,8 @@ bool finder_by_sound(find_kind_t k) { return k < FK_KINDS && heard(k); }
 static bool similar(int k) { return k >= FK_LIKE && k <= FK_NEAR_ALBUM; }
 
 /* ---- terms ---- */
-const char *finder_kind(find_kind_t k) { return k == FK_GROUP ? "Sound group" : k == FK_YEAR ? "Release year" : k >= FK_LIKE && k < FK_KINDS ? "Like" : k < FK_KINDS ? KIND[k].name : ""; }
+const char *finder_path(const char *path, const char *root) { return search_path_own(path, root); }
+const char *finder_kind(find_kind_t k) { return k == FK_GROUP ? "Sound group" : k == FK_COPY ? "Duplicate" : k == FK_YEAR ? "Release year" : k >= FK_LIKE && k < FK_KINDS ? "Like" : k < FK_KINDS ? KIND[k].name : ""; }
 bool finder_copy(find_term_t *to, const find_term_t *t)
 {
     *to = *t;
@@ -1543,6 +1544,23 @@ find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_
             if (songs && (v[m].value = strdup(FORMATS[k]))) { v[m].song = LIB_NONE; v[m++].songs = songs; }
         }
         qsort(v, m, sizeof *v, by_value);
+    } else if (of == FK_TITLE && typed && *typed) {          /* the very name, then those that begin so, then the others */
+        char want[120], have[LIB_TITLE_MAX], title[LIB_TITLE_MAX];
+        text_plain(want, sizeof want, typed);
+        const size_t len = strlen(want);
+        uint32_t best[3][TITLES_MOST], c[3] = { 0 };
+        library_reading(true);
+        for (uint32_t i = 0; i < f->n && c[0] < TITLES_MOST; i++) {
+            if (i % 256 == 255 && !on(f)) break;
+            if (!s.in[i] || !search_same(library_title(get(f->id, i), title), typed)) continue;
+            text_plain(have, sizeof have, title);
+            const int k = !strcmp(have, want) ? 0 : !strncmp(have, want, len) ? 1 : 2;
+            if (c[k] < TITLES_MOST) best[k][c[k]++] = get(f->id, i);
+        }
+        v = calloc(TITLES_MOST, sizeof *v);
+        for (int k = 0; v && k < 3; k++) for (uint32_t i = 0; i < c[k] && m < TITLES_MOST; i++)
+            if ((v[m].value = strdup(library_title(best[k][i], title)))) { v[m].song = best[k][i]; v[m++].songs = 1; }
+        library_reading(false);
     } else if ((of == FK_ALBUM || (of == FK_ARTIST && joints(f))) && typed && *typed) {
         const uint32_t groups = of == FK_ARTIST ? joint_artists(f->joint) : f->albums;
         named_t *c = malloc((groups + 1) * sizeof *c);

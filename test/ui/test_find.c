@@ -313,6 +313,33 @@ int main(int n_, char **v_)
     tap_text("SIMILAR"); answers(); shot("search_unheard"); OK(sees("Listening to it first, then comparing: 0 of 1 done") && s_ear_left == 1);
     heard(s_first + 250, sad); s_ear_left = 0; answers(); run(500); answers(); shot("search_unheard_done"); OK(sees("Like Tune 250") && !sees("Listening to it") && a_song());
 
+    /* ---- a track: what has the words is listed while they are typed, with whose it is; a tap takes that one, the first row all of them */
+    tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 06")); for (int i = 0; i < 60 && !sees("Tune 061"); i++) { usleep(5000); run(60); } shot("search_track_typing");
+    OK(sees("Every track with \"tune 06\"") && sees("Tune 060") && sees("Crew 05") && !sees("Tune 006"));
+    tap_text("Tune 061"); answers(); shot("search_track_picked"); OK(sees("Tune 061") && !sees("Tune 060") && !sees("Every track"));
+    tap_text("NEW"); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "tune 06")); for (int i = 0; i < 60 && !sees("Tune 061"); i++) { usleep(5000); run(60); } tap_text("Every track with"); answers(); OK(sees("Tune 060") && sees("Tune 061"));
+
+    /* ---- songs that are there more than once */
+    { lib_track_t *t = malloc(sizeof *t); char to[2][300], c[900]; NEED(t && library_get(s_first + 60, t)); uint32_t two[2];
+      for (int i = 0; i < 2; i++) { snprintf(to[i], sizeof to[i], "%s/%s", TD_LIB_DIR, i ? "Again" : "Compilations"); snprintf(c, sizeof c, "mkdir -p '%s' && cp '%s' '%s/'", to[i], t->path, to[i]); NEED(!system(c)); snprintf(to[i] + strlen(to[i]), 100, "%s", strrchr(t->path, '/')); NEED((two[i] = library_add(to[i])) != LIB_NONE); }
+      ui_library_changed(); tap_text("NEW"); answers(); put_in("Duplicate"); shot("search_copies"); OK(sees("Duplicates") && sees("3 files") && sees("Opus  -  ") && sees("Compilations/") && sees("Again/") && !sees("card/"));
+      for (int i = 0; i < 2; i++) { library_remove(to[i]); remove(to[i]); } ui_library_changed(); tap_text("NEW"); answers(); put_in("Duplicate"); shot("search_copies_none"); OK(sees("No song is here more than once")); free(t); }
+
+    /* ---- the words of the song that plays: a button beside its name opens them over the player. The list gets shorter, stays usable, and what plays is in view in it */
+    { extern int s_ear; const char *const w = "[00:01.00]One for the road\n[00:11.00]Two for the show\n[00:30.00]Three\n"; lyrics_t l; char page[1600] = "";
+      #define ROW_BOTTOM(t) ({ lv_refr_now(NULL); lv_obj_t *o_ = seen(t, 0, true); lv_area_t a_ = { 0 }; if (o_) lv_obj_get_coords(o_, &a_); a_.y2; })
+      s_ear = 0; tap_text("NEW"); answers(); add("Album", NULL); tap_heading("Record 00"); answers(); tap_text("Tune 005"); answers(); plays(s_first + 5, "Tune 005"); answers(); run(1500); ui_set_lyrics(NULL, FIND_CANT); run(300); OK(!ui_find_words_shown());
+      NEED(lyrics_parse(strdup(w), &l)); ui_set_lyrics(&l, FIND_CANT); run(300); shot("own_words_button"); OK(!sees("One for the road")); s_heard = 12000; tap(185, s_h - 26); run(1500); shot("own_words"); OK(ui_find_words_shown() && sees("Two for the show") && sees("One for the road"));
+      const int32_t top = s_h - 52 - 224; OK(ROW_BOTTOM("Tune 005") > 0 && ROW_BOTTOM("Tune 005") < top);
+      for (int i = 6; i < 12; i++) { char t[20]; snprintf(t, sizeof t, "Tune %03d", i); plays(s_first + (uint32_t)i, t); lyrics_t m; NEED(lyrics_parse(strdup(w), &m)); ui_set_lyrics(&m, FIND_CANT); answers(); run(1500); if (i == 11) shot("own_words_later"); OK(ui_find_words_shown() && ROW_BOTTOM(t) > 0 && ROW_BOTTOM(t) < top); }
+      s_heard = 31000; run(600); OK(sees("Three"));
+      swipe_by(-60); swipe_by(60); OK(ui_find_words_shown()); tap_text(LV_SYMBOL_PLUS "  ADD"); answers(); OK(sees("Add a filter")); shot("own_words_add"); tap_text("CLOSE"); answers(); OK(ui_find_words_shown());      /* nothing is blocked */
+      ui_set_lyrics(NULL, FIND_CANT); run(300); shot("own_words_next_none"); OK(!ui_find_words_shown());                                /* a song without any: the list has the room */
+      for (int i = 0; i < 50; i++) snprintf(page + strlen(page), sizeof page - strlen(page), "Plain line %d\n", i); NEED(lyrics_parse(strdup(page), &l)); ui_set_lyrics(&l, FIND_CANT); run(300); shot("own_words_plain"); OK(ui_find_words_shown());
+      s_ear = 1; tap(s_w - 30, s_h - 52 - 284 + 17); run(300); OK(!ui_find_words_shown() && s_ear == 1); s_ear = 0;                    /* closed by hand; the ear has nothing to do with it */
+      tap(185, s_h - 26); run(300); OK(ui_find_words_shown()); tap(185, s_h - 26); run(300); OK(!ui_find_words_shown()); tap(185, s_h - 26); run(300);
+      ui_set_play_state(TD_PLAY_STOPPED); run(200); OK(!ui_find_words_shown()); ui_set_lyrics(NULL, FIND_CANT); s_heard = 0; plays(s_first + 223, "Tune 223"); answers(); }
+
     /* ---- a piece of a path: typed, nothing to choose from and nothing to divide by */
     tap_text("NEW"); answers(); add("Path", NULL); tap_text("BACK"); answers(); OK(sees("Add a filter") && !sees("BACK")); tap_text("Path"); answers(); OK(sees("BACK")); shot("search_path"); OK(!sees("GROUP BY")); NEED(type_in(lv_screen_active(), "crew 0")); for (int i = 0; i < 40 && !sees("  Crew 05"); i++) { usleep(5000); run(60); } shot("search_path_typing"); OK(sees("Everything with \"crew 0\"") && sees("  Crew 00") && sees("  Crew 05") && !sees("  Crew 1"));
     NEED(type_in(lv_screen_active(), "5/")); for (int i = 0; i < 40 && (sees("  Crew 05") || !sees("  Record 1")); i++) { usleep(5000); run(60); } shot("search_path_folder"); OK(sees("  Record 10") && !sees("  Crew 0"));

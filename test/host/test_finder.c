@@ -238,6 +238,10 @@ int main(int argc, char **argv)
 
     /* ---- what can be chosen */
     find_value_t *v = finder_values(f, NULL, 0, FK_ARTIST, "band 1", &n); OK(v && n == 10 && v[0].songs == 20); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_TITLE, "midnight 100", &n); OK(v && n == 2 && !strcmp(v[0].value, "Midnight 100") && v[0].song == FIRST + 100 && v[1].song == FIRST + 1000); finder_values_free(v, n);      /* the very name first */
+    v = finder_values(f, NULL, 0, FK_TITLE, "ong 1", &n); OK(!v || !n || strstr(v[0].value, "ong")); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_TITLE, "song", &n); OK(v && n == TITLES_MOST); finder_values_free(v, n);
+    v = finder_values(f, NULL, 0, FK_TITLE, "", &n); OK(!n); finder_values_free(v, n);
     v = finder_values(f, NULL, 0, FK_ARTIST, "lamps", &n); OK(v && n == 1 && !strcmp(v[0].value, "The Lamps")); finder_values_free(v, n);
     v = finder_values(f, NULL, 0, FK_GENRE, NULL, &n); OK(v && n == 4 && !strcmp(v[0].value, "Polka")); finder_values_free(v, n);
     v = finder_values(f, NULL, 0, FK_INSTRUMENT, NULL, &n); OK(v && n == 23); finder_values_free(v, n);

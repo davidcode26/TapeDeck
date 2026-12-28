@@ -4,6 +4,7 @@
  * has to ask for: only the rows in view exist, and what is under a heading is looked up when it comes near.
  * Everything is called under the display lock.
  */
+#include "lib/lyrics.h"
 #include "lvgl.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,5 +20,10 @@ void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
 void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */
 void      ui_find_library_changed(void);
+/* The lyrics, in a panel between the list and the player: the list gets shorter, and what plays comes into view in what is left of it */
+void      ui_find_words(bool have);                  /* the song that plays has some (ui_lyrics_set): a button for them beside its name. Once open the panel comes back with each song that has any */
+void      ui_find_room_words(lyrics_t *l, const char *title, const char *artist, uint32_t ms, bool open);      /* those of what is on in the room, which is at ms. open: false changes only what is in it, if it is open. l is taken */
+void      ui_find_room_words_over(void);
+bool      ui_find_words_shown(void);
 void      ui_find_progress(const char *msg, void (*stop)(void));         /* a line above the player that stays. NULL: gone */
 void      ui_find_note(const char *msg);             /* over the player for some seconds */

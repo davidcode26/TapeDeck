@@ -26,6 +26,7 @@ ICON = {
     'path': '<path d="M3 20V4h6.5l2.5 3h9v13z"/>',
     'fan': '<circle cx="12" cy="9.5" r="8.3" stroke-width="1.6"/><path stroke-width="3.8" d="M12.0 6.3L14.2 5.7"/><path stroke-width="3.8" d="M14.8 11.1L14.2 13.3"/><path stroke-width="3.8" d="M9.2 11.1L7.6 9.5"/><circle cx="12" cy="9.5" r="1.3" fill="1"/><path stroke-width="2.4" d="M12 18l-4.5 4h9z"/>',
     'ear': '<path d="M3 21C4 13 6 7 9 2C14 5 19 11 21 21"/><path stroke-width="3" d="M10 10L9 19M10 10L14.5 19M10.5 12L11.8 19"/>',
+    'words': '<path d="M3 4h18v12.5h-9L7 21v-4.5H3z"/><path d="M7 8.3h10M7 12.2h6"/>',
     'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
 }
 
