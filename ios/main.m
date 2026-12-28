@@ -152,7 +152,7 @@ void ios_start(void)
     CALayer *__strong *all[] = { &_left, &_right, &_mid };
     for (int i = 0; i < 3; i++) {
         *all[i] = [CALayer layer];
-        (*all[i]).actions = @{ @"contents": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null };
+        (*all[i]).actions = @{ @"contents": NSNull.null, @"backgroundColor": NSNull.null, @"bounds": NSNull.null, @"position": NSNull.null };
         [self.layer addSublayer:*all[i]];
     }
     return self;
@@ -223,7 +223,18 @@ void ios_start(void)
         i = CFBridgingRelease(CGImageCreate((size_t)LCD_W, (size_t)LCD_H, 8, 32, (size_t)LCD_W * 4, s, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, p, NULL, false, kCGRenderingIntentDefault));
         CGDataProviderRelease(p); CFRelease(d); CGColorSpaceRelease(s);
     }
-    _mid.contents = _left.contents = _right.contents = i;
+    _mid.contents = i;
+    if (mac_up) {                                       /* above and below it is the color of the corner: a line that text crosses, drawn on downwards, is a smear */
+        const uint32_t c[2] = { mac_lit ? mac_screen[0] : 0, mac_lit ? mac_screen[(size_t)(LCD_H - 1) * LCD_W] : 0 };
+        CALayer *both[2] = { _left, _right };
+        for (int k = 0; k < 2; k++) {
+            both[k].contents = nil;
+            both[k].backgroundColor = [UIColor colorWithRed:(c[k] >> 16 & 255) / 255.0 green:(c[k] >> 8 & 255) / 255.0 blue:(c[k] & 255) / 255.0 alpha:1].CGColor;
+        }
+        return;
+    }
+    _left.backgroundColor = _right.backgroundColor = NULL;
+    _left.contents = _right.contents = i;
 }
 /* ---- iOS's keyboard ---- */
 static int s_keys;                                      /* OWN_...: what the deck wants. The main thread's */
