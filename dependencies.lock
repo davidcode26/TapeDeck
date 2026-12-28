@@ -333,6 +333,6 @@ direct_dependencies:
 - espressif/esp_muxer
 - espressif/usb
 - idf
-manifest_hash: aa9d172ac094b91534389475074c60122bde57957f20a987244b468e793302c8
+manifest_hash: d93423f30173d8753a49d4bc660a0eb675030024dc627cf5d8c0346c0d647ac8
 target: esp32s31
 version: 3.0.0
