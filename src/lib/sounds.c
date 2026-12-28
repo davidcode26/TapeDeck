@@ -5,6 +5,7 @@
 #include "songparts/record.h"
 
 #include <dirent.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,8 @@ struct sounds {
     uint32_t n, cap;
 };
 static sounds_t s;                                           /* the one of the task that listens */
+/* Held while that one's list changes, and while another task copies it (sounds_look). The listening task reads it without: only it changes it */
+static pthread_mutex_t s_list = PTHREAD_MUTEX_INITIALIZER;
 
 static uint32_t sum_of(const void *p, size_t n)
 {
@@ -168,8 +171,14 @@ static bool read_all(sounds_t *s, const char *root)
     s->n = n;
     return true;
 }
-bool sounds_open(const char *root) { return s.open || read_all(&s, root); }
-void sounds_close(void) { drop(&s); }
+bool sounds_open(const char *root)
+{
+    pthread_mutex_lock(&s_list);
+    const bool ok = s.open || read_all(&s, root);
+    pthread_mutex_unlock(&s_list);
+    return ok;
+}
+void sounds_close(void) { pthread_mutex_lock(&s_list); drop(&s); pthread_mutex_unlock(&s_list); }
 uint32_t sounds_count(void) { return s.n; }
 int sounds_devices(uint64_t who[SOUNDS_DEVICES], int *me)
 {
@@ -224,10 +233,29 @@ uint8_t *sounds_look_get(const sounds_t *s, uint64_t song, uint16_t model)
 uint8_t *sounds_get(uint64_t song, uint16_t model) { return sounds_look_get(&s, song, model); }
 
 /* ---- a look at them for another task ---- */
+/* The list as the listening task has it, if that has the same folder open: reading the files for it once more is a pass through all of them */
+static bool copy_open(sounds_t *l, const char *root)
+{
+    char p[400];
+    if (!device_dir(root, p, sizeof p - 12)) return false;
+    strcat(p, "/sounds.rec");
+    pthread_mutex_lock(&s_list);
+    bool ok = s.open && s.devs && s.path[0] && !strcmp(s.path[0], p) && (l->e = malloc((s.n + 1) * sizeof *l->e)) != NULL;
+    if (ok) {
+        memcpy(l->e, s.e, s.n * sizeof *l->e);
+        l->n = l->cap = s.n;
+        memcpy(l->wrote, s.wrote, sizeof l->wrote);
+        for (; ok && l->devs < s.devs; l->devs++) ok = (l->path[l->devs] = strdup(s.path[l->devs])) != NULL;
+        l->open = true;
+    }
+    pthread_mutex_unlock(&s_list);
+    if (!ok) drop(l);
+    return ok;
+}
 sounds_t *sounds_look(const char *root)
 {
     sounds_t *l = calloc(1, sizeof *l);
-    if (l && read_all(l, root)) return l;
+    if (l && (copy_open(l, root) || read_all(l, root))) return l;
     free(l);
     return NULL;
 }
@@ -258,9 +286,17 @@ bool sounds_look_each(const sounds_t *l, uint16_t model, bool (*fn)(void *ctx, u
     return on;
 }
 
+static bool add(uint64_t song, uint32_t ms, uint16_t model, const uint8_t *rec, size_t size);
 bool sounds_add(uint64_t song, uint32_t ms, uint16_t model, const uint8_t *rec, size_t size)
 {
     if (!s.open || !song || size > MOST || (size && !songparts_record_ok(rec, size))) return false;
+    pthread_mutex_lock(&s_list);
+    const bool ok = add(song, ms, model, rec, size);
+    pthread_mutex_unlock(&s_list);
+    return ok;
+}
+static bool add(uint64_t song, uint32_t ms, uint16_t model, const uint8_t *rec, size_t size)
+{
     uint32_t i = place(&s, song);
     const bool is = i < s.n && s.e[i].song == song;
     if (!is && !room(&s)) return false;

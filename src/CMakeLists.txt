@@ -1,5 +1,7 @@
 # PlatformIO treats src/ as the ESP-IDF "main" component.
 file(GLOB_RECURSE TAPEDECK_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.c)
+# test/perf: only the firmware built with TD_PERF calls it (env:perf), the others leave it out when they link
+list(APPEND TAPEDECK_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../test/perf/perf.c ${CMAKE_CURRENT_SOURCE_DIR}/../test/perf/perf_esp.c)
 
 idf_component_register(
     SRCS ${TAPEDECK_SOURCES}

@@ -7,11 +7,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 SONGS=${1:-39000}
 OUT=${2:-${TMPDIR:-/tmp}/tapedeck-perf-$SONGS}
-[ -f "$OUT/TapeDeck/Tables/fits.grid" ] || { rm -rf "${OUT:?}/Music" "${OUT:?}/TapeDeck"; sh "$ROOT/tools/mocklib/make.sh" "$OUT" "$SONGS"; }
+[ -f "$OUT/sdcard/TapeDeck/Tables/fits.grid" ] || { rm -rf "${OUT:?}/Music" "${OUT:?}/sdcard"; sh "$ROOT/tools/mocklib/make.sh" "$OUT" "$SONGS"; }
 I=; for d in "$ROOT"/components/*/include; do I="$I -I$d"; done
 P=$ROOT/components
 B=$OUT/build; mkdir -p "$B"
-CC="${CC:-cc} -std=gnu11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Wno-unused-parameter -I$ROOT/src -I$ROOT/test/host/fake $I"
+CC="${CC:-cc} -std=gnu11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O2 -Wall -Wextra -Wno-unused-parameter -I$ROOT/src -I$ROOT/test/host/fake $I -include $ROOT/tools/mocklib/card_paths.h"
 # the deck's code, with its memory and its reading and writing counted (perf_host.c)
 COUNTED="-Dmalloc=perf_malloc -Dcalloc=perf_calloc -Drealloc=perf_realloc -Dstrdup=perf_strdup -Dfree=perf_free -Dfread=perf_fread -Dfwrite=perf_fwrite -Dbf_read=perf_bf_read -Dbf_write=perf_bf_write"
 (cd "$B" && $CC $COUNTED -c "$HERE/perf.c" \
@@ -19,5 +19,5 @@ COUNTED="-Dmalloc=perf_malloc -Dcalloc=perf_calloc -Drealloc=perf_realloc -Dstrd
   "$ROOT/src/lib/finder.c" "$ROOT/src/lib/joint.c" "$ROOT/src/lib/credits.c" "$ROOT/src/lib/search.c" \
   "$P/streamdb/src/flow.c" "$P/songid/src/song_id.c" "$P"/soundscapes/src/*.c "$P"/soundcategories/src/*.c "$P/songparts/src/record.c" \
   "$P/audiofiles/src/media_read.c" "$P/audiofiles/src/flac_file.c" "$P/audiofiles/src/mp3_file.c" "$P/audiofiles/src/wav_file.c" "$P/audiofiles/src/pcm_conv.c" "$P/audiofiles/src/chan_mix.c")
-$CC "$B"/*.o "$HERE/perf_host.c" "$P/audiofiles/src/bigfile.c" -lm -lpthread -o "$OUT/perf"
+$CC -DCARD_PATHS_OPEN "$B"/*.o "$HERE/perf_host.c" "$P/audiofiles/src/bigfile.c" "$ROOT/tools/mocklib/card_paths.c" -lm -lpthread -o "$OUT/perf"
 "$OUT/perf" "$OUT" "$OUT/perf.csv" 2> "$OUT/perf.log"

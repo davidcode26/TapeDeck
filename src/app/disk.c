@@ -11,6 +11,7 @@
 static TaskHandle_t s_back[TASKS];
 static disk_use_t   s_use;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static disk_sum_t   s_sum;                               /* since switching on */
 
 static uint64_t now(void) { return (uint64_t)esp_timer_get_time(); }
 static bool in_back(void)
@@ -34,6 +35,8 @@ static void did(uint64_t from, bool write, size_t sectors)
     const bool back = in_back();
     portENTER_CRITICAL(&s_mux);
     disk_use_did(&s_use, from, to, back, write, (uint32_t)sectors * 512);
+    if (write) { s_sum.written += (uint64_t)sectors * 512; s_sum.writes++; }
+    else { s_sum.read += (uint64_t)sectors * 512; s_sum.reads++; }
     portEXIT_CRITICAL(&s_mux);
 }
 
@@ -88,8 +91,15 @@ void disk_log(void)
     ESP_LOGI("disk", "card busy %u %% in front (%u KB/s), %u %% in the background (%u KB/s); longest read %u ms, write %u ms, wait in front %u ms",
              n.front, (unsigned)n.front_kb, n.back, (unsigned)n.back_kb, (unsigned)n.read_most, (unsigned)n.write_most, (unsigned)n.waited_most);
 }
+void disk_sum(disk_sum_t *out)
+{
+    portENTER_CRITICAL(&s_mux);
+    *out = s_sum;
+    portEXIT_CRITICAL(&s_mux);
+}
 #else
 void disk_back(void) { }
+void disk_sum(disk_sum_t *out) { *out = (disk_sum_t){ 0 }; }
 bool disk_free(void) { return true; }
 bool disk_now(disk_use_now_t *out) { (void)out; return false; }
 void disk_log(void) { }

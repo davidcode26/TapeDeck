@@ -8,7 +8,29 @@ sh test/perf/run.sh
 
 That makes the library first (39,000 songs, about 180 MB on a disk and two minutes, once), then runs the questions. `sh test/perf/run.sh 5000` uses a smaller one, and a second argument says where to keep it. The numbers are printed and left in `perf.csv` beside the library. It runs on a Mac and on Linux; GitHub runs it on Linux with every push.
 
-**It doesn't run in the ESP32-S31 emulator yet.** `perf.c` is written for both: what is counted is behind [perf.h](perf.h), and `perf_host.c` is the computer's way of counting. A `perf_esp.c`, a firmware that runs it, and a card image of the mock library are still to come.
+## In the ESP32-S31 emulator
+
+```bash
+sh test/perf/emu.sh
+```
+
+This needs Espressif's [esp-emu](https://github.com/espressif/esp-emulator) in the PATH (or its place in `ESP_EMU`) and PlatformIO. It makes a card image of the same library with the firmware's own FatFs ([make_card.sh](../../tools/mocklib/make_card.sh)): exFAT, 2 GB, which takes under 1 GB on a disk. Then it builds a firmware that asks the questions instead of starting the deck (`pio run -e perf`: no screen, no sound, no network) and runs it with a copy of that card. What the chip prints is left in `emu.txt` beside the library.
+
+| | |
+|---|---|
+| `SCAN=1` | After the questions, also what a deck does with the card's folders when it starts: the folder with the most names listed, 200 songs in it opened by their paths and then where the listing found them (see below), the whole card looked through for changed files, and the same again while a file is written into the library, which must make the look begin anew once and still find every song. `SCAN OK` at the end |
+| `SCAN=only` | Only that, without the questions |
+| `LOCKS=1` | A firmware that notes who takes locks while a question runs: a list of the callers at the end, and before each row a line `STEP` with how many critical sections, mutexes and recursive mutexes it took. It is slower, so its other numbers don't count |
+| `PLATFORMIO_BUILD_FLAGS=-DLIB_SPINLOCKS=1` | The library's own locks as spinlocks instead of FreeRTOS mutexes (`src/lib/library.c`); off otherwise |
+| `TRACE=1` | Leave the emulator's trace in `trace.json`: which task ran when, and the addresses the processor was at most often, with their functions |
+| `CARD_FS=fat32`, `CARD_MB=4096` | Another file system or size for the card |
+| `PSRAM=16M`, `TIMEOUT=900s` | Passed on to the emulator |
+
+What these numbers are worth:
+
+- **Time**: the same firmware and card give the same numbers every run, so a change shows. But the emulator isn't exact about how long instructions or the card take. Compare questions with each other and runs with earlier runs; don't read them as a real board's milliseconds.
+- **Memory**: how much the code asks for is real. Where it lands isn't proof: the emulator's chip memory may be laid out differently from the real chip's, so "chip KB" shows which share stays out of PSRAM, not whether it fits.
+- **Card**: whole sectors as the driver reads them, so the file system's own reading is counted, which the computer's run leaves out.
 
 ## The library it runs on
 
@@ -42,9 +64,24 @@ Each is asked twice: the first time reads what it needs, the second shows what i
 | | |
 |---|---|
 | results | How many songs, headings or values came back |
-| ms, cpu ms | By the clock, and the processor's time |
+| board ms | In the emulator only, and a guess: how long a real board might take by the clock. It is the processor's time below, a millisecond for every command to the card, and the bytes at 20 MB a second (`PERF_CARD_ASK_US`, `PERF_CARD_KBS` in [perf.c](perf.c)). No card has been measured with Tape Deck yet: 20 MB a second is what four data lines at 40 MHz can carry, and [Espressif's own benchmark](https://github.com/espressif/esp-idf/blob/master/examples/storage/perf_benchmark/README.md) comes to about 0.7 ms for a read of a sector or less and 4 ms for one of 16 to 64 KB. The emulator counts cycles but not what a cache miss or PSRAM costs |
+| ms | How long the processor worked on it. On a board this is counted, not measured: the cycles below divided by the clock rate. On a computer the system says it |
+| Mcycles | On a board: millions of processor cycles the test's task ran, read from the chip's cycle counter at every tick and summed |
+| clock ms | By the clock, from asking to the answer. On a board the difference from ms is mostly waiting for the card |
 | peak KB | The most memory held at once, over what was held when the question began |
 | kept KB | What is still held afterwards: caches. Below 0: something from before was given back |
+| in use KB | All the memory in use after the question: the RAM the search and the library hold by then |
+| chip KB | On a board: how much of that is in the chip's own memory instead of PSRAM |
 | read KB, wrote KB | What the deck's code asked the card for, through `fread`, `fwrite` and the big-file reader. On a computer the system keeps files in memory, so the time says little about a real card; the amount read says more |
+| commands | On a board: in how many pieces that was asked for. For a card this counts for more than the bytes: one large read is far quicker than many small ones |
 
 On a computer the memory is what the system's allocator set aside for the deck's own `malloc` calls; what the C library takes for an open file isn't in it.
+
+## Folders and files opened where a listing found them
+
+FatFs opens a path by looking for each of its names from the beginning of its folder, so walking a card by paths reads the same folders again
+and again: in a folder of 4,000 names, opening 200 files that way reads tens of megabytes. `tools/fatfs_patch` adds handles to the project's
+copy of FatFs (described in its `ff.h`): a listing gives one for each item, a path can be turned into one, and a folder or a file is opened by
+its handle without any looking. A handle holds until a name comes into its folder or leaves it; after that it is refused, and a listing under
+way ends with an error. The deck's look through the card uses them, and begins anew when that happens. `tools/mocklib/make_card.sh` checks all
+of it on every image it makes, for exFAT and FAT32, and `SCAN=1` measures it.

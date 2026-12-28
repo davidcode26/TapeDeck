@@ -29,10 +29,35 @@
 static const char *TAG = "lib";
 /* s_lock: the tables; held only briefly, so the UI never waits. s_file: writing songs.tbl, its notes and titles.tbl. s_read: reading from them.
  * Taken in this order: s_file, s_lock, s_read. */
-static SemaphoreHandle_t s_lock, s_file, s_read;
 #define BIG(n)   heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
+#ifdef LIB_SPINLOCKS
+/* -DLIB_SPINLOCKS=1: the three locks without FreeRTOS. A search takes s_lock a few times for every song, and a FreeRTOS mutex costs four critical
+ * sections each time it is taken and given back, with nobody else wanting it. This one costs a compare-and-swap. Whoever finds it taken tries
+ * a little while, as it is mostly free again at once, and then sleeps a tick at a time: so the one holding it isn't hurried as a mutex would
+ * hurry it (no priority is lent), and nobody is promised to be next. May be taken again by who has it, as the mutexes may. */
+#include <stdatomic.h>
+#include "freertos/task.h"
+typedef struct { _Atomic(TaskHandle_t) by; int deep; } spin_t;
+static spin_t s_lock, s_file, s_read;
+static void spin_take(spin_t *m)
+{
+    const TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    if (atomic_load_explicit(&m->by, memory_order_relaxed) == me) { m->deep++; return; }
+    for (int tries = 0;; tries++) {
+        TaskHandle_t none = NULL;
+        if (atomic_compare_exchange_weak_explicit(&m->by, &none, me, memory_order_acquire, memory_order_relaxed)) break;
+        if (tries >= 200) vTaskDelay(1);
+    }
+    m->deep = 1;
+}
+static void spin_give(spin_t *m) { if (--m->deep == 0) atomic_store_explicit(&m->by, NULL, memory_order_release); }
+#define TAKE(m)  spin_take(&(m))
+#define GIVE(m)  spin_give(&(m))
+#else
+static SemaphoreHandle_t s_lock, s_file, s_read;
 #define TAKE(m)  do { if (m) xSemaphoreTakeRecursive(m, portMAX_DELAY); } while (0)
 #define GIVE(m)  do { if (m) xSemaphoreGiveRecursive(m); } while (0)
+#endif
 #define LOGI(...) ESP_LOGI(TAG, __VA_ARGS__)
 #define MEM_RESERVE (3u * 1024 * 1024)       /* PSRAM left for covers, audio buffers and the screen */
 #else
@@ -44,6 +69,7 @@ static pthread_mutex_t s_lock, s_file, s_read;       /* real ones here too: the 
 #define GIVE(m)  pthread_mutex_unlock(&(m))
 #define LOGI(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
 #endif
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 #define LOCK()   TAKE(s_lock)
@@ -2014,17 +2040,50 @@ static const char *ff_path(const char *p, char *buf, size_t cap)
     snprintf(buf, cap, "0:%s", p + strlen(BOARD_SD_ROOT));
     return buf;
 }
-static bool dir_open(dir_t *d, const char *path)
+/* at: where a listing found the folder (dir_next), or NULL. FatFs looks for every name of a path from the beginning of its folder, so opening the
+ * folders of 1,700 artists by their paths reads the list of artists 1,700 times, and again for each of their albums. From where the listing found
+ * it nothing is searched. But what a listing said holds only until a name comes into its folder or leaves it (tools/fatfs_patch): then s_stale
+ * says so, here and in dir_next, and whoever was going through the card has to begin again. */
+static bool s_stale;
+#ifdef CARD_BY_PATHS                              /* the Mac app: its card is a folder, with no such places and no need of them */
+typedef int spot_t;
+static char s_open_as[1];
+static void open_as(const spot_t *at, const char *path) { (void)at; (void)path; }
+static bool dir_open(dir_t *d, const char *path, const spot_t *at) { char b[260]; (void)at; return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK; }
+#else
+typedef FF_SPOT spot_t;
+static bool dir_open(dir_t *d, const char *path, const spot_t *at)
 {
     char b[260];
-    return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK;
+    if (!at) return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK;
+    const FRESULT r = f_opendir_spot(d, "0:", at);
+    if (r == FR_INVALID_OBJECT) s_stale = true;
+    return r == FR_OK;
 }
+/* A file to be read may be opened where the listing found it, too: in a folder of 2,000 songs its name would be looked for among 2,000. The
+ * path that does it (ff.h) ends as the file's name does, for whoever tells the kind of a file by that */
+static char s_open_as[100];
+static void open_as(const spot_t *at, const char *path)
+{
+    const char *ext = at ? strrchr(path, '.') : NULL;
+    if (at && ext && !strchr(ext, '/') && strlen(ext) < 8) ff_spot_path(s_open_as, sizeof s_open_as, BOARD_SD_ROOT, at, ext);
+    else s_open_as[0] = 0;
+}
+#endif
 static void dir_close(dir_t *d) { f_closedir(d); }
 /* 1 = an entry, 0 = the end, -1 = the card can't be read */
-static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *size, int64_t *mtime)
+static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *size, int64_t *mtime, spot_t *spot)
 {
     static FILINFO fi;                            /* one scan at a time */
+#ifndef CARD_BY_PATHS
+    if (spot) {
+        const FRESULT r = f_readdir_spot(d, &fi, spot);
+        if (r == FR_INVALID_OBJECT) s_stale = true;
+        if (r != FR_OK) return -1;
+    } else
+#endif
     if (f_readdir(d, &fi) != FR_OK) return -1;
+    (void)spot;
     if (!fi.fname[0]) return 0;
     snprintf(name, cap, "%s", fi.fname);
     *is_dir = fi.fattrib & AM_DIR;
@@ -2043,7 +2102,11 @@ static bool file_info(const char *path, uint64_t *size, int64_t *mtime)
 }
 #else
 typedef struct { DIR *d; char path[256]; } dir_t;
-static bool dir_open(dir_t *d, const char *path) { snprintf(d->path, sizeof d->path, "%s", path); return (d->d = opendir(path)) != NULL; }
+typedef int spot_t;                               /* nothing here: a computer finds a folder by its path without reading the one above again */
+static bool s_stale;                              /* never: see the other dir_open */
+static char s_open_as[1];
+static void open_as(const spot_t *at, const char *path) { (void)at; (void)path; }
+static bool dir_open(dir_t *d, const char *path, const spot_t *at) { (void)at; snprintf(d->path, sizeof d->path, "%s", path); return (d->d = opendir(path)) != NULL; }
 static void dir_close(dir_t *d) { closedir(d->d); }
 static bool file_info(const char *path, uint64_t *size, int64_t *mtime)
 {
@@ -2053,8 +2116,9 @@ static bool file_info(const char *path, uint64_t *size, int64_t *mtime)
     *mtime = (int64_t)st.st_mtime;
     return true;
 }
-static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *size, int64_t *mtime)
+static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *size, int64_t *mtime, spot_t *spot)
 {
+    if (spot) *spot = 0;
     struct dirent *e = readdir(d->d);
     if (!e) return 0;
     snprintf(name, cap, "%s", e->d_name);
@@ -2125,11 +2189,11 @@ static const path_folder_t *names_for(const char *path)
     if (s_folder && s_st.scanning && !strcmp(dir, s_folder_dir)) return s_folder;      /* else the folder may have changed since */
     names_new(dir);
     dir_t *d = malloc(sizeof *d);
-    if (s_folder && d && dir_open(d, dir)) {
+    if (s_folder && d && dir_open(d, dir, NULL)) {
         bool is_dir = false;
         uint64_t size;
         int64_t mtime;
-        while (dir_next(d, name, sizeof name, &is_dir, &size, &mtime) > 0) {
+        while (dir_next(d, name, sizeof name, &is_dir, &size, &mtime, NULL) > 0) {
             if (!is_dir && name[0] != '.' && media_fmt_from_path(name) != MF_UNKNOWN) path_folder_see(s_folder, name);
             is_dir = false;
         }
@@ -2934,7 +2998,17 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
     uint32_t got = LIB_NONE;
     bool fresh = false;
     s_probes++;
-    if (mi && t && media_probe(path, mi) == 0) {
+    bool read = false;
+    if (mi && t) {
+        if (s_open_as[0]) {                       /* where the listing found it; if that holds no more, by its path, and the look begins anew */
+            errno = 0;
+            read = media_probe(s_open_as, mi) == 0;
+            if (!read && errno == EBADF) s_stale = true;
+            s_open_as[0] = 0;
+        }
+        read = read || media_probe(path, mi) == 0;
+    }
+    if (read) {
         snprintf(t->path, sizeof t->path, "%s", path);
         fill_from_probe(t, mi);
         t->size = size;
@@ -2982,7 +3056,7 @@ static char s_walk[512];                          /* the path being looked at */
 
 /* What a folder has: read whole, then gone through in the order paths.tbl has its files, so its rows are read from first to last.
  * Only the names of one folder are in memory, and of the folders above it. */
-typedef struct { uint64_t size; int64_t mtime; uint32_t name, tag; bool dir; } seen_t;       /* name: where in the text it is */
+typedef struct { uint64_t size; int64_t mtime; uint32_t name, tag; bool dir; spot_t at; } seen_t;       /* name: where in the text it is. at: where on the card, for a folder */
 typedef struct { seen_t *e; char *text; uint32_t n, cap, len, room; } folder_t;
 static int cmp_seen(const void *a, const void *b)
 {
@@ -2991,13 +3065,13 @@ static int cmp_seen(const void *a, const void *b)
     if (x->tag != y->tag) return x->tag < y->tag ? -1 : 1;
     return x->name < y->name ? -1 : x->name > y->name;
 }
-static bool folder_add(folder_t *f, const char *name, bool dir, uint64_t size, int64_t mtime)
+static bool folder_add(folder_t *f, const char *name, bool dir, uint64_t size, int64_t mtime, const spot_t *at)
 {
     const uint32_t n = (uint32_t)strlen(name) + 1;
     if (f->n == f->cap) { seen_t *e = realloc(f->e, (f->cap + 64) * sizeof *e); if (!e) return false; f->e = e; f->cap += 64; }
     if (f->len + n > f->room) { char *t = realloc(f->text, f->room + n + 2048); if (!t) return false; f->text = t; f->room += n + 2048; }
     memcpy(f->text + f->len, name, n);
-    f->e[f->n++] = (seen_t){ size, mtime, f->len, dir ? 0 : file_tag(name), dir };
+    f->e[f->n++] = (seen_t){ size, mtime, f->len, dir ? 0 : file_tag(name), dir, *at };
     f->len += n;
     return true;
 }
@@ -3022,22 +3096,26 @@ static bool name_again(const folder_t *f, uint32_t files, size_t len, void (*tic
     return !s_st.full;
 }
 
-static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card failed, or memory is full */
+static bool s_spots;                              /* folders are opened from where they were listed: until that went wrong too often in one pass */
+static bool walk(size_t len, int depth, void (*tick)(void), const spot_t *at)   /* at: where the folder is, if known. false: the card failed, or memory is full */
 {
     dir_t d;
     folder_t f = { 0 };
-    if (!dir_open(&d, s_walk)) return false;
+    if (!dir_open(&d, s_walk, s_spots ? at : NULL)) return false;
     bool ok = true;
     for (int again = 2;;) {
         bool is_dir = false;
         uint64_t size = 0;
         int64_t mtime = 0;
         s_walk[len] = '/';
-        int r = dir_next(&d, s_walk + len + 1, sizeof s_walk - len - 1, &is_dir, &size, &mtime);
+        spot_t spot;
+        memset(&spot, 0, sizeof spot);
+        int r = dir_next(&d, s_walk + len + 1, sizeof s_walk - len - 1, &is_dir, &size, &mtime, s_spots ? &spot : NULL);
+        if (s_stale) { ok = false; f.n = 0; break; }
         if (r < 0 && again-- > 0) {               /* exFAT: a folder that grew meanwhile can't be read on from here. From the top. */
             s_walk[len] = 0;
             dir_close(&d);
-            if (!dir_open(&d, s_walk)) { free(f.e); free(f.text); return false; }
+            if (!dir_open(&d, s_walk, s_spots ? at : NULL)) { free(f.e); free(f.text); return false; }
             f.n = f.len = 0;
             continue;
         }
@@ -3049,7 +3127,7 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
             if (media_fmt_from_path(s_walk) == MF_UNKNOWN) continue;
             if (n >= sizeof ((lib_track_t *)0)->path) { s_st.too_long++; continue; }
         }
-        if (!folder_add(&f, s_walk + len + 1, is_dir, size, mtime)) { ok = false; break; }
+        if (!folder_add(&f, s_walk + len + 1, is_dir, size, mtime, &spot)) { ok = false; break; }
     }
     dir_close(&d);
     if (f.n > 1) qsort(f.e, f.n, sizeof *f.e, cmp_seen);
@@ -3065,12 +3143,14 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
     const uint32_t added = s_st.added;
     for (uint32_t i = 0; ok && i <= f.n; i++) {
         if (i == files && files && (s_folder_old || s_st.added != added)) ok = name_again(&f, files, len, tick);
-        if (!ok || i == f.n) break;
+        if (!ok || i == f.n || s_stale) { ok = ok && !s_stale; break; }
         const seen_t *e = &f.e[i];
         snprintf(s_walk + len, sizeof s_walk - len, "/%s", f.text + e->name);
-        if (e->dir) { ok = walk(strlen(s_walk), depth + 1, tick); continue; }
+        if (e->dir) { const spot_t in = e->at; ok = walk(strlen(s_walk), depth + 1, tick, &in); continue; }
         if (tick) tick();
+        open_as(s_spots ? &e->at : NULL, s_walk);
         const uint32_t id = see_file(s_walk, e->size, e->mtime, true, false);
+        open_as(NULL, s_walk);
         if (id != LIB_NONE) { LOCK(); s_st.bytes += e->size; if (!(E(id)->flags & F_TWIN) && E(id)->of->format != MF_SCAPE) s_sum_ms += s_seen_ms; UNLOCK(); }
         if (s_st.full) { ok = false; break; }
         TAKE(s_file);
@@ -3106,7 +3186,23 @@ int library_scan(void (*tick)(void))
     const bool marks = s_index[0] && table_name(mark, sizeof mark, "names.2");
     s_folder_old = marks && s_tell_new && access(mark, F_OK);
     many_reads(true);                             /* each file is held against its row: a folder's rows are beside each other, a piece has 32 */
-    bool ok = walk(strlen(s_walk), 1, tick);
+    /* Something else may write to the card meanwhile: a recording, a song that is sent. Then what was listed of that folder is no more to be
+     * trusted, and the card is gone through again from the beginning, which is quick for what was seen already. After three such times in a pass
+     * by paths alone, which nothing can make stale, so that it ends. */
+    bool ok;
+    for (int again = 0;; again++) {
+        s_stale = false;
+        s_spots = again < 3;
+        ok = walk(strlen(s_walk), 1, tick, NULL);
+        if (!s_stale) break;
+        LOGI("the card changed while it was looked through: once more from the beginning");
+        snprintf(s_walk, sizeof s_walk, "%s", s_dir);
+        LOCK();
+        s_sum_ms = 0;
+        s_st.bytes = 0;
+        s_st.again++;
+        UNLOCK();
+    }
     many_reads(false);
     settle();
     LOCK();
@@ -3155,7 +3251,7 @@ static void init_tables(const char *lib_dir, const char *index_path)
         made = true;
     }
 #endif
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(LIB_SPINLOCKS)
     if (!s_lock) s_lock = xSemaphoreCreateRecursiveMutex();
     if (!s_file) s_file = xSemaphoreCreateRecursiveMutex();
     if (!s_read) s_read = xSemaphoreCreateRecursiveMutex();

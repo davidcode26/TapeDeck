@@ -26,6 +26,19 @@ float songparts_record_secs(const uint8_t *rec, int sound);  /* how long the son
 /* 1: the same sound, 0: nothing in common, below: the opposite */
 float songparts_alike(const int8_t *a, const int8_t *b);
 
+/* The same for one sound against many, which is what a search does: the one is made ready once, and of each of the others its own sum is taken
+ * once, however many it is compared with. Gives exactly what songparts_alike gives.
+ *     songparts_ask_t q; songparts_ask(&q, mine);
+ *     for each other one: int32_t sum = songparts_sum(other); float x = songparts_alike_ask(&q, other, sum);
+ * On the ESP32-S31 its SIMD does the comparing, on core 1, which alone has it; on Apple's chips NEON; elsewhere, and if the S31's check against
+ * plain C fails, plain C. There up to 16 bytes behind the other sound are read too, so it mustn't end where memory ends. */
+typedef struct { _Alignas(16) int8_t v[SONGPARTS_SOUND]; int32_t sum; } songparts_ask_t;
+void    songparts_ask(songparts_ask_t *q, const int8_t *sound);
+int32_t songparts_sum(const int8_t *sound);
+float   songparts_alike_ask(const songparts_ask_t *q, const int8_t *other, int32_t other_sum);
+/* In plain C, to check the fast ways against */
+float songparts_alike_plain(const int8_t *a, const int8_t *b);
+
 /* Makes one: for songparts_describe, and for tests. sounds: SONGPARTS_SOUND numbers each, of any length. sound: of each part. To be freed. NULL: no memory, or
  * more than fits */
 uint8_t *songparts_record_make(uint16_t model, const songparts_part_t *parts, const int *sound, int n, const float *sounds, int different, size_t *size);

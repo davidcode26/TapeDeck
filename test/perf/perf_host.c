@@ -46,6 +46,7 @@ void perf_end(perf_t *p)
     p->peak = s_most - s_held0;
     p->kept = s_held - s_held0;
     p->read = s_read; p->written = s_written;
+    p->held = s_held; p->chip = -1; p->cycles = -1; p->asks = -1;
 }
 const char *perf_where(void)
 {
@@ -55,3 +56,6 @@ const char *perf_where(void)
     return "Linux";
 #endif
 }
+
+void perf_locks(bool on) { (void)on; }
+void perf_locks_print(void) { }
