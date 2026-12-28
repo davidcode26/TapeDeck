@@ -9,3 +9,5 @@ void disk_back(void);                       /* the calling task works in the bac
 bool disk_free(void);                       /* before its next piece: false: wait 20 ms and ask again */
 bool disk_now(disk_use_now_t *out);         /* false: nothing is counted here */
 void disk_log(void);
+typedef struct { uint64_t read, written; uint32_t reads, writes; } disk_sum_t;
+void disk_sum(disk_sum_t *out);              /* what went from and to the card since switching on: bytes, in whole sectors, and in how many pieces */

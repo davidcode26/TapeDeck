@@ -105,6 +105,7 @@ int sound_clusters(sound_list_t *l, int of[SOUND_SMALL])
                 if (x > best) { best = x; p = j; }
             }
         }
+        if (p < 0) break;                                    /* nothing to compare: a sound of no length at all has no direction */
         for (int d = 0; d < D; d++) sum[p * D + d] += sum[q * D + d];
         len[p] += len[q];
         gone[q] = true;

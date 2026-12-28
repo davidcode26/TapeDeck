@@ -151,6 +151,16 @@ static void records(void)
     const float same = songparts_alike(songparts_record_sound(r, 0), songparts_record_sound(q, 0)), not_ = songparts_alike(songparts_record_sound(r, 0), songparts_record_sound(q, 1));
     printf("  records: %zu bytes for %d parts; the same sound %.2f, another %.2f\n", size, n, same, not_);
     CHECK(same > 0.98f && not_ < 0.93f && fabsf(songparts_alike(songparts_record_sound(r, 1), songparts_record_sound(r, 1)) - 1) < 1e-5f);
+    {   /* the fast way gives what plain C gives, wherever the sounds lie */
+        int8_t v[2 * SONGPARTS_SOUND + 7];
+        unsigned x = 5;
+        for (size_t i = 0; i < sizeof v; i++) { x = x * 1103515245u + 12345u; v[i] = (int8_t)(x >> 16); }
+        for (int o = 0; o < 7; o++) CHECK(songparts_alike(v + o, v + SONGPARTS_SOUND + 6 - o) == songparts_alike_plain(v + o, v + SONGPARTS_SOUND + 6 - o));
+        CHECK(songparts_alike(v + 3, v + 3) == songparts_alike_plain(v + 3, v + 3));
+        songparts_ask_t q;
+        songparts_ask(&q, v + 1);
+        for (int o = 0; o < 7; o++) CHECK(songparts_alike_ask(&q, v + SONGPARTS_SOUND + o, songparts_sum(v + SONGPARTS_SOUND + o)) == songparts_alike_plain(v + 1, v + SONGPARTS_SOUND + o));
+    }
     /* broken ones */
     for (size_t k = 0; k < size; k++) CHECK(!songparts_record_ok(r, k));
     r[12 + 8] = 9;

@@ -35,7 +35,8 @@ int   card_closedir(DIR *d);
 #define opendir(p)      card_opendir(p)
 #define readdir(d)      card_readdir(d)
 #define closedir(d)     card_closedir(d)
-/* and what goes to FatFs directly, to folder.c */
+/* and what goes to FatFs directly, to folder.c. A folder of the Mac has no handles (ff.h, tools/fatfs_patch), and finds a path without them */
+#define CARD_BY_PATHS 1
 #define f_open      dk_open
 #define f_close     dk_close
 #define f_read      dk_read

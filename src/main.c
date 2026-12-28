@@ -56,9 +56,32 @@ static void log_memory(void *arg)
 
 static void put_on_card(const lib_track_t *t) { history_added(t->title, t->artist, t->album, t->path, t->duration_ms, t->album); }
 
+#ifdef TD_PERF                                               /* the firmware of test/perf: no screen, no sound, only the search over what is on the card */
+#include "../test/perf/perf.h"
+#include "esp_task_wdt.h"
+static void perf_task(void *arg)
+{
+    (void)arg;
+    esp_task_wdt_deinit();                                   /* a question may keep the processor to itself for longer than the watchdog likes */
+    if (board_sd_mount() != ESP_OK) printf("PERF FAILED: no card\n");
+    else perf_run_card();
+    perf_locks_print();
+    printf("PERF DONE\n");
+    fflush(stdout);
+    perf_scan_card();                                        /* who only wants the questions stops here */
+    printf("SCAN DONE\n");
+    fflush(stdout);
+    vTaskDelete(NULL);
+}
+#endif
+
 void app_main(void)
 {
     media_scape_init();
+#ifdef TD_PERF
+    xTaskCreatePinnedToCore(perf_task, "perf", 32768, NULL, 5, NULL, 1);      /* on one core: perf_esp.c counts that one's cycles */
+    return;
+#endif
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

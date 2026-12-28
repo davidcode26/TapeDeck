@@ -1,7 +1,8 @@
 /*
  * What the songs of a made-up library (make_library.py) sound like, made up too:   mock_sounds FOLDER
  *
- * It reads FOLDER/Music into a library, as a deck does with a card, and leaves in FOLDER/TapeDeck what a deck would have after listening to all of it:
+ * FOLDER/sdcard is a deck's card (make.sh puts the files there). It reads sdcard/TapeDeck/Library into a library, as a deck does, and leaves in
+ * sdcard/TapeDeck what a deck would have after listening to all of it:
  * the index, a record for every song (lib/sounds.h) and the tables of which songs fit which category (lib/fits.h).
  *
  * No model listens: there is no sound in those files. Each song is given a few categories it "is" (a style, a mood or two, an instrument...), and its
@@ -154,17 +155,18 @@ static void count(uint32_t step, double share[TAGS])
 
 int main(int argc, char **argv)
 {
-    if (argc != 2) { fprintf(stderr, "mock_sounds FOLDER      (after make_library.py FOLDER)\n"); return 2; }
-    char music[600], root[600], path[700];
-    snprintf(music, sizeof music, "%s/Music", argv[1]);
-    snprintf(root, sizeof root, "%s/TapeDeck", argv[1]);
+    if (argc != 2) { fprintf(stderr, "mock_sounds FOLDER      (tools/mocklib/make.sh runs it)\n"); return 2; }
+    /* as on a card: see card_paths.h */
+    static const char music[] = "/sdcard/TapeDeck/Library", root[] = "/sdcard/TapeDeck";
+    char path[700];
+    snprintf(path, sizeof path, "%s/sdcard", argv[1]);
+    card_at(path);
     mkdir(root, 0775);
     snprintf(path, sizeof path, "%s/Tables", root); mkdir(path, 0775);
     snprintf(path, sizeof path, "%s/device.txt", root);
     { FILE *f = fopen(path, "wb"); if (!f) { perror(path); return 1; } fputs("mock\n", f); fclose(f); }
-    snprintf(path, sizeof path, "%s/index.bin", root);
     media_scape_init();
-    if (library_init_at(music, path) || !library_count()) { fprintf(stderr, "no songs in %s\n", music); return 1; }
+    if (library_init_at(music, "/sdcard/TapeDeck/index.bin") || !library_count()) { fprintf(stderr, "no songs in %s/sdcard/TapeDeck/Library\n", argv[1]); return 1; }
     printf("%u songs read\n", (unsigned)library_count());
 
     for (int r = 0; r < TAG_RAWS; r++) {

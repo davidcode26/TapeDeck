@@ -2846,7 +2846,7 @@ lv_obj_t *ui_find_create(void)
     s.old = calloc(EARLIER, sizeof *s.old);
     s.px = heap_caps_malloc((ROWS + 4) * PIC * sizeof *s.px, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s.go = xSemaphoreCreateBinary();
-    if (!s.old || !s.px || !s.go || xTaskCreatePinnedToCoreWithCaps(worker, "finder", 16384, NULL, 2, &s.task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return NULL;
+    if (!s.old || !s.px || !s.go || xTaskCreatePinnedToCoreWithCaps(worker, "finder", 16384, NULL, 2, &s.task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return NULL;
     s.scr = lv_obj_create(NULL);
     lv_obj_remove_style_all(s.scr);
     lv_obj_set_style_bg_color(s.scr, C_FACE, 0);

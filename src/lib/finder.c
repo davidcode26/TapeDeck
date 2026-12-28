@@ -544,6 +544,7 @@ static void take_tag(void *ctx, int k, const uint8_t *col)
 typedef struct {
     finder_t *f;
     const sound_list_t *q;
+    songparts_ask_t *ask;                                    /* q's sounds, ready to be compared */
     const int *of;                                           /* which large cluster each sound of q is in */
     int       k, looked;
     bool      whole;                                         /* the other way round too: what of q is in the song */
@@ -566,8 +567,10 @@ static bool scan(void *ctx, uint64_t song, const uint8_t *rec)
     for (int j = 0; j < n; j++) {
         const float len = songparts_record_secs(rec, j);
         for (int c = 0; c < s->k; c++) near[c] = -9;
+        const int8_t *v = songparts_record_sound(rec, j);
+        const int32_t own = songparts_sum(v);
         for (int i = 0; i < s->q->n; i++) {
-            const float x = songparts_alike(s->q->s[i].v, songparts_record_sound(rec, j));
+            const float x = songparts_alike_ask(&s->ask[i], v, own);
             near[s->of[i]] = fmaxf(near[s->of[i]], x);
             back[i] = fmaxf(back[i], x);
         }
@@ -665,7 +668,9 @@ static bool like(finder_t *f, int kind, const char *v, col_t *c)
     s.his = malloc((f->n + 1) * K * sizeof *s.his);
     rank_t *r = malloc((f->n + 1) * sizeof *r);
     float *song_rank = malloc((f->n + 1) * sizeof *song_rank), *gplace = NULL;
-    ok = s.his && r && song_rank;
+    s.ask = aligned_alloc(16, (size_t)q.n * sizeof *s.ask);
+    ok = s.his && r && song_rank && s.ask;
+    for (int i = 0; ok && i < q.n; i++) songparts_ask(&s.ask[i], q.s[i].v);
     if (group_of) {
         s.mine = malloc((groups + 1) * (size_t)q.n * sizeof *s.mine);
         s.ghis = calloc((groups + 1) * K, sizeof *s.ghis);
@@ -723,7 +728,7 @@ static bool like(finder_t *f, int kind, const char *v, col_t *c)
         c->asks = q.n;
         for (int i = 0; i < q.n; i++) memcpy(c->ask + i * SONGPARTS_SOUND, q.s[i].v, SONGPARTS_SOUND);
     }
-    free(s.his); free(s.mine); free(s.ghis); free(s.glen); free(gplace); free(song_rank); free(r); free(q.s); free(self);
+    free(s.his); free(s.ask); free(s.mine); free(s.ghis); free(s.glen); free(gplace); free(song_rank); free(r); free(q.s); free(self);
     return ok;
 }
 
@@ -1390,6 +1395,30 @@ static int nearest_name(const void *pa, const void *pb)
     return a->songs != b->songs ? (a->songs > b->songs ? -1 : 1) : a->g < b->g ? -1 : a->g > b->g;
 }
 static int by_value(const void *a, const void *b) { return strcasecmp(((const find_value_t *)a)->value, ((const find_value_t *)b)->value); }
+/* What is typed into Track against one title. Of each kind (the very name, begins so, has it) the first TITLES_MOST in the search's order are kept */
+typedef struct { const finder_t *f; const uint8_t *in; const char *typed, *want; size_t len; uint8_t *seen; uint32_t best[3][TITLES_MOST], c[3]; } typed_t;
+static int by_u32(const void *a, const void *b) { const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
+static void typed_one(typed_t *y, uint32_t p, const char *title)
+{
+    char have[LIB_TITLE_MAX];
+    if (!search_same(title, y->typed)) return;
+    text_plain(have, sizeof have, title);
+    const int k = !strcmp(have, y->want) ? 0 : !strncmp(have, y->want, y->len) ? 1 : 2;
+    uint32_t *b = y->best[k];
+    if (y->c[k] < TITLES_MOST) { b[y->c[k]++] = p; return; }
+    uint32_t last = 0;
+    for (uint32_t i = 1; i < TITLES_MOST; i++) if (b[i] > b[last]) last = i;
+    if (p < b[last]) b[last] = p;
+}
+static void typed_title(void *arg, uint32_t id, const char *title)
+{
+    typed_t *y = arg;
+    const uint32_t p = place(y->f, id);
+    if (p == LIB_NONE || p >= y->f->n) return;
+    y->seen[p / 8] |= (uint8_t)(1 << p % 8);
+    if (y->in[p]) typed_one(y, p, title);
+}
+
 find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_t of, const char *typed, uint32_t *count)
 {
     *count = 0;
@@ -1431,15 +1460,23 @@ find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_
         char want[120], have[LIB_TITLE_MAX], title[LIB_TITLE_MAX];
         text_plain(want, sizeof want, typed);
         const size_t len = strlen(want);
-        uint32_t best[3][TITLES_MOST], c[3] = { 0 };
+        /* The titles are only on the card: they are read as they stand in their table, from first to last, which is all of it once. Asking
+         * for each song's by itself read a piece of the table for nearly every song */
+        typed_t y = { .f = f, .in = s.in, .typed = typed, .want = want, .len = len, .seen = calloc((f->n + 7) / 8 + 1, 1) };
+        uint32_t (*best)[TITLES_MOST] = y.best, *c = y.c;
         library_reading(true);
-        for (uint32_t i = 0; i < f->n && c[0] < TITLES_MOST; i++) {
+        if (y.seen) library_titles(typed_title, &y);
+        for (uint32_t i = 0; y.seen && i < f->n; i++) {      /* those that the table doesn't have yet: few */
             if (i % 256 == 255 && !on(f)) break;
-            if (!s.in[i] || !search_same(library_title(get(f->id, i), title), typed)) continue;
-            text_plain(have, sizeof have, title);
-            const int k = !strcmp(have, want) ? 0 : !strncmp(have, want, len) ? 1 : 2;
-            if (c[k] < TITLES_MOST) best[k][c[k]++] = get(f->id, i);
+            if (!s.in[i] || y.seen[i / 8] >> i % 8 & 1) continue;
+            typed_one(&y, i, library_title(get(f->id, i), title));
         }
+        free(y.seen);
+        for (int k = 0; k < 3; k++) {                        /* in the search's order, as before */
+            qsort(best[k], c[k], sizeof best[k][0], by_u32);
+            for (uint32_t i = 0; i < c[k]; i++) best[k][i] = get(f->id, best[k][i]);
+        }
+        (void)have;
         v = calloc(TITLES_MOST, sizeof *v);
         for (int k = 0; v && k < 3; k++) for (uint32_t i = 0; i < c[k] && m < TITLES_MOST; i++)
             if ((v[m].value = strdup(library_title(best[k][i], title)))) { v[m].song = best[k][i]; v[m++].songs = 1; }
