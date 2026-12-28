@@ -1,0 +1,12 @@
+scene    = rain
+title    = Steady rain
+length   = 1 h
+fade     = 15
+rain     = 0.5
+changes  = 0.3
+wind     = 0.2
+leaves   = 0.6
+ground   = 0.7
+roof     = 0
+puddles  = 0.15
+thunder  = 0

@@ -1,0 +1,13 @@
+scene    = rain
+title    = Thunderstorm
+length   = 1 h
+fade     = 15
+rain     = 0.65
+changes  = 0.6
+wind     = 0.4
+leaves   = 0.7
+ground   = 0.6
+roof     = 0
+puddles  = 0.1
+thunder  = 0.5
+distance = 3

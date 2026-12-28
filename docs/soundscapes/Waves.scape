@@ -1,0 +1,12 @@
+scene    = surf
+title    = Waves
+length   = 1 h
+fade     = 15
+size     = 0.55
+period   = 12.5
+far      = 0.3
+straight = 0.25
+rumble   = 1
+foam     = 1
+wind     = 0.15
+highs    = 1

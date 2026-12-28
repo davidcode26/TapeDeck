@@ -67,6 +67,7 @@
   <a href="#info">The i</a>
   <a href="#playing">Playing</a>
   <a href="#ear">The ear</a>
+  <a href="#soundscapes">Soundscapes</a>
   <a href="#siri">Siri</a>
   <a href="#group">Group</a>
   <a href="#privacy">Privacy</a>
@@ -285,6 +286,28 @@
     </div>
     <figure><div class="shot"><img src="site/ear-lyrics-a.png" alt="The lyrics window names the song that is on in the room" style="border-radius:14px 14px 0 0;border-bottom:0"><img src="site/ear-lyrics-b.png" alt="The line that is being sung, large and bright" style="border-radius:0 0 14px 14px;border-top:0"></div><figcaption>The song's name, and the line being sung (the picture leaves out the other lines)</figcaption></figure>
   </div>
+</section>
+
+<section id="soundscapes">
+  <h2>Soundscapes</h2>
+  <h3>The sea, rain or a brook, for as long as you like</h3>
+  <p class="lead">Tape Deck also plays <code>.scape</code> files. Such a file is a few lines of text, and Tape Deck makes the sound from it while it plays: nothing is recorded, nothing repeats, and the file stays tiny, whether it lasts a minute or a week. It even paints the cover.</p>
+  <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+    <div class="card"><img src="site/scape-waves.jpg" alt="The cover that Tape Deck paints for Waves" style="display:block;width:100%;border-radius:8px;margin-bottom:12px"><h4>Waves</h4><p>Surf on a beach, with a light wind.</p><p><a href="soundscapes/Waves.scape" download>Waves.scape</a></p></div>
+    <div class="card"><img src="site/scape-steady-rain.jpg" alt="The cover that Tape Deck paints for Steady rain" style="display:block;width:100%;border-radius:8px;margin-bottom:12px"><h4>Steady rain</h4><p>On leaves and on the ground.</p><p><a href="soundscapes/Steady-rain.scape" download>Steady-rain.scape</a></p></div>
+    <div class="card"><img src="site/scape-thunderstorm.jpg" alt="The cover that Tape Deck paints for Thunderstorm" style="display:block;width:100%;border-radius:8px;margin-bottom:12px"><h4>Thunderstorm</h4><p>Rain in gusts, lightning 3 km away.</p><p><a href="soundscapes/Thunderstorm.scape" download>Thunderstorm.scape</a></p></div>
+    <div class="card"><img src="site/scape-brook.jpg" alt="The cover that Tape Deck paints for Brook" style="display:block;width:100%;border-radius:8px;margin-bottom:12px"><h4>Brook</h4><p>Water over stones.</p><p><a href="soundscapes/Brook.scape" download>Brook.scape</a></p></div>
+  </div>
+  <p class="lead" style="margin-top:18px">Each of these lasts an hour. Tap one to download it, find it in the Files app, then tap <em>Share</em> and pick <em>Tape Deck</em>. It is in your library from then on, like a song. Only sections and sound filters aren't for soundscapes.</p>
+  <h4>Write your own</h4>
+  <p class="lead">Any text editor will do; the file's name has to end in <code>.scape</code>. This one is a storm that comes nearer for 45 minutes. <code>12 &gt; 1</code> means from 12 to 1, here the kilometers to the lightning:</p>
+  <pre style="background:var(--face);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;font-size:14px;line-height:1.5">scene    = rain
+title    = Storm on its way
+length   = 45 min
+rain     = 0.3 &gt; 0.9
+thunder  = 0.6
+distance = 12 &gt; 1</pre>
+  <p class="lead">The <a href="https://github.com/davidcode26/TapeDeck/blob/main/docs/MANUAL.md#soundscapes">manual</a> lists all the settings. A soundscape can last up to 49 days.</p>
 </section>
 
 <section id="siri">

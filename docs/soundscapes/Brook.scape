@@ -1,0 +1,11 @@
+scene    = brook
+title    = Brook
+length   = 1 h
+fade     = 15
+flow     = 0.45
+bubbles  = 1
+deep     = 0.4
+gurgle   = 0.4
+fall     = 0
+changes  = 0.4
+highs    = 0.3
