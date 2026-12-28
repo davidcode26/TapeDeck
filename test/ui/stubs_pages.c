@@ -8,6 +8,8 @@ NOTHING(decks_song)
 int s_ear;                                             /* the ear button */
 void ear_ask(_Bool on); void ear_ask(_Bool on) { s_ear = on; }
 int ear_asked(void); int ear_asked(void) { return s_ear; }
+uint32_t s_left_n; int s_left_is;                      /* 1: so many are left, 2: could be it */
+_Bool ear_left(uint32_t *n, _Bool *all); _Bool ear_left(uint32_t *n, _Bool *all) { *n = s_left_n; *all = s_left_is == 2; return s_left_is; }
 NOTHING(board_backlight)
 NOTHING(board_display_lock)
 NOTHING(board_display_unlock)

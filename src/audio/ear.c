@@ -75,6 +75,16 @@ static _Atomic bool s_on;
 static _Atomic ear_now_t s_asked;
 void ear_ask(bool on) { s_asked = on ? EAR_ON : EAR_OFF; }
 ear_now_t ear_asked(void) { return s_asked; }
+static _Atomic uint32_t s_left;             /* files, and: */
+#define LEFT_IS   0x80000000u               /* there is a search */
+#define LEFT_DONE 0x40000000u               /* all were compared */
+bool ear_left(uint32_t *files, bool *compared)
+{
+    const uint32_t v = s_left;
+    *files = v & ~(LEFT_IS | LEFT_DONE);
+    *compared = v & LEFT_DONE;
+    return v & LEFT_IS;
+}
 static void ask_ends(ear_now_t how) { ear_now_t was = EAR_ON; atomic_compare_exchange_strong(&s_asked, &was, how); }
 
 static void on_tones(void *arg, uint32_t n, const float v[TONES])
@@ -370,6 +380,19 @@ static void compare(uint32_t song, int steps)
     print_find_look(e.f, e.steps, (size_t)(n - end));
 }
 
+/* For whoever looks on. What fits about as well as the best could be it */
+static void tell_left(void)
+{
+    if (e.phase != SEARCH || !e.count) { s_left = 0; return; }
+    if (!e.all) { s_left = LEFT_IS | ((e.count - e.next) + (uint32_t)(e.picks - e.pick_at) + (uint32_t)(e.fews - e.few_at)); return; }
+    print_hit_t best[PRINT_BEST];
+    float sure;
+    const int n = print_find_best(e.f, best, &sure, kin, NULL);
+    uint32_t fit = 0;
+    for (int i = 0; i < n; i++) fit += best[i].like > 0 && best[i].like >= PRINT_ABOUT * best[0].like;
+    s_left = LEFT_IS | LEFT_DONE | fit;
+}
+
 /* A piece of the search that fits between two values. The thin prints of all songs pick some, the rough prints of those pick a few, and
  * only the whole prints of these are read. false:
  * nothing to do until the next value comes */
@@ -632,6 +655,7 @@ static void stop(void)
     forget_files();
     mic_ear(NULL);
     s_on = false;
+    s_left = 0;
     write_down();
     show(LIB_NONE);
     print_find_destroy(e.f);
@@ -696,6 +720,7 @@ static void ear_task(void *arg)
         if (!mic_ear_on() || !wanted()) { stop(); nap(3000); continue; }      /* somebody took them: he comes first */
         if (m.lost) { ESP_LOGW(TAG, "the search was too slow"); m.lost = 0; if (e.phase != IDLE) idle(0); }
         const bool more = look_on();
+        if (more || e.phase != SEARCH) tell_left();
         if (xQueueReceive(s_q, &x, more ? 0 : pdMS_TO_TICKS(TICK_MS)) == pdTRUE) heard(&x);
     }
 }

@@ -22,3 +22,6 @@ bool ear_listening(void);                   /* the microphones are on for this *
 typedef enum { EAR_OFF, EAR_ON, EAR_NO_SOUND, EAR_NO_PRINTS } ear_now_t;      /* the last two: it was asked, but there is no microphone, or nothing to compare with */
 void      ear_ask(bool on);
 ear_now_t ear_asked(void);
+/* How far the search is. compared: every file was, and so many could still be it; the search goes on with what is heard next. Otherwise so many
+ * are left to compare. false: there is nothing to search for yet, or nothing listens */
+bool      ear_left(uint32_t *files, bool *compared);

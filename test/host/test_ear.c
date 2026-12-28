@@ -101,6 +101,7 @@ int main(int argc, char **argv)
     }
     on(true); CHECK(s_work == 1);
 
+    { uint32_t n; bool all; CHECK(!ear_left(&n, &all)); }
     /* silence and noise; then a song from the middle, with noise beside it, that stops before its end */
     play(-1, 0, 20, 0.001); play(-1, 0, 5, 0.01); play(5, 20, 80, 0.7); play(-1, 0, 100, 0.01);
     written(1); CHECK(s_shown == LIB_NONE && s_told == 1 && s_told_id == 105 && s_log[0].song == 5 && near(s_log[0].heard, 78, 16, 17));
@@ -111,7 +112,8 @@ int main(int argc, char **argv)
     play(7, 0, 120, 0.3); play(8, 0, 40, 0.3); play(-1, 0, 100, 0.01);
     written(4); CHECK(s_log[2].song == 7 && near(s_log[2].heard, 118, 5, 3) && s_log[3].song == 8 && near(s_log[3].heard, 40, 6, 5));
     /* a song that isn't in the library: never another */
-    const int told = s_told; play(SONGS, 0, 110, 0); play(-1, 0, 130, 0.01); CHECK(s_told == told && s_n == 4);
+    { uint32_t n; bool all; play(SONGS, 0, 12, 0); CHECK(ear_left(&n, &all) && n <= prints_count()); }      /* it searches, and says so */
+    const int told = s_told; play(SONGS, 12, 98, 0); play(-1, 0, 130, 0.01); CHECK(s_told == told && s_n == 4);
     /* two files of one song: the better one is written down. Somebody wants the microphones: what was heard so far counts */
     play(11, 10, 70, 0.3); CHECK(s_told == told + 1 && s_shown == 111 && s_n == 4);
     s_deck = DECK_PLAYING; on(false); written(5); CHECK(s_shown == LIB_NONE && s_log[4].song == 11 && near(s_log[4].heard, 68, 20, 7) && !s_work);

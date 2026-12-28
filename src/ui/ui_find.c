@@ -2053,13 +2053,36 @@ static void tool_look(void)                                  /* the button besid
     if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
     lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
 }
+/* While it listens and no song is named: how many files are left. The place of a note, which comes first */
+static lv_obj_t *s_note;
+static void ear_says(void)
+{
+    static lv_obj_t *box, *l;
+    uint32_t n;
+    bool all;
+    char b[80];
+    if (s.ear != EAR_ON || (s.near && !s.ended) || s_note) { if (box) lv_obj_delete(box); box = NULL; return; }
+    if (!ear_left(&n, &all)) snprintf(b, sizeof b, "Listening. A song that you have opens in the list");
+    else if (!all && n > 999) snprintf(b, sizeof b, "Searching: %u,%03u files left", (unsigned)(n / 1000), (unsigned)(n % 1000));
+    else if (!all) snprintf(b, sizeof b, "Searching: %u file%s left", (unsigned)n, n == 1 ? "" : "s");
+    else if (n) snprintf(b, sizeof b, "Listening on: %u file%s could be it", (unsigned)n, n == 1 ? "" : "s");
+    else snprintf(b, sizeof b, "Listening on: no file fits yet");
+    if (!box) {
+        box = up_box(s.scr, 8, 0, FW - 16, 38, C_BAR, 6);
+        lv_obj_set_style_border_width(box, 1, 0);
+        lv_obj_set_style_border_color(box, C_AMBER3, 0);
+        lv_obj_set_clickable(box, false);     /* the list under it can be touched */
+        l = up_text(box, 12, 10, FW - 40, F14, C_AMBER, b);
+    }
+    lv_obj_set_y(box, FH - PLAY_H - s.prog_h - 6 - 38);
+    ui_label(l, b);
+}
 static void ear_look(void)
 {
     const ear_now_t now = ear_asked();
     if (now == s.ear) return;
     s.ear = now;
     tool_look();
-    if (now == EAR_ON) ui_find_note("Listening. A song that you have opens in the list");
 #ifdef TD_ON_A_PHONE
     if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent. Is it allowed in the iPhone's settings?");
 #else
@@ -2476,6 +2499,7 @@ static void on_timer(lv_timer_t *t)
     if (here) { s.active = true; s.away = 0; }
     if (here) {
         ear_look();
+        ear_says();
         near_goes_on();
         bury();
         if (s.none && !none()) s.rebar = true;               /* the first songs */
@@ -2647,7 +2671,6 @@ void ui_find_progress(const char *msg, void (*stop)(void))
     lv_obj_set_height(s.box, FH - BAR_H - PLAY_H - s.prog_h - s.head_h);
 }
 
-static lv_obj_t *s_note;
 static void note_over(lv_timer_t *t) { lv_timer_pause(t); if (s_note) lv_obj_delete(s_note); s_note = NULL; }
 void ui_find_note(const char *msg)
 {

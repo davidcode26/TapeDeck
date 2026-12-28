@@ -356,7 +356,7 @@ service; the board itself does it, and so do the apps.
 
 1. **Prints first.** The deck listens through each of your songs once, in the background, and keeps an *audio print*: which tones there are, twice a second, whatever
    the octave. It takes about 10 KB a song. **Settings › WORKBENCH** shows how far it is. Soundscapes get none, and of very long files only the first 30 minutes count.
-2. Tap the **ear** at the top of the **LIBRARY**. It is there while nothing plays; while something does, that button is the arrow that follows it. The deck listens with its own microphones until you tap the ear again, something plays, or the deck goes to sleep. It never listens by itself. Its sounds are off meanwhile.
+2. Tap the **ear** at the top of the **LIBRARY**. It is there while nothing plays; while something does, that button is the arrow that follows it. The deck listens with its own microphones until you tap the ear again, something plays, or the deck goes to sleep. It never listens by itself. Until it knows a song it says how many files are left to compare, and then how many could be it; as more is heard it searches again. Its sounds are off meanwhile.
    In the iPhone app it also ends when the app goes to the background or you lock the iPhone, and doesn't come back by itself. The screen stays on while a song is known, and for 3 minutes without one.
 3. When it knows the song, usually after 10 to 20 seconds, its name is on the display until it is over. With **Settings › Write down what I listen to** it goes into the history marked *Nearby*, and counts like a song you
    played here if it was on for 30 seconds, or for half of a shorter one.

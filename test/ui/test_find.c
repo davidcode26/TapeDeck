@@ -353,9 +353,12 @@ int main(int n_, char **v_)
     ui_set_play_pos(15000); run(200); { const int32_t w = played("Tune 100"); OK(w > 300 && w < 370); } ui_set_play_pos(0); run(200); { const int32_t w = played("Tune 100"); OK(w > 0 && w < 12); }
 
     /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
-    { extern int s_ear; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
-      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear); tap(322, 24); run(200); OK(s_ear == 1);
-      ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
+    { extern int s_ear, s_left_is; extern uint32_t s_left_n; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
+      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Listening.") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear && !sees("Listening")); tap(322, 24); run(200); OK(s_ear == 1);
+      /* how many files are left, until one is named */
+      s_left_is = 1; s_left_n = 39131; run(200); shot("search_ear_left"); OK(sees("Searching: 39,131 files left")); s_left_n = 1; run(200); OK(sees("Searching: 1 file left"));
+      s_left_is = 2; s_left_n = 4; run(200); OK(sees("Listening on: 4 files could be it") && !sees("Searching"));
+      ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); OK(!sees("Listening on")); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
       ui_set_nearby_places((uint32_t[]){ 4000, 9000, 16000 }, 3, 2500); run(300); shot("search_heard_places"); OK(played("Tune 030") == 0 && lit("Tune 030"));
       ui_set_nearby_places((uint32_t[]){ 6000, 11000 }, 2, 4500); run(300); shot("search_heard_places2");
       ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }
