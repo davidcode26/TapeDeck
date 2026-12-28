@@ -943,3 +943,115 @@ flow_t *flow_sort(flow_t *in, size_t room, const char *tmp)
     snprintf(s->tmp, sizeof s->tmp, "%s", tmp);
     return f;
 }
+
+/* ---- a table of files that grow ------------------------------------------------------------------- */
+#define NEAR 64                             /* bytes before where reading ended: changed, if the file was */
+typedef struct { uint64_t name; uint32_t to, near; } log_at_t;         /* a file, as far as it is in the table */
+typedef struct { uint32_t version, n; log_at_t f[]; } logs_head_t;
+struct flow_logs {
+    char        path[PATH];
+    flow_log_t *files;
+    uint32_t    n, version, more;
+    bool        anew, tried;
+    flow_t     *table;
+    flow_out_t *out;
+};
+static size_t logs_size(uint32_t n) { return sizeof(logs_head_t) + n * sizeof(log_at_t); }
+
+static uint32_t near_end(const char *path, uint32_t to)
+{
+    char b[NEAR];
+    const size_t n = to < NEAR ? to : NEAR;
+    FILE *f = n ? fopen(path, "rb") : NULL;
+    const bool ok = f && fseek(f, (long)(to - n), SEEK_SET) == 0 && fread(b, 1, n, f) == n;
+    if (f) fclose(f);
+    return ok ? (uint32_t)flow_key(b, n) : 0;
+}
+
+/* where to go on in each file. false: one that is in the table isn't what it was */
+static bool logs_same(flow_logs_t *l, const logs_head_t *h)
+{
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < l->n; i++) {
+        flow_log_t *t = &l->files[i];
+        const uint64_t name = flow_key(t->name, strlen(t->name));
+        for (uint32_t k = 0; k < h->n; k++) {
+            if (h->f[k].name != name) continue;
+            if (t->size < h->f[k].to || (h->f[k].to && near_end(t->path, h->f[k].to) != h->f[k].near)) return false;
+            t->from = h->f[k].to;
+            found++;
+            break;
+        }
+    }
+    return found == h->n;
+}
+
+flow_logs_t *flow_logs(const char *table, uint32_t version, flow_log_t *files, uint32_t n, bool anew)
+{
+    flow_logs_t *l = calloc(1, sizeof *l);
+    if (!l) return NULL;
+    snprintf(l->path, sizeof l->path, "%s", table);
+    l->files = files;
+    l->n = n;
+    l->version = version;
+    l->anew = anew;
+    for (uint32_t i = 0; i < n; i++) files[i].from = 0;
+    if (!anew) {
+        top_t top;
+        uint32_t v[2];                                                 /* version and n: how long the head is */
+        FILE *f = fopen(table, "rb");
+        bool ok = f && fread(&top, 1, sizeof top, f) == sizeof top && fread(v, 1, sizeof v, f) == sizeof v && top.magic == MAGIC &&
+                  v[0] == version && v[1] <= n && top.head == logs_size(v[1]);
+        if (f) fclose(f);
+        logs_head_t *h = ok ? calloc(1, top.head) : NULL;
+        l->table = h ? flow_table(table, h, top.head) : NULL;
+        ok = l->table && logs_same(l, h);
+        free(h);
+        if (!ok) { flow_free(l->table); free(l); return NULL; }
+    }
+    for (uint32_t i = 0; i < n; i++) { files[i].to = files[i].from; l->more += files[i].size - files[i].from; }
+    return l;
+}
+
+uint32_t flow_logs_more(const flow_logs_t *l) { return l->more; }
+
+/* The new table can begin only when all new lines have been read, for it begins with how far that was. The sorting reads them all before it
+ * gives the first row; so the first row that comes by here is early enough. */
+static bool logs_save(void *arg, const flow_row_t *r)
+{
+    flow_logs_t *l = arg;
+    if (!l->tried) {
+        l->tried = true;
+        logs_head_t *h = calloc(1, logs_size(l->n));
+        if (h) {
+            h->version = l->version;
+            h->n = l->n;
+            for (uint32_t i = 0; i < l->n; i++) {
+                const flow_log_t *t = &l->files[i];
+                h->f[i] = (log_at_t){ flow_key(t->name, strlen(t->name)), t->to, near_end(t->path, t->to) };
+            }
+            l->out = flow_out(l->path, h, logs_size(l->n));
+            free(h);
+        }
+    }
+    if (l->out && !flow_put(l->out, r)) { flow_done(l->out, false); l->out = NULL; }        /* a full card: the rows are right all the same */
+    return true;
+}
+
+flow_t *flow_logs_rows(flow_logs_t *l, bool (*added)(void *arg, flow_row_t *r), void *arg, size_t room, const char *tmp, uint32_t worth)
+{
+    flow_t *f = l->table;
+    l->table = NULL;
+    if (!l->anew && !l->more) return f;
+    flow_t *more = flow_sort(flow_calls(added, arg), room, tmp);
+    f = flow_sum(f ? flow_merge(f, more) : more);
+    return l->anew || l->more >= worth ? flow_tee(f, logs_save, l) : f;
+}
+
+bool flow_logs_done(flow_logs_t *l, bool ok)
+{
+    flow_free(l->table);
+    const bool written = l->out && flow_done(l->out, ok);
+    free(l);
+    return written;
+}

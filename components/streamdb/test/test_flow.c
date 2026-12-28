@@ -402,6 +402,107 @@ static void grids(void)
     remove(path);
 }
 
+/* ---- a table of files that grow: words counted in logs, against the same counted in memory ---- */
+enum { WORDS = 40, LOGS = 3 };
+static uint32_t s_count[WORDS];
+static char s_log[LOGS][340], s_words[340];
+typedef struct { flow_log_t *f; uint32_t n, i, read; FILE *in; char line[40]; } reader_t;
+
+static uint32_t size_of(const char *p) { FILE *f = fopen(p, "rb"); if (!f) return 0; fseek(f, 0, SEEK_END); const long n = ftell(f); fclose(f); return (uint32_t)n; }
+static void append(int k, int lines)
+{
+    FILE *f = fopen(s_log[k], "ab");
+    CHECK(f);
+    for (int i = 0; i < lines; i++) { const uint32_t w = chance(WORDS); s_count[w]++; fprintf(f, "word %u\n", w); }
+    fclose(f);
+}
+static bool added(void *arg, flow_row_t *r)
+{
+    reader_t *x = arg;
+    for (;; x->i++) {
+        if (x->i == x->n) return false;
+        flow_log_t *l = &x->f[x->i];
+        if (!x->in) { if (l->size == l->from) continue; CHECK((x->in = fopen(l->path, "rb")) && !fseek(x->in, (long)l->from, SEEK_SET)); }
+        if (l->to < l->size && fgets(x->line, sizeof x->line, x->in)) {
+            const size_t n = strlen(x->line);
+            l->to += (uint32_t)n;
+            x->read += (uint32_t)n;
+            *r = (flow_row_t){ flow_key(x->line, n - 1), 1, 0, (uint16_t)(n - 1), x->line };
+            return true;
+        }
+        fclose(x->in);
+        x->in = NULL;
+    }
+}
+/* One time round. -1: the table wasn't taken. Else how many bytes were read; *written: there is a new table; bad: the table is damaged */
+static long count_logs(uint32_t n, uint32_t version, bool anew, bool *written, bool bad)
+{
+    flow_log_t f[LOGS];
+    for (uint32_t i = 0; i < n; i++) f[i] = (flow_log_t){ .path = s_log[i], .name = strrchr(s_log[i], '/'), .size = size_of(s_log[i]) };
+    flow_logs_t *l = flow_logs(s_words, version, f, n, anew);
+    if (!l) return -1;
+    reader_t x = { .f = f, .n = n };
+    uint32_t more = 0, rows = 0, words = 0;
+    for (uint32_t i = 0; i < n; i++) more += f[i].size - f[i].from;
+    CHECK(flow_logs_more(l) == more);
+    flow_t *t = flow_logs_rows(l, added, &x, 16384, s_tmp, 1000);
+    flow_row_t r;
+    while (t && flow_next(t, &r)) {
+        unsigned w = WORDS;
+        char text[40];
+        snprintf(text, sizeof text, "%.*s", (int)r.len, r.text);
+        CHECK(bad || (sscanf(text, "word %u", &w) == 1 && w < WORDS && r.n == s_count[w]));
+        rows++;
+    }
+    for (int w = 0; w < WORDS; w++) words += s_count[w] > 0;
+    const bool ok = t && flow_ok(t);
+    CHECK(ok ? rows == words && x.read == more : bad);
+    flow_free(t);
+    *written = flow_logs_done(l, ok);
+    CHECK(ok || !*written);
+    return (long)x.read;
+}
+static void logs(void)
+{
+    bool w;
+    snprintf(s_words, sizeof s_words, "%s/words", s_dir);
+    for (int k = 0; k < LOGS; k++) { snprintf(s_log[k], sizeof s_log[k], "%s/log%d.txt", s_dir, k); remove(s_log[k]); }
+    remove(s_words);
+    memset(s_count, 0, sizeof s_count);
+    append(0, s_n); append(1, 300);
+    CHECK(count_logs(2, 3, false, &w, false) == -1);                        /* no table yet */
+    start(); CHECK(count_logs(2, 3, true, &w, false) > 0 && w); report("words of two logs counted into a table");
+    start(); CHECK(count_logs(2, 3, false, &w, false) == 0 && !w); report("the same again: nothing was added");
+    append(1, 20);                                                           /* too little to write the table for: read each time */
+    const long few = count_logs(2, 3, false, &w, false);
+    CHECK(few > 100 && few < 1000 && !w && count_logs(2, 3, false, &w, false) == few && !w);
+    append(0, 500); append(2, 50);                                           /* and a file that is new */
+    start(); const long much = count_logs(3, 3, false, &w, false); report("lines added to them, and a third log");
+    CHECK(much > few + 1000 && w && count_logs(3, 3, false, &w, false) == 0 && !w);
+
+    CHECK(count_logs(3, 4, false, &w, false) == -1);                        /* rows that mean something else */
+    CHECK(count_logs(2, 3, false, &w, false) == -1);                        /* a log is gone */
+    FILE *f = fopen(s_log[2], "r+b");                                        /* a log was changed where it had been read */
+    CHECK(f && !fseek(f, -3, SEEK_END) && fputc('7', f) != EOF && !fclose(f));
+    CHECK(count_logs(3, 3, false, &w, false) == -1);
+    CHECK((f = fopen(s_log[2], "r+b")) && !fseek(f, -3, SEEK_END) && fputc('\n', f) != EOF && !fclose(f));
+    CHECK(count_logs(3, 3, false, &w, false) == -1);
+    CHECK(!truncate(s_log[2], 20) && count_logs(3, 3, false, &w, false) == -1);       /* or is shorter */
+    memset(s_count, 0, sizeof s_count);
+    for (int k = 0; k < LOGS; k++) remove(s_log[k]);
+    append(0, 200); append(1, 200); append(2, 200);
+    CHECK(count_logs(3, 3, true, &w, false) > 0 && w);
+
+    char keep[360];                                                          /* a damaged table shows when it is read, and stays */
+    snprintf(keep, sizeof keep, "%s.was", s_words);
+    const uint32_t n = size_of(s_words);
+    CHECK((f = fopen(s_words, "r+b")) && !fseek(f, (long)n / 2, SEEK_SET) && fputc(0x5a, f) != EOF && !fclose(f));
+    append(0, 400);
+    CHECK(count_logs(3, 3, false, &w, true) >= 0 && !w && size_of(s_words) == n);
+    CHECK(count_logs(3, 3, true, &w, false) > 0 && w && count_logs(3, 3, false, &w, false) == 0);
+    CHECK(!s_mem && !s_files);
+}
+
 int main(int argc, char **argv)
 {
     CHECK(argc > 1);
@@ -436,6 +537,7 @@ int main(int argc, char **argv)
     lists();
     same();
     grids();
+    logs();
     if (s_n <= 5000) damage();
 
     /* small ones, and what isn't there */

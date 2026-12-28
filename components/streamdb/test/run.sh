@@ -9,7 +9,7 @@ CC="${CC:-cc} -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -Wall -Wextra -Werro
 # with every check the compiler has, then as many rows as a large library has
 for v in "1000 -O1 -g -fsanitize=address,undefined" "50000 -O2"; do
   n=${v%% *}; rm -rf "$OUT/flow"; mkdir -p "$OUT/flow"
-  echo "== tables with $n songs: columns, changes, lists by number, search, joins; damage and power cuts"
+  echo "== tables with $n songs: columns, changes, lists by number, search, joins, logs; damage and power cuts"
   # flow.c is built with counted memory and files, so the test can say how much it took
   $CC ${v#* } -include "$HERE/test/flow_counted.h" -c "$HERE/src/flow.c" -o "$OUT/flow.o"
   $CC ${v#* } "$HERE/test/test_flow.c" "$OUT/flow.o" -o "$OUT/test_flow"

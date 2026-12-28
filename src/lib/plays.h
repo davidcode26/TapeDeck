@@ -8,7 +8,7 @@
  *                                                 │      │
  *                                   new plays.tbl ┘      └─ sort ─ lines without a date
  *
- * The text files stay what counts. The table is made anew from them when it is missing, damaged, or when one of them was
+ * How far each file was read, and whether the table can still be trusted, is kept by flow_logs. The text files stay what counts. The table is made anew from them when it is missing, damaged, or when one of them was
  * shortened, changed or deleted. Lines without a date aren't kept in it, since they move once the clock is set. Portable C.
  */
 #include <stdbool.h>

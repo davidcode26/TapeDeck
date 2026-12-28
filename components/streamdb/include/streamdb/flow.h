@@ -117,3 +117,29 @@ void     flow_grid_free(flow_grid_t *g);
  * A change has to have a larger `at` than the one before it to the same thing. */
 bool    flow_note(const char *path, const flow_row_t *rows, int n);              /* on the card when it returns true */
 flow_t *flow_notes(const char *path);                                            /* no file: no rows */
+
+/* A table made of files that only grow, such as logs. It keeps how far each file was read, so that the next time only what was added is:
+ *
+ *     the table ──────────────────┐
+ *     what was added ── sort ── merge ── sum ── tee ── the rows, to you
+ *                                                └──── the table anew, if enough was added
+ *
+ * The files stay what counts, and the table can be deleted. It isn't taken if it is missing, damaged or of another version, or if one of its
+ * files is gone, shorter, or another just before where it was read to. Then begin once more with anew: every file is read from its beginning. */
+typedef struct {
+    const char *path;                       /* to open it */
+    const char *name;                       /* what it is known by the next time: the path, or the part of it that stays when the card is elsewhere */
+    uint32_t    size;                       /* now */
+    uint32_t    from;                       /* set for you: what comes before was read the last time */
+    uint32_t    to;                         /* yours: how far you read it. Left alone: no further */
+} flow_log_t;
+typedef struct flow_logs flow_logs_t;
+/* files: n of them, yours, and they last until flow_logs_done. version: of what your rows mean. NULL: no memory; or, if not anew, the table isn't taken */
+flow_logs_t *flow_logs(const char *table, uint32_t version, flow_log_t *files, uint32_t n, bool anew);
+uint32_t     flow_logs_more(const flow_logs_t *l);                               /* bytes that were added, of all files */
+/* The table's rows and the new ones as one: in order, each text once, its counts added up as by flow_sum. added: the new rows in any order, as for
+ * flow_calls; it sets each file's `to`. It isn't asked if nothing was added. room, tmp: as for flow_sort. worth: with fewer new bytes the table
+ * isn't written again, and they are read once more the next time. Once only; free it before flow_logs_done */
+flow_t      *flow_logs_rows(flow_logs_t *l, bool (*added)(void *arg, flow_row_t *r), void *arg, size_t room, const char *tmp, uint32_t worth);
+/* ok: every row was drawn, and every new line read. true: there is a new table. Frees l */
+bool         flow_logs_done(flow_logs_t *l, bool ok);

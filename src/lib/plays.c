@@ -12,10 +12,6 @@
 #define VERSION 2                           /* 1 counted songs heard from another device of the group */
 #define FILES 4096                          /* 10 devices for 30 years */
 #define WORTH 16384                        /* bytes of new lines, some 80 songs, before the table is written again */
-#define NEAR  64                            /* bytes before where reading ended: changed, if the file was */
-
-typedef struct { uint64_t name; uint32_t to, near; } file_t;           /* a file of the history, as far as it is in the table */
-typedef struct { uint32_t version, n; file_t f[]; } head_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static char s_root[128], s_dir[160], s_path[180], s_tmp[180];
@@ -65,42 +61,12 @@ static bool list_one(void *arg, const char *path, int y, int m, uint32_t size)
 static int by_month(const void *a, const void *b) { const todo_t *x = a, *y = b; return (x->y * 12 + x->m) - (y->y * 12 + y->m); }
 static void list_free(list_t *l) { for (uint32_t i = 0; i < l->n; i++) free(l->f[i].path); free(l->f); }
 
-static uint64_t name_key(const char *path) { const size_t r = strlen(s_root); return flow_key(path + r, strlen(path + r)); }
-
-static uint32_t near_end(const char *path, uint32_t to)
-{
-    char b[NEAR];
-    const size_t n = to < NEAR ? to : NEAR;
-    FILE *f = n ? fopen(path, "rb") : NULL;
-    const bool ok = f && fseek(f, (long)(to - n), SEEK_SET) == 0 && fread(b, 1, n, f) == n;
-    if (f) fclose(f);
-    return ok ? (uint32_t)flow_key(b, n) : 0;
-}
-
-/* where to go on in each file. false: one that is in the table isn't what it was */
-static bool compare(list_t *l, const head_t *h)
-{
-    uint32_t found = 0;
-    for (uint32_t i = 0; i < l->n; i++) {
-        todo_t *t = &l->f[i];
-        t->from = 0;
-        const uint64_t name = name_key(t->path);
-        for (uint32_t k = 0; t->y && k < h->n; k++) {
-            if (h->f[k].name != name) continue;
-            if (t->size < h->f[k].to || (h->f[k].to && near_end(t->path, h->f[k].to) != h->f[k].near)) return false;
-            t->from = h->f[k].to;
-            found++;
-            break;
-        }
-    }
-    return found == h->n;
-}
-
 /* ---- new lines, as rows --------------------------------------------------------------------------- */
 /* A file is read at once, which the history is kept waiting for; its lines wait here until they are drawn. */
 typedef struct {
     const list_t *l;
-    head_t       *head;                     /* gets how far it was read; NULL for the lines without a date */
+    flow_log_t   *logs;                     /* the files with a date, which get how far they were read; NULL for the lines without a date */
+    uint32_t      first;                    /* of them, in l */
     uint32_t      at, lines, files, month;  /* month: up to here x is good */
     hist_echo_t  *x;                        /* what in it was heard from another device; NULL: it has nothing new */
     char         *b;                        /* rows: order, length, text */
@@ -154,7 +120,7 @@ static bool new_row(void *arg, flow_row_t *r)
     while (w->pos == w->len) {
         if (w->bad || w->at == w->l->n) return false;
         const todo_t *t = &w->l->f[w->at++];
-        if (!t->y != !w->head) continue;
+        if (!t->y != !w->logs) continue;
         w->pos = w->len = 0;
         if (t->y && w->at > w->month) month_from(w, w->at - 1);
         if (w->bad) return false;
@@ -164,7 +130,7 @@ static bool new_row(void *arg, flow_row_t *r)
             if (to == UINT32_MAX) { w->bad = true; return false; }
             w->files += to > t->from;
         }
-        if (w->head) w->head->f[w->head->n++] = (file_t){ name_key(t->path), to, near_end(t->path, to) };
+        if (w->logs) w->logs[w->at - 1 - w->first].to = to;
     }
     if (w->bad) return false;
     uint32_t order;
@@ -178,55 +144,25 @@ static bool new_row(void *arg, flow_row_t *r)
 }
 
 /* ---- the graph -------------------------------------------------------------------------------------- */
-/* The new table can begin only when all new lines have been read, for it begins with how far that was. The sorting reads them all before it
- * gives the first row; so the first row that comes by here is early enough. */
-typedef struct { flow_out_t *out; const head_t *head; bool tried; } save_t;
-static size_t head_size(uint32_t n) { return sizeof(head_t) + n * sizeof(file_t); }
-
-static bool save_row(void *arg, const flow_row_t *r)
-{
-    save_t *s = arg;
-    if (!s->tried) { s->tried = true; s->out = flow_out(s_path, s->head, head_size(s->head->n)); }
-    if (s->out && !flow_put(s->out, r)) { flow_done(s->out, false); s->out = NULL; }        /* a full card: the counts are right all the same */
-    return true;
-}
-
-/* the table there is; NULL: none that can be used. head: what it was written with, to be freed */
-static flow_t *open_table(head_t **head)
-{
-    FILE *f = fopen(s_path, "rb");
-    uint32_t v[4];                                                     /* what every table begins with (flow.c), then version and n */
-    const bool ok = f && fread(v, 1, sizeof v, f) == sizeof v && v[2] == VERSION && v[3] <= FILES && v[1] == head_size(v[3]);
-    if (f) fclose(f);
-    *head = ok ? calloc(1, v[1]) : NULL;
-    return *head ? flow_table(s_path, *head, v[1]) : NULL;
-}
-
-/* use: go on from the table there is */
+/* use: go on from the table there is. What keeps the table up to date with the files is flow_logs */
 static bool run(list_t *l, bool use, plays_fn fn)
 {
     char tmp2[200];
     snprintf(tmp2, sizeof tmp2, "%su", s_tmp);
-    head_t *old = NULL;
-    flow_t *table = use ? open_table(&old) : NULL;
-    if (use && (!table || !compare(l, old))) { flow_free(table); free(old); return false; }
-    if (!use) for (uint32_t i = 0; i < l->n; i++) l->f[i].from = 0;
+    uint32_t first = 0;                                                /* those without a date come first: see by_month */
+    while (first < l->n && !l->f[first].y) first++;
+    const uint32_t n = l->n - first;
+    const size_t root = strlen(s_root);
+    flow_log_t *logs = calloc(n + 1, sizeof *logs);
+    if (!logs) return false;
+    for (uint32_t i = 0; i < l->n; i++) l->f[i].from = 0;
+    for (uint32_t i = 0; i < n; i++) logs[i] = (flow_log_t){ .path = l->f[first + i].path, .name = l->f[first + i].path + root, .size = l->f[first + i].size };
+    flow_logs_t *t = flow_logs(s_path, VERSION, logs, n, !use);
+    if (!t) { free(logs); return false; }
+    for (uint32_t i = 0; i < n; i++) l->f[first + i].from = logs[i].from;
 
-    head_t *head = calloc(1, head_size(l->n));
-    if (!head) { flow_free(table); free(old); return false; }
-    head->version = VERSION;
-    uint32_t more = 0;
-    for (uint32_t i = 0; i < l->n; i++) if (l->f[i].y) more += l->f[i].size - l->f[i].from;
-
-    new_t dated = { .l = l, .head = head }, loose = { .l = l };
-    save_t save = { .head = head };
-    flow_t *f = table;
-    if (!use || more) {
-        f = flow_sort(flow_calls(new_row, &dated), ROOM, s_tmp);
-        if (table) f = flow_merge(table, f);
-        f = flow_sum(f);
-        if (!use || more >= WORTH) f = flow_tee(f, save_row, &save);
-    }
+    new_t dated = { .l = l, .logs = logs, .first = first }, loose = { .l = l };
+    flow_t *f = flow_logs_rows(t, new_row, &dated, ROOM, s_tmp, WORTH);
     f = flow_sum(flow_merge(f, flow_sort(flow_calls(new_row, &loose), ROOM / 4, tmp2)));
 
     flow_row_t r;
@@ -245,12 +181,11 @@ static bool run(list_t *l, bool use, plays_fn fn)
     s_info.lines = dated.lines + loose.lines;
     s_info.files = dated.files + loose.files;
     flow_free(f);                                                      /* the old table is closed before the new one takes its place */
-    s_info.written = save.out && flow_done(save.out, ok);
+    s_info.written = flow_logs_done(t, ok);
     history_echoes_free(dated.x);
     free(dated.b);
     free(loose.b);
-    free(head);
-    free(old);
+    free(logs);
     return ok;
 }
 
