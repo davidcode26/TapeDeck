@@ -4,6 +4,7 @@
 # with your Apple account in its settings, and tools/libs/fetch.py run once. sh ios/build.sh sim [ID]: in the simulator that is running.
 # sh ios/build.sh store, or store sim: as for the App Store, without recording the radio and without looking for lyrics on the
 # internet. It takes the place of the other one on the iPhone, with the same music.
+# TAPS=1 before it: an app that can be tapped from this Mac, for pictures of it (ios/main.m, taps). Not one to give away.
 # sh ios/build.sh check, or store check: only builds it, unsigned. For that no Apple account is needed.
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
@@ -12,7 +13,7 @@ CACHE=$HOME/Library/Caches/tapedeck-ios
 stop() { echo "$1" >&2; exit 1; }
 mkdir -p "$CACHE"
 build() {
-  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" "$@" build > "$CACHE/build.log" 2>&1 && return
+  xcodebuild -project "$IOS/Tape Deck.xcodeproj" -scheme "Tape Deck" -derivedDataPath "$CACHE/xcode" CURRENT_PROJECT_VERSION="$(date +%Y%m%d%H%M)" TD_STORE="$STORE" TD_TAPS="${TAPS:-}" "$@" build > "$CACHE/build.log" 2>&1 && return
   grep -E "error:|errSec" "$CACHE/build.log" | sort -u | head -20 >&2
   stop "It didn't build. All of it is in $CACHE/build.log"
 }

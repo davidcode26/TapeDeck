@@ -159,12 +159,15 @@ static void passwords(void)
 /* the apps' own page: the boards have no button for it */
 static int s_opened;
 static void opened(void) { s_opened++; }
+static int s_guided;
+static void guided(void) { s_guided++; }
 static void about(void)
 {
     OK(!sees("ABOUT"));
-    for (int i = 0; i < 2; i++) ui_about_open(lv_screen_active(), opened);         /* asked for twice, there once */
+    for (int i = 0; i < 2; i++) ui_about_open(lv_screen_active(), opened, guided);         /* asked for twice, there once */
     run(300); shot("about");
     OK(sees("cassette deck does") && sees("open source") && !sees("tests the firmware"));
+    tap_text("HOW TO USE IT"); OK(s_guided == 1 && !s_opened);
     tap_text(ABOUT_PAGE); OK(s_opened == 1);
     lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));                 /* the licenses, further down */
     while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);
@@ -177,7 +180,7 @@ static void about(void)
     }
     OK(lvgl && qr && font && ofl && whole && end && !board && lv_obj_get_scroll_bottom(page) <= 0); run(1000); shot("licenses_end");
     tap_text("BACK"); run(300); OK(!sees("open source"));
-    ui_about_open(lv_screen_active(), opened); run(300); OK(sees("open source")); tap_text("BACK"); run(300); OK(!sees("open source"));
+    ui_about_open(lv_screen_active(), opened, NULL); run(300); OK(sees("open source") && !sees("HOW TO USE IT")); tap_text("BACK"); run(300); OK(!sees("open source"));
 }
 
 /* the Tape Deck group: none, alone in one, with others */

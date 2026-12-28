@@ -205,7 +205,7 @@ void ios_start(void)
         if (!mac_ready) return;
         [t invalidate];
         board_display_lock(0);
-        ui_about_open(lv_screen_active(), mac_project_page);
+        ui_about_open(lv_screen_active(), mac_project_page, mac_guide_page);
         board_display_unlock();
     }];
 }
@@ -329,6 +329,38 @@ void ios_route_picker(void)                             /* iOS opens it only for
         fprintf(stderr, "iOS's list of speakers doesn't open\n");
     });
 }
+#ifdef TD_TAPS
+/* Only in an app made with "TAPS=1 sh ios/build.sh", for pictures of it for the manual: it does what a file taps.txt beside its log says, a line each,
+ * and then deletes it. tap X Y · hold X Y MS · drag X Y X2 Y2 · wait MS, in the deck's own points. Xcode's devicectl puts the file there */
+static void *taps(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        usleep(200000);
+        FILE *f = fopen("taps.txt", "r");
+        if (!f) continue;
+        usleep(200000);                                 /* all of it is there by then */
+        char l[200];
+        int x, y, x2, y2, ms;
+        while (fgets(l, sizeof l, f)) {
+            if (sscanf(l, "tap %d %d", &x, &y) == 2) { mac_touch(true, x, y); usleep(80000); mac_touch(false, x, y); usleep(400000); }
+            else if (sscanf(l, "hold %d %d %d", &x, &y, &ms) == 3) { mac_touch(true, x, y); usleep((useconds_t)ms * 1000); mac_touch(false, x, y); usleep(300000); }
+            else if (sscanf(l, "drag %d %d %d %d", &x, &y, &x2, &y2) == 4) {
+                for (int i = 0; i <= 20; i++) { mac_touch(true, x + (x2 - x) * i / 20, y + (y2 - y) * i / 20); usleep(15000); }
+                usleep(150000);
+                mac_touch(false, x2, y2);
+                usleep(400000);
+            }
+            else if (sscanf(l, "wait %d", &ms) == 1) usleep((useconds_t)ms * 1000);
+        }
+        fclose(f);
+        remove("taps.txt");
+        fprintf(stderr, "taps: done\n");
+    }
+    return NULL;
+}
+#endif
+void mac_guide_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://" GUIDE_PAGE] options:@{} completionHandler:nil]; }); }
 void mac_project_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://" ABOUT_PAGE] options:@{} completionHandler:nil]; }); }
 void ios_volume(float v)
 {
@@ -455,6 +487,9 @@ int main(int argc, char **argv)
         ios_devices_start();
         ios_import_start();
         ios_voice_index();
+#ifdef TD_TAPS
+        { pthread_t id; pthread_create(&id, NULL, taps, NULL); }
+#endif
         mac_remote_start();
         ios_nearby_start();
         return UIApplicationMain(argc, argv, nil, NSStringFromClass(App.class));

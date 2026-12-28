@@ -79,6 +79,7 @@ void mac_battery(int percent, bool plugged);            /* for scripts: pretends
 /* main.m, for the board */
 void mac_redraw(void);
 void mac_turned(void);                                  /* mac_up has changed */
+void mac_guide_page(void);                               /* how to use it, in the browser */
 void mac_project_page(void);                             /* in the browser */
 void mac_card_in_use(void);                             /* another Tape Deck has the folder */
 void mac_first_songs(void);                             /* the folder is new and empty */

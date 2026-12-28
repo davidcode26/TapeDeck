@@ -32,7 +32,7 @@ int main(void)
     lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 0, LV_ANIM_OFF); run(100);
     tap_text("Tape Deck group"); run(400); OK(sees("BACK")); shot("store_group"); tap_text("BACK"); run(300);
     /* what it says of itself: nothing of the deck, the boards or the full apps */
-    ui_about_open(lv_screen_active(), opened); run(300); shot("store_about");
+    ui_about_open(lv_screen_active(), opened, opened); run(300); shot("store_about"); OK(sees("HOW TO USE IT"));
     OK(sees("LRCLIB") && sees("open source") && !sees("cassette deck does") && !sees("touch-screen board"));
     lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));
     while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);

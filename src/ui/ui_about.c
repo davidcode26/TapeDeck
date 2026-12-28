@@ -11,10 +11,11 @@ static const char k_notice[] = "";
 #endif
 
 static lv_obj_t *s_over;
-static void (*s_github)(void);
+static void (*s_github)(void), (*s_guide)(void);
 
 static void on_back(lv_event_t *e)   { (void)e; if (s_over) lv_obj_delete_async(s_over); s_over = NULL; }
 static void on_github(lv_event_t *e) { (void)e; s_github(); }
+static void on_guide(lv_event_t *e)  { (void)e; s_guide(); }
 
 #define WIDE 440                             /* the text */
 static int para(lv_obj_t *p, int y, const char *head, const char *text)
@@ -75,10 +76,11 @@ static int notice(lv_obj_t *p, int y)
     return y;
 }
 
-void ui_about_open(lv_obj_t *screen, void (*github)(void))
+void ui_about_open(lv_obj_t *screen, void (*github)(void), void (*guide)(void))
 {
     if (s_over) return;
     s_github = github;
+    s_guide = guide;
     s_over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(s_over, true);
     lv_obj_t *bar = up_box(s_over, 0, 0, UI_UP_W, 48, C_BAR, 0);
@@ -95,6 +97,10 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_ON);
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     int y = 18;
+    if (guide) {
+        up_button(page, (UI_UP_W - WIDE) / 2, y, WIDE, 48, "HOW TO USE IT  " LV_SYMBOL_RIGHT, NULL, on_guide, NULL);
+        y += 66;
+    }
     y = para(page, y, "WHAT IT DOES", 
 #ifdef TD_STORE
                                       "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room, with its lyrics in time.");

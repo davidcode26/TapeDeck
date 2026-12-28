@@ -51,7 +51,7 @@ o/p/audioprints/src/%.o o/p/songparts/src/%.o o/src/lib/tags.o: C += -O3
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
-o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/server/server.o: C += -DLEAD_LOW=20 -DLEAD_OK=40
 o/src/ui/ui.o o/src/ui/ui_speakers.o: C += -Dui_label=mac_ui_label

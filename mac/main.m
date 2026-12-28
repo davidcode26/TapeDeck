@@ -163,6 +163,7 @@ static void size_window(void)
 
 void mac_turned(void) { dispatch_async(dispatch_get_main_queue(), ^{ size_window(); }); }
 
+void mac_guide_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://" GUIDE_PAGE]]; }); }
 void mac_project_page(void) { dispatch_async(dispatch_get_main_queue(), ^{ [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://" ABOUT_PAGE]]; }); }
 
 void mac_bluetooth_settings(void)
@@ -356,7 +357,7 @@ static bool recording(void) { return app_state_get() == DECK_RECORDING || record
     if (!mac_ready) return;
     ui_wake();
     board_display_lock(0);
-    ui_about_open(lv_screen_active(), mac_project_page);
+    ui_about_open(lv_screen_active(), mac_project_page, mac_guide_page);
     board_display_unlock();
 }
 /* The volume keys of the keyboard are for the output that macOS uses, and the deck's may be another one */

@@ -130,7 +130,12 @@ static void on_bench(lv_event_t *e)   { (void)e; td_post(TD_EVT_UI_WORKBENCH, NU
 #endif
 #ifdef TD_ABOUT                         /* in the apps: opens the project's page */
 void TD_ABOUT(void);
-static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT); }
+#ifdef TD_GUIDE
+void TD_GUIDE(void);
+#else
+#define TD_GUIDE NULL
+#endif
+static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT, TD_GUIDE); }
 #endif
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
 #ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
