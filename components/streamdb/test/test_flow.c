@@ -173,7 +173,38 @@ static void changes(void)
 }
 
 /* the table and its changes are the songs as they are now */
-static flow_t *as_it_is(void) { return flow_latest(flow_merge(table(s_tab), flow_sort(flow_notes(s_notes), 65536, s_tmp))); }
+static flow_t *as_it_is(void) { return flow_now(table(s_tab), s_notes, 65536, s_tmp); }
+/* the same in three passes, without sorting: which notes count, the table without those songs, the notes that count */
+static void unsorted(void)
+{
+    flow_noted_t *late;
+    uint32_t nl, got = 0, want = 0;
+    flow_row_t r;
+    CHECK(flow_noted(s_notes, &late, &nl));
+    for (uint32_t i = 1; i < nl; i++) CHECK(late[i - 1].key < late[i].key);
+    bool *seen = calloc((size_t)s_n + 1, 1);
+    CHECK(seen);
+    for (int pass = 0; pass < 2; pass++) {
+        flow_t *f = pass ? flow_notes(s_notes) : table(s_tab);
+        while (flow_next(f, &r)) {
+            flow_noted_t *x = flow_noted_of(late, nl, r.key);
+            if (pass ? !x || x->at != r.at : x != NULL) continue;
+            if (pass) x->at = 0;                             /* once */
+            if (!r.n) continue;                              /* deleted */
+            const song_t want_s = { .file = r.key }, *s = bsearch(&want_s, s_song, (size_t)s_n, sizeof *s_song, by_file);
+            CHECK(s && !s->gone && r.at == s->at && !seen[s - s_song]);
+            check_row(&r, s);
+            seen[s - s_song] = true;
+            got++;
+        }
+        CHECK(flow_ok(f));
+        flow_free(f);
+    }
+    for (int i = 0; i < s_n; i++) want += !s_song[i].gone;
+    CHECK(got == want && !flow_noted_of(late, nl, 1) && !flow_noted_of(NULL, 0, 1));
+    free(seen);
+    t_free(late);                                            /* flow.c made it, where memory is counted */
+}
 static void is_right(flow_t *f)
 {
     flow_row_t r;
@@ -527,6 +558,7 @@ int main(int argc, char **argv)
     is_right(as_it_is());                                    /* no changes yet, and no file for them */
     changes();
     start(); is_right(as_it_is()); report("the table with its changes, read through");
+    start(); unsorted(); report("the same in three passes, without sorting");
     char next[360];
     snprintf(next, sizeof next, "%s.next", s_tab);
     write_all(as_it_is(), next);
@@ -534,6 +566,7 @@ int main(int argc, char **argv)
     is_right(as_it_is());                                    /* the power failed before the changes were deleted */
     remove(s_notes);
     is_right(as_it_is());
+    unsorted();                                              /* no notes */
     lists();
     same();
     grids();

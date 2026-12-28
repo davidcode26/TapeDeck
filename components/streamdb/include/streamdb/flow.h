@@ -117,6 +117,14 @@ void     flow_grid_free(flow_grid_t *g);
  * A change has to have a larger `at` than the one before it to the same thing. */
 bool    flow_note(const char *path, const flow_row_t *rows, int n);              /* on the card when it returns true */
 flow_t *flow_notes(const char *path);                                            /* no file: no rows */
+/* The table as it is now, which is the line above. table: its step, or NULL if there is none yet. room, tmp: as for flow_sort */
+flow_t *flow_now(flow_t *table, const char *notes, size_t room, const char *tmp);
+/* The same without sorting, and so without writing to the card, for when the rows needn't come in order: first which notes count, of each
+ * thing the one written last; then the table, without the rows that flow_noted_of finds; then flow_notes, and of them those whose `at` is the
+ * one found. list: by key, free() it; NULL if there are none. false: no memory */
+typedef struct { uint64_t key; uint32_t at; } flow_noted_t;
+bool          flow_noted(const char *notes, flow_noted_t **list, uint32_t *n);
+flow_noted_t *flow_noted_of(flow_noted_t *list, uint32_t n, uint64_t key);       /* NULL: nothing was noted about it */
 
 /* A table made of files that only grow, such as logs. It keeps how far each file was read, so that the next time only what was added is:
  *

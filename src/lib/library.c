@@ -1646,7 +1646,7 @@ static bool note_songs(const char *notes, const uint32_t *ids, uint32_t n)
 /* The table anew: of each song the row that was written last, in the table or in a note.
  *
  *     songs.tbl ─────────────┐
- *     songs.notes ── sort ── merge ── latest ── the new songs.tbl
+ *     songs.notes ── sort ── merge ── latest ── the new songs.tbl          (flow_now)
  *
  * Both are read once from first to last, and no song has to be in memory for it. If the power goes before the notes are gone, they are
  * merged in once more, which changes nothing. s_file held; n: so many ids there are */
@@ -1660,9 +1660,7 @@ static void compact(const char *tbl, const char *notes, uint32_t n)
     flow_t *old = flow_table(tbl, &head, sizeof head);
     if (old && head != SONGS_HEAD) { flow_free(old); old = NULL; }
     if (!old && !access(tbl, F_OK)) { free(at); return; }      /* it can't be read: the next start sees to that */
-    flow_t *f = flow_sort(flow_notes(notes), SORT_ROOM, tmp);
-    if (old) f = flow_merge(old, f);
-    f = flow_latest(f);
+    flow_t *f = flow_now(old, notes, SORT_ROOM, tmp);
     flow_out_t *o = f && at ? flow_out_list(tbl, &mine, sizeof mine) : NULL;
     bool ok = o != NULL;
     flow_row_t r;
@@ -1920,14 +1918,6 @@ static int load_row(const flow_row_t *r, uint32_t as, uint32_t row, lib_track_t 
     return 0;
 }
 
-typedef struct { uint32_t id, at; } noted_t;
-static int cmp_note_id(const void *a, const void *b) { const noted_t *x = a, *y = b; return x->id < y->id ? -1 : x->id > y->id; }
-static int cmp_noted(const void *a, const void *b)
-{
-    const noted_t *x = a, *y = b;
-    return x->id != y->id ? (x->id < y->id ? -1 : 1) : x->at < y->at ? -1 : x->at > y->at;
-}
-
 /* The songs as the card has them: the table from first to last, and of each song that has notes the last one instead of its row.
  * Those are few, and stay in memory until the table is written anew. */
 static void load_index(void)
@@ -1942,30 +1932,17 @@ static void load_index(void)
     s_was_index = !access(s_index, F_OK) || !access(tmp, F_OK);
     same_load();
     lib_track_t *t = calloc(1, sizeof *t);
-    noted_t *late = NULL;
-    uint32_t nl = 0, cap = 0, head = 0, rows = 0;
+    flow_noted_t *late = NULL;
+    uint32_t nl = 0, head = 0, rows = 0;
     flow_row_t r;
     bool bad = false, full = !t;
     s_sums = NULL;
     s_sums_room = 0;
 
-    flow_t *f = flow_notes(notes);                /* which notes count */
-    while (!full && f && flow_next(f, &r)) {
-        if (nl == cap) {
-            noted_t *more = realloc(late, (cap += 512) * sizeof *more);
-            if (!more) { full = true; break; }
-            late = more;
-        }
-        late[nl++] = (noted_t){ (uint32_t)r.key, r.at };
-        if (r.at > s_ver) s_ver = r.at;
-    }
-    flow_free(f);
-    if (nl) qsort(late, nl, sizeof *late, cmp_noted);
-    uint32_t w = 0;
-    for (uint32_t i = 0; i < nl; i++) if (i + 1 == nl || late[i + 1].id != late[i].id) late[w++] = late[i];
-    nl = w;
+    if (!full && !flow_noted(notes, &late, &nl)) full = true;       /* which notes count: of each song the last one */
+    for (uint32_t i = 0; i < nl; i++) if (late[i].at > s_ver) s_ver = late[i].at;
 
-    f = flow_table(tbl, &head, sizeof head);
+    flow_t *f = flow_table(tbl, &head, sizeof head);
     const bool has = f != NULL;
     if (f && head != SONGS_HEAD) bad = true;      /* of a kind that isn't known here */
     else if (!f && !access(tbl, F_OK)) bad = true;
@@ -1977,9 +1954,9 @@ static void load_index(void)
         const uint32_t id = (uint32_t)r.key;
         if (r.key < s_slots || r.key >= BLOCK * MAX_BLOCKS || r.n != ++rows) { bad = true; break; }
         while (s_slots < id && !full) full = !hole();
-        while (j < nl && late[j].id < id) j++;
+        while (j < nl && late[j].key < id) j++;
         if (full) break;
-        if (!r.len || (j < nl && late[j].id == id)) { full = !hole(); continue; }
+        if (!r.len || (j < nl && late[j].key == id)) { full = !hole(); continue; }
         const int how = load_row(&r, LIB_NONE, rows, t);
         bad = how == 1;
         full = how == 2;
@@ -1996,14 +1973,14 @@ static void load_index(void)
     }
     f = nl && !full ? flow_notes(notes) : NULL;
     while (f && !full && flow_next(f, &r)) {
-        const noted_t want = { (uint32_t)r.key, 0 };
-        noted_t *x = bsearch(&want, late, nl, sizeof *late, cmp_note_id);
+        flow_noted_t *x = flow_noted_of(late, nl, r.key);
+        const uint32_t id = (uint32_t)r.key;
         if (!x || x->at != r.at || r.key >= BLOCK * MAX_BLOCKS) continue;
         x->at = 0;                                /* once */
-        while (s_slots < want.id && !full) full = !hole();
+        while (s_slots < id && !full) full = !hole();
         if (full) break;
-        if (!r.len) { if (want.id == s_slots) full = !hole(); continue; }
-        full = load_row(&r, want.id < s_slots ? want.id : LIB_NONE, 0, t) == 2;
+        if (!r.len) { if (id == s_slots) full = !hole(); continue; }
+        full = load_row(&r, id < s_slots ? id : LIB_NONE, 0, t) == 2;
     }
     flow_free(f);
     free(late);

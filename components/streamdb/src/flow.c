@@ -651,6 +651,52 @@ flow_t *flow_notes(const char *path)
     return f;
 }
 
+static int by_key_at(const void *a, const void *b)
+{
+    const flow_noted_t *x = a, *y = b;
+    return x->key != y->key ? (x->key < y->key ? -1 : 1) : x->at < y->at ? -1 : x->at > y->at;
+}
+static int by_key(const void *a, const void *b) { const flow_noted_t *x = a, *y = b; return x->key < y->key ? -1 : x->key > y->key; }
+
+bool flow_noted(const char *notes, flow_noted_t **list, uint32_t *n)
+{
+    flow_noted_t *l = NULL;
+    uint32_t k = 0, cap = 0;
+    flow_row_t r;
+    flow_t *f = flow_notes(notes);
+    bool ok = f != NULL;
+    while (ok && flow_next(f, &r)) {
+        if (k == cap) {
+            flow_noted_t *more = ALLOC((cap = cap ? cap * 2 : 256) * sizeof *more);
+            if (!more) { ok = false; break; }
+            if (k) memcpy(more, l, k * sizeof *l);
+            free(l);
+            l = more;
+        }
+        l[k++] = (flow_noted_t){ r.key, r.at };
+    }
+    flow_free(f);
+    if (!ok) { free(l); l = NULL; k = 0; }
+    if (k) qsort(l, k, sizeof *l, by_key_at);
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < k; i++) if (i + 1 == k || l[i + 1].key != l[i].key) l[w++] = l[i];
+    *list = l;
+    *n = w;
+    return ok;
+}
+
+flow_noted_t *flow_noted_of(flow_noted_t *list, uint32_t n, uint64_t key)
+{
+    const flow_noted_t want = { key, 0 };
+    return n ? bsearch(&want, list, n, sizeof *list, by_key) : NULL;
+}
+
+flow_t *flow_now(flow_t *table, const char *notes, size_t room, const char *tmp)
+{
+    flow_t *f = flow_sort(flow_notes(notes), room, tmp);
+    return flow_latest(table ? flow_merge(table, f) : f);
+}
+
 /* ---- rows from elsewhere, and two branches ---------------------------------------------------------- */
 typedef struct { bool (*next)(void *, flow_row_t *); bool (*also)(void *, const flow_row_t *); void *arg; } call_t;
 
