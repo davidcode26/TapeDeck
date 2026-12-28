@@ -20,6 +20,7 @@ typedef struct {
     int       ask;
     bool      timed, by_word;               /* the one being read */
     bool      found_by_word;
+    uint32_t  songs, named, near;           /* of the answers: how many; with the names of this one; and of those timed, how far off the nearest length is, or UINT32_MAX */
     uint32_t  best;                         /* how far off it is; UINT32_MAX: there is none */
     char      val[LF_TEXT], text[LF_TEXT], words[LF_TEXT], found[LF_TEXT];
 } lf_t;                                     /* large: in PSRAM */

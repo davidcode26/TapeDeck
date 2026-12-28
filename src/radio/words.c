@@ -68,6 +68,7 @@ static words_state_t look(air_t *a, lf_t *f, const lf_song_t *s, uint32_t *asked
         const fetch_t r = fetch(a, url, &to, false, go_on, asked);
         ESP_LOGI(TAG, "question %d: %d, %d", ask, r, r == FETCH_REFUSED ? a->status : 0);
         if (r == FETCH_REFUSED && (a->status == 404 || a->status == 400)) continue;       /* it doesn't know that one */
+        if (r == FETCH_OK) ESP_LOGI(TAG, "%u songs, %u with these names, nearest timed one %d ms off%s", (unsigned)f->songs, (unsigned)f->named, f->near == UINT32_MAX ? -1 : (int)f->near, lf_found(f) ? ": found" : "");
         if (r != FETCH_OK || f->j.bad) return *text ? WORDS_FOUND : WORDS_FAILED;
         if (!lf_found(f) || (*text && !lf_by_word(f))) continue;
         free(*text);

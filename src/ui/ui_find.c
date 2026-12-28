@@ -23,6 +23,7 @@
 #include "work/listener.h"
 
 #include <stdatomic.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2063,29 +2064,49 @@ static void tool_look(void)                                  /* the button besid
     if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
     lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
 }
-/* While it listens and no song is named: how many files are left. The place of a note, which comes first */
+/* While it listens and no song is named: a bar from the left, where it can be any file, to the right, where it can be only a few. By the
+ * logarithm, so that each halving is as long a step. The place of a note, which comes first */
 static lv_obj_t *s_note;
 static void ear_says(void)
 {
-    static lv_obj_t *box, *l;
+    enum { W = FW - 40, H = 62 };
+    static lv_obj_t *box, *l, *bar;
+    static uint32_t most;
+    static int32_t to, at;
+    static bool timed;
     uint32_t n;
     bool all;
-    char b[80];
     if (s.ear != EAR_ON || (s.near && !s.ended) || s_note) { if (box) lv_obj_delete(box); box = NULL; return; }
-    if (!ear_left(&n, &all)) snprintf(b, sizeof b, "Listening. A song that you have opens in the list");
-    else if (!all && n > 999) snprintf(b, sizeof b, "Searching: %u,%03u files left", (unsigned)(n / 1000), (unsigned)(n % 1000));
-    else if (!all) snprintf(b, sizeof b, "Searching: %u file%s left", (unsigned)n, n == 1 ? "" : "s");
-    else if (n) snprintf(b, sizeof b, "Listening on: %u file%s could be it", (unsigned)n, n == 1 ? "" : "s");
-    else snprintf(b, sizeof b, "Listening on: no file fits yet");
     if (!box) {
-        box = up_box(s.scr, 8, 0, FW - 16, 38, C_BAR, 6);
+        box = up_box(s.scr, 8, 0, FW - 16, H, C_BAR, 6);
         lv_obj_set_style_border_width(box, 1, 0);
         lv_obj_set_style_border_color(box, C_AMBER3, 0);
         lv_obj_set_clickable(box, false);     /* the list under it can be touched */
-        l = up_text(box, 12, 10, FW - 40, F14, C_AMBER, b);
+        l = up_text(box, 12, 10, W, F14, C_AMBER, "");
+        lv_obj_t *rail = up_box(box, 12, 38, W, 10, C_FACE, 5);
+        lv_obj_set_clickable(rail, false);
+        bar = up_box(rail, 0, 0, 10, 10, C_AMBER, 5);
+        most = 0;
+        to = at = 10;
+        timed = false;
     }
-    lv_obj_set_y(box, FH - PLAY_H - s.prog_h - 6 - 38);
-    ui_label(l, b);
+    if (!timed) {                                            /* its length isn't known at once after a start */
+        char b[80];
+        const unsigned h = (unsigned)(library_ms() / 3600000);
+        timed = h != 0;
+        if (h >= 48) snprintf(b, sizeof b, "Searching %u days of audio...", h / 24);
+        else if (h > 1) snprintf(b, sizeof b, "Searching %u hours of audio...", h);
+        else snprintf(b, sizeof b, "Searching all your audio...");
+        ui_label(l, b);
+    }
+    if (!ear_left(&n, &all)) to = 10;                        /* nothing to search for yet, or it begins anew */
+    else if (n) {
+        if (n > most) most = n;
+        const int32_t w = most < 2 ? W : 10 + (int32_t)((W - 10) * (1 - logf((float)n) / logf((float)most)));
+        if (w > to) to = w;                                  /* it looks at all of them again with more of the sound: what was ruled out stays so here */
+    }
+    if (at != to) { const int32_t d = (to - at) / 6; at += d ? d : to > at ? 1 : -1; lv_obj_set_width(bar, at); }
+    lv_obj_set_y(box, FH - PLAY_H - s.prog_h - 6 - H);
 }
 static void ear_look(void)
 {

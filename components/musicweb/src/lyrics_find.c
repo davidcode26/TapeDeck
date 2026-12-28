@@ -340,7 +340,11 @@ static void on_pair(void *ctx, const char *key, const char *v)
     uint32_t off = w->ms && s->ms ? (w->ms > s->ms ? w->ms - s->ms : s->ms - w->ms) : OFF_MS;
     bool take = (f->timed || f->by_word) && off <= OFF_MS;
     /* the first question was for this very song, and the server knows more about spelling than we do */
-    if (f->ask) take = take && (whole || lf_same(w->title, s->title, false)) && (w->artist[0] ? lf_same_artist(w->artist, s->artist) : w->ms && s->ms);
+    const bool named = !f->ask || ((whole || lf_same(w->title, s->title, false)) && (w->artist[0] ? lf_same_artist(w->artist, s->artist) : w->ms && s->ms));
+    take = take && named;
+    f->songs++;
+    f->named += named;
+    if (named && (f->timed || f->by_word) && off < f->near) f->near = off;
     if (!whole) off += OFF_MS / 2;
     if (!f->by_word) off += LINE_MS;
     if (take && off < f->best) { f->best = off; f->found_by_word = f->by_word; strcpy(f->found, f->by_word ? f->words : f->text); }
@@ -354,7 +358,8 @@ void lf_begin(lf_t *f, const lf_song_t *s, int ask)
     memset(&f->now, 0, sizeof f->now);
     f->ask = ask;
     f->timed = f->by_word = f->found_by_word = false;
-    f->best = UINT32_MAX;
+    f->best = f->near = UINT32_MAX;
+    f->songs = f->named = 0;
     web_json_begin(&f->j, on_pair, f);
     f->j.to = f->val;
     f->j.to_cap = sizeof f->val;
