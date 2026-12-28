@@ -42,9 +42,11 @@ void ios_files_start(void)
     NSString *docs = @(ios_docs);
     ios_new = ![m fileExistsAtPath:@"card"];
     if (ios_new) {
-        NSError *e = nil;
-        NSString *from = [NSBundle.mainBundle pathForResource:@"Demo Songs" ofType:nil];
-        if (from && ![m copyItemAtPath:from toPath:[docs stringByAppendingPathComponent:@"Demo Songs"] error:&e]) fprintf(stderr, "demo songs: %s\n", e.localizedDescription.UTF8String);
+        for (NSString *d in @[@"Demo Songs", @"Soundscapes"]) {
+            NSError *e = nil;
+            NSString *from = [NSBundle.mainBundle pathForResource:d ofType:nil];
+            if (from && ![m copyItemAtPath:from toPath:[docs stringByAppendingPathComponent:d] error:&e]) fprintf(stderr, "%s: %s\n", d.UTF8String, e.localizedDescription.UTF8String);
+        }
     }
     for (NSString *d in @[@"Recordings", @"Tapes"]) [m createDirectoryAtPath:[docs stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
     s_q = dispatch_queue_create("files", DISPATCH_QUEUE_SERIAL);

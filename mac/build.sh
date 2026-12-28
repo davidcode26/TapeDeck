@@ -110,6 +110,7 @@ APP="$OUT/stage/Tape Deck.app"
 rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 [ -d "$CACHE/songs/Library" ] || python3 "$HERE/demo_songs.py" "$CACHE/songs/Library"
 cp -cR "$CACHE/songs/Library" "$APP/Contents/Resources/"
+cp -R "$ROOT/docs/soundscapes" "$APP/Contents/Resources/Library/Soundscapes"
 cp "$HERE/Info.plist" "$APP/Contents/"
 if [ -n "${STORE:-}" ]; then            # the store's app doesn't record and knows no music servers
   plutil -replace NSMicrophoneUsageDescription -string "To hear which song of your library is on in the room, after you tap the ear. Nothing is recorded." "$APP/Contents/Info.plist"

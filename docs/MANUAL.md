@@ -570,7 +570,7 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - **The window** has no title bar of its own: its buttons are above the deck's name, and it is dragged by the bar with the name.
 - **Adding music:** drop songs or folders on the window. They are copied into the music folder, sorted into `ARTIST/ALBUM` by their tags, with lyrics (`.lrc`) and
   `cover.jpg` if a folder has them. Songs that are there already are left out, and nothing in the folder is replaced.
-- **The music folder** takes the place of the SD card, with ordinary files, as in the iPhone app. At first it is *Tape Deck* in your Music folder, with 17 demo songs in it, written by AI, with covers drawn by AI; *Music › Choose the Music Folder…* takes any other.
+- **The music folder** takes the place of the SD card, with ordinary files, as in the iPhone app. At first it is *Tape Deck* in your Music folder, with 17 demo songs in it, written by AI, with covers drawn by AI, and four soundscapes; *Music › Choose the Music Folder…* takes any other.
   All music in it is in the library, whatever its folders are called, and what you add or take away in the Finder is noticed after a few seconds. Recordings go into it, and tapes into its folder `Tapes`. History, covers and the
   library's index stay in the app's private folder. A song you delete in Tape Deck is deleted from the folder, too, not put in the Trash. *Music › Show the Music Folder in the Finder* opens it.
 - **A drive or card** works too, if macOS has it in the Finder: pick a folder on it. For the card of a board that is `TapeDeck/Library`. The app says so if the drive isn't there. The board's tapes and history aren't read from it.
@@ -636,7 +636,7 @@ With a free account the app opens for 7 days. The same command again gives it 7 
 The cable is only for the first time. After that the command finds the phone over Wi-Fi, if it is unlocked and on the same network as the Mac. For dragging music without the cable, switch on
 *Show this iPhone when on Wi-Fi* once, on the phone's *General* page in the Finder.
 
-- **Demo songs:** the app comes with 17 of them, on five albums, written by AI, with covers drawn by AI. The artists and albums are invented.
+- **Demo songs:** the app comes with 17 of them, on five albums, written by AI, with covers drawn by AI. The artists and albums are invented. Four [soundscapes](#soundscapes) come with it, too: waves, steady rain, a thunderstorm and a brook.
 - **Music in:** connect the phone, pick it in the Finder, open *Files* and drag a folder of songs onto *Tape Deck*. The Files app on the phone can do it too. The songs stay ordinary files where you put
   them; the deck finds them once all have arrived. The Finder replaces a folder of the same name, so give each one its own.
   *Error -3234* means that songs are only in the cloud (OneDrive, iCloud) and not on the Mac: download the folder first, or copy it on the phone from the cloud's folder in the Files app.
