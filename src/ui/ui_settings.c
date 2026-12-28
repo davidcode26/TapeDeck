@@ -46,6 +46,9 @@ typedef struct {
 
 /* choices in display order; the value sent is values[i] */
 static const item_t k_items[] = {
+#ifdef TD_STORE                             /* only the library: nothing to record with, no radio, no music server, no history to look at */
+    { "SYNC", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
+#else
     { "RECORDING", "Microphones start the tape", TD_SET_PREREC, 2, { "When I press PAUSE", "5 s before PAUSE" }, { 0, 5 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Keep partial songs", TD_SET_KEEP_PARTIAL, 2, { "Off", "On" }, { 0, 1 } },
@@ -58,14 +61,13 @@ static const item_t k_items[] = {
 #endif
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { NULL, "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
-#ifndef TD_STORE                            /* there the first is always on, the second always off */
     { NULL, "Only my group can play my songs", TD_SET_GROUP_ONLY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Keep the server songs I play", TD_SET_KEEP_SERVED, 2, { "Off", "On" }, { 0, 1 } },
-#endif
     { "HISTORY", "Write down what I listen to", TD_SET_HISTORY, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
     { NULL, "Erase all history", ERASE, 0, { 0 }, { 0 } },
+#endif
 };
 #define N_ITEMS (sizeof k_items / sizeof k_items[0])
 
@@ -123,7 +125,9 @@ static void on_item(lv_event_t *e)
 static void on_keep(lv_event_t *e)    { (void)e; lv_obj_set_hidden(s.ask, true); }
 static void on_erase(lv_event_t *e)   { on_keep(e); td_post(TD_EVT_UI_CLEAR_HISTORY, NULL, 0); }
 static void on_back(lv_event_t *e)    { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
+#ifndef TD_STORE
 static void on_bench(lv_event_t *e)   { (void)e; td_post(TD_EVT_UI_WORKBENCH, NULL, 0); }
+#endif
 #ifdef TD_ABOUT                         /* in the apps: opens the project's page */
 void TD_ABOUT(void);
 static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT); }
@@ -239,12 +243,14 @@ static void build_ask(void)
 }
 
 /* ---- new firmware ---- */
+#ifndef TD_STORE
 static void on_update(lv_event_t *e)
 {
     (void)e;
     if (!net_on() || !net_known()) { ui_wifi_open(s.scr, true); return; }        /* first things first */
     td_post(TD_EVT_UI_UPDATE, &(bool){ false }, sizeof(bool));
 }
+#endif
 static void on_later(lv_event_t *e)   { (void)e; lv_obj_set_hidden(s.up, true); }
 static void on_install(lv_event_t *e) { (void)e; lv_obj_set_hidden(s.up, true); td_post(TD_EVT_UI_UPDATE, &(bool){ true }, sizeof(bool)); }
 
@@ -260,7 +266,7 @@ void ui_settings_update(const char *why_not)
     static const char *const trouble[] = {
         [UP_FINE] = "", [UP_NO_WIFI] = "No Wi-Fi connection", [UP_NO_ANSWER] = "Couldn't get it from GitHub. Try again", [UP_NOT_OURS] = "GitHub has nothing for this board",
         [UP_DAMAGED] = "It arrived damaged. Try again", [UP_FLASH] = "Couldn't store it. The deck stays as it was", [UP_NO_MEMORY] = "Not enough memory. Restart the deck and try again" };
-    if (!s.scr) return;
+    if (!s.scr || !s.up_btn) return;
     up_info_t i;
     char b[200];
     update_info(&i);
@@ -318,9 +324,14 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_style_border_color(back, C_AMBER3, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
+#ifdef TD_STORE
+    lv_obj_center(txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "LIBRARY"));
+#else
     { lv_obj_t *l = txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "DECK"); lv_obj_center(l); up_tape_icon(back, l); }
+#endif
     txt(bar, 108, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
 
+#ifndef TD_STORE
     lv_obj_t *wb = lv_button_create(bar);
     lv_obj_set_pos(wb, 290, 8);
     lv_obj_set_size(wb, 146, 32);
@@ -330,9 +341,10 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_style_shadow_width(wb, 0, 0);
     lv_obj_add_event_cb(wb, on_bench, LV_EVENT_CLICKED, NULL);
     lv_obj_center(txt(wb, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, LV_SYMBOL_EDIT "  WORKBENCH"));
+#endif
 #ifdef TD_ABOUT
     lv_obj_t *ab = up_button(bar, 212, 8, 72, 32, "ABOUT", NULL, on_about, NULL);
-    lv_obj_set_style_radius(ab, lv_obj_get_style_radius(wb, 0), 0);
+    lv_obj_set_style_radius(ab, lv_obj_get_style_radius(back, 0), 0);
 #endif
 
     s.list = lv_obj_create(s.scr);
@@ -385,10 +397,12 @@ lv_obj_t *ui_settings_create(void)
     dymo(s.list, y, "ABOUT"); y += HEAD;
     s.about = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
     y += 112;
+#ifndef TD_STORE                            /* the store brings its own updates */
     s.up_btn = frame_button(y, on_update, &s.up_l);
     s.up_say = txt(s.list, 24, y + 60, 432, &lv_font_montserrat_20, C_AMBER, "");
     lv_obj_set_style_text_align(s.up_say, LV_TEXT_ALIGN_CENTER, 0);
     y += 120;
+#endif
     lv_obj_t *pad = lv_obj_create(s.list);          /* scroll room below the last line */
     lv_obj_remove_style_all(pad);
     lv_obj_set_pos(pad, 0, y);

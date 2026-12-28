@@ -1657,6 +1657,9 @@ void sv_init(void)
     s_lock = xSemaphoreCreateMutex();
     nvs_handle_t h;
     size_t n = sizeof s_use;
+#ifdef TD_STORE                             /* no music server there, whatever another version saved: only the group */
+    return;
+#endif
     if (!s_lock || nvs_open("server", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_blob(h, "use", &s_use, &n) != ESP_OK || n != sizeof s_use) memset(&s_use, 0, sizeof s_use);
     s_use.name[sizeof s_use.name - 1] = s_use.s.url[sizeof s_use.s.url - 1] = s_use.s.user[sizeof s_use.s.user - 1] = s_use.s.pass[sizeof s_use.s.pass - 1] = s_use.s.udn[sizeof s_use.s.udn - 1] = 0;

@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs the deck's real screen code on this computer: taps and swipes with a pretended finger, checks what happens, and
 # leaves a picture of each screen to look at. macOS and Linux; needs a C compiler and python3.
-# WIDE=904: with the longer screen of a phone.
+# WIDE=904: with the longer screen of a phone. STORE=1: the apps for the App Store, which have only the library (TD_STORE).
 # LVGL comes from the firmware's build (managed_components), or from the folder in $LVGL.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 OUT=${TMPDIR:-/tmp}
-OUT=${OUT%/}/tapedeck-ui-test${WIDE:+-$WIDE}
+OUT=${OUT%/}/tapedeck-ui-test${WIDE:+-$WIDE}${STORE:+-store}
 LVGL=${LVGL:-$ROOT/managed_components/lvgl__lvgl}
 CC=${CC:-cc}
 [ -f "$LVGL/lvgl.h" ] || { echo "LVGL isn't at $LVGL. Build the firmware once, or: export LVGL=\$(python3 tools/libs/fetch.py)" >&2; exit 1; }
@@ -33,7 +33,7 @@ rm -rf "$OUT/pictures" "$OUT/run" "$OUT/o" && mkdir -p "$OUT/pictures" "$OUT/run
 sed -e '/^ONLY IN THE FIRMWARE/,$d' -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' "$ROOT/NOTICE" > "$OUT/o/td_notice.h"      # as mac/headers.sh does
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
-exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${WIDE:+-DTD_ANY_WIDTH=$WIDE -DTD_VOCALS} -DTD_ROOT='"card"' \\
+exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${STORE:+-DTD_STORE} ${WIDE:+-DTD_ANY_WIDTH=$WIDE -DTD_VOCALS} -DTD_ROOT='"card"' \\
   -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/minimdns/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
 EOF
 chmod +x "$OUT/cc"
@@ -53,17 +53,19 @@ run() # test_$1.c, $2.c for what is called and not needed, and the objects
 set --
 for f in ui_cassette ui_details ui_glide ui_lyrics ui_next ui_parts ui_stripes ui_text ui_marker_15 ui_marker_17 ui_marker_22 ui_marker_28 ui_marker_40 artwork stripes lyrics; do set -- "$@" "$OUT/o/$f.o"; done
 TESTS="case words"; PAGES="deck song find history settings radio workbench"
+[ -z "${STORE:-}" ] || { TESTS=; PAGES=store; }
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
-(rc=0; run glide "" "$OUT/o/ui_glide.o" > "$OUT/run/glide.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/glide.rc") &
+GLIDE=glide; [ -z "${STORE:-}" ] || GLIDE=
+[ -z "$GLIDE" ] || (rc=0; run glide "" "$OUT/o/ui_glide.o" > "$OUT/run/glide.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/glide.rc") &
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
-if [ "$(uname)" = Darwin ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
+if [ "$(uname)" = Darwin ] && [ -z "${STORE:-}" ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
   (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/path_names.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
      mkdir -p "$OUT/run/extras" && "$OUT/run/test_extras" "$OUT/run/extras" "$HERE/covers"; } > "$OUT/run/extras.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/extras.rc") &
   LAST=extras
 fi
 wait
 bad=0
-for t in $TESTS glide $PAGES ${LAST:-}; do
+for t in $TESTS $GLIDE $PAGES ${LAST:-}; do
   grep -v "songs (.* read, " "$OUT/run/$t.log" || true
   [ ! -f "$OUT/run/$t/fail.ppm" ] || mv "$OUT/run/$t/fail.ppm" "$OUT/pictures/fail_$t.ppm"
   [ "$(cat "$OUT/run/$t.rc")" = 0 ] || { grep -q "^$t: FAILED" "$OUT/run/$t.log" || echo "$t: FAILED, stopped early"; bad=1; }

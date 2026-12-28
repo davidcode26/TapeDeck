@@ -268,6 +268,11 @@ static void say_if_waiting(void)
 
 static void tune(const station_t *s)
 {
+#ifdef TD_STORE                             /* Siri may still know a station that another version saved */
+    (void)s;
+    ui_flash("This version has no radio");
+    return;
+#endif
     enter_play();
     end_radio_tape();
     s_told = false;
@@ -379,11 +384,18 @@ static bool     s_room_up, s_room_quiet;            /* quiet: nobody tapped, so 
 static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on the tape that is in; the one the deck offers searches for while it is stopped */
 
 /* PLAY with nothing chosen: the station, or the song and spot, from last time */
+#ifdef TD_STORE
+#define NO_SONGS "No songs yet: import some in SETTINGS"
+#else
+#define NO_SONGS "No songs yet: record some first"
+#endif
 static void play_resume(void)
 {
+#ifndef TD_STORE                            /* no radio there, whatever another version left */
     static station_t st;
     if (app_station_get(&st)) { tune(&st); return; }
-    if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_flash("No songs yet: record some first"); return; }
+#endif
+    if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_flash(NO_SONGS); return; }
     deck_resume_t r;
     app_resume_get(&r);
     uint32_t id = s_last_id, ms = 0;
@@ -397,7 +409,7 @@ static void play_from_at(uint32_t id, uint32_t start_ms)
 {
     enter_play();
     end_radio_tape();
-    if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : "No songs yet: record some first"); return; }
+    if (!library_count()) { ui_flash(s_scanning ? "Still reading the card…" : NO_SONGS); return; }
     if (id == LIB_NONE || !library_in(id)) {
         lib_track_t t;
         id = library_at(0, &t) ? t.id : 0;
@@ -667,17 +679,22 @@ static void start_tape(void)
 
 /* ---- timed lyrics from the internet ---- */
 /* The user's own .lrc file is never replaced, so with one there is nothing to look for */
-static ui_find_t words_find_state(uint32_t id, bool timed)
+static ui_find_t words_can_find(uint32_t id, bool timed)
 {
-#ifdef TD_STORE                             /* nor look for lyrics on the internet: those come from the songs, files beside them, and the group */
-    (void)id;
-    (void)timed;
-    return FIND_CANT;
-#else
     char song[LIB_PATH_MAX];
     library_path(id, song);
     if (timed || (!library_served(id) && lyrics_beside(song))) return FIND_CANT;
     return words_busy(song) ? FIND_BUSY : FIND_CAN;
+}
+/* For the buttons. The apps for the App Store have none for it: there only the ear looks for them, for the song it hears */
+static ui_find_t words_find_state(uint32_t id, bool timed)
+{
+#ifdef TD_STORE
+    (void)id;
+    (void)timed;
+    return FIND_CANT;
+#else
+    return words_can_find(id, timed);
 #endif
 }
 
@@ -770,7 +787,7 @@ static void room_finds(uint32_t id)
     s_room_asked[s_room_asked[0] != LIB_NONE] = id;
     const bool have = near_load(id, &w), timed = have && w.timed;
     if (have) lyrics_free(&w);
-    if (timed || !library_get(id, &t) || (t.served && !library_lent(id)) || words_find_state(id, false) != FIND_CAN) return;
+    if (timed || !library_get(id, &t) || (t.served && !library_lent(id)) || words_can_find(id, false) != FIND_CAN) return;
     s_room_quiet = true;
     find_words_of(&t, true);
 }
@@ -830,6 +847,9 @@ static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
     const cover_t c = t.has_art ? COVER_HERE : cover_find(&t, &img, &len);
     free(img);
     if (c == COVER_HERE) { *text = t.has_art ? "In the file" : t.served ? NULL : "Beside the song"; return FIND_CANT; }
+#ifdef TD_STORE                             /* covers come with the songs there, or from the group: none is looked for */
+    return FIND_CANT;
+#endif
     if (t.from == FROM_RADIO && (!t.artist[0] || !strcmp(t.artist, t.album))) { *text = "None. The station didn't say which song it is"; return FIND_CANT; }
     if (t.from != FROM_RADIO && (!t.album[0] || !strcasecmp(t.album, "Unknown Album"))) { *text = "None. It can be looked for if the album has a name"; return FIND_CANT; }
     if (!t.served && t.from != FROM_RADIO && !library_own_folder(id, artists)) *artists = false;      /* only that artist's songs get it then */
@@ -978,6 +998,9 @@ static void on_key(const td_key_event_t *k)
     if (k->key != TD_KEY_VOL_UP && k->key != TD_KEY_VOL_DOWN) ui_notice(NULL);
     switch (k->key) {
     case TD_KEY_REC:
+#ifdef TD_STORE                             /* nothing records there */
+        break;
+#endif
         if (radio) { start_radio_tape(); break; }
         if (recorder_full() && (play || st == DECK_STOPPED || st == DECK_REC_STANDBY)) { card_full(); break; }
         if (play) go(DECK_STOPPED);

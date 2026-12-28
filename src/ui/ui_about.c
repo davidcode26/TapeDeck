@@ -28,6 +28,24 @@ static int para(lv_obj_t *p, int y, const char *head, const char *text)
     return y + 20 + lv_obj_get_height(l) + 16;
 }
 
+#ifdef TD_STORE
+/* NOTICE is about the boards and the full apps, too. What it says of those isn't for this one: "(Only in the apps; ...)" goes, and on the iPhone
+ * the paragraph of what only the Mac app has. false: leave it out */
+static bool for_store(char *b)
+{
+    if (!strncmp(b, "PARTS BY OTHERS", 15)) strcpy(b, "PARTS BY OTHERS");
+#ifdef TD_PLAIN_FILES
+    if (strstr(b, "(Not in the iPhone app.)")) return false;
+#endif
+    static const char *const cut[] = { " (Only in the apps", " (Not in the iPhone app.)" };
+    for (int i = 0; i < 2; i++) {
+        char *from = strstr(b, cut[i]), *to = from ? strchr(from, ')') : NULL;
+        if (to) memmove(from, to + 1, strlen(to + 1) + 1);
+    }
+    return true;
+}
+#endif
+
 /* Each paragraph is a label, so that only those in view are drawn; its lines are joined, but for lists */
 static int notice(lv_obj_t *p, int y)
 {
@@ -44,6 +62,9 @@ static int notice(lv_obj_t *p, int y)
         b[k] = 0;
         s += n;
         while (*s == '\n') s++;
+#ifdef TD_STORE
+        if (!for_store(b)) continue;
+#endif
         lv_obj_t *l = up_text(p, (UI_UP_W - WIDE) / 2, y, 0, &lv_font_montserrat_14, C_MUTED, "");
         lv_label_set_text(l, b);                /* up_text cuts what is this long */
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
@@ -74,13 +95,22 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void))
     lv_obj_set_scrollbar_mode(page, LV_SCROLLBAR_MODE_ON);
     lv_obj_set_scroll_dir(page, LV_DIR_VER);
     int y = 18;
-    y = para(page, y, "WHAT IT DOES", "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
-#ifndef TD_STORE
+    y = para(page, y, "WHAT IT DOES", 
+#ifdef TD_STORE
+                                      "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room, with its lyrics in time.");
+#else
+                                      "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
                                       "and from internet radio, "
-#endif
                                       "shows lyrics in time, and tells you which song of your library is on in the room.");
+#endif
+#ifdef TD_STORE
+    y = para(page, y, "LYRICS", "When the ear knows a song that has no timed lyrics, Tape Deck asks LRCLIB (lrclib.net) for them, a free collection that people "
+                                "put together. LRCLIB is told the song's title, artist and length, and nothing else.");
+    y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub.");
+#else
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub, for the Mac and the iPhone. The same code is made for a pocket cassette deck, too, that you can put "
                                              "together yourself from a small touch-screen board. That one hasn't run on a real board yet.");
+#endif
     up_button(page, (UI_UP_W - WIDE) / 2, y + 4, WIDE, 48, "OPEN  " ABOUT_PAGE, NULL, on_github, NULL);
     y += 72;
     if (k_notice[0]) {

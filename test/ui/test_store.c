@@ -1,0 +1,48 @@
+/* The apps for the App Store (TD_STORE): only the library, with the settings where the deck's key is, and few of those. */
+#include "pages.h"
+#include "ui/ui_about.h"
+
+static void opened(void) {}
+
+static bool row(const char *text)
+{
+    lv_obj_t *list = lv_obj_get_child(lv_screen_active(), 1);
+    for (int y = 0; y < 3000; y += 80) {
+        lv_obj_scroll_to_y(list, y, LV_ANIM_OFF); run(50);
+        if (sees(text)) return true;
+    }
+    return false;
+}
+
+int main(void)
+{
+    start();
+    ui_show_find(); run(600); OK(sees("SETTINGS") && sees("ADD") && !sees("DECK")); shot("store_library");
+    /* whatever wants another page stays here */
+    ui_show_deck_anim(); ui_show_deck(); ui_show_radio(); ui_show_workbench(); ui_show_history(); ui_show_inputs(); ui_show_levels(); run(600);
+    OK(sees("ADD") && !ui_deck_visible()); shot("store_stays");
+    s_last = -1; tap_text("SETTINGS"); OK(posted(TD_EVT_UI_SETTINGS));
+    ui_settings_info("1204 songs in the library\nThe music takes 5.8 GB\n58.0 GB free of 64.0 GB", "Tape Deck 0.1 on the iPhone");
+    ui_show_settings(); run(600); shot("store_settings");
+    OK(sees("LIBRARY") && sees("Tape Deck group") && !sees("WORKBENCH") && !sees("Music server") && !sees("Microphones start the tape") && !sees("Phones and speakers"));
+    OK(row("REBUILD") && !row("Erase") && !row("CHECK FOR UPDATE") && !row("Clock")); shot("store_settings_end");
+    lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 0, LV_ANIM_OFF); run(100);
+    tap_text("Tape Deck group"); run(400); OK(sees("BACK")); shot("store_group"); tap_text("BACK"); run(300);
+    /* what it says of itself: nothing of the deck, the boards or the full apps */
+    ui_about_open(lv_screen_active(), opened); run(300); shot("store_about");
+    OK(sees("LRCLIB") && sees("open source") && !sees("cassette deck does") && !sees("touch-screen board"));
+    lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));
+    while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);
+    bool lvgl = false, clap = false;
+    for (int i = 0; i < 80 && lv_obj_get_scroll_bottom(page) > 0; i++) {
+        lv_obj_scroll_by(page, 0, -300, LV_ANIM_OFF); run(50);
+        if (i == 1) shot("store_licenses");
+        lvgl |= sees("LVGL"); clap |= sees("CLAP");
+        OK(!sees("Only in the apps") && !sees("IN THE FIRMWARE") && !sees("iPhone app"));
+    }
+    OK(lvgl && clap);
+    tap_text("BACK"); run(300);
+    s_last = -1; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK));
+    ui_show_deck_anim(); run(600); OK(sees("ADD"));
+    return done("store");
+}

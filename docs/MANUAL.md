@@ -592,7 +592,14 @@ microphone and the local network, after a rebuild perhaps again. Of your files i
 - **Not in it:** the deck's own Bluetooth, so no phone can play to it, and USB. AAC, Apple Lossless and MP3 are done by the Mac's codecs, Opus by libopus and Ogg Vorbis by libvorbis, as Espressif's run only on its
   chips. Memory limits, speed and task priorities aren't the board's either.
 
-`sh mac/build.sh store` leaves out what isn't meant for the App Store: recording internet radio, looking for lyrics online, keeping the server songs you play, and letting music players outside your group play your songs. `sh ios/build.sh store` does the same for the iPhone. **Neither app is in the store yet.**
+`sh mac/build.sh store` builds the simple version that is meant for the App Store, and `sh ios/build.sh store` does the same for the iPhone. **Neither app is in the store yet.** It has only the **LIBRARY**:
+
+- It opens there and stays there. Where **DECK** is, it has **SETTINGS**, and those are few: the Tape Deck group, the storage with **REBUILD LIBRARY** and the import, and **ABOUT**.
+- It plays, listens to your songs to find their parts and what they sound like, hears with the ear which song is on in the room, and shares what it knows with the other devices of your group.
+- **Not in it:** the deck with its cassette, recording of any kind, the radio, music servers, the workbench, the history's pages, the clock, and looking for covers on the internet. Music players outside your group can't play your songs.
+- **Lyrics** are looked for on LRCLIB only by the ear, for the song it hears. There is no **FIND LYRICS**.
+
+In the code all of that is behind `TD_STORE`. `STORE=1 sh test/ui/run.sh` tries its screens.
 
 `SAN=address sh mac/build.sh` and `SAN=thread sh mac/build.sh` build it with a sanitizer. `mac/click.py` works it by a script and takes pictures.
 

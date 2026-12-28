@@ -1249,6 +1249,10 @@ esp_err_t ui_init(void)
 
 void ui_show_deck(void)
 {
+#ifdef TD_STORE
+    ui_show_find();
+    return;
+#endif
     board_display_lock(0);
     ui_radio_close();
     go(u.scr_deck);
@@ -1355,6 +1359,9 @@ void ui_set_codec(const td_codec_info_t *c)
 
 bool ui_deck_visible(void)
 {
+#ifdef TD_STORE
+    return false;
+#endif
     board_display_lock(0);
     const bool y = lv_screen_active() == u.scr_deck;
     board_display_unlock();
@@ -1427,6 +1434,9 @@ void ui_notice(const char *msg)
 /* ---- radio ---- */
 void ui_show_radio(void)
 {
+#ifdef TD_STORE
+    return;
+#endif
     board_display_lock(0);
     go(u.scr_deck);
     ui_radio_open(u.scr_deck);
@@ -1485,6 +1495,7 @@ void ui_flash_saved(const char *msg, uint32_t id)
 }
 
 /* ---- play side -------------------------------------------------------------------------- */
+/* TD_STORE, the apps for the App Store: only the library. The deck, the radio, the inputs, the workbench and the history are never shown */
 void ui_show_find(void)
 {
     board_display_lock(0);
@@ -1497,6 +1508,10 @@ void ui_show_find(void)
 
 void ui_show_deck_anim(void)
 {
+#ifdef TD_STORE
+    ui_show_find();
+    return;
+#endif
     board_display_lock(0);
     ui_radio_close();
     go(u.scr_deck);
@@ -1697,6 +1712,9 @@ void ui_set_monitor(monitor_t m)
 
 void ui_show_inputs(void)
 {
+#ifdef TD_STORE
+    return;
+#endif
     board_display_lock(0);
     ui_inputs_open();
     go(u.scr_inputs);
@@ -1714,6 +1732,9 @@ void ui_inputs_changed(void)
 
 void ui_show_workbench(void)
 {
+#ifdef TD_STORE
+    return;
+#endif
     board_display_lock(0);
     ui_workbench_open();
     go(u.scr_bench);
@@ -1763,6 +1784,9 @@ void ui_pick_speaker(const td_peer_t *p, int n)
 
 void ui_show_levels(void)
 {
+#ifdef TD_STORE
+    return;
+#endif
     board_display_lock(0);
     ui_devices_levels(u.scr_deck);
     board_display_unlock();
@@ -1898,6 +1922,9 @@ void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms)
 
 void ui_show_history(void)
 {
+#ifdef TD_STORE
+    return;
+#endif
     board_display_lock(0);
     ui_history_refresh();
     ui_history_open(lv_screen_active() == u.scr_find);

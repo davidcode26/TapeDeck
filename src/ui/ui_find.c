@@ -2055,7 +2055,11 @@ static void on_back(lv_event_t *e)
     }
 }
 static void on_fresh(lv_event_t *e) { search(NULL, 0, 0); on_add(e); }          /* a new one begins with its first filter */
+#ifdef TD_STORE                             /* there is no deck to go to: the settings are where its key is */
+static void on_settings(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_SETTINGS, NULL, 0); }
+#else
 static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
+#endif
 
 /* ---- the filters over the list ---- */
 static bool rests(void) { return !s.playing && !s.waits; }
@@ -2764,7 +2768,11 @@ lv_obj_t *ui_find_create(void)
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     lv_obj_t *l;
+#ifdef TD_STORE
+    up_button(b, 8, 4, 104, 40, "SETTINGS", &l, on_settings, NULL);
+#else
     up_tape_icon(up_button(b, 8, 4, 104, 40, "DECK", &l, on_deck, NULL), l);
+#endif
     s.back = up_button(b, 118, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
     lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
     lv_obj_t *undo = lv_image_create(s.back);
