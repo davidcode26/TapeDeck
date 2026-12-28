@@ -43,7 +43,7 @@ void      board_display_tick(bool on);                 /* the clock LVGL runs by
 /* For light sleep: */
 int       board_touch_int(void);                       /* the pin that shows a touch, -1: none */
 void      board_touch_sleep(bool on);
-#define BOARD_SD_FILES 12        /* open at once through fopen (audiofiles/bigfile doesn't count); a tape needs 2, the rest is for whoever works beside it */
+#define BOARD_SD_FILES 13        /* open at once through fopen (audiofiles/bigfile doesn't count); a tape needs 2, the rest is for whoever works beside it */
 bool      board_sd_sleep(bool on);                     /* unmounts and switches off. on: false = it stays; off: false = no card any more */
 
 esp_err_t board_sd_mount(void);                        /* at BOARD_SD_ROOT; never formats */

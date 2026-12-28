@@ -806,6 +806,24 @@ static bool credited(finder_t *f, const char *name, uint8_t *in)
     free(list);
     return ok;
 }
+/* All titles, or all paths, are read as they stand in their tables, from first to last: asking for each song's by itself reads a piece of a table
+ * for nearly every song. Those the tables don't have yet are few, and are asked for after that */
+typedef struct { finder_t *f; col_t *c; const char *v; bool in; uint8_t *seen; } all_t;
+static bool seen_at(const all_t *a, uint32_t p) { return a->seen[p / 8] >> p % 8 & 1; }
+static uint32_t all_at(all_t *a, uint32_t id)
+{
+    const uint32_t p = place(a->f, id);
+    if (p == LIB_NONE || p >= a->f->n) return LIB_NONE;
+    a->seen[p / 8] |= (uint8_t)(1 << p % 8);
+    return p;
+}
+static void all_title(void *arg, uint32_t id, const char *title) { all_t *a = arg; const uint32_t p = all_at(a, id); if (p != LIB_NONE) a->c->in[p] |= search_same(title, a->v); }
+static void all_path(void *arg, uint32_t id, const char *path)
+{
+    all_t *a = arg;
+    const uint32_t p = all_at(a, id);
+    if (p != LIB_NONE) a->c->in[p] |= search_path(search_path_own(path, a->f->root), a->v, a->in) != 0;
+}
 static bool fill(finder_t *f, const find_term_t *t, col_t *c)
 {
     char v[300];
@@ -857,22 +875,27 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
             break;
         case FK_TITLE: {
             char title[LIB_TITLE_MAX];
+            all_t a = { .f = f, .c = c, .v = v, .seen = calloc(f->n / 8 + 1, 1) };
+            if (!a.seen) return false;
             library_reading(true);
-            for (uint32_t i = 0; i < f->n; i++) { if (i % 256 == 255 && !on(f)) break; c->in[i] |= search_same(library_title(get(f->id, i), title), v); }
+            library_titles(all_title, &a);
+            for (uint32_t i = 0; i < f->n; i++) { if (i % 256 == 255 && !on(f)) break; if (!seen_at(&a, i)) all_title(&a, get(f->id, i), library_title(get(f->id, i), title)); }
             library_reading(false);
+            free(a.seen);
             break;
         }
         case FK_PATH: {                                      /* from the card's root on: what that is called isn't theirs */
             char path[LIB_PATH_MAX], want[LIB_PATH_MAX];
             const bool in = *v && v[strlen(v) - 1] == '/';
             text_plain(want, sizeof want, v);
+            if (!*want) break;
+            all_t a = { .f = f, .c = c, .v = want, .in = in, .seen = calloc(f->n / 8 + 1, 1) };
+            if (!a.seen) return false;
             library_reading(true);
-            for (uint32_t i = 0; *want && i < f->n; i++) {
-                if (i % 256 == 255 && !on(f)) break;
-                library_path(get(f->id, i), path);
-                c->in[i] |= search_path(search_path_own(path, f->root), want, in) != 0;
-            }
+            library_paths(all_path, &a);
+            for (uint32_t i = 0; i < f->n; i++) { if (i % 256 == 255 && !on(f)) break; if (!seen_at(&a, i)) all_path(&a, get(f->id, i), library_path(get(f->id, i), path)); }
             library_reading(false);
+            free(a.seen);
             break;
         }
         case FK_COPY: for (uint32_t i = 0; f->copies && i < f->n; i++) c->in[i] |= f->copies[i] > 1; break;
@@ -1604,8 +1627,6 @@ static void count_about(void *ctx, int k, const uint8_t *col)
         if (a->in[i]) a->n[k] += a->usual ? 1 : 0;
     }
 }
-typedef struct { uint32_t row; uint8_t v[TAGS]; } one_t;
-static void take_one(void *ctx, int k, const uint8_t *col) { one_t *o = ctx; o->v[k] = col[o->row]; }
 typedef struct { uint32_t n; int k; } most_t;
 static int most_first(const void *a, const void *b) { const most_t *x = a, *y = b; return x->n != y->n ? (x->n > y->n ? -1 : 1) : x->k - y->k; }
 static find_kind_t kind_of(int tag, const char **rest)
@@ -1665,17 +1686,13 @@ find_term_t *finder_about(finder_t *f, uint32_t song, const find_term_t *t, int 
         char year[8];
         snprintf(year, sizeof year, "%u", library_year(song));
         if (*year != '0' && (out[o].text = strdup(year))) out[o++].kind = FK_YEAR;
-        one_t *one = calloc(1, sizeof *one);
-        if (one && f->fits && p != LIB_NONE && (one->row = get(f->row, p)) != LIB_NONE && fits_look_read(f->fits, tag, TAGS, take_one, one)) {
-            for (int k = 0; k < TAGS; k++) if (one->v[k] & TAG_FITS) m[e++] = (most_t){ one->v[k] & 0x7f, k };
-        } else if (f->fits && (f->sounds || (f->sounds = sounds_look(f->root)))) {     /* listened to just now: it isn't in the tables yet */
+        if (f->fits && (f->sounds || (f->sounds = sounds_look(f->root)))) {     /* from its own record, as fits.c does it: of the tables that would be all */
             uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL), v[TAGS];
             const tag_facts_t says = { genre, library_text(song, LIB_ALBUM), library_text(song, LIB_ARTIST) };
             if (rec && tags_of(rec, &says, v))
                 for (int k = 0; k < TAGS; k++) if (v[k] & TAG_FITS) m[e++] = (most_t){ v[k] & 0x7f, k };
             free(rec);
         }
-        free(one);
     } else if (ok) {
         set_t s;
         ok = through(f, t, n, &s);

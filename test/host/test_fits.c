@@ -1,5 +1,6 @@
 /* What songs sound like, kept by several devices, and the tables of which songs fit which tags: new songs, other genres, songs that went, a record
  * cut short by the power, damaged files. The songs are made of the tags' own directions, so what they should fit is known */
+#include "shape.h"
 #include "lib/fits.h"
 #include "lib/library.h"
 #include "lib/sounds.h"
@@ -62,6 +63,11 @@ int main(int argc, char **argv)
     sounds_close(); OK(sounds_open(at(0, "")) && sounds_count() == 21); r = sounds_get(file_of(4), TAG_MODEL); OK(r && !memcmp(r, q, n)); free(r); OK(sounds_has(77, TAG_MODEL, &none) && none); sounds_close();
     /* the power goes while one is written: after any number of bytes. The ones before and after it stay */
     const long whole = size_of(at(0, "/Sync/dev-0/sounds.rec"));
+    {   /* the one that says there was nothing to be heard in song 77, as other devices know it: a head of 32 bytes, and nothing after it */
+        static const uint8_t was[] = { 'S', 'N', 'D', '2', 5, 0, 0, 0, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, TAG_MODEL & 255, TAG_MODEL >> 8, 0, 0 };
+        FILE *f = fopen(at(0, "/Sync/dev-0/sounds.rec"), "rb"); OK(f); uint8_t *b = malloc((size_t)whole); OK(fread(b, 1, (size_t)whole, f) == (size_t)whole); fclose(f);
+        bool is = false; for (long i = 0; i + 32 <= whole; i++) is |= !memcmp(b + i, was, sizeof was); OK(is); OK(!memcmp(b, "SND2", 4)); free(b);
+    }
     for (long cut = whole + 1; cut < whole + 32 + (long)n; cut += cut < whole + 40 ? 1 : 97) {
         OK(sounds_open(at(0, "")) && sounds_add(500, 1, TAG_MODEL, q, n)); sounds_close(); OK(!truncate(at(0, "/Sync/dev-0/sounds.rec"), cut));
         OK(sounds_open(at(0, "")) && sounds_count() == 21 && !sounds_has(500, TAG_MODEL, NULL)); OK(sounds_add(501, 1, TAG_MODEL, q, n) && sounds_add(502, 1, TAG_MODEL, q, n)); sounds_close();

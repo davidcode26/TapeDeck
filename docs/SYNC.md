@@ -545,6 +545,17 @@ A group is a name and a long random **group key**. Whoever has the key belongs t
 - **One pairing for each device**, not for each pair of them: any member can then wake and talk to all boards.
 - **Leaving:** taking a lost device out means a new key for the others.
 
+### The protocol is fixed
+
+An app with it is in the App Store, so devices with **version 1** will be around for years. What they say to each other, and the files they pass on, stay as they are. The host tests fail if a byte changes: `test_protocol` replays a whole meeting written down in `test/host/protocol_v1.txt`, from either end, with what goes over Bluetooth and what is made of the group's code; `test/host/shape.h` has what a line of each file looks like. **Don't make those anew to get a test to pass.**
+
+- **Its version** is in the first four bytes of each connection, `TDG1`. Records of what songs sound like begin with `SND2`, and say which model made them. The other files have no number: there the name of the file is the version.
+- **Something new to ask for** is a new word. An older device answers `?` to words it doesn't know, and whoever asks takes that as "it has none". That is how lyrics, the time and *who has what* came in.
+- **Something new to pass on** is a file with a new name. An older device leaves out names it doesn't know. It doesn't pass them on either.
+- **A line in an existing file** keeps its columns, their order and their meaning. If something else is to be in it, that is a new file, and the old one goes on being written.
+- **If the pieces themselves have to change** (sealing, lengths, the first bytes), that is `TDG2`. A device that knows it still answers `TDG1`, and asks with it when the other one hangs up on `TDG2`: version 1 hangs up on everything else without a word, so it can't say that it is older.
+- **What isn't part of it:** the tables in `Tables/`. Each device makes its own from those files, so they may change with any version.
+
 ### In the field: a board makes its own Wi-Fi (built, not tried)
 
 Without a router or the internet, a board can be the network the others meet on.

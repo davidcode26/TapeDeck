@@ -1,4 +1,5 @@
 /* The listening history:  test_history DIR  (TZ must be UTC) */
+#include "shape.h"
 #include "lib/history.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -186,6 +187,8 @@ int main(int argc, char **argv)
 
     /* a line cut off by a power failure costs only itself; a clock put back still sorts */
     snprintf(p, sizeof p, "%s/Sync/kitchen-3f2a/2027-02.tsv", root);
+    CHECK(SHAPE(p, "(" SHAPE_DAY "|@\t[0-9]+)\t(played|recorded|added|played\\+recorded)\t[0-9]+(\t" SHAPE_TEXT "){7}\t[0-9]+"));
+    CHECK(SHAPE(p, ".*\tplayed\t200\tA\tBjörk\tPost card\tLibrary/A\\.mp3\t.*\t200", ".*\tplayed\t.*", ".*\trecorded\t.*\tTaped\tRadio\t.*/elsewhere/x\\.m4a\t.*"));
     FILE *f = fopen(p, "ab");
     fputs("2027-02-14\t13:0", f);
     fclose(f);

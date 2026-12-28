@@ -1,4 +1,5 @@
 /* The tapes of a group (lib/tapes): devices as folders, each with its own few songs, that copy each other's files as net/share does. */
+#include "shape.h"
 #include "lib/library.h"
 #include "lib/playlist.h"
 #include "songid/song_id.h"
@@ -271,6 +272,8 @@ static void trouble(void)
     look(0);
     /* broken off after every so many bytes: only whole tapes come, and in the end all */
     const long all = logs(0);
+    { char p[400]; snprintf(p, sizeof p, "%s/%s/Sync/%s/tapes.tsv", s_base, DEV[0], DEV[0]);
+      OK(SHAPE(p, "tape\t" SHAPE_ID "\t" SHAPE_ID "\t" SHAPE_ID "\t[0-9]+\t[0-9]+\t(07)?\t" SHAPE_TEXT "\t" SHAPE_ID "\tT[0-5]", "song\t(-|" SHAPE_UUID ")\t[0-9]+\t.* - .*")); }
     for (long m = 1; m < all; m += 37) {
         char b[400]; snprintf(b, sizeof b, "%s/%s/Sync/%s/tapes.tsv", s_base, DEV[1], DEV[0]);
         remove(b); take(1, 0, m); look(1);

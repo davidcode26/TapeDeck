@@ -27,6 +27,7 @@ uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { const 
 const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? k / 10 == 196 ? "" : ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
 void library_titles(void (*on)(void *, uint32_t, const char *), void *arg) { for (uint32_t k = 0; k < N; k += 2) on(arg, k + FIRST, s_title[k]); }      /* the others one by one */
 const char *library_title(uint32_t id, char *out) { return strcpy(out, s_title[id - FIRST]); }
+void library_paths(void (*on)(void *, uint32_t, const char *), void *arg) { char p[LIB_PATH_MAX]; for (uint32_t k = 0; k < N; k += 2) on(arg, k + FIRST, library_path(k + FIRST, p)); }
 const char *library_path(uint32_t id, char *out)              /* the first 100 on compilations, one folder of them with an accent of its own */
 {
     const int k = (int)id - FIRST;

@@ -1,5 +1,6 @@
 /* Two Tape Decks of a group: one gives out its songs (server/own.c), the other has them in its library and fetches one to play
  * (server/decks.c). Each is a process of its own with a card of its own; the connection breaks off, lies, is slow, and goes away. */
+#include "shape.h"
 #include "app/app_events.h"
 #include "audiofiles/media_read.h"
 #include "audiofiles/ogg_opus_writer.h"
@@ -277,11 +278,12 @@ static void write_c(void)                     /* writes down what it has */
     open_library();
     CHECK(!decks_written()); decks_write();
     CHECK(decks_written() && decks_own() == 1 && lines(HAVE_C, "\t") == 32);
+    CHECK(SHAPE(HAVE_C, SHAPE_UUID "\t" SHAPE_ID "\t[0-9]+\t[0-9]+\twav\t[0-9]+\t(On both|Goes away|See [0-9]+)\t(Both|Cee)\t(Shared|First)\t" SHAPE_TEXT));
     decks_write(); CHECK(decks_own() == 1 && lines(HAVE_C, "\t") == 32);        /* nothing new */
     CHECK(remove(TD_LIB_DIR "/Cee/First/Goes away.wav") == 0); song_file("Cee", "Second", "Came later", 4);
     add_to(HAVE_C, "torn off");
     CHECK(library_scan(NULL) == 0); decks_write();
-    CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 34 && lines(HAVE_C, "-\t") == 1 && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
+    CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 34 && lines(HAVE_C, "-\t") == 1 && SHAPE(HAVE_C, SHAPE_UUID "(\t" SHAPE_TEXT "){9}", "-\t" SHAPE_UUID, "torn off") && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
     decks_write(); CHECK(decks_own() == 2);
 }
 static void read_d(void)                      /* has never met it: the file came from a third one */

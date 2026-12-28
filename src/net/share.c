@@ -260,7 +260,7 @@ share_end_t share_answer(share_t *s, const share_io_t *io, const uint8_t key[SEA
     s->io = *io;
     s->in = s->out = 0;
     if (!io->read(io->arg, hello, sizeof hello)) return SHARE_BROKE_OFF;
-    if (memcmp(hello, "TDG1", 4)) return SHARE_STRANGER;
+    if (memcmp(hello, "TDG1", 4)) return SHARE_STRANGER;      /* version 1, which the App Store has: docs/SYNC.md, "The protocol is fixed". A newer one goes on answering it */
     io->random(mine, sizeof mine);
     seal_derive(k, key, hello + 4);
     seal_derive(s->key, k, mine);

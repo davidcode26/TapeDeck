@@ -1,5 +1,7 @@
 /* Covers and lyrics between two Tape Decks, each a program of its own with real songs. The asker (deck-0002) meets the other again and
  * again; sometimes it breaks off, or a byte is changed:  test_extras DIR COVERS [SEED] */
+#include "../host/shape.h"
+#include "lib/device.h"
 #include "lib/artwork.h"
 #include "lib/cover.h"
 #include "lib/extras.h"
@@ -229,6 +231,7 @@ int main(int argc, char **argv)
         CHECK(extras_place(far, false, to) && !strcmp(to, known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".jpg")));
         put_file(to, s_big, s_nbig); CHECK(library_get(far, k) && cover_load(k, &img, &len)); free(img);
         const uint32_t was = extras_own(); extras_found(far, true); CHECK(extras_own() != was);
+        char d[300], mine[320]; CHECK(device_dir(s_root, d, sizeof d)); snprintf(mine, sizeof mine, "%s/extras.tsv", d); CHECK(SHAPE(mine, SHAPE_UUID "\t(words|cover)"));
         extras_want_t w = { .track = "3f5fc00f-76c8-5b15-b434-eab50058e178", .words = true, .timed = true };
         uint8_t *b = extras_give(&w, &len); CHECK(b && lyrics_stamped((char *)b)); free(b);
         CHECK(!extras_keep_words(LIB_NONE, TIMED));

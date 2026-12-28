@@ -85,3 +85,6 @@ copy of FatFs (described in its `ff.h`): a listing gives one for each item, a pa
 its handle without any looking. A handle holds until a name comes into its folder or leaves it; after that it is refused, and a listing under
 way ends with an error. The deck's look through the card uses them, and begins anew when that happens. `tools/mocklib/make_card.sh` checks all
 of it on every image it makes, for exFAT and FAT32, and `SCAN=1` measures it.
+
+What a look finds it writes to `Tables/walk.tbl`, in the order it came to it, which is the card's own. The next look is held against that row by
+row, so a file that hasn't changed costs no look into the library's other tables. `SCAN=1` measures both: a look without that table, and one with it.

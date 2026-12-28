@@ -809,6 +809,31 @@ static bool put_more(uint32_t id, const more_t *m)
 
 const char *library_title(uint32_t id, char *out) { return title_of(id, out); }
 void library_reading(bool on) { many_reads(on); }
+/* The folders are in memory: only the names are read, from paths.tbl */
+void library_paths(void (*on)(void *arg, uint32_t id, const char *path), void *arg)
+{
+    char name[LIB_PATH_MAX], path[LIB_PATH_MAX];
+    many_reads(true);
+    for (uint32_t i = 0, got = 1; got; i++) {
+        flow_row_t r;
+        uint32_t id = LIB_NONE;
+        TAKE(s_read);
+        got = s_lists[BY_PATH] && flow_list_at(s_lists[BY_PATH], i, &r);
+        if (got) {
+            flow_cols_t c = flow_cols(&r);
+            flow_num(&c);
+            snprintf(name, sizeof name, "%s", flow_text(&c));
+            if (!c.bad) id = r.n;
+        }
+        GIVE(s_read);
+        if (id == LIB_NONE) continue;
+        LOCK();
+        const bool is = listed(id) && r.key == hash_path(E(id)->of->dir) && snprintf(path, sizeof path, "%s/%s", E(id)->of->dir, name) < (int)sizeof path;
+        UNLOCK();
+        if (is) on(arg, id, path);
+    }
+    many_reads(false);
+}
 void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg)
 {
     char t[LIB_TITLE_MAX];
@@ -2175,6 +2200,7 @@ static char           s_folder_dir[LIB_PATH_MAX];
 static bool           s_folder_old;                /* the songs that are here were named before there was path_names */
 
 static const char *below(const char *path) { const size_t n = strlen(s_dir); return path[n] ? path + n + 1 : ""; }
+static struct { bool is; spot_t at; char dir[LIB_PATH_MAX]; } s_here;      /* the folder a scan is in, and where that is on the card: see here_is */
 /* s_file held */
 static void names_new(const char *dir)
 {
@@ -2189,7 +2215,7 @@ static const path_folder_t *names_for(const char *path)
     if (s_folder && s_st.scanning && !strcmp(dir, s_folder_dir)) return s_folder;      /* else the folder may have changed since */
     names_new(dir);
     dir_t *d = malloc(sizeof *d);
-    if (s_folder && d && dir_open(d, dir, NULL)) {
+    if (s_folder && d && dir_open(d, dir, s_here.is && !strcmp(s_here.dir, dir) ? &s_here.at : NULL)) {
         bool is_dir = false;
         uint64_t size;
         int64_t mtime;
@@ -3054,113 +3080,351 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
 
 static char s_walk[512];                          /* the path being looked at */
 
-/* What a folder has: read whole, then gone through in the order paths.tbl has its files, so its rows are read from first to last.
- * Only the names of one folder are in memory, and of the folders above it. */
-typedef struct { uint64_t size; int64_t mtime; uint32_t name, tag; bool dir; spot_t at; } seen_t;       /* name: where in the text it is. at: where on the card, for a folder */
-typedef struct { seen_t *e; char *text; uint32_t n, cap, len, room; } folder_t;
-static int cmp_seen(const void *a, const void *b)
-{
-    const seen_t *x = a, *y = b;
-    if (x->dir != y->dir) return x->dir ? 1 : -1;             /* its files, then the folders in it */
-    if (x->tag != y->tag) return x->tag < y->tag ? -1 : 1;
-    return x->name < y->name ? -1 : x->name > y->name;
-}
-static bool folder_add(folder_t *f, const char *name, bool dir, uint64_t size, int64_t mtime, const spot_t *at)
+/* The card is gone through in the order in which its folders have their items: a file is looked at as it is listed, and nothing is sorted. The
+ * folders in a folder are looked into after that, FOLDERS_MOST at a time, so that a listing isn't left for another one at each of them. That
+ * is all that is kept in memory of a folder, however much there is in it */
+#define FOLDERS_MOST 256
+typedef struct { uint32_t name; spot_t at; } in_t;     /* name: where in the text it is. at: where on the card */
+typedef struct { in_t *e; char *text; uint32_t n, cap, len, room; } folder_t;
+static bool folder_add(folder_t *f, const char *name, const spot_t *at)
 {
     const uint32_t n = (uint32_t)strlen(name) + 1;
-    if (f->n == f->cap) { seen_t *e = realloc(f->e, (f->cap + 64) * sizeof *e); if (!e) return false; f->e = e; f->cap += 64; }
-    if (f->len + n > f->room) { char *t = realloc(f->text, f->room + n + 2048); if (!t) return false; f->text = t; f->room += n + 2048; }
+    if (f->n == f->cap) { in_t *e = realloc(f->e, (f->cap + 32) * sizeof *e); if (!e) return false; f->e = e; f->cap += 32; }
+    if (f->len + n > f->room) { char *t = realloc(f->text, f->room + n + 1024); if (!t) return false; f->text = t; f->room += n + 1024; }
     memcpy(f->text + f->len, name, n);
-    f->e[f->n++] = (seen_t){ size, mtime, f->len, dir ? 0 : file_tag(name), dir, *at };
+    f->e[f->n++] = (in_t){ f->len, *at };
     f->len += n;
     return true;
 }
+/* A song in s_walk's folder, the next in the listing? */
+static bool is_song(size_t len, bool is_dir) { return !is_dir && s_walk[len + 1] != '.' && media_fmt_from_path(s_walk) != MF_UNKNOWN && strlen(s_walk) < LIB_PATH_MAX; }
 
 /* More songs came into the folder, and with them it may say other things about those that were there. The new ones are in the batch */
-static bool name_again(const folder_t *f, uint32_t files, size_t len, void (*tick)(void))
+static bool name_again(size_t len, void (*tick)(void), const spot_t *at)
 {
-    for (uint32_t i = 0; i < files && !s_st.full; i++) {
-        const seen_t *e = &f->e[i];
-        snprintf(s_walk + len, sizeof s_walk - len, "/%s", f->text + e->name);
+    dir_t d;
+    s_walk[len] = 0;
+    if (!dir_open(&d, s_walk, at)) return false;
+    bool is_dir = false;
+    uint64_t size = 0;
+    int64_t mtime = 0;
+    spot_t spot;
+    memset(&spot, 0, sizeof spot);
+    int r;
+    while (!s_st.full && !s_stale && (s_walk[len] = '/', r = dir_next(&d, s_walk + len + 1, sizeof s_walk - len - 1, &is_dir, &size, &mtime, at ? &spot : NULL)) > 0) {
+        const bool song = is_song(len, is_dir);
+        is_dir = false;
+        if (!song) continue;
         TAKE(s_file);
         LOCK();
         const uint32_t id = find_path(s_walk);
         UNLOCK();
-        names_for(s_walk);
-        const bool is = id != LIB_NONE && other_names(id, s_walk) && !in_batch(id);
+        const bool is = id != LIB_NONE && !in_batch(id) && (names_for(s_walk), other_names(id, s_walk));
         GIVE(s_file);
         if (!is) continue;
         if (tick) tick();
-        see_file(s_walk, e->size, e->mtime, true, true);
+        see_file(s_walk, size, mtime, true, true);
     }
-    return !s_st.full;
+    dir_close(&d);
+    s_walk[len] = 0;
+    return !s_st.full && !s_stale;
+}
+
+/* ---- the last look ----
+ * Tables/walk.tbl: every folder and file with its size and date, in the order in which the walk came to them, which is the card's own. The walk
+ * makes it and the next one is held against it, row by row: a file that is as it was costs no look into the other tables, which have it somewhere
+ * else each time. It is a short cut and nothing more: whatever isn't exactly so goes through see_file, and without the table everything does.
+ *
+ * Where a folder has something else than its next row, that may be new, or the row's may be gone, or they changed places: the card has no order
+ * that would tell. So rows are set aside until one fits, and those are asked first from then on; what is left of them at the end of the folder
+ * is gone. No more than ASIDE_MOST are, whatever became of the card: what isn't found among them is looked up as if there were no table.
+ * Nothing is written while nothing differs. From the first difference on the rows go to a new table, with those before it copied. */
+enum { ROW_FILE = 0x314B4C57, ROW_IN = 0x324B4C57, ROW_OUT = 0x334B4C57 };      /* "WLK1"...: each row's key. IN: a folder, with all rows up to its OUT */
+#define ASIDE_MOST 256
+typedef struct { uint32_t kind, id, ms; uint64_t size, song; int64_t mtime; char name[LIB_PATH_MAX]; } was_here_t;     /* song: whose id that was */
+typedef struct { uint32_t row, tag; } aside_t;
+typedef struct { bool is; uint32_t next, n, from; aside_t *aside; } level_t;     /* a folder's rows. is: there are some. from: where among those aside the last one was */
+static struct {
+    flow_list_t *old;
+    flow_out_t  *out;
+    bool         bad;                             /* no table can be made this time */
+    was_here_t   row;                             /* the one last_find found */
+} *s_last;
+
+static bool last_read(uint32_t i, was_here_t *to)
+{
+    flow_row_t r;
+    to->kind = ROW_OUT;                           /* the folder all are in has no row; it ends where the table does */
+    to->name[0] = 0;
+    if (!s_last->old || i > flow_list_rows(s_last->old)) return false;
+    if (i == flow_list_rows(s_last->old)) return true;
+    if (!flow_list_at(s_last->old, i, &r) || (r.key != ROW_FILE && r.key != ROW_IN && r.key != ROW_OUT)) return false;
+    flow_cols_t c = flow_cols(&r);
+    to->kind = (uint32_t)r.key;
+    to->id = r.n;
+    if (to->kind == ROW_OUT) return true;
+    snprintf(to->name, sizeof to->name, "%s", flow_text(&c));
+    if (to->kind == ROW_IN) return !c.bad;
+    to->size = flow_num(&c);
+    to->mtime = (int64_t)flow_num(&c);
+    to->ms = (uint32_t)flow_num(&c);
+    to->song = flow_num(&c);
+    return !c.bad;
+}
+static void last_give_up(void) { if (s_last->out) flow_done(s_last->out, false); s_last->out = NULL; s_last->bad = true; }
+static void last_put(const was_here_t *w)
+{
+    static flow_new_t x;                          /* one scan at a time */
+    if (!s_last || !s_last->out) return;
+    flow_new(&x, w->kind, w->kind == ROW_FILE ? w->id : 0, 0);
+    if (w->kind != ROW_OUT) flow_add_text(&x, w->name);
+    if (w->kind == ROW_FILE) { flow_add_num(&x, w->size); flow_add_num(&x, (uint64_t)w->mtime); flow_add_num(&x, w->ms); flow_add_num(&x, w->song); }
+    if (x.full || !flow_put(s_last->out, &x.r)) last_give_up();
+}
+/* The first difference: a new table, which begins with so many rows of the old one. All of them were met one after the other */
+static void last_out(uint32_t rows)
+{
+    char p[300], dir[300];
+    was_here_t *w;
+    if (s_last->out || s_last->bad) return;
+    if (!table_name(p, sizeof p, "walk.tbl") || !(w = malloc(sizeof *w))) { s_last->bad = true; return; }
+    snprintf(dir, sizeof dir, "%s", p);
+    *strrchr(dir, '/') = 0;
+    mkdir(dir, 0777);
+    s_last->bad = !(s_last->out = flow_out_list(p, NULL, 0));
+    for (uint32_t i = 0; s_last->out && i < rows; i++) if (last_read(i, w)) last_put(w); else last_give_up();
+    free(w);
+}
+static void last_drop(void)
+{
+    if (!s_last) return;
+    if (s_last->out) flow_done(s_last->out, false);
+    flow_list_free(s_last->old);
+    free(s_last);
+    s_last = NULL;
+}
+static void last_begin(level_t *top)
+{
+    char p[300];
+    last_drop();
+    *top = (level_t){ 0 };
+    if (!s_index[0] || !table_name(p, sizeof p, "walk.tbl") || !(s_last = calloc(1, sizeof *s_last))) return;
+    LOCK();
+    const bool any = COUNT() > 0;                 /* else the ids are given out anew */
+    UNLOCK();
+    if (any) s_last->old = flow_list(p);
+    top->is = s_last->old != NULL;
+    if (!top->is) last_out(0);
+}
+/* The row after this one, or after the OUT of the folder that begins there. false: the table can't be read */
+static bool last_skip(uint32_t *row, was_here_t *w)
+{
+    uint32_t deep = 0;
+    do {
+        if (!last_read(*row, w) || (w->kind == ROW_OUT && !deep)) return false;
+        deep += w->kind == ROW_IN;
+        deep -= w->kind == ROW_OUT;
+        ++*row;
+    } while (deep);
+    return true;
+}
+static uint32_t last_tag(uint32_t kind, const char *name) { return hash_str(name) ^ kind; }
+/* The row of what the walk came to: in s_last->row, and its place. false: there is none, or none is known */
+static bool last_find(level_t *l, uint32_t kind, const char *name, uint32_t *at)
+{
+    was_here_t *w = s_last ? &s_last->row : NULL;
+    if (!w || !l->is) return false;
+    if (!last_read(l->next, w)) { last_out(l->next); l->is = false; return false; }
+    if (w->kind == kind && !strcmp(w->name, name)) { *at = l->next; return true; }
+    last_out(l->next);
+    if (!l->aside && !(l->aside = malloc(ASIDE_MOST * sizeof *l->aside))) { l->is = false; return false; }
+    const uint32_t tag = last_tag(kind, name);
+    for (uint32_t k = 0; k < l->n; k++) {
+        const uint32_t i = (l->from + k) % l->n;
+        if (l->aside[i].tag != tag || !last_read(l->aside[i].row, w) || w->kind != kind || strcmp(w->name, name)) continue;
+        *at = l->aside[i].row;
+        memmove(l->aside + i, l->aside + i + 1, (--l->n - i) * sizeof *l->aside);
+        l->from = i < l->n ? i : 0;
+        return true;
+    }
+    while (l->n < ASIDE_MOST) {
+        const uint32_t row = l->next;
+        if (!last_read(row, w)) { l->is = false; return false; }
+        if (w->kind == ROW_OUT) return false;
+        if (w->kind == kind && !strcmp(w->name, name)) { *at = row; return true; }
+        l->aside[l->n++] = (aside_t){ row, last_tag(w->kind, w->name) };
+        if (!last_skip(&l->next, w)) { l->is = false; return false; }
+    }
+    return false;
+}
+/* The folder is through. Rows that are left are of what is gone. next: behind its OUT then */
+static void last_leave(level_t *l)
+{
+    free(l->aside);
+    l->aside = NULL;
+    if (!s_last || !l->is) return;
+    was_here_t *w = &s_last->row;
+    if (last_read(l->next, w) && w->kind != ROW_OUT) {
+        last_out(l->next);
+        while (last_skip(&l->next, w)) { }
+    }
+    if (!last_read(l->next, w)) { last_out(l->next); l->is = false; return; }
+    l->next++;
+}
+/* The song of a row whose file is as it was, seen now; LIB_NONE: see_file has to look. dir: so much of s_walk is its folder */
+static uint32_t last_same(const was_here_t *w, size_t dir, uint64_t size, int64_t mtime)
+{
+    uint32_t id = LIB_NONE;
+    if (w->size != size || w->mtime != mtime) return LIB_NONE;
+    LOCK();
+    if (w->id < SERVED_ID && alive(w->id)) {
+        entry_t *e = E(w->id);
+        const shared_t *of = e->of;
+        if (e->song == w->song && of->from && of->year != YEAR_UNREAD && !strncmp(of->dir, s_walk, dir) && !of->dir[dir] &&
+            (e->flags & F_OURS || !of->album[album_only(of->album, e->track_no)])) { e->seen = s_pass; s_seen_ms = w->ms; s_st.same++; id = w->id; }
+    }
+    UNLOCK();
+    return id;
+}
+/* The song of the file in s_walk, by the last look or by see_file, and its row for the next one. One that can't be read has a row, too */
+static uint32_t last_or_look(level_t *l, size_t dir, uint64_t size, int64_t mtime)
+{
+    static was_here_t now;
+    uint32_t at = 0;
+    const bool is = last_find(l, ROW_FILE, s_walk + dir + 1, &at);
+    uint32_t id = is ? last_same(&s_last->row, dir, size, mtime) : LIB_NONE;
+    if (id == LIB_NONE) id = see_file(s_walk, size, mtime, true, false);
+    if (!s_last) return id;
+    now = (was_here_t){ .kind = ROW_FILE, .id = id, .ms = id == LIB_NONE ? 0 : s_seen_ms, .size = size, .mtime = mtime };
+    snprintf(now.name, sizeof now.name, "%s", s_walk + dir + 1);
+    LOCK();
+    if (id != LIB_NONE) now.song = E(id)->song;
+    UNLOCK();
+    const was_here_t *w = &s_last->row;
+    if (is && (w->id != id || w->ms != now.ms || w->size != size || w->mtime != mtime || w->song != now.song)) last_out(at);
+    last_put(&now);
+    if (is && at == l->next) l->next++;
+    return id;
+}
+/* All of it was looked at, and the new songs are in their places: their numbers may be others now than when they were met */
+static void last_done(void)
+{
+    char p[300];
+    if (!s_last || !s_last->out || !table_name(p, sizeof p, "walk.tbl")) { last_drop(); return; }
+    flow_list_free(s_last->old);
+    s_last->old = NULL;
+    const bool ok = flow_done(s_last->out, true);
+    s_last->out = NULL;
+    if (ok && s_st.added && (s_last->old = flow_list(p))) {
+        const uint32_t n = flow_list_rows(s_last->old);
+        was_here_t *w = &s_last->row;
+        uint32_t i = 0;
+        for (; i < n && !s_last->bad && last_read(i, w); i++) {
+            LOCK();
+            const uint64_t song = w->kind == ROW_FILE && alive(w->id) ? E(w->id)->song : w->song;
+            UNLOCK();
+            if (w->kind == ROW_FILE && song != w->song) last_out(i);
+            w->song = song;
+            last_put(w);
+        }
+        if (i == n && s_last->out) { flow_list_free(s_last->old); s_last->old = NULL; flow_done(s_last->out, true); s_last->out = NULL; }
+    }
+    last_drop();
 }
 
 static bool s_spots;                              /* folders are opened from where they were listed: until that went wrong too often in one pass */
-static bool walk(size_t len, int depth, void (*tick)(void), const spot_t *at)   /* at: where the folder is, if known. false: the card failed, or memory is full */
+/* Where names_for finds the folder that is being looked at. s_file */
+static void here_is(size_t len, const spot_t *at)
+{
+    TAKE(s_file);
+    s_here.is = at != NULL;
+    if (at) { s_here.at = *at; snprintf(s_here.dir, sizeof s_here.dir, "%.*s", (int)len, s_walk); }
+    GIVE(s_file);
+}
+/* One file that was listed. false: memory is full */
+static bool walk_file(level_t *l, size_t len, uint64_t size, int64_t mtime, const spot_t *spot, void (*tick)(void))
+{
+    if (tick) tick();
+    open_as(spot, s_walk);
+    const uint32_t id = last_or_look(l, len, size, mtime);
+    open_as(NULL, s_walk);
+    if (id != LIB_NONE) { LOCK(); s_st.bytes += size; if (!(E(id)->flags & F_TWIN) && E(id)->of->format != MF_SCAPE) s_sum_ms += s_seen_ms; UNLOCK(); }
+    if (s_st.full) return false;
+    TAKE(s_file);
+    LOCK();
+    const bool years = s_ndirty >= BATCH_MAX;                         /* written down now and then: a pass through all files takes a while */
+    UNLOCK();
+    const bool due = batch_due() || years;
+    GIVE(s_file);
+    if (due && s_last) flow_list_rest(s_last->old);                   /* that needs many files at once */
+    if (due) { if (s_index[0]) flush_index(); else settle(); tell_new(); }
+    return true;
+}
+/* s_walk's folder, len long, and those in it. at: where it is, if known. l: its rows of the last look. false: the card failed, or memory is full */
+static bool walk(size_t len, int depth, void (*tick)(void), const spot_t *at, level_t *l)
 {
     dir_t d;
     folder_t f = { 0 };
-    if (!dir_open(&d, s_walk, s_spots ? at : NULL)) return false;
-    bool ok = true;
-    for (int again = 2;;) {
+    if (!s_spots) at = NULL;
+    if (!dir_open(&d, s_walk, at)) return false;
+    here_is(len, at);
+    bool ok = true, more = true, news = false;
+    uint32_t listed = 0;                          /* so many items */
+    for (int again = 2; ok && more;) {
         bool is_dir = false;
         uint64_t size = 0;
         int64_t mtime = 0;
-        s_walk[len] = '/';
         spot_t spot;
         memset(&spot, 0, sizeof spot);
+        s_walk[len] = '/';
         int r = dir_next(&d, s_walk + len + 1, sizeof s_walk - len - 1, &is_dir, &size, &mtime, s_spots ? &spot : NULL);
-        if (s_stale) { ok = false; f.n = 0; break; }
-        if (r < 0 && again-- > 0) {               /* exFAT: a folder that grew meanwhile can't be read on from here. From the top. */
+        if (!s_stale && r < 0 && again-- > 0) {   /* exFAT: a folder that grew meanwhile can't be read on from here. From the top, to where this was */
             s_walk[len] = 0;
             dir_close(&d);
-            if (!dir_open(&d, s_walk, s_spots ? at : NULL)) { free(f.e); free(f.text); return false; }
-            f.n = f.len = 0;
+            if (!dir_open(&d, s_walk, at)) { free(f.e); free(f.text); return false; }
+            s_walk[len] = '/';
+            for (uint32_t i = 0; i < listed && (r = dir_next(&d, s_walk + len + 1, sizeof s_walk - len - 1, &is_dir, &size, &mtime, s_spots ? &spot : NULL)) > 0; i++) { }
             continue;
         }
-        if (r <= 0) { ok = r == 0; break; }
-        if (s_walk[len + 1] == '.') continue;     /* hidden, and macOS "._" files */
+        if (s_stale || r < 0) { ok = false; break; }
+        more = r > 0;
+        listed += more;
         const size_t n = strlen(s_walk);
-        if (is_dir) { if (depth >= MAX_DEPTH || n >= sizeof ((lib_track_t *)0)->path) continue; }
-        else {
-            if (media_fmt_from_path(s_walk) == MF_UNKNOWN) continue;
-            if (n >= sizeof ((lib_track_t *)0)->path) { s_st.too_long++; continue; }
+        if (!more) {
+            if (s_folder_old || news) ok = name_again(len, tick, at);
+        } else if (s_walk[len + 1] == '.') continue;                  /* hidden, and macOS "._" files */
+        else if (is_dir) {
+            if (depth < MAX_DEPTH && n < LIB_PATH_MAX) ok = folder_add(&f, s_walk + len + 1, &spot);
+        } else if (media_fmt_from_path(s_walk) != MF_UNKNOWN) {
+            const uint32_t added = s_st.added;
+            if (n >= LIB_PATH_MAX) s_st.too_long++;
+            else ok = walk_file(l, len, size, mtime, s_spots ? &spot : NULL, tick) && !s_stale;
+            news = news || s_st.added != added;
         }
-        if (!folder_add(&f, s_walk + len + 1, is_dir, size, mtime, &spot)) { ok = false; break; }
+        if (!ok || !f.n || (more && f.n < FOLDERS_MOST)) continue;
+        for (uint32_t i = 0; ok && i < f.n; i++) {                    /* the folders in it so far */
+            static was_here_t w;                                      /* no longer needed when the next folder's is made */
+            level_t in = { 0 };
+            uint32_t row = 0;
+            in.is = last_find(l, ROW_IN, f.text + f.e[i].name, &row);
+            const bool next = in.is && row == l->next;
+            in.next = row + 1;
+            w = (was_here_t){ .kind = ROW_IN };
+            snprintf(w.name, sizeof w.name, "%s", f.text + f.e[i].name);
+            last_put(&w);
+            snprintf(s_walk + len, sizeof s_walk - len, "/%s", w.name);
+            ok = walk(strlen(s_walk), depth + 1, tick, &f.e[i].at, &in);
+            if (!ok) { free(in.aside); break; }
+            last_leave(&in);
+            w = (was_here_t){ .kind = ROW_OUT };
+            last_put(&w);
+            if (next) { if (in.is) l->next = in.next; else l->is = false; }
+        }
+        f.n = f.len = 0;
+        s_walk[len] = 0;
+        here_is(len, at);
     }
     dir_close(&d);
-    if (f.n > 1) qsort(f.e, f.n, sizeof *f.e, cmp_seen);
-    uint32_t files = 0;
-    while (files < f.n && !f.e[files].dir) files++;
-    if (files) {                                  /* what its names have in common, before the first is read */
-        s_walk[len] = 0;
-        TAKE(s_file);
-        names_new(s_walk);
-        for (uint32_t i = 0; s_folder && i < files; i++) path_folder_see(s_folder, f.text + f.e[i].name);
-        GIVE(s_file);
-    }
-    const uint32_t added = s_st.added;
-    for (uint32_t i = 0; ok && i <= f.n; i++) {
-        if (i == files && files && (s_folder_old || s_st.added != added)) ok = name_again(&f, files, len, tick);
-        if (!ok || i == f.n || s_stale) { ok = ok && !s_stale; break; }
-        const seen_t *e = &f.e[i];
-        snprintf(s_walk + len, sizeof s_walk - len, "/%s", f.text + e->name);
-        if (e->dir) { const spot_t in = e->at; ok = walk(strlen(s_walk), depth + 1, tick, &in); continue; }
-        if (tick) tick();
-        open_as(s_spots ? &e->at : NULL, s_walk);
-        const uint32_t id = see_file(s_walk, e->size, e->mtime, true, false);
-        open_as(NULL, s_walk);
-        if (id != LIB_NONE) { LOCK(); s_st.bytes += e->size; if (!(E(id)->flags & F_TWIN) && E(id)->of->format != MF_SCAPE) s_sum_ms += s_seen_ms; UNLOCK(); }
-        if (s_st.full) { ok = false; break; }
-        TAKE(s_file);
-        LOCK();
-        const bool years = s_ndirty >= BATCH_MAX;                     /* written down now and then: a pass through all files takes a while */
-        UNLOCK();
-        const bool due = batch_due() || years;
-        GIVE(s_file);
-        if (due) { if (s_index[0]) flush_index(); else settle(); tell_new(); }
-    }
     s_walk[len] = 0;
     free(f.e);
     free(f.text);
@@ -3193,18 +3457,26 @@ int library_scan(void (*tick)(void))
     for (int again = 0;; again++) {
         s_stale = false;
         s_spots = again < 3;
-        ok = walk(strlen(s_walk), 1, tick, NULL);
+        level_t top;
+        last_begin(&top);
+        ok = walk(strlen(s_walk), 1, tick, NULL, &top);
+        if (ok) last_leave(&top); else free(top.aside);
         if (!s_stale) break;
+        TAKE(s_file);
+        s_folder_dir[0] = 0;                      /* what was seen of a folder may be no longer so */
+        GIVE(s_file);
         LOGI("the card changed while it was looked through: once more from the beginning");
         snprintf(s_walk, sizeof s_walk, "%s", s_dir);
         LOCK();
         s_sum_ms = 0;
         s_st.bytes = 0;
+        s_st.same = 0;
         s_st.again++;
         UNLOCK();
     }
     many_reads(false);
     settle();
+    if (ok) last_done(); else last_drop();
     LOCK();
     if (ok) {                                     /* only a complete look can tell what is gone */
         for (uint32_t i = 0; i < s_slots; i++) {
@@ -3225,6 +3497,7 @@ int library_scan(void (*tick)(void))
     flush_index();
     if (ok && marks && access(mark, F_OK)) { FILE *f = fopen(mark, "wb"); if (f) fclose(f); }
     TAKE(s_file);
+    s_here.is = false;
     free(s_folder);
     s_folder = NULL;
     s_folder_dir[0] = 0;

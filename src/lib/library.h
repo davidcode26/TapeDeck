@@ -65,6 +65,7 @@ typedef struct {
     bool     full;           /* out of memory for more songs */
     uint64_t bytes;          /* what the songs' files take, as this (or the last) scan found them */
     uint32_t again;          /* how often this (or the last) scan began anew, because something else changed a folder it was in */
+    uint32_t same;            /* songs that were as the last look had left them: no other table was asked */
 } lib_status_t;
 
 /* Loads the index and scans. lib_dir: folder to scan; index_path: cache file (NULL = none). 0 on success. */
@@ -180,6 +181,7 @@ bool        library_scape(uint32_t id);                         /* a soundscape,
 /* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
 /* Those that are in the table, from first to last: much faster than one by one. Not the ones that came just now or are a server's */
 void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg);
+void library_paths(void (*on)(void *arg, uint32_t id, const char *path), void *arg);        /* and their paths, a folder's together */
 const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */

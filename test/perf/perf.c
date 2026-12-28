@@ -413,13 +413,16 @@ void perf_scan_card(void)
     perf_t p;
     lib_status_t st;
     const bool handles = by_handle();
-    perf_begin();
-    bool same = library_scan(looked) == 0;
-    perf_end(&p);
-    library_status(&st);
-    row("look whether the card changed", "once", library_count(), &p);
-    printf("  %s; began anew %u times; %u songs read, %u removed, %u unreadable\n", st.whole ? "the whole card" : "NOT THE WHOLE CARD", (unsigned)st.again, (unsigned)st.added, (unsigned)st.removed, (unsigned)st.unreadable);
-    same = same && st.whole && !st.again && !st.added && !st.removed;
+    bool same = true;
+    for (int look = 0; look < 2; look++) {                    /* the first writes down what it found, in its order; from then on a look goes by that */
+        perf_begin();
+        same = library_scan(looked) == 0 && same;
+        perf_end(&p);
+        library_status(&st);
+        row(look ? "  once more, by what the last look wrote down" : "look whether the card changed, with no list of the last look", "once", library_count(), &p);
+        printf("  %s; began anew %u times; %u songs read, %u removed, %u unreadable; %u by the last look\n", st.whole ? "the whole card" : "NOT THE WHOLE CARD", (unsigned)st.again, (unsigned)st.added, (unsigned)st.removed, (unsigned)st.unreadable, (unsigned)st.same);
+        same = same && st.whole && !st.again && !st.added && !st.removed && (!look || st.same == library_count());
+    }
     const uint32_t songs = library_count();
     s_until = 10000;
     perf_begin();

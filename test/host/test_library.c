@@ -3,6 +3,7 @@
 #include "songs_files.h"
 #include "lib/playlist.h"
 #include "rec/rec_files.h"
+#include "streamdb/flow.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +48,210 @@ static void plain(const char *lib, const char *path, int salt)
     for (int i = 44; i < 844; i++) w[i] = (uint8_t)(i * salt);
     FILE *f = fopen(p, "wb");
     CHECK(f && fwrite(w, 1, sizeof w, f) == sizeof w && fclose(f) == 0);
+}
+/* The last look's list, Tables/walk.tbl: the next look goes by it, finds every change all the same, and writes it only then */
+static void looked(const char *lib, uint32_t songs, uint32_t added, uint32_t removed, uint32_t same, const char *list, bool rewritten)
+{
+    struct stat a = { 0 }, b = { 0 };
+    lib_status_t st;
+    stat(list, &a);
+    CHECK(library_scan(NULL) == 0);
+    library_status(&st);
+    CHECK(stat(list, &b) == 0);
+    if (library_count() != songs || st.added != added || st.removed != removed || st.same != same || (a.st_ino != b.st_ino) != rewritten)
+        { fprintf(stderr, "FAIL: %u songs, %u added, %u removed, %u the same, list %s\n", library_count(), st.added, st.removed, st.same, a.st_ino != b.st_ino ? "rewritten" : "kept"); exit(1); }
+    CHECK(library_scan(NULL) == 0);                               /* and after that all is as it was */
+    library_status(&st);
+    CHECK(stat(list, &a) == 0 && a.st_ino == b.st_ino && library_count() == songs && st.same == songs && !st.added && !st.removed && st.whole);
+    char tmp[700];
+    snprintf(tmp, sizeof tmp, "%s.tmp", list);
+    CHECK(access(tmp, F_OK) != 0);
+    (void)lib;
+}
+/* The list with everything in each folder the other way round, as if the card had it so */
+typedef struct { flow_row_t *r; char **text; uint32_t n; } rows_t;
+static uint32_t turned(const rows_t *t, uint32_t at, flow_out_t *o)       /* the rows from at to the end of their folder; returns where that is */
+{
+    uint32_t begin[2000], n = 0;
+    while (at < t->n && t->r[at].key != 0x334B4C57) {
+        CHECK(n < 2000);
+        begin[n++] = at;
+        for (int deep = 0;;) { const uint64_t k = t->r[at++].key; deep += (k == 0x324B4C57) - (k == 0x334B4C57); if (!deep) break; }
+    }
+    while (n--) {
+        const uint32_t b = begin[n];
+        CHECK(flow_put(o, &t->r[b]));
+        if (t->r[b].key == 0x324B4C57) { const uint32_t e = turned(t, b + 1, o); CHECK(flow_put(o, &t->r[e])); }
+    }
+    return at;
+}
+static void turn(const char *list)
+{
+    rows_t t = { calloc(20000, sizeof *t.r), calloc(20000, sizeof *t.text), 0 };
+    flow_row_t r;
+    flow_t *f = flow_table(list, NULL, 0);
+    CHECK(f && t.r && t.text);
+    while (flow_next(f, &r)) { CHECK(t.n < 20000); t.text[t.n] = malloc(r.len + 1u); memcpy(t.text[t.n], r.text, r.len); t.r[t.n] = r; t.r[t.n].text = t.text[t.n]; t.n++; }
+    CHECK(flow_ok(f));
+    flow_free(f);
+    flow_out_t *o = flow_out_list(list, NULL, 0);
+    CHECK(o && turned(&t, 0, o) == t.n && flow_done(o, true));
+    for (uint32_t i = 0; i < t.n; i++) free(t.text[i]);
+    free(t.r); free(t.text);
+}
+static uint32_t s_paths_seen;
+static void path_is(void *arg, uint32_t id, const char *path) { char p[LIB_PATH_MAX]; (void)arg; CHECK(!strcmp(library_path(id, p), path) && library_find(path) == id); s_paths_seen++; }
+static uint32_t lcg(uint32_t *s) { return (*s = *s * 1103515245u + 12345u) >> 16; }
+/* Large folders, whole cards that change, and changes by chance: no more than a few rows are ever kept, and nothing is missed */
+static void last_look_large(const char *out)
+{
+    char lib[500], idx[500], list[600], cmd[1600], p[700];
+    snprintf(lib, sizeof lib, "%s/libwalk2/Library", out);
+    snprintf(idx, sizeof idx, "%s/libwalk2/index.bin", out);
+    snprintf(list, sizeof list, "%s/libwalk2/Tables/walk.tbl", out);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/libwalk2'", out);
+    CHECK(system(cmd) == 0);
+    int salt = 1;
+    plain(lib, "Many/0000.wav", salt++); plain(lib, "Few/one.wav", salt++);
+    char src[700];
+    snprintf(src, sizeof src, "%s/libwalk2/one.wav", out);
+    snprintf(p, sizeof p, "%s/Few/one.wav", lib);
+    cp(p, src);
+#define SONG(...) do { char at_[300]; snprintf(at_, sizeof at_, __VA_ARGS__); snprintf(p, sizeof p, "%s/%s", lib, at_); FILE *f_ = fopen(p, "wb"), *g_ = fopen(src, "rb"); static char b_[844]; \
+        CHECK(f_ && g_ && fread(b_, 1, 844, g_) == 844); salt++; memcpy(b_ + 60, &salt, 4); CHECK(fwrite(b_, 1, 844, f_) == 844 && !fclose(f_) && !fclose(g_)); } while (0)
+    for (int i = 1; i < 900; i++) SONG("Many/%04d.wav", i);
+    for (int i = 0; i < 600; i++) { snprintf(p, sizeof p, "%s/Few/%03d", lib, i); CHECK(!mkdir(p, 0755)); SONG("Few/%03d/a.wav", i); }
+    uint32_t n = 900 + 1 + 600;
+    CHECK(library_init_at(lib, idx) == 0 && library_count() == n);
+    looked(lib, n, 0, 0, n, list, false);
+    SONG("Many/new.wav"); n++;                                                                /* one new song costs the others nothing */
+    looked(lib, n, 1, 0, n - 1, list, true);
+    snprintf(p, sizeof p, "%s/Few/new", lib); CHECK(!mkdir(p, 0755)); SONG("Few/new/a.wav"); n++;
+    looked(lib, n, 1, 0, n - 1, list, true);
+    turn(list);                                                                               /* the same card, in another order; more than are set aside */
+    CHECK(library_scan(NULL) == 0 && library_count() == n);
+    looked(lib, n, 0, 0, n, list, false);
+    snprintf(p, sizeof p, "%s/Few/bad.mp3", lib); FILE *f = fopen(p, "wb"); CHECK(f && fputs("no song", f) >= 0 && !fclose(f));       /* what can't be read isn't news each time */
+    CHECK(library_scan(NULL) == 0);
+    looked(lib, n, 0, 0, n, list, false);
+    snprintf(cmd, sizeof cmd, "cd '%s/Many' && rm 01*.wav 02*.wav 03*.wav 04*.wav && rm -r ../Few/1* ../Few/2* ../Few/3*", lib); CHECK(system(cmd) == 0);
+    n -= 400 + 300;
+    CHECK(library_scan(NULL) == 0 && library_count() == n);
+    lib_status_t s;
+    library_status(&s);
+    CHECK(s.removed == 700 && !s.added && s.whole);
+    looked(lib, n, 0, 0, n, list, false);
+
+    snprintf(cmd, sizeof cmd, "mv '%s' '%s.first'", lib, lib); CHECK(system(cmd) == 0);       /* another card */
+    plain(lib, "Other/x.wav", salt++);
+    snprintf(p, sizeof p, "%s/Many", lib); CHECK(!mkdir(p, 0755));
+    for (int i = 0; i < 700; i++) SONG("Many/other %d.wav", i);
+    CHECK(library_scan(NULL) == 0 && library_count() == 701);
+    library_status(&s);
+    CHECK(s.removed == n && s.added == 701);
+    looked(lib, 701, 0, 0, 701, list, false);
+    snprintf(cmd, sizeof cmd, "rm -r '%s' && mkdir '%s'", lib, lib); CHECK(system(cmd) == 0); /* an empty one, and the first one again */
+    CHECK(library_scan(NULL) == 0 && library_count() == 0);
+    snprintf(cmd, sizeof cmd, "rmdir '%s' && mv '%s.first' '%s'", lib, lib, lib); CHECK(system(cmd) == 0);
+    CHECK(library_scan(NULL) == 0 && library_count() == n);
+    looked(lib, n, 0, 0, n, list, false);
+
+    /* by chance: songs come, go, change and move in small folders in folders */
+    snprintf(cmd, sizeof cmd, "rm -r '%s' && mkdir '%s'", lib, lib); CHECK(system(cmd) == 0);
+    plain(lib, "Few/one.wav", salt++);
+    static bool is[4][4][8];
+    memset(is, 0, sizeof is);
+    uint32_t seed = 7;
+    n = 1;
+    for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) { snprintf(cmd, sizeof cmd, "mkdir -p '%s/d%d/e%d'", lib, a, b); CHECK(system(cmd) == 0); }
+    for (int round = 0; round < 150; round++) {
+        for (uint32_t k = lcg(&seed) % 6; k--;) {
+            const uint32_t a = lcg(&seed) % 4, b = lcg(&seed) % 4, c = lcg(&seed) % 8;
+            if (is[a][b][c] && lcg(&seed) % 3) { snprintf(p, sizeof p, "%s/d%u/e%u/%u.wav", lib, a, b, c); CHECK(!remove(p)); is[a][b][c] = false; n--; }
+            else { SONG("d%u/e%u/%u.wav", a, b, c); n += !is[a][b][c]; is[a][b][c] = true; struct timespec when[2] = { { .tv_sec = 1000000000 + salt }, { .tv_sec = 1000000000 + salt } }; CHECK(!utimensat(AT_FDCWD, p, when, 0)); }
+        }
+        if (lcg(&seed) % 8 == 0) turn(list);
+        if (lcg(&seed) % 10 == 0) { struct stat st; CHECK(!stat(list, &st) && !truncate(list, lcg(&seed) % (st.st_size + 1))); }
+        if (lcg(&seed) % 10 == 0) CHECK(library_init_at(lib, idx) == 0); else CHECK(library_scan(NULL) == 0);
+        library_status(&s);
+        CHECK(library_count() == n && s.whole);
+        for (int a = 0; a < 4; a++) for (int b = 0; b < 4; b++) for (int c = 0; c < 8; c++) { snprintf(p, sizeof p, "%s/d%d/e%d/%d.wav", lib, a, b, c); CHECK((library_find(p) != LIB_NONE) == is[a][b][c]); }
+        CHECK(library_scan(NULL) == 0);
+        library_status(&s);
+        CHECK(s.same == n && !s.added && !s.removed);
+        s_paths_seen = 0;
+        library_paths(path_is, NULL);
+        CHECK(s_paths_seen <= n);
+    }
+    CHECK(s_paths_seen > 0);
+    puts("  the last look's list: large folders, other cards, changes by chance OK");
+}
+static void last_look(const char *out)
+{
+    char lib[500], idx[500], list[600], cmd[1400], p[700], q[700];
+    snprintf(lib, sizeof lib, "%s/libwalk/Library", out);
+    snprintf(idx, sizeof idx, "%s/libwalk/index.bin", out);
+    snprintf(list, sizeof list, "%s/libwalk/Tables/walk.tbl", out);
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/libwalk'", out);
+    CHECK(system(cmd) == 0);
+    /* names that sort one way as paths and another way as names: a space, a point and a minus come before a slash, letters after it */
+    static const char *const dir[] = { "", "A/", "A B/", "A-B/", "A.B/", "A/B/", "A/B C/", "A/B/C/D/", "a/", "AB/", "\303\204rger/", "Z/", "Z/A/", "Z!/" };
+    static const char *const name[] = { "01 One.wav", "A.wav", "A B.wav", "B.wav", "\303\234ber.wav" };
+    enum { DIRS = sizeof dir / sizeof *dir, NAMES = sizeof name / sizeof *name };
+    const bool folds = (snprintf(p, sizeof p, "%s/case", out), snprintf(q, sizeof q, "%s/CASE", out), mkdir(p, 0755), access(q, F_OK) == 0);      /* a and A are one there */
+    int salt = 1;
+    uint32_t n = 0;
+    for (int d = 0; d < DIRS; d++) for (int i = 0; i < NAMES; i++) if (!folds || strcmp(dir[d], "a/")) { snprintf(p, sizeof p, "%s%s", dir[d], name[i]); plain(lib, p, salt++); n++; }
+    CHECK(library_init_at(lib, idx) == 0);
+    struct stat st;
+    CHECK(library_count() == n && stat(list, &st) == 0);
+    looked(lib, n, 0, 0, n, list, false);
+    CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0);                      /* after a restart as well */
+    looked(lib, n, 0, 0, n, list, false);
+
+    snprintf(p, sizeof p, "%s/A B/B.wav", lib); CHECK(remove(p) == 0);                        /* one is gone, in the middle; the first; the last */
+    n--;
+    looked(lib, n, 0, 1, n, list, true);
+    snprintf(cmd, sizeof cmd, "rm '%s/01 One.wav' && rm -r '%s/Z!'", lib, lib); CHECK(system(cmd) == 0);
+    n -= 1 + NAMES;
+    looked(lib, n, 0, 1 + NAMES, n, list, true);
+    plain(lib, "A/B/C/New.wav", salt++);                                                      /* one is new, in a folder that had none */
+    n++;
+    looked(lib, n, 1, 0, n - 1, list, true);
+    plain(lib, "0/New.wav", salt++); plain(lib, "zz/New.wav", salt++);                        /* before all others, and after them */
+    n += 2;
+    looked(lib, n, 2, 0, n - 2, list, true);
+    snprintf(p, sizeof p, "%s/A/A.wav", lib);                                                 /* one has another date: read once more */
+    struct timespec back[2] = { { .tv_sec = 1000000000 }, { .tv_sec = 1000000000 } };
+    CHECK(utimensat(AT_FDCWD, p, back, 0) == 0);
+    looked(lib, n, 1, 0, n - 1, list, true);
+    snprintf(cmd, sizeof cmd, "mv '%s/AB' '%s/Moved'", lib, lib); CHECK(system(cmd) == 0);    /* a folder has another name */
+    CHECK(library_scan(NULL) == 0 && library_count() == n);
+    looked(lib, n, 0, 0, n, list, false);
+
+    CHECK(remove(list) == 0); looked(lib, n, 0, 0, 0, list, true);                            /* no list; half of one; one with a wrong byte in it */
+    CHECK(stat(list, &st) == 0 && truncate(list, st.st_size / 2) == 0); looked(lib, n, 0, 0, 0, list, true);
+    FILE *f = fopen(list, "r+b");
+    CHECK(f && fseek(f, (long)st.st_size / 2, SEEK_SET) == 0);
+    const int was = fgetc(f);
+    CHECK(fseek(f, (long)st.st_size / 2, SEEK_SET) == 0 && fputc(was ^ 1, f) != EOF && fclose(f) == 0);
+    CHECK(library_scan(NULL) == 0);
+    lib_status_t s;
+    library_status(&s);
+    CHECK(library_count() == n && !s.added && !s.removed && s.same < n && s.whole);
+    looked(lib, n, 0, 0, n, list, false);
+
+    /* a list of another library: the same ids for other songs. Nothing is taken from it, nothing is lost */
+    snprintf(cmd, sizeof cmd, "cp '%s' '%s.kept' && rm '%s'/A/*.wav", list, list, lib); CHECK(system(cmd) == 0);
+    songs_forget(idx);
+    CHECK(library_init_at(lib, idx) == 0);
+    n = library_count();
+    snprintf(cmd, sizeof cmd, "mv '%s.kept' '%s'", list, list); CHECK(system(cmd) == 0);
+    CHECK(library_scan(NULL) == 0 && library_count() == n);
+    library_status(&s);
+    CHECK(!s.removed && !s.added && s.whole);
+    looked(lib, n, 0, 0, n, list, false);
+    puts("  the last look's list OK");
 }
 /* an album that lies in several folders is one, in the order of its tracks; two that both have a track 1 come one after the other */
 static void folders(const char *out)
@@ -276,6 +481,8 @@ int main(int argc, char **argv)
     CHECK(playlist_rename(tapes, "Mix 02 (2)", "Road trip", &made) == 0 && !strcmp(made.name, "Road trip") && playlist_load(tapes, "Road trip", &got) == n); free(got);
     CHECK(playlist_rename(tapes, "Road trip", "road trip", &made) == 0 && playlist_list(tapes, &lists) == 3); free(lists);
     folders(out);
+    last_look(out);
+    last_look_large(out);
     puts("test_library OK");
     return 0;
 }
