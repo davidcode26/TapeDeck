@@ -212,6 +212,18 @@ uint32_t mac_out_delay_ms(void)
     return ms;
 }
 
+uint32_t mac_in_before_ms(void);
+uint32_t mac_in_before_ms(void)                                  /* what a microphone takes before CoreAudio has its sound */
+{
+    const AudioObjectID o = now(true, NULL);
+    UInt32 device = 0;
+    Float64 rate = 0;
+    get(o, kAudioDevicePropertyLatency, kAudioDevicePropertyScopeInput, &device, sizeof device);
+    get(o, kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, &rate, sizeof rate);
+    const double ms = rate < 8000 ? 0 : device * 1000 / rate;
+    return ms > 300 ? 300 : (uint32_t)ms;
+}
+
 /* ---- the volume ---- */
 uint8_t mac_volume_get(const vol_of_t *of);
 uint8_t mac_volume_get(const vol_of_t *of)

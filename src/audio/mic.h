@@ -23,6 +23,7 @@ void      mic_stop(void);
 typedef void (*mic_tap_t)(const int16_t *pcm, size_t frames);
 esp_err_t mic_ear(mic_tap_t tap);
 bool      mic_ear_on(void);
+uint32_t  mic_late_ms(void);                /* so long after it was in the room the ear is given a sound, about */
 /* automatic: the codec chip (others: audio/usb_pcm) rides the gain. Otherwise it stays at `level`. Works while running. */
 void      mic_set_level(bool automatic, int level);
 /* Noise reduction for speech (soundkit/denoise): the recorder then gets 16 kHz mono. Not while a tape runs. */

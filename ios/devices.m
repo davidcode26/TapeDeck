@@ -190,6 +190,12 @@ uint32_t mac_out_delay_ms(void)
     });
     return ms;
 }
+uint32_t mac_in_before_ms(void);
+uint32_t mac_in_before_ms(void)                         /* what a microphone takes before iOS has its sound */
+{
+    const double ms = AVAudioSession.sharedInstance.inputLatency * 1000;
+    return ms > 300 ? 300 : ms > 0 ? (uint32_t)ms : 0;
+}
 uint8_t mac_volume_get(const vol_of_t *of);
 uint8_t mac_volume_get(const vol_of_t *of) { return of->kind == VOL_BOARD ? (uint8_t)lroundf(AVAudioSession.sharedInstance.outputVolume * 127) : volume_get(of); }
 void mac_spk_volume(uint8_t v);

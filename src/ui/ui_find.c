@@ -78,7 +78,7 @@ struct group {
     int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
     int         at; bool fine;                               /* what it is divided by: s.by[at], or before that once more by its own kind, into the finer ones */
-    bool        every;                                       /* top: over all songs, as long as there is no filter */
+    bool        every;                                       /* top: over all songs, as long as there is no filter: also if they are divided */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
     find_term_t *about; uint32_t abouts; bool about_there;
     int32_t     h, info_h;
@@ -592,6 +592,9 @@ static void in_order(find_term_t *t, int n)
         t[last] = low;
     }
 }
+/* No filter: all songs are in the list, however it is divided or ordered. Only copies are fewer */
+static bool everything(void) { for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text || s.now.t[i].kind == FK_COPY) return false; return true; }
+static int fixed(void) { return s.ntops && s.tops[0].every; }             /* the header over everything is the first one, and stays there */
 /* Looks up the search that is in s.now, from the start */
 static void begin(void)
 {
@@ -619,12 +622,12 @@ static void begin(void)
     if (albums && !by_album && !copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_ALBUM;         /* whoever asks for albums sees them as such, below what else divides the list */
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
-    s.tops = calloc(FIND_TERMS, sizeof *s.tops);
-    for (int i = 0; s.tops && i < s.now.n; i++) top(&s.now.t[i], i);
-    if (s.tops && blank()) {
+    s.tops = calloc(FIND_TERMS + 1, sizeof *s.tops);
+    if (s.tops && everything()) {
         s.tops[s.ntops] = (group_t){ .top = true, .every = true, .from = -1, .there = true, .about_there = true, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H };
         measure(&s.tops[s.ntops++]);
     }
+    for (int i = 0; s.tops && i < s.now.n; i++) top(&s.now.t[i], i);
     measure(&s.root);
     s.rebar = s.dirty = true;
     s.keep = KEEP_SOON;
@@ -1847,7 +1850,7 @@ static void on_hold(lv_event_t *e)
     }
     if (c == LV_EVENT_LONG_PRESSED) {
         row_t *r = row_of(e);
-        if (!r || !r->is.g->top || s.ntops < 2) return;
+        if (!r || !r->is.g->top || s.ntops - fixed() < 2) return;
         s.held = (int)(r->is.g - s.tops) + 1;
         s.held_to = s.held - 1;
         s.held_y = 0;
@@ -1868,7 +1871,7 @@ static void on_hold(lv_event_t *e)
         s.held_y = p.y - from;
         const int32_t up = top_of(&s.tops[at]) + s.held_y, down = up + s.tops[at].h;
         s.held_to = at;                                      /* past the middle of another one it takes its place */
-        for (int i = 0; i < s.ntops; i++) {
+        for (int i = fixed(); i < s.ntops; i++) {
             const int32_t mid = top_of(&s.tops[i]) + s.tops[i].h / 2;
             if (i < at && up < mid) { s.held_to = i; break; }
             if (i > at && down > mid) s.held_to = i;

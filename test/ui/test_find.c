@@ -245,7 +245,7 @@ int main(int n_, char **v_)
     change("Soul"); shot("search_genres"); OK(sees("Rock") && sees("120") && sees("REMOVE")); tap_text("OR ANOTHER"); answers(); tap_text("Rock"); answers(); shot("search_or"); OK(sees("Soul or Rock or..."));
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
     change("Soul or Rock"); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("Genres") && sees("Rock") && sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
-    tap(s_w - 32, 266); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 266); answers();
+    tap(s_w - 32, 324); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 324); answers();
 
     /* ---- a header opens what can be done with it: what was chosen becomes a way to divide in the same place, and then goes */
     tap_text("NEW"); answers(); add("Mood", "Sad"); add("Artist", NULL); OK(sees("Whoever made the music") && sees("Sad") && !sees("The feeling that") && !sees(LV_SYMBOL_CLOSE));
@@ -354,7 +354,7 @@ int main(int n_, char **v_)
 
     /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
     { extern int s_ear, s_left_is; extern uint32_t s_left_n; tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(322, 24); OK(!s_ear);
-      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Searching ") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear && !sees("Searching")); tap(322, 24); run(200); OK(s_ear == 1);
+      ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(322, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Searching ") && sees("Everything") && sees("All your songs") && sees("Albums") && !sees("Genres")); tap(322, 24); run(200); OK(!s_ear && !sees("Searching")); tap(322, 24); run(200); OK(s_ear == 1);
       /* how far the search is, until one is named: the bar grows as fewer are left, and doesn't go back when it looks again */
       #define FAR() ({ lv_refr_now(NULL); lv_obj_t *t_ = seen("Searching ", 0, true); NEED(t_); lv_obj_get_width(lv_obj_get_child(lv_obj_get_child(lv_obj_get_parent(t_), 1), 0)); })
       OK(sees("audio...") && FAR() < 12); s_left_is = 1; s_left_n = 39131; run(600); OK(FAR() < 12); s_left_n = 1000; run(1500); shot("search_ear_left"); const int32_t part = FAR(); OK(part > 120 && part < 200);

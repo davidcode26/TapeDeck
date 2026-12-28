@@ -161,6 +161,7 @@ static void ear(void)
     s_go = false; s_amp_off = 0; s_vu = 0;
 }
 
+uint32_t mac_in_late_ms(void) { return 0; }
 int main(void)
 {
     s_go = false;

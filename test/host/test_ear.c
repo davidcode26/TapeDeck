@@ -28,10 +28,15 @@ static pthread_mutex_t s_giving = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic(mic_tap_t) s_tap; esp_err_t mic_ear(mic_tap_t t) { pthread_mutex_lock(&s_giving); s_tap = t; pthread_mutex_unlock(&s_giving); return ESP_OK; }
 static void give(const int16_t *pcm, size_t n) { pthread_mutex_lock(&s_giving); const mic_tap_t t = s_tap; if (t) t(pcm, n); pthread_mutex_unlock(&s_giving); }
  bool mic_ear_on(void) { return s_tap != NULL; }
+uint32_t mic_late_ms(void) { return 0; }
 bool library_one_song(uint64_t a, uint64_t b);
 static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic int s_ats; static _Atomic uint32_t s_shown = LIB_NONE; static _Atomic int s_told; static _Atomic uint32_t s_told_id;
+/* how much of the song was fed at which moment */
+static struct { uint32_t when, fed; } s_then[4096]; static _Atomic uint32_t s_thens;
+static void feeds(uint32_t ms) { s_fed = ms; s_then[s_thens % 4096].fed = ms; s_then[s_thens % 4096].when = (uint32_t)(esp_timer_get_time() / 1000); s_thens++; }
+static uint32_t fed_by(uint32_t when) { for (uint32_t i = s_thens, n = 0; i && n < 4000; n++) if ((int32_t)(s_then[--i % 4096].when - when) <= 0) return s_then[i % 4096].fed; return 0; }
 static td_nearby_places_t s_may; static uint32_t s_may_fed;
-esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)s_fed; s_ats++; return ESP_OK; } if (id == TD_EVT_NEARBY_PLACES) { CHECK(n == sizeof s_may); memcpy(&s_may, d, n); s_may_fed = s_fed; CHECK(s_may.n && s_may.n <= TD_PLACES && s_shown != LIB_NONE); return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)fed_by(a->when); s_ats++; return ESP_OK; } if (id == TD_EVT_NEARBY_PLACES) { CHECK(n == sizeof s_may); memcpy(&s_may, d, n); s_may_fed = s_fed; CHECK(s_may.n && s_may.n <= TD_PLACES && s_shown != LIB_NONE); return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
 /* a song's file ID is its number + 1, its library id the number + 100. 10 and 11 are files of one song, and 11 is the better one */
 /* 0 has a file on another deck, too: 0x1000. The library takes it for another song, and only the prints tell that it isn't */
 #define THERE 0x1000
@@ -63,13 +68,14 @@ static void sound(int which, double t, double noise, int16_t *o, int frames)    
 static uint8_t s_print[(SECS + 1) * 1000 / 480 * PRINT_STEP]; static int s_steps;
 static void keep(void *a, uint32_t n, const float v[TONES]) { (void)a; if (n % TONES_STEP) return; print_pack(v, s_print + n / TONES_STEP * PRINT_STEP); s_steps = (int)(n / TONES_STEP) + 1; }
 
+static bool s_slow;                                         /* the place is measured */
 /* so much of it is in the room. Slower than the ear, or it would miss some */
 static void play(int which, double from, double secs, double noise)
 {
     static int16_t b[5760 * 2];                              /* a value of the tones */
     for (double t = 0; t < secs; t += 0.12) {
         const mic_tap_t tap = s_tap;
-        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) give(b + i * 960 * 2, 960); s_fed = (uint32_t)((from + t + 0.12) * 1000); }
+        if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) { feeds((uint32_t)((from + t + (i + 1) * 0.02) * 1000)); give(b + i * 960 * 2, 960); usleep(s_slow ? 1000 : 100); } }
         usleep(700);
     }
 }
@@ -160,7 +166,11 @@ int main(int argc, char **argv)
     play(0, 54, 66, 0.1); play(-1, 0, 100, 0.01); written(17); CHECK(s_told == two + 1 && s_log[16].song == 0 && near(s_log[16].heard, 90, 6, 5));
     /* deleted, but its print is still there */
     s_gone[0] = true; s_there = false; play(0, 0, 60, 0); CHECK(s_n == 17); s_gone[0] = false;
-    SWITCH(false); on(false); CHECK(!s_work && s_n == 17);
+    /* wherever in a song's steps of 0.48 s the listening begins, its place is right to 0.15 s: lyrics go by it */
+    s_slow = true;
+    for (int k = 0; k < 4; k++) { const int was = s_ats; s_n = 17; play(5 + k % 3, 20 + k * 0.6, 25, 0.2); fprintf(stderr, "begun %d ms later: %d ms off\n", k * 120, s_off); CHECK(s_ats == was + 1 && s_off >= -150 && s_off <= 150); play(-1, 0, 60, 0.01); }
+    s_n = 17; s_slow = false;
+    SWITCH(false); on(false); s_n = 17; CHECK(!s_work && s_n == 17);
     /* also while a song is paused; not once that plays, nor afterwards by itself */
     s_deck = DECK_PAUSED; usleep(1500000); CHECK(!s_tap); ear_ask(true); on(true); { const int was = s_told; play(5, 20, 40, 0.1); CHECK(s_told == was + 1 && s_shown == 105 && ear_asked() == EAR_ON); }
     s_deck = DECK_PLAYING; on(false); CHECK(ear_asked() == EAR_OFF && s_shown == LIB_NONE); s_deck = DECK_PAUSED; usleep(4000000); CHECK(!s_tap);

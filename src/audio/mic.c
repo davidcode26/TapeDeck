@@ -214,3 +214,9 @@ esp_err_t mic_ear(mic_tap_t tap)
     return e;
 }
 bool mic_ear_on(void) { return s_tap != NULL; }
+#ifdef ESP_PLATFORM
+uint32_t mic_late_ms(void) { return 10; }   /* read as it comes, 20 ms at once: half of that */
+#else
+uint32_t mac_in_late_ms(void);
+uint32_t mic_late_ms(void) { return mac_in_late_ms() + 10; }
+#endif

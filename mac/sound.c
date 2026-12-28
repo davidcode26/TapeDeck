@@ -3,6 +3,7 @@
 #include "mac.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <TargetConditionals.h>
+#include <mach/mach_time.h>
 #include <math.h>
 #include <stdatomic.h>
 #if TARGET_OS_IPHONE
@@ -18,6 +19,7 @@ struct snd {
     int16_t *d;
     size_t cap, n, first;                               /* samples */
     uint8_t ch;
+    uint32_t rate;
     _Atomic float gain;
     bool in, closing;
     _Atomic uint32_t missing;                           /* frames of silence, because nothing was there in time */
@@ -57,11 +59,28 @@ static void on_out(void *arg, AudioQueueRef q, AudioQueueBufferRef b)
     if (!closing) AudioQueueEnqueueBuffer(q, b, 0, NULL);
 }
 
+/* How old the newest sound is when it gets here. CoreAudio says when a piece began, and the device how long it takes before that */
+static _Atomic uint32_t s_in_late = 30;
+uint32_t mac_in_before_ms(void);                        /* devices */
+uint32_t mac_in_late_ms(void);
+uint32_t mac_in_late_ms(void) { return s_in_late + mac_in_before_ms(); }
+static void lateness(const AudioTimeStamp *t, size_t frames, double rate)
+{
+    static _Atomic float mean;
+    if (!t || !(t->mFlags & kAudioTimeStampHostTimeValid) || rate < 1) return;
+    static mach_timebase_info_data_t b;
+    if (!b.denom) mach_timebase_info(&b);
+    const double ms = (double)(int64_t)(mach_absolute_time() - t->mHostTime) * b.numer / b.denom / 1e6 - (double)frames * 1000 / rate;
+    if (ms < 0 || ms > 500) return;
+    mean = mean > 0 ? mean + ((float)ms - mean) / 50 : (float)ms;        /* some come together: over half a second */
+    s_in_late = (uint32_t)mean;
+}
 static void on_in(void *arg, AudioQueueRef q, AudioQueueBufferRef b, const AudioTimeStamp *t, UInt32 np, const AudioStreamPacketDescription *d)
 {
-    (void)t; (void)np; (void)d;
+    (void)np; (void)d;
     snd_t *s = arg;
     const size_t n = b->mAudioDataByteSize / 2;
+    lateness(t, n / s->ch, s->rate);
     louder(b->mAudioData, n, s->gain);
     pthread_mutex_lock(&s->m);
     if (n > s->cap - s->n) { const size_t drop = n - (s->cap - s->n); s->first = (s->first + drop) % s->cap; s->n -= drop; }     /* nobody reads: the oldest go */
@@ -94,6 +113,7 @@ static snd_t *start(uint32_t rate, uint8_t ch, uint32_t ms, const char *uid, boo
     pthread_mutex_init(&s->m, NULL);
     pthread_cond_init(&s->c, NULL);
     s->ch = ch;
+    s->rate = rate;
     s->in = in;
     if (in) mac_mics++;
     s->gain = 1;

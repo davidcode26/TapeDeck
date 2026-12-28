@@ -30,6 +30,8 @@ static const char *TAG = "ear";
 #define TICK_MS  250
 #define VALUE_MS (TONES_HOP * 1000 / TONES_RATE)      /* 120 */
 #define SECS(s)  ((s) * 1000u / VALUE_MS)
+/* n values since the song began have come: it is so far into it. The last one came when all of its sound was over, and that sound took a moment to get here */
+#define SO_FAR(n) ((n) * VALUE_MS + (TONES_SPAN - TONES_HOP) * 1000 / TONES_RATE + mic_late_ms())
 #ifndef EAR_QUIET
 #define EAR_QUIET 20.0f                     /* below this level, -64 dB, it is silent. What isn't goes by tones_worth, not by how loud it is */
 #endif
@@ -57,7 +59,7 @@ static const char *TAG = "ear";
 #define NEAR     4                          /* steps: the same place in it, found again */
 #define DOUBT    SECS(1)                    /* so long nothing fits: the search for the next one begins */
 #define GONE     SECS(6)                    /* so long nothing fits, and there is nothing else to hear: it is over */
-#define HOLD     SECS(20)                   /* and so long if there is: somebody talks. As loud as the music that took 13 of 85 songs away after 6 s and 2 after 20 */
+#define HOLD     SECS(12)                   /* and so long if there is: somebody talks. As loud as the music that took 13 of 85 songs away after 6 s and 2 after 20 */
 #define TAIL     SECS(6)                    /* and so long it still seemed to fit, for the sound before */
 /* The tones heard last are kept, no sound: a search begins with them. It looks at 49 s in all, so a song that begins during one is
  * whole in the next. Tried with 2,314 songs in rooms: with 20 s 2,015 were known and 8 wrongly, with 40 s 2,043 and 2 */
@@ -66,7 +68,7 @@ static const char *TAG = "ear";
 #define APART_MS 11000                      /* copies are as long to that, as for the printer */
 #define LOST     SECS(60)                   /* so long its place is remembered: if it is still on after the talk, that shows within 2 s */
 
-typedef struct { float v[TONES]; float level; } value_t;
+typedef struct { float v[TONES]; float level; uint32_t when; } value_t;       /* when: it came, by esp_timer in ms */
 
 /* the microphones' task */
 static struct { tones_t *t; float sum; uint32_t n; _Atomic uint32_t lost, sent; } m;
@@ -93,6 +95,7 @@ static void on_tones(void *arg, uint32_t n, const float v[TONES])
     value_t x;
     memcpy(x.v, v, sizeof x.v);
     x.level = m.n ? sqrtf(m.sum / (float)m.n) : 0;
+    x.when = (uint32_t)(esp_timer_get_time() / 1000);
     m.sum = 0;
     m.n = 0;
     if (xQueueSend(s_q, &x, 0) == pdTRUE) m.sent++; else m.lost++;
@@ -137,11 +140,12 @@ static struct {
     print_info_t  info;
     uint8_t      *its;                      /* room for the steps of the first file; the others have their own */
     /* where in it that may be: a song has its refrain more than once. Each place is followed, and goes when another fits clearly better. `begin` is the best one's */
-    struct { uint32_t begin, worse; float like; uint8_t file; print_go_t go; } at[PLACES];
+    struct { uint32_t begin, worse; float like; uint8_t file, phase; print_go_t go; } at[PLACES];        /* phase: it began so many values later, less than a step */
     int           places;
     /* [is] is the one that is named, and `song`, `info` and `begin` are of it */
     struct { uint32_t song; print_info_t info; uint8_t *its; int got; } file[FILES];
     int           files, is;
+    uint32_t      when;                     /* the newest value came. The search may have been busy since */
     uint32_t      told, told_begin;         /* the song whose place was told */
     bool          placed;
     uint32_t      mark[TD_PLACES]; int marks;                /* the places that were told, by when it began */
@@ -275,6 +279,7 @@ static void follow(const print_hit_t *h, const print_info_t *p)
     const int k = print_find_places(e.f, h, its, got, at);
     for (int i = 0; i < k && e.places < PLACES; i++, e.places++) {
         e.at[e.places].file = (uint8_t)n;
+        e.at[e.places].phase = (uint8_t)h->phase;
         e.at[e.places].worse = 0;
         e.at[e.places].begin = e.from - (uint32_t)(at[i] * TONES_STEP);
         print_go_start(&e.at[e.places].go, e.f, its, got, at[i]);
@@ -530,12 +535,13 @@ static float places(const value_t *x)
 
 /* All that is left of the file that is named is one place. Others may fit as well: a single or an extended version of it fits as long as
  * they play the same, and which one it is may never show. If it was another one, that is named, and its place is told then */
-static bool one_place(void)
+static bool one_place(int *which)
 {
     bool is = false;
     for (int i = 0; i < e.places; i++) {
         if (e.at[i].file != e.is) continue;
         if (abs((int32_t)(e.at[i].begin - e.begin)) > NEAR * TONES_STEP) return false;
+        if (!is || e.at[i].like > e.at[*which].like) *which = i;
         is = true;
     }
     return is;
@@ -549,29 +555,29 @@ static void tell_places(void)
     if (!e.on || e.placed) return;
     for (int i = 0; i < e.places && n < TD_PLACES; i++) {
         bool had = e.at[i].file != e.is || e.at[i].like < 0;
-        for (int k = 0; k < n && !had; k++) had = abs((int32_t)(mark[k] - e.at[i].begin)) <= NEAR * TONES_STEP;
-        if (!had) mark[n++] = e.at[i].begin;
+        for (int k = 0; k < n && !had; k++) had = abs((int32_t)(mark[k] - e.at[i].begin - e.at[i].phase)) <= NEAR * TONES_STEP;
+        if (!had) mark[n++] = e.at[i].begin + e.at[i].phase;
     }
     if (!n || (n == e.marks && !memcmp(mark, e.mark, (size_t)n * sizeof *mark))) return;
     memcpy(e.mark, mark, sizeof mark);
     e.marks = n;
-    td_nearby_places_t p = { .when = (uint32_t)(esp_timer_get_time() / 1000), .n = (uint32_t)n };
-    const uint32_t late = m.sent - e.now;                    /* as in tell_place */
-    p.heard_ms = (e.now - e.first + late) * VALUE_MS;
-    for (int i = 0; i < n; i++) p.ms[i] = (e.now - mark[i] + late + TONES_STEP - 1) * VALUE_MS;
+    td_nearby_places_t p = { .when = e.when, .n = (uint32_t)n };
+    p.heard_ms = (e.now - e.first) * VALUE_MS;
+    for (int i = 0; i < n; i++) p.ms[i] = SO_FAR(e.now - mark[i]);
     td_post(TD_EVT_NEARBY_PLACES, &p, sizeof p);
 }
 
 /* Once only one place is left it is known where in the song the room is: for whoever wants to go along with it */
 static void tell_place(void)
 {
-    if (!e.on || !e.places || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP) || !one_place()) return;
-    /* the file it was compared with, not the best one of the song: another may begin with a longer pause. What still waits in the queue
-     * was heard already, and a value comes when all of its time is over */
-    const uint32_t values = e.now - e.begin + (m.sent - e.now) + TONES_STEP - 1;
-    const td_nearby_at_t at = { library_of_file(e.info.file), values * VALUE_MS, (uint32_t)(esp_timer_get_time() / 1000) };
+    int is = 0;
+    if (!e.on || !e.places || (e.placed && e.told == e.song && abs((int32_t)(e.begin - e.told_begin)) <= NEAR * TONES_STEP) || !one_place(&is)) return;
+    /* the file it was compared with, not the best one of the song: another may begin with a longer pause */
+    const uint32_t values = e.now - e.begin - e.at[is].phase;
+    const td_nearby_at_t at = { library_of_file(e.info.file), SO_FAR(values), e.when };
     if (at.id == LIB_NONE) { ESP_LOGW(TAG, "its place is known, but its file isn't in the library"); return; }
     ESP_LOGI(TAG, "the room is %u s into it", (unsigned)(at.ms / 1000));
+    ESP_LOGI(TAG, "shift %u, %u values waited, the microphone is %u ms late", (unsigned)e.at[is].phase, (unsigned)(m.sent - e.now), (unsigned)mic_late_ms());
     td_post(TD_EVT_NEARBY_AT, &at, sizeof at);
     e.placed = true;
     e.told = e.song;
@@ -638,6 +644,7 @@ static void heard(const value_t *x)
 {
     why_not(x);
     memcpy(e.late[e.now % LATE], x->v, sizeof e.late[0]);
+    e.when = x->when;
     e.now++;
     if (x->level > 0) e.sound = true;
     else if (!e.sound && e.now == SECS(3)) ask_ends(EAR_NO_SOUND);        /* nothing at all, not even hiss: the app may not use the microphone */
