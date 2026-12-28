@@ -18,7 +18,7 @@ fi
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
 P := $ROOT/components
-PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/minimdns/src/*.c)
+PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/soundscapes/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/minimdns/src/*.c)
 LV := $LVGL
 OP := $OPUS
 VB := $VORBIS
@@ -34,7 +34,7 @@ CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DL
 APP := ${TD_STORE:+-DTD_STORE }${TD_TAPS:+-DTD_TAPS }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DMAC_NAME='"the iPhone"' -DTD_VOCALS -DTD_HEARING -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
        -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DSCREEN_OFF_MS=UINT32_MAX
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/minimdns/include -isystem \$(LV) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/minimdns/include -isystem \$(LV) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include -isystem $VORBIS/include -isystem $OGG/include
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) \$(MAC:%=o/mac/%.o) \$(IOS:%=o/ios/%.o)
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)

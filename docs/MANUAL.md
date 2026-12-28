@@ -494,6 +494,8 @@ Tap the gear on the deck's top bar: splitting rules, the REC lamp on the board L
 A `.scape` file is a few lines of text that the deck turns into the sound of the sea, of rain or of a brook while it plays, for as long as you ask. It goes into the library like
 any song, plays, winds and mixes with others, and gets a cover painted from its own settings: the hour, moon, tide, waves and wind, what the rain falls on, or how the brook runs.
 
+The part that makes the sound is a library of its own, [Soundscapes](https://github.com/davidcode26/Soundscapes): it says [how each scene is made](https://github.com/davidcode26/Soundscapes/blob/main/docs/HOW-IT-WORKS.md), and lists [every setting](https://github.com/davidcode26/Soundscapes/blob/main/docs/FORMAT.md) with its range.
+
 To make one, tap **NEW SOUNDSCAPE** on the stopped deck: a scene to begin with (waves, a stormy sea, a brook, a little waterfall,
 light or steady rain, a tin roof, a thunderstorm), sliders for what is in it, and a length from 5 minutes to 49 days. **SAVE & PLAY** starts it at once. **FOLLOW THE TIDE** lets
 the sea at Stinson Beach decide, from the moment it plays. Or write the file yourself:

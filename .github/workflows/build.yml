@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true                  # AudioPrints, in components/audioprints
+          submodules: true                  # AudioPrints and Soundscapes, in components/
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"

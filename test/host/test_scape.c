@@ -1,5 +1,5 @@
 /* Soundscapes: the text, the reader the player uses, seeking, long runs, and damaged files. */
-#include "soundkit/scape.h"
+#include "soundscapes/scape.h"
 #include "audiofiles/media_read.h"
 #include <math.h>
 #include <stdio.h>

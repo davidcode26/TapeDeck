@@ -7,7 +7,7 @@
 #include "lib/pick.h"
 #include <stdint.h>
 #include <stdbool.h>
-#include "soundkit/scape.h"
+#include "soundscapes/scape.h"
 #include "esp_event.h"
 
 ESP_EVENT_DECLARE_BASE(TAPEDECK_EVENT);

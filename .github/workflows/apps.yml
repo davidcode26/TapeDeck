@@ -27,7 +27,7 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true                  # AudioPrints, in components/audioprints
+          submodules: true                  # AudioPrints and Soundscapes, in components/
       - name: LVGL, the codecs' headers and Opus
         run: python3 tools/libs/fetch.py
       - name: Mac app
@@ -49,7 +49,7 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true                  # AudioPrints, in components/audioprints
+          submodules: true                  # AudioPrints and Soundscapes, in components/
       - name: LVGL
         run: echo "LVGL=$(python3 tools/libs/fetch.py)" >> "$GITHUB_ENV"
       - name: 800 wide
@@ -65,7 +65,7 @@ jobs:                             # three Macs at once: GitHub gave up on jobs t
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true                  # AudioPrints, in components/audioprints
+          submodules: true                  # AudioPrints and Soundscapes, in components/
       - name: Tools that some tests compare with
         run: brew install --quiet flac lame
       - name: Test

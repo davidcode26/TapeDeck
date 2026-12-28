@@ -1,3 +1,6 @@
 [submodule "components/audioprints"]
 	path = components/audioprints
 	url = https://github.com/davidcode26/AudioPrints.git
+[submodule "components/soundscapes"]
+	path = components/soundscapes
+	url = https://github.com/davidcode26/Soundscapes.git

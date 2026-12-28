@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "soundkit/scape.h"
+#include "soundscapes/scape.h"
 #include "audiofiles/media_read.h"
 
 /* the text of a soundscape: what to make */

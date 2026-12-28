@@ -1,6 +1,5 @@
 #!/bin/sh
 # SoundKit's own tests: sh test/run.sh [FOLDER for what it makes]
-# The soundscapes are also tested as songs of a library, by the deck's tests (test/host in Tape Deck).
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-${TMPDIR:-/tmp}/soundkit-test}
@@ -28,26 +27,5 @@ else
   echo "== SKIPPED: noise reduction (it is tested with macOS's voice)"
 fi
 
-echo "== the example: a scene's text into a WAV at 44.1 kHz"
-$CC $SAN $S/*.c "$HERE/examples/scene.c" -o "$OUT/scene" -lm -lpthread
-for s in surf rain brook; do
-  printf 'scene = %s\ntitle = Six seconds of %s\nlength = 6 s\nseed = 7\n' $s $s > "$OUT/$s.txt"
-  "$OUT/scene" "$OUT/$s.txt" "$OUT/$s.wav"
-  "$OUT/scene" "$OUT/$s.txt" "$OUT/again.wav" > /dev/null
-  cmp "$OUT/$s.wav" "$OUT/again.wav"                    # with a seed it is the same sound every time
-done
-python3 - "$OUT" <<'PY'
-import math, struct, sys, wave
-for s in ('surf', 'rain', 'brook'):
-    w = wave.open(sys.argv[1] + '/' + s + '.wav')
-    assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (44100, 2, 2), s
-    n = w.getnframes(); assert abs(n - 6 * 44100) < 200, (s, n)
-    v = struct.unpack('<%dh' % (2 * n), w.readframes(n))
-    db = 10 * math.log10(sum(x * x for x in v) / len(v) / 32768 ** 2 + 1e-12)
-    assert -60 < db < -6 and max(map(abs, v)) < 32767, (s, db)      # there is sound, and it doesn't clip
-    print('  %s: %.1f dB' % (s, db))
-PY
-printf 'scene = desert\n' > "$OUT/no.txt"
-if "$OUT/scene" "$OUT/no.txt" "$OUT/no.wav" > /dev/null 2>&1; then echo "a scene that doesn't exist was made" >&2; exit 1; fi
 rm -f "$OUT"/*.wav "$OUT"/*.aiff "$OUT"/*.txt
 echo "SOUNDKIT OK"

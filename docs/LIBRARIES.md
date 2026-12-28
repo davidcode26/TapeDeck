@@ -1,6 +1,6 @@
 # The technologies in Tape Deck
 
-What the deck is made of that others could use too, and what it takes to make each piece a library of its own. This is a list to choose from: AudioPrints, StreamDB, AudioFiles (the sound files: writers, FLAC, reader, tag editor, big files, channel mixer) and SoundKit (soundscapes, resampler, effects, voice filter, clock drift) have been split off so far, each into a component inside this repository. Names in **bold** are only suggestions.
+What the deck is made of that others could use too, and what it takes to make each piece a library of its own. This is a list to choose from: AudioPrints, StreamDB, AudioFiles (the sound files: writers, FLAC, reader, tag editor, big files, channel mixer) SoundKit (resampler, effects, voice filter, clock drift) and Soundscapes have been split off so far, each into a component inside this repository. AudioPrints and Soundscapes have repositories of their own, and are here as git submodules. Names in **bold** are only suggestions.
 
 All of it is C, under the [Apache License 2.0](../LICENSE) like the deck, and runs in the Mac and iPhone apps. Most of it is tested on a computer. None of it has run on a real board yet.
 
@@ -45,7 +45,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 
 | | What it does | Files | Tests | How ready |
 |---|---|---|---|---|
-| **Soundscapes** | Surf, rain and a brook, made while they play, from a few lines of text. No loops, no samples | `components/soundkit`: `scape`, `synth`, `surf`, `rain`, `brook`, `scape_cover` (paints a cover) | `test_scape` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet. `test_scape` is still with the deck's tests: it plays them as songs of the library |
+| **Soundscapes** | Surf, rain and a brook, made while they play, from a few lines of text. No loops, no samples | `components/soundscapes`: `scape`, `synth`, `surf`, `rain`, `brook`, `scape_cover` (paints a cover) | its own `test_scape`, and the deck's | **Done:** [a repository of its own](https://github.com/davidcode26/Soundscapes), here as a git submodule, with a README, pages on the file and on how it works, its tests and an example. The deck's `test_scape` plays them as songs of the library |
 | **Resampler** | Any rate to any other, 8 to 192 kHz, up to 32 channels | `components/soundkit`: `resample` | `test_resample` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet |
 | **Clock drift** | Keeps two sound devices together whose clocks differ a little | `components/soundkit`: `drift` | `test_monitor` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet. Its test is still the deck's `test_monitor` |
 | **Effects** | Equalizer, compressor, reverb and limiter | `components/soundkit`: `effects` | `test_effects` | **Done:** in the component [components/soundkit](../components/soundkit/README.md). Not a repository yet |
@@ -90,7 +90,7 @@ The two finders, the station finder and the JSON reader belong together. One lib
 1. **AudioPrints:** done as a component. There is little like it for a microcontroller. Its trials are in [SYNC.md](SYNC.md).
 2. **StreamDB:** done as a component.
 3. **Big files**, the **recording writers**, the **media reader** and the **tag editor:** done, as one component, AudioFiles.
-4. **The sound parts** that were ready: done, as one component, SoundKit.
+4. **The sound parts** that were ready: done, as one component, SoundKit. The soundscapes have since moved out of it into a repository of their own.
 5. **One small JSON and web address reader:** done, as the component [WebText](../components/webtext/README.md). It unties the lyrics, the covers, the stations and Subsonic at once.
 6. **What a player asks the web:** done, as the component [MusicWeb](../components/musicweb/README.md): the lyrics finder, the cover finder, the station finder and the radio stream reader.
 7. **The network parts that were ready:** done, as the component [NetKit](../components/netkit/README.md): sealed messages, waking a board over Bluetooth LE, and Wi-Fi only while needed.
