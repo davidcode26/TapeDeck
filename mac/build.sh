@@ -81,7 +81,7 @@ o/ios/voice.o: $ROOT/ios/voice.m Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -fobjc-arc -MMD -MP -c \$< -o \$@
 # with what Siri can ask (ios/Voice.swift): its constants are written out for the tool that tells the system about them, below
 o/ios/activity.o: $ROOT/ios/nearby/Nearby.swift $ROOT/ios/Voice.swift $ROOT/ios/voice.h Makefile
-	@mkdir -p \$(@D); xcrun --sdk macosx swiftc -g -O -wmo -swift-version 5 -target arm64-apple-macosx14.0 -parse-as-library -module-name TapeDeck -import-objc-header $ROOT/ios/voice.h \\
+	@mkdir -p \$(@D); xcrun --sdk macosx swiftc -g -O -wmo -swift-version 5 -target arm64-apple-macosx14.0 -parse-as-library ${STORE:+-D TD_STORE }-module-name TapeDeck -import-objc-header $ROOT/ios/voice.h \\
 	  -emit-const-values-path o/ios/TapeDeck.swiftconstvalues -Xfrontend -const-gather-protocols-file -Xfrontend $HERE/intents.json -c $ROOT/ios/nearby/Nearby.swift $ROOT/ios/Voice.swift -o \$@
 o/ios/widget: $ROOT/ios/nearby/Nearby.swift Makefile
 	@mkdir -p \$(@D); xcrun --sdk macosx swiftc -O -swift-version 5 -target arm64-apple-macosx27.3 -parse-as-library -application-extension -module-name Nearby -D NEARBY_WIDGET \$< -Xlinker -e -Xlinker _NSExtensionMain -o \$@

@@ -51,16 +51,23 @@ private func press(_ what: Int) async throws {
     if let why { throw NotPlaying(why: why) }
 }
 
+// The app for the App Store (TD_STORE) has only the library: it can't record, and has no radio. Siri isn't told of either there
+#if !TD_STORE
 /// From the microphones. "Hey Siri" isn't heard while it records: it is stopped on the deck, or with the side button's Siri.
 struct RecordTapeDeck: AppIntent {
     static let title: LocalizedStringResource = "Record"
     static let description = IntentDescription("Starts recording from the microphones.")
     func perform() async throws -> some IntentResult { try await press(Int(VOICE_REC)); return .result() }
 }
+#endif
 
 struct NextSong: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Next Song"
+#if TD_STORE
+    static let description = IntentDescription("Skips to the next song.")
+#else
     static let description = IntentDescription("Skips to the next song, or to the next radio station.")
+#endif
     func perform() async throws -> some IntentResult { try await press(Int(VOICE_NEXT)); return .result() }
 }
 
@@ -72,7 +79,11 @@ struct PreviousSong: AudioPlaybackIntent {
 
 struct StopTapeDeck: AppIntent {
     static let title: LocalizedStringResource = "Stop"
+#if TD_STORE
+    static let description = IntentDescription("Stops what plays.")
+#else
     static let description = IntentDescription("Stops what plays or records.")
+#endif
     func perform() async throws -> some IntentResult { try await press(Int(VOICE_STOP)); return .result() }
 }
 
@@ -117,18 +128,26 @@ struct TapeDeckShortcuts: AppShortcutsProvider {
         AppShortcut(intent: WhatsPlaying(),
                     phrases: ["What's playing in \(.applicationName)", "What is \(.applicationName) hearing", "What song is this in \(.applicationName)", "What does \(.applicationName) hear"],
                     shortTitle: "What's Playing", systemImageName: "waveform")
+#if !TD_STORE
         AppShortcut(intent: RecordTapeDeck(),
                     phrases: ["Record with \(.applicationName)", "Record in \(.applicationName)", "Start recording in \(.applicationName)"],
                     shortTitle: "Record", systemImageName: "record.circle")
+#endif
         AppShortcut(intent: NextSong(),
                     phrases: ["Next song in \(.applicationName)", "Skip in \(.applicationName)", "Next in \(.applicationName)"],
                     shortTitle: "Next", systemImageName: "forward.fill")
         AppShortcut(intent: PreviousSong(),
                     phrases: ["Previous song in \(.applicationName)", "Go back in \(.applicationName)", "Previous in \(.applicationName)"],
                     shortTitle: "Previous", systemImageName: "backward.fill")
+#if TD_STORE
+        AppShortcut(intent: StopTapeDeck(),
+                    phrases: ["Stop \(.applicationName)"],
+                    shortTitle: "Stop", systemImageName: "stop.fill")
+#else
         AppShortcut(intent: StopTapeDeck(),
                     phrases: ["Stop \(.applicationName)", "Stop recording in \(.applicationName)"],
                     shortTitle: "Stop", systemImageName: "stop.fill")
+#endif
     }
 }
 
@@ -283,6 +302,7 @@ struct TapeEntity {
     }
 }
 
+#if !TD_STORE
 /// A saved radio station.
 @available(iOS 27.0, macOS 27.0, *)
 @AppEntity(schema: .audio.liveRadioStation)
@@ -301,7 +321,18 @@ struct StationEntity {
         func entities(matching words: String) async throws -> [StationEntity] { await find(words, Int(VOICE_STATION)).map(StationEntity.init) }
     }
 }
+#endif
 
+#if TD_STORE
+@available(iOS 27.0, macOS 27.0, *)
+@UnionValue
+enum AudioItem {
+    case song(SongEntity)
+    case album(AlbumEntity)
+    case artist(ArtistEntity)
+    case playlist(TapeEntity)
+}
+#else
 @available(iOS 27.0, macOS 27.0, *)
 @UnionValue
 enum AudioItem {
@@ -311,18 +342,25 @@ enum AudioItem {
     case playlist(TapeEntity)
     case liveRadioStation(StationEntity)
 }
+#endif
 
 @available(iOS 27.0, macOS 27.0, *)
 extension AudioItem {
     static var typeDisplayRepresentation: TypeDisplayRepresentation { "Music" }
+#if TD_STORE
+    static let caseDisplayRepresentations: [Cases: DisplayRepresentation] = [.song: "Song", .album: "Album", .artist: "Artist", .playlist: "Tape"]
+#else
     static let caseDisplayRepresentations: [Cases: DisplayRepresentation] = [.song: "Song", .album: "Album", .artist: "Artist", .playlist: "Tape", .liveRadioStation: "Radio Station"]
+#endif
     init?(_ f: Found) {
         switch f.kind {
         case Int32(VOICE_ARTIST): self = .artist(ArtistEntity(f))
         case Int32(VOICE_ALBUM): self = .album(AlbumEntity(f))
         case Int32(VOICE_SONG): self = .song(SongEntity(f))
         case Int32(VOICE_TAPE): self = .playlist(TapeEntity(f))
+#if !TD_STORE
         case Int32(VOICE_STATION): self = .liveRadioStation(StationEntity(f))
+#endif
         default: return nil
         }
     }
@@ -391,7 +429,11 @@ struct WarmupAudioQueueResult {
 @AppIntent(schema: .audio.playAudio)
 struct PlayAudioIntent: AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Play Audio"
+#if TD_STORE
+    static let description = IntentDescription("Plays an artist, an album, a tape or a song from your Tape Deck library.")
+#else
     static let description = IntentDescription("Plays an artist, an album, a tape or a song from your Tape Deck library, or a saved radio station.")
+#endif
     var audioEntity: AudioItem
     @Parameter(default: []) var playbackAttributes: Set<PlaybackAttributes>
     var warmupAudioQueueResult: WarmupAudioQueueResult?
@@ -404,7 +446,9 @@ struct PlayAudioIntent: AudioPlaybackIntent {
         case .album(let a): (Int32(VOICE_ALBUM), a.id)
         case .song(let s): (Int32(VOICE_SONG), s.id)
         case .playlist(let t): (Int32(VOICE_TAPE), t.id)
+#if !TD_STORE
         case .liveRadioStation(let r): (Int32(VOICE_STATION), r.id)
+#endif
         }
         // "next", "later": one more on the mix, which goes on after what plays
         try await playItem(kind, id, shuffle: playbackAttributes.contains(.shuffle), add: queueLocation != nil)
@@ -427,7 +471,9 @@ struct AddToTapeIntent: AppIntent {
         case .album(let a): (Int32(VOICE_ALBUM), a.id)
         case .song(let s): (Int32(VOICE_SONG), s.id)
         case .playlist(let t): (Int32(VOICE_TAPE), t.id)
+#if !TD_STORE
         case .liveRadioStation(let r): (Int32(VOICE_STATION), r.id)
+#endif
         }
         let tape = playlist.id
         let (ok, said): (Bool, String) = await withCheckedContinuation { done in
@@ -478,12 +524,14 @@ struct OpenTape: OpenIntent {
     @Parameter(title: "Tape") var target: TapeEntity
     func perform() async throws -> some IntentResult { ios_voice_said("a found tape is opened"); try await playItem(Int32(VOICE_TAPE), target.id); return .result() }
 }
+#if !TD_STORE
 @available(iOS 27.0, macOS 27.0, *)
 struct OpenStation: OpenIntent {
     static let title: LocalizedStringResource = "Play Radio Station"
     @Parameter(title: "Radio Station") var target: StationEntity
     func perform() async throws -> some IntentResult { ios_voice_said("a found station is opened"); try await playItem(Int32(VOICE_STATION), target.id); return .result() }
 }
+#endif
 
 // ---- The phone's own index: Siri looks there first for what an app has. Artists, albums and tapes; songs are found by asking ----
 @available(iOS 27.0, macOS 27.0, *) extension ArtistEntity: IndexedEntity {}
@@ -516,7 +564,9 @@ private func known(_ s: String) -> String? { s.isEmpty || s.hasPrefix("Unknown "
         return a
     }
 }
+#if !TD_STORE
 @available(iOS 27.0, macOS 27.0, *) extension StationEntity: IndexedEntity {}
+#endif
 
 @available(iOS 27.0, macOS 27.0, *)
 private func index(_ kind: Int32) async -> Int {
@@ -559,7 +609,9 @@ private func index(_ kind: Int32) async -> Int {
             case Int32(VOICE_ARTIST): try await index.deleteAppEntities(ofType: ArtistEntity.self)
             case Int32(VOICE_ALBUM): try await index.deleteAppEntities(ofType: AlbumEntity.self)
             case Int32(VOICE_SONG): try await index.deleteAppEntities(ofType: SongEntity.self)
+#if !TD_STORE
             case Int32(VOICE_STATION): try await index.deleteAppEntities(ofType: StationEntity.self)
+#endif
             default: try await index.deleteAppEntities(ofType: TapeEntity.self)
             }
             d.removeObject(forKey: key)
@@ -570,7 +622,9 @@ private func index(_ kind: Int32) async -> Int {
             case Int32(VOICE_ARTIST): try await index.indexAppEntities(some.map(ArtistEntity.init))
             case Int32(VOICE_ALBUM): try await index.indexAppEntities(some.map(AlbumEntity.init))
             case Int32(VOICE_SONG): try await index.indexAppEntities(some.map(SongEntity.init))
+#if !TD_STORE
             case Int32(VOICE_STATION): try await index.indexAppEntities(some.map(StationEntity.init))
+#endif
             default: try await index.indexAppEntities(some.map(TapeEntity.init))
             }
             from += some.count
@@ -597,12 +651,19 @@ private func indexAll() async -> UInt32 {
         try? await index.deleteAppEntities(ofType: AlbumEntity.self)
         try? await index.deleteAppEntities(ofType: SongEntity.self)
         try? await index.deleteAppEntities(ofType: TapeEntity.self)
+#if !TD_STORE
         try? await index.deleteAppEntities(ofType: StationEntity.self)
+#endif
         for k in 0...4 { d.removeObject(forKey: "voice.index.16.\(k)"); d.removeObject(forKey: "voice.index.16.\(k).part") }
         d.set("17", forKey: "voice.index.clean")
         ios_voice_said("the phone's search is cleared of what was there")
     }
-    for kind in [Int32(VOICE_ARTIST), Int32(VOICE_ALBUM), Int32(VOICE_TAPE), Int32(VOICE_STATION), Int32(VOICE_SONG)] {
+#if TD_STORE
+    let kinds = [Int32(VOICE_ARTIST), Int32(VOICE_ALBUM), Int32(VOICE_TAPE), Int32(VOICE_SONG)]
+#else
+    let kinds = [Int32(VOICE_ARTIST), Int32(VOICE_ALBUM), Int32(VOICE_TAPE), Int32(VOICE_STATION), Int32(VOICE_SONG)]
+#endif
+    for kind in kinds {
         let t0 = Date()
         let n = await index(kind)
         if n != 0 { ios_voice_said("index of kind \(kind): \(n < 0 ? "failed" : "\(n) written"), \(coverCount.withLock { let c = $0; $0 = 0; return c }) covers read, \(Int(Date().timeIntervalSince(t0) * 1000)) ms") }
@@ -747,7 +808,9 @@ public func iosVoiceDonate(_ kind: Int32, _ what: UnsafePointer<CChar>) {
         let play = PlayAudioIntent()
         switch Int(kind) {
         case Int(VOICE_ALBUM): play.audioEntity = .album(AlbumEntity(f))
+#if !TD_STORE
         case Int(VOICE_STATION): play.audioEntity = .liveRadioStation(StationEntity(f))
+#endif
         case Int(VOICE_ARTIST): play.audioEntity = .artist(ArtistEntity(f))
         case Int(VOICE_TAPE): play.audioEntity = .playlist(TapeEntity(f))
         default: play.audioEntity = .song(SongEntity(f))
