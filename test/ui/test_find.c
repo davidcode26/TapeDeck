@@ -262,6 +262,11 @@ int main(int n_, char **v_)
     { lv_area_t a, b; tap_text("NEW"); answers(); add("Album", NULL); add("Mood", NULL); lv_obj_get_coords(seen("Moods", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
       down(200, b.y1 + 8); run(700); drag(200, a.y1, 300); up(); answers(); shot("search_album_stays"); lv_obj_get_coords(seen("Moods", 0, true), &a); lv_obj_get_coords(seen("Albums", 0, true), &b); OK(a.y1 < b.y1);
       tap_text("NEW"); answers(); add("Artist", NULL); }
+    /* what fits is orange under a heading, too, not only with a filter; on an album by itself there is nothing to fit */
+    { const lv_color_t orange = lv_obj_get_style_text_color(seen(LV_SYMBOL_PLUS "  ADD", 0, false), 0);
+      tap_text("NEW"); answers(); add("Album", NULL); tap_heading("Record 00"); answers(); OK(sees("Tune 000") && !lv_color_eq(lv_obj_get_style_text_color(seen("Tune 000", 0, true), 0), orange));
+      tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); tap_heading("Soul"); answers(); tap_heading("Record 00"); answers(); shot("search_fits_heading"); OK(sees("Tune 000") && lv_color_eq(lv_obj_get_style_text_color(seen("Tune 000", 0, true), 0), orange));
+      tap_text("NEW"); answers(); add("Artist", NULL); }
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
     /* one album: the header is the filter, and a tap changes it; the heading under it is the album, and a tap closes it */

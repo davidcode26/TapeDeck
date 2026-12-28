@@ -1065,6 +1065,7 @@ static int32_t make_song(row_t *r, int x, int w)
     bool cover = true, filtered = false;
     for (int i = 0; i < s.nby; i++) cover &= s.by[i] != FK_ALBUM;            /* it is on the album's row then */
     for (int i = 0; i < s.now.n; i++) filtered |= s.now.t[i].text != NULL;
+    for (const group_t *k = g; !g->top && k && k != &s.root; k = k->up) filtered |= k->term.kind != FK_ALBUM && k->term.kind != FK_COPY;       /* a heading it stands under is something to fit, too */
     r->o = up_box(s.box, x, 0, w, ROW_H - 4, C_ROW, 6);
     lv_obj_set_style_bg_color(r->o, C_PLAYS, LV_STATE_CHECKED);
     r->cover[0] = r->id;
