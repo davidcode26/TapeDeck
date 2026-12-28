@@ -1,5 +1,5 @@
 /* What each tag means, in a sentence, in the order of the list */
-#include "lib/tags_says.h"
+#include "soundcategories/says.h"
 #include <string.h>
 
 static const struct { const char *path, *says; } SAYS[] = {

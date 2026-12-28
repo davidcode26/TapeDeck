@@ -1,7 +1,7 @@
 #include "lib/fits.h"
 #include "lib/library.h"
 #include "lib/sounds.h"
-#include "lib/tags.h"
+#include "soundcategories/tags.h"
 #include "streamdb/flow.h"
 
 #include <pthread.h>

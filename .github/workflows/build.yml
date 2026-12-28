@@ -26,6 +26,27 @@ jobs:
       - name: Test
         run: CC=clang sh components/streamdb/test/run.sh "$RUNNER_TEMP/streamdb"
 
+  sound:
+    name: SongParts' and SoundCategories' tests (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true                  # SongParts stands on AudioPrints
+      - name: SongParts
+        env:
+          CC: ${{ matrix.cc }}
+        run: sh components/songparts/test/run.sh "$RUNNER_TEMP/songparts"
+      - name: SoundCategories
+        env:
+          CC: ${{ matrix.cc }}
+        run: sh components/soundcategories/test/run.sh "$RUNNER_TEMP/soundcategories"
+
   firmware:
     name: Firmware (${{ matrix.board }})
     runs-on: ubuntu-latest

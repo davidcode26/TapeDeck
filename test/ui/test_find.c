@@ -4,7 +4,7 @@
 #include "lib/finder.h"
 #include "lib/fits.h"
 #include "lib/sounds.h"
-#include "lib/tags.h"
+#include "soundcategories/tags.h"
 #include "songparts/record.h"
 #include "ui/ui_find.h"
 #include "ui/ui_icons.h"

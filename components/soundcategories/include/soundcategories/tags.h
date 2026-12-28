@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "lib/tags_data.h"
+#include "soundcategories/tags_data.h"
 
 #define TAG_MODEL 1                                          /* of the records that these tags are for: songparts_record_model */
 #define TAG_FITS  0x80                                       /* in a tag's byte: it has this tag. Below that: how much, 0 to 127, 25 is usual */

@@ -2,7 +2,7 @@
 
 **Finds the parts of a song and says which of them are the same sound again: A, B, A, C, A'.**
 
-SongParts is given a song's sound and works out where it changes, to about a tenth of a second, and which parts come back. It is plain C, and it knows nothing of files, tags or music libraries. It is part of [Tape Deck](../../README.md) and will be what its search by sound stands on. **No app uses it yet, and it hasn't run on a real board.**
+SongParts is given a song's sound and works out where it changes, to about a tenth of a second, and which parts come back. It is plain C, and it knows nothing of files, tags or music libraries. It is part of [Tape Deck](../../README.md), whose Mac and iPhone apps use it for their search by sound; [SoundCategories](../soundcategories) puts what it finds into words. **It hasn't run on a real board.**
 
 ## What it does
 
@@ -17,7 +17,7 @@ SongParts is given a song's sound and works out where it changes, to about a ten
 
 ## What it isn't
 
-- **There is no model in it.** Without one you get the changes and the pieces, but no letters. The model runs where there is room for it, on a phone or a computer; a small device can be sent the finished records.
+- **The model isn't in the repository.** It is 70 MB; [a script](#the-model) makes it from CLAP. Without one you get the changes and the pieces, but no letters. The model runs where there is room for it, on a phone or a computer; a small device can be sent the finished records.
 - **It doesn't say verse or chorus.** A letter says "this sound again", not what the part is for.
 - **It listens to whole songs,** not to a stream that goes on: what counts as a change is only known at the end.
 - **It doesn't find every crossfade.** Where one song comes in while the other goes, with no dip in the loudness, it can't be told from music that changes by and by. A long one may be taken for a part.
@@ -88,12 +88,44 @@ float same = songparts_alike(songparts_record_sound(rec, 0), songparts_record_so
 
 All of it is in [songparts.h](include/songparts/songparts.h) and [record.h](include/songparts/record.h). [examples/parts.c](examples/parts.c) is a whole program: it takes a WAV file and has a simple stand-in for the model.
 
+## The model
+
+Any model that turns 10 seconds of sound into a vector will do. The one Tape Deck uses is LAION's CLAP (`laion/larger_clap_music_and_speech`, Apache License 2.0), and everything to have it is here:
+
+| | |
+|---|---|
+| [tools/make_model.py](tools/make_model.py) | Downloads CLAP, takes its audio half, changes the steps Core ML can't do, checks that it still says what CLAP says, and saves it with 8-bit weights: `Ear8.mlpackage`, about 70 MB |
+| [model/ear.bin](model/ear.bin) | The mean vector of many songs and the 256 directions a record keeps, as 32-bit floats: `mean` and `base` of `songparts_model_t`. Records can only be compared if they were made with the same one |
+| [coreml.h](include/songparts/coreml.h), [apple/coreml.m](apple/coreml.m) | Runs it with Core ML on a Mac, iPhone or iPad (macOS 15, iOS 18), on the Neural Engine or the processor |
+
+On a Mac with Apple silicon, from this folder:
+
+```bash
+python3 -m venv env && env/bin/pip install -r tools/requirements.txt
+```
+
+```bash
+env/bin/python tools/make_model.py ../../models
+```
+
+That downloads about 0.8 GB the first time. Tape Deck's build scripts look for `models/Ear8.mlpackage` in the project folder and build the apps without the listening if it isn't there. **The script was put together from the steps that made the model in use; as it stands here it hasn't been run yet.**
+
+```c
+#include "songparts/coreml.h"
+
+char why[200];
+const songparts_model_t *m = songparts_coreml_open("Ear8.mlmodelc", "ear.bin", 1, why, sizeof why);      /* compiled: xcrun coremlcompiler compile */
+uint8_t *rec = m ? songparts_describe(s, m, &size) : NULL;
+```
+
+Measured on an iPhone 17 Pro Max: 9 ms for a stretch on the Neural Engine, 113 MB of memory. On a Mac with an M4 Pro, six songs at a time: about 175 songs a minute.
+
 ## Tests
 
 ```bash
 sh test/run.sh
 ```
 
-They make songs whose parts are known and look for them: at five sample rates, in stereo, in pieces of odd sizes, with silences, a hidden track and two hours of a mix. What the model hears is compared with numbers from CLAP's own code, at five sample rates, and records are made, read, compared and broken.
+They make songs whose parts are known and look for them: at five sample rates, in stereo, in pieces of odd sizes, with silences, a hidden track and two hours of a mix. What the model hears is compared with numbers from CLAP's own code, at five sample rates, and records are made, read, compared and broken. GitHub runs them on Linux with gcc and clang. The Core ML part has no test here: Tape Deck's `mac/hearing_test` runs it with the real model.
 
 [Apache License 2.0](../../LICENSE), like Tape Deck.

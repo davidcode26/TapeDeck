@@ -1,6 +1,6 @@
 /* Songs are listened to with the model, as the workbench does it: test FILE ... Says for each what it took, its parts and the tags that fit it best.
  * With -j they are listened to again, as many at a time as the app does it, and must sound the same. With -o FOLDER the records are kept there, as 0.rec, 1.rec ... */
-#include "lib/tags.h"
+#include "soundcategories/tags.h"
 #include "songparts/record.h"
 #include "work/hearing.h"
 #include "work/render.h"

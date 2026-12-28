@@ -144,6 +144,7 @@ static void records(void)
     const int n = songparts_record_parts(r);
     CHECK(n == 4 && songparts_record_sounds(r) == 3 && asked >= 10 && asked < 20);
     for (int i = 0; i < n && i < 5; i++) of[i] = songparts_record_part(r, i, &p[i]);
+    { float all = 0, by = 0; for (int k = 0; k < songparts_record_sounds(r); k++) all += songparts_record_secs(r, k); for (int i = 0; i < n; i++) by += p[i].to - p[i].from; CHECK(n <= 5 && fabsf(all - by) < 1e-3f && songparts_record_secs(r, of[0]) >= p[0].to - p[0].from - 1e-3f); }
     CHECK(n == 4 && p[0].letter == 0 && p[1].letter == 1 && p[2].letter == 0 && p[3].letter == 0 && p[3].song == 1 && p[0].from == 0 && fabsf(p[3].from - 142) < 1.5f);
     CHECK(n == 4 && of[0] == of[2] && of[0] != of[1] && of[3] == 2);
     /* the same sound in another file, and another one */

@@ -1,7 +1,7 @@
 #pragma once
 /*
  * The model that hears what a song sounds like (songparts/songparts.h, songparts_model_t). Only the apps have one (TD_HEARING, mac/hearing.m), and only
- * if they were built with it: it is 68 MB, and not in the project's repository. A board gets what they found (lib/sounds.h).
+ * if they were built with it: it is 70 MB, and not in the project's repository: components/songparts/tools/make_model.py makes it. A board gets what they found (lib/sounds.h).
  */
 #include "songparts/songparts.h"
 

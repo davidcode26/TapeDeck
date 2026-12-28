@@ -1,4 +1,4 @@
-#include "lib/tags.h"
+#include "soundcategories/tags.h"
 #include "songid/song_id.h"
 #include "songparts/record.h"
 
@@ -28,12 +28,7 @@ static bool open_song(song_t *s, const uint8_t *rec)
     if (!p) return false;
     s->raw = p;
     s->len = p + (size_t)s->n * TAG_RAWS;
-    for (int i = 0; i < songparts_record_parts(rec); i++) {
-        songparts_part_t q;
-        const int k = songparts_record_part(rec, i, &q);
-        s->len[k] += q.to - q.from;
-        s->secs += q.to - q.from;
-    }
+    for (int k = 0; k < s->n; k++) s->secs += s->len[k] = songparts_record_secs(rec, k);
     for (int k = 0; k < s->n; k++, p += TAG_RAWS) {
         const int8_t *v = songparts_record_sound(rec, k);
         int32_t sq = 0;

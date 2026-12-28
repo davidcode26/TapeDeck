@@ -3,7 +3,7 @@
 #include "lib/fits.h"
 #include "lib/library.h"
 #include "lib/sounds.h"
-#include "lib/tags.h"
+#include "soundcategories/tags.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
 #include "work/hearing.h"

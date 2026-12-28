@@ -1,7 +1,7 @@
-/* Made by a tool, not by hand: what the tags of lib/tags.h sound like. Directions in the sounds of a record (songparts/record.h) of model 1: out of
+/* Made by a tool, not by hand: what the tags of soundcategories/tags.h sound like. Directions in the sounds of a record (songparts/record.h) of model 1: out of
  * the words' vectors of LAION's CLAP model (Apache License 2.0), out of what that model makes of the clips of OpenMIC-2018 (CC BY 4.0), of which people
  * have said what plays in them, and of what was in the charts of each decade. See NOTICE. The averages are those of a library of 38,863 songs. */
-#include "lib/tags_data.h"
+#include "soundcategories/tags_data.h"
 
 const tag_rule_t TAG_RULE[TAGS] = {
     { "Mood/Happy", TAG_CLUSTERS, 0, 1, "", 0, 0.53832f, -1.0824f, 0.9772f },

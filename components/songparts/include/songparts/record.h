@@ -21,6 +21,7 @@ int  songparts_record_sounds(const uint8_t *rec);            /* how many differe
 /* Returns which of the sounds the part has */
 int  songparts_record_part(const uint8_t *rec, int part, songparts_part_t *out);
 const int8_t *songparts_record_sound(const uint8_t *rec, int sound);
+float songparts_record_secs(const uint8_t *rec, int sound);  /* how long the song has that sound, all its parts together */
 
 /* 1: the same sound, 0: nothing in common, below: the opposite */
 float songparts_alike(const int8_t *a, const int8_t *b);

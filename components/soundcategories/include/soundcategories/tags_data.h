@@ -1,5 +1,5 @@
 #pragma once
-/* For lib/tags.c only; made together with tags_data.c */
+/* For src/tags.c; made together with src/tags_data.c */
 #include <stdint.h>
 
 #define TAGS     220

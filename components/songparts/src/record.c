@@ -36,6 +36,14 @@ const int8_t *songparts_record_sound(const uint8_t *r, int sound)
     return (const int8_t *)r + HEAD + (size_t)songparts_record_parts(r) * PART + (size_t)sound * SONGPARTS_SOUND;
 }
 
+float songparts_record_secs(const uint8_t *r, int sound)
+{
+    float secs = 0;
+    songparts_part_t p;
+    for (int i = 0, n = songparts_record_parts(r); i < n; i++) if (songparts_record_part(r, i, &p) == sound) secs += p.to - p.from;
+    return secs;
+}
+
 float songparts_alike(const int8_t *a, const int8_t *b)
 {
     int32_t ab = 0, aa = 0, bb = 0;

@@ -170,7 +170,7 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "rm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Demo Songs\" && cp -R \"$DECK_CACHE/Demo Songs\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\nrsync -a --delete \"$SRCROOT/../docs/soundscapes/\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Soundscapes/\"\n[ ! -d \"$DECK_CACHE/Ear8.mlmodelc\" ] || rsync -a --delete \"$DECK_CACHE/Ear8.mlmodelc\" \"$SRCROOT/../models/ear.bin\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
+			shellScript = "rm -rf \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Demo Songs\" && cp -R \"$DECK_CACHE/Demo Songs\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\nrsync -a --delete \"$SRCROOT/../docs/soundscapes/\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Soundscapes/\"\n[ ! -d \"$DECK_CACHE/Ear8.mlmodelc\" ] || rsync -a --delete \"$DECK_CACHE/Ear8.mlmodelc\" \"$SRCROOT/../components/songparts/model/ear.bin\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
 		};
 		D00000000000000000000005 /* Tape Deck */ = {
 			isa = PBXNativeTarget;

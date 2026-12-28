@@ -16,7 +16,7 @@ CARD=$HERE
 SDK=$(xcrun --sdk macosx --show-sdk-path) NEARBY=
 [ "$(printf '27.3\n%s\n' "$(xcrun --sdk macosx --show-sdk-version)" | sort -V | head -1)" != 27.3 ] || NEARBY=1
 CLAP=
-if [ -d "$ROOT/models/Ear8.mlpackage" ] && [ -f "$ROOT/models/ear.bin" ]; then           # the model that hears what songs sound like: not in the repository
+if [ -d "$ROOT/models/Ear8.mlpackage" ] && [ -f "$ROOT/components/songparts/model/ear.bin" ]; then           # the model that hears what songs sound like: not in the repository
   CLAP=1
   [ "$OUT/Ear8.mlmodelc" -nt "$ROOT/models/Ear8.mlpackage" ] || { rm -rf "$OUT/Ear8.mlmodelc"; xcrun coremlcompiler compile "$ROOT/models/Ear8.mlpackage" "$OUT" > /dev/null; touch "$OUT/Ear8.mlmodelc"; }
 fi
@@ -24,7 +24,7 @@ SWIFTLIB=$(dirname "$(dirname "$(xcrun -f swiftc)")")/lib/swift/macosx
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
 P := $ROOT/components
-PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/soundscapes/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/minimdns/src/*.c)
+PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/soundscapes/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/soundcategories/src/*.c \$(P)/minimdns/src/*.c)
 LV := $LVGL
 OP := $OPUS
 VB := $VORBIS
@@ -36,9 +36,9 @@ FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_HEARING -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) ${STORE:+-DTD_STORE} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_HEARING -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/soundcategories/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include -isystem $VORBIS/include -isystem $OGG/include
-O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/voice.o o/ios/activity.o}
+O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) o/p/songparts/apple/coreml.o \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/voice.o o/ios/activity.o}
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)
 # Opus, as its own project builds it for a computer without the parts written for one processor
 include \$(OP)/opus_sources.mk \$(OP)/celt_sources.mk \$(OP)/silk_sources.mk
@@ -47,7 +47,7 @@ VO := \$(patsubst \$(VB)/lib/%.c,o/vb/%.o,\$(wildcard \$(VB)/lib/*.c)) o/vb/ogg/
 deck: \$(O) lvgl.a opus.a vorbis.a
 	clang \$(F) -o \$@ \$(O) lvgl.a opus.a vorbis.a -framework Cocoa -framework CoreServices -framework UniformTypeIdentifiers -framework AVFoundation -framework CoreML -framework CoreBluetooth -framework Network -framework AudioToolbox -framework CoreAudio -framework MediaPlayer -framework QuartzCore -framework ImageIO -framework Security -framework IOKit ${NEARBY:+-weak_framework ActivityKit -weak_framework AppIntents -weak_framework MediaIntents -weak_framework CoreSpotlight -Xlinker -dependency_info -Xlinker o/deck.dat -L$SDK/usr/lib/swift -L$SWIFTLIB -Wl,-rpath,/usr/lib/swift}
 # they go through every song
-o/p/audioprints/src/%.o o/p/songparts/src/%.o o/src/lib/tags.o: C += -O3
+o/p/audioprints/src/%.o o/p/songparts/src/%.o o/p/soundcategories/src/%.o: C += -O3
 # mac/devices.c stands in for these
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
@@ -87,6 +87,8 @@ o/ios/widget: $ROOT/ios/nearby/Nearby.swift Makefile
 	@mkdir -p \$(@D); xcrun --sdk macosx swiftc -O -swift-version 5 -target arm64-apple-macosx27.3 -parse-as-library -application-extension -module-name Nearby -D NEARBY_WIDGET \$< -Xlinker -e -Xlinker _NSExtensionMain -o \$@
 o/mac/%.c.o: $HERE/%.c Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -MMD -MP -c \$< -o \$@
+o/p/songparts/apple/coreml.o: \$(P)/songparts/apple/coreml.m Makefile
+	@mkdir -p \$(@D); clang \$(F) \$(C) -fobjc-arc -MMD -MP -c \$< -o \$@
 o/mac/%.m.o: $HERE/%.m Makefile
 	@mkdir -p \$(@D); clang \$(F) \$(C) -fobjc-arc -MMD -MP -c \$< -o \$@
 -include \$(O:.o=.d)
@@ -121,7 +123,7 @@ if [ ! -f "$OUT/icon.icns" ] || [ "$HERE/icon.m" -nt "$OUT/icon.icns" ]; then
   clang -fobjc-arc "$HERE/icon.m" -framework Cocoa -o "$OUT/icon" && "$OUT/icon" "$OUT/icon.iconset" && iconutil -c icns "$OUT/icon.iconset" -o "$OUT/icon.icns"
 fi
 cp "$OUT/icon.icns" "$HERE/PrivacyInfo.xcprivacy" "$APP/Contents/Resources/"
-[ -z "$CLAP" ] || cp -cR "$OUT/Ear8.mlmodelc" "$ROOT/models/ear.bin" "$APP/Contents/Resources/"
+[ -z "$CLAP" ] || cp -cR "$OUT/Ear8.mlmodelc" "$ROOT/components/songparts/model/ear.bin" "$APP/Contents/Resources/"
 cp "$OUT/deck" "$APP/Contents/MacOS/Tape Deck"
 if [ -n "$NEARBY" ]; then                      # what Siri and Shortcuts can ask of it: Xcode's tool reads it from the compiler's notes, as it does in an Xcode build
   TC=$(dirname "$(dirname "$(dirname "$(xcrun -f swiftc)")")")

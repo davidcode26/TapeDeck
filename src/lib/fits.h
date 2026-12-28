@@ -1,6 +1,6 @@
 #pragma once
 /*
- * Which songs fit "Mood/Sad" and "Instrument/Bells": a table with a byte for each song and each tag (lib/tags.h), made of the songs' records
+ * Which songs fit "Mood/Sad" and "Instrument/Bells": a table with a byte for each song and each tag (soundcategories/tags.h), made of the songs' records
  * (lib/sounds.h) and of what their files say. Each device has its own, in Tables/, as it only has the songs that this device can play, and it can be
  * deleted: it is made again.
  *
