@@ -284,7 +284,7 @@ int main(int n_, char **v_)
     OK(sees("Record 00") && sees("Record 01") && !sees("Record 02")); KEY_OF("tune 00"); OK(l->n == 10); KEY_OF("Albums"); OK(l->n == 12); KEY_OF("Record 01"); OK(l->n == 6);
     tap_heading("Record 01"); answers(); OK(sees("Tune 011")); tap_key("Tune 007"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 12);
     /* a heading is like a filter: a song that is started in one is followed by what else is in it, and no more */
-    { tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); KEY_OF("Soul"); const uint32_t soul = l->n; OK(soul > 100 && soul < 160); plays(s_first, "Tune 000"); tap_heading("Soul"); answers(); run(1500); tap_heading("Record 00"); answers(); tap_key("Tune 001"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == s_first + 1 && l->n == soul); plays(s_first + 223, "Tune 223"); answers(); }
+    { tap_text("NEW"); answers(); add("Genre", NULL); add("Album", NULL); KEY_OF("Soul"); const uint32_t soul = l->n; OK(soul > 100 && soul < 160); plays(s_first, "Tune 000"); answers(); run(1500); OK(lit("Tune 000")); tap_key("Tune 001"); answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->first == s_first + 1 && l->n == soul); plays(s_first + 223, "Tune 223"); answers(); }
     /* albums by words: each has its heading, also inside those of a group by, where only the songs that fit play */
     tap_text("NEW"); answers(); put_in("Album"); tap_text("Albums"); run(200); NEED(type_in(lv_screen_active(), "record 0")); run(300); tap(435, s_h - 35); answers(); run(300); shot("search_album_words");
     OK(sees("Record 00") && sees("Record 01")); tap_heading("Record 00"); answers(); OK(sees("Tune 000") && !sees("Tune 006"));
@@ -339,13 +339,12 @@ int main(int n_, char **v_)
     tap_text("NEW"); answers(); add("Mood", NULL); shot("search_broad"); OK(sees("Sad") && !sees(" | Sad"));
     tap_nth("Sad", 0); answers(); run(300); shot("search_finer"); OK(sees(" | Sad") && !seen("Dark", 1, true)); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen(" | Sad", 0, false), &a); tap(s_w - 71, a.y2); } answers(); shot("search_finest"); OK(sees("Tune "));
 
-    /* ---- a closed album that is played stays closed, and its heading is lit; opened by hand, the song is; closed again, the heading; how long a song is stands under its i */
+    /* ---- a closed album that is played opens, and the song is lit; closed by hand it stays closed, and its heading is lit, until the next song; how long a song is stands under its i */
     tap_text("NEW"); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 02", 0, false), &a); tap(36, a.y1 + 14); } answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 6);
-    plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Record 02") && !lit("Record 01") && !seen("Tune 013", 1, true) && !seen("Tune 012", 0, true));
-    plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(lit("Record 16") && !lit("Record 02"));
-    tap_nth("Record 16", 0); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16"));
+    plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Tune 013") && !lit("Record 02") && !lit("Record 01") && sees("Tune 012"));
+    plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16") && !lit("Record 02"));
     { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Tune 100", 0, false), &a); tap(s_w - 32, a.y1 + 10); } answers(); shot("search_song_i"); OK(sees("  -  Length: 0:20"));
-    tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
+    swipe_by(300); run(1000); tap_nth("Record 16", 0); answers(); run(1500); OK(lit("Record 16") && !seen("Tune 100", 1, true));
     ui_set_play_pos(5000); run(200); shot("search_progress_closed"); { const int32_t w = played("Record 16"); OK(w > 90 && w < 130); }        /* the closed heading that stands for it shows it, too */
     ui_set_play_pos(15000); run(200); { const int32_t w = played("Record 16"); OK(w > 300 && w < 370); } ui_set_play_pos(0);
 

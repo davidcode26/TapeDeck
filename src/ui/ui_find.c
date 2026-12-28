@@ -2081,7 +2081,7 @@ static void on_follow(lv_event_t *e)
     if (s.follow) { s.follow = false; return; }
     if (s.song == LIB_NONE) return;
     if (s.has_from && !from_here()) return;                  /* the button is gray: it plays from another search */
-    s.follow = s.hunt = true;
+    s.follow = s.hunt = s.unfold = true;
     s.by_hand = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) { s.row[i].shown = 0; now_plays(&s.row[i]); }
 }
@@ -2208,7 +2208,7 @@ static void unfold(group_t *g)
     grown(g);
     redo_all();
 }
-static void hunt(void)                                       /* for the song that plays, down from heading to heading, as far as they are open. For one in the room they are opened */
+static void hunt(void)                                       /* for the song that plays, down from heading to heading, as far as they are open. When it begins they are opened. One that is closed by hand stays so until the next song */
 {
     group_t *g = &s.root;
     uint32_t at;
@@ -2232,7 +2232,7 @@ static void hunt(void)                                       /* for the song tha
     }
     const bool show = s.unfold;
     s.unfold = false;
-    if (show && !seen_home(&at) && !by_album()) {            /* this search doesn't have it */
+    if (show && s.near && !seen_home(&at) && !by_album()) {            /* this search doesn't have it */
         all_by_album();
         s.unfold = true;
         return;
@@ -2592,12 +2592,13 @@ void ui_find_now(const char *title, const char *artist, uint32_t id, uint32_t du
     s.dur = duration_ms;
     const bool other = id != s.song;
     s.song = title ? id : LIB_NONE;
-    if (!other && title) { if (s.follow && !s.by_hand) s.hunt = true; return; }        /* begun again: the list may be elsewhere */
+    if (!other && title) { if (s.follow && !s.by_hand) s.hunt = s.unfold = true; return; }        /* begun again: the list may be elsewhere */
     s.pos = 0;
     letter();
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
     s.by_hand = false;
     s.hunt = true;
+    s.unfold = title && s.follow;
 }
 void ui_find_playing(bool on, bool waits)
 {
