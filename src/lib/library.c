@@ -1059,6 +1059,7 @@ static void sorted_insert(uint32_t id)
  * its row in titles.tbl). All three are written together, and say so with the same number at their head. */
 #define LISTS_HEAD 0x374C4454u                    /* "TDL7" */
 #define LISTS_MOST(n) (32 + (n) / 64)             /* so many songs wait in memory before the lists are written anew */
+#define AT_ONCE (64 * 1024)                       /* so much of a table that is read from first to last */
 #define RUN_MAX 32                                /* files of one song that are looked at */
 static const char *const s_list_file[LISTS] = { "order.tbl", "titles.tbl", "tracks.tbl", "albums.tbl", "genres.tbl", "origins.tbl", "files.tbl", "paths.tbl" };
 static uint8_t from_of(uint32_t id);
@@ -1290,6 +1291,7 @@ static void lists_drop(void)
  * written anew from there. Until then a list may have been short. Lock held */
 static void mend(void)
 {
+    for (int k = 0; k < LISTS; k++) if (s_lists[k] && flow_list_bad(s_lists[k])) s_lists_bad = true;
     if (!s_lists_bad) return;
     s_lists_bad = false;
     uint32_t a = 0, b = 0;
@@ -1320,20 +1322,23 @@ static void lists_load(const uint32_t *sums)
     uint32_t head[LISTS][2] = { { 0 } }, rows[LISTS] = { 0 };
     bool ok = sums != NULL;
     for (int k = 0; ok && k < LISTS; k++) {
-        flow_t *f = table_name(p, sizeof p, s_list_file[k]) ? flow_table(p, head[k], sizeof head[k]) : NULL;
+        flow_t *f = table_name(p, sizeof p, s_list_file[k]) ? flow_read(p, head[k], sizeof head[k], k == BY_TITLE ? AT_ONCE : 4096) : NULL;
         flow_row_t r;
         ok = f && head[k][0] == LISTS_HEAD && head[k][1] == head[0][1];
-        while (ok && flow_next(f, &r)) {
+        /* Only the rows of the titles are needed now. Those of the others are looked at when they are asked for, and if they are damaged then, mend() */
+        while (ok && k == BY_TITLE && flow_next(f, &r)) {
             rows[k]++;
-            if (k != BY_TITLE || r.n >= s_slots || E(r.n)->flags & F_DEAD || E(r.n)->name || r.at != chk_of(E(r.n), r.n, sums[r.n])) continue;
+            if (r.n >= s_slots || E(r.n)->flags & F_DEAD || E(r.n)->name || r.at != chk_of(E(r.n), r.n, sums[r.n])) continue;
             E(r.n)->name = rows[k];
             s_listed++;
         }
-        ok = ok && flow_ok(f) && rows[k] == rows[0];
+        ok = ok && (k != BY_TITLE || flow_ok(f));
         flow_free(f);
         TAKE(s_read);
         ok = ok && (s_lists[k] = flow_list(p)) != NULL;
         GIVE(s_read);
+        if (ok && k != BY_TITLE) rows[k] = flow_list_rows(s_lists[k]);
+        ok = ok && rows[k] == rows[0] && rows[k] == flow_list_rows(s_lists[k]);
     }
     if (!ok) lists_drop(); else paths_rebuild();
 }
@@ -1993,7 +1998,7 @@ static void load_index(void)
     if (!full && !flow_noted(notes, &late, &nl)) full = true;       /* which notes count: of each song the last one */
     for (uint32_t i = 0; i < nl; i++) if (late[i].at > s_ver) s_ver = late[i].at;
 
-    flow_t *f = flow_table(tbl, &head, sizeof head);
+    flow_t *f = flow_read(tbl, &head, sizeof head, AT_ONCE);
     const bool has = f != NULL;
     if (f && head != SONGS_HEAD) bad = true;      /* of a kind that isn't known here */
     else if (!f && !access(tbl, F_OK)) bad = true;
@@ -2508,9 +2513,11 @@ static uint32_t find_path(const char *path)
     if (s_lists[BY_PATH] && flow_list_find(s_lists[BY_PATH], key, x->text, x->r.len, &at))
         for (flow_row_t r; flow_list_at(s_lists[BY_PATH], at, &r) && r.key == key && r.len >= x->r.len && !memcmp(r.text, x->text, x->r.len); at++)
             if (listed(r.n)) { id = r.n; break; }
+    const bool bad = s_lists[BY_PATH] && flow_list_bad(s_lists[BY_PATH]);
     rest_files();
     GIVE(s_read);
     free(x);
+    if (id == LIB_NONE && bad) { mend(); return find_path(path); }     /* or the song would be taken for a new one: now they are all in memory */
     return id;
 }
 

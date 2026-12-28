@@ -56,6 +56,8 @@ void     flow_free(flow_t *f);
 
 /* Each returns NULL without memory, or if a step it is given is NULL; the others are freed then. */
 flow_t  *flow_table(const char *path, void *head, size_t head_len);     /* head: what the table was written with. NULL too: no such table */
+/* The same in pieces of `room` bytes instead of 4 KB, a multiple of that: a large table comes from a card many times faster in 64 KB */
+flow_t  *flow_read(const char *path, void *head, size_t head_len, size_t room);
 flow_t  *flow_calls(bool (*next)(void *arg, flow_row_t *r), void *arg);  /* rows that come from elsewhere */
 flow_t  *flow_merge(flow_t *a, flow_t *b);                               /* both in order */
 flow_t  *flow_sum(flow_t *in);              /* in order: rows with the same text become one. The same moment twice counts once; 0 and 1 are no moments */
@@ -83,6 +85,7 @@ bool        flow_done(flow_out_t *o, bool keep);                                
 typedef struct flow_list flow_list_t;
 flow_list_t *flow_list(const char *path);                                        /* NULL: no such table, it has no index, or no memory */
 uint32_t     flow_list_rows(const flow_list_t *l);
+bool         flow_list_bad(const flow_list_t *l);                                /* a piece that was asked for was damaged: the table should be made anew. Opening it doesn't look at its rows */
 bool         flow_list_at(flow_list_t *l, uint32_t i, flow_row_t *r);            /* good until the next call. false: beyond the end, or damaged */
 /* The first row that doesn't come before this one; the number of rows: they all do. Tables by text: key is flow_text_key(text, len) */
 bool         flow_list_find(flow_list_t *l, uint64_t key, const char *text, size_t len, uint32_t *at);

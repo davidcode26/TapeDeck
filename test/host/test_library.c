@@ -104,6 +104,44 @@ static void turn(const char *list)
 static uint32_t s_paths_seen;
 static void path_is(void *arg, uint32_t id, const char *path) { char p[LIB_PATH_MAX]; (void)arg; CHECK(!strcmp(library_path(id, p), path) && library_find(path) == id); s_paths_seen++; }
 static uint32_t lcg(uint32_t *s) { return (*s = *s * 1103515245u + 12345u) >> 16; }
+/* Opening doesn't look at the rows of the lists but the titles'. A damaged one shows when it is asked: no song is lost, or taken for a new one */
+static void damaged(const char *lib, const char *idx, const char *dir, uint32_t n)
+{
+    static const char *const name[] = { "order", "titles", "tracks", "albums", "genres", "origins", "files", "paths", "songs" };
+    char (*path)[LIB_PATH_MAX] = malloc(n * sizeof *path), f[700], p[LIB_PATH_MAX];
+    uint64_t *file = malloc(n * sizeof *file);
+    static lib_track_t t;
+    CHECK(path && file);
+    for (int k = 0; k < 18; k++) {
+        CHECK(library_init_at(lib, idx) == 0 && library_scan(NULL) == 0 && library_count() == n);
+        for (uint32_t i = 0; i < n; i++) { CHECK(library_at(i, &t)); strcpy(path[i], t.path); file[i] = library_file_key(t.id); }
+        snprintf(f, sizeof f, "%s/%s.tbl", dir, name[k / 2]);
+        FILE *g = fopen(f, "r+b");                           /* there again, whatever happened to the last one */
+        struct stat st;
+        CHECK(g && !fstat(fileno(g), &st));
+        for (int j = 0; j < 3; j++) {                        /* in the rows; the other time it is cut off */
+            const long at = st.st_size * (j + 2) / 8;
+            CHECK(!fseek(g, at, SEEK_SET));
+            const int c = fgetc(g);
+            CHECK(c != EOF && !fseek(g, at, SEEK_SET) && fputc(c ^ 0x41, g) != EOF);
+        }
+        fclose(g);
+        if (k % 2) CHECK(!truncate(f, st.st_size / 2));
+        CHECK(library_init_at(lib, idx) == 0);               /* which looks through the card, too */
+        lib_status_t s;
+        library_status(&s);
+        if (library_count() != n || !s.whole || (k / 2 != 8 && (s.added || s.removed || s.same != n)))
+            { fprintf(stderr, "FAIL: %s %d: %u songs, %u added, %u removed, %u the same\n", name[k / 2], k % 2, library_count(), s.added, s.removed, s.same); exit(1); }
+        for (uint32_t i = 0; i < n; i++) CHECK(library_find(path[i]) != LIB_NONE && !strcmp(library_path(library_find(path[i]), p), path[i]));
+        for (uint32_t i = 0; i < n; i++) { library_at(i, &t); library_of_file(file[i]); }     /* the first time they may be short */
+        for (uint32_t i = 0; i < n; i++) CHECK(library_at(i, &t) && !strcmp(t.path, path[i]) && library_of_file(file[i]) == t.id);
+        CHECK(library_scan(NULL) == 0);
+        library_status(&s);
+        CHECK(library_count() == n && !s.added && !s.removed && s.same == n);
+    }
+    free(path); free(file);
+    puts("  every table damaged, and cut off: no song lost, none twice OK");
+}
 /* Large folders, whole cards that change, and changes by chance: no more than a few rows are ever kept, and nothing is missed */
 static void last_look_large(const char *out)
 {
@@ -133,6 +171,8 @@ static void last_look_large(const char *out)
     turn(list);                                                                               /* the same card, in another order; more than are set aside */
     CHECK(library_scan(NULL) == 0 && library_count() == n);
     looked(lib, n, 0, 0, n, list, false);
+    snprintf(p, sizeof p, "%s/libwalk2/Tables", out);
+    damaged(lib, idx, p, n);
     snprintf(p, sizeof p, "%s/Few/bad.mp3", lib); FILE *f = fopen(p, "wb"); CHECK(f && fputs("no song", f) >= 0 && !fclose(f));       /* what can't be read isn't news each time */
     CHECK(library_scan(NULL) == 0);
     looked(lib, n, 0, 0, n, list, false);
