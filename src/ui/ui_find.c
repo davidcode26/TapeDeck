@@ -141,6 +141,7 @@ static struct {
 
     search_t  now;
     search_t *old; int olds;                                 /* the last one last */
+    bool      hours;                                         /* the header over everything says how many; not yet while the library is looked through */
     bool      eared;                                         /* the ear was used since something played last */
     search_t  from; bool has_from;                           /* the one that plays */
     struct { uint64_t key[TERMS]; int n, base; } home;       /* the headings that what plays was started in, the outermost first; a song may stand in others as well. base: how many of them it stays in: all but its album */
@@ -1052,7 +1053,15 @@ static int32_t make_head(row_t *r, int x, int w)
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
-    else if (g->every) snprintf(says, sizeof says, "All your songs");
+    else if (g->every) {
+        const uint64_t min = library_ms() / 60000;
+        const unsigned h = (unsigned)(min / 60);
+        s.hours = min != 0;
+        if (!min) snprintf(says, sizeof says, "All your songs");
+        else if (h < 2) snprintf(says, sizeof says, "All your songs  -  %u minutes", (unsigned)min);
+        else if (h < 1000) snprintf(says, sizeof says, "All your songs  -  %u hours", h);
+        else snprintf(says, sizeof says, "All your songs  -  %u,%03u hours", h / 1000, h % 1000);
+    }
     else finder_says(&g->term, says, sizeof says);
     for (char *c = says; *c; c++) if (*c == '\n') *c = ' ';
     const bool means = !by && !file && *says;
@@ -2502,6 +2511,7 @@ static void on_timer(lv_timer_t *t)
     if (here) {
         ear_look();
         ear_says();
+        if (!s.hours && library_ms()) { s.hours = true; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_HEAD && s.row[i].is.g->every) s.row[i].redo = s.dirty = true; }
         near_goes_on();
         bury();
         if (s.none && !none()) s.rebar = true;               /* the first songs */

@@ -737,13 +737,18 @@ static void waiting(uint32_t id, uint64_t *file, uint16_t *kbps)
 }
 static uint64_t waiting_file(uint32_t id) { uint64_t f; waiting(id, &f, NULL); return f; }
 static uint16_t waiting_kbps(uint32_t id) { uint16_t k; waiting(id, NULL, &k); return k; }
+static uint32_t s_seen_ms;                    /* the scan's: how long the file is that it looked at last */
+static uint64_t s_sum_ms, s_all_ms;           /* what it has added up so far; and what the last whole one had, with what was added since */
+static bool     s_summed;                     /* there was one */
 /* Is the file as it was when it was read? Lock held */
-static bool same_file(uint32_t id, uint64_t size, int64_t mtime)
+static bool same_file(uint32_t id, uint64_t size, int64_t mtime, uint32_t *ms)      /* ms: how long it is */
 {
     const entry_t *e = E(id);
     more_t m;
-    if (!(e->flags & F_CARD)) return e->rest->size == size && e->rest->mtime == mtime;
-    return more_of(id, &m) && m.size == size && m.mtime == mtime;
+    if (!(e->flags & F_CARD)) { if (ms) *ms = e->rest->duration_ms; return e->rest->size == size && e->rest->mtime == mtime; }
+    if (!more_of(id, &m)) return false;
+    if (ms) *ms = m.duration_ms;
+    return m.size == size && m.mtime == mtime;
 }
 /* Brings back into memory what songs.tbl has of a song, changed: until it is written anew. Both locks held; served: s_lock */
 static bool put_more(uint32_t id, const more_t *m)
@@ -2465,7 +2470,7 @@ static bool who_is_it(uint32_t id, uint32_t was, const char *date, const char *s
         more_t m;
         set_file(id, had);
         const bool named = same_names(was, id);
-        if (more_of(was, &m) && (ours || (named && as_long(was, id)) || same_file(id, m.size, m.mtime))) {      /* the same file: only its path says something else now */
+        if (more_of(was, &m) && (ours || (named && as_long(was, id)) || same_file(id, m.size, m.mtime, NULL))) {      /* the same file: only its path says something else now */
             join_song(id, &m);
             if (!named) write_song(id, source, "");
             return !(o->flags & F_DEAD);
@@ -2942,7 +2947,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
     if (id != LIB_NONE && !(E(id)->flags & F_OURS) && E(id)->of->album[album_only(E(id)->of->album, E(id)->track_no)]) anew = true;     /* from before that was known */
     if (id != LIB_NONE && !anew) {
         entry_t *e = E(id);
-        if (e->of->from && same_file(id, size, mtime)) { e->seen = s_pass; is = true; if (e->of->year != YEAR_UNREAD) { UNLOCK(); return id; } }
+        if (e->of->from && same_file(id, size, mtime, &s_seen_ms)) { e->seen = s_pass; is = true; if (e->of->year != YEAR_UNREAD) { UNLOCK(); return id; } }
     }
     UNLOCK();
 
@@ -2960,7 +2965,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         TAKE(s_file);
         LOCK();
         id = find_path(path);                     /* the recorder may have added it meanwhile */
-        if (id != LIB_NONE && !anew && same_file(id, size, mtime)) {
+        if (id != LIB_NONE && !anew && same_file(id, size, mtime, &s_seen_ms)) {
             E(id)->seen = s_pass;
             if (!E(id)->of->from) now_from(id, t->from);
             if (E(id)->of->year == YEAR_UNREAD) now_year(id, t->year);
@@ -2969,9 +2974,11 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
             const uint32_t was = id != LIB_NONE ? id : find_gone(path);
             fresh = id == LIB_NONE;
             if (id != LIB_NONE) { gone(id); drop_dead(); }
+            s_seen_ms = t->duration_ms;
             got = take(t, later ? LATER : IN_ORDER, 0);
             if (got != LIB_NONE) {
                 s_st.added++;
+                if (!later && fresh && t->format != MF_SCAPE) s_all_ms += t->duration_ms;
                 if (!later) fresh = !who_is_it(got, was, mi->date, mi->source, path) && fresh;
                 else {
                     if (!batch_add(got, was, fresh && s_tell_new && !t->ours, mi)) { gone(got); s_st.full = true; got = LIB_NONE; }
@@ -2984,7 +2991,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
         if (fresh && got != LIB_NONE && s_tell_new && s_new && !t->ours) s_new(t);
     } else if (is) {
         LOCK();
-        if (alive(id) && same_file(id, size, mtime)) { now_year(id, 0); got = id; }
+        if (alive(id) && same_file(id, size, mtime, &s_seen_ms)) { now_year(id, 0); got = id; }
         UNLOCK();
     } else {
         s_st.unreadable++;
@@ -3086,7 +3093,8 @@ static bool walk(size_t len, int depth, void (*tick)(void))   /* false: the card
         snprintf(s_walk + len, sizeof s_walk - len, "/%s", f.text + e->name);
         if (e->dir) { ok = walk(strlen(s_walk), depth + 1, tick); continue; }
         if (tick) tick();
-        if (see_file(s_walk, e->size, e->mtime, true, false) != LIB_NONE) { LOCK(); s_st.bytes += e->size; UNLOCK(); }
+        const uint32_t id = see_file(s_walk, e->size, e->mtime, true, false);
+        if (id != LIB_NONE) { LOCK(); s_st.bytes += e->size; if (!(E(id)->flags & F_TWIN) && E(id)->of->format != MF_SCAPE) s_sum_ms += s_seen_ms; UNLOCK(); }
         if (s_st.full) { ok = false; break; }
         TAKE(s_file);
         LOCK();
@@ -3108,6 +3116,7 @@ int library_scan(void (*tick)(void))
     if (s_st.scanning) { UNLOCK(); return -1; }
     s_st = (lib_status_t){ .scanning = true };
     s_pass++;
+    s_sum_ms = 0;
     s_tell_new = COUNT() > 0;
     UNLOCK();
     TAKE(s_file);
@@ -3130,6 +3139,8 @@ int library_scan(void (*tick)(void))
             if (!(e->flags & F_DEAD) && e->seen != s_pass) { gone(i); s_st.removed++; }
         }
         if (s_st.removed) drop_dead();
+        s_all_ms = s_sum_ms;
+        s_summed = true;
     }
     s_st.whole = ok;
     s_st.scanning = false;
@@ -3178,6 +3189,8 @@ static void init_tables(const char *lib_dir, const char *index_path)
     s_dev[0] = 0;
     LOCK();
     s_st.whole = false;
+    s_all_ms = 0;
+    s_summed = false;
     free_all();
     load_index();
     one_spelling();
@@ -3201,6 +3214,14 @@ int library_init(void)
 
 void library_status(lib_status_t *out) { LOCK(); *out = s_st; UNLOCK(); }
 uint32_t library_count(void) { return COUNT(); }
+uint64_t library_ms(void)
+{
+    LOCK();
+    uint64_t ms = s_summed ? s_all_ms : 0;
+    for (uint32_t i = 0; s_summed && i < s_served_slots; i++) { const entry_t *e = E(SERVED_ID + i); if (!(e->flags & (F_DEAD | F_TWIN))) ms += e->rest->duration_ms; }
+    UNLOCK();
+    return ms;
+}
 uint32_t library_probe_count(void) { return s_probes; }
 
 /* ---- reading the tables ------------------------------------------------------------------ */

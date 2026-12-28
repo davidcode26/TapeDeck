@@ -78,6 +78,9 @@ void     library_on_new(void (*fn)(const lib_track_t *t));
 void     library_status(lib_status_t *out);
 
 uint32_t library_count(void);
+/* How long all songs play, each once, without soundscapes. The scan adds that up, as it looks at each of them anyway: 0 before the first has
+ * come to its end */
+uint64_t library_ms(void);
 /* pos-th track in browse order. false if out of range. */
 bool     library_at(uint32_t pos, lib_track_t *out);
 bool     library_get(uint32_t id, lib_track_t *out);         /* path, title and size come from the card: "" and 0 if that can't be read */

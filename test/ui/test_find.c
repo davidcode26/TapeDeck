@@ -172,7 +172,7 @@ int main(int n_, char **v_)
     fits_init(TD_ROOT); NEED(fits_update(yes, NULL)); covers();
 
     ui_show_deck(); run(500); shot("search_button"); tap_text("LIBRARY"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
-    answers(); shot("search_all"); OK(sees("Everything") && sees("Tune ") && !earlier() && !sees("NEW"));
+    answers(); shot("search_all"); OK(sees("Everything") && sees("All your songs  -  ") && sees(" minutes") && sees("Tune ") && !earlier() && !sees("NEW"));
     tap_text(LV_SYMBOL_PLUS "  ADD"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("CLOSE");
 
     /* ---- a filter, and a list that has no end to ask for */

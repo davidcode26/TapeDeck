@@ -60,6 +60,8 @@ static void folders(const char *out)
         "a/Crew/Tides/01 A.wav", "a/Crew/Tides/02 B.wav", "b/Crew/Tides/01 C.wav", "b/Crew/Tides/02 D.wav" };
     for (int i = 0; i < 10; i++) plain(lib, at[i], i + 3);
     CHECK(library_init_at(lib, idx) == 0 && library_count() == 10);
+    /* how long all of it plays: the same when the songs are only looked at again */
+    { uint64_t ms = 0; static lib_track_t t; for (uint32_t i = 0; library_at(i, &t); i++) ms += t.duration_ms; fprintf(stderr, "all songs: %llu ms, %llu\n", (unsigned long long)library_ms(), (unsigned long long)ms); CHECK(ms && library_ms() == ms); CHECK(library_scan(NULL) == 0 && library_ms() == ms); }
     lib_shelf_t s;
     CHECK(library_shelf_shown(LIB_BY_ALBUM, &s) && s.n == 10);
     for (uint32_t g = 0; g < s.ng; g++) {
