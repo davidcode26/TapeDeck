@@ -10,7 +10,12 @@
 #include "esp_heap_caps.h"
 #define ALLOC(n) heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
 /* what a card reads into: at the beginning of a cache line, or its driver takes it through a small buffer of its own */
-#define ALLOC_READ(n) heap_caps_aligned_alloc(128, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+static void *alloc_read(size_t n)
+{
+    void *p = heap_caps_aligned_alloc(128, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_aligned_alloc(128, n, MALLOC_CAP_DEFAULT);        /* a chip without PSRAM */
+}
+#define ALLOC_READ(n) alloc_read(n)
 #else
 #define ALLOC(n) malloc(n)
 #define ALLOC_READ(n) malloc(n)
