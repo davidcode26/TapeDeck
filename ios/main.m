@@ -20,6 +20,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
+#include <sys/sysctl.h>
 
 int ui_width = 800, ui_tall = 800, ui_own_keys = 320;
 _Atomic bool mac_ready;
@@ -126,6 +127,21 @@ static int tall_for(CGFloat length, CGFloat breadth, CGFloat camera)
     return t < 800 ? 800 : t > LCD_MOST ? LCD_MOST : t;
 }
 static bool s_wide;                                     /* its width is settled */
+/* On an iPad the app has a window that can be moved and resized, to any shape. iPadOS chooses the first one, as tall as an iPhone, and remembers what is
+ * made of it; limits (UISceneSizeRestrictions) change neither. The deck is made for the window as it is when the app starts, and is in the middle of any other.
+ * iOS says that this is an iPhone, as the app is made for that */
+static bool on_a_pad(void)
+{
+    static int is = -1;
+    if (is < 0) {
+        char m[64] = "";
+        size_t n = sizeof m;
+        const char *sim = getenv("SIMULATOR_MODEL_IDENTIFIER");
+        if (sim) strlcpy(m, sim, sizeof m); else sysctlbyname("hw.machine", m, &n, NULL, 0);
+        is = !strncmp(m, "iPad", 4);
+    }
+    return is;
+}
 void ios_start(void)
 {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -163,13 +179,14 @@ void ios_start(void)
 {
     [super layoutSubviews];
     const CGSize s = self.bounds.size;
-    if ((s.width <= s.height) != mac_up) return;        /* it is still being turned */
+    if ((s.width <= s.height) != mac_up && !on_a_pad()) return;        /* it is still being turned */
     const UIEdgeInsets in = self.safeAreaInsets;
     if (!s_wide) {                                      /* the first time, which is upright: what there will be lying on its side, too */
         const CGFloat length = MAX(s.width, s.height), breadth = MIN(s.width, s.height), camera = mac_up ? in.top : MAX(in.left, in.right);
         const int w = (int)(480 * (length - 2 * camera) / breadth) & ~1;
         ui_tall = tall_for(length, breadth, camera);
         ui_width = w < 800 ? 800 : w > LCD_MOST ? LCD_MOST : w;
+        if (on_a_pad()) ui_width = 800;                 /* from the window's shape nothing follows for the other way */
         s_wide = true;
         [NSUserDefaults.standardUserDefaults setInteger:ui_width forKey:@"wide"];
         fprintf(stderr, "screen: %.0f x %.0f points, %.0f of them beside the camera; the deck is %d wide, and %d high when it is upright\n", length, breadth, camera, ui_width, ui_tall);
@@ -213,9 +230,9 @@ void ios_start(void)
 - (void)show
 {
     static bool lit;
-    if (lit != mac_lit) { lit = mac_lit; [self.window.rootViewController setNeedsStatusBarAppearanceUpdate]; }
+    if (lit != mac_lit) { lit = mac_lit; if (on_a_pad()) self.backgroundColor = lit ? [UIColor colorWithRed:0x1A / 255.0 green:0x19 / 255.0 blue:0x1D / 255.0 alpha:1] : UIColor.blackColor; [self.window.rootViewController setNeedsStatusBarAppearanceUpdate]; }
     id i = nil;
-    if ((self.bounds.size.width <= self.bounds.size.height) != mac_up) { _mid.contents = _left.contents = _right.contents = nil; return; }     /* iOS turns it just now */
+    if ((self.bounds.size.width <= self.bounds.size.height) != mac_up && !on_a_pad()) { _mid.contents = _left.contents = _right.contents = nil; return; }     /* iOS turns it just now */
     if (mac_lit) {
         CGColorSpaceRef s = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CFDataRef d = CFDataCreate(NULL, (const UInt8 *)mac_screen, LCD_W * LCD_H * 4);
