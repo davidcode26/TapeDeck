@@ -10,7 +10,7 @@ idf.py -C "$HERE" -B "$OUT/build" -D SDKCONFIG="$OUT/sdkconfig" set-target esp32
 (cd "$OUT/build" && python -m esptool --chip esp32s31 merge_bin -o "$OUT/flash.bin" @flash_args)
 echo "== in the emulator"
 # it stops by itself at the words of the end, at a panic, or when the time is up
-"${ESP_EMU:-esp-emu}" --chip esp32s31 --firmware "$OUT/flash.bin" --elf "$OUT/build/tapedeck_emulator.elf" --exit-on "EMULATOR TESTS OK" \
+"${ESP_EMU:-esp-emu}" --chip esp32s31 --firmware "$OUT/flash.bin" --elf "$OUT/build/tapedeck_emulator.elf" --psram-size 16M --exit-on "EMULATOR TESTS OK" \
     --timeout 300s --log-file "$OUT/emulator.txt" < /dev/null > "$OUT/log.txt" 2>&1 || true
-grep -a -E ": ok$|dB|like|memory:|EMULATOR TESTS" "$OUT/log.txt" || true
+grep -a -E ": ok$|dB|like|memory:|adding up|EMULATOR TESTS" "$OUT/log.txt" || true
 grep -a -q "EMULATOR TESTS OK" "$OUT/log.txt" || { echo "the tests didn't finish. The end of what the chip said:" >&2; tail -40 "$OUT/log.txt" >&2; tail -15 "$OUT/emulator.txt" >&2 || true; exit 1; }

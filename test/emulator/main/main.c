@@ -9,9 +9,13 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "audioprints/print.h"
+#include "audioprints/slices.h"
 #include "audioprints/tones.h"
 #include "songid/song_id.h"
 #include "soundscapes/scape.h"
@@ -182,6 +186,89 @@ static void audioprints(void)
     CHECK(same >= PRINT_ALIKE && other < same);
 }
 
+/* ---- AudioPrints' slices: a print made and a noisy piece of the song found in it, on each core. Core 1 has the SIMD
+ * instructions, core 0 adds up in plain C, and both have to give the same, bit for bit. ---- */
+enum { SL_SECS = 20, SL_HEARD = 10, SL_FROM = 49723 };
+static uint32_t sl_mix(uint32_t song, uint32_t k) { uint32_t x = (song * 2654435761u) ^ (k * 40503u + 977u); x ^= x >> 13; x *= 1274126177u; return x ^ x >> 16; }
+/* a made-up song: a bass note, two voices that change every 0.4 s, and a burst of hiss in some eighths of a second */
+static int16_t sl_sample(uint32_t song, uint32_t i)
+{
+    static const float STEP[12] = { 1, 1.0595f, 1.1225f, 1.1892f, 1.2599f, 1.3348f, 1.4142f, 1.4983f, 1.5874f, 1.6818f, 1.7818f, 1.8877f };
+    const uint32_t note = i / 3200;
+    const double t = i / 8000.0;
+    double v = 5000 * sin(2 * M_PI * 55 * STEP[sl_mix(song, note / 4) % 5] * t)
+             + 4000 * sin(2 * M_PI * 330 * STEP[sl_mix(song, note + 1000) % 12] * t)
+             + 3000 * sin(2 * M_PI * 880 * STEP[sl_mix(song, note + 2000) % 12] * t);
+    if (sl_mix(song, i / 1000 + 5000) % 4 == 0) v += (int)(sl_mix(song, i + 100000) % 6001) - 3000;
+    return (int16_t)v;
+}
+typedef struct { int core; uint8_t *print[2]; int blocks; float fit[2]; long at; int sums; int64_t made_us, fit_us; TaskHandle_t back; } sl_run_t;
+static void sl_task(void *arg)
+{
+    sl_run_t *r = arg;
+    const slices_plan_t plan = slices_plan(170);             /* a wave slice 40 Hz wide and a level slice */
+    const size_t R = slices_record(plan), B = slices_block(plan);
+    static int16_t piece[2000];
+    r->sums = slices_sums();
+    int64_t t0 = esp_timer_get_time();
+    for (uint32_t song = 0; song < 2; song++) {
+        slices_t *s = slices_create(plan, 0, 0);
+        CHECK(s && (r->print[song] = malloc(B * (SL_SECS / SLICES_BLOCK + 1))));
+        int blocks = 0;
+        for (uint32_t i = 0; i < SL_SECS * 8000; i += 2000) {
+            for (uint32_t k = 0; k < 2000; k++) piece[k] = sl_sample(song + 1, i + k);
+            const int16_t *q = piece; size_t left = 2000;
+            while (slices_put(s, &q, &left, r->print[song] + B * (size_t)blocks)) blocks++;
+        }
+        if (slices_end(s, r->print[song] + B * (size_t)blocks)) blocks++;
+        slices_destroy(s);
+        CHECK(blocks == SL_SECS / SLICES_BLOCK);
+        r->blocks = blocks;
+    }
+    r->made_us = esp_timer_get_time() - t0;
+    /* 10 s of the first song from a place between two of its samples, under hiss half as loud as it */
+    slices_heard_t *h = slices_heard_create(plan);
+    CHECK(h);
+    for (uint32_t i = 0; i < SL_HEARD * 8000; i += 2000) {
+        for (uint32_t k = 0; k < 2000; k++) piece[k] = (int16_t)(sl_sample(1, SL_FROM + i + k) + (int)(sl_mix(99, i + k) % 8001) - 4000);
+        slices_heard_put(h, piece, 2000);
+    }
+    uint8_t *first = malloc(R * (size_t)r->blocks), *rest = malloc((B - R) * (size_t)r->blocks);
+    CHECK(first && rest);
+    t0 = esp_timer_get_time();
+    for (int song = 0; song < 2; song++) {
+        for (int b = 0; b < r->blocks; b++) { memcpy(first + R * (size_t)b, r->print[song] + B * (size_t)b, R); memcpy(rest + (B - R) * (size_t)b, r->print[song] + B * (size_t)b + R, B - R); }
+        r->fit[song] = slices_fit(h, first, rest, r->blocks, song ? NULL : &r->at);
+    }
+    r->fit_us = esp_timer_get_time() - t0;
+    free(first); free(rest);
+    slices_heard_destroy(h);
+    xTaskNotifyGive(r->back);
+    vTaskDelete(NULL);
+}
+static void slices(void)
+{
+    static sl_run_t run[2];
+    const slices_plan_t plan = slices_plan(170);
+    for (int core = 0; core < 2; core++) {
+        run[core].core = core; run[core].back = xTaskGetCurrentTaskHandle();
+        CHECK(xTaskCreatePinnedToCore(sl_task, "slices", 16384, &run[core], 5, NULL, core) == pdPASS);
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        printf("slices on core %d, adding up with %s: 2 prints of %d s made in %lld ms, 10 s found in them in %lld ms; like its own song %.1f at %ld, like the other %.1f\n",
+               core, run[core].sums == 2 ? "SIMD" : "plain C", SL_SECS, (long long)(run[core].made_us / 1000), (long long)(run[core].fit_us / 1000),
+               (double)run[core].fit[0], run[core].at, (double)run[core].fit[1]);
+        CHECK(run[core].fit[0] > 1.5f * run[core].fit[1] && labs(run[core].at - SL_FROM) <= 2 * plan.every);
+    }
+    CHECK(run[0].sums == 0 && run[1].sums == 2);             /* the SIMD is used, and gave what plain C gives when it was tried */
+    for (int song = 0; song < 2; song++) {
+        CHECK(!memcmp(run[0].print[song], run[1].print[song], slices_block(plan) * (size_t)run[0].blocks));
+        CHECK(run[0].fit[song] == run[1].fit[song]);
+        free(run[0].print[song]); free(run[1].print[song]);
+    }
+    CHECK(run[0].at == run[1].at);
+    puts("slices: ok");
+}
+
 void app_main(void)
 {
     wl_handle_t wl;
@@ -192,6 +279,8 @@ void app_main(void)
     streamdb();
     soundscapes();
     audioprints();
+    slices();
+    vTaskDelay(pdMS_TO_TICKS(200));                          /* the two tasks that ran it are cleared away by the idle task */
     const size_t after = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
     printf("memory: %u bytes free before, %u after\n", (unsigned)before, (unsigned)after);
     CHECK(after + 4096 > before);                            /* nothing was kept */
