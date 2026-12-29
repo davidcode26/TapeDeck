@@ -195,10 +195,11 @@ static int16_t sl_sample(uint32_t song, uint32_t i)
 {
     static const float STEP[12] = { 1, 1.0595f, 1.1225f, 1.1892f, 1.2599f, 1.3348f, 1.4142f, 1.4983f, 1.5874f, 1.6818f, 1.7818f, 1.8877f };
     const uint32_t note = i / 3200;
-    const double t = i / 8000.0;
-    double v = 5000 * sin(2 * M_PI * 55 * STEP[sl_mix(song, note / 4) % 5] * t)
-             + 4000 * sin(2 * M_PI * 330 * STEP[sl_mix(song, note + 1000) % 12] * t)
-             + 3000 * sin(2 * M_PI * 880 * STEP[sl_mix(song, note + 2000) % 12] * t);
+    /* the chip's own arithmetic is of single floats: the time within the note, so that they are fine enough */
+    const float t = (float)(i % 3200) / 8000, W = 6.2831853f;
+    float v = 5000 * sinf(W * 55 * STEP[sl_mix(song, note / 4) % 5] * t)
+            + 4000 * sinf(W * 330 * STEP[sl_mix(song, note + 1000) % 12] * t)
+            + 3000 * sinf(W * 880 * STEP[sl_mix(song, note + 2000) % 12] * t);
     if (sl_mix(song, i / 1000 + 5000) % 4 == 0) v += (int)(sl_mix(song, i + 100000) % 6001) - 3000;
     return (int16_t)v;
 }

@@ -42,5 +42,6 @@ jobs:                             # one Mac: GitHub is slow to hand them out, an
         if: ${{ !cancelled() }}
         run: sh ios/build.sh store check
       - name: What only a Mac can check
-        if: ${{ !cancelled() }}   # macOS's own decoders read the files the writers made, and its voice is cleaned of noise
-        run: sh components/audiofiles/test/run.sh "$RUNNER_TEMP/audiofiles" && sh components/soundkit/test/run.sh "$RUNNER_TEMP/soundkit"
+        if: ${{ !cancelled() }}   # macOS's own decoders read the files the writers made, its voice is cleaned of noise, and
+                                  # AudioPrints' slices are made and found with Apple's Accelerate, as in the apps
+        run: sh components/audiofiles/test/run.sh "$RUNNER_TEMP/audiofiles" && sh components/soundkit/test/run.sh "$RUNNER_TEMP/soundkit" && sh components/audioprints/test/run.sh "$RUNNER_TEMP/audioprints"
