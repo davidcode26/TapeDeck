@@ -25,9 +25,9 @@ typedef enum {
 /* Small, since a mix has one for each song pulled out by itself: 32 bytes on the board */
 typedef struct {
     uint8_t   by;                    /* pick_by_t */
-    bool      part;                  /* text is words of the name, as a search takes them (lib/search.h); else it is the whole name, any case */
-    bool      except;                /* it gives no songs: what it takes is left out of what the other picks give, wherever it stands among them */
-    bool      often;                 /* of all the picks of a tape, said by its first: shuffled, what was played most tends to come first (library_shuffle) */
+    bool      part : 1;              /* text is words of the name, as a search takes them (lib/search.h); else it is the whole name, any case */
+    bool      except : 1;            /* it gives no songs: what it takes is left out of what the other picks give, wherever it stands among them */
+    bool      often : 1;             /* of all the picks of a tape, said by its first: shuffled, what was played most tends to come first (library_shuffle) */
     uint8_t   order;                 /* of all the picks of a group, said by its first: 0: pick after pick. Else lib_by_t + 1: see picks_in_order */
     uint32_t  n;                     /* PICK_SONGS */
     uint64_t  key;                   /* PICK_TRACK, PICK_FILE */
