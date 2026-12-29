@@ -221,7 +221,7 @@ static void sl_task(void *arg)
             const int16_t *q = piece; size_t left = 2000;
             while (slices_put(s, &q, &left, r->print[song] + B * (size_t)blocks)) blocks++;
         }
-        if (slices_end(s, r->print[song] + B * (size_t)blocks)) blocks++;
+        while (slices_end(s, r->print[song] + B * (size_t)blocks)) blocks++;
         slices_destroy(s);
         CHECK(blocks == SL_SECS / SLICES_BLOCK);
         r->blocks = blocks;
