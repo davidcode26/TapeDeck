@@ -203,7 +203,7 @@ static int16_t sl_sample(uint32_t song, uint32_t i)
     if (sl_mix(song, i / 1000 + 5000) % 4 == 0) v += (int)(sl_mix(song, i + 100000) % 6001) - 3000;
     return (int16_t)v;
 }
-typedef struct { int core; uint8_t *print[2]; int blocks; float fit[2]; long at; int sums; int64_t made_us, fit_us; TaskHandle_t back; } sl_run_t;
+typedef struct { int core; uint8_t *print[2]; int blocks; float fit[2]; long at; int sums; int64_t made_us, fit_us, scan_us; uint32_t scan_song; long scan_at; float scan_like; TaskHandle_t back; } sl_run_t;
 static void sl_task(void *arg)
 {
     sl_run_t *r = arg;
@@ -244,6 +244,48 @@ static void sl_task(void *arg)
     r->fit_us = esp_timer_get_time() - t0;
     free(first); free(rest);
     slices_heard_destroy(h);
+    /* a scan: prints of one thin slice of both songs, their blocks in the order of their places, signs laid on signs */
+    {
+        slices_plan_t thin;
+        CHECK(slices_plan_make(&thin, 400, 1, 0));
+        const size_t T = slices_record(thin);
+        enum { ROWS_MOST = 2 * (SL_SECS / SLICES_BLOCK + 1) };
+        struct { int song, block, hz; } row[ROWS_MOST], swap;
+        uint8_t *recs = malloc(T * ROWS_MOST);
+        int rows = 0;
+        CHECK(recs);
+        for (uint32_t song = 0; song < 2; song++) {
+            slices_t *s = slices_create(thin, 0, 0);
+            CHECK(s);
+            int b = 0;
+            for (uint32_t i = 0; i < SL_SECS * 8000; i += 2000) {
+                for (uint32_t k = 0; k < 2000; k++) piece[k] = sl_sample(song + 1, i + k);
+                const int16_t *q = piece; size_t left = 2000;
+                while (slices_put(s, &q, &left, recs + T * (size_t)rows)) { row[rows] = (typeof(row[0])){ (int)song, b++, slices_hz(recs + T * (size_t)rows) }; rows++; }
+            }
+            slices_destroy(s);
+        }
+        int order[ROWS_MOST];
+        for (int i = 0; i < rows; i++) order[i] = i;
+        for (int i = 1; i < rows; i++) for (int j = i; j > 0 && row[order[j - 1]].hz > row[order[j]].hz; j--) { const int o = order[j]; order[j] = order[j - 1]; order[j - 1] = o; }
+        (void)swap;
+        slices_scan_t *sc = slices_scan_create(thin, true);
+        CHECK(sc);
+        slices_scan_start(sc);
+        for (uint32_t i = 0; i < (SL_HEARD + 1) * 8000; i += 2000) {
+            for (uint32_t k = 0; k < 2000; k++) piece[k] = (int16_t)(sl_sample(1, SL_FROM + i + k) + (int)(sl_mix(99, i + k) % 8001) - 4000);
+            slices_scan_heard(sc, piece, 2000);
+        }
+        CHECK(slices_scan_part(sc));
+        t0 = esp_timer_get_time();
+        for (int i = 0; i < rows; i++) slices_scan_block(sc, (uint32_t)row[order[i]].song, row[order[i]].block, recs + T * (size_t)order[i]);
+        r->scan_us = esp_timer_get_time() - t0;
+        slices_hit_t hit[SLICES_BEST];
+        CHECK(slices_scan_best(sc, hit, NULL, NULL) == 2);
+        r->scan_song = hit[0].song; r->scan_at = hit[0].at; r->scan_like = hit[0].like;
+        slices_scan_destroy(sc);
+        free(recs);
+    }
     xTaskNotifyGive(r->back);
     vTaskDelete(NULL);
 }
@@ -259,6 +301,9 @@ static void slices(void)
                core, run[core].sums == 2 ? "SIMD" : "plain C", SL_SECS, (long long)(run[core].made_us / 1000), (long long)(run[core].fit_us / 1000),
                (double)run[core].fit[0], run[core].at, (double)run[core].fit[1]);
         CHECK(run[core].fit[0] > 1.5f * run[core].fit[1] && labs(run[core].at - SL_FROM) <= 2 * plan.every);
+        /* the scan heard a second more, and tells where its last 10 seconds began */
+        printf("slices on core %d: a scan of %d s of thin prints with signs in %lld ms; like its own song %.1f at %ld\n", core, 2 * SL_SECS, (long long)(run[core].scan_us / 1000), (double)run[core].scan_like, run[core].scan_at);
+        CHECK(run[core].scan_song == 0 && labs(run[core].scan_at - (SL_FROM + 8000 - 8 * 400)) <= 2 * 400);
     }
     CHECK(run[0].sums == 0 && run[1].sums == 2);             /* the SIMD is used, and gave what plain C gives when it was tried */
     for (int song = 0; song < 2; song++) {
@@ -266,7 +311,7 @@ static void slices(void)
         CHECK(run[0].fit[song] == run[1].fit[song]);
         free(run[0].print[song]); free(run[1].print[song]);
     }
-    CHECK(run[0].at == run[1].at);
+    CHECK(run[0].at == run[1].at && run[0].scan_at == run[1].scan_at && run[0].scan_like == run[1].scan_like);
     puts("slices: ok");
 }
 
