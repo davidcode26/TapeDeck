@@ -191,6 +191,11 @@ changed by Tape Deck.
 src/board/board_ws43c.c uses the pin map and LCD timings published in Waveshare's
 waveshare_boards component (https://github.com/waveshareteam/waveshare_boards).
 
+src/play/minimp3.h is minimp3 (https://github.com/lieff/minimp3), which its
+authors dedicated to the public domain (CC0 1.0), with one change that is marked
+MINIMP3_SCRATCH; src/play/mp3_low.h holds copies of two of its functions, changed
+to decode an MP3's low notes alone. The firmware decodes MP3 with it.
+
 ESP-IDF and Espressif's drivers, Copyright Espressif Systems (Shanghai) CO., LTD,
 Apache License, Version 2.0. What ESP-IDF includes of others is listed at
 https://docs.espressif.com/projects/esp-idf/en/latest/COPYRIGHT.html, among it

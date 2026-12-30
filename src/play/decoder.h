@@ -3,6 +3,7 @@
  * Frames from media_read to 16-bit PCM, whatever the format. Used by the player, and by the
  * workbench's jobs with a decoder of their own.
  */
+#include <stdatomic.h>
 #include "audiofiles/pcm_conv.h"
 #include "audiofiles/media_read.h"
 
@@ -23,6 +24,9 @@ typedef struct {
     float    hush, hushed;                  /* how much of it stays away, and so far: 0, all of it is heard */
     pconv_t *conv;                          /* ALAC: 24 bits to 16, 96 kHz to 48 */
     uint8_t  bits;                          /* ALAC: of each sample as its decoder gives them: 16, 24 or 32. It doesn't say so itself */
+    bool     low;                           /* asked for before it is opened: only the low notes, in one channel, where that is quicker (MP3 on the
+                                             * chip: play/mp3_low.h). After opening: whether it is so; rate and ch are then what comes out */
+    bool     open_mp3;                      /* MP3: h is the open decoder (play/minimp3.h), not the chip maker's: on the chip, always */
     int16_t *pcm;                           /* kept from one song to the next */
     size_t   cap;
 } decoder_t;

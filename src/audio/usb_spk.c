@@ -338,7 +338,7 @@ esp_err_t usb_spk_init(void)
     s_lock = xSemaphoreCreateMutex();
     s_alts = heap_caps_malloc(UC_ALTS * sizeof *s_alts, MALLOC_CAP_SPIRAM);
     if (!s_queue || !s_done || !s_lock || !s_alts) return ESP_ERR_NO_MEM;
-    return xTaskCreatePinnedToCore(spk_task, "usb_spk", 5120, NULL, 17, NULL, 0) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    return xTaskCreatePinnedToCoreWithCaps(spk_task, "usb_spk", 5120, NULL, 17, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 /* ---- for the player and the controller ---- */

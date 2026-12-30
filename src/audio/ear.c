@@ -1,4 +1,5 @@
 #ifndef TD_SLICES                            /* with it: ear_slices.c */
+#include "app/psram.h"
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -151,7 +152,7 @@ static struct {
     uint32_t      told, told_begin;         /* the song whose place was told */
     bool          placed;
     uint32_t      mark[TD_PLACES]; int marks;                /* the places that were told, by when it began */
-} e;
+} e IN_PSRAM;
 
 static int read_some(void *arg, uint32_t song, int step, int n, uint8_t *out) { (void)arg; return prints_read(song, step, n, out, false); }
 
@@ -740,7 +741,7 @@ static bool start(void)
     e.steps = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
     e.its = heap_caps_malloc(PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM);
     e.pick = heap_caps_malloc(PICK_LAST * sizeof *e.pick, MALLOC_CAP_SPIRAM);
-    e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);      /* 16 KB, read all the time */
+    e.thin = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= sizeof *e.thin + 96 * 1024 ? heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL;      /* 16 KB, read all the time: inside where there is plenty */
     if (!e.thin) e.thin = heap_caps_malloc(sizeof *e.thin, MALLOC_CAP_SPIRAM);
     if (m.t && e.f && e.late && e.steps && e.its && e.pick && e.thin && mic_ear(on_sound) == ESP_OK) { ESP_LOGI(TAG, "listening"); return s_on = true; }
     stop();

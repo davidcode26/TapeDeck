@@ -7,6 +7,8 @@
     deck.py down 100 100 / move 120 100 / up
     deck.py key play                   rec play stop pause split rew ff vol+ vol- mode toggle; "key stop long"
     deck.py size
+    deck.py wifi "My Network" "its password"      joins a Wi-Fi network, which the deck keeps;  deck.py forget "My Network"
+    deck.py ip                         where the deck is on the network: its screen is a web page there
     deck.py log [seconds]              what the deck's console says, for so long (forever without a number)
 Several at once, with "," between them:   deck.py tap 240 400 , shot after.png
 A number alone waits so many seconds:     deck.py tap 240 400 , 0.5 , shot after.png
@@ -135,6 +137,10 @@ def main():
                 pass
         elif len(st) == 1 and st[0].replace(".", "", 1).isdigit():
             time.sleep(float(st[0]))
+        elif st[0] == "wifi" and len(st) == 3:
+            print(deck.ask("wifi " + st[1] + "\t" + st[2]))      # a tab between them: the name may have spaces
+        elif st[0] == "forget":
+            print(deck.ask("forget " + " ".join(st[1:])))
         else:
             print(deck.ask(" ".join(st)))
 

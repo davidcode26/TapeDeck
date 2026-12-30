@@ -10,6 +10,9 @@
  *   swipe <x1> <y1> <x2> <y2> [ms]      down, along the line in so long (300 ms), up
  *   key <name> [long]          a button of the case: rec play stop pause split rew ff vol+ vol- mode toggle
  *   shot                       -> TD SHOT <w> <h>, then lines "TD:<base64>", then TD END <bytes> <crc32>
+ *   wifi <name><tab><password> switches the Wi-Fi on and joins that network; the deck keeps it. A space will do if the name has none
+ *   forget <name>              a saved network is no longer known
+ *   ip                         where the deck is on the network
  * Each is answered with "TD OK ..." or "TD ERR ...". The picture's bytes are runs of three: how many pixels less one,
  * then the pixel (RGB565, low byte first); the CRC is that of the bytes before base64, as zlib counts it.
  * Lines of the log may come between the picture's lines, never inside one.
@@ -18,4 +21,7 @@
 #include "esp_err.h"
 
 esp_err_t headless_start(void);                 /* LVGL in its own task, the display in memory, the finger, and the console's task */
+/* After net_init: the same over the Wi-Fi. http://tapedeck.local/ (Bonjour) or http://<the deck's address>/ shows the screen, and a click
+ * or a drag on it is a finger */
+void      headless_web_start(void);
 void      headless_turn(bool upright);          /* with the display lock: 480x800 from now on, or 800x480 again */

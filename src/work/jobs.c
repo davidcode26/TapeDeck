@@ -561,8 +561,14 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before)
-#ifdef TD_SLICES
+    /* On the chip a song takes half a minute to read and decode, a library hours: there the ear's prints come first, so it
+     * can hear the songs as they are made, and the first kind of print after them. */
+    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before)
+#if defined(TD_SLICES) && defined(ESP_PLATFORM)
+                      || slicer_work(print_on, &before)
+#endif
+                      || printer_work(print_on, &before)
+#if defined(TD_SLICES) && !defined(ESP_PLATFORM)
                       || slicer_work(print_on, &before)
 #endif
                       || listener_work(print_on, &before);

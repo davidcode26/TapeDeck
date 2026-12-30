@@ -360,6 +360,9 @@ static void msg_rest(void)
     ui_label(u.vfd_msg, u.notice[0] ? u.notice : hears() ? u.heard : recorder_saved_count() ? saved : "");
 }
 
+#if !defined(SCREEN_OFF_MS) && defined(TD_HEADLESS)    /* no screen: the picture goes to a web page, and that one needn't go dark */
+#define SCREEN_OFF_MS UINT32_MAX
+#endif
 #ifndef SCREEN_OFF_MS                       /* the Mac app: never, a window needn't go dark (mac/build.sh). The iPhone app: never, iOS darkens its screen itself (ios/lib.sh) */
 #define SCREEN_OFF_MS 60000
 #endif

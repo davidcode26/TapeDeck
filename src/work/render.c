@@ -510,6 +510,7 @@ typedef struct {
     bool     (*begin)(void *arg, uint32_t rate, int ch);     /* false: no memory */
     listen_t (*feed)(void *arg, const int16_t *pcm, size_t n);
     void *arg;
+    bool low;                                                /* the low notes in one channel will do (play/decoder.h): begin is told the rate */
     uint8_t in_ch, ch;                                       /* what it gets has one channel or two */
     cm_t cm;
     int16_t *mixed;
@@ -553,9 +554,11 @@ static rn_result_t listen_to(const char *in, listenjob_t *j, rn_tick_t tick, voi
         cm_setup(&j->cm, &mi->map, &two, mi->sample_rate);
     }
     rc = RN_ERR_CODEC;
+    dec.low = j->low;
     if (!decoder_open(&dec, mi)) goto done;
+    if (dec.low) j->in_ch = j->ch = 1;
     rc = RN_ERR_MEM;
-    if (!j->begin(j->arg, mi->sample_rate, j->ch)) goto done;
+    if (!j->begin(j->arg, dec.low ? dec.rate : mi->sample_rate, j->ch)) goto done;
     size_t len;
     uint32_t samples;
     int got = 1, bad = 0;
@@ -609,6 +612,7 @@ rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tic
 #include "audioprints/slices.h"
 #include "work/slicer.h"
 #include "esp_timer.h"
+#include <math.h>
 #include <stdatomic.h>
 static _Atomic uint64_t s_slices_us[3];
 void render_slices_took(uint64_t us[3]) { for (int i = 0; i < 3; i++) us[i] = s_slices_us[i]; }
@@ -620,7 +624,7 @@ void render_slices_took(uint64_t us[3]) { for (int i = 0; i < 3; i++) us[i] = s_
  * only so many ways (80 from 44.1 kHz, 1 from 48), and for each there is a row of the low pass: one sum of products a sample,
  * Accelerate's where there is one. The resampler for the deck's sound (soundkit) took half the time of a print here; it is only
  * asked for rates that fall in too many ways. */
-typedef struct { slices_t *s[2]; uint8_t *out[2]; size_t rec[2]; int n[2], cap, ch; rs_t *rs; int ways, step, taps, have, acc; float *h, *buf; int16_t mono[256], low[1024]; } slicejob_t;
+typedef struct { slices_t *s[2]; uint8_t *out[2]; size_t rec[2]; int n[2], cap, ch; rs_t *rs; int ways, step, taps, have, acc, shift, fine; float *h, *buf; int16_t *hq, *bq; int16_t mono[256], low[1024]; } slicejob_t;
 static bool slice_begin(void *arg, uint32_t rate, int ch)
 {
     slicejob_t *j = arg;
@@ -636,10 +640,12 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
     if (j->ways > 320) { j->ways = 0; return (j->rs = rs_create_rate(1, rate, SLICES_RATE)) != NULL; }
     const int half = 16 * (int)((rate + SLICES_RATE - 1) / SLICES_RATE);
     j->taps = 2 * half;
+    const double fc = 3900.0 / rate;                         /* half way down there; gone 800 Hz further up */
+    j->have = half - 1;                                      /* silence before the first sample: the first one made is the song's first */
+#ifdef __APPLE__
     j->h = malloc(sizeof(float) * (size_t)j->ways * (size_t)j->taps);
     j->buf = malloc(sizeof(float) * (size_t)(j->taps + 256));
     if (!j->h || !j->buf) return false;
-    const double fc = 3900.0 / rate;                         /* half way down there; gone 800 Hz further up */
     for (int w = 0; w < j->ways; w++) {
         float *h = j->h + (size_t)w * (size_t)j->taps;
         double sum = 0;
@@ -651,8 +657,42 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
         }
         for (int k = 0; k < j->taps; k++) h[k] = (float)(h[k] / sum);
     }
-    j->have = half - 1;                                      /* silence before the first sample: the first one made is the song's first */
     memset(j->buf, 0, sizeof(float) * (size_t)j->have);
+#else
+    /* A chip: the rows and the sound as whole numbers of 16 bits, which the S31 multiplies and adds 8 at a time (slices_dot).
+     * The rows are as large as 16 bits hold, and each adds up to 1 exactly, so a steady level stays what it was.
+     * Where the moments fall in more than 80 ways (320 from the 11 kHz that an MP3's low notes come at: 41 KB, which every 40 ms
+     * of sound went all over, in a cache of 64 KB that all share) there are rows for SLICE_FINE of them and one more, 4 KB, and a
+     * sample is made from the two rows around its moment, each as near to it as it is far from the other. */
+    enum { SLICE_FINE = 32 };
+    j->fine = j->ways > 80 ? SLICE_FINE : 0;
+    const int rows = j->fine ? j->fine + 1 : j->ways, among = j->fine ? j->fine : j->ways;
+    double *h = malloc(sizeof(double) * (size_t)rows * (size_t)j->taps);
+    j->hq = slices_room(sizeof(int16_t) * (size_t)rows * (size_t)j->taps);
+    j->bq = slices_room(sizeof(int16_t) * (size_t)(j->taps + 256));
+    if (!h || !j->hq || !j->bq) { free(h); return false; }
+    double top = 0;
+    for (int w = 0; w < rows; w++) {
+        double *row = h + (size_t)w * (size_t)j->taps, sum = 0;
+        for (int k = 0; k < j->taps; k++) {
+            const double d = k - (half - 1) - (double)w / among, x = 2 * M_PI * fc * d;
+            row[k] = fabs(d) >= half ? 0 : (fabs(x) < 1e-9 ? 1 : sin(x) / x) * (0.54 + 0.46 * cos(M_PI * d / half));
+            sum += row[k];
+        }
+        for (int k = 0; k < j->taps; k++) { row[k] /= sum; if (fabs(row[k]) > top) top = fabs(row[k]); }
+    }
+    for (j->shift = 20; j->shift > 8 && top * (double)(1 << j->shift) > 32767; ) j->shift--;
+    for (int w = 0; w < rows; w++) {
+        const double *row = h + (size_t)w * (size_t)j->taps;
+        int16_t *q = j->hq + (size_t)w * (size_t)j->taps;
+        int32_t sum = 0;
+        int most = 0;
+        for (int k = 0; k < j->taps; k++) { q[k] = (int16_t)lrint(row[k] * (double)(1 << j->shift)); sum += q[k]; if (q[k] > q[most]) most = k; }
+        q[most] = (int16_t)(q[most] + (1 << j->shift) - sum);
+    }
+    free(h);
+    memset(j->bq, 0, sizeof(int16_t) * (size_t)(j->taps + 256));
+#endif
     return true;
 }
 static void slice_give(slicejob_t *j, const int16_t *pcm, size_t n)
@@ -676,17 +716,14 @@ static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
         const int16_t *x = j->mono;
         size_t got = m;
         if (j->ways) {
+#ifdef __APPLE__
             for (size_t i = 0; i < m; i++) j->buf[j->have + (int)i] = (float)j->mono[i];
             j->have += (int)m;
             int at = 0;
             for (got = 0; at + j->taps <= j->have; ) {
                 const float *h = j->h + (size_t)j->acc * (size_t)j->taps;
                 float v = 0;
-#ifdef __APPLE__
                 vDSP_dotpr(j->buf + at, 1, h, 1, &v, (vDSP_Length)j->taps);
-#else
-                for (int i = 0; i < j->taps; i++) v += j->buf[at + i] * h[i];
-#endif
                 j->low[got++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : lrintf(v));
                 j->acc += j->step;
                 at += j->acc / j->ways;
@@ -694,6 +731,29 @@ static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
             }
             memmove(j->buf, j->buf + at, sizeof(float) * (size_t)(j->have - at));
             j->have -= at;
+#else
+            memcpy(j->bq + j->have, j->mono, sizeof(int16_t) * m);
+            j->have += (int)m;
+            int at = 0;
+            const int64_t half_up = (int64_t)1 << (j->shift - 1);
+            for (got = 0; at + j->taps <= j->have; ) {
+                int64_t sum;
+                if (!j->fine) sum = slices_dot(j->hq + (size_t)j->acc * (size_t)j->taps, j->bq + at, j->taps);
+                else {
+                    const uint32_t where = (uint32_t)j->acc * (uint32_t)j->fine * 32768u / (uint32_t)j->ways;       /* 15 bits behind the row */
+                    const int16_t *row = j->hq + (size_t)(where >> 15) * (size_t)j->taps;
+                    const int64_t a = slices_dot(row, j->bq + at, j->taps), b = slices_dot(row + j->taps, j->bq + at, j->taps);
+                    sum = a + (((b - a) * (int64_t)(where & 32767)) >> 15);
+                }
+                const int64_t v = (sum + half_up) >> j->shift;
+                j->low[got++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+                j->acc += j->step;
+                at += j->acc / j->ways;
+                j->acc %= j->ways;
+            }
+            memmove(j->bq, j->bq + at, sizeof(int16_t) * (size_t)(j->have - at));
+            j->have -= at;
+#endif
             x = j->low;
         } else if (j->rs) { got = rs_process(j->rs, j->mono, m, j->low, 1024); x = j->low; }
         const int64_t t1 = esp_timer_get_time();
@@ -712,6 +772,7 @@ rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int ca
     j->out[0] = narrow; j->out[1] = wide; j->cap = cap;
     l->begin = slice_begin;
     l->feed = slice_feed;
+    l->low = true;                                           /* the slices are of 8 kHz, in one channel */
     l->arg = j;
     const int64_t t0 = esp_timer_get_time();
     const rn_result_t rc = listen_to(in, l, tick, ctx);
@@ -724,6 +785,8 @@ rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int ca
     if (j->rs) rs_destroy(j->rs);
     free(j->h);
     free(j->buf);
+    free(j->hq);
+    free(j->bq);
     free(l);
     free(j);
     return rc;

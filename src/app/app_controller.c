@@ -58,6 +58,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include <sys/stat.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -628,14 +629,14 @@ static void recount_task(void *arg)
     s_recounts = false;
     ui_library_changed();
     awake_release(arg);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);       /* its stack is in PSRAM */
 }
 static void recount(void)
 {
     if (s_recounts) return;
     s_recounts = true;
     awake_t *h = awake_acquire("counting plays");
-    if (xTaskCreatePinnedToCore(recount_task, "plays", 8192, h, 2, NULL, 0) != pdPASS) { s_recounts = false; awake_release(h); }
+    if (xTaskCreatePinnedToCoreWithCaps(recount_task, "plays", 8192, h, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { s_recounts = false; awake_release(h); }
 }
 
 static void scan_task(void *arg)
@@ -647,7 +648,7 @@ static void scan_task(void *arg)
     if (s.added) count_plays();                             /* and the ones just found */
     td_post(TD_EVT_LIBRARY_REBUILT, NULL, 0);
     awake_release(arg);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);       /* its stack is in PSRAM */
 }
 
 /* checks the card for new, changed and removed songs; everything works meanwhile */
@@ -656,7 +657,7 @@ static void start_scan(void)
     if (s_scanning) return;
     s_scanning = true;
     awake_t *h = awake_acquire("reading the card");
-    if (xTaskCreatePinnedToCore(scan_task, "libscan", 8192, h, 2, NULL, 0) != pdPASS) { s_scanning = false; awake_release(h); }
+    if (xTaskCreatePinnedToCoreWithCaps(scan_task, "libscan", 12288, h, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) { s_scanning = false; awake_release(h); }
 }
 
 static void scan_info(void)

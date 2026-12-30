@@ -323,9 +323,15 @@ static void doing(lv_timer_t *t)
     (void)t;
     uint32_t done = 0, all = 0;
     const char *what = "Making AudioPrints of your songs";
+#if defined(TD_SLICES) && defined(ESP_PLATFORM)           /* on the chip the new ones are made first (work/jobs.c) */
+    what = "Making the new AudioPrints of your songs";
+    bool known = slicer_count(&done, &all);
+    if (known && done >= all) { what = "Making AudioPrints of your songs"; known = printer_count(&done, &all); }
+#else
     bool known = printer_count(&done, &all);
 #ifdef TD_SLICES
     if (known && done >= all) { what = "Making the new AudioPrints of your songs"; known = slicer_count(&done, &all); }
+#endif
 #endif
     if (known && done >= all) {
         uint32_t heard = 0, of = 0;

@@ -51,8 +51,10 @@ esp_err_t esp_timer_start_once(esp_timer_handle_t h, uint64_t us);
 esp_err_t esp_timer_start_periodic(esp_timer_handle_t h, uint64_t us);
 esp_err_t esp_timer_stop(esp_timer_handle_t h);
 #define xTaskCreatePinnedToCoreWithCaps(fn, n, st, a, pr, h, core, caps) xTaskCreatePinnedToCore(fn, n, st, a, pr, h, core)
+#define vTaskDeleteWithCaps(h) vTaskDelete(h)
 #define MALLOC_CAP_8BIT 0
 #define MALLOC_CAP_INTERNAL 0
+#define heap_caps_get_free_size(c) ((size_t)256 * 1024)
 #include <time.h>
 static inline TickType_t xTaskGetTickCount(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (TickType_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 typedef struct { void (*fn)(void *); void *arg; } fake_task_t;

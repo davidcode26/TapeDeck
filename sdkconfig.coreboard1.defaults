@@ -3,3 +3,27 @@
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # The codec on this board
 CONFIG_CODEC_ES8311_SUPPORT=y
+# The web page of board/headless.c has its sockets beside the deck's own
+CONFIG_LWIP_MAX_SOCKETS=16
+# A memory stick is read in pieces of up to the size the deck asks for, and each needs one block for the USB controller: PSRAM has it
+CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
+
+# The chip's 32 KB of low-power memory is no heap: reading and writing it takes 33 times as long as the other
+# internal memory (measured), and whoever was given a block of it, the speaker for one, fell behind: sound in bits
+# CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP is not set
+
+# Wi-Fi keeps 4 buffers of each kind ready, not 8: 14 KB of internal memory, and this board sends a web page, not a film
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=4
+
+# Bluetooth. Its controller sleeps between its turns: the setting is also what has the framework set up the modem
+# clock's part of going to sleep, without which switching the controller on stops the deck (an assert in
+# sleep_retention.c: the radio's baseband names that part as one it needs, whatever is set here).
+CONFIG_BT_CTRL_SLEEP_ENABLE=y
+# And its memory lies in PSRAM where it may: inside the chip there is none to spare for it
+CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
+CONFIG_BT_BLUEDROID_TASK_STACK_IN_EXT_MEM=y
+CONFIG_BT_CTRL_ALLOW_MALLOC_FROM_SPIRAM=y
+
+# The song decoders (MP3, AAC, ...) written for the chip's own instructions, not the plain C ones that are the default
+CONFIG_ESP_AUDIO_CODEC_S31_USE_ASM=y

@@ -94,7 +94,7 @@ esp_codec_dev_handle_t board_codec(void)
     i2s_chan_handle_t tx = NULL, rx = NULL;
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     chan.auto_clear = true;
-    chan.dma_desc_num = 8;                                  /* 80 ms at 48 kHz: rides out a busy core */
+    chan.dma_desc_num = 4;                                  /* 40 ms at 48 kHz, each way: 15 KB less inside the chip than 80 took */
     chan.dma_frame_num = 480;
     if (i2s_new_channel(&chan, &tx, &rx) != ESP_OK) return NULL;
     const i2s_std_config_t std = {

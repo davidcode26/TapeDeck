@@ -1,3 +1,4 @@
+#include "lib/jpeg_chip.h"
 #include "lib/artwork.h"
 #include "lvgl.h"
 #include "src/libs/tjpgd/tjpgd.h"
@@ -57,6 +58,16 @@ static int jpg_out(JDEC *jd, void *bmp, JRECT *r)
     return 1;
 }
 
+/* the chip's decoder hands the picture over in rows: as the blocks of the one in software come, only wider */
+static void chip_rows(void *ctx, const uint8_t *bgr, uint32_t w, uint32_t h, uint32_t top, uint32_t rows)
+{
+    JDEC *jd = ctx;
+    job_t *j = jd->device;
+    JRECT r = { .left = 0, .right = (uint16_t)(w - 1), .top = (uint16_t)top, .bottom = (uint16_t)(top + rows - 1) };
+    if (!top) { j->w = w; j->h = h; }             /* the chip may have made the picture smaller */
+    jpg_out(jd, (void *)(uintptr_t)bgr, &r);
+}
+
 static void fit(uint32_t w, uint32_t h, uint32_t side, uint16_t *ow, uint16_t *oh)
 {
     const uint32_t most = w > h ? w : h;
@@ -98,7 +109,7 @@ artwork_t *artwork_make(const uint8_t *jpeg, size_t len)
         if (shrink) fit(j.w, j.h, ART_L, &a->w, &a->h);
         a->px = calloc((size_t)a->w * a->h, sizeof *a->px);
         if (shrink) j.sum = calloc((size_t)ROWS * a->w, sizeof *j.sum);
-        ok = a->px && (!shrink || j.sum) && jd_decomp(&jd, jpg_out, 0) == JDR_OK;
+        ok = a->px && (!shrink || j.sum) && ((shrink && jpeg_chip_rows(jpeg, len, 2 * ART_L, chip_rows, &jd)) || jd_decomp(&jd, jpg_out, 0) == JDR_OK);   /* the chip's own decoder where there is one and it can */
         if (ok && shrink) finish_rows(&j, a->h);
     }
     free(j.sum);

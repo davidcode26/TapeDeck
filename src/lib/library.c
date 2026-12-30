@@ -2081,12 +2081,12 @@ static bool s_stale;
 typedef int spot_t;
 static char s_open_as[1];
 static void open_as(const spot_t *at, const char *path) { (void)at; (void)path; }
-static bool dir_open(dir_t *d, const char *path, const spot_t *at) { char b[260]; (void)at; return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK; }
+static bool dir_open(dir_t *d, const char *path, const spot_t *at) { char b[LIB_PATH_MAX]; (void)at; return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK; }
 #else
 typedef FF_SPOT spot_t;
 static bool dir_open(dir_t *d, const char *path, const spot_t *at)
 {
-    char b[260];
+    char b[LIB_PATH_MAX];
     if (!at) return f_opendir(d, ff_path(path, b, sizeof b)) == FR_OK;
     const FRESULT r = f_opendir_spot(d, "0:", at);
     if (r == FR_INVALID_OBJECT) s_stale = true;
@@ -2125,7 +2125,7 @@ static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *si
 }
 static bool file_info(const char *path, uint64_t *size, int64_t *mtime)
 {
-    char b[260];
+    char b[LIB_PATH_MAX];
     FILINFO *fi = malloc(sizeof *fi);
     bool ok = fi && f_stat(ff_path(path, b, sizeof b), fi) == FR_OK;
     if (ok) { *size = fi->fsize; *mtime = (int64_t)fi->fdate << 16 | fi->ftime; }

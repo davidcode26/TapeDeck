@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <unistd.h>
 #include <string.h>
 
 static const char *TAG = "slicer";
@@ -192,6 +193,7 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
         if (++p.made % 50 == 0) ESP_LOGI(TAG, "%u songs made now, %u in the file; at library id %u", (unsigned)p.made, (unsigned)p.dones, (unsigned)h->id);
     }
     fflush(p.f);
+    fsync(fileno(p.f));                                      /* on a card the file's length is only written down then: without it a deck that was switched off began anew */
     s_done = p.dones;
     if (wrote) { s_made += wrote; s_ms += (uint32_t)((esp_timer_get_time() - t0) / 1000); }
     return true;

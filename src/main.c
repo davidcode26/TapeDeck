@@ -8,6 +8,9 @@
 #include "freertos/task.h"
 
 #include "board/board.h"
+#ifdef TD_HEADLESS
+#include "board/headless.h"
+#endif
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "app/app_controller.h"
@@ -129,6 +132,9 @@ void app_main(void)
     usb_spk_init();
     uc_run();
     net_init();
+#ifdef TD_HEADLESS
+    headless_web_start();                /* the screen as a web page */
+#endif
     sv_init();
     if (sd_ok) group_init(TD_ROOT);
     net_clock_init();

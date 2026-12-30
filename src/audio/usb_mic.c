@@ -364,7 +364,7 @@ esp_err_t usb_mic_init(void)
     s_alts = heap_caps_malloc(UC_ALTS * sizeof *s_alts, MALLOC_CAP_SPIRAM);
     s_lock = xSemaphoreCreateMutex();
     if (!s_queue || !s_done || !s_alts || !s_lock) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(usb_task, "usb_mic", 5120, NULL, 17, NULL, 0) != pdPASS) return ESP_ERR_NO_MEM;
+    if (xTaskCreatePinnedToCoreWithCaps(usb_task, "usb_mic", 5120, NULL, 17, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return ESP_ERR_NO_MEM;
     return ESP_OK;
 }
 

@@ -12,7 +12,7 @@ esp_err_t td_events_init(void)
         .queue_size = 32,
         .task_name = "td_evt",
         .task_priority = 5,
-        .task_stack_size = 6144,
+        .task_stack_size = 8192,                             /* 6144 ran over when a song began on the build with slices; 792 bytes were left before that */
         .task_core_id = 0,
     };
     return esp_event_loop_create(&args, &s_loop);

@@ -2218,6 +2218,7 @@ static void on_back(lv_event_t *e)
     (void)e;
     pan_open("Earlier searches");
     lv_obj_t *o = pan_flow(60, FH - 60);
+    if (!s.olds) up_text(o, 0, 0, 0, F20, C_MUTED, "No previous filters");      /* the key is always there: it says so itself */
     for (int i = s.olds - 1; i >= 0; i--) {
         lv_obj_t *w = word(o, 48, "", false, on_old, (void *)(intptr_t)i);
         lv_obj_set_width(w, terms_line(w, 10, 23, FW - 60, s.old[i].t, s.old[i].n, C_AMBER) + 12);
@@ -2369,7 +2370,6 @@ static void bar(void)
         if (at > 0) lv_obj_scroll_to_y(s.box, at + by > 0 ? at + by : 0, LV_ANIM_OFF);        /* what is in view stays where it is */
         s.moving = false;
     }
-    lv_obj_set_hidden(s.back, !s.olds);
     board_battery_t batt;                                    /* its picture is at the far end of the bar: the two keys there keep clear of it */
     const bool tight = board_battery_read(&batt);
     lv_obj_set_x(s.fourth, tight ? 308 : 329);
@@ -2381,6 +2381,19 @@ static void bar(void)
 
 /* ---- the player at the bottom ---- */
 static void on_key(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
+/* A finger drawn over what plays turns the volume: to the right up, to the left down, a step of the keys for every 40 points */
+#define VOL_SWIPE 40
+static void on_vol_swipe(lv_event_t *e)
+{
+    static int32_t from;
+    lv_indev_t *in = lv_indev_active();
+    lv_point_t p;
+    if (!in) return;
+    lv_indev_get_point(in, &p);
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) { from = p.x; return; }
+    for (; p.x - from >= VOL_SWIPE; from += VOL_SWIPE) td_key(TD_KEY_VOL_UP, false);
+    for (; from - p.x >= VOL_SWIPE; from -= VOL_SWIPE) td_key(TD_KEY_VOL_DOWN, false);
+}
 static void on_mode(lv_event_t *e)                           /* in order, shuffled, over and over, both */
 {
     (void)e;
@@ -2870,7 +2883,13 @@ void ui_find_pos(uint32_t ms)
     letter();
     show_pos();
 }
-void ui_find_library_changed(void) { s.stale = true; }       /* the next question sees it; the list in view stays as it is */
+/* The next question sees it; the list in view stays as it is. But not an empty one: where the card is read anew at each start
+ * (a memory stick, whose index isn't kept), the first answer comes before the first song, and "nothing fits" stayed for good. */
+void ui_find_library_changed(void)
+{
+    s.stale = true;
+    if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
+}
 
 void ui_find_open(void)
 {
@@ -2992,6 +3011,12 @@ lv_obj_t *ui_find_create(void)
     up_button(b, 6, 4, 46, 44, LV_SYMBOL_PREV, NULL, on_key, (void *)(intptr_t)TD_KEY_REW);
     up_button(b, 56, 4, 54, 44, LV_SYMBOL_PLAY, &s.play_l, on_key, (void *)(intptr_t)TD_KEY_TOGGLE);
     up_button(b, 114, 4, 46, 44, LV_SYMBOL_NEXT, NULL, on_key, (void *)(intptr_t)TD_KEY_FF);
+    {                                                        /* under the words of what plays, and under the key for its lyrics */
+        lv_obj_t *o = up_box(b, 164, 0, FW - 324, PLAY_H, C_BAR, 0);
+        lv_obj_set_clickable(o, true);
+        lv_obj_add_event_cb(o, on_vol_swipe, LV_EVENT_PRESSED, NULL);
+        lv_obj_add_event_cb(o, on_vol_swipe, LV_EVENT_PRESSING, NULL);
+    }
     s.words_b = up_button(b, 164, 4, 42, 44, "", NULL, on_words, NULL);      /* the lyrics of what plays */
     { lv_obj_t *o = lv_image_create(s.words_b); lv_image_set_src(o, &ui_icons[UI_ICON_WORDS]); lv_obj_set_style_image_recolor(o, C_AMBER, 0); lv_obj_set_style_image_recolor_opa(o, LV_OPA_COVER, 0); lv_obj_center(o); }
     lv_obj_set_hidden(s.words_b, true);

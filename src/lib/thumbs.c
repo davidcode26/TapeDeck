@@ -1,3 +1,4 @@
+#include "lib/jpeg_chip.h"
 #include "lib/thumbs.h"
 #include "app/psram.h"
 #include "rec/recorder.h"
@@ -17,11 +18,16 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
 #define LOCK()   xSemaphoreTake(s_lock, portMAX_DELAY)
 #define UNLOCK() xSemaphoreGive(s_lock)
+/* PSRAM: a small cover has 3872 bytes, under the size from which malloc goes there by itself, and 96 of them are kept */
+#define OUTSIDE(n) heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
 #else
+#define OUTSIDE(n) malloc(n)
 #define LOCK()
 #define UNLOCK()
 #endif
@@ -59,7 +65,22 @@ static int jpg_out(JDEC *jd, void *bmp, JRECT *r)
     return 1;
 }
 
+/* the chip's decoder hands the picture over in rows: as the blocks of the one in software come, only wider */
+static void chip_rows(void *ctx, const uint8_t *bgr, uint32_t w, uint32_t h, uint32_t top, uint32_t rows)
+{
+    JDEC *jd = ctx;
+    job_t *j = jd->device;
+    JRECT r = { .left = 0, .right = (uint16_t)(w - 1), .top = (uint16_t)top, .bottom = (uint16_t)(top + rows - 1) };
+    if (!top) {                                   /* the chip may have made the picture smaller: the square is that one's */
+        j->side = w < h ? w : h;
+        j->x0 = (w - j->side) / 2;
+        j->y0 = (h - j->side) / 2;
+    }
+    jpg_out(jd, (void *)(uintptr_t)bgr, &r);
+}
+
 static uint16_t px565(uint32_t b, uint32_t g, uint32_t r) { return (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | b >> 3); }
+
 
 bool thumb_make(const uint8_t *jpeg, size_t len, uint16_t *s, uint16_t *l)
 {
@@ -73,7 +94,7 @@ bool thumb_make(const uint8_t *jpeg, size_t len, uint16_t *s, uint16_t *l)
         j.x0 = (jd.width - j.side) / 2;
         j.y0 = (jd.height - j.side) / 2;
         if (j.side < THUMB_L) ok = (j.raw = calloc(j.side * j.side, 3)) != NULL;
-        ok = ok && jd_decomp(&jd, jpg_out, 0) == JDR_OK;
+        ok = ok && ((!j.raw && jpeg_chip_rows(jpeg, len, 2 * THUMB_L, chip_rows, &jd)) || jd_decomp(&jd, jpg_out, 0) == JDR_OK);      /* the chip's own decoder where there is one and it can */
     }
     if (ok) {
         for (uint32_t i = 0; i < THUMB_L * THUMB_L; i++) {
@@ -205,7 +226,7 @@ static void mem_put(uint64_t key, bool large, int state, const uint16_t *px)
         if (t[i].used < v->used) v = &t[i];
     }
     size_t n = large ? BYTES_L : BYTES_S;
-    if (!v->px && !(v->px = malloc(n))) return;
+    if (!v->px && !(v->px = OUTSIDE(n))) return;        /* a small one is under the size that malloc keeps internal */
     if (state > 0) memcpy(v->px, px, n);
     v->key = key;
     v->state = (int8_t)state;
@@ -216,7 +237,7 @@ static void mem_put(uint64_t key, bool large, int state, const uint16_t *px)
 static bool work_one(void)
 {
     static uint16_t *s, *l;
-    if (!s) s = malloc(BYTES_S);
+    if (!s) s = OUTSIDE(BYTES_S);
     if (!l) l = malloc(BYTES_L);
     if (!s || !l) return false;
     if (!s_loaded) idx_load();
@@ -280,7 +301,7 @@ void thumbs_init(const char *dir)
 #ifdef ESP_PLATFORM
     if (s_task) return;
     s_lock = xSemaphoreCreateMutex();
-    if (s_lock) xTaskCreatePinnedToCore(worker, "thumbs", 8192, NULL, 2, &s_task, 0);
+    if (s_lock) xTaskCreatePinnedToCoreWithCaps(worker, "thumbs", 8192, NULL, 2, &s_task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);        /* its stack: it reads the card and waits, and never ends */
 #else
     s_loaded = false;
     s_nrec = s_slots = s_nreq = 0;

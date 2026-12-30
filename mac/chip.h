@@ -74,6 +74,7 @@ enum { pdFALSE = 0, pdTRUE = 1, pdFAIL = 0, pdPASS = 1 };
 #define portYIELD_FROM_ISR(x) ((void)(x))
 BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_t stack, void *arg, unsigned prio, TaskHandle_t *h, int core);
 #define xTaskCreatePinnedToCoreWithCaps(fn, n, st, a, pr, h, core, caps) xTaskCreatePinnedToCore(fn, n, st, a, pr, h, core)
+#define vTaskDeleteWithCaps(h) vTaskDelete(h)
 void       vTaskDelete(TaskHandle_t t);                 /* NULL only */
 void       vTaskDelay(TickType_t t);
 TickType_t xTaskGetTickCount(void);

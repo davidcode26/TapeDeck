@@ -11,3 +11,5 @@ idf_component_register(
 
 # app/disk.c times the card
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sdmmc_read_sectors" "-Wl,--wrap=sdmmc_write_sectors" "-Wl,--wrap=ff_mutex_take")
+# board/usb_stick.c: a read or write of a memory stick goes in pieces of 64 KB
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=scsi_cmd_read10" "-Wl,--wrap=scsi_cmd_write10")

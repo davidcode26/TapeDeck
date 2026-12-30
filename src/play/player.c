@@ -18,6 +18,7 @@
 #include "encoder/impl/esp_sbc_enc.h"
 #include "encoder/impl/esp_aac_enc.h"
 #include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -1679,7 +1680,7 @@ esp_err_t player_init(void)
     if (s_task) return ESP_OK;
     s_cmds = xQueueCreate(8, sizeof(cmd_t));
     if (!s_cmds) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(player_task, "play", 16 * 1024, NULL, 9, &s_task, 1) != pdPASS) return ESP_ERR_NO_MEM;
+    if (xTaskCreatePinnedToCoreWithCaps(player_task, "play", 16 * 1024, NULL, 9, &s_task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return ESP_ERR_NO_MEM;
     return ESP_OK;
 }
 
