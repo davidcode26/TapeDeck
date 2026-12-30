@@ -1028,6 +1028,7 @@ static int32_t terms_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, cons
 }
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static void on_edit(lv_event_t *e);
+static void on_edit_key(lv_event_t *e);
 static void on_gone(lv_event_t *e);
 static void on_hold(lv_event_t *e);
 static int32_t make_head(row_t *r, int x, int w)
@@ -1087,7 +1088,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
     if (g->top) {
         if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
-        if (!single(g->term.kind)) word(f, 34, b, false, on_edit, NULL);
+        if (!single(g->term.kind)) word(f, 34, b, false, on_edit_key, NULL);
         word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
     }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
@@ -1708,6 +1709,72 @@ static void on_enter(lv_event_t *e)
     if (FIND_TYPED(s.kind)) snprintf(w, sizeof w, "%s", s.typed); else snprintf(w, sizeof w, "%c%s", FIND_WORDS, s.typed);
     take(w);
 }
+/* Somebody who has just added a header that only divides the list (by album, say) may not know that a tap on it chooses one:
+ * for three seconds words say so under it, with an arrow at its funnel that goes up and down. A touch anywhere sends them away. */
+#define HINT_MS 3000
+static int         s_hint_kind = -1, s_hint_tries;
+static lv_obj_t   *s_hint;
+static lv_timer_t *s_hint_timer;
+static void hint_step(void *o, int32_t v)
+{
+    bool touched = false;
+    for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) touched |= lv_indev_get_state(i) == LV_INDEV_STATE_PRESSED;
+    if (touched && v > 100) lv_obj_set_hidden(o, true);
+    lv_obj_set_style_opa(o, (lv_opa_t)(v < 200 ? v * 255 / 200 : v > HINT_MS - 300 ? (HINT_MS - v) * 255 / 300 : 255), 0);
+    lv_obj_set_y(lv_obj_get_child(o, 0), 4 + (lv_trigo_sin((int16_t)(v * 360 / 700 % 360)) * 4 >> 15));
+}
+static void hint_over(lv_anim_t *a) { if (a->var == s_hint) { lv_obj_delete(s_hint); s_hint = NULL; } }
+static void hint_gone(void)
+{
+    if (s_hint) { lv_anim_delete(s_hint, hint_step); lv_obj_delete(s_hint); s_hint = NULL; }
+    if (s_hint_timer) { lv_timer_delete(s_hint_timer); s_hint_timer = NULL; }
+}
+static void hint_look(lv_timer_t *tm)                        /* the header is there as soon as the list is laid out again */
+{
+    (void)tm;
+    const row_t *at = NULL;
+    for (int i = 0; i < ROWS && !at; i++) {
+        const row_t *w = &s.row[i];
+        if (w->used && w->is.kind == I_HEAD && w->is.g->top && !w->is.g->every && !w->is.g->term.text && w->is.g->term.kind == s_hint_kind) at = w;
+    }
+    if (!at && ++s_hint_tries < 10) return;
+    lv_timer_delete(s_hint_timer);
+    s_hint_timer = NULL;
+    if (!at || lv_screen_active() != s.scr) return;
+    lv_obj_update_layout(s.scr);
+    lv_area_t c;
+    lv_obj_get_coords(at->o, &c);
+    const int32_t x = c.x1 + 58 + 2 + 9, y = c.y2 - 6;       /* the funnel's middle, and just under the header's line */
+    if (y < BAR_H || y + 70 > FH - PLAY_H) return;
+    s_hint = up_box(s.scr, 0, y, FW, 70, C_BAR, 0);
+    lv_obj_set_style_bg_opa(s_hint, LV_OPA_TRANSP, 0);
+    lv_obj_set_clickable(s_hint, false);
+    lv_obj_t *arrow = up_text(s_hint, 0, 4, 0, F20, C_AMBER, LV_SYMBOL_UP);
+    lv_obj_update_layout(arrow);
+    lv_obj_set_x(arrow, x - lv_obj_get_width(arrow) / 2);
+    lv_obj_t *says = up_box(s_hint, x > 40 ? x - 32 : 8, 32, 10, 34, C_BAR, 6);
+    lv_obj_set_width(says, LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(says, 2, 0);
+    lv_obj_set_style_border_color(says, C_AMBER, 0);
+    lv_obj_set_style_pad_hor(says, 12, 0);
+    lv_obj_set_clickable(says, false);
+    lv_obj_align(up_text(says, 0, 0, 0, F14, C_TEXT, "Tap the header to filter"), LV_ALIGN_LEFT_MID, 0, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_hint);
+    lv_anim_set_exec_cb(&a, hint_step);
+    lv_anim_set_values(&a, 0, HINT_MS);
+    lv_anim_set_duration(&a, HINT_MS);
+    lv_anim_set_completed_cb(&a, hint_over);
+    lv_anim_start(&a);
+}
+static void hint(find_kind_t k)
+{
+    hint_gone();
+    s_hint_kind = (int)k;
+    s_hint_tries = 0;
+    s_hint_timer = lv_timer_create(hint_look, 200, NULL);
+}
 static void on_way(lv_event_t *e)                            /* the buttons over the values */
 {
     enum { GROUP = 1, ANOTHER, EITHER, REMOVE, FIRST };
@@ -1727,6 +1794,7 @@ static void on_way(lv_event_t *e)                            /* the buttons over
     }
     pan_close();
     search(t, n, s.now.level);
+    if (what == GROUP) hint(k);
 }
 static void on_less(lv_event_t *e)                           /* one of several goes, the others stay */
 {
@@ -1860,6 +1928,7 @@ static void on_kind(lv_event_t *e)
     if (n < FIND_TERMS) t[n++] = (find_term_t){ (uint8_t)k, false, NULL };
     pan_close();
     search(t, n, s.now.level);
+    hint(k);
 }
 static int by_name(const void *a, const void *b) { return strcmp(finder_kind(*(const find_kind_t *)a), finder_kind(*(const find_kind_t *)b)); }
 static void on_add(lv_event_t *e)
@@ -1908,6 +1977,9 @@ static void on_edit(lv_event_t *e)                           /* a header: its fi
     word(flex(s.pan, 14, 60, FW - 28, 10), 56, LV_SYMBOL_CLOSE "  REMOVE", false, on_way, (void *)4);
 }
 /* A finger that stays on a header picks it up: what divides the list first is what stands first. One that goes sideways pushes it out of the list */
+/* The key under the i does the same. A header that was carried or pushed aside before leaves was_held set until a header is
+ * touched again, and this key is none: it did nothing then */
+static void on_edit_key(lv_event_t *e) { s.was_held = false; on_edit(e); }
 static void on_hold(lv_event_t *e)
 {
     static int32_t from;

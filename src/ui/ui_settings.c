@@ -317,7 +317,7 @@ static lv_obj_t *frame_button(int y, lv_event_cb_t cb, lv_obj_t **label)
 
 /* What the workbench does with the library when it has nothing else to do, and how far it is: first the prints (AudioPrints),
  * then what each song sounds like (CLAP) */
-static lv_obj_t *s_doing, *s_done_bar;
+static lv_obj_t *s_doing, *s_done_bar, *s_done_all;
 static void doing(lv_timer_t *t)
 {
     (void)t;
@@ -334,6 +334,10 @@ static void doing(lv_timer_t *t)
     if (!known || !all) { what = "Looking at your library"; done = 0; all = 1; }
     else if (done >= all) what = "All songs are done";
     ui_label(s_doing, what);
+    lv_obj_update_layout(s_doing);                           /* the bar goes below the words, which may take two lines */
+    const int below = lv_obj_get_y(s_doing) + lv_obj_get_height(s_doing) + 8;
+    lv_obj_set_y(s_done_all, below);
+    lv_obj_set_y(s_done_bar, below);
     lv_obj_set_width(s_done_bar, done >= all ? 432 : done ? 4 + (int)((uint64_t)428 * done / all) : 0);
 }
 
@@ -396,11 +400,11 @@ lv_obj_t *ui_settings_create(void)
         lv_obj_set_style_bg_color(b, i ? C_AMBER : C_LINE, 0);
         lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(b, 4, 0);
-        if (i) s_done_bar = b;
+        if (i) s_done_bar = b; else s_done_all = b;
     }
     doing(NULL);
     lv_timer_create(doing, 1000, NULL);
-    y += 66;
+    y += 92;                                                 /* room for two lines and the bar */
     for (size_t k = 0; k < N_ITEMS; k++) {
         const item_t *it = &k_items[k];
         if (it->group) { if (k) y += 10; dymo(s.list, y, it->group); y += HEAD; }
