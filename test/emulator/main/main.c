@@ -239,7 +239,7 @@ static void sl_task(void *arg)
     for (int song = 0; song < 2; song++) r->fit[song] = slices_fit(h, r->print[song], r->blocks, song ? NULL : &r->at);
     r->fit_us = esp_timer_get_time() - t0;
     slices_heard_destroy(h);
-    /* a scan: the narrow slice of both songs, their blocks in the order of their places, signs laid on signs */
+    /* a scan: the narrow slice of both songs, their blocks in layers, front to back, signs laid on signs */
     {
         slices_plan_t thin;
         CHECK(slices_plan_make(&thin, SLICES_SCAN_WIDTH, 1));
@@ -263,9 +263,9 @@ static void sl_task(void *arg)
         }
         int order[ROWS_MOST];
         for (int i = 0; i < rows; i++) order[i] = i;
-        for (int i = 1; i < rows; i++) for (int j = i; j > 0 && row[order[j - 1]].hz > row[order[j]].hz; j--) { const int o = order[j]; order[j] = order[j - 1]; order[j - 1] = o; }
+        for (int i = 1; i < rows; i++) for (int j = i; j > 0 && row[order[j - 1]].block > row[order[j]].block; j--) { const int o = order[j]; order[j] = order[j - 1]; order[j - 1] = o; }
         (void)swap;
-        slices_scan_t *sc = slices_scan_create(thin, true);
+        slices_scan_t *sc = slices_scan_create(thin, 2);
         CHECK(sc);
         slices_scan_start(sc);
         for (uint32_t i = 0; i < (SL_HEARD + 1) * 8000; i += 2000) {
