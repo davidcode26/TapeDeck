@@ -3916,7 +3916,8 @@ uint32_t library_doubles(lib_double_t **out)
 static bool same_song(const entry_t *e, const lib_track_t *t)
 {
     return !strcmp(e->rest->text, t->path) && !strcmp(e->rest->text + strlen(e->rest->text) + 1, t->title) && !strcmp(e->of->artist, t->artist) && !strcmp(e->of->album, t->album) && !strcmp(e->of->genre, t->genre) &&
-           !strcmp(e->of->place, t->place) && e->track_no == t->track_no && e->rest->duration_ms == t->duration_ms && e->rest->size == t->size && e->of->format == t->format;
+           !strcmp(e->of->place, t->place) && e->track_no == t->track_no && e->rest->duration_ms == t->duration_ms && e->rest->size == t->size && e->of->format == t->format &&
+           (e->of->year == YEAR_UNREAD ? 0 : e->of->year) == t->year;
 }
 
 /* as it was served once, also if it is gone now */
