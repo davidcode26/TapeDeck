@@ -3,6 +3,7 @@
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
+#include "board/board.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -181,6 +182,7 @@ static struct {
 
     job_t     job;
     bool      busy, stale, close;
+    lv_obj_t *fourth;                                        /* the key to the deck, or the gear */
     atomic_uint gen;
     atomic_bool done;
     SemaphoreHandle_t go;
@@ -2367,7 +2369,11 @@ static void bar(void)
         s.moving = false;
     }
     lv_obj_set_hidden(s.back, !s.olds);
-    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], i ? s.none : blank());
+    board_battery_t batt;                                    /* its picture is at the far end of the bar: the two keys there keep clear of it */
+    const bool tight = board_battery_read(&batt);
+    lv_obj_set_x(s.fourth, tight ? 308 : 329);
+    lv_obj_set_x(s.tool[1], tight ? 362 : FW - 8 - 68);
+    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], s.none);        /* NEW stays on an empty search too: it asks for the first filter */
     tool_look();
     s.dirty = true;
 }
@@ -2936,18 +2942,19 @@ lv_obj_t *ui_find_create(void)
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     lv_obj_t *l;
+    /* the new filter's key first, with the room the fourth key leaves; the ear at the far end, and the fourth key half way between it and
+     * the keys on the left: the gear where there is no deck to go to, else the way to the deck. The same places in every version, but
+     * that the two move left where a battery is shown at the far end: bar() */
+    const int fourth_x = 329, follow_x = FW - 8 - 68;
 #ifdef TD_STORE
-    /* the new filter's key first, with the room the gear leaves; the ear at the far end, as a phone shows no battery there, and
-     * the gear half way between it and the keys on the left */
-    up_button(b, 329, 4, 48, 40, LV_SYMBOL_SETTINGS, &l, on_settings, NULL);
+    s.fourth = up_button(b, fourth_x, 4, 48, 40, LV_SYMBOL_SETTINGS, &l, on_settings, NULL);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
-    const int fresh_x = 8, fresh_w = 132, back_x = 146, follow_x = FW - 8 - 68, level_x = 234;
-    const char *fresh = "NEW FILTER";
 #else
-    up_tape_icon(up_button(b, 8, 4, 104, 40, "DECK", &l, on_deck, NULL), l);
-    const int fresh_x = 206, fresh_w = 76, back_x = 118, follow_x = 288, level_x = 362;
-    const char *fresh = "NEW";
+    s.fourth = up_button(b, fourth_x, 4, 48, 40, "", &l, on_deck, NULL);
+    up_tape_icon(s.fourth, NULL);
 #endif
+    const int fresh_x = 8, fresh_w = 132, back_x = 146, level_x = 234;
+    const char *fresh = "NEW FILTER";
     s.back = up_button(b, back_x, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
     lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
     lv_obj_t *undo = lv_image_create(s.back);

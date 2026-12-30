@@ -118,6 +118,8 @@ static const char *end_of(uint8_t format)
 /* ---- their lists ----
  * Each deck writes its songs to Sync/<deck>/have.tsv, a line each, and only adds to it: a song that has changed gets another line, one that
  * is gone "-" and its track ID. The last line about a song counts. It comes with the history (net/share), also by way of a third deck.
+ * The year a song came out, if its file says one, is a line of its own right after the song's: "#y" and the year. A version that knows nothing of
+ * it skips that line, as any that begins with #.
  * One of an older version is asked for its list: Tables/lent-<deck>.tsv, a first line with the stamp it had there, then a song a line, then "#end" */
 #define LISTS   TD_ROOT "/Tables"
 #define HEAD    "#Tape Deck, songs of another one"
@@ -232,7 +234,10 @@ static bool fetch_list(talk_t *t, const group_peer_t *p, const char *pass, const
 }
 
 /* ---- which line of a list counts ---- */
-typedef struct { song_id_t id; uint32_t at; uint64_t sum; } row_t;           /* at: where the line begins; sum: of what it says, 0: the song is gone */
+typedef struct { song_id_t id; uint32_t at; uint16_t year; uint64_t sum; } row_t;       /* at: where the line begins; year: 0: it says none; sum: of what both say, 0: the song is gone */
+#define YEAR "#y\t"
+static uint16_t year_of(const char *line) { const int y = !strncmp(line, YEAR, sizeof YEAR - 1) ? atoi(line + sizeof YEAR - 1) : 0; return y >= 1000 && y <= 9999 ? (uint16_t)y : 0; }
+static uint64_t with_year(uint64_t sum, uint16_t year) { const uint64_t h = year ? sum ^ year * 0x9e3779b97f4a7c15ull : sum; return h ? h : 1; }
 static int by_id(const void *a, const void *b) { return memcmp(a, b, sizeof(song_id_t)); }
 static int by_row(const void *pa, const void *pb)
 {
@@ -247,12 +252,15 @@ static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
     uint32_t cap = 1024, k = 0;
     row_t *r = heap_caps_malloc(cap * sizeof *r, MALLOC_CAP_SPIRAM);
     *whole = true;
+    bool song = false;                       /* the line before was a song's: its year may follow */
     for (uint32_t at = 0, next; r && fgets(line, LINE, f); at = next) {
         const size_t len = strlen(line);
         next = (uint32_t)ftell(f);           /* a damaged list may have zeros in it */
         *whole = len && line[len - 1] == '\n';
         if (!*whole) continue;               /* the rest of it is still to come */
         line[len - 1] = 0;
+        if (song && year_of(line)) { r[k - 1].year = year_of(line); r[k - 1].sum = with_year(r[k - 1].sum, r[k - 1].year); }
+        song = false;
         const bool gone = !strncmp(line, "-\t", 2);
         char id[SONG_ID_TEXT];
         const char *from = line + (gone ? 2 : 0);
@@ -268,6 +276,7 @@ static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
             r = more;
         }
         r[k++] = x;
+        song = !gone;
     }
     if (!r) return NULL;
     qsort(r, k, sizeof *r, by_row);
@@ -324,8 +333,9 @@ static bool write_own(void)
         if (!song_text(ids[i], t, line, &id)) continue;
         const row_t *r = bsearch(&id, was, n_was, sizeof *was, by_id);
         if (r) here[r - was] = 1;
-        if (r && r->sum == sum_of(line)) continue;
-        ok = fputs(line, f) >= 0 && fputc('\n', f) != EOF;
+        const uint16_t says = library_year(ids[i]), year = says >= 1000 && says <= 9999 ? says : 0;
+        if (r && r->sum == with_year(sum_of(line), year)) continue;
+        ok = fputs(line, f) >= 0 && fputc('\n', f) != EOF && (!year || fprintf(f, YEAR "%u\n", (unsigned)year) > 0);
         added++;
     }
     library_reading(false);
@@ -405,6 +415,7 @@ static bool lend_all(talk_t *t)
                         snprintf(l->artist, sizeof l->artist, "%s", c[7]);
                         snprintf(l->album, sizeof l->album, "%s", c[8]);
                         snprintf(l->genre, sizeof l->genre, "%s", c[9]);
+                        l->year = r->year;
                         l->mtime = i + 1;
                         k++;
                     }

@@ -133,14 +133,15 @@ static void *one(void *arg)
     return NULL;
 }
 
+static const char *s_made;                    /* when the next songs say they came out; NULL: they don't */
 static void wav(const char *path, const char *title, const char *artist, const char *album, uint32_t secs)
 {
     uint8_t h[44], info[400];
     const uint32_t n = secs * 8000 * 2;
     size_t k = 12;
-    const char *const id[] = { "INAM", "IART", "IPRD" }, *const text[] = { title, artist, album };
+    const char *const id[] = { "INAM", "IART", "IPRD", "ICRD" }, *const text[] = { title, artist, album, s_made };
     memcpy(info, "LIST", 4); memcpy(info + 8, "INFO", 4);
-    for (int i = 0; i < 3; i++) { const uint32_t l = (uint32_t)strlen(text[i]) + 1; memcpy(info + k, id[i], 4); memcpy(info + k + 4, &l, 4); memcpy(info + k + 8, text[i], l); k += 8 + l; if (k & 1) info[k++] = 0; }
+    for (int i = 0; i < 4 && text[i]; i++) { const uint32_t l = (uint32_t)strlen(text[i]) + 1; memcpy(info + k, id[i], 4); memcpy(info + k + 4, &l, 4); memcpy(info + k + 8, text[i], l); k += 8 + l; if (k & 1) info[k++] = 0; }
     const uint32_t l = (uint32_t)k - 8, all = 36 + n + (uint32_t)k, sixteen = 16, rate = 8000, bytes = 16000;
     memcpy(info + 4, &l, 4);
     memcpy(h, "RIFF", 4); memcpy(h + 4, &all, 4); memcpy(h + 8, "WAVEfmt ", 8); memcpy(h + 16, &sixteen, 4);
@@ -274,16 +275,17 @@ static void write_c(void)                     /* writes down what it has */
     who("deck-c");
     song_file("Both", "Shared", "On both", 11);
     song_file("Cee", "First", "Goes away", 5);
-    for (int i = 0; i < 30; i++) { char t[20]; snprintf(t, sizeof t, "See %02d", i); song_file("Cee", "First", t, 2 + i % 3); }
+    for (int i = 0; i < 30; i++) { char t[20]; snprintf(t, sizeof t, "See %02d", i); s_made = i == 7 ? "1984-05-01" : NULL; song_file("Cee", "First", t, 2 + i % 3); }
+    s_made = NULL;
     open_library();
     CHECK(!decks_written()); decks_write();
-    CHECK(decks_written() && decks_own() == 1 && lines(HAVE_C, "\t") == 32);
-    CHECK(SHAPE(HAVE_C, SHAPE_UUID "\t" SHAPE_ID "\t[0-9]+\t[0-9]+\twav\t[0-9]+\t(On both|Goes away|See [0-9]+)\t(Both|Cee)\t(Shared|First)\t" SHAPE_TEXT));
-    decks_write(); CHECK(decks_own() == 1 && lines(HAVE_C, "\t") == 32);        /* nothing new */
+    CHECK(decks_written() && decks_own() == 1 && lines(HAVE_C, "\t") == 33 && lines(HAVE_C, "#y\t1984\n") == 1);      /* the year of the one that says one, a line of its own */
+    CHECK(SHAPE(HAVE_C, SHAPE_UUID "\t" SHAPE_ID "\t[0-9]+\t[0-9]+\twav\t[0-9]+\t(On both|Goes away|See [0-9]+)\t(Both|Cee)\t(Shared|First)\t" SHAPE_TEXT, "#y\t1984"));
+    decks_write(); CHECK(decks_own() == 1 && lines(HAVE_C, "\t") == 33);        /* nothing new */
     CHECK(remove(TD_LIB_DIR "/Cee/First/Goes away.wav") == 0); song_file("Cee", "Second", "Came later", 4);
     add_to(HAVE_C, "torn off");
     CHECK(library_scan(NULL) == 0); decks_write();
-    CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 34 && lines(HAVE_C, "-\t") == 1 && SHAPE(HAVE_C, SHAPE_UUID "(\t" SHAPE_TEXT "){9}", "-\t" SHAPE_UUID, "torn off") && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
+    CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 35 && lines(HAVE_C, "-\t") == 1 && SHAPE(HAVE_C, SHAPE_UUID "(\t" SHAPE_TEXT "){9}", "-\t" SHAPE_UUID, "torn off", "#y\t1984") && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
     decks_write(); CHECK(decks_own() == 2);
 }
 static void read_d(void)                      /* has never met it: the file came from a third one */
@@ -296,9 +298,12 @@ static void read_d(void)                      /* has never met it: the file came
     CHECK(alone() && lent() == 31 && !reach() && by_title("Goes away") == LIB_NONE && by_title("Came later") != LIB_NONE && !alone());
     const uint32_t x = by_title("See 07"); lib_track_t t; char tr[SONG_ID_TEXT], l[400];
     CHECK(library_get(x, &t) && !strcmp(t.artist, "Cee") && !strcmp(t.album, "First") && t.duration_ms == 3000 && t.format == MF_WAV && library_track(x, tr));
+    CHECK(library_year(x) == 1984 && !library_year(by_title("See 06")));       /* the year came along */
     /* half a line is waited for; a song labelled anew; one that is gone */
     snprintf(l, sizeof l, "%s\t0000000000000001\t3000\t9\twav\t3\tNew na", tr); add_to(HAVE_C, l); alone(); CHECK(lent() == 31 && by_title("See 07") != LIB_NONE && by_title("New na") == LIB_NONE);
     add_to(HAVE_C, "me\tCee\tFirst\tPop\n"); CHECK(alone() && lent() == 31 && by_title("See 07") == LIB_NONE && by_title("New name") != LIB_NONE);
+    CHECK(!library_year(by_title("New name")));                                 /* the last line about it says none; then one does, and one that follows no song is nobody's */
+    add_to(HAVE_C, "#y\t1991\n#y\t1955\n"); CHECK(alone() && lent() == 31 && library_year(by_title("New name")) == 1991 && !library_year(by_title("See 06")));
     CHECK(library_track(by_title("See 08"), tr)); snprintf(l, sizeof l, "-\t%s\n", tr); add_to(HAVE_C, l); CHECK(alone() && lent() == 30 && by_title("See 08") == LIB_NONE);
     decks_write(); CHECK(lines(TD_ROOT "/Sync/deck-d/have.tsv", "\t") == 1);     /* only its own */
 }
