@@ -482,7 +482,7 @@ static void in_the_room(void)
         lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n[00:11.00]Two in the room\n[00:20.00]Three in the room\n"), &r));
         ui_pop_words(&r, "Paper Lanterns", "Juniper Heights", 9000, true); run(300); OK(sees("One in the room") && sees("Paper Lanterns") && sees("Juniper Heights") && lv_screen_active() == under); shot("near_window"); run(2500); shot("near_window_later");
         { extern int s_ear; s_ear = 1; if (i) ui_pop_words_over(); else tap(UI_UP_W - 30, s_h - 52 - 224 + 17); run(300); OK(s_ear == i); s_ear = 0; }       /* by hand: the ear stops, too */
-        OK(!sees("in the room") && !sees("Paper Lanterns") && lv_screen_active() == under && sees("DECK"));
+        OK(!sees("in the room") && !sees("Paper Lanterns") && lv_screen_active() == under && sees("NEW FILTER"));
     }
     { lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n"), &r)); ui_pop_words(&r, "Paper Lanterns", "", 9000, false); run(300); OK(!sees("in the room")); }      /* closed by hand it stays closed */
     ui_show_deck_anim(); run(700);
