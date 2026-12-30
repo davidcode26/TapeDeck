@@ -15,6 +15,7 @@
 #include "audio/mic.h"
 #include "audio/spk_out.h"
 #include "audioprints/slices.h"
+#include "work/slicer.h"
 #include "lib/history.h"
 #include "lib/library.h"
 #include "rec/recorder.h"
@@ -95,7 +96,7 @@ static bool lib_open(slices_plan_t narrow, slices_plan_t wide)
     lib.narrow = (uint16_t)slices_record(narrow);
     lib.wide = (uint16_t)slices_record(wide);
     lib.f = fopen(PATH, "rb");
-    if (!lib.f || fread(magic, 4, 1, lib.f) != 1 || memcmp(magic, "TDS1", 4) || fread(size, 2, 2, lib.f) != 2 || size[0] != lib.narrow || size[1] != lib.wide) return false;
+    if (!lib.f || fread(magic, 4, 1, lib.f) != 1 || memcmp(magic, SLICER_MARK, 4) || fread(size, 2, 2, lib.f) != 2 || size[0] != lib.narrow || size[1] != lib.wide) return false;
     for (;;) {
         song_t s = { 0 };
         if (fread(&s.file, 8, 1, lib.f) != 1 || fread(&s.ms, 4, 1, lib.f) != 1 || fread(&s.n, 4, 1, lib.f) != 1 || s.n > 720) break;

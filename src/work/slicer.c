@@ -37,11 +37,11 @@ static void open_it(void)
     char magic[4];
     uint16_t size[2];
     long good = 8;
-    if (f && (fread(magic, 4, 1, f) != 1 || memcmp(magic, "TDS1", 4) || fread(size, 2, 2, f) != 2 || size[0] != p.narrow || size[1] != p.wide)) { fclose(f); f = NULL; }
+    if (f && (fread(magic, 4, 1, f) != 1 || memcmp(magic, SLICER_MARK, 4) || fread(size, 2, 2, f) != 2 || size[0] != p.narrow || size[1] != p.wide)) { fclose(f); f = NULL; }
     if (!f) {
         f = fopen(PATH, "w+b");
         size[0] = p.narrow; size[1] = p.wide;
-        if (!f || fwrite("TDS1", 4, 1, f) != 1 || fwrite(size, 2, 2, f) != 2) { ESP_LOGE(TAG, "%s can't be written", PATH); if (f) fclose(f); return; }
+        if (!f || fwrite(SLICER_MARK, 4, 1, f) != 1 || fwrite(size, 2, 2, f) != 2) { ESP_LOGE(TAG, "%s can't be written", PATH); if (f) fclose(f); return; }
     }
     for (;;) {
         uint64_t file; uint32_t ms, n;

@@ -606,6 +606,7 @@ rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tic
 #ifdef TD_SLICES
 /* its prints of the third kind: mono at 8 kHz into two encoders, which make their blocks at the same moments */
 #include "audioprints/slices.h"
+#include "work/slicer.h"
 #include "esp_timer.h"
 #include <stdatomic.h>
 static _Atomic uint64_t s_slices_us[3];
@@ -624,7 +625,7 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
     slicejob_t *j = arg;
     slices_plan_t plan[2];
     if (!slices_plan_make(&plan[0], 20, 1) || !slices_plan_make(&plan[1], 160, 1)) return false;
-    for (int k = 0; k < 2; k++) { j->rec[k] = slices_record(plan[k]); if (!(j->s[k] = slices_create(plan[k], 0, 0))) return false; }
+    for (int k = 0; k < 2; k++) { j->rec[k] = slices_record(plan[k]); if (!(j->s[k] = slices_create(plan[k], SLICER_LOW, SLICER_HIGH))) return false; }
     j->ch = ch;
     if (rate == SLICES_RATE) return true;
     uint32_t g = rate, r = SLICES_RATE;
