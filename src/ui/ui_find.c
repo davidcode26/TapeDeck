@@ -2865,27 +2865,34 @@ lv_obj_t *ui_find_create(void)
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     lv_obj_t *l;
 #ifdef TD_STORE
-    up_button(b, 8, 4, 104, 40, "SETTINGS", &l, on_settings, NULL);
+    /* the new filter's key first, with the room the gear leaves; the ear at the far end, as a phone shows no battery there, and
+     * the gear half way between it and the keys on the left */
+    up_button(b, 329, 4, 48, 40, LV_SYMBOL_SETTINGS, &l, on_settings, NULL);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_20, 0);
+    const int fresh_x = 8, fresh_w = 132, back_x = 146, follow_x = FW - 8 - 68, level_x = 234;
+    const char *fresh = "NEW FILTER";
 #else
     up_tape_icon(up_button(b, 8, 4, 104, 40, "DECK", &l, on_deck, NULL), l);
+    const int fresh_x = 206, fresh_w = 76, back_x = 118, follow_x = 288, level_x = 362;
+    const char *fresh = "NEW";
 #endif
-    s.back = up_button(b, 118, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
+    s.back = up_button(b, back_x, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
     lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
     lv_obj_t *undo = lv_image_create(s.back);
     lv_image_set_src(undo, &ui_icons[UI_ICON_UNDO]);
     lv_obj_set_style_image_recolor(undo, C_AMBER, 0);
     lv_obj_set_style_image_recolor_opa(undo, LV_OPA_COVER, 0);
     lv_obj_align(undo, LV_ALIGN_CENTER, -10, 0);
-    s.tool[0] = up_button(b, 206, 4, 76, 40, "NEW", &l, on_fresh, NULL);
+    s.tool[0] = up_button(b, fresh_x, 4, fresh_w, 40, fresh, &l, on_fresh, NULL);
     up_funnel(s.tool[0]);
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);
-    s.tool[1] = up_button(b, 288, 4, 68, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
+    s.tool[1] = up_button(b, follow_x, 4, 68, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
     s.ear_i = lv_image_create(s.tool[1]);
     lv_image_set_src(s.ear_i, &ui_icons[UI_ICON_EAR]);
     lv_obj_set_style_image_recolor_opa(s.ear_i, LV_OPA_COVER, 0);
     lv_obj_align(s.ear_i, LV_ALIGN_CENTER, 0, 0);
     lv_image_set_pivot(s.ear_i, ui_icons[0].header.w / 2, ui_icons[0].header.h);                  /* a cat's: it twitches from where it grows */
-    s.tool[2] = up_button(b, 362, 4, 68, 40, "+/-", NULL, on_level, NULL);       /* right of it: the battery */
+    s.tool[2] = up_button(b, level_x, 4, 68, 40, "+/-", NULL, on_level, NULL);
 
     s.prog = up_box(s.scr, 0, FH - PLAY_H - PROG_H, FW, PROG_H, C_BAR, 0);
     s.prog_l = up_text(s.prog, 12, 12, FW - 72, F14, C_AMBER, "");
