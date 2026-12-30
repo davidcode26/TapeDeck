@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/print.h"
 #include "songparts/songparts.h"
 

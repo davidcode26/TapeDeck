@@ -1,6 +1,7 @@
 #include "work/render.h"
 #include "soundkit/denoise.h"
 #include "audiofiles/pcm_conv.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/tones.h"
 #include "audiofiles/bigfile.h"
 #include "audioprints/print.h"

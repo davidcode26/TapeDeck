@@ -5,6 +5,7 @@
 #include "app/power.h"
 #include "audio/ear.h"
 #include "audio/mic.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/tones.h"
 #include "lib/history.h"
 #include "lib/library.h"

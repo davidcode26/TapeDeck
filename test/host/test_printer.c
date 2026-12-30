@@ -4,6 +4,7 @@
 #include "songs_files.h"
 #include "lib/prints.h"
 #include "songid/song_id.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/tones.h"
 #include "rec/recorder.h"
 #include "audiofiles/wav_file.h"

@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/print.h"
 
 #define PRINTS_LONG 3750                                     /* steps: 30 minutes */
