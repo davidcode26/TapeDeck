@@ -15,6 +15,14 @@ static const char *TAG = "usb";
 #define CLOCK_IDX(a, id) ((uint16_t)((id) << 8 | (a)->ac_iface))
 
 #define OUT_MPS 1024                            /* more than full speed has: 7.1 in 16 bit fits */
+/* The controller's buffer, 896 lines of 4 bytes, shared out between what comes in, what goes out at once and what goes out in time */
+#ifdef TAPEDECK_BOARD_COREBOARD1
+#define RX_LINES   512
+#define NPTX_LINES 128                          /* the card is a memory stick there (board/usb_stick.c), and one sends 512 bytes at a time */
+#else
+#define RX_LINES   576
+#define NPTX_LINES 64
+#endif
 
 static bool s_installed, s_running;
 static uint16_t s_out_mps = OUT_MPS;
@@ -24,7 +32,7 @@ esp_err_t uc_install(void)
     if (s_installed) return ESP_OK;
     /* The controller's buffer is shared out once. The library's own split leaves 512 bytes for a packet
      * to a speaker: too little for 5.1 at full speed. This one takes the largest packets both ways. */
-    usb_host_config_t hc = { .fifo_settings_custom = { .rx_fifo_lines = 576, .nptx_fifo_lines = 64, .ptx_fifo_lines = OUT_MPS / 4 } };
+    usb_host_config_t hc = { .fifo_settings_custom = { .rx_fifo_lines = RX_LINES, .nptx_fifo_lines = NPTX_LINES, .ptx_fifo_lines = OUT_MPS / 4 } };
     esp_err_t e = usb_host_install(&hc);
     if (e != ESP_OK) {
         ESP_LOGW(TAG, "buffer split refused (%d): using the library's", (int)e);
