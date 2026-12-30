@@ -13,6 +13,9 @@
 #include "audiofiles/tag_edit.h"
 #include "work/listener.h"
 #include "work/printer.h"
+#ifdef TD_SLICES
+#include "work/slicer.h"
+#endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -557,7 +560,11 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before) || listener_work(print_on, &before);
+    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before)
+#ifdef TD_SLICES
+                      || slicer_work(print_on, &before)
+#endif
+                      || listener_work(print_on, &before);
     power_work(false);
     return more;
 }

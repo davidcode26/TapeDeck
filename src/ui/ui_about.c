@@ -1,5 +1,9 @@
 #include "ui/ui_about.h"
 #include "ui/ui_parts.h"
+#ifdef TD_SLICES
+#include "work/slicer.h"
+#include <stdio.h>
+#endif
 #include <string.h>
 
 #if __has_include("td_notice.h")                /* the apps' builds make it of NOTICE (mac/headers.sh) */
@@ -10,6 +14,7 @@ static const char k_notice[] =
 static const char k_notice[] = "";
 #endif
 
+#define WIDE 440                             /* the text */
 static lv_obj_t *s_over;
 static void (*s_github)(void), (*s_guide)(void);
 
@@ -17,7 +22,7 @@ static void on_back(lv_event_t *e)   { (void)e; if (s_over) lv_obj_delete_async(
 static void on_github(lv_event_t *e) { (void)e; s_github(); }
 static void on_guide(lv_event_t *e)  { (void)e; s_guide(); }
 
-#define WIDE 440                             /* the text */
+
 static int para(lv_obj_t *p, int y, const char *head, const char *text)
 {
     const int w = WIDE, x = (UI_UP_W - w) / 2;
@@ -101,6 +106,18 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void), void (*guide)(void))
         up_button(page, (UI_UP_W - WIDE) / 2, y, WIDE, 48, "HOW TO USE IT  " LV_SYMBOL_RIGHT, NULL, on_guide, NULL);
         y += 66;
     }
+#ifdef TD_SLICES
+    {                                                   /* a test build: how fast the new prints are made, and where the time goes */
+        uint32_t songs, ms;
+        int part[4];
+        char s[240];
+        if (slicer_speed(&songs, &ms, part)) {
+            snprintf(s, sizeof s, "Since it was opened: %u songs in %u s, %.1f a second. Of the work %d%% is reading and decoding, %d%% bringing the sound to 8 kHz, %d%% the prints. %d songs at once.",
+                     (unsigned)songs, (unsigned)(ms / 1000), ms ? songs * 1000.0 / ms : 0.0, part[0], part[1], part[2], part[3]);
+            y = para(page, y, "TEST: NEW PRINTS", s);
+        }
+    }
+#endif
     y = para(page, y, "WHAT IT DOES", 
 #ifdef TD_STORE
                                       "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room. If you have timed lyrics for it, they are shown along with it.");

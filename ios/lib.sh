@@ -31,7 +31,7 @@ LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 \
         -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
-APP := ${TD_STORE:+-DTD_STORE }${TD_TAPS:+-DTD_TAPS }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DMAC_NAME='"the iPhone"' -DTD_VOCALS -DTD_HEARING -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
+APP := ${TD_STORE:+-DTD_STORE }${TD_TAPS:+-DTD_TAPS }${TD_SLICES:+-DTD_SLICES }-DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DMAC_NAME='"the iPhone"' -DTD_VOCALS -DTD_HEARING -DAPP_KIND='"iPhone"' -DTD_NET='"This iPhone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' \
        -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DSCREEN_OFF_MS=UINT32_MAX
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -DAUDIOPRINTS_ACCELERATE \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/soundcategories/include -I\$(P)/minimdns/include -isystem \$(LV) \
