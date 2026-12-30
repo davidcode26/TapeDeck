@@ -114,6 +114,7 @@ static void settings_load(void)
     }
 #ifdef TD_STORE                             /* the apps for the App Store don't have these two, whatever was saved by another version */
     s_settings.keep_served = s_settings.others_play = false;
+    s_settings.history = true;               /* no switch for it there: off in the full version before, it would stay off, and Most played and Siri would learn nothing */
 #endif
 }
 

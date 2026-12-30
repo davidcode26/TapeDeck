@@ -154,6 +154,9 @@ cc $SHARE -Wno-unused-function -Dshare_answer=old_answer -Dshare_ask=old_ask -Ds
 # shellcheck disable=SC2086
 cc $SHARE "$HERE/test_share.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/net/knows.c" "$OUT/old_share.o" -lpthread -o "$OUT/test_share"
 rm -rf "$OUT/share"; mkdir -p "$OUT/share"; "$OUT/test_share" "$OUT/share"
+# shellcheck disable=SC2086
+cc $SHARE "$HERE/test_protocol.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/components/netkit/src/wake.c" -lpthread -o "$OUT/test_protocol"
+rm -rf "$OUT/protocol"; mkdir -p "$OUT/protocol"; "$OUT/test_protocol" "$OUT/protocol" "$HERE/protocol_v1.txt"
 
 echo "== the tapes of three devices: changed on two at once, deleted, damaged, broken off, and in any order"
 cc -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" -Dtime=test_time \

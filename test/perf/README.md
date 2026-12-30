@@ -20,6 +20,7 @@ This needs Espressif's [esp-emu](https://github.com/espressif/esp-emulator) in t
 |---|---|
 | `SCAN=1` | After the questions, also what a deck does with the card's folders when it starts: the folder with the most names listed, 200 songs in it opened by their paths and then where the listing found them (see below), the whole card looked through for changed files, and the same again while a file is written into the library, which must make the look begin anew once and still find every song. `SCAN OK` at the end |
 | `SCAN=only` | Only that, without the questions |
+| `ONLY=sounds` | Only the questions with that word in their names, for trying something out. The whole firmware is built anew when this changes |
 | `LOCKS=1` | A firmware that notes who takes locks while a question runs: a list of the callers at the end, and before each row a line `STEP` with how many critical sections, mutexes and recursive mutexes it took. It is slower, so its other numbers don't count |
 | `PLATFORMIO_BUILD_FLAGS=-DLIB_SPINLOCKS=1` | The library's own locks as spinlocks instead of FreeRTOS mutexes (`src/lib/library.c`); off otherwise |
 | `TRACE=1` | Leave the emulator's trace in `trace.json`: which task ran when, and the addresses the processor was at most often, with their functions |
@@ -31,6 +32,50 @@ What these numbers are worth:
 - **Time**: the same firmware and card give the same numbers every run, so a change shows. But the emulator isn't exact about how long instructions or the card take. Compare questions with each other and runs with earlier runs; don't read them as a real board's milliseconds.
 - **Memory**: how much the code asks for is real. Where it lands isn't proof: the emulator's chip memory may be laid out differently from the real chip's, so "chip KB" shows which share stays out of PSRAM, not whether it fits.
 - **Card**: whole sectors as the driver reads them, so the file system's own reading is counted, which the computer's run leaves out.
+
+## Where it started, and where it is
+
+![How long each step takes, at the start and on December 28, 2026](../../docs/speed.svg)
+
+All 75 steps give the same number of results in both runs. Together, on the emulated chip:
+
+| | At the start | Now |
+|---|---|---|
+| A real board, estimated | 974 s | 75 s |
+| Processor time | 142 s | 18 s |
+| Read from the card | 2.2 GB | 172 MB |
+| Commands to the card | 723,316 | 48,456 |
+| Most memory held at once by a step | 3.9 MB | 3.9 MB |
+
+What changed:
+
+- **Typed words for a track or a path**: their tables are read once from first to last, instead of looking up each song's row.
+- **What sounds like an artist**: the S31's SIMD does the comparing, one pass through the records is gone, and which song a record belongs to is found without taking the library's lock.
+- **What is heard in a song**: from the song's own record, instead of a row out of every column of a large table.
+- **Opening the library, and what sounds like something**: large tables are read in aligned pieces of 64 KB, which the card's driver takes in one or two commands. Tables that are only asked now and then aren't read from first to last to see whether they are whole: each piece is checked when it is asked for.
+- **Is every song still there?** Folders and files are opened by handles, which a change to the file system made possible (below), and held against what the last look found. The start had no such list, so every look was like its first.
+
+### What the change to the file system did
+
+FatFs, the file system in ESP-IDF, knows a file only by its path, and it finds a path by reading: the list of artists from its beginning until the artist is there, the artist's folder until the album is there, the album's until the song is. The look through the card did that again for every folder it came to, though its own listing had just been at that very place. (What it wants to know of the files, their size and date, is in the listing.) That is most of the 64 minutes, 3.5 million commands to the card and 1.8 GB for a card on which nothing had changed.
+
+`tools/fatfs_patch` lets a listing hand out a handle with each name: where on the card that file or folder is. Opening it by the handle looks for nothing. The second part of the chart shows this alone, in one build, with 200 songs of a folder with 4,622 names:
+
+| | By their paths | By their handles |
+|---|---|---|
+| A real board, estimated | 121 s | 2.4 s |
+| Commands to the card for each song | 559 | 11 |
+| Read from the card | 55 MB | 1.2 MB |
+
+A handle would be dangerous if the card changed behind its back, so the patched file system notes when a name comes into a folder or leaves it, and refuses the handles from before. The look then begins anew: with a song being saved in the middle of it, it took 43 s instead of 24 s and still found every song.
+
+The rest of the way, from 100 s for the first look to 24 s for those after it, isn't the file system's: it is the list of what the last look found, in the order in which the card itself lists things. And the search's steps don't gain from the handles. They read a few large tables, and got faster by the changes above.
+
+Both runs had the same card image, on exFAT, and the same test. The start is the code of commit `425131e` with one line from later: without it the search broke off in `sound_clusters`. The estimate counts a millisecond for each command to the card, which may be too much where the card reads on in order, so the largest numbers of the start are the least certain. Every number is in [speed.csv](../../docs/speed.csv). To draw it from two runs of your own, with `SCAN=1`:
+
+```bash
+python3 test/perf/chart.py BEFORE.txt NOW.txt docs
+```
 
 ## The library it runs on
 
@@ -85,3 +130,6 @@ copy of FatFs (described in its `ff.h`): a listing gives one for each item, a pa
 its handle without any looking. A handle holds until a name comes into its folder or leaves it; after that it is refused, and a listing under
 way ends with an error. The deck's look through the card uses them, and begins anew when that happens. `tools/mocklib/make_card.sh` checks all
 of it on every image it makes, for exFAT and FAT32, and `SCAN=1` measures it.
+
+What a look finds it writes to `Tables/walk.tbl`, in the order it came to it, which is the card's own. The next look is held against that row by
+row, so a file that hasn't changed costs no look into the library's other tables. `SCAN=1` measures both: a look without that table, and one with it.

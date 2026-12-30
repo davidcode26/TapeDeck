@@ -4,7 +4,7 @@
 #include "lib/plays.h"
 
 #include <dirent.h>
-#include <malloc/malloc.h>
+#include "heap.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,18 +164,24 @@ static void group(const char *dir)
     char p[500];
     size_t len[DECKS] = { 0 }, sent[DECKS] = { 0 };
     uint32_t real = 0;
+    uint32_t song = 0;
     for (int at = 0; at < 27 * 86400;) {
-        const uint32_t song = chance(60), who = chance(DECKS), secs = 40 + chance(300);
+        song = (song + 1 + chance(59)) % 60;                              /* never one twice running: that is in again() */
+        const uint32_t who = chance(DECKS), secs = 40 + chance(300);
         const bool elsewhere = chance(4) == 0;                           /* a radio in the room, no deck of the group */
         uint32_t heard = 0;
         for (uint32_t d = 0; d < DECKS; d++) {
             const bool plays = !elsewhere && d == who;
             if (!plays && chance(3)) continue;
             heard++;
-            const int t = at + (plays ? 0 : (int)chance(20));
+            const int at0 = at + (plays ? 0 : (int)chance(20));
             const bool other_id = !plays && chance(5) == 0;               /* its file of the song has another ID, but the title */
+            const uint32_t all = secs - (plays ? 0 : chance(15)), first = !plays && secs > 200 && chance(2) ? 40 + chance(60) : all;      /* lost, and found again */
+            for (uint32_t from = 0, n = first; n; n = from ? 0 : all > first + 60 ? all - first - 60 : 0, from = first + 60) {
+            const int t = at0 + (int)from;
             len[d] += (size_t)snprintf(text[d] + len[d], sizeof text[d] - len[d], "2030-05-%02d\t%02d:%02d:%02d\tplayed\t%u\tSong %u\tArtist\tAlbum\tLibrary/%u/%u.opus\t%s\t%08x-0000-5000-8000-%012x\t0123456789abcdef\t400000\n",
-                t / 86400 + 1, t % 86400 / 3600, t % 3600 / 60, t % 60, secs - (plays ? 0 : chance(15)), song, d, song, plays ? "" : "nearby", song, other_id ? d + 1 : 0);
+                t / 86400 + 1, t % 86400 / 3600, t % 3600 / 60, t % 60, n, song, d, song, plays ? "" : "nearby", song, other_id ? d + 1 : 0);
+            }
         }
         real += heard > 0;
         at += (int)secs + 200 + (int)chance(6000);
@@ -207,6 +213,31 @@ static void group(const char *dir)
     CHECK(n == real && m.n == real);
     history_month_free(&m);
     s_back_ok = false;
+    CHECK(history_clear());
+    plays_forget();
+}
+
+/* One device hears a song of 4:31 in the room, loses it and finds it again, as a real one did: five lines, but it was on twice */
+static void again(const char *dir)
+{
+    static const struct { const char *at; int secs; const char *how; } l[] = {
+        { "12:32:09", 44, "nearby" }, { "12:33:07", 38, "nearby" }, { "12:35:12", 267, "nearby" }, { "12:43:05", 134, "nearby" }, { "12:45:51", 159, "nearby" },
+        { "13:00:00", 100, "" }, { "13:02:00", 100, "" },               /* played, begun again and played: each time counts */
+    };
+    char p[500];
+    snprintf(p, sizeof p, "%s/Sync/kitchen-3f2a/2031-01.tsv", dir);
+    for (size_t k = 0; k < sizeof l / sizeof *l; k++) {                   /* each line by itself, so the table goes on from every one */
+        FILE *f = fopen(p, "ab"); CHECK(f);
+        fprintf(f, "2031-01-05\t%s\tplayed\t%d\tObsessed\tAcen\tTrip\tLibrary/o.mp3\t%s\t00000001-0000-5000-8000-000000000001\t0123456789abcdef\t271000\n", l[k].at, l[k].secs, l[k].how);
+        fclose(f);
+        same();
+        uint32_t n = 0;
+        for (uint32_t i = 0; i < SLOTS; i++) n += s_b[i].n;
+        CHECK(n == (k < 3 ? 1 : k < 5 ? 2 : k - 2));
+    }
+    hist_month_t m;
+    CHECK(history_month(2031, 1, &m) && m.n == 4 && m.e[0].secs == 44 + 38 + 267 && m.e[1].secs == 134 + 159 && m.heard[5] == 842);
+    history_month_free(&m);
     CHECK(history_clear());
     plays_forget();
 }
@@ -301,6 +332,7 @@ int main(int argc, char **argv)
     i = same(); CHECK(!i.rows);
 
     group(dir);
+    again(dir);
 
     /* ten years, 365,000 plays of up to 50,000 songs */
     for (int m = 0; m < 120; m++) { sync_name(p, dir, "kitchen-3f2a", m); lines(p, m, 3042, 50000); }

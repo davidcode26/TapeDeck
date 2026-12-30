@@ -24,6 +24,7 @@ static uint32_t uptime(void) { return hist_test_up; }
 
 #define EPOCH_2025 1735689600               /* before this the clock was never set */
 #define FIELDS     8                        /* and since there are IDs: what it came with, track ID, file ID, ms */
+#define COLS       (FIELDS + 4)
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static char     s_root[128], s_dir[190];      /* the TapeDeck folder; this device's own in Sync/, the only one that is written to */
@@ -246,7 +247,14 @@ void history_nearby(const char *title, const char *artist, const char *album, co
     const uint32_t up = uptime(), began = up > ago ? up - ago : 0;
     if (s_on && s_dir[0] && enough(heard, dur)) {
         add(HIST_HEARD, began, (heard + 500) / 1000, title, artist, album, path, "nearby", dur);
-        tell(path, artist, title, began);
+        /* lost and found again: one listening, as find_echoes has it */
+        static char was[sizeof s_play.path];
+        static uint32_t first;
+        if (strcmp(path, was) || began < first || began - first >= dur / 1000) {
+            snprintf(was, sizeof was, "%s", path);
+            first = began;
+            tell(path, artist, title, began);
+        }
     }
     pthread_mutex_unlock(&s_lock);
 }
@@ -457,14 +465,16 @@ const char *history_added_of(const hist_month_t *m, uint32_t i)
 typedef struct {
     uint64_t track;                         /* 0: no ID */
     uint32_t title, start, secs, dev;       /* title: its hash, 0: none */
+    uint32_t len, more;                     /* s: how long the song is; what those behind it that go on with it (again) have */
     uint32_t file, pos;                     /* whatever finds it again */
-    bool     nearby, old, out, was_out;     /* old: read before; out: another's; was_out: that could be seen then */
+    bool     nearby, old, out, was_out;     /* old: read before; out: another's, or again; was_out: that could be seen then */
+    bool     again;                         /* the same device had lost the song, and found it again */
 } heard_at_t;
 
 static uint32_t dev_of(const char *dir) { const char *p = strrchr(dir, '/'); uint32_t h = 2166136261u; for (p = p ? p + 1 : dir; *p; p++) h = (h ^ (uint8_t)*p) * 16777619u; return h; }
-static heard_at_t heard_at(const char *track, const char *title, uint32_t start, uint32_t secs, uint32_t dev, bool nearby)
+static heard_at_t heard_at(const char *track, const char *title, uint32_t start, uint32_t secs, const char *ms, uint32_t dev, bool nearby)
 {
-    heard_at_t a = { .start = start, .secs = secs, .dev = dev, .nearby = nearby };
+    heard_at_t a = { .start = start, .secs = secs, .len = (uint32_t)strtoul(ms, NULL, 10) / 1000, .dev = dev, .nearby = nearby };
     if (track[0]) { a.track = 14695981039346656037u; for (; *track; track++) a.track = (a.track ^ (uint8_t)*track) * 1099511628211u; }
     if (title[0]) { a.title = 2166136261u; for (; *title; title++) a.title = (a.title ^ (uint8_t)(*title >= 'A' && *title <= 'Z' ? *title + 32 : *title)) * 16777619u; }
     return a;
@@ -472,13 +482,16 @@ static heard_at_t heard_at(const char *track, const char *title, uint32_t start,
 static int by_start(const void *a, const void *b)
 {
     const heard_at_t *x = a, *y = b;
-    return x->start != y->start ? (x->start < y->start ? -1 : 1) : (x->dev > y->dev) - (x->dev < y->dev);
+    if (x->start != y->start) return x->start < y->start ? -1 : 1;
+    if (x->dev != y->dev) return x->dev < y->dev ? -1 : 1;
+    return (x->pos > y->pos) - (x->pos < y->pos);
 }
+static bool one_song(const heard_at_t *e, const heard_at_t *o) { return (e->track && e->track == o->track) || (e->title && e->title == o->title); }      /* another file of it may have another ID */
 /* e is what o was, too. Of two that only heard it one has to stay, always the same one */
 static bool is_echo(const heard_at_t *e, const heard_at_t *o)
 {
     if (o->dev == e->dev || (o->nearby && o->dev > e->dev)) return false;
-    if (!(e->track && e->track == o->track) && !(e->title && e->title == o->title)) return false;      /* another file of it may have another ID */
+    if (!one_song(e, o)) return false;
     return (int64_t)o->start <= (int64_t)e->start + e->secs + SLACK && (int64_t)e->start <= (int64_t)o->start + o->secs + SLACK;
 }
 static void find_echoes(heard_at_t *a, uint32_t n)
@@ -489,6 +502,18 @@ static void find_echoes(heard_at_t *a, uint32_t n)
         if (!e->nearby) continue;
         for (uint32_t j = i; j-- && e->start - a[j].start <= LONGEST;) if (is_echo(e, &a[j])) { e->out = true; e->was_out |= a[j].old; }
         for (uint32_t j = i + 1; j < n && a[j].start - e->start <= e->secs + SLACK; j++) if (is_echo(e, &a[j])) { e->out = true; e->was_out |= a[j].old; }
+    }
+    for (uint32_t i = 0; i < n; i++) {                  /* what goes on with a song goes where its beginning went */
+        heard_at_t *e = &a[i];
+        if (!e->nearby) continue;
+        for (uint32_t j = i; j-- && e->start - a[j].start <= LONGEST;) {
+            heard_at_t *o = &a[j];
+            if (o->dev != e->dev || !o->nearby || o->again || e->start - o->start >= o->len || !one_song(e, o)) continue;
+            if (!e->out) o->more += e->secs;
+            e->again = e->out = true;
+            e->was_out |= o->old;
+            break;
+        }
     }
 }
 
@@ -503,11 +528,11 @@ static bool drop_echoes(hist_month_t *m)
     for (uint32_t i = 0; i < m->n; i++) {
         const hist_entry_t *e = &m->e[i];
         if (!(e->kind & HIST_HEARD)) continue;
-        a[k] = heard_at(history_text(m, i, HIST_TRACK), history_text(m, i, HIST_TITLE), e->day * 86400u + e->at, e->secs, e->dev, e->kind & HIST_NEARBY);
+        a[k] = heard_at(history_text(m, i, HIST_TRACK), history_text(m, i, HIST_TITLE), e->day * 86400u + e->at, e->secs, history_text(m, i, HIST_MS), e->dev, e->kind & HIST_NEARBY);
         a[k++].pos = i;
     }
     find_echoes(a, k);
-    for (uint32_t i = 0; i < k; i++) if (a[i].out) m->e[a[i].pos].from = GONE;
+    for (uint32_t i = 0; i < k; i++) if (a[i].out) m->e[a[i].pos].from = GONE; else m->e[a[i].pos].secs += a[i].more;
     free(a);
     return true;
 }
@@ -692,8 +717,8 @@ bool history_month(int year, int month, hist_month_t *m)
 
 #define LINE_CAP 1400
 /* The songs heard in a file, from a line's beginning on. Returns where the last whole line ends: a torn one is read when it has been
- * closed. c: the columns up to the track ID; at: where it begins. Not beyond stop. */
-typedef void (*heard_fn)(void *arg, char *const c[FIELDS + 2], uint32_t order, uint32_t at);
+ * closed. c: the columns; at: where it begins. Not beyond stop. */
+typedef void (*heard_fn)(void *arg, char *const c[COLS], uint32_t order, uint32_t at);
 static uint32_t lines_of(const char *p, int y, int m, uint32_t from, uint32_t stop, char *line, heard_fn fn, void *arg)
 {
     FILE *f = fopen(p, "rb");
@@ -703,18 +728,18 @@ static uint32_t lines_of(const char *p, int y, int m, uint32_t from, uint32_t st
     if (from && fseek(f, (long)from, SEEK_SET)) { fclose(f); return from; }
     while (pos < stop && fgets(line, LINE_CAP, f)) {
         const uint32_t at = pos;
-        char *c[FIELDS + 2], *s = line;
+        char *c[COLS], *s = line;
         int n = 0, yy, mo, d, h, mi, sec;
         const size_t len = strlen(s);
         if (!len || s[len - 1] != '\n') { pos = (uint32_t)ftell(f); continue; }       /* torn off, or zeros from a power cut */
         to = pos += (uint32_t)len;
         s[len - 1] = 0;
-        while (s && n < FIELDS + 2) {
+        while (s && n < COLS) {
             c[n++] = s;
             if ((s = strchr(s, '\t'))) *s++ = 0;
         }
         if (n < FIELDS || strncmp(c[2], "played", 6)) continue;
-        while (n < FIELDS + 2) c[n++] = "";                                             /* from before there were IDs */
+        while (n < COLS) c[n++] = "";                                             /* from before there were IDs */
         uint32_t order = 1;
         if (y) {
             if (sscanf(c[0], "%d-%d-%d", &yy, &mo, &d) != 3 || sscanf(c[1], "%d:%d:%d", &h, &mi, &sec) != 3 ||
@@ -738,7 +763,7 @@ struct hist_echo {
 };
 typedef struct { hist_echo_t *x; int y, m; hist_from_fn from; void *arg; char *line; } echo_dir_t;
 
-static void echo_line(void *arg, char *const c[FIELDS + 2], uint32_t order, uint32_t at)
+static void echo_line(void *arg, char *const c[COLS], uint32_t order, uint32_t at)
 {
     hist_echo_t *x = arg;
     if (x->n == x->cap && !x->bad) {
@@ -749,7 +774,7 @@ static void echo_line(void *arg, char *const c[FIELDS + 2], uint32_t order, uint
     if (x->bad) return;
     const uint32_t f = x->nf;
     heard_at_t *a = &x->a[x->n++];
-    *a = heard_at(c[9], c[4], order, (uint32_t)strtoul(c[3], NULL, 10), x->f[f].dev, !strcmp(c[8], "nearby"));
+    *a = heard_at(c[9], c[4], order, (uint32_t)strtoul(c[3], NULL, 10), c[11], x->f[f].dev, !strcmp(c[8], "nearby"));
     a->file = f;
     a->pos = at;
     a->old = at < x->f[f].from;
@@ -815,7 +840,7 @@ static bool echo_at(const hist_echo_t *x, int f, uint32_t *i, uint32_t at)
 }
 
 typedef struct { int y, m; hist_played_fn fn; char *line; const hist_echo_t *x; int f; uint32_t i; } plays_t;
-static void tell_line(void *arg, char *const c[FIELDS + 2], uint32_t order, uint32_t at)
+static void tell_line(void *arg, char *const c[COLS], uint32_t order, uint32_t at)
 {
     plays_t *a = arg;
     if (a->f >= 0 && echo_at(a->x, a->f, &a->i, at)) return;
@@ -886,7 +911,7 @@ bool history_files(hist_file_fn fn, void *arg)
 }
 
 typedef struct { hist_heard_fn fn; void *arg; const hist_echo_t *x; int f; uint32_t i; bool back; } heard_t;
-static void heard_line(void *arg, char *const c[FIELDS + 2], uint32_t order, uint32_t at)
+static void heard_line(void *arg, char *const c[COLS], uint32_t order, uint32_t at)
 {
     heard_t *a = arg;
     if (!c[7][0]) return;                                               /* the radio isn't in the library */

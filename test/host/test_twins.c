@@ -1,4 +1,5 @@
 /* One song, several files: IDs, what plays, play counts, origins, and history of several devices:  test_twins DIR  (TZ must be UTC) */
+#include "shape.h"
 #include "lib/history.h"
 #include "lib/plays.h"
 #include "lib/library.h"
@@ -49,7 +50,9 @@ static int lines(void)
     char c[400]; snprintf(c, sizeof c, "%s/Sync/kitchen-3f2a/songs.tsv", root);
     FILE *f = fopen(c, "rb"); CHECK(f);
     int n = 0, ch; while ((ch = fgetc(f)) != EOF) n += ch == '\n';
-    fclose(f); return n;
+    fclose(f);
+    CHECK(SHAPE(c, "#file\ttrack\tms\tsize\thow\tfrom\twhen\ttitle\tartist\talbum\tpath", SHAPE_ID "\t" SHAPE_UUID "\t[0-9]+\t[0-9]+\t[a-z ]*(\t" SHAPE_TEXT "){5}\t[^\t/][^\t]*"));
+    return n;
 }
 /* the whole history, and then the table of it: both must give every song the same count and the same last time */
 static void all_plays(void)

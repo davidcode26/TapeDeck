@@ -13,6 +13,9 @@
 #include "audiofiles/tag_edit.h"
 #include "work/listener.h"
 #include "work/printer.h"
+#ifdef TD_SLICES
+#include "work/slicer.h"
+#endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -114,7 +117,12 @@ static void load(void)
 /* the files a JOB_DELETE is about: one song, or what is left of a tape's list */
 static uint32_t doomed(const job_t *j, char ***paths)
 {
-    if (j->dst[0]) return playlist_paths(TD_TAPE_DIR, j->src, paths);
+    if (j->dst[0]) {
+        char tmp[sizeof j->src + 4];
+        snprintf(tmp, sizeof tmp, "%s.tmp", j->src);
+        if (!rf_exists(j->src) && rf_exists(tmp)) rename(tmp, j->src);      /* cut off in write_list, between remove and rename: the new one is whole */
+        return playlist_paths(TD_TAPE_DIR, j->src, paths);
+    }
     *paths = malloc(sizeof **paths);
     if (*paths && !(**paths = strdup(j->src))) { free(*paths); *paths = NULL; }
     return *paths ? 1 : 0;
@@ -434,6 +442,15 @@ static bool write_list(const char *file, char *const *paths, uint32_t n)
     return ok;
 }
 
+/* the list isn't needed any more. First what a power cut may have left half written, or it would pass for the list */
+static bool drop_list(const char *file)
+{
+    char tmp[270];
+    snprintf(tmp, sizeof tmp, "%s.tmp", file);
+    remove(tmp);
+    return remove(file) == 0;
+}
+
 /* A few files of job i. Those that are gone leave its list at once: a new recording may get the name of one, and has to stay.
  * NOW: there is more to do, LATER: the rest is busy */
 typedef enum { DEL_DONE, DEL_NOW, DEL_LATER, DEL_FAILED } del_t;
@@ -457,8 +474,8 @@ static del_t delete_some(uint32_t i)
     memcpy(p + (n - some), busy, nbusy * sizeof *p);
     for (uint32_t k = 0; k < ngone; k++) free(gone[k]);
     bool ok = true;
-    if (j.dst[0] && ngone) ok = left ? write_list(j.src, p, left) : remove(j.src) == 0;
-    else if (j.dst[0] && !n) remove(j.src);
+    if (j.dst[0] && ngone) ok = left ? write_list(j.src, p, left) : drop_list(j.src);
+    else if (j.dst[0] && !n) drop_list(j.src);
     playlist_paths_free(p, left);
     if (!left) return DEL_DONE;
     if (ngone && ok) return DEL_NOW;
@@ -543,7 +560,11 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before) || listener_work(print_on, &before);
+    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || printer_work(print_on, &before)
+#ifdef TD_SLICES
+                      || slicer_work(print_on, &before)
+#endif
+                      || listener_work(print_on, &before);
     power_work(false);
     return more;
 }

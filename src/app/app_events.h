@@ -262,9 +262,9 @@ typedef struct { scape_t sc; bool play; } td_scape_t;
 typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
-/* mix: it is the one on the shelves. tape: the songs are those of this tape in Tapes/, which is played by its name then; "": none */
+/* often: shuffled, the songs played most tend to come first. mix: it is the one on the shelves. tape: the songs are those of this tape in Tapes/, which is played by its name then; "": none */
 /* picks: with the mix: what is on it by a name, such as all of an artist (lib/pick.h); the receiver's, as ids */
-typedef struct { uint32_t *ids, n, first; bool shuffle, mix; char tape[64]; pick_t *picks; uint32_t npicks; uint32_t start_ms; } td_list_req_t;      /* start_ms: into the first song */
+typedef struct { uint32_t *ids, n, first; bool shuffle, mix, often; char tape[64]; pick_t *picks; uint32_t npicks; uint32_t start_ms; } td_list_req_t;      /* start_ms: into the first song */
 
 typedef enum { TD_PLAY_STOPPED, TD_PLAY_PLAYING, TD_PLAY_PAUSED, TD_PLAY_WAITING } td_play_state_t;
 

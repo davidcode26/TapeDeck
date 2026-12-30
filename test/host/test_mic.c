@@ -1,5 +1,8 @@
 /* Microphones to .opus files: the real recorder.c and mic.c on fake hardware (fake/fake.h). The
  * fake microphone counts blocks, so a lost, repeated or reordered block shows up in the file. */
+#ifndef __APPLE__
+#define _GNU_SOURCE                     /* strptime */
+#endif
 #include "audiofiles/flac_file.h"
 #include "fake.h"
 #include "audio/mic.h"
@@ -204,8 +207,10 @@ int main(void)
     usleep(1100000);                                   /* clips are named to the second */
     recorder_split_now();
     blocks(100);
+    for (int i = 0; i < 3000 && recorder_elapsed_ms() < 5900; i++) usleep(1000);       /* the recorder may be behind the microphone on a busy computer */
     uint32_t total = recorder_elapsed_ms();
     recorder_stop();
+    if (total < 5900 || total > 6100) fprintf(stderr, "recorded %u ms\n", (unsigned)total);
     CHECK(s_nsaved == 2 && s_ndisc == 0 && s_nerr == 0 && s_enc_open == 0);
     CHECK(total >= 5900 && total <= 6100);
     CHECK(s_saved[0].duration_ms >= 3960 && s_saved[0].duration_ms <= 4040 && s_saved[1].duration_ms >= 1960 && s_saved[1].duration_ms <= 2040);

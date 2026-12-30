@@ -5,13 +5,14 @@ for [the Mac](MANUAL.md#the-deck-on-a-mac) and [the iPhone](MANUAL.md#the-deck-o
 
 ## Host tests
 
-GitHub runs all the tests below after each push to `main`, and builds both apps, each also as for the App Store: [apps.yml](../.github/workflows/apps.yml).
-It only checks; it signs and publishes nothing. `sh ios/build.sh check` builds the iPhone app like that here, without an Apple account.
+GitHub runs all the tests below after each push to `main`, on Linux, beside building the firmware: every library's own tests, Tape Deck's tests, the screen tests,
+and the libraries on an emulated ESP32-S31: [build.yml](../.github/workflows/build.yml). One Mac builds both apps, each also as for the App Store,
+and runs the few checks that need a Mac: [apps.yml](../.github/workflows/apps.yml). It only checks; it signs and publishes nothing. `sh ios/build.sh check` builds the iPhone app like that here, without an Apple account.
 
 The `.m4a`, `.mp3`, `.opus`, `.wav` and `.flac` writers (with crash recovery), the readers the player uses (tags, cover,
 frames, seek), MP3 tags and seeking, the library index (up to 50,000 songs), playlists, the listening history, the resampler, the cover-art XML and JPEG
 parsers, file naming and renaming finished recordings (with the power cut at thousands of points) are plain C. The USB and headset microphone code runs there too, against a pretend USB host and headset, the Wi-Fi's decisions against a pretend network, the internet radio against pretend stations that break off, refuse and come back, and who gets in over Bluetooth against pretend phones and speakers. The recorder is also tested with a card that fills up and one that fails while it is written. They're tested on the Mac against Apple's own encoders and decoders
-(`afconvert`, `afinfo`). The MP3 and 20,000-song tests need `lame` and the FLAC exchange with the reference program needs `flac` (`brew install lame flac`); they are skipped without them:
+(`afconvert`, `afinfo`); on Linux the same tone is taken as macOS encoded it once, and only macOS reading the files back is left out. The MP3 and 20,000-song tests need `lame` and the FLAC exchange with the reference program needs `flac` (`brew install lame flac`, or `apt-get install lame flac`); they are skipped without them:
 
 ```bash
 test/host/run.sh
@@ -31,6 +32,13 @@ firmware's build, so build that once first, or get it with `export LVGL=$(python
 
 ```bash
 test/ui/run.sh
+```
+
+The libraries also run on the boards' chip, in [Espressif's emulator](https://github.com/espressif/esp-emulator): StreamDB with FAT in flash, Soundscapes, AudioPrints
+and SongID, built with ESP-IDF 6.1 for the ESP32-S31. It needs `idf.py` and `esp-emu` on the path:
+
+```bash
+test/emulator/run.sh
 ```
 
 `WIDE=904 test/ui/run.sh` runs them on a longer screen, as in the iPhone app.

@@ -9,8 +9,16 @@
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #define ALLOC(n) heap_caps_malloc_prefer(n, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT)
+/* what a card reads into: at the beginning of a cache line, or its driver takes it through a small buffer of its own */
+static void *alloc_read(size_t n)
+{
+    void *p = heap_caps_aligned_alloc(128, n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_aligned_alloc(128, n, MALLOC_CAP_DEFAULT);        /* a chip without PSRAM */
+}
+#define ALLOC_READ(n) alloc_read(n)
 #else
 #define ALLOC(n) malloc(n)
+#define ALLOC_READ(n) malloc(n)
 #endif
 
 #define MAGIC   0x31544454u                 /* "TDT1" */
@@ -181,27 +189,51 @@ static uint32_t check(uint32_t c, const void *p, size_t n)             /* CRC-32
 }
 #endif
 
-typedef struct { FILE *f; bool scratch; uint32_t rows, sum; char path[PATH], text[FLOW_TEXT]; } table_t;
+/* buf: the piece of the file that is in the memory, of `room` bytes; `have` of them are there, and the next one is at `at` */
+typedef struct { FILE *f; char *buf; size_t room, at, have; bool scratch; uint32_t rows, sum; char path[PATH], text[FLOW_TEXT]; } table_t;
+
+/* The next n bytes: where they lie, or in out if they are in two pieces. NULL: there aren't so many */
+static const char *take(table_t *t, size_t n, void *out)
+{
+    if (t->have - t->at >= n) { t->at += n; return t->buf + t->at - n; }
+    for (size_t got = 0; got < n;) {
+        if (t->at == t->have) {
+            t->at = 0;
+            if (!(t->have = fread(t->buf, 1, t->room, t->f))) return NULL;
+        }
+        const size_t k = t->have - t->at < n - got ? t->have - t->at : n - got;
+        memcpy((char *)out + got, t->buf + t->at, k);
+        t->at += k;
+        got += k;
+    }
+    return out;
+}
+static bool take_to(table_t *t, void *out, size_t n)
+{
+    const char *p = take(t, n, out);
+    if (n && p && p != out) memcpy(out, p, n);               /* an empty text has no place to go */
+    return p != NULL;
+}
 
 static bool table_next(flow_t *f, flow_row_t *r)
 {
     table_t *t = f->own;
     disk_t d;
-    if (fread(&d.key, 1, 2, t->f) != 2) goto bad;                      /* the length comes first */
     uint16_t len;
-    memcpy(&len, &d.key, 2);
+    if (!take_to(t, &len, 2)) goto bad;                                /* the length comes first */
     if (len == END) {
         tail_t e;
-        if (fread((char *)&e + 2, 1, sizeof e - 2, t->f) != sizeof e - 2 || e.rows != t->rows || e.check != t->sum) goto bad;
+        if (!take_to(t, (char *)&e + 2, sizeof e - 2) || e.rows != t->rows || e.check != t->sum) goto bad;
         fclose(t->f);                                                  /* a sort behind it may go on for long, and wants files of its own */
         t->f = NULL;
         return false;
     }
-    if (len > FLOW_TEXT || fread(&d, 1, sizeof d - 2, t->f) != sizeof d - 2 || fread(t->text, 1, len, t->f) != len) goto bad;
+    const char *text;
+    if (len > FLOW_TEXT || !take_to(t, &d, sizeof d - 2) || !(text = take(t, len, t->text))) goto bad;
     d.len = len;
-    t->sum = check(check(t->sum, &d, sizeof d), t->text, len);
+    t->sum = check(check(t->sum, &d, sizeof d), text, len);
     t->rows++;
-    *r = (flow_row_t){ d.key, d.n, d.at, len, t->text };
+    *r = (flow_row_t){ d.key, d.n, d.at, len, text };
     return true;
 bad:
     f->bad = true;
@@ -213,20 +245,22 @@ static void table_end(flow_t *f)
     table_t *t = f->own;
     if (t->f) fclose(t->f);
     if (t->scratch) remove(t->path);
+    free(t->buf);
 }
 
 static FILE *table_open(const char *path);
 
-flow_t *flow_table(const char *path, void *head, size_t head_len)
+flow_t *flow_table(const char *path, void *head, size_t head_len) { return flow_read(path, head, head_len, BUFFER); }
+flow_t *flow_read(const char *path, void *head, size_t head_len, size_t room)
 {
     flow_t *f = step(table_next, table_end, sizeof(table_t), NULL, NULL, 0);
     if (!f) return NULL;
     table_t *t = f->own;
     top_t top;
     snprintf(t->path, sizeof t->path, "%s", path);
-    if ((t->f = table_open(path))) setvbuf(t->f, NULL, _IOFBF, BUFFER);
-    if (!t->f || fread(&top, 1, sizeof top, t->f) != sizeof top || top.magic != MAGIC || top.head != head_len ||
-        fread(head, 1, head_len, t->f) != head_len) { flow_free(f); return NULL; }
+    if ((t->f = table_open(path))) setvbuf(t->f, NULL, _IONBF, 0);     /* a piece is read at once, into its place */
+    if (!(t->buf = ALLOC_READ(t->room = room)) && room > BUFFER) t->buf = ALLOC_READ(t->room = BUFFER);
+    if (!t->f || !t->buf || !take_to(t, &top, sizeof top) || top.magic != MAGIC || top.head != head_len || !take_to(t, head, head_len)) { flow_free(f); return NULL; }
     t->sum = check(check(~0u, &top, sizeof top), head, head_len);
     return f;
 }
@@ -337,6 +371,7 @@ struct flow_list {
     int32_t  has[2];                        /* which one is in there; -1: none */
     int      last;
     uint32_t row[2], off[2];                /* in it: where the row after the one that was asked for last is, so that one after another costs nothing */
+    bool     bad;                           /* a piece wasn't what it was when it was written */
     char     path[PATH];
 };
 
@@ -369,6 +404,7 @@ no:
 }
 
 uint32_t flow_list_rows(const flow_list_t *l) { return l->t.rows; }
+bool flow_list_bad(const flow_list_t *l) { return l->bad; }
 
 /* the row at p, and where the next one is; NULL: there isn't a whole one */
 static const char *row_at(const char *p, const char *end, flow_row_t *r, disk_t *d)
@@ -389,17 +425,18 @@ static const char *piece(flow_list_t *l, uint32_t i)
     char *b = l->piece[k];
     const size_t n = l->marks[i + 1].at - l->marks[i].at;
     l->has[k] = -1;
-    if (!file(l) || fseek(l->f, (long)l->marks[i].at, SEEK_SET) || fread(b, 1, n, l->f) != n) return NULL;
+    if (!file(l)) return NULL;
+    if (fseek(l->f, (long)l->marks[i].at, SEEK_SET) || fread(b, 1, n, l->f) != n) { l->bad |= !ferror(l->f); return NULL; }     /* a card that is gone isn't damage */
     const uint32_t rows = i + 1 < l->t.marks ? l->t.apart : l->t.rows - i * l->t.apart;
     uint32_t sum = l->marks[i].sum;
     const char *p = b;
     for (uint32_t r = 0; r < rows; r++) {
         flow_row_t row;
         disk_t d;
-        if (!(p = row_at(p, b + n, &row, &d))) return NULL;
+        if (!(p = row_at(p, b + n, &row, &d))) { l->bad = true; return NULL; }
         sum = check(check(sum, &d, sizeof d), row.text, row.len);
     }
-    if (p != b + n || sum != l->marks[i + 1].sum) return NULL;
+    if (p != b + n || sum != l->marks[i + 1].sum) { l->bad = true; return NULL; }
     l->has[k] = (int32_t)i;
     l->last = k;
     l->row[k] = l->off[k] = 0;

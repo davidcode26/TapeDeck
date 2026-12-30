@@ -1,6 +1,7 @@
 #include "lib/roughs.h"
 #include "audiofiles/bigfile.h"
 #include "lib/prints.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/rough.h"
 
 #include <stdlib.h>

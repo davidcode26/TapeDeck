@@ -1,5 +1,6 @@
 /* Devices of a group, as folders, that meet in pairs over a socket: they all end up with the same, whoever met whom, wherever it broke off */
 #include "net/share.h"
+#include <signal.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -143,6 +144,7 @@ static bool there(int on, int of, const char *file) { char p[300]; name(p, sizeo
 int main(int argc, char **argv)
 {
     (void)argc;
+    signal(SIGPIPE, SIG_IGN);                                /* Linux has no SO_NOSIGPIPE: a meeting that breaks off would end the test */
     snprintf(s_at, sizeof s_at, "%s", argv[1]);
     srand(3);
     char code[SHARE_CODE], tidy[SHARE_CODE], loose[40], tag[SHARE_TAG], tag2[SHARE_TAG];

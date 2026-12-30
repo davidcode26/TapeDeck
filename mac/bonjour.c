@@ -100,7 +100,8 @@ int group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bo
         run(r, 2000, &o.done, go_on);
         if (!o.ours) continue;
         o.done = false;
-        if (DNSServiceGetAddrInfo(&r, 0, a.s[i].itf, kDNSServiceProtocol_IPv4, o.host, on_address, &o) != kDNSServiceErr_NoError) continue;
+        /* its address on any way there: it may have been seen first by a way that has none of this kind, as the cable to an iPhone has */
+        if (DNSServiceGetAddrInfo(&r, 0, 0, kDNSServiceProtocol_IPv4, o.host, on_address, &o) != kDNSServiceErr_NoError) continue;
         run(r, 2000, &o.done, go_on);
         if (o.done) out[n++] = o.p;
     }

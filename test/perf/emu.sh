@@ -17,6 +17,8 @@ command -v "$EMU" >/dev/null || { echo "esp-emu isn't here: put it in the PATH, 
 [ -f "$OUT/card.img" ] || sh "$ROOT/tools/mocklib/make_card.sh" "$OUT" "$OUT/card.img" "${CARD_MB:-2048}" ${CARD_FS:-}
 # SCAN=only: no questions, only the look whether the card changed and what goes with it
 [ "${SCAN:-}" != only ] || export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DPERF_ONLY_SCAN=1"
+# ONLY=sounds: only the questions with that word in their names, for trying something out
+[ -z "${ONLY:-}" ] || export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DPERF_ONLY=$ONLY"
 # LOCKS=1: a firmware that notes who takes the locks, and a list of them at the end. It is slower, so its other numbers don't count
 [ -z "${LOCKS:-}" ] || { W=; for f in xPortEnterCriticalTimeout xQueueSemaphoreTake xQueueTakeMutexRecursive pthread_mutex_lock _lock_acquire_recursive _lock_acquire; do W="$W -Wl,--wrap=$f"; done
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DPERF_LOCKS=1$W"; }

@@ -31,7 +31,7 @@ static const char *TAG = "listener";
 #endif
 
 typedef struct { uint64_t turn; uint32_t id; bool known; } todo_t;
-typedef struct { uint32_t files, added, removed; } lib_t;    /* another one, and the library has changed */
+typedef struct { uint32_t files, added, removed, lent; } lib_t;      /* another one, and the library has changed, or what other decks of the group have */
 static struct {
     bool      begun, broken;
     todo_t   *todo;                                          /* the songs still to be listened to; those before at are done, or worked on */
@@ -79,7 +79,15 @@ bool listener_count(uint32_t *done, uint32_t *all)
     if (*done > *all) *done = *all;
     return s_listens && *all;
 }
-static bool same(lib_t a, lib_t b) { return a.files == b.files && a.added == b.added && a.removed == b.removed; }
+static bool same(lib_t a, lib_t b) { return a.files == b.files && a.added == b.added && a.removed == b.removed && a.lent == b.lent; }
+/* How many songs other decks of the group have: they are in the tables of what fits, too */
+static uint32_t lent_songs(void)
+{
+    uint32_t n = 0, ms;
+    uint64_t file;
+    for (uint32_t id = 0; (id = library_lent_next(id, &file, &ms)) != LIB_NONE; id++) n++;
+    return n;
+}
 static int  busy(void) { int n = 0; for (int i = 0; i < HEARING_MOST; i++) n += s_ear[i].state != FREE; return n; }
 static void count(void) { s_done = s_all - (l.n - l.at) - (uint32_t)busy(); }
 
@@ -373,7 +381,7 @@ bool listener_tables(bool (*on)(void *), void *ctx)
     if (st.scanning) return false;
     if (!l.begun) begin();
     others();
-    const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed };
+    const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed, lent_songs() };
     if (l.filled && sounds_count() < l.count + MANY && (same(l.with, now) || esp_timer_get_time() - l.tabled <= LOOK_US)) return false;
     if (!sounds_open(TD_ROOT)) return false;
     if (!fill(now, on, ctx)) return true;
@@ -388,7 +396,7 @@ bool listener_work(bool (*on)(void *), void *ctx)
     if (st.scanning) return false;
     if (!l.begun) begin();
 
-    const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed };
+    const lib_t now = { library_files_between(0, LIB_NONE), st.added, st.removed, lent_songs() };
     const bool ready = !l.broken && hearing_ready();
     others();
     if (l.listed && l.at == l.n && (!same(l.of, now) || l.there != decks_there() || (l.missed && esp_timer_get_time() - l.made > LOOK_US))) l.listed = false;

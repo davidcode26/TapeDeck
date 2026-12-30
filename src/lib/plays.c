@@ -9,7 +9,7 @@
 #include <sys/stat.h>
 
 #define ROOM  (256 * 1024)                  /* for sorting new lines: some 1,500. Only the first time are there more */
-#define VERSION 2                           /* 1 counted songs heard from another device of the group */
+#define VERSION 3                           /* 1 counted songs heard from another device of the group; 2 a song anew each time the ear had lost it */
 #define FILES 4096                          /* 10 devices for 30 years */
 #define WORTH 16384                        /* bytes of new lines, some 80 songs, before the table is written again */
 

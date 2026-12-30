@@ -1,5 +1,10 @@
 #include "ui/ui_width.h"
 #include "ui/ui_settings.h"
+#include "work/listener.h"
+#include "work/printer.h"
+#ifdef TD_SLICES
+#include "work/slicer.h"
+#endif
 #include "ui/ui_about.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -310,6 +315,32 @@ static lv_obj_t *frame_button(int y, lv_event_cb_t cb, lv_obj_t **label)
     return b;
 }
 
+/* What the workbench does with the library when it has nothing else to do, and how far it is: first the prints (AudioPrints),
+ * then what each song sounds like (CLAP) */
+static lv_obj_t *s_doing, *s_done_bar, *s_done_all;
+static void doing(lv_timer_t *t)
+{
+    (void)t;
+    uint32_t done = 0, all = 0;
+    const char *what = "Making AudioPrints of your songs";
+    bool known = printer_count(&done, &all);
+#ifdef TD_SLICES
+    if (known && done >= all) { what = "Making the new AudioPrints of your songs"; known = slicer_count(&done, &all); }
+#endif
+    if (known && done >= all) {
+        uint32_t heard = 0, of = 0;
+        if (listener_count(&heard, &of)) { what = "Listening to how your songs sound (CLAP)"; done = heard; all = of; }
+    }
+    if (!known || !all) { what = "Looking at your library"; done = 0; all = 1; }
+    else if (done >= all) what = "All songs are done";
+    ui_label(s_doing, what);
+    lv_obj_update_layout(s_doing);                           /* the bar goes below the words, which may take two lines */
+    const int below = lv_obj_get_y(s_doing) + lv_obj_get_height(s_doing) + 8;
+    lv_obj_set_y(s_done_all, below);
+    lv_obj_set_y(s_done_bar, below);
+    lv_obj_set_width(s_done_bar, done >= all ? 432 : done ? 4 + (int)((uint64_t)428 * done / all) : 0);
+}
+
 lv_obj_t *ui_settings_create(void)
 {
     s.scr = lv_obj_create(NULL);
@@ -359,6 +390,21 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_scroll_dir(s.list, LV_DIR_VER);
 
     int y = 10;
+    dymo(s.list, y, "WORK ON THE LIBRARY"); y += HEAD;
+    s_doing = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, "");
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *b = lv_obj_create(s.list);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_pos(b, 24, y + 34);
+        lv_obj_set_size(b, i ? 0 : 432, 12);
+        lv_obj_set_style_bg_color(b, i ? C_AMBER : C_LINE, 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(b, 4, 0);
+        if (i) s_done_bar = b; else s_done_all = b;
+    }
+    doing(NULL);
+    lv_timer_create(doing, 1000, NULL);
+    y += 92;                                                 /* room for two lines and the bar */
     for (size_t k = 0; k < N_ITEMS; k++) {
         const item_t *it = &k_items[k];
         if (it->group) { if (k) y += 10; dymo(s.list, y, it->group); y += HEAD; }

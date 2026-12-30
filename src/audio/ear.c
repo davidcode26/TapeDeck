@@ -1,3 +1,4 @@
+#ifndef TD_SLICES                            /* with it: ear_slices.c */
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -5,6 +6,7 @@
 #include "app/power.h"
 #include "audio/mic.h"
 #include "audio/spk_out.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/tones.h"
 #include "lib/history.h"
 #include "lib/library.h"
@@ -787,3 +789,4 @@ bool ear_init(void)
     /* the core with the SIMD instructions; after everything else but the workbench */
     return s_q && xTaskCreatePinnedToCoreWithCaps(ear_task, "ear", 10240, NULL, 2, NULL, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
+#endif

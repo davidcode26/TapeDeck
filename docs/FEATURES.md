@@ -388,6 +388,7 @@ default).
 ├── Sync/<device>/songs.tsv            (the IDs of the songs and files, and how each came here, §6.8)
 ├── Tables/songs.tbl, songs.notes     (the library: every song's tags, path, size and date; and what changed since the table was written)
 ├── Tables/titles.tbl, order.tbl, tracks.tbl   (the songs once more: by title, in the order of the shelves, and by song; deleted, they are made again)
+├── Tables/walk.tbl                   (every folder and file as the last look at the card found them, in the card's own order: the next look goes by it; deleted, it is made again)
 ├── Tables/heard.tbl                  (how often each song was heard and when last; made from the history at each start)
 ├── Tables/same.notes                 (pairs of songs that turned out to be one)
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)

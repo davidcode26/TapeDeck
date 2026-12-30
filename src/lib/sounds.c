@@ -17,6 +17,7 @@ _Static_assert(sizeof(head_t) == 32, "goes to other devices");
 #define MARK  0x32444e53u                                    /* "SND2" */
 #define MOST  (256 * 1024)                                   /* a record is far smaller */
 #define PIECE (64 * 1024)
+#define LINE  128                                            /* bytes: no chip here has longer cache lines */
 #define DEVICES SOUNDS_DEVICES
 
 typedef struct { uint64_t song; uint32_t at, size; uint16_t model; uint8_t dev; } entry_t;      /* song: as the library calls it now */
@@ -61,24 +62,30 @@ static bool room(sounds_t *s)
     return true;
 }
 
-/* a file read from front to back */
+/* A file read from front to back. A piece begins at a multiple of its size, in memory that does at one of a cache line: only that way the card's
+ * driver reads all of it by one command, or one a cluster, and right to where it belongs. Otherwise it goes through 8 KB of its own at a time */
 typedef struct { bf_t *f; uint8_t *buf; uint64_t at, size; size_t have; } in_t;
-static bool head_at(in_t *in, uint64_t pos, head_t *h)
+static uint8_t *piece(void) { return aligned_alloc(LINE, PIECE); }
+static bool bytes(in_t *in, uint64_t pos, void *out, size_t n)
 {
-    if (pos + sizeof *h > in->size) return false;
-    if (pos < in->at || pos + sizeof *h > in->at + in->have) {
-        in->at = pos;
-        in->have = bf_seek(in->f, pos) ? 0 : bf_read(in->f, in->buf, PIECE);
-        if (in->have < sizeof *h) return false;
+    for (uint8_t *o = out; n;) {
+        if (pos < in->at || pos >= in->at + in->have) {
+            in->at = pos / PIECE * PIECE;
+            in->have = bf_seek(in->f, in->at) ? 0 : bf_read(in->f, in->buf, PIECE);
+            if (pos >= in->at + in->have) return false;
+        }
+        const size_t from = (size_t)(pos - in->at), k = in->have - from < n ? in->have - from : n;
+        memcpy(o, in->buf + from, k);
+        o += k; pos += k; n -= k;
     }
-    memcpy(h, in->buf + (pos - in->at), sizeof *h);
-    return good(h);
+    return true;
 }
+static bool head_at(in_t *in, uint64_t pos, head_t *h) { return pos + sizeof *h <= in->size && bytes(in, pos, h, sizeof *h) && good(h); }
 
 static bool whole(in_t *in, uint64_t pos, const head_t *h)
 {
     uint8_t *rec = malloc(h->size + 1);
-    const bool ok = rec && !bf_seek(in->f, pos + sizeof *h) && bf_read(in->f, rec, h->size) == h->size && sum_of(rec, h->size) == h->sum;
+    const bool ok = rec && bytes(in, pos + sizeof *h, rec, h->size) && sum_of(rec, h->size) == h->sum;
     free(rec);
     return ok;
 }
@@ -158,14 +165,14 @@ static void drop(sounds_t *s)
 }
 static bool read_all(sounds_t *s, const char *root)
 {
-    uint8_t *buf = malloc(PIECE);
+    uint8_t *buf = piece();
     if (!buf || !each_dir(root, take, s)) { free(buf); drop(s); return false; }
     s->open = true;
     bool ok = true;
     for (int i = 0; ok && i < s->devs; i++) ok = s->path[i] && read_one(s, i, buf);
     free(buf);
     if (!ok) { drop(s); return false; }
-    qsort(s->e, s->n, sizeof *s->e, in_order);
+    if (s->n) qsort(s->e, s->n, sizeof *s->e, in_order);
     uint32_t n = 0;
     for (uint32_t i = 0; i < s->n; i++) if (i + 1 == s->n || s->e[i].song != s->e[i + 1].song) s->e[n++] = s->e[i];
     s->n = n;
@@ -230,6 +237,22 @@ uint8_t *sounds_look_get(const sounds_t *s, uint64_t song, uint16_t model)
     if (f) bf_close(f);
     return rec;
 }
+bool sounds_look_some(const sounds_t *l, const uint64_t *song, uint32_t n, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx)
+{
+    bf_t *f = NULL;
+    int dev = -1;
+    bool on = true;
+    for (uint32_t i = 0; on && i < n; i++) {
+        const entry_t *e = find(l, song[i], model);
+        if (!e || !e->size) continue;
+        if (e->dev != dev) { if (f) bf_close(f); f = bf_open(l->path[dev = e->dev], BF_READ); }
+        uint8_t *rec = read_rec(f, e);
+        if (rec) on = fn(ctx, song[i], rec);
+        free(rec);
+    }
+    if (f) bf_close(f);
+    return on;
+}
 uint8_t *sounds_get(uint64_t song, uint16_t model) { return sounds_look_get(&s, song, model); }
 
 /* ---- a look at them for another task ---- */
@@ -271,17 +294,31 @@ bool sounds_look_each(const sounds_t *l, uint16_t model, bool (*fn)(void *ctx, u
     if (!e) return false;
     memcpy(e, l->e, l->n * sizeof *e);
     qsort(e, l->n, sizeof *e, by_place);
-    bf_t *f = NULL;
+    in_t in = { .buf = piece() };
+    uint8_t *rec = NULL;                                     /* one after the other */
+    size_t cap = 0;
     int dev = -1;
-    bool on = true;
+    bool on = in.buf != NULL;
     for (uint32_t i = 0; on && i < l->n; i++) {
         if (!e[i].size || e[i].model != model) continue;
-        if (e[i].dev != dev) { if (f) bf_close(f); f = bf_open(l->path[dev = e[i].dev], BF_READ); }
-        uint8_t *rec = read_rec(f, &e[i]);
-        if (rec) on = fn(ctx, e[i].song, rec);
-        free(rec);
+        if (e[i].dev != dev) {
+            if (in.f) bf_close(in.f);
+            in.f = bf_open(l->path[dev = e[i].dev], BF_READ);
+            in.have = 0;
+            in.size = in.f ? bf_size(in.f) : 0;
+        }
+        if (e[i].size > cap) {
+            free(rec);
+            cap = e[i].size * 2;
+            if (!(rec = malloc(cap))) { on = false; break; }
+        }
+        head_t h;
+        if (head_at(&in, e[i].at, &h) && (h.song == e[i].song || library_song_now(h.song) == e[i].song) && h.size == e[i].size
+            && bytes(&in, e[i].at + sizeof h, rec, h.size) && sum_of(rec, h.size) == h.sum && songparts_record_ok(rec, h.size)) on = fn(ctx, e[i].song, rec);
     }
-    if (f) bf_close(f);
+    if (in.f) bf_close(in.f);
+    free(rec);
+    free(in.buf);
     free(e);
     return on;
 }

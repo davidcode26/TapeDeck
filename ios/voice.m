@@ -354,8 +354,8 @@ bool ios_play(const char *words, char *why, size_t n);
 static bool play_item(int kind, const char *id, bool shuffle, char *why, size_t n)
 {
     deck_state_t st;
-    if (kind == VOICE_TAPE && !strcmp(id, VOICE_DECK)) {          /* "play something": the songs played most, in any order */
-        td_list_req_t top = { .ids = malloc(FAVORITES * sizeof(uint32_t)), .first = LIB_NONE, .shuffle = true };
+    if (kind == VOICE_TAPE && !strcmp(id, VOICE_DECK)) {          /* "play something": the songs played most, shuffled, but those played more tend to come sooner */
+        td_list_req_t top = { .ids = malloc(FAVORITES * sizeof(uint32_t)), .first = LIB_NONE, .shuffle = true, .often = true };
         lib_shelf_t most;                              /* the shelf, not pick_rows: those are all songs by title for this one */
         if (top.ids && library_shelf(LIB_BY_PLAYS, NULL, 0, &most)) {
             for (uint32_t i = 0; i < most.n && top.n < FAVORITES; i++) top.ids[top.n++] = most.ids[i];

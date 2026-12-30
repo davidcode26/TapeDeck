@@ -1,6 +1,7 @@
 /* A voice over music, taken apart by work/render.h and put together again by play/decoder.h: full, it is the song; down, the music. */
 #include "audiofiles/media_read.h"
 #include "audiofiles/wav_file.h"
+#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
 #include "audioprints/print.h"
 #include "play/decoder.h"
 #include "play/vocals.h"

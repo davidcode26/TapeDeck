@@ -1,4 +1,5 @@
 /* The listening history:  test_history DIR  (TZ must be UTC) */
+#include "shape.h"
 #include "lib/history.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -186,6 +187,8 @@ int main(int argc, char **argv)
 
     /* a line cut off by a power failure costs only itself; a clock put back still sorts */
     snprintf(p, sizeof p, "%s/Sync/kitchen-3f2a/2027-02.tsv", root);
+    CHECK(SHAPE(p, "(" SHAPE_DAY "|@\t[0-9]+)\t(played|recorded|added|played\\+recorded)\t[0-9]+(\t" SHAPE_TEXT "){7}\t[0-9]+"));
+    CHECK(SHAPE(p, ".*\tplayed\t200\tA\tBjörk\tPost card\tLibrary/A\\.mp3\t.*\t200", ".*\tplayed\t.*", ".*\trecorded\t.*\tTaped\tRadio\t.*/elsewhere/x\\.m4a\t.*"));
     FILE *f = fopen(p, "ab");
     fputs("2027-02-14\t13:0", f);
     fclose(f);
@@ -236,7 +239,7 @@ int main(int argc, char **argv)
     printf("first and last month found in %.1f ms\n", ms() - t0);
     t0 = ms();
     CHECK(history_month(2066, 7, &m) && m.n == 31 * 120 && m.heard[31] == 7 * 3600 && m.first[31] == 30 * 120);
-    printf("a month 40 years back: %u entries in %.1f ms, %.0f KB of memory\n", m.n, ms() - t0, (strlen(p), m.n * sizeof *m.e + bytes / 960) / 1e3);
+    printf("a month 40 years back: %u entries in %.1f ms, %.0f KB of memory\n", m.n, ms() - t0, ((void)strlen(p), m.n * sizeof *m.e + bytes / 960) / 1e3);
     history_month_free(&m);
     hist_test_now = at(2106, 12, 31, 23, 0);
     t0 = ms();
@@ -258,6 +261,7 @@ int main(int argc, char **argv)
     pass(60); n0 = s_n; before = s_last;
     history_nearby("Bonus", "Björk", "Post", path, 200000, 3000, 20); CHECK(s_n == n0);          /* only for a moment */
     history_nearby("Bonus", "Björk", "Post", path, 200000, 150000, 170); CHECK(s_n == n0 + 1 && s_last && !strcmp(s_path, path));
+    history_nearby("Bonus", "Björk", "Post", path, 200000, 40000, 45); CHECK(s_n == n0 + 1);        /* lost and found again: still that one */
     CHECK(history_month(2106, 12, &m));
     { int k = 0; for (uint32_t i = 0; i < m.n; i++) if (m.e[i].kind & HIST_NEARBY) { CHECK(m.e[i].kind == (HIST_HEARD | HIST_NEARBY) && !strcmp(history_text(&m, i, HIST_TITLE), "Bonus")); k++; } CHECK(k == 1); }
     history_month_free(&m);

@@ -112,10 +112,10 @@ int main(int argc, char **argv)
 }
 
 /* So many songs: the memory and the time they take.  test_prints DIR songs */
-#include <malloc/malloc.h>
+#include "heap.h"
 #include <time.h>
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
-static size_t heap(void) { malloc_statistics_t s; malloc_zone_statistics(NULL, &s); return s.size_in_use; }
+static size_t heap(void) { return heap_in_use(); }
 static bool most(void *c, uint64_t f) { (void)c; return f % 3 != 0; }
 int many(const char *dir, uint32_t n)
 {

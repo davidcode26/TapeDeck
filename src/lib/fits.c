@@ -36,10 +36,19 @@ uint32_t fits_made(void)  { return s_made; }
 typedef struct { uint64_t file, song; uint32_t id, ms, facts; } song_t;
 static uint32_t add(uint32_t h, const char *t) { do h = (h ^ (uint8_t)*t) * 16777619u; while (*t++); return h; }
 
-/* The next one that has a record. false: no more, or stopped */
-static bool next(uint32_t *from, song_t *s, uint32_t *looked, bool (*on)(void *), void *ctx, bool *stopped)
+/* The songs of the card, then those that another deck of the group has: they are in the library as well, and are found by what they sound like, too.
+ * *lent: the card's are through */
+static uint32_t next_id(uint32_t from, bool *lent, uint64_t *file, uint32_t *ms)
 {
-    while ((s->id = library_next_file(*from, &s->file, &s->ms)) != LIB_NONE) {
+    uint32_t id = *lent ? LIB_NONE : library_next_file(from, file, ms);
+    if (id != LIB_NONE) return id;
+    if (!*lent) { *lent = true; from = 0; }
+    return library_lent_next(from, file, ms);
+}
+/* The next one that has a record. false: no more, or stopped */
+static bool next(uint32_t *from, bool *lent, song_t *s, uint32_t *looked, bool (*on)(void *), void *ctx, bool *stopped)
+{
+    while ((s->id = next_id(*from, lent, &s->file, &s->ms)) != LIB_NONE) {
         *from = s->id + 1;
         if (++*looked % 32 == 0 && !on(ctx)) { *stopped = true; return false; }
         bool none;
@@ -52,12 +61,12 @@ static bool next(uint32_t *from, song_t *s, uint32_t *looked, bool (*on)(void *)
 }
 
 /* the songs, for the pair */
-typedef struct { uint32_t from, looked; song_t s; bool (*on)(void *); void *ctx; bool stopped; } songs_t;
+typedef struct { uint32_t from, looked; bool lent; song_t s; bool (*on)(void *); void *ctx; bool stopped; } songs_t;
 static int next_thing(void *arg, bool first, flow_thing_t *t)
 {
     songs_t *x = arg;
-    if (first) x->from = 0;
-    if (!next(&x->from, &x->s, &x->looked, x->on, x->ctx, &x->stopped)) return x->stopped ? -1 : 0;
+    if (first) { x->from = 0; x->lent = false; }
+    if (!next(&x->from, &x->lent, &x->s, &x->looked, x->on, x->ctx, &x->stopped)) return x->stopped ? -1 : 0;
     *t = (flow_thing_t){ x->s.file, x->s.facts };
     return 1;
 }

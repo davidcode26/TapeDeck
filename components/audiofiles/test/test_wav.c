@@ -196,6 +196,8 @@ int main(int argc, char **argv)
         for (int j = 0; mr && j < 9 && mr_read(mr, o, sizeof o, &len, &s) == 1; j++) {}
         mr_close(mr);
     }
+    free(b);
+    free(c);
     puts("test_wav OK");
     return 0;
 }

@@ -16,7 +16,7 @@
 #include "audiofiles/ogg_opus_writer.h"
 #include "work/jobs.h"
 #include <math.h>
-#include <malloc/malloc.h>
+#include "heap.h"
 #include <sys/stat.h>
 bool decks_ready(void);
 bool decks_ready(void) { return true; }                  /* no other Tape Decks here */
@@ -142,8 +142,7 @@ static int crash_test(int argc, char **argv)
             }
             jobs_clear_done(); while (list(l)) usleep(500);
             usleep(2000);
-            malloc_statistics_t st; malloc_zone_statistics(NULL, &st);
-            last = st.size_in_use; if (round == 20) first = last;
+            last = heap_in_use(); if (round == 20) first = last;
         }
         printf("180 jobs: %zu bytes in use after 60, %zu after 180\n", first, last);
         CHECK(last < first + 16384 && all_closed());

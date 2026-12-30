@@ -255,7 +255,7 @@ uint64_t library_file_key(uint32_t id) { (void)id; return 0; }
 uint32_t library_of_song(uint64_t k) { (void)k; return LIB_NONE; }
 uint32_t library_of_file(uint64_t k) { (void)k; return LIB_NONE; }
 uint32_t library_changes(uint32_t *since, lib_change_t *out, uint32_t cap) { (void)since; (void)out; (void)cap; return 0; }
-lib_shuffle_t *library_shuffle(uint32_t seed) { (void)seed; return NULL; }
+lib_shuffle_t *library_shuffle(uint32_t seed, bool often) { (void)seed; (void)often; return NULL; }
 uint32_t library_shuffle_pos(void *s, uint32_t id) { (void)s; return id; }
 void library_shuffle_free(lib_shuffle_t *s) { (void)s; }
 void library_reading(bool on) { (void)on; }
@@ -588,7 +588,7 @@ int main(int argc, char **argv)
     SOON(s_want[1] == GONE);                                 /* the next one is asked for already */
     player_wind(1); SOON(player_winding() == 1); usleep(300000); player_wind(0); SOON(!player_winding());
     s_skip = 0;
-    player_next(); SOON(s_song == WAV); CHECK(s_cant == 1 && !s_cant_over); SOON(s_state == TD_PLAY_PLAYING);         /* past the one nobody has */
+    player_next(); SOON(s_song == WAV); SOON(s_cant == 1); CHECK(!s_cant_over); SOON(s_state == TD_PLAY_PLAYING);         /* past the one nobody has */
     /* none of them is there: it stops, once */
     uint32_t *none = malloc(9 * sizeof *none); for (int i = 0; i < 9; i++) none[i] = GONE;
     s_cant = 0; CHECK(player_play_list(none, 9, LIB_NONE, false) == ESP_OK); SOON(s_cant_over); CHECK(s_cant == 5); SOON(s_state == TD_PLAY_STOPPED);

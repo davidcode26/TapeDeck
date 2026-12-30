@@ -1,4 +1,5 @@
 /* Saved filters on three devices that pass their files on: saved, taken away, with clocks that are wrong, damaged */
+#include "shape.h"
 #include "lib/filters.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@ int main(int argc, char **argv)
     OK(filters_save("Bells|Soundtrack") && filters_own() == 1); s_now++; OK(filters_save("Dark")); OK(is("Dark, Bells|Soundtrack"));
     OK(filters_save("Dark") && filters_own() == 2);                      /* it is already */
     OK(!filters_save("") && !filters_save("a\tb") && !filters_save("a\nb")); { char big[FILTERS_TEXT + 1]; memset(big, 'x', FILTERS_TEXT); big[FILTERS_TEXT] = 0; OK(!filters_save(big)); big[FILTERS_TEXT - 1] = 0; s_now++; OK(filters_save(big) && filters_drop(big)); }
+    { char p[300]; snprintf(p, sizeof p, "%s/0/Sync/dev-0/filters.tsv", s_at); OK(SHAPE(p, "[0-9]+\t[-+]\t" SHAPE_TEXT)); }
     /* to a third one by way of the second, which was never near the first */
     sync_(0, 1); on(1); OK(is("Dark, Bells|Soundtrack")); sync_(1, 2); on(2); OK(is("Dark, Bells|Soundtrack"));
     /* its clock is a day behind: taking it away still counts, and saving it again */

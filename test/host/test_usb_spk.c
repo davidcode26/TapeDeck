@@ -241,8 +241,10 @@ esp_err_t usb_host_transfer_submit_control(usb_host_client_handle_t h, usb_trans
     return enqueue(t);
 }
 
-static td_usb_spk_t s_ev; static _Atomic int s_nev;
-esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { CHECK(id == TD_EVT_USB_SPK && n == sizeof s_ev); s_ev = *(const td_usb_spk_t *)d; s_nev++; return 0; }
+static td_usb_spk_t s_last; static pthread_mutex_t s_last_m = PTHREAD_MUTEX_INITIALIZER; static _Atomic int s_nev;
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { CHECK(id == TD_EVT_USB_SPK && n == sizeof s_last); pthread_mutex_lock(&s_last_m); s_last = *(const td_usb_spk_t *)d; pthread_mutex_unlock(&s_last_m); s_nev++; return 0; }
+static td_usb_spk_t last_ev(void) { pthread_mutex_lock(&s_last_m); const td_usb_spk_t e = s_last; pthread_mutex_unlock(&s_last_m); return e; }
+#define s_ev (last_ev())                                    /* the newest event, as another thread left it */
 static void msg(usb_host_client_event_msg_t m) { pthread_mutex_lock(&s_m); s_msg[s_nmsg++] = m; pthread_mutex_unlock(&s_m); }
 static void plug(struct fake_dev *d, bool speaks)
 {

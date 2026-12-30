@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 988" width="820" height="988" role="img" aria-label="How long Tape Deck's steps take, at the start and now">
+<style>
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1a1a19 }
+.title { font-size: 19px; font-weight: 600 } .sub, .key { font-size: 13px; fill: #5c5b56 } .head { font-size: 14px; font-weight: 600 }
+.name { font-size: 13px } .value { font-size: 11px } .none { font-size: 11px; fill: #5c5b56 }
+.was { fill: #a9a79f } .now { fill: #2a78d6 } .base { stroke: #c9c7bf; stroke-width: 1 } .cut { stroke: #fcfcfb; stroke-width: 2.5 }
+</style>
+<rect width="820" height="988" fill="#fcfcfb"/>
+<text class="title" x="24" y="34">How long the search and the card check take</text>
+<text class="sub" x="24" y="54">39,000 songs, in the ESP32-S31 emulator. What a real board might take: an estimate, not measured on one.</text>
+<text class="sub" x="24" y="72">A bar with a cut through it is longer than the chart is wide. Each part of the chart has its own scale.</text>
+<rect class="was" x="24" y="86" width="12" height="10" rx="2"/><text class="key" x="42" y="95">at the start</text>
+<rect class="now" x="134" y="86" width="12" height="10" rx="2"/><text class="key" x="152" y="95">now</text>
+<text class="head" x="24" y="126">Is every song still there, and unchanged?</text>
+<text class="name" x="320" y="160" text-anchor="end">Look through the card, the first time</text>
+<path class="was" d="M330 145h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 157l5 -14"/>
+<path class="cut" d="M710 157l5 -14"/>
+<text class="value" x="736.0" y="154">64 min</text>
+<path class="now" d="M330 157h344.8q3 0 3 3v4q0 3 -3 3h-344.8z"/>
+<text class="value" x="683.8" y="166">100 s</text>
+<text class="name" x="320" y="192" text-anchor="end">Every time after that</text>
+<path class="was" d="M330 177h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 189l5 -14"/>
+<path class="cut" d="M710 189l5 -14"/>
+<text class="value" x="736.0" y="186">64 min</text>
+<path class="now" d="M330 189h81.9q3 0 3 3v4q0 3 -3 3h-81.9z"/>
+<text class="value" x="420.9" y="198">24 s</text>
+<line class="base" x1="330" x2="330" y1="142" y2="202"/>
+<text class="head" x="24" y="232">What the change to the file system does by itself: by paths (gray), by handles (blue)</text>
+<text class="name" x="320" y="266" text-anchor="end">Open 200 songs of a large folder</text>
+<path class="was" d="M330 251h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 263l5 -14"/>
+<path class="cut" d="M710 263l5 -14"/>
+<text class="value" x="736.0" y="260">121 s</text>
+<path class="now" d="M330 263h344.8q3 0 3 3v4q0 3 -3 3h-344.8z"/>
+<text class="value" x="683.8" y="272">2.4 s</text>
+<line class="base" x1="330" x2="330" y1="248" y2="276"/>
+<text class="head" x="24" y="306">The search&#x27;s 75 steps: 974 s at the start, 75 s now</text>
+<text class="name" x="320" y="340" text-anchor="end">Track, typed: &quot;t&quot;</text>
+<path class="was" d="M330 325h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 337l5 -14"/>
+<path class="cut" d="M710 337l5 -14"/>
+<text class="value" x="736.0" y="334">159 s</text>
+<path class="now" d="M330 337h100.3q3 0 3 3v4q0 3 -3 3h-100.3z"/>
+<text class="value" x="439.3" y="346">2.7 s</text>
+<text class="name" x="320" y="372" text-anchor="end">Track, typed: &quot;the n&quot;</text>
+<path class="was" d="M330 357h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 369l5 -14"/>
+<path class="cut" d="M710 369l5 -14"/>
+<text class="value" x="736.0" y="366">159 s</text>
+<path class="now" d="M330 369h100.4q3 0 3 3v4q0 3 -3 3h-100.4z"/>
+<text class="value" x="439.4" y="378">2.7 s</text>
+<text class="name" x="320" y="404" text-anchor="end">Track, typed: &quot;th&quot;</text>
+<path class="was" d="M330 389h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 401l5 -14"/>
+<path class="cut" d="M710 401l5 -14"/>
+<text class="value" x="736.0" y="398">159 s</text>
+<path class="now" d="M330 401h99.8q3 0 3 3v4q0 3 -3 3h-99.8z"/>
+<text class="value" x="438.8" y="410">2.7 s</text>
+<text class="name" x="320" y="436" text-anchor="end">Track, typed: &quot;night&quot;</text>
+<path class="was" d="M330 421h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 433l5 -14"/>
+<path class="cut" d="M710 433l5 -14"/>
+<text class="value" x="736.0" y="430">159 s</text>
+<path class="now" d="M330 433h96.2q3 0 3 3v4q0 3 -3 3h-96.2z"/>
+<text class="value" x="435.2" y="442">2.6 s</text>
+<text class="name" x="320" y="468" text-anchor="end">Track, typed: &quot;the&quot;</text>
+<path class="was" d="M330 453h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 465l5 -14"/>
+<path class="cut" d="M710 465l5 -14"/>
+<text class="value" x="736.0" y="462">159 s</text>
+<path class="now" d="M330 465h92.8q3 0 3 3v4q0 3 -3 3h-92.8z"/>
+<text class="value" x="431.8" y="474">2.5 s</text>
+<text class="name" x="320" y="500" text-anchor="end">Path, typed: &quot;sess&quot;</text>
+<path class="was" d="M330 485h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 497l5 -14"/>
+<path class="cut" d="M710 497l5 -14"/>
+<text class="value" x="736.0" y="494">43 s</text>
+<path class="now" d="M330 497h75.6q3 0 3 3v4q0 3 -3 3h-75.6z"/>
+<text class="value" x="414.6" y="506">2.1 s</text>
+<text class="name" x="320" y="532" text-anchor="end">What sounds like the artist</text>
+<path class="was" d="M330 517h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 529l5 -14"/>
+<path class="cut" d="M710 529l5 -14"/>
+<text class="value" x="736.0" y="526">42 s</text>
+<path class="now" d="M330 529h175.9q3 0 3 3v4q0 3 -3 3h-175.9z"/>
+<text class="value" x="514.9" y="538">4.7 s</text>
+<text class="name" x="320" y="564" text-anchor="end">Open the library</text>
+<path class="was" d="M330 549h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 561l5 -14"/>
+<path class="cut" d="M710 561l5 -14"/>
+<text class="value" x="736.0" y="558">17 s</text>
+<path class="now" d="M330 561h113.8q3 0 3 3v4q0 3 -3 3h-113.8z"/>
+<text class="value" x="452.8" y="570">3.0 s</text>
+<text class="name" x="320" y="596" text-anchor="end">What sounds like a song</text>
+<path class="was" d="M330 581h397.0q3 0 3 3v4q0 3 -3 3h-397.0z"/>
+<path class="cut" d="M704 593l5 -14"/>
+<path class="cut" d="M710 593l5 -14"/>
+<text class="value" x="736.0" y="590">12 s</text>
+<path class="now" d="M330 593h77.3q3 0 3 3v4q0 3 -3 3h-77.3z"/>
+<text class="value" x="416.3" y="602">2.1 s</text>
+<text class="name" x="320" y="628" text-anchor="end">Open the records of how songs sound, and their tables</text>
+<path class="was" d="M330 613h366.7q3 0 3 3v4q0 3 -3 3h-366.7z"/>
+<text class="value" x="705.7" y="622">9.7 s</text>
+<path class="now" d="M330 625h344.8q3 0 3 3v4q0 3 -3 3h-344.8z"/>
+<text class="value" x="683.8" y="634">9.1 s</text>
+<text class="name" x="320" y="660" text-anchor="end">Open the search</text>
+<path class="was" d="M330 645h298.0q3 0 3 3v4q0 3 -3 3h-298.0z"/>
+<text class="value" x="637.0" y="654">7.9 s</text>
+<path class="now" d="M330 657h295.1q3 0 3 3v4q0 3 -3 3h-295.1z"/>
+<text class="value" x="634.1" y="666">7.8 s</text>
+<text class="name" x="320" y="692" text-anchor="end">What is heard in most of them</text>
+<path class="was" d="M330 677h282.8q3 0 3 3v4q0 3 -3 3h-282.8z"/>
+<text class="value" x="621.8" y="686">7.5 s</text>
+<path class="now" d="M330 689h282.8q3 0 3 3v4q0 3 -3 3h-282.8z"/>
+<text class="value" x="621.8" y="698">7.5 s</text>
+<text class="name" x="320" y="724" text-anchor="end">What is heard in most of them, again</text>
+<path class="was" d="M330 709h282.2q3 0 3 3v4q0 3 -3 3h-282.2z"/>
+<text class="value" x="621.2" y="718">7.4 s</text>
+<path class="now" d="M330 721h282.3q3 0 3 3v4q0 3 -3 3h-282.3z"/>
+<text class="value" x="621.3" y="730">7.4 s</text>
+<text class="name" x="320" y="756" text-anchor="end">What is heard in a song</text>
+<path class="was" d="M330 741h270.9q3 0 3 3v4q0 3 -3 3h-270.9z"/>
+<text class="value" x="609.9" y="750">7.2 s</text>
+<path class="now" d="M330 753h1.0q1.0151088416937761 0 1.0151088416937761 1.0151088416937761v7.969782316612448q0 1.0151088416937761 -1.0151088416937761 1.0151088416937761h-1.0z"/>
+<text class="value" x="338.0" y="762">0.05 s</text>
+<text class="name" x="320" y="788" text-anchor="end">What is heard in a song, again</text>
+<path class="was" d="M330 773h270.9q3 0 3 3v4q0 3 -3 3h-270.9z"/>
+<text class="value" x="609.9" y="782">7.2 s</text>
+<path class="now" d="M330 785h1.0q1.0151088416937761 0 1.0151088416937761 1.0151088416937761v7.969782316612448q0 1.0151088416937761 -1.0151088416937761 1.0151088416937761h-1.0z"/>
+<text class="value" x="338.0" y="794">0.05 s</text>
+<text class="name" x="320" y="820" text-anchor="end">Sound groups</text>
+<path class="was" d="M330 805h171.0q3 0 3 3v4q0 3 -3 3h-171.0z"/>
+<text class="value" x="510.0" y="814">4.5 s</text>
+<path class="now" d="M330 817h171.0q3 0 3 3v4q0 3 -3 3h-171.0z"/>
+<text class="value" x="510.0" y="826">4.5 s</text>
+<text class="name" x="320" y="852" text-anchor="end">An artist with many albums: the albums</text>
+<path class="was" d="M330 837h85.3q3 0 3 3v4q0 3 -3 3h-85.3z"/>
+<text class="value" x="424.3" y="846">2.3 s</text>
+<path class="now" d="M330 849h85.6q3 0 3 3v4q0 3 -3 3h-85.6z"/>
+<text class="value" x="424.6" y="858">2.3 s</text>
+<text class="name" x="320" y="884" text-anchor="end">Sound groups, again</text>
+<path class="was" d="M330 869h82.8q3 0 3 3v4q0 3 -3 3h-82.8z"/>
+<text class="value" x="421.8" y="878">2.2 s</text>
+<path class="now" d="M330 881h82.8q3 0 3 3v4q0 3 -3 3h-82.8z"/>
+<text class="value" x="421.8" y="890">2.2 s</text>
+<text class="name" x="320" y="916" text-anchor="end">Soundscapes</text>
+<path class="was" d="M330 901h71.1q3 0 3 3v4q0 3 -3 3h-71.1z"/>
+<text class="value" x="410.1" y="910">1.9 s</text>
+<path class="now" d="M330 913h70.9q3 0 3 3v4q0 3 -3 3h-70.9z"/>
+<text class="value" x="409.9" y="922">1.9 s</text>
+<text class="name" x="320" y="948" text-anchor="end">The other 56 steps together</text>
+<path class="was" d="M330 933h278.1q3 0 3 3v4q0 3 -3 3h-278.1z"/>
+<text class="value" x="617.1" y="942">7.3 s</text>
+<path class="now" d="M330 945h276.5q3 0 3 3v4q0 3 -3 3h-276.5z"/>
+<text class="value" x="615.5" y="954">7.3 s</text>
+<line class="base" x1="330" x2="330" y1="322" y2="958"/>
+</svg>

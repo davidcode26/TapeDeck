@@ -1,4 +1,5 @@
-# Builds the firmware for both boards on GitHub's own machines, free for a public repository, and runs StreamDB's tests there, on Linux.
+# Builds the firmware for both boards on GitHub's own machines, free for a public repository, and runs the tests there, on Linux:
+# every library's own, Tape Deck's, the screens', and the libraries on an emulated ESP32-S31. The apps are in apps.yml.
 # The newest build of main that worked is always under Releases, as "latest-build". Each run also keeps its own files for 7 days.
 name: Build
 
@@ -17,14 +18,83 @@ concurrency:                      # a newer push replaces a build that is still 
   cancel-in-progress: true
 
 jobs:
-  streamdb:
-    name: StreamDB's tests
+  libraries:
+    name: ${{ matrix.library }}'s tests
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false            # each library by itself
+      matrix:
+        library: [audiofiles, audioprints, minimdns, musicweb, netkit, songid, soundkit, soundscapes, streamdb, webtext]
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints and Soundscapes, in components/
+      - name: Tools that some tests compare with
+        if: matrix.library == 'audiofiles'
+        run: sudo apt-get install -y -qq flac lame
       - name: Test
-        run: CC=clang sh components/streamdb/test/run.sh "$RUNNER_TEMP/streamdb"
+        run: CC=clang sh components/${{ matrix.library }}/test/run.sh "$RUNNER_TEMP/${{ matrix.library }}"
+
+  tests:
+    name: Tape Deck's tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ASAN_OPTIONS: detect_leaks=0          # as on a Mac, where the tests were written: what a test still holds when it ends isn't counted
+      SOAK_ALONE: 1                         # the checks for threads one at a time: there are four cores here, and some of them keep time
+      TD_TEST_PACE: 4                       # the test of listening plays 90 s of sound a second, more than these machines keep up with
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Tools that some tests compare with, and clang as the compiler
+        run: |
+          sudo apt-get install -y -qq flac lame
+          mkdir -p "$RUNNER_TEMP/bin" && ln -s "$(command -v clang)" "$RUNNER_TEMP/bin/cc" && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Test
+        run: sh test/host/run.sh
+
+  screens:
+    name: Screen tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASAN_OPTIONS: detect_leaks=0          # as for Tape Deck's tests
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: LVGL
+        run: echo "LVGL=$(python3 tools/libs/fetch.py)" >> "$GITHUB_ENV"
+      - name: 800 wide
+        run: CC=clang sh test/ui/run.sh
+      - name: 904 wide
+        if: ${{ !cancelled() }}
+        run: CC=clang WIDE=904 sh test/ui/run.sh
+
+  emulator:
+    name: Libraries on an emulated ESP32-S31
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Espressif's emulator
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -O https://github.com/espressif/esp-emulator/releases/download/v1.6.0/esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec  esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -
+          tar -xzf esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz
+          echo "ESP_EMU=$(find "$PWD" -type f -name esp-emu | head -1)" >> "$GITHUB_ENV"
+      - name: Build, and run in the emulator
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" > /dev/null
+          sh test/emulator/run.sh "$RUNNER_TEMP/emulator"
 
   sound:
     name: SongParts' and SoundCategories' tests (${{ matrix.cc }})

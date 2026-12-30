@@ -65,6 +65,7 @@ typedef struct {
     bool     full;           /* out of memory for more songs */
     uint64_t bytes;          /* what the songs' files take, as this (or the last) scan found them */
     uint32_t again;          /* how often this (or the last) scan began anew, because something else changed a folder it was in */
+    uint32_t same;            /* songs that were as the last look had left them: no other table was asked */
 } lib_status_t;
 
 /* Loads the index and scans. lib_dir: folder to scan; index_path: cache file (NULL = none). 0 on success. */
@@ -180,6 +181,7 @@ bool        library_scape(uint32_t id);                         /* a soundscape,
 /* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
 /* Those that are in the table, from first to last: much faster than one by one. Not the ones that came just now or are a server's */
 void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg);
+void library_paths(void (*on)(void *arg, uint32_t id, const char *path), void *arg);        /* and their paths, a folder's together */
 const char *library_title(uint32_t id, char *out);
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */
@@ -274,9 +276,10 @@ void       library_all_end(lib_all_t *a);                       /* behind the la
 void       library_all_free(lib_all_t *a);
 /* Where a song plays on a shuffled tape, 0 … UINT32_MAX: its own place, the same whatever else is on the tape, so songs can be added
  * and taken off without the others moving. Songs never heard come first, then those heard longest ago, loosely: a song comes at most
- * three eighths of the tape early. Another seed is another shuffle. */
+ * three eighths of the tape early. Another seed is another shuffle.
+ * often: the other way round. Of the songs left on the tape each is the next one as many times more likely as it was played more often. */
 typedef struct lib_shuffle lib_shuffle_t;
-lib_shuffle_t *library_shuffle(uint32_t seed);
+lib_shuffle_t *library_shuffle(uint32_t seed, bool often);
 uint32_t   library_shuffle_pos(void *shuffle, uint32_t id);     /* fits queue_pos_fn */
 void       library_shuffle_free(lib_shuffle_t *s);
 uint32_t library_probe_count(void);          /* files probed since init (tests: index hits) */

@@ -430,6 +430,18 @@ static void unlock_files(void)
     ESP_LOGI(TAG, "%u files and folders: %u could only be read with the iPhone unlocked and can always be now, %u couldn't be changed", seen, changed, failed);
 }
 
+#ifdef TD_SLICES
+#include "work/listener.h"
+#include "work/printer.h"
+#include "work/slicer.h"
+static bool works(void)
+{
+    uint32_t done, all;
+    return (printer_count(&done, &all) && done < all) || (slicer_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all);
+}
+#endif
+static _Atomic bool s_front;
+bool ios_on_screen(void) { return s_front; }
 void ios_import_start(void)
 {
     s_q = dispatch_queue_create("import", DISPATCH_QUEUE_SERIAL);
@@ -437,9 +449,26 @@ void ios_import_start(void)
     [c addObserverForName:UIApplicationProtectedDataWillBecomeUnavailable object:nil queue:nil usingBlock:^(NSNotification *n) { s_locked = true; }];
     [c addObserverForName:UIApplicationProtectedDataDidBecomeAvailable object:nil queue:nil usingBlock:^(NSNotification *n) { s_locked = false; }];
     /* the screen stays on for as long as a folder is taken in: said again whenever the app comes to the front, as it may have been started out of sight */
-    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { UIApplication.sharedApplication.idleTimerDisabled = s_runs; }];
+    [c addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { s_front = false; }];
+    [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        s_front = true;
+#ifdef TD_SLICES
+        UIApplication.sharedApplication.idleTimerDisabled = s_runs || works();
+#else
+        UIApplication.sharedApplication.idleTimerDisabled = s_runs;
+#endif
+    }];
+#ifdef TD_SLICES
+    /* and for as long as the workbench has prints to make or songs to listen to: iOS stops an app soon after the screen goes dark */
+    static dispatch_source_t on;
+    on = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(on, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 15 * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_event_handler(on, ^{ if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) UIApplication.sharedApplication.idleTimerDisabled = s_runs || works(); });
+    dispatch_resume(on);
+#endif
     dispatch_async(dispatch_get_main_queue(), ^{
         s_locked = !UIApplication.sharedApplication.protectedDataAvailable;
+        s_front = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unlock_files(); });
     });
     [BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:LATER usingQueue:nil launchHandler:^(BGTask *t) {
