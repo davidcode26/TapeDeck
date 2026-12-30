@@ -1,0 +1,9 @@
+#pragma once
+/* A memory stick as the card, for a board that has a USB socket but no card slot (FAT32 or exFAT). */
+#include "esp_err.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+/* Waits so long for a stick and mounts it at root; never formats. One that comes later is mounted too, and one that is pulled is let go of */
+esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms);
+bool      usb_stick_there(void);

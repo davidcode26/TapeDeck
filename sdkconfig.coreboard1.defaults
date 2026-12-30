@@ -1,0 +1,5 @@
+# Function-CoreBoard-1, on top of sdkconfig.defaults (platformio.ini, env:coreboard1)
+# The console is the USB Serial/JTAG port: the touches of board/headless.c come in there
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# The codec on this board
+CONFIG_CODEC_ES8311_SUPPORT=y

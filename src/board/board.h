@@ -9,7 +9,7 @@
 #include "esp_err.h"
 #include "esp_codec_dev.h"
 
-#if defined(TAPEDECK_BOARD_KORVO1) + defined(TAPEDECK_BOARD_WS43C) != 1
+#if defined(TAPEDECK_BOARD_KORVO1) + defined(TAPEDECK_BOARD_WS43C) + defined(TAPEDECK_BOARD_COREBOARD1) != 1
 #error "Define exactly one TAPEDECK_BOARD_* (see boards/*.json)"
 #endif
 
@@ -31,7 +31,7 @@ typedef struct {
 
 const char *board_name(void);
 
-/* 800x480 LCD + touch, with LVGL running in its own task. */
+/* 800x480 LCD + touch, with LVGL running in its own task. A board without them: board/headless.h */
 esp_err_t board_display_start(void);
 void      board_display_turn(bool upright);            /* from now on it is drawn upright (UI_UP_W x UI_UP_H), or again as usual. With the lock */
 bool      board_display_lock(uint32_t timeout_ms);     /* 0 = wait forever */

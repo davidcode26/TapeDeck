@@ -25,6 +25,8 @@ static const char *TAG = "update";
 #define BOARD "ws43c"
 #elif defined(TAPEDECK_BOARD_KORVO1)
 #define BOARD "korvo1"
+#elif defined(TAPEDECK_BOARD_COREBOARD1)
+#define BOARD "coreboard1"
 #endif
 #define URL "https://github.com/davidcode26/TapeDeck/releases/download/latest-build/tapedeck-" BOARD "-update.bin"
 
