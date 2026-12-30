@@ -67,7 +67,7 @@ bool printer_work(bool (*on_fn)(void *), void *ctx)
 {
     on_t on = { on_fn, ctx };
     lib_status_t st;
-    char path[256];
+    char path[LIB_PATH_MAX];
     uint64_t file;
     uint32_t ms, id;
     library_status(&st);

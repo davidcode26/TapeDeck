@@ -1,4 +1,5 @@
 #include "bt/bt_avrc_play.h"
+#include "lib/library.h"
 #include "bt/bip_xml.h"
 #include "play/play_queue.h"
 #include "esp_avrc_api.h"
@@ -26,7 +27,7 @@ static _Atomic uint8_t s_tl;
 static td_play_state_t s_state = TD_PLAY_STOPPED;
 static uint32_t s_pos_ms;
 static bool     s_reg[ESP_AVRC_RN_MAX_EVT];            /* speaker asked to be told about this */
-static char     s_art_dir[260];
+static char     s_art_dir[LIB_PATH_MAX];
 
 static uint8_t next_tl(void) { return atomic_fetch_add(&s_tl, 1) & 0x0F; }
 static uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
@@ -235,7 +236,7 @@ void bt_avrc_play_set_art(const uint8_t *jpeg, size_t len, uint32_t track_id)
     uint8_t *thumb = NULL;
     size_t tlen = 0;
     if (s_art_dir[0]) {
-        char p[300];
+        char p[LIB_BESIDE];
         snprintf(p, sizeof p, "%sthumb.jpg", s_art_dir);
         FILE *f = fopen(p, "rb");
         if (f) {

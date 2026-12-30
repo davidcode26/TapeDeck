@@ -20,11 +20,25 @@ static size_t heap(void) { return heap_in_use(); }
 static char dir[300], lib[300], idx[300], tbl[300], stbl[300], notes[300];
 /* what the path of song k is; its title says k */
 static const char *is_at(uint32_t k, char *p) { snprintf(p, LIB_PATH_MAX, "%s/Artist %02u/Album of %u, with a long name/%02u Song %u.wav", lib, k / 97, k / 11, k % 11, k); return p; }
-static void folder(const char *path) { char p[300]; for (const char *s = strchr(path + strlen(lib) + 1, '/'); s; s = strchr(s + 1, '/')) { snprintf(p, sizeof p, "%.*s", (int)(s - path), path); mkdir(p, 0700); } }
+static void folder(const char *path) { char p[600]; for (const char *s = strchr(path + strlen(lib) + 1, '/'); s; s = strchr(s + 1, '/')) { snprintf(p, sizeof p, "%.*s", (int)(s - path), path); mkdir(p, 0700); } }
 static void song(uint32_t k)
 {
     char p[LIB_PATH_MAX];
     folder(is_at(k, p));
+    uint8_t w[44 + 800] = "RIFF\0\0\0\0WAVEfmt \20\0\0\0\1\0\1\0\100\37\0\0\200\76\0\0\2\0\20\0data";
+    w[4] = (uint8_t)((36 + 800) & 255); w[5] = (36 + 800) >> 8; w[40] = (uint8_t)(800 & 255); w[41] = 800 >> 8;
+    FILE *f = fopen(p, "wb"); CHECK(f && fwrite(w, 1, sizeof w, f) == sizeof w && fclose(f) == 0);
+}
+/* a song whose path is len long, in folders of its own. p: len + 1 */
+static void long_song(char *p, size_t len)
+{
+    size_t n = (size_t)snprintf(p, len + 1, "%s/Long", lib);
+    CHECK(n + 70 < len);
+    while (len - n > 60) { p[n++] = '/'; memset(p + n, 'a' + (int)(n % 20), 40); n += 40; }
+    p[n++] = '/';
+    memset(p + n, 's', len - n);
+    memcpy(p + len - 4, ".wav", 5);
+    folder(p);
     uint8_t w[44 + 800] = "RIFF\0\0\0\0WAVEfmt \20\0\0\0\1\0\1\0\100\37\0\0\200\76\0\0\2\0\20\0data";
     w[4] = (uint8_t)((36 + 800) & 255); w[5] = (36 + 800) >> 8; w[40] = (uint8_t)(800 & 255); w[41] = 800 >> 8;
     FILE *f = fopen(p, "wb"); CHECK(f && fwrite(w, 1, sizeof w, f) == sizeof w && fclose(f) == 0);
@@ -212,7 +226,7 @@ int main(int argc, char **argv)
     snprintf(stbl, sizeof stbl, "%s/Tables/songs.tbl", dir); snprintf(notes, sizeof notes, "%s/Tables/songs.notes", dir);
     mkdir(lib, 0700);
     if (argc > 2) { many((uint32_t)atoi(argv[2])); return 0; }
-    char p[LIB_PATH_MAX], q[300];
+    char p[LIB_PATH_MAX], q[LIB_PATH_MAX];
     for (uint32_t k = 0; k < 450; k++) song(k);
 
     /* the power goes in the middle of the first scan, again and again: the next start goes on, and in the end all are there */
@@ -376,6 +390,19 @@ int main(int argc, char **argv)
     s_probes = 0; CHECK(library_scan(NULL) == 0 && library_probe_count() == 1);
     id = library_find(p); CHECK(id != LIB_NONE && !strcmp(library_text(id, LIB_ALBUM), "Night Drive") && E(id)->song == was_song && file_of(id) == was_file);
     CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && (id = library_find(p)) != LIB_NONE && !strcmp(library_text(id, LIB_ALBUM), "Night Drive") && E(id)->song == was_song);
+
+    /* the longest path there may be, far longer than a card's file name: the song is in the library, and its path comes back whole from the
+     * table after a new start, and after another. One byte more, and it is left out and counted */
+    static char fits[LIB_PATH_MAX], over[LIB_PATH_MAX + 1], back[LIB_PATH_MAX];
+    _Static_assert(LIB_PATH_MAX - 1 > 26 + 266, "the longest path of a real library: 266 below /sdcard/TapeDeck/Library/");
+    long_song(fits, LIB_PATH_MAX - 1); long_song(over, LIB_PATH_MAX);
+    CHECK(strlen(fits) == LIB_PATH_MAX - 1 && library_scan(NULL) == 0 && s_st.too_long == 1 && library_find(over) == LIB_NONE);
+    CHECK((id = library_find(fits)) != LIB_NONE && !strcmp(library_path(id, back), fits) && library_is_at(id, fits));
+    CHECK(library_init_at(lib, idx) == 0); s_rewrite = true; flush_index(); CHECK(!in_memory());       /* the table written anew: its path is only there now */
+    CHECK((id = library_find(fits)) != LIB_NONE);
+    CHECK(!strcmp(library_path(id, back), fits) && library_find(over) == LIB_NONE);
+    CHECK(library_init_at(lib, idx) == 0 && !in_memory() && library_find(fits) == id && !strcmp(library_path(id, back), fits));
+    lib_track_t *lt = malloc(sizeof *lt); CHECK(lt && library_get(id, lt) && !strcmp(lt->path, fits)); free(lt);
 
     free_all();
     printf("paths: OK (%u read meanwhile)\n", (unsigned)s_reads);

@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "songid/song_id.h"
+#include "lib/library.h"
 
 typedef struct { char track[SONG_ID_TEXT]; bool words, timed; uint32_t ms; } extras_want_t;     /* else a cover. timed: only such; ms: of the file here, 0: none */
 
@@ -28,7 +29,7 @@ bool     extras_took(const extras_want_t *w, uint64_t sum, bool whole);        /
 uint64_t extras_sum(const uint8_t *b, size_t n, uint64_t sum);       /* sum: 0 to begin with */
 
 /* for a song without a file here, which another device has: where its words or its cover go. The folders are made */
-bool     extras_place(uint32_t id, bool words, char to[300]);
+bool     extras_place(uint32_t id, bool words, char to[LIB_BESIDE]);
 bool     extras_keep_words(uint32_t id, const char *text);  /* there; instead of ones that are, as those had no times or were for another length */
 void     extras_found(uint32_t id, bool words);            /* one was found online for this song, and saved */
 uint32_t extras_own(void);                                 /* changes with that */

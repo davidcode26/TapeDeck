@@ -252,16 +252,16 @@ static sv_state_t dl_song(talk_t *t, const char *id, sub_song_t *s, go_t go_on, 
 static bool dl_address(talk_t *t, const char *url) { return dl_join(t->url, sizeof t->url, t->w.control, url); }
 
 /* ---- where a song goes, and whether it is there ---- */
-static bool on_card(const char *dir, const char *stem, char p[256])
+static bool on_card(const char *dir, const char *stem, char p[LIB_PATH_MAX])
 {
     static const char *const e[] = { "mp3", "m4a", "opus", "ogg", "flac", "wav", "aiff" };       /* the workbench may have converted it */
-    for (size_t i = 0; i < sizeof e / sizeof *e; i++) if ((size_t)snprintf(p, 256, "%s/%s.%s", dir, stem, e[i]) < 256 && rf_exists(p)) return true;
+    for (size_t i = 0; i < sizeof e / sizeof *e; i++) if ((size_t)snprintf(p, LIB_PATH_MAX, "%s/%s.%s", dir, stem, e[i]) < LIB_PATH_MAX && rf_exists(p)) return true;
     return false;
 }
 
 static bool have(const sub_album_t *a, const sub_song_t *s)
 {
-    char dir[200], stem[96], p[256];
+    char dir[200], stem[96], p[LIB_PATH_MAX];
     return sub_place(TD_COPY_DIR, a, s, dir, sizeof dir, stem, sizeof stem) && on_card(dir, stem, p);
 }
 
@@ -1023,7 +1023,7 @@ static int cmp_line(const void *a, const void *b) { return strcmp(((const playli
 /* where it is now: "Artist - Title" can have more than one " - " */
 static char *moved_to(const char *text)
 {
-    char artist[128], p[300], at[LIB_PATH_MAX];
+    char artist[128], p[LIB_BESIDE], at[LIB_PATH_MAX];
     for (const char *d = strstr(text, " - "); d; d = strstr(d + 1, " - ")) {
         snprintf(artist, sizeof artist, "%.*s", (int)(d - text), text);
         const uint32_t id = library_find_song(artist, d + 3);
@@ -1373,7 +1373,7 @@ static bool plays(const char *path)
  * can play, as the MP3 it makes of it. */
 static got_t get_song(getter_t *g, const sub_album_t *a, const sub_song_t *s, bool *had, uint32_t *id)
 {
-    char dir[200], stem[96], path[300], tmp[sizeof TMP + 16];
+    char dir[200], stem[96], path[LIB_PATH_MAX], tmp[sizeof TMP + 16];
     if (!sub_place(TD_COPY_DIR, a, s, dir, sizeof dir, stem, sizeof stem)) return CARD;
     if ((*had = on_card(dir, stem, path))) {
         *id = library_find(path);
@@ -1528,7 +1528,7 @@ static bool get_one(getter_t *g, get_t *w)
     uint32_t nids = 0;
     for (int i = 0; i < n && !failed; i++) {
         sub_song_t *s = &g->songs[i];
-        char path[256] = "";
+        char path[LIB_PATH_MAX] = "";
         if (!song_path(path, sizeof path, s->album_id[0] ? s->album_id : w->a.list ? "" : w->a.id, s)) path[0] = 0;
         r = GOT;
         if (!s->title[0]) {                  /* only its id is known */

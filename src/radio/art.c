@@ -1,4 +1,5 @@
 #include "radio/art.h"
+#include "lib/library.h"
 #include "radio/fetch.h"
 #include "app/app_events.h"
 #include "musicweb/art_find.h"
@@ -248,7 +249,7 @@ bool art_put(int i, const char *to)
 }
 bool art_save(int i, const char *song, bool alone)
 {
-    char to[300];
+    char to[LIB_BESIDE];
     const char *slash = strrchr(song, '/');
     if (!s_lock || !slash || !rf_exists(song)) return false;
     const int n = alone ? lf_path(to, sizeof to, song, ".jpg") : snprintf(to, sizeof to, "%.*s/cover.jpg", (int)(slash - song), song);

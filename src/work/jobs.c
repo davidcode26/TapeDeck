@@ -298,7 +298,7 @@ static bool name_next_to(const char *src, const char *suffix, const char *ext, c
 {
     const char *slash = strrchr(src, '/'), *dot = strrchr(src, '.');
     if (!slash || !dot || dot < slash) return false;
-    char dir[256], stem[200];
+    char dir[LIB_PATH_MAX], stem[200];
     snprintf(dir, sizeof dir, "%.*s", (int)(slash - src), src);
     snprintf(stem, sizeof stem, "%.*s%s", (int)(dot - slash - 1), slash + 1, suffix);
     return rf_unique_path(out, cap, dir, stem, ext) == 0;

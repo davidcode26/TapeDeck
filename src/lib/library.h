@@ -30,14 +30,15 @@ extern "C" {
 #endif
 
 #define LIB_NONE UINT32_MAX
-#define LIB_PATH_MAX 256
+#define LIB_PATH_MAX 384                 /* a song's path with the card's root, and its end */
+#define LIB_BESIDE (LIB_PATH_MAX + 16)   /* a file beside a song: its path with another ending */
 #define LIB_TITLE_MAX 128
 #define LIB_ROOM ((char[LIB_TITLE_MAX]){ 0 })       /* for a title that is used at once: good to the end of the block */
 #define LIB_SERVED "sub:/"               /* "sub:/<album>/<song>", with the server's ids */
 
 typedef struct {
     uint32_t id;
-    char     path[256];
+    char     path[LIB_PATH_MAX];
     char     title[128], artist[128], album[128], genre[64];
     uint16_t track_no, track_total;
     uint32_t duration_ms;

@@ -2132,7 +2132,7 @@ static bool file_info(const char *path, uint64_t *size, int64_t *mtime)
     return ok;
 }
 #else
-typedef struct { DIR *d; char path[256]; } dir_t;
+typedef struct { DIR *d; char path[LIB_PATH_MAX]; } dir_t;
 typedef int spot_t;                               /* nothing here: a computer finds a folder by its path without reading the one above again */
 static bool s_stale;                              /* never: see the other dir_open */
 static char s_open_as[1];

@@ -1,4 +1,5 @@
 #include "lyrics.h"
+#include "lib/library.h"
 #include "audiofiles/media_read.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -147,14 +148,14 @@ static bool lrc_path(char *p, size_t cap, const char *song)
 
 bool lyrics_beside(const char *song)
 {
-    char p[300];
+    char p[LIB_BESIDE];
     struct stat st;
     return lrc_path(p, sizeof p, song) && stat(p, &st) == 0;
 }
 
 static char *lrc_beside(const char *song)
 {
-    char p[300];
+    char p[LIB_BESIDE];
     if (!lrc_path(p, sizeof p, song)) return NULL;
     FILE *f = fopen(p, "rb");
     if (!f) return NULL;

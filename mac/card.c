@@ -51,10 +51,11 @@ static int no(FRESULT r)                                /* as vfs_fat.c has them
     errno = r < sizeof e / sizeof *e && e[r] ? e[r] : EIO;
     return -1;
 }
-static const char *at(char *o, const char *p)           /* o: 300 */
+#define AT 400                                           /* a path of the library (lib/library.h: LIB_PATH_MAX) as the card has it */
+static const char *at(char *o, const char *p)           /* o: AT */
 {
     const size_t n = strlen(BOARD_SD_ROOT);
-    snprintf(o, 300, "0:%s", !strncmp(p, BOARD_SD_ROOT, n) ? p + n : "/not on the card");
+    snprintf(o, AT, "0:%s", !strncmp(p, BOARD_SD_ROOT, n) ? p + n : "/not on the card");
     return o;
 }
 
@@ -86,7 +87,7 @@ static int on_close(void *a)
 }
 FILE *card_fopen(const char *path, const char *mode)
 {
-    char p[300];
+    char p[AT];
     const bool plus = strchr(mode, '+') != NULL;
     const BYTE how = mode[0] == 'r' ? (plus ? FA_READ | FA_WRITE : FA_READ) : (mode[0] == 'w' ? FA_CREATE_ALWAYS : FA_OPEN_ALWAYS) | FA_WRITE | (plus ? FA_READ : 0);
     struct file *f = NULL;
@@ -138,7 +139,7 @@ static int cut(FIL *f, off_t n)                         /* only shorter: the dec
 int card_ftruncate(int fd, off_t n) { FIL *f = of(fd); return f ? cut(f, n) : -1; }
 int card_truncate(const char *path, off_t n)
 {
-    char p[300];
+    char p[AT];
     FIL *f = calloc(1, sizeof *f);
     int r = no(dk_open(f, at(p, path), FA_READ | FA_WRITE));
     if (!r) { r = cut(f, n); if (no(dk_close(f))) r = -1; }
@@ -147,7 +148,7 @@ int card_truncate(const char *path, off_t n)
 }
 int card_stat(const char *path, struct stat *st)
 {
-    char p[300];
+    char p[AT];
     FILINFO i = { .fattrib = AM_DIR };
     at(p, path);
     if (p[2] && strcmp(p, "0:/") && no(dk_stat(p, &i))) return -1;
@@ -159,14 +160,14 @@ int card_stat(const char *path, struct stat *st)
     return 0;
 }
 int card_access(const char *path, int how) { (void)how; struct stat st; return card_stat(path, &st); }
-int card_mkdir(const char *path, mode_t mode) { (void)mode; char p[300]; return no(dk_mkdir(at(p, path))); }
-int card_remove(const char *path) { char p[300]; return no(dk_unlink(at(p, path))); }
-int card_rename(const char *from, const char *to) { char p[300], q[300]; return no(dk_rename(at(p, from), at(q, to))); }
+int card_mkdir(const char *path, mode_t mode) { (void)mode; char p[AT]; return no(dk_mkdir(at(p, path))); }
+int card_remove(const char *path) { char p[AT]; return no(dk_unlink(at(p, path))); }
+int card_rename(const char *from, const char *to) { char p[AT], q[AT]; return no(dk_rename(at(p, from), at(q, to))); }
 
 struct dir { FF_DIR d; struct dirent e; };
 DIR *card_opendir(const char *path)
 {
-    char p[300];
+    char p[AT];
     struct dir *d = calloc(1, sizeof *d);
     if (no(dk_opendir(&d->d, at(p, path)))) { free(d); return NULL; }
     return (DIR *)(void *)d;
@@ -186,7 +187,7 @@ int card_closedir(DIR *dir) { struct dir *d = (struct dir *)(void *)dir; const i
 _Atomic bool mac_card_stop;
 bool mac_card_put(const char *from, const char *to)     /* folders are made as needed */
 {
-    char dir[300];
+    char dir[AT];
     for (const char *s = to + strlen(BOARD_SD_ROOT) + 1; (s = strchr(s, '/')); s++) { snprintf(dir, sizeof dir, "%.*s", (int)(s - to), to); card_mkdir(dir, 0777); }
     FILE *a = fopen(from, "rb"), *b = a ? card_fopen(to, "wb") : NULL;
     const size_t cap = 65536;

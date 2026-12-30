@@ -169,7 +169,7 @@ static bool borrow(ear_t *e, char path[DECKS_PATH])
 }
 static void listen(ear_t *e)
 {
-    char path[256];
+    char path[LIB_PATH_MAX];
     const bool lent = library_lent(e->id);
     e->rec = NULL;
     e->size = 0;

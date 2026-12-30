@@ -5,6 +5,7 @@
  * into the Bluetooth stack directly and vice-versa.
  */
 #include "lib/pick.h"
+#include "lib/library.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include "soundscapes/scape.h"
@@ -189,7 +190,7 @@ typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served
 typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */
 
 typedef struct {
-    char     path[320];       /* final library path */
+    char     path[LIB_PATH_MAX];      /* final library path */
     char     title[TD_META_STR];
     char     artist[TD_META_STR];
     uint32_t duration_ms;
@@ -255,11 +256,11 @@ typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t
 typedef struct {
     bool tape;                          /* path is the tape's file name without .m3u8; there is no place */
     bool new_name;                      /* false: only the place changed */
-    char path[256], name[TD_LABEL_NAME], place[64];
+    char path[LIB_PATH_MAX], name[TD_LABEL_NAME], place[64];
 } td_label_t;                 /* TD_EVT_UI_LABEL */
 typedef struct { scape_t sc; bool play; } td_scape_t;
 
-typedef struct { bool tape, songs; char path[256]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
+typedef struct { bool tape, songs; char path[LIB_PATH_MAX]; } td_delete_t;   /* tape: path is its file name without .m3u8; songs: they go too */
 typedef struct { uint32_t id; } td_fx_req_t;       /* library id */
 /* ids: malloc'd, the receiver frees them. first: the song to start at (0xFFFFFFFF = the top). */
 /* often: shuffled, the songs played most tend to come first. mix: it is the one on the shelves. tape: the songs are those of this tape in Tapes/, which is played by its name then; "": none */

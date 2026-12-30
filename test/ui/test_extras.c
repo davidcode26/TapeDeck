@@ -223,7 +223,7 @@ int main(int argc, char **argv)
         lib_track_t *k = calloc(1, sizeof *k);
         snprintf(k->path, sizeof k->path, LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"); strcpy(k->title, "Far"); strcpy(k->artist, "Away"); k->duration_ms = 61000; k->mtime = 1; k->served = true; k->format = MF_FLAC;
         library_lend_begin(); CHECK(library_serve(k, 1) == 1); library_lend_end();
-        const uint32_t far = library_find(k->path); char to[300];
+        const uint32_t far = library_find(k->path); char to[LIB_BESIDE];
         CHECK(library_lent(far) && !lyrics_load(k->path, &l) && extras_keep_words(far, TIMED) && lyrics_load(k->path, &l) && l.timed); lyrics_free(&l);
         CHECK(same(known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".lrc"), "[length:1:01.00]\n" TIMED));
         put_text(known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".lrc"), "[length:0:14.00]\n" TIMED);          /* for another length: replaced */

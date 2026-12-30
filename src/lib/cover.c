@@ -1,4 +1,5 @@
 #include "lib/cover.h"
+#include "lib/library.h"
 #include "musicweb/lyrics_find.h"
 #include "audiofiles/media_read.h"
 #include "server/decks.h"
@@ -26,16 +27,16 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
 
 /* What is beside a song may be of another album: only where the folder has a single one it counts. A song that isn't in the library has its folder to itself */
 static bool alone(const lib_track_t *t) { return !library_has(t->id) || library_own_folder(t->id, NULL); }
-static bool named(const char *song, const char *name, char out[300])
+static bool named(const char *song, const char *name, char out[LIB_BESIDE])
 {
     const char *slash = strrchr(song, '/');
-    const int n = slash ? snprintf(out, 300, "%.*s/%s", (int)(slash - song), song, name) : 0;
-    return n > 0 && n < 300;
+    const int n = slash ? snprintf(out, LIB_BESIDE, "%.*s/%s", (int)(slash - song), song, name) : 0;
+    return n > 0 && n < LIB_BESIDE;
 }
 /* Windows Media Player keeps the covers of a folder with many albums there, by a number that is in the songs, too */
 static bool numbered(const lib_track_t *t, uint8_t **img, size_t *len)
 {
-    char no[37], name[64], p[300];
+    char no[37], name[64], p[LIB_BESIDE];
     if (t->format != MF_MP3 || !media_wm_album(t->path, no)) return false;
     snprintf(name, sizeof name, "AlbumArt_{%s}_Large.jpg", no);
     return named(t->path, name, p) && from_file(p, img, len);
@@ -48,7 +49,7 @@ static bool numbered(const lib_track_t *t, uint8_t **img, size_t *len)
 #include <strings.h>
 static bool beside(const char *song, uint8_t **img, size_t *len)
 {
-    char dir[300], best[300] = "";
+    char dir[LIB_BESIDE], best[LIB_BESIDE] = "";
     snprintf(dir, sizeof dir, "%s", song);
     char *slash = strrchr(dir, '/');
     if (!slash) return false;
@@ -95,7 +96,7 @@ bool cover_load(const lib_track_t *t, uint8_t **img, size_t *len)
     *len = 0;
     if (t->served) return cover_find(t, img, len) == COVER_HERE;
     if (t->has_art && media_cover(t->path, img, len) == 0 && *img) return true;
-    char own[300];                          /* for this song alone: "Song.jpg" */
+    char own[LIB_BESIDE];                          /* for this song alone: "Song.jpg" */
     if (lf_path(own, sizeof own, t->path, ".jpg") && from_file(own, img, len)) return true;
     static const char *const names[] = { "cover.jpg", "folder.jpg" };   /* FAT and exFAT ignore case */
     const bool all = alone(t);

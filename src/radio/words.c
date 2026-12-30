@@ -1,4 +1,5 @@
 #include "radio/words.h"
+#include "lib/library.h"
 #ifdef TD_STORE                              /* the apps for the App Store look for none: they show what is in the song, beside it or in the group */
 void          words_find(const char *path, bool on_card, const lf_song_t *s, bool wait) { (void)path; (void)on_card; (void)s; (void)wait; }
 void          words_no_wait(void) {}
@@ -25,7 +26,7 @@ static const char *TAG = "lyrics";
 
 #define STACK   (12 * 1024)
 #define WAIT_US (25 * 1000000ll)             /* for the Wi-Fi */
-#define PATH    300
+#define PATH    LIB_BESIDE
 
 static SemaphoreHandle_t s_lock;             /* everything down to s_text */
 static char          s_path[PATH];

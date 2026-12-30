@@ -1,4 +1,5 @@
 #include "rec/rec_files.h"
+#include "lib/library.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <errno.h>
@@ -44,7 +45,7 @@ int rf_mkdirs(const char *dir)
 {
     /* Only the last one's answer counts: FatFs says "invalid name" for the card's root, not "exists", and if one on the way
      * can't be made, the last can't either. */
-    char tmp[256];
+    char tmp[LIB_PATH_MAX];
     size_t n = strlen(dir);
     if (n >= sizeof tmp) return -1;
     memcpy(tmp, dir, n + 1);

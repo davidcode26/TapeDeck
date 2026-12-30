@@ -801,7 +801,7 @@ static void room_over(void)
 
 static void words_came(void)
 {
-    static char path[300];                                  /* this task's */
+    static char path[LIB_BESIDE];                           /* this task's */
     char *text;
     words_state_t st = words_take(path, sizeof path, &text);
     if (st == WORDS_IDLE) return;
@@ -930,7 +930,7 @@ static void take_art(int i)
     art_status_t a;
     art_status(&a);
     if (a.state == ART_IDLE) return;
-    char to[300];
+    char to[LIB_BESIDE];
     const bool ok = i >= 0 && library_has(a.id) && (library_lent(a.id) ? extras_place(a.id, false, to) && art_put(i, to) : save_art(i, a.id));
     art_stop();
     art_says(a.id, ok ? FIND_CANT : FIND_CAN, ok ? library_lent(a.id) ? "Found" : "Beside the song" : i < 0 ? "none" : "It couldn't be saved on the card", ok || i < 0 ? NULL : "The cover couldn't be saved on the card");
@@ -1479,7 +1479,7 @@ static void handle(int32_t id, void *data)
     }
     case TD_EVT_UI_SCAPE: {
         const td_scape_t *s = data;
-        char path[256], text[SCAPE_TEXT / 4];
+        char path[LIB_PATH_MAX], text[SCAPE_TEXT / 4];
         const size_t n = scape_write(&s->sc, text, sizeof text);
         FILE *f = n && rf_mkdirs(TD_LIB_DIR "/Soundscapes") == 0 && rf_unique_path(path, sizeof path, TD_LIB_DIR "/Soundscapes", s->sc.title, "scape") == 0 ? fopen(path, "wb") : NULL;
         const bool ok = f && fwrite(text, 1, n, f) == n;

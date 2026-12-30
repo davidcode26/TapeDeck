@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#define PATH    300
+#define PATH    LIB_BESIDE
 #define LINE    1200
 #define SMALL   (40 * 1024)                  /* a cover up to this goes as it is */
 #define QUALITY 85

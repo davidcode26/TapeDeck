@@ -13,6 +13,7 @@
  * moved next to its source only when complete, and a source is deleted last of all.
  */
 #include "soundkit/effects.h"
+#include "lib/library.h"
 #include "work/render.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -32,7 +33,7 @@ typedef struct {
     uint16_t    kbps;
     uint16_t    permille;
     fx_params_t fx;
-    char        src[256], dst[256];         /* dst: "" until the copy is complete; DOUBLE: the one to keep; LABEL: the title, a 0, the place;
+    char        src[LIB_PATH_MAX], dst[LIB_PATH_MAX];         /* dst: "" until the copy is complete; DOUBLE: the one to keep; LABEL: the title, a 0, the place;
                                              * DELETE: "", or the name of the tape whose list src is */
 } job_t;
 

@@ -75,7 +75,7 @@ bool ios_on_screen(void);                                    /* ios/import.m */
 #include <unistd.h>
 #define HANDS 8
 #endif
-typedef struct { char path[256]; uint64_t file; uint32_t ms, id; uint8_t *a, *b; int n; rn_result_t e; _Atomic bool done; } hand_t;
+typedef struct { char path[LIB_PATH_MAX]; uint64_t file; uint32_t ms, id; uint8_t *a, *b; int n; rn_result_t e; _Atomic bool done; } hand_t;
 static hand_t s_hand[HANDS];
 static _Atomic bool s_stop;
 static _Atomic uint32_t s_made, s_ms, s_at_once;
