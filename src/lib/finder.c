@@ -1014,14 +1014,21 @@ uint32_t *finder_songs(finder_t *f, const find_term_t *t, int n, uint32_t *count
 /* ---- headings ---- */
 void finder_heads_free(find_head_t *h, uint32_t n) { for (uint32_t i = 0; h && i < n; i++) free(h[i].term.text); free(h); }
 
-typedef struct { float worth; uint32_t songs, added, plays, first, g; } crowd_t;
+typedef struct { float worth; uint32_t songs, added, plays, first, g, az; } crowd_t;      /* az: its place by name */
 static int worth_first(const void *pa, const void *pb)
 {
     const crowd_t *a = pa, *b = pb;
     if (a->added != b->added) return a->added > b->added ? -1 : 1;
     if (a->plays != b->plays) return a->plays > b->plays ? -1 : 1;
     if (a->worth != b->worth) return a->worth > b->worth ? -1 : 1;
-    return a->g < b->g ? -1 : a->g > b->g;
+    return a->az != b->az ? (a->az < b->az ? -1 : 1) : a->g < b->g ? -1 : a->g > b->g;
+}
+typedef struct { const char *name; uint32_t i; } byname_t;
+static int name_first(const void *pa, const void *pb)       /* as a shelf files them: without The, any case */
+{
+    const byname_t *a = pa, *b = pb;
+    const int d = strcasecmp(library_file_under(a->name), library_file_under(b->name));
+    return d ? d : a->i < b->i ? -1 : a->i > b->i;
 }
 static void sleeves(const finder_t *f, uint32_t who, uint32_t out[4])      /* the albums that most of an artist's songs are on */
 {
@@ -1078,6 +1085,16 @@ static find_head_t *crowds(finder_t *f, const find_term_t *t, int n, find_kind_t
         c[g].g = g;
         c[g].worth = rank ? (at == LIB_NONE ? 0 : 1 / (1 + (float)at)) : s->scored ? c[g].worth / (powf(all, by == FK_ARTIST ? .8f : 1) + 2.5f) : 0;      /* nothing says how well: A to Z */
         c[e++] = c[g];
+    }
+    /* Artists' numbers are not in the order of their names: one who was first met in somebody else's line stands beside that one, and
+     * The Lamps under T. Albums stay as the library has them, each artist's together */
+    byname_t *az = by == FK_ARTIST ? malloc((e + 1) * sizeof *az) : NULL;
+    for (uint32_t i = 0; az && i < e; i++) az[i] = (byname_t){ strdup(joint_name(f->joint, c[i].g)), i };
+    for (uint32_t i = 0; az && i < e; i++) if (!az[i].name) { for (uint32_t k = 0; k < e; k++) free((char *)az[k].name); free(az); az = NULL; }
+    if (az) {
+        qsort(az, e, sizeof *az, name_first);
+        for (uint32_t i = 0; i < e; i++) { c[az[i].i].az = i; free((char *)az[i].name); }
+        free(az);
     }
     qsort(c, e, sizeof *c, worth_first);
     for (uint32_t i = 0; by == FK_ALBUM && i + 1 < e; i++) if (!*album_name(f, c[i].g)) { const crowd_t none = c[i]; memmove(c + i, c + i + 1, (e - i - 1) * sizeof *c); c[e - 1] = none; break; }      /* those of no album last */
