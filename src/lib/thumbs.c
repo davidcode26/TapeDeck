@@ -1,4 +1,5 @@
 #include "lib/thumbs.h"
+#include "app/psram.h"
 #include "rec/recorder.h"
 #include "lib/cover.h"
 #include "lib/library.h"
@@ -172,8 +173,8 @@ static void store(uint64_t key, bool has, const uint16_t *s, const uint16_t *l)
 #define NLARGE 2
 #define NREQ   40
 typedef struct { uint64_t key; uint32_t used; int8_t state; uint16_t *px; } slot_t;   /* state: 0 free, 1, -1 */
-static slot_t   s_small[NSMALL], s_large[NLARGE];
-static struct { uint64_t key; uint32_t id; bool large; } s_req[NREQ];                  /* the last is served first */
+static slot_t   s_small[NSMALL] IN_PSRAM, s_large[NLARGE];
+static struct { uint64_t key; uint32_t id; bool large; } s_req[NREQ] IN_PSRAM;                  /* the last is served first */
 static uint32_t s_nreq, s_clock;
 static _Atomic uint32_t s_gen;
 

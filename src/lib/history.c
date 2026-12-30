@@ -1,4 +1,5 @@
 #include "lib/history.h"
+#include "app/psram.h"
 #include "lib/device.h"
 #include "lib/library.h"
 #include "songid/song_id.h"
@@ -37,7 +38,7 @@ static struct {
     bool     on;
     char     title[128], artist[128], album[128], path[256];
     uint32_t dur, pos, heard, up;           /* ms; up: uptime in s when it began */
-} s_play;
+} s_play IN_PSRAM;
 
 int hist_days_in(int y, int m)
 {

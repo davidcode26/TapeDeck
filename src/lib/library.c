@@ -1,4 +1,5 @@
 #include "library.h"
+#include "app/psram.h"
 #include "path_names.h"
 #include "lib/device.h"
 #include "audiofiles/bigfile.h"
@@ -286,7 +287,7 @@ static void touch(uint32_t id)
     s_dirty[s_ndirty++] = id;
 }
 /* The last changes, for those that count songs (library_changes). Lock held */
-static lib_change_t s_chg[64];
+static lib_change_t s_chg[64] IN_PSRAM;
 static uint32_t     s_nchg;
 static void changed(uint32_t id, bool came) { s_chg[s_nchg++ % 64] = (lib_change_t){ id, came }; }
 
@@ -1247,7 +1248,7 @@ static bool cur_next(cur_t *c, uint32_t *id, const flow_row_t **row)
 static int s_kind_cmp;
 static int cmp_kind(const void *a, const void *b)
 {
-    static flow_new_t x, y;
+    static flow_new_t x IN_PSRAM, y IN_PSRAM;
     if (s_kind_cmp == BY_PATH) {                  /* by folder without reading the card: only two of one folder need their names */
         const uint64_t ka = hash_path(E(*(const uint32_t *)a)->of->dir), kb = hash_path(E(*(const uint32_t *)b)->of->dir);
         if (ka != kb) return ka < kb ? -1 : 1;
@@ -3086,7 +3087,7 @@ static uint32_t see_file(const char *path, uint64_t size, int64_t mtime, bool la
     return got;
 }
 
-static char s_walk[512];                          /* the path being looked at */
+static char s_walk[512] IN_PSRAM;                          /* the path being looked at */
 
 /* The card is gone through in the order in which its folders have their items: a file is looked at as it is listed, and nothing is sorted. The
  * folders in a folder are looked into after that, FOLDERS_MOST at a time, so that a listing isn't left for another one at each of them. That
@@ -3182,7 +3183,7 @@ static bool last_read(uint32_t i, was_here_t *to)
 static void last_give_up(void) { if (s_last->out) flow_done(s_last->out, false); s_last->out = NULL; s_last->bad = true; }
 static void last_put(const was_here_t *w)
 {
-    static flow_new_t x;                          /* one scan at a time */
+    static flow_new_t x IN_PSRAM;                          /* one scan at a time */
     if (!s_last || !s_last->out) return;
     flow_new(&x, w->kind, w->kind == ROW_FILE ? w->id : 0, 0);
     if (w->kind != ROW_OUT) flow_add_text(&x, w->name);

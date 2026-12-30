@@ -1,4 +1,5 @@
 #include "ui/ui_wifi.h"
+#include "app/psram.h"
 #include "ui/ui_dial.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
@@ -28,7 +29,7 @@ static struct {
     bool        done;                        /* and it worked: the page may close */
     uint32_t    done_at;
     char        sure[NET_SSID];              /* forget this one? asked once */
-} w;
+} w IN_PSRAM;
 static net_info_t *s_i;                      /* what is shown; there while the page is */
 
 static void ask(int what, const char *ssid)

@@ -1,4 +1,5 @@
 #include "lib/extras.h"
+#include "app/psram.h"
 #include "lib/artwork.h"
 #include "lib/cover.h"
 #include "lib/device.h"
@@ -191,7 +192,7 @@ static struct {
     extras_want_t w;
 } s;
 #define SAMES 4
-static struct { uint64_t sum; char path[PATH]; } s_same[SAMES];
+static struct { uint64_t sum; char path[PATH]; } s_same[SAMES] IN_PSRAM;
 static int s_nsame;
 
 static void at_name(char p[PATH]) { snprintf(p, PATH, "%s/Known/.%s.at", s_root, s.peer); }

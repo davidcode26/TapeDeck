@@ -1,4 +1,5 @@
 #include "ui/ui_name.h"
+#include "app/psram.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include "app/app_events.h"
@@ -23,11 +24,11 @@ static struct {
     void    (*found)(const char *text);      /* words to search for */
     bool      kinds;                         /* … with kinds of music to pick from */
     void    (*login)(const char *user, const char *pass);     /* wifi is set as well: it has a secret */
-} n;
+} n IN_PSRAM;
 
 bool ui_name_can(uint32_t id)
 {
-    static lib_track_t t;                    /* under the display lock */
+    static lib_track_t t IN_PSRAM;                    /* under the display lock */
     return id != LIB_NONE && library_get(id, &t) && t.ours;
 }
 
@@ -232,7 +233,7 @@ static void build(const char *head, const char *about, const char *name, const c
 
 void ui_name_song(uint32_t id)
 {
-    static lib_track_t t;
+    static lib_track_t t IN_PSRAM;
     if (n.over || !library_get(id, &t) || !t.ours) return;
     memset(&n.l, 0, sizeof n.l);
     snprintf(n.l.path, sizeof n.l.path, "%s", t.path);

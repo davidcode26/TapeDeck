@@ -1,4 +1,5 @@
 #include "ui/ui_case.h"
+#include "app/psram.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_stripes.h"
 #include "ui/ui_text.h"
@@ -69,7 +70,7 @@ static struct {
     lv_obj_t *cue, *vsign, *vfill, *vicon, *vnum;       /* large signs of what a swipe did */
     int      cue_dir, level;                 /* 1 the next song; the height of the column */
     bool     held;                           /* a finger is on the volume: its sign stays */
-} k;
+} k IN_PSRAM;
 
 /* ---- the picture of the case -------------------------------------------------------- */
 /* The largest of three sizes in which the text fits its place. */

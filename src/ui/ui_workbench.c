@@ -1,4 +1,5 @@
 #include "ui/ui_workbench.h"
+#include "app/psram.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include "app/app_events.h"
@@ -82,7 +83,7 @@ static struct {
     int       band;                          /* the one the faders move */
     lv_obj_t *curve[2], *band_b[FX_BANDS], *band_l[FX_BANDS], *dot[FX_BANDS], *eqf[E_COUNT], *eqv[E_COUNT];
     lv_point_precise_t pts[EQ_PTS], pts_small[EQ_PTS_SMALL];
-} w;
+} w IN_PSRAM;
 
 /* ---- between the views ---------------------------------------------------------------------------- */
 static void hear(bool on)
@@ -309,7 +310,7 @@ static void on_del(lv_event_t *e) { (void)e; w.del_on = !w.del_on; go_text(); }
 static void on_convert(lv_event_t *e)
 {
     (void)e;
-    static job_t j;
+    static job_t j IN_PSRAM;
     uint32_t n = 0, no = 0;
     uint32_t room = JOBS_MAX;
     for (uint32_t i = 0; i < w.nj; i++) if (w.jobs[i].state != JOB_DONE) room--;
@@ -397,7 +398,7 @@ static void on_delete(lv_event_t *e)
 {
     (void)e;
     if (!w.sure) { w.sure = true; doubles_text(); return; }
-    static job_t j;
+    static job_t j IN_PSRAM;
     uint32_t n = 0, no = 0;
     for (uint32_t i = 0; i < w.ndbl; i++) {
         if (!w.out[i]) continue;
@@ -684,7 +685,7 @@ static void on_save(lv_event_t *e)
 {
     const bool speech = lv_event_get_user_data(e);           /* the other button: without the effects */
     if (!song_here()) return;
-    static job_t j;
+    static job_t j IN_PSRAM;
     j = (job_t){ .kind = speech ? JOB_SPEECH : JOB_EFFECTS, .kbps = app_settings()->opus_bitrate_kbps, .to = w.to, .fx = w.fx };
     library_path(w.song, j.src);
     ui_workbench_note(jobs_add(&j) ? speech ? "Added: the voice without the noise, as a new song" : "Added: it is saved as a new song, the original stays" : "The workbench is full: clear some jobs first");

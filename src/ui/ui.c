@@ -1,4 +1,5 @@
 #include "ui/ui.h"
+#include "app/psram.h"
 #include "ui/ui_glide.h"
 #include "ui/ui_text.h"
 #include "ui/ui_cassette.h"
@@ -128,7 +129,7 @@ static struct {
     char station[sizeof ((station_t *)0)->name];   /* the one that is on, or was when the deck was stopped; "" for a song */
     bool has_art;
     stripes_t stripes;                   /* of that cover */
-} u;
+} u IN_PSRAM;
 
 /* ---- helpers ------------------------------------------------------------------ */
 static lv_obj_t *panel(lv_obj_t *p, int x, int y, int w, int h, lv_color_t bg, int r)
@@ -1539,7 +1540,7 @@ void ui_covers_changed(void)
 
 static void put_song(uint32_t id)
 {
-    static lib_track_t t;                           /* large; the display is locked */
+    static lib_track_t t IN_PSRAM;                           /* large; the display is locked */
     memset(&u.meta, 0, sizeof u.meta);
     u.song_id = library_get(id, &t) ? id : LIB_NONE;
     if (u.song_id == LIB_NONE) { u.queue_len = 0; u.play_pos = 0; set_art(NULL); return; }
@@ -1639,7 +1640,7 @@ void ui_set_now_playing(const td_now_playing_t *np)
     u.queue_gen = queue_generation();
     if (!np->radio || !u.radio) u.play_pos = 0;
     u.radio = np->radio;
-    if (u.radio) { static station_t st; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
+    if (u.radio) { static station_t st IN_PSRAM; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
     ui_history_mark_playing(np->id);
     ui_history_now(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->radio ? LIB_NONE : np->id, false);
     ui_find_now(np->title[0] ? np->title : np->album, np->artist, np->radio ? LIB_NONE : np->id, np->duration_ms);

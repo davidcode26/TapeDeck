@@ -1,4 +1,5 @@
 #include "ui/ui_speakers.h"
+#include "app/psram.h"
 #include "ui/ui.h"
 #include "ui/ui_dial.h"
 #include "ui/ui_parts.h"
@@ -21,7 +22,7 @@ static struct {
     const char *say;                         /* while no speaker is there */
     char        name[64];
     bool        connected;
-} s;
+} s IN_PSRAM;
 
 static void show(bool on) { lv_obj_set_hidden(s.over, !on); if (on) lv_obj_move_foreground(s.over); }
 bool ui_speakers_shown(void) { return s.over && !lv_obj_is_hidden(s.over); }

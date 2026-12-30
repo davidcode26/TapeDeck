@@ -1,4 +1,5 @@
 #include "server/decks.h"
+#include "app/psram.h"
 #include "ui/ui_next.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -25,7 +26,7 @@ static struct {
     uint32_t  gen, pos;                          /* what is drawn; which one plays */
     uint8_t   repeat;
     bool      shuffle, stale, jumped;
-} x;
+} x IN_PSRAM;
 
 static void fill(int r, uint32_t i)
 {

@@ -1,4 +1,5 @@
 #include "ui/ui_find.h"
+#include "app/psram.h"
 #include "ui/ui_icons.h"
 #include "audio/ear.h"
 #include "app/app_events.h"
@@ -188,7 +189,7 @@ static struct {
     SemaphoreHandle_t go;
     TaskHandle_t task;
     uint32_t  heard, tried, thumb_gen, away;
-} s;
+} s IN_PSRAM;
 
 static void choose(find_kind_t k, int term, bool either);
 
@@ -1382,7 +1383,7 @@ static void rows(void)
 {
     if (s.busy_rows) return;
     s.busy_rows = true;
-    static view_t v;
+    static view_t v IN_PSRAM;
     for (int go = 0; go < 4; go++) {                         /* once more if a row turned out higher than it was thought to be */
         const int32_t y0 = lv_obj_get_scroll_y(s.box);
         v = (view_t){ .lo = y0 - NEAR, .hi = y0 + lv_obj_get_height(s.box) + NEAR };

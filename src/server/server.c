@@ -1,4 +1,5 @@
 #include "server/server.h"
+#include "app/psram.h"
 #include "webtext/webtext.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -86,7 +87,7 @@ static net_hold_t  *s_hold;                  /* connected: the Wi-Fi stays */
 static atomic_bool  s_on, s_can_start_at;
 typedef struct { char name[96], id[SUB_ID]; uint32_t *ids, n; } tape_t;
 static tape_t      *s_tapes;   static int s_n_tapes;
-static char         s_want[WANTS][SUB_ID];   static int s_n_want;       /* the last is got first */
+static char         s_want[WANTS][SUB_ID] IN_PSRAM;   static int s_n_want;       /* the last is got first */
 typedef struct { char *line, *to, *text; uint16_t tapes; } stray_t;       /* to NULL: gone */
 static stray_t     *s_strays;  static int s_n_strays;   /* the gone ones first */
 static bool         s_looked;                /* … and they are of the library as it is */
@@ -1593,7 +1594,7 @@ static void get_task(void *arg)
 {
     (void)arg;
     for (;;) {
-        static get_t w;                      /* this task's */
+        static get_t w IN_PSRAM;                      /* this task's */
         int at;
         uint32_t stops;
         if (!next_get(&w, &at, &stops)) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }
@@ -1899,7 +1900,7 @@ bool sv_has(sv_list_t what)
 }
 
 /* ---- for the tuner ---- */
-static where_t s_tuner_at;                   /* its task's, this and the next */
+static where_t s_tuner_at IN_PSRAM;                   /* its task's, this and the next */
 static atomic_bool s_tuner_lost;
 
 fetch_t sv_song_url(char *out, size_t cap, const char *song, bool raw, uint32_t from_s, bool (*go_on)(void *), void *arg)

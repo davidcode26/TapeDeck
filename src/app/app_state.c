@@ -1,4 +1,5 @@
 #include "audiofiles/flac_file.h"
+#include "app/psram.h"
 #include "app/app_state.h"
 #include "app/awake.h"
 #include "audio/mic.h"
@@ -58,7 +59,7 @@ void app_resume_flush(void)
     }
 }
 
-static station_t s_station;                 /* url "": it was a song */
+static station_t s_station IN_PSRAM;                 /* url "": it was a song */
 bool app_station_get(station_t *s) { *s = s_station; return s_station.url[0]; }
 
 void app_station_set(const station_t *s)

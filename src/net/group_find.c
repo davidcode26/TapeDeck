@@ -1,6 +1,7 @@
 /* How a board finds the others of its group and is found, as mac/bonjour.c does it for the apps. */
 #if !defined(__APPLE__) || defined(GROUP_FIND)
 #include "net/group.h"
+#include "app/psram.h"
 #include "minimdns/mdns_ask.h"
 #include "minimdns/mdns_say.h"
 #include "net/net_wifi.h"
@@ -25,7 +26,7 @@ static TaskHandle_t     s_task;
 
 static bool address(uint8_t ip[4])
 {
-    static net_info_t i;                     /* the answering task's: large */
+    static net_info_t i IN_PSRAM;                     /* the answering task's: large */
     struct in_addr a;
     net_info(&i);
     if (i.state != NET_ONLINE || !inet_aton(i.ip, &a)) return false;

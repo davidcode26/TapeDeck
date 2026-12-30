@@ -1,4 +1,5 @@
 #include "radio/art.h"
+#include "app/psram.h"
 #include "lib/library.h"
 #include "radio/fetch.h"
 #include "app/app_events.h"
@@ -36,7 +37,7 @@ static af_want_t    s_want;
 static bool         s_todo, s_sure;
 static art_state_t  s_state;
 static int          s_n;
-static pic_t        s_pic[ART_PICS];
+static pic_t        s_pic[ART_PICS] IN_PSRAM;
 
 static TaskHandle_t s_task;
 static atomic_bool  s_net, s_no_net;
@@ -100,7 +101,7 @@ static int keep(const af_hit_t *h, const body_t *b, uint16_t *s, uint16_t *l, ui
 
 static art_state_t look(air_t *a, af_t *f, body_t *b, const af_want_t *w, uint32_t *asked, bool *sure)
 {
-    static char url[AIR_URL];               /* this task's */
+    static char url[AIR_URL] IN_PSRAM;               /* this task's */
     uint16_t *s = heap_caps_malloc(THUMB_S * THUMB_S * 2, MALLOC_CAP_SPIRAM), *l = heap_caps_malloc(THUMB_L * THUMB_L * 2, MALLOC_CAP_SPIRAM);
     art_state_t st = ART_DONE;
     int hits = 0, had = 0;

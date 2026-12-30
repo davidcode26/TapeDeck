@@ -1,4 +1,5 @@
 #include "ui/ui_group.h"
+#include "app/psram.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -122,7 +123,7 @@ static void more_changed(void)
     } else if (m.what == M_WIFI) {
         bool own;
         char at[NET_SSID] = "";
-        static net_info_t net;
+        static net_info_t net IN_PSRAM;
         const bool on = net_is_on(&own), can = net_qr(qr, at);
         net_info(&net);
         if (own) snprintf(b, sizeof b, "This one is a Wi-Fi network now, for your other Tape Decks. A phone or Mac joins it with this QR code, or by its name and password. It has no internet, and goes off 10 minutes after the last one has left.\n\n%s\nPassword %s\n%u on it", ssid, pass, net.guests);
@@ -214,7 +215,7 @@ void ui_group_changed(void)
     }
     if (n < sizeof b) snprintf(b + n, sizeof b - n, "\n%s", i.state == GROUP_TROUBLE ? "They don't answer properly. It is tried again" : i.state == GROUP_BUSY && i.n ? "Asking what is new" : i.waits ? waits(t, sizeof t, &i) : ago(t, sizeof t, i.ago_s));
     ui_label(g.who, b);
-    static net_info_t net;
+    static net_info_t net IN_PSRAM;
     net_info(&net);
     if (!i.pass[0]) snprintf(b, sizeof b, "Only this group can play its songs."
 #ifndef TD_STORE

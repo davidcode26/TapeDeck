@@ -1,4 +1,5 @@
 #include "lib/roughs.h"
+#include "app/psram.h"
 #include "audiofiles/bigfile.h"
 #include "lib/prints.h"
 #define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
@@ -38,7 +39,7 @@ static struct {
     at_t     last_at;
     file_t   thin, rough;
     uint8_t  one[4 + ROUGHS_LONGEST];
-} r;
+} r IN_PSRAM;
 
 static uint32_t check(const head_t *h) { return (uint32_t)(h->file ^ h->file >> 32) * 2654435761u ^ h->at * 40503u ^ h->steps ^ MAGIC; }
 

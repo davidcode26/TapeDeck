@@ -1,4 +1,5 @@
 #include "audio/mic.h"
+#include "app/psram.h"
 #include "ui/ui.h"
 #include "ui/ui_devices.h"
 #include "ui/ui_parts.h"
@@ -34,7 +35,7 @@ static struct {
     int       n;
     uint8_t   sure[6];                       /* forget this one? asked once */
     bool      asked;
-} s;
+} s IN_PSRAM;
 
 static void fill(int r, uint32_t i)
 {
@@ -134,7 +135,7 @@ void ui_devices_ask(const td_peer_t *p)
 /* ---- what drops from the deck's top bar ---- */
 #define PICKS (KNOWN_EACH + 2)
 #define ROW   50
-static struct { lv_obj_t *over, *aut, *aut_l, *fader; bool source; td_peer_t p[PICKS]; } s_pick;
+static struct { lv_obj_t *over, *aut, *aut_l, *fader; bool source; td_peer_t p[PICKS]; } s_pick IN_PSRAM;
 
 static void pick_away(void)
 {

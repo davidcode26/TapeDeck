@@ -4,6 +4,7 @@
  * event loop, so state changes are serialised without locks.
  */
 #include "app/app_controller.h"
+#include "app/psram.h"
 #include "app/app_state.h"
 #include "app/inputs.h"
 #include "bt/bt_sink.h"
@@ -130,8 +131,8 @@ static void speakers_clear(bool scanning)
 /* the ones it can play to right away, for the list on the deck */
 static void offer_speakers(void)
 {
-    static td_peer_t p[KNOWN_EACH + 2];
-    static known_t k[KNOWN_MAX];
+    static td_peer_t p[KNOWN_EACH + 2] IN_PSRAM;
+    static known_t k[KNOWN_MAX] IN_PSRAM;
     int n = 0;
     if (spk_out_present()) p[n++] = k_here;
     if (usb_spk_ready()) p[n++] = s_usb;
@@ -393,7 +394,7 @@ static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on th
 static void play_resume(void)
 {
 #ifndef TD_STORE                            /* no radio there, whatever another version left */
-    static station_t st;
+    static station_t st IN_PSRAM;
     if (app_station_get(&st)) { tune(&st); return; }
 #endif
     if (app_state_get() == DECK_STOPPED && !library_count()) { enter_play(); ui_flash(NO_SONGS); return; }
@@ -719,7 +720,7 @@ static void find_words_of(const lib_track_t *t, bool wait)
 
 static void find_words(uint32_t id)
 {
-    static lib_track_t t;                                   /* this task's */
+    static lib_track_t t IN_PSRAM;                                   /* this task's */
     const uint32_t now = player_current_id();
     if (id == LIB_NONE || !library_get(id, &t) || (t.served && !library_lent(id) && id != now) || words_find_state(id, false) != FIND_CAN) return;
     if (offline()) {
@@ -739,7 +740,7 @@ static uint32_t near_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000) -
 /* The words of a song that is on in the room: beside that very file, or else a copy that is as long. Another one may begin sooner or later */
 static bool near_load(uint32_t id, lyrics_t *out)
 {
-    static lib_track_t t;                                   /* this task's */
+    static lib_track_t t IN_PSRAM;                                   /* this task's */
     char song[LIB_PATH_MAX];
     lyrics_t words, w;
     if (!library_get(id, &t)) return false;
@@ -761,7 +762,7 @@ static bool near_load(uint32_t id, lyrics_t *out)
 /* A window with them opens by itself, once for each song. A stopped deck also has them behind LYRICS */
 static void room_shows(lyrics_t *w)                         /* NULL: none */
 {
-    static lib_track_t t;                                   /* this task's */
+    static lib_track_t t IN_PSRAM;                                   /* this task's */
     if (s_near != LIB_NONE) {
         lyrics_t d;
         const bool have = near_load(s_room_file, &d), timed = have && d.timed;
@@ -781,7 +782,7 @@ static void room_words(void)
  * whose times are others, then for that one. Without a network it waits for one as long as the song is on */
 static void room_finds(uint32_t id)
 {
-    static lib_track_t t;                                   /* this task's */
+    static lib_track_t t IN_PSRAM;                                   /* this task's */
     lyrics_t w;
     if (id == s_room_asked[0] || id == s_room_asked[1]) return;
     s_room_asked[s_room_asked[0] != LIB_NONE] = id;
@@ -834,10 +835,10 @@ static void words_came(void)
 /* ---- covers from the internet ---- */
 /* What the note says of a song's cover, and whether one can be looked for. In a folder of several albums each song gets its own. */
 /* A song from the radio has the station for its album, and shares its folder with others: the song itself is looked for, and gets a cover of its own */
-static bool from_radio(uint32_t id) { static lib_track_t t; return library_get(id, &t) && t.from == FROM_RADIO; }
+static bool from_radio(uint32_t id) { static lib_track_t t IN_PSRAM; return library_get(id, &t) && t.from == FROM_RADIO; }
 static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
 {
-    static lib_track_t t;                                   /* this task's */
+    static lib_track_t t IN_PSRAM;                                   /* this task's */
     uint8_t *img = NULL;
     size_t len;
     art_status_t a;
@@ -908,7 +909,7 @@ static void covers_came(void)
 /* beside the song: for all in its folder, or if others are there, for each of its album. false: not even for this one */
 static bool save_art(int i, uint32_t id)
 {
-    static lib_track_t t;
+    static lib_track_t t IN_PSRAM;
     char path[LIB_PATH_MAX];
     if (!*library_path(id, path)) return false;
     if (from_radio(id)) return art_save(i, path, true);
@@ -1578,7 +1579,7 @@ static void handle(int32_t id, void *data)
         break;
     }
     case TD_EVT_NEARBY: {
-        static lib_track_t t;
+        static lib_track_t t IN_PSRAM;
         char b[200];
         const bool idle = st == DECK_STOPPED || st == DECK_SPEAKER_PICK, paused = st == DECK_PAUSED;       /* with a song paused only the library shows it */
         s_near = LIB_NONE;
@@ -1900,7 +1901,7 @@ void app_controller_init(void)
     s_nbase = s_ntape;
     deck_resume_t r;                                    /* the tape from last time is still in */
     app_resume_get(&r);
-    static station_t st;
+    static station_t st IN_PSRAM;
     if (app_station_get(&st)) ui_set_last_station(st.name, st.fm);
     else if (r.id != LIB_NONE && library_in(r.id)) { s_rest = r.id; ui_set_last(r.id, r.pos_ms); player_cover(r.id); }
     start_scan();

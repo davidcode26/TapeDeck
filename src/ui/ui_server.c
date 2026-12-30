@@ -1,4 +1,5 @@
 #include "ui/ui_server.h"
+#include "app/psram.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -32,10 +33,10 @@ static struct {
     sub_server_t to;
     bool        trying, sure, told, was_yet;       /* told: how the last copying went has been shown long enough */
     uint32_t    looked;
-} m;
+} m IN_PSRAM;
 static sub_album_t  s_a;                     /* under the display lock */
-static sub_song_t   s_s;
-static sv_found_t   s_f;
+static sub_song_t   s_s IN_PSRAM;
+static sv_found_t   s_f IN_PSRAM;
 
 static bool no_wifi_yet(void) { return !net_on() || !net_known(); }
 

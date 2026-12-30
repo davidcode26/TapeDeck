@@ -1,4 +1,5 @@
 #include "lib/labels.h"
+#include "app/psram.h"
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -8,7 +9,7 @@
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static char    s_path[128];
-static label_t s_list[2][LABEL_PICKS];
+static label_t s_list[2][LABEL_PICKS] IN_PSRAM;
 static const char *const KEY[2] = { "name ", "place " };
 static const char *const FIRST[2][LABEL_PICKS] = {
     { "Rehearsal", "Interview", "Lecture", "Voice note", "Concert", "Song idea" },

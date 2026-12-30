@@ -1,4 +1,5 @@
 #include "radio/far.h"
+#include "app/psram.h"
 #include "server/server.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -17,7 +18,7 @@ static bool        s_begun, s_news, s_patient;           /* its first bytes have
 static air_t      *s_air;
 static far_ask_t   s_ask;
 static fetch_t     s_trouble;
-static char        s_url[AIR_URL];           /* "": to be asked for */
+static char        s_url[AIR_URL] IN_PSRAM;           /* "": to be asked for */
 
 static void on_bytes(void *ctx, const uint8_t *p, size_t n)
 {

@@ -1,4 +1,5 @@
 #include "radio/words.h"
+#include "app/psram.h"
 #include "lib/library.h"
 #ifdef TD_STORE                              /* the apps for the App Store look for none: they show what is in the song, beside it or in the group */
 void          words_find(const char *path, bool on_card, const lf_song_t *s, bool wait) { (void)path; (void)on_card; (void)s; (void)wait; }
@@ -67,7 +68,7 @@ static bool save(const char *song, const char *text)
 /* Words timed by the line are good, those timed one by one better: then it asks for songs like it as well, and falls back. */
 static words_state_t look(air_t *a, lf_t *f, const lf_song_t *s, uint32_t *asked, char **text)
 {
-    static char url[AIR_URL];                /* this task's */
+    static char url[AIR_URL] IN_PSRAM;                /* this task's */
     const air_to_t to = { .ctx = f, .body = on_body };
     for (int ask = 0; ask < LF_ASKS; ask++) {
         if (!lf_url(url, sizeof url, s, ask)) continue;

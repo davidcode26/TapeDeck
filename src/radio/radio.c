@@ -1,4 +1,5 @@
 #include "radio/radio.h"
+#include "app/psram.h"
 #include "radio/fetch.h"
 #include "radio/far.h"
 #include "app/app_events.h"
@@ -30,7 +31,7 @@ typedef struct { uint32_t tune; uint8_t is; air_fmt_t f; uint32_t end; } item_t;
 typedef struct { uint32_t skip; uint64_t total; } trim_t;
 
 static SemaphoreHandle_t s_lock;             /* s_st; and the state with its trouble, when it changes */
-static station_t         s_st;
+static station_t         s_st IN_PSRAM;
 static radio_file_t      s_file;             /* the song to play, or to go on with */
 static bool              s_is_file, s_more;  /* more: s_file is a new one, after the one that is done */
 static TaskHandle_t      s_task;
@@ -251,7 +252,7 @@ static bool tell_info(take_t *t, const radio_info_t *is)
 /* The file itself, read here (far.c) and handed out frame by frame. CANT_PLAY, REFUSED: not like that */
 static fetch_t file_song(take_t *t, const radio_file_t *f)
 {
-    static radio_info_t is;
+    static radio_info_t is IN_PSRAM;
     media_info_t *const mi = &is.mi;
     const far_ask_t ask = { .id = f->id, .size = f->size, .go_on = go_on, .again = again_song, .arg = t };
     if (!s_buf) s_buf = heap_caps_malloc(MEDIA_FRAME_MAX, MALLOC_CAP_SPIRAM);
@@ -286,7 +287,7 @@ static fetch_t file_song(take_t *t, const radio_file_t *f)
 /* An MP3 the server makes of it while it sends it */
 static fetch_t made_song(take_t *t, const radio_file_t *f)
 {
-    static char url[AIR_URL];
+    static char url[AIR_URL] IN_PSRAM;
     const air_to_t to = { .ctx = t, .frame = on_song_frame, .title = on_no_title, .song = true };
     t->have_us = f->from_ms * 1000ull;
     t->begun = f->from_ms > 0;
@@ -349,7 +350,7 @@ static void radio_task(void *arg)
 {
     (void)arg;
     awake_t *up = NULL;
-    static char url[AIR_URL];
+    static char url[AIR_URL] IN_PSRAM;
     for (uint32_t done = 0;;) {
         const uint32_t tune = s_tune;
         if (tune == done || !s_on) { awake_keep(&up, "radio", false); done = tune; ulTaskNotifyTake(pdTRUE, portMAX_DELAY); continue; }

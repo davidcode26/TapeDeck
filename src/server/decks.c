@@ -1,4 +1,5 @@
 #include "server/decks.h"
+#include "app/psram.h"
 #include "board/board.h"
 #include "audiofiles/media_read.h"
 #include "radio/fetch.h"
@@ -47,7 +48,7 @@ static _Atomic(SemaphoreHandle_t) s_lock;             /* everything down to s_lo
 static group_peer_t  s_peer[GROUP_MOST];
 static _Atomic int   s_n;
 static char          s_pass[OWN_PASS];
-static have_t        s_have[KEEP];
+static have_t        s_have[KEEP] IN_PSRAM;
 static char          s_want[2][SONG_ID_TEXT];
 static uint32_t      s_used;
 static _Atomic int64_t s_looked;             /* when it did last */
@@ -125,7 +126,7 @@ static const char *end_of(uint8_t format)
 #define HEAD    "#Tape Deck, songs of another one"
 #define LINE    900
 #define SYNC    TD_ROOT "/Sync"
-static char s_dev[LIB_DECKS][40];            /* the asking task's: whose lists there are. Song's mtime: the place here, from 1 */
+static char s_dev[LIB_DECKS][40] IN_PSRAM;            /* the asking task's: whose lists there are. Song's mtime: the place here, from 1 */
 static _Atomic uint32_t s_there;             /* a bit for each: it is here now */
 static atomic_bool s_loaded, s_expect, s_told;
 

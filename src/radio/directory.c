@@ -1,4 +1,5 @@
 #include "radio/directory.h"
+#include "app/psram.h"
 #include "webtext/webtext.h"
 #include "radio/fetch.h"
 #include "app/app_events.h"
@@ -55,7 +56,7 @@ static void on_body(void *ctx, const uint8_t *d, size_t n) { web_json_feed(&((jo
 /* one question to its end; FETCH_OK: the answer is in the work space */
 static fetch_t ask(air_t *a, job_t *j, const dir_where_t *w, int *n)
 {
-    static char url[600];                    /* this task's */
+    static char url[600] IN_PSRAM;                    /* this task's */
     const air_to_t to = { .ctx = j, .body = on_body };
     fetch_t r;
     if (j->what == DIR_STATIONS) {

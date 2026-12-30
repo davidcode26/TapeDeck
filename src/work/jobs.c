@@ -1,4 +1,5 @@
 #include "work/jobs.h"
+#include "app/psram.h"
 #include "app/awake.h"
 #include "app/app_state.h"
 #include "app/disk.h"
@@ -346,7 +347,7 @@ static void set_done(uint32_t id, job_state_t st, rn_result_t err, bool deleted)
 
 static void run(const job_t *job)
 {
-    static job_t j;                                          /* a copy: the list may move while we work */
+    static job_t j IN_PSRAM;                                          /* a copy: the list may move while we work */
     j = *job;
     s_running = j.id;
     s_cancel = false;
@@ -456,7 +457,7 @@ static bool drop_list(const char *file)
 typedef enum { DEL_DONE, DEL_NOW, DEL_LATER, DEL_FAILED } del_t;
 static del_t delete_some(uint32_t i)
 {
-    static job_t j;                                          /* a copy, as in run */
+    static job_t j IN_PSRAM;                                          /* a copy, as in run */
     j = s_jobs[i];
     char **p;
     const uint32_t n = doomed(&j, &p), some = n < DELETE_AT_ONCE ? n : DELETE_AT_ONCE;
@@ -498,7 +499,7 @@ static TickType_t deletes(void)
         if (r == DEL_NOW) wait = 0;
         else if (r == DEL_LATER && wait) wait = pdMS_TO_TICKS(LABEL_AGAIN_MS);
         else if (r == DEL_FAILED) {
-            static job_t j;
+            static job_t j IN_PSRAM;
             j = s_jobs[i];
             ESP_LOGE(TAG, "%s can't be deleted", j.src);
             char **p;                                        /* the tape stays off, its songs come back; RETRY finds them in the list */
@@ -520,7 +521,7 @@ static bool labels(void)
     const bool taping = st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio();
     bool left = false;
     for (uint32_t i = 0; i < s_n;) {
-        static job_t j;                                      /* a copy, as in run */
+        static job_t j IN_PSRAM;                                      /* a copy, as in run */
         j = s_jobs[i];
         if (j.kind != JOB_LABEL || j.state != JOB_WAITING) { i++; continue; }
         const char *place = j.dst + strlen(j.dst) + 1;

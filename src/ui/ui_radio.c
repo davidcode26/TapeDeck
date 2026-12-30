@@ -1,4 +1,5 @@
 #include "ui/ui_radio.h"
+#include "app/psram.h"
 #include "ui/ui_dial.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
@@ -35,16 +36,16 @@ static struct {
     see_t       see;
     int         was;                         /* the Wi-Fi as it was shown */
     int         sure;                        /* remove this one? asked once; -1: none */
-} r;
+} r IN_PSRAM;
 static enum { NET_UNSURE, NET_THERE, NET_NOT_THERE } _Atomic s_net;    /* what the hold was told last */
-static station_t s_st;                       /* under the display lock */
+static station_t s_st IN_PSRAM;                       /* under the display lock */
 
 static dir_list_t shown_list(void) { return r.see == SEE_COUNTRIES ? DIR_COUNTRIES : r.see == SEE_STATES ? DIR_STATES : DIR_STATIONS; }
 static bool areas(void) { return r.see == SEE_COUNTRIES || r.see == SEE_STATES; }
 static bool get(int i, station_t *s) { return r.see == SEE_SAVED ? saved_get(i, s) : dir_station(i, s); }
 static bool on_air(const station_t *s)
 {
-    static station_t now;
+    static station_t now IN_PSRAM;
     if (radio_state() == RADIO_OFF || radio_is_song()) return false;
     radio_station(&now);
     return station_same(&now, s);

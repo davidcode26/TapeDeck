@@ -1,4 +1,5 @@
 #include "ui/ui_details.h"
+#include "app/psram.h"
 #include "ui/ui.h"
 #include "ui/ui_delete.h"
 #include "ui/ui_name.h"
@@ -36,7 +37,7 @@ static struct {
     uint32_t    id;
     lib_track_t t;
     int         y;
-} s;
+} s IN_PSRAM;
 
 bool ui_details_shown(void) { return s.over != NULL; }
 
