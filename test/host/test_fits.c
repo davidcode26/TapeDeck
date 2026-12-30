@@ -23,7 +23,10 @@ uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { for (i
 const char *library_text(uint32_t id, lib_text_t what) { return what == LIB_GENRE && s_genre[id - 99] ? s_genre[id - 99] : ""; }
 uint64_t library_song_key(uint32_t id) { return file_of((int)id - 99); }                       /* one file each */
 static uint64_t s_was, s_is; uint64_t library_song_now(uint64_t key) { return key == s_was ? s_is : key; }      /* two that turned out to be one */
-uint32_t library_of_file(uint64_t file) { for (int k = 1; k <= s_songs; k++) if (file_of(k) == file) return s_gone[k] ? LIB_NONE : (uint32_t)k + 99; return LIB_NONE; }
+/* and those that another deck of the group has: files LENT + 1 … LENT + s_lent */
+enum { LENT = 5000 }; static int s_lent;
+uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { const int k = from < LENT + 100 ? LENT + 1 : (int)from - 99; if (k > LENT + s_lent) return LIB_NONE; *file = file_of(k); *ms = 200000 + (uint32_t)k; return (uint32_t)k + 99; }
+uint32_t library_of_file(uint64_t file) { for (int k = 1; k <= LENT + s_lent; k++) if ((k <= s_songs || k > LENT) && file_of(k) == file) return s_gone[k] ? LIB_NONE : (uint32_t)k + 99; return LIB_NONE; }
 void library_of_files(const uint64_t *f, uint32_t n, uint32_t *id) { for (uint32_t i = 0; i < n; i++) { OK(!i || f[i] >= f[i - 1]); id[i] = library_of_file(f[i]); } }
 
 static uint32_t s_seed = 5; static float chance(void) { s_seed = s_seed * 1664525u + 1013904223u; return (float)(s_seed >> 8) / 8388608.f - 1; }
@@ -103,5 +106,9 @@ int main(int argc, char **argv)
     s_songs = 3600; hear(3041, 3600); OK(fits_update(on, NULL) && fits_count() == 3599 && size_of(at(0, "/Tables/fits.grid")) > big && size_of(at(0, "/Tables/fits-new.grid")) < 0 && !among(s_sad, 13));
     /* damaged, or gone: made again */
     scribble(at(0, "/Tables/fits.grid"), 3, "????", 4); OK(!fits_find(&s_sad, 1, &all)); OK(fits_update(on, NULL) && among(s_sad, 23)); remove(at(0, "/Tables/fits.grid")); OK(fits_update(on, NULL) && among(s_sad, 23) && fits_count() == 3599);
+    /* the songs of another deck of the group are in the tables as well, once they have a record; and out of them when that deck's songs are gone */
+    s_lent = 20; OK(fits_update(on, NULL) && fits_count() == 3599 && !among(s_sad, LENT + 3)); hear(LENT + 1, LENT + 20);
+    OK(fits_update(on, NULL) && fits_count() == 3619 && among(s_sad, LENT + 3) && among(s_bells, LENT + 7) && !among(s_sad, LENT + 4) && among(s_sad, 23));
+    s_lent = 0; OK(fits_update(on, NULL) && fits_count() == 3599 && !among(s_sad, LENT + 3) && among(s_sad, 23));
     sounds_close(); printf("fits: OK\n"); return 0;
 }
