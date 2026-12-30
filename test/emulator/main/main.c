@@ -207,8 +207,9 @@ typedef struct { int core; uint8_t *print[2]; int blocks; float fit[2]; long at;
 static void sl_task(void *arg)
 {
     sl_run_t *r = arg;
-    const slices_plan_t plan = slices_plan(170);             /* a wave slice 40 Hz wide and a level slice */
-    const size_t R = slices_record(plan), B = slices_block(plan);
+    slices_plan_t plan;
+    CHECK(slices_plan(&plan, SLICES_CONFIRM_WIDTH, 90));      /* the wide slice, every fourth sample of it */
+    const size_t B = slices_record(plan);
     static int16_t piece[2000];
     r->sums = slices_sums();
     int64_t t0 = esp_timer_get_time();
@@ -234,20 +235,14 @@ static void sl_task(void *arg)
         for (uint32_t k = 0; k < 2000; k++) piece[k] = (int16_t)(sl_sample(1, SL_FROM + i + k) + (int)(sl_mix(99, i + k) % 8001) - 4000);
         slices_heard_put(h, piece, 2000);
     }
-    uint8_t *first = malloc(R * (size_t)r->blocks), *rest = malloc((B - R) * (size_t)r->blocks);
-    CHECK(first && rest);
     t0 = esp_timer_get_time();
-    for (int song = 0; song < 2; song++) {
-        for (int b = 0; b < r->blocks; b++) { memcpy(first + R * (size_t)b, r->print[song] + B * (size_t)b, R); memcpy(rest + (B - R) * (size_t)b, r->print[song] + B * (size_t)b + R, B - R); }
-        r->fit[song] = slices_fit(h, first, rest, r->blocks, song ? NULL : &r->at);
-    }
+    for (int song = 0; song < 2; song++) r->fit[song] = slices_fit(h, r->print[song], r->blocks, song ? NULL : &r->at);
     r->fit_us = esp_timer_get_time() - t0;
-    free(first); free(rest);
     slices_heard_destroy(h);
-    /* a scan: prints of one thin slice of both songs, their blocks in the order of their places, signs laid on signs */
+    /* a scan: the narrow slice of both songs, every second sample of it, their blocks in the order of their places, signs laid on signs */
     {
         slices_plan_t thin;
-        CHECK(slices_plan_make(&thin, 400, 1, 0));
+        CHECK(slices_plan_make(&thin, SLICES_SCAN_WIDTH, 2));
         const size_t T = slices_record(thin);
         enum { ROWS_MOST = 2 * (SL_SECS / SLICES_BLOCK + 1) };
         struct { int song, block, hz; } row[ROWS_MOST], swap;
@@ -263,6 +258,7 @@ static void sl_task(void *arg)
                 const int16_t *q = piece; size_t left = 2000;
                 while (slices_put(s, &q, &left, recs + T * (size_t)rows)) { row[rows] = (typeof(row[0])){ (int)song, b++, slices_hz(recs + T * (size_t)rows) }; rows++; }
             }
+            while (slices_end(s, recs + T * (size_t)rows)) { row[rows] = (typeof(row[0])){ (int)song, b++, slices_hz(recs + T * (size_t)rows) }; rows++; }
             slices_destroy(s);
         }
         int order[ROWS_MOST];
@@ -292,22 +288,23 @@ static void sl_task(void *arg)
 static void slices(void)
 {
     static sl_run_t run[2];
-    const slices_plan_t plan = slices_plan(170);
+    slices_plan_t plan;
+    CHECK(slices_plan(&plan, SLICES_CONFIRM_WIDTH, 90));
     for (int core = 0; core < 2; core++) {
         run[core].core = core; run[core].back = xTaskGetCurrentTaskHandle();
         CHECK(xTaskCreatePinnedToCore(sl_task, "slices", 16384, &run[core], 5, NULL, core) == pdPASS);
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        printf("slices on core %d, adding up with %s: 2 prints of %d s made in %lld ms, 10 s found in them in %lld ms; like its own song %.1f at %ld, like the other %.1f\n",
+        printf("slices on core %d, adding up with %s: 2 prints of %d s made in %lld ms, 10 s found in them in %lld ms; like its own song %.1f, now at %ld, like the other %.1f\n",
                core, run[core].sums == 2 ? "SIMD" : "plain C", SL_SECS, (long long)(run[core].made_us / 1000), (long long)(run[core].fit_us / 1000),
                (double)run[core].fit[0], run[core].at, (double)run[core].fit[1]);
-        CHECK(run[core].fit[0] > 1.5f * run[core].fit[1] && labs(run[core].at - SL_FROM) <= 2 * plan.every);
-        /* the scan heard a second more, and tells where its last 10 seconds began */
-        printf("slices on core %d: a scan of %d s of thin prints with signs in %lld ms; like its own song %.1f at %ld\n", core, 2 * SL_SECS, (long long)(run[core].scan_us / 1000), (double)run[core].scan_like, run[core].scan_at);
-        CHECK(run[core].scan_song == 0 && labs(run[core].scan_at - (SL_FROM + 8000 - 8 * 400)) <= 2 * 400);
+        CHECK(run[core].fit[0] > 1.5f * run[core].fit[1] && labs(run[core].at - SL_FROM - SL_HEARD * 8000) <= 2 * plan.every);
+        /* the scan heard a second more */
+        printf("slices on core %d: a scan of %d s of thin prints with signs in %lld ms; like its own song %.1f, now at %ld\n", core, 2 * SL_SECS, (long long)(run[core].scan_us / 1000), (double)run[core].scan_like, run[core].scan_at);
+        CHECK(run[core].scan_song == 0 && labs(run[core].scan_at - SL_FROM - (SL_HEARD + 1) * 8000) <= 2 * 400);
     }
     CHECK(run[0].sums == 0 && run[1].sums == 2);             /* the SIMD is used, and gave what plain C gives when it was tried */
     for (int song = 0; song < 2; song++) {
-        CHECK(!memcmp(run[0].print[song], run[1].print[song], slices_block(plan) * (size_t)run[0].blocks));
+        CHECK(!memcmp(run[0].print[song], run[1].print[song], slices_record(plan) * (size_t)run[0].blocks));
         CHECK(run[0].fit[song] == run[1].fit[song]);
         free(run[0].print[song]); free(run[1].print[song]);
     }
