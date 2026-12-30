@@ -239,10 +239,10 @@ static void sl_task(void *arg)
     for (int song = 0; song < 2; song++) r->fit[song] = slices_fit(h, r->print[song], r->blocks, song ? NULL : &r->at);
     r->fit_us = esp_timer_get_time() - t0;
     slices_heard_destroy(h);
-    /* a scan: the narrow slice of both songs, every second sample of it, their blocks in the order of their places, signs laid on signs */
+    /* a scan: the narrow slice of both songs, their blocks in the order of their places, signs laid on signs */
     {
         slices_plan_t thin;
-        CHECK(slices_plan_make(&thin, SLICES_SCAN_WIDTH, 2));
+        CHECK(slices_plan_make(&thin, SLICES_SCAN_WIDTH, 1));
         const size_t T = slices_record(thin);
         enum { ROWS_MOST = 2 * (SL_SECS / SLICES_BLOCK + 1) };
         struct { int song, block, hz; } row[ROWS_MOST], swap;
