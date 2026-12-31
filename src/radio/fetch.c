@@ -65,10 +65,18 @@ static esp_tls_t *connect_to(char req[REQ], const char *url, const air_to_t *to,
     uint16_t port;
     const char *path;
     if (!web_url_split(url, &tls, host, sizeof host, &port, &path)) return NULL;
+#ifdef TD_NO_HTTPS                          /* the boards (src/CMakeLists.txt): a secure connection takes tens of KB of the chip's own memory */
+    if (tls) { ESP_LOGW(TAG, "no https on this deck: %s", host); return NULL; }
+#endif
     const int more = to->post ? (int)strlen(to->post) : 0, n = more ? air_post(req, REQ, host, port, tls, path, to->action, (size_t)more) : air_request(req, REQ, host, port, tls, path, titles, from);
     esp_tls_t *t = n ? esp_tls_init() : NULL;
     if (!t) return NULL;
-    const esp_tls_cfg_t cfg = { .crt_bundle_attach = esp_crt_bundle_attach, .is_plain_tcp = !tls, .non_block = true, .timeout_ms = (int)(TCP_US / 1000) };
+#ifdef TD_NO_HTTPS
+    const esp_tls_cfg_t cfg = { .is_plain_tcp = true,
+#else
+    const esp_tls_cfg_t cfg = { .crt_bundle_attach = esp_crt_bundle_attach, .is_plain_tcp = !tls,
+#endif
+ .non_block = true, .timeout_ms = (int)(TCP_US / 1000) };
     const int64_t t0 = esp_timer_get_time();
     const char *why = "no answer";
     int up = 0, sent = 0;

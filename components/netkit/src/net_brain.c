@@ -57,7 +57,7 @@ bool net_book_ok(const net_book_t *k)
 }
 
 static bool any(const net_brain_t *b) { return b->book.n || b->group.ssid[0]; }
-bool nb_wants(const net_brain_t *b) { return !b->broken && (b->own || (b->on && (b->look || b->has_next || b->now_new || (b->need && any(b))))); }
+bool nb_wants(const net_brain_t *b) { return !b->broken && (b->own || (b->on && (b->look || b->has_next || b->now_new || (b->need && (any(b) || b->spare.ssid[0]))))); }
 
 /* whoever changes one of these gives a driver that wouldn't start another chance */
 void nb_on(net_brain_t *b, bool on)
@@ -74,8 +74,14 @@ void nb_group(net_brain_t *b, const net_saved_t *s)
     b->own = false;
     if (s) b->group = *s; else memset(&b->group, 0, sizeof b->group);
 }
+void nb_spare(net_brain_t *b, const net_saved_t *s)
+{
+    if (s) b->spare = *s; else memset(&b->spare, 0, sizeof b->spare);
+    if (!s && b->alone) b->own = b->alone = false;
+}
 void nb_own(net_brain_t *b, bool own)
 {
+    b->alone = false;
     own = own && b->group.ssid[0];
     if (own && !b->own) { b->broken = false; b->trouble = NET_FINE; b->has_next = b->now_new = false; }
     b->own = own;
@@ -104,7 +110,7 @@ bool nb_join(net_brain_t *b, const char *ssid, const char *pass, bool hidden)
         b->next.hidden = hidden;
     }
     b->has_next = true;
-    b->own = false;
+    b->own = b->alone = false;
     b->trouble = NET_FINE;
     return true;
 }
@@ -195,7 +201,7 @@ void nb_address(net_brain_t *b)
 
 void nb_broken(net_brain_t *b)
 {
-    b->up = b->own = false;
+    b->up = b->own = b->alone = false;
     b->phase = NP_IDLE;
     b->broken = true;
     b->trouble = NET_NO_MEMORY;
@@ -260,7 +266,7 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
 {
     if (b->up && b->phase == NP_OWN && !b->guests) {
         if (!b->timer) timer_at(b, now + OWN_MS);
-        else if (now >= b->at) b->own = false;
+        else if (now >= b->at) b->own = b->alone = false;       /* the spare one: it looks for the saved ones again, and comes back if none is there */
     }
     if (!nb_wants(b) || (b->up && b->own != (b->phase == NP_OWN))) {
         if (!b->up) return NA_NONE;
@@ -272,7 +278,7 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
         b->up = true;
         if (b->own) {
             b->phase = NP_OWN;
-            b->now = b->group;
+            b->now = b->alone ? b->spare : b->group;
             b->now_new = false;
             b->guests = 0;
             timer_at(b, now + OWN_MS);
@@ -319,6 +325,8 @@ net_act_t nb_next(net_brain_t *b, int64_t now)
         if (i == NET_SAVED) { b->tried_group = true; return join(b, &b->group, false, now); }
         if (i >= 0) { b->tried |= 1u << i; return join(b, &b->book.s[i], false, now); }
         if (b->tried || b->tried_group || !b->look) { b->again = now + pause_ms(b->rounds); if (b->rounds < 5) b->rounds++; }
+        /* looked, and nothing to join: its own network, so that somebody can get to it and say which one */
+        if (b->spare.ssid[0] && b->need && !b->look) { b->own = b->alone = true; b->round = false; return nb_next(b, now); }
     }
     b->round = false;
     if (!b->timer && b->look) timer_at(b, now + LOOK_MS);

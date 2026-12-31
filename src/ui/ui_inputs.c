@@ -1,3 +1,4 @@
+#ifndef TD_NO_DECK                          /* a board without the deck screen: see the header */
 #include "ui/ui_inputs.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -179,3 +180,4 @@ lv_obj_t *ui_inputs_create(void)
     v.timer = lv_timer_create(on_timer, 50, NULL);
     return v.scr;
 }
+#endif

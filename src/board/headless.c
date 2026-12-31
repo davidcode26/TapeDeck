@@ -5,6 +5,7 @@
 #include "app/app_events.h"
 #include "net/net_wifi.h"
 #include "esp_http_server.h"
+#include "board/usb_stick.h"
 #include "esp_heap_task_info.h"
 #include "minimdns/mdns_say.h"
 #include "freertos/idf_additions.h"
@@ -14,6 +15,7 @@
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "bt/bt_core.h"
 #include "esp_timer.h"
 #include <dirent.h>
 #include <errno.h>
@@ -170,6 +172,7 @@ static void line_in(char *l)
     }
     if (!strcmp(l, "shot")) { shot(); return; }
     if (!strcmp(l, "ip")) { where(); return; }
+    if (!strcmp(l, "stick")) { usb_stick_again(); vTaskDelay(pdMS_TO_TICKS(4000)); printf("TD OK stick %s\n", usb_stick_there() ? "there" : "none"); return; }
     if (!strncmp(l, "ls ", 3)) {                 /* what a folder of the stick holds: names, sizes, dates */
         DIR *d = opendir(l + 3);
         char p[400];
@@ -184,7 +187,24 @@ static void line_in(char *l)
         return;
     }
 #if CONFIG_HEAP_TASK_TRACKING                   /* a build for looking into the memory: which task has asked for how much */
-    if (!strcmp(l, "who")) { heap_caps_print_all_task_stat(stdout); printf("TD OK who\n"); return; }
+    if (!strcmp(l, "who")) {                    /* per task: the chip's own memory now and at its most, and PSRAM the same, in KB */
+        heap_all_tasks_stat_t all = { 0 };
+        if (heap_caps_alloc_all_task_stat_arrays(&all) == ESP_OK && heap_caps_get_all_task_stat(&all) == ESP_OK) {
+            for (size_t i = 0; i < all.task_count; i++) {
+                const task_stat_t *t = &all.stat_arr[i];
+                unsigned in = 0, in_most = 0, out = 0, out_most = 0;
+                for (size_t h = 0; h < t->heap_count; h++) {
+                    const heap_stat_t *x = &t->heap_stat[h];
+                    if (x->caps & MALLOC_CAP_SPIRAM) { out += (unsigned)x->current_usage; out_most += (unsigned)x->peak_usage; }
+                    else { in += (unsigned)x->current_usage; in_most += (unsigned)x->peak_usage; }
+                }
+                printf("WHO %-16s%s inside %4u most %4u   PSRAM %5u most %5u\n", t->name, t->is_alive ? " " : "x", in / 1024, in_most / 1024, out / 1024, out_most / 1024);
+            }
+        }
+        heap_caps_free_all_task_stat_arrays(&all);
+        printf("TD OK who\n");
+        return;
+    }
 #endif
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS      /* a build for looking into the speed: which task has had how much of the time since the start */
     if (!strcmp(l, "cpu")) {
@@ -194,6 +214,13 @@ static void line_in(char *l)
         return;
     }
 #endif
+    if (!strcmp(l, "unpair")) { printf("TD OK unpair %d\n", bt_core_forget_all()); return; }
+    if (!strncmp(l, "log ", 4)) {               /* how much one part of the log says: its name, then 0 (nothing) to 5 (all) */
+        char tag[24]; int lv;
+        if (sscanf(l + 4, "%23s %d", tag, &lv) == 2) esp_log_level_set(tag, (esp_log_level_t)lv);
+        printf("TD OK log %s\n", l + 4);
+        return;
+    }
     if (!strcmp(l, "mem")) { char m[160]; mem(m, sizeof m); printf("TD OK mem %s\n", m); return; }
     if (!strncmp(l, "forget ", 7)) { net_forget(l + 7); printf("TD OK forget %s\n", l + 7); return; }
     if (!strncmp(l, "wifi ", 5)) {              /* the name, a tab, the password; with no tab in it, a space parts them */
@@ -293,10 +320,15 @@ static const char k_page[] =
 "t.addEventListener('input',e=>{if(e.inputType&&e.inputType.startsWith('delete'))key(8);else if(e.inputType==='insertLineBreak')key(13);"
 "else for(const ch of(e.data||''))key(ch.codePointAt(0));t.value=' '});"
 /* a line to type into came up on the deck or went: the phone's keyboard with it, where the browser lets it come by itself; else the key */
-"function field(on){if(on===open)return;open=on;if(!phone)return;if(on){t.focus({preventScroll:true});kb.style.display=document.activeElement===t?'none':''}"
+/* Whether the keyboard really came is seen by the room it takes, not by where the focus is: an iPhone gives the unseen line the
+ * focus when the page asks for it outside a touch, and shows no keyboard; the key was hidden then, and nothing could be typed */
+"const vv=window.visualViewport,up=()=>vv?vv.height<innerHeight-120:document.activeElement===t;"
+"function key_or_not(){kb.style.display=open&&phone&&!up()?'':'none'}"
+"function field(on){if(on===open)return;open=on;if(!phone)return;if(on){t.focus({preventScroll:true});setTimeout(key_or_not,500)}"
 "else{t.blur();kb.style.display='none'}}"
-"kb.onclick=()=>{t.focus({preventScroll:true});kb.style.display='none'};"
-"t.onblur=()=>{if(open&&phone)kb.style.display=''};"
+"kb.onclick=()=>{t.blur();t.focus({preventScroll:true});setTimeout(key_or_not,500)};"
+"t.onblur=()=>setTimeout(key_or_not,300);"
+"if(vv)vv.addEventListener('resize',key_or_not);"
 "screen()"
 "</script>";
 
@@ -349,7 +381,7 @@ static esp_err_t frame_get(httpd_req_t *r)
 {
     static SemaphoreHandle_t one;
     static jpeg_encoder_handle_t enc;
-    static uint8_t *in, *out;
+    static uint8_t *out;
     static size_t out_most;
     static char num[12];
     if (!one) one = xSemaphoreCreateMutex();
@@ -374,22 +406,22 @@ static esp_err_t frame_get(httpd_req_t *r)
     xSemaphoreTake(one, portMAX_DELAY);
     if (!enc) {
         const jpeg_encode_engine_cfg_t eng = { .timeout_ms = 500 };
-        const jpeg_encode_memory_alloc_cfg_t in_cfg = { .buffer_direction = JPEG_ENC_ALLOC_INPUT_BUFFER }, out_cfg = { .buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER };
-        size_t n = 0;
-        if (!in) in = jpeg_alloc_encoder_mem(BYTES, &in_cfg, &n);
+        const jpeg_encode_memory_alloc_cfg_t out_cfg = { .buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER };
         if (!out) out = jpeg_alloc_encoder_mem(BYTES / 3, &out_cfg, &out_most);
-        if (!in || !out || jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) { enc = NULL; xSemaphoreGive(one); ESP_LOGE(TAG, "no JPEG encoder for the page"); return httpd_resp_send_500(r); }
+        if (!out || jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) { enc = NULL; xSemaphoreGive(one); ESP_LOGE(TAG, "no JPEG encoder for the page"); return httpd_resp_send_500(r); }
     }
     lvgl_port_lock(0);
     const int w = lv_display_get_horizontal_resolution(s_disp), h = lv_display_get_vertical_resolution(s_disp);
     lv_refr_now(s_disp);
     const uint32_t n = s_frames ? s_frames : 1;
-    memcpy(in, s_px, BYTES);
     const bool field = keys_in(lv_layer_top()) || keys_in(lv_screen_active());      /* a line to type into is up: a phone shows its keyboard */
     lvgl_port_unlock();
     const jpeg_encode_cfg_t cfg = { .height = (uint32_t)h, .width = (uint32_t)w, .src_type = JPEG_ENCODE_IN_FORMAT_RGB565, .sub_sample = JPEG_DOWN_SAMPLING_YUV420, .image_quality = 60 };
     uint32_t size = 0;
-    esp_err_t e = jpeg_encoder_process(enc, &cfg, in, BYTES, out, (uint32_t)out_most, &size);
+    /* Straight from what LVGL draws into, which is made the way the encoder wants its input (headless_start): no copy of
+     * 768 KB to keep and to make for every picture. LVGL may draw meanwhile, so a picture can be of two moments; the next
+     * one puts that right. */
+    esp_err_t e = jpeg_encoder_process(enc, &cfg, s_px, BYTES, out, (uint32_t)out_most, &size);
     if (e != ESP_OK) { xSemaphoreGive(one); ESP_LOGE(TAG, "JPEG of the screen: %s", esp_err_to_name(e)); return httpd_resp_send_500(r); }
     snprintf(num, sizeof num, "%u", (unsigned)n);
     httpd_resp_set_hdr(r, "X-N", num);
@@ -528,6 +560,10 @@ void headless_web_start(void)
     on_wifi(NULL, NULL, 0, NULL);
 }
 
+/* LVGL's time, read from the chip's clock when LVGL asks. The port's own way is a timer every 5 ms that takes a mutex the
+ * drawing task holds for as long as it handles a touch, a whole scroll's work: the timer's task (priority 22) waited for
+ * it, so the drawing task ran at 22 meanwhile, above the speaker's task, and the sound ran dry for 80 to 100 ms */
+static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 esp_err_t headless_start(void)
 {
     lvgl_port_cfg_t port = ESP_LVGL_PORT_INIT_CONFIG();
@@ -537,6 +573,9 @@ esp_err_t headless_start(void)
     if (!(s_px = heap_caps_aligned_calloc(128, 1, BYTES, MALLOC_CAP_SPIRAM))) return ESP_ERR_NO_MEM;
 
     lvgl_port_lock(0);
+    lvgl_port_stop();                           /* its timer; that switches LVGL's own timers off too */
+    lv_timer_enable(true);
+    lv_tick_set_cb(lvgl_ms);
     if ((s_disp = lv_display_create(W, H))) {
         lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
         lv_display_set_buffers(s_disp, s_px, NULL, BYTES, LV_DISPLAY_RENDER_MODE_DIRECT);     /* one picture that is always whole */

@@ -27,6 +27,7 @@ static const char *mac_icon(bool in, int i) { const mac_link_t l = mac_link(in, 
 #define C_NOTE     lv_color_hex(0xF7F1E1)      /* a paper note, as in the history */
 #define C_NOTE_INK lv_color_hex(0x2B2A33)
 
+#ifndef TD_FEW_SETTINGS                     /* the list of phones and speakers: see the header */
 static struct {
     lv_obj_t *over, *none;
     lv_obj_t *icon[UL_ROWS], *name[UL_ROWS], *what[UL_ROWS], *forget_l[UL_ROWS];
@@ -88,6 +89,7 @@ void ui_devices_open(lv_obj_t *screen)
     ui_devices_refresh();
 }
 
+#endif
 /* ---- the question about a new phone ---- */
 static lv_obj_t *s_ask;
 static uint8_t   s_who[6];
@@ -132,6 +134,7 @@ void ui_devices_ask(const td_peer_t *p)
     answer(note, 218, C_NOTE_INK, "ALLOW", (void *)1);
 }
 
+#ifndef TD_FEW_SETTINGS
 /* ---- what drops from the deck's top bar ---- */
 #define PICKS (KNOWN_EACH + 2)
 #define ROW   50
@@ -315,3 +318,5 @@ void ui_devices_drop_refresh(void)
     up_lit(s_pick.aut, s_pick.aut_l, app_settings()->mic_auto);
     if (!lv_obj_has_state(s_pick.fader, LV_STATE_PRESSED)) lv_slider_set_value(s_pick.fader, app_settings()->mic_level, LV_ANIM_OFF);
 }
+
+#endif

@@ -11,6 +11,7 @@
  *
  * Or it is a network itself, for the group's other devices where there is none (docs/SYNC.md, 5): instead of being on one, and until
  * it is switched off or nobody has been on it for a while. One that another deck of the group makes is joined like a saved one, after those.
+ * A deck may also make one when it has looked and can join nothing (nb_spare).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -55,6 +56,8 @@ typedef struct {
     net_saved_t group;                      /* the network that a deck of the group makes; "": in none */
     bool       tried_group;
     bool       own;                         /* this deck is to make it */
+    net_saved_t spare;                      /* the network this deck makes when it can join none; "": it makes none then */
+    bool       alone;                       /* own: the spare one, not the group's */
     uint8_t    guests;
     bool       save;                        /* the book has changed: write it down and clear this */
 } net_brain_t;
@@ -67,6 +70,9 @@ void nb_forget(net_brain_t *b, const char *ssid);
 
 void nb_group(net_brain_t *b, const net_saved_t *s);            /* what the group's network is called. NULL: no group */
 void nb_own(net_brain_t *b, bool own);                          /* make it, or stop that */
+void nb_spare(net_brain_t *b, const net_saved_t *s);            /* a network to make when none of the saved ones is there, so that the deck can
+                                                                 * still be reached: for one without a screen. Until nobody has been on it for a
+                                                                 * while, then it looks again. NULL: none */
 void nb_guests(net_brain_t *b, uint8_t n);                      /* so many are on it */
 
 void nb_scanned(net_brain_t *b, const net_t *seen, int n);      /* n < 0: the scan failed */

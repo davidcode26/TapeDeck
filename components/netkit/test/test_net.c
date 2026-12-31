@@ -32,7 +32,7 @@ static void act(net_brain_t *b)
         if (a == NA_NONE) break;
         switch (a) {
         case NA_START: CHECK(!up); up = true; starts++; break;
-        case NA_START_OWN: CHECK(!up && b->own && !strcmp(b->now.ssid, "Tape Deck 1234")); up = own = true; owns++; break;
+        case NA_START_OWN: CHECK(!up && b->own && !strcmp(b->now.ssid, b->alone ? "Tape Deck" : "Tape Deck 1234")); up = own = true; owns++; break;
         case NA_STOP:  CHECK(up); own = up = scanning = joining = joined = false; break;
         case NA_SCAN:  CHECK(up && !own && !scanning && !joining); scanning = true; scan_done = now + 3000; scans++; break;
         case NA_JOIN:  CHECK(up && !own && !scanning && !joining && !joined); joining = true; join_done = now + 4000; joins++; snprintf(with, sizeof with, "%s", b->now.ssid); break;
@@ -164,6 +164,38 @@ static void own_net(void)
     n_air = 0;
 }
 
+/* the network a deck without a screen makes when it can join none */
+static void spare_net(void)
+{
+    static net_brain_t b;
+    const char *ssid;
+    memset(&b, 0, sizeof b);
+    n_air = owns = joins = 0;
+    up = own = joined = joining = scanning = false;
+    nb_on(&b, true);
+    nb_spare(&b, &(net_saved_t){ .ssid = "Tape Deck" });
+    run(&b, 60); CHECK(!up);                                                   /* nobody needs a network: none is made */
+    /* none saved, somebody needs one: it looks once, then makes its own, an open one */
+    nb_need(&b, true, false); run(&b, 30);
+    CHECK(own && b.alone && !b.now.pass[0] && nb_state(&b) == NET_ONLINE && (nb_asked(&b, &ssid), !strcmp(ssid, "Tape Deck")));
+    /* with somebody on it, it stays; ten minutes after the last has left it looks again, and comes back */
+    nb_guests(&b, 1); run(&b, 3000); CHECK(own); nb_guests(&b, 0);
+    const int before = owns; run(&b, 700); CHECK(own && owns == before + 1);
+    /* a network named over it is joined, and saved; the deck's own is over */
+    ap("Home", -50, NET_LOCKED, "passpass");
+    nb_join(&b, "Home", "passpass", true); run(&b, 30); CHECK(!own && joined && !strcmp(with, "Home") && b.book.n == 1);
+    /* that one gone: its own again; back, and the ten minutes over: joined again */
+    n_air = 0; joined = false; nb_lost(&b, NET_FAILED); run(&b, 60); CHECK(own && !joined);
+    ap("Home", -50, NET_LOCKED, "passpass"); run(&b, 700); CHECK(!own && joined);
+    /* a wrong password: back to its own, and nothing is saved */
+    memset(&b, 0, sizeof b); up = own = joined = joining = scanning = false;
+    nb_on(&b, true); nb_spare(&b, &(net_saved_t){ .ssid = "Tape Deck" }); nb_need(&b, true, false); run(&b, 30); CHECK(own);
+    nb_join(&b, "Home", "wrongwrong", true); run(&b, 120); CHECK(own && !joined && !b.book.n);
+    /* no spare any more: it stops */
+    nb_spare(&b, NULL); run(&b, 5); CHECK(!up);
+    n_air = 0;
+}
+
 int main(void)
 {
     CHECK(!net_pass_ok("1234567") && net_pass_ok("12345678") && !net_pass_ok("") );
@@ -241,6 +273,7 @@ int main(void)
     }
     nb_need(&b, false, false); nb_on(&b, true); nb_group(&b, NULL); run(&b, 300); CHECK(!up);
     own_net();
+    spare_net();
     holds();
 
     puts("wifi OK");

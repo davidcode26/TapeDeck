@@ -55,6 +55,7 @@ esp_err_t esp_timer_stop(esp_timer_handle_t h);
 #define MALLOC_CAP_8BIT 0
 #define MALLOC_CAP_INTERNAL 0
 #define heap_caps_get_free_size(c) ((size_t)256 * 1024)
+#define heap_caps_get_largest_free_block(c) heap_caps_get_free_size(c)
 #include <time.h>
 static inline TickType_t xTaskGetTickCount(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (TickType_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 typedef struct { void (*fn)(void *); void *arg; } fake_task_t;

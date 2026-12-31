@@ -100,7 +100,7 @@ static esp_err_t be_a_net(const net_saved_t *s)
 #ifndef __APPLE__
     static bool s_ap;
     if (!s_ap && !(s_ap = esp_netif_create_default_wifi_ap() != NULL)) return ESP_ERR_NO_MEM;
-    wifi_config_t c = { .ap = { .ssid_len = (uint8_t)strlen(s->ssid), .channel = 6, .authmode = WIFI_AUTH_WPA2_PSK, .max_connection = 8, .beacon_interval = 100, .pmf_cfg.capable = true } };
+    wifi_config_t c = { .ap = { .ssid_len = (uint8_t)strlen(s->ssid), .channel = 6, .authmode = s->pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,     /* no password: an open one */ .max_connection = 8, .beacon_interval = 100, .pmf_cfg.capable = true } };
     memcpy(c.ap.ssid, s->ssid, strnlen(s->ssid, sizeof c.ap.ssid));
     memcpy(c.ap.password, s->pass, strnlen(s->pass, sizeof c.ap.password));
     esp_err_t e = esp_wifi_set_mode(WIFI_MODE_AP);
@@ -261,7 +261,9 @@ static void act(net_act_t a, const net_saved_t *to)
     case NA_START:
     case NA_START_OWN:
         awake_keep(&s_awake, "Wi-Fi", true);
+        if (a == NA_START_OWN) ESP_LOGI(TAG, "no network to join: making one, \"%s\"", to->ssid);
         if ((e = start_radio(a == NA_START_OWN ? to : NULL)) == ESP_OK) return;
+        if (a == NA_START_OWN) ESP_LOGE(TAG, "its own network didn't start: %s, %u KB of the chip's own memory free", esp_err_to_name(e), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
         lock();
         nb_broken(s_brain);
         unlock();
@@ -276,6 +278,7 @@ static void act(net_act_t a, const net_saved_t *to)
         if ((e = esp_wifi_scan_start(NULL, false)) != ESP_OK) { lock(); nb_scanned(s_brain, NULL, -1); unlock(); }
         break;
     case NA_JOIN:
+        ESP_LOGI(TAG, "joining \"%s\"", to->ssid);
         if ((e = join_net(to)) != ESP_OK) { lock(); nb_lost(s_brain, NET_FAILED); unlock(); }
         break;
     case NA_LEAVE:
@@ -330,6 +333,10 @@ void net_init(void)
     s_brain->on = true;
     s_brain->book = (net_book_t){ .n = 1, .s = { { .ssid = TD_NET } } };
 #endif
+#ifdef TD_HEADLESS                           /* a board without a screen: with no network it can join, nobody could get to its page to say
+                                             * which one. So it makes one itself then, open, and its page is at http://192.168.4.1/ */
+    nb_spare(s_brain, &(net_saved_t){ .ssid = "Tape Deck" });
+#endif
     if (xTaskCreatePinnedToCore(wifi_task, "net", 5120, NULL, 4, NULL, 0) != pdPASS) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); }
 }
 
@@ -370,6 +377,7 @@ bool net_known(void)
 void net_switch(bool on) { TELL(nb_on(s_brain, on); s_brain->save = true); }
 void net_join(const char *ssid, const char *pass, bool hidden) { TELL(nb_join(s_brain, ssid, pass, hidden)); }
 void net_forget(const char *ssid) { TELL(nb_forget(s_brain, ssid)); }
+void net_forget_all(void) { TELL(for (int i = 0; i < NET_SAVED && s_brain->book.n; i++) nb_forget(s_brain, s_brain->book.s[0].ssid)); }
 
 void net_group(const char *ssid, const char *pass)
 {

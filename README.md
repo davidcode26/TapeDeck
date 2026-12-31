@@ -20,6 +20,7 @@
 
 Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
 Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
+Bringing it up on hardware has started: a smaller deck runs on the Espressif **ESP32-S31-Function-CoreBoard-1**, which has no display, so its screen is a web page ([what it does, and how to try it](#on-a-real-esp32-s31-the-function-coreboard-1)).
 Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16, a knob with a display.
 
 **Tape Deck is a Mac app, too**, no board needed: the same screens and the same code in a window, with the Mac's
@@ -69,19 +70,103 @@ None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
 | One of these boards | Both have the same module and an 800 × 480 touch LCD. |
 | · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
 | · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
+| · **Espressif ESP32-S31-Function-CoreBoard-1** | Same module, but no display and no card slot: its screen is a web page, a USB memory stick is its card. **The board the firmware runs on today**, as a smaller deck: [what it does and how to try it](#on-a-real-esp32-s31-the-function-coreboard-1). |
 | · Planned: [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) and the [**ESP32-S31-NRV16 knob board**](https://www.aliexpress.us/item/3256813478020992.html), named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), with a round 1.8" touch display in a knob | Both are ordered. The firmware doesn't support them yet. |
 | microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
 | USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
 | USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
 | Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
 
-> ### Tested on the Mac, the iPhone and in an emulator; real boards are next
+> ### Hardware bring-up has started
 > Tape Deck is in daily use as a [Mac](#the-deck-on-a-mac) and an iPhone app. Both run the deck's own code, so nearly all of it is tried
 > there every day: the screens, playing, recording, the library, sharing between Tape Decks and recognizing music.
-> The firmware for the boards builds for both of them and runs in an ESP32-S31 emulator, and the automatic tests go over the code with every change.
 >
-> **It hasn't run on a real board yet**; the first ones have been ordered. Display, touch, sound, Bluetooth and speed
-> on the real chip still have to prove themselves there, so expect a few bugs at first. Reports and fixes are welcome.
+> Since the end of December 2026 the firmware also runs on a real ESP32-S31, the Function-CoreBoard-1. It plays from its library, records
+> what a phone plays and plays to a Bluetooth speaker. It is a smaller deck than the one in the pictures above:
+> [what fits on the chip so far](#on-a-real-esp32-s31-the-function-coreboard-1), and how to try it.
+>
+> The two boards with a display build but are still on their way, so display and touch on the real thing come next. Reports and fixes are welcome.
+
+## On a real ESP32-S31: the Function-CoreBoard-1
+
+This is where the firmware is being brought up. Everything found on the way, with figures, is in [docs/BRINGUP.md](docs/BRINGUP.md).
+
+### The board
+
+The **Espressif ESP32-S31-Function-CoreBoard-1** is a bare development board for the ESP32-S31-WROOM-3 module:
+
+| | |
+|---|---|
+| Chip | ESP32-S31: two RISC-V cores, 512 KB of internal RAM, 16 MB of PSRAM, 16 MB of flash, Wi-Fi, Bluetooth Classic and LE |
+| Sound | ES8311 codec, an NS4150B amplifier for a small speaker, one microphone (far too quiet as the board comes, probably not powered) |
+| USB | A Type-A host socket, limited to 0.5 A: the memory stick goes here. A Type-C socket for flashing and the console |
+| Others | An RGB LED, the BOOT button, Ethernet (not used) |
+| Missing | Display, touch, card slot, clock chip, battery |
+
+So the deck does without them. Its screen, 480 × 800 and upright, is served as a web page over Wi-Fi that takes taps, scrolling and typing. A USB memory
+stick stands in for the card. The time comes from the network, once a time zone is picked.
+
+### What this deck does, and what it leaves out
+
+The chip's 512 KB of internal memory is the tight spot: Bluetooth and Wi-Fi together take most of it. So the board builds are a subset, each part
+left out behind a switch in [src/CMakeLists.txt](src/CMakeLists.txt). The Mac and iPhone apps keep everything.
+
+| It does | |
+|---|---|
+| The library | Your songs from the stick, with covers. Filters by artist, album, year, sound and the rest; best matches first; newest first |
+| Playing | MP3, AAC, Apple Lossless, Opus, Vorbis, FLAC, WAV and AIFF, through the board's speaker or a Bluetooth speaker. Lyrics that are in the files or beside them, in time with the song |
+| Recording from a phone | The deck is a Bluetooth speaker to the phone, calls the phone by itself, and writes each song as it arrives, untouched, with its title, artist and cover. You hear it on the board's speaker meanwhile, and the phone's volume keys set the level |
+| A Tape Deck group | Joining your other Tape Decks over Wi-Fi to share the library and play their songs. Built, not tried on the board yet |
+
+| Left out on the boards | Switch |
+|---|---|
+| Internet radio and recording it; HTTPS altogether | `TD_NO_RADIO`, `TD_NO_HTTPS` |
+| Looking up lyrics and covers on the internet | `TD_NO_LYRICS_FIND`, `TD_NO_COVER_FIND` |
+| The ear (what is playing in the room?) and making audio prints | `TD_NO_EAR`, `TD_NO_PRINTS` |
+| The workbench | `TD_NO_WORKBENCH` |
+| The deck screen with the cassette, the case, the history screen, the greeting at the start | `TD_NO_DECK`, `TD_NO_BOOT_SCREEN` |
+| Most settings, music servers in the house, DLNA | `TD_FEW_SETTINGS`, `TD_NO_DLNA` |
+| USB microphones and USB speakers | `TD_NO_USB_SOUND` |
+| New firmware over the network | `TD_NO_UPDATE` |
+
+It starts on the library. The gear at the top opens what is left of the settings: the Tape Deck group, Wi-Fi, the clock and the time zone.
+
+### Flash it and try it
+
+You need the board, a USB-C cable that carries data, a USB memory stick (FAT32 or exFAT), a small speaker on the board's speaker connector, and a
+Wi-Fi network. [Set up once](#set-up-once) first; the commands below are for the **PlatformIO Core CLI** terminal, in the project's folder.
+
+1. **Put songs on the stick**, on a computer: into a folder `TapeDeck/Library/`, in any folders you like. [Which files, and how they are sorted](docs/MANUAL.md#your-own-music).
+2. **Flash.** Connect the board's USB-C socket to the computer. The first build takes a long while, and the flashing itself three to four minutes.
+   ```bash
+   pio run -e coreboard1 -t upload
+   ```
+3. **Get to its screen.** A deck that can join no Wi-Fi network makes one itself: open, called **Tape Deck**. Give it a minute after flashing, join that
+   network with a computer or a phone, and open `http://192.168.4.1/`. That page is the deck's screen: it takes taps, scrolling and typing.
+4. **Tell it your Wi-Fi.** Tap the gear, then **Wi-Fi**, then **Another network**, and type your network's name and password. The deck leaves its own
+   network and joins yours, so join yours again as well. It keeps the network in its own flash; nothing is written into the source. If it can't
+   join, its own network comes back after a short while.
+
+   Or over the USB cable, with [tools/headless/deck.py](tools/headless/deck.py) and PlatformIO's Python (on Windows `%USERPROFILE%\.platformio\penv\Scripts\python.exe`, and add `--port` and the port's name):
+   ```bash
+   ~/.platformio/penv/bin/python tools/headless/deck.py wifi "My Network" "its password"
+   ```
+5. **Open its screen on your network:** `http://tapedeck.local/` in a browser. If that name isn't found, this says the address:
+   ```bash
+   ~/.platformio/penv/bin/python tools/headless/deck.py ip
+   ```
+6. **Plug in the stick.** The deck reads it in the background; songs appear in the library as it finds them. The round key in front of a song or an album plays it.
+7. **Record from your phone.** Tap the line with the song's name at the bottom, then **Record from Bluetooth**. The LED blinks blue. Pick **Tape Deck** in the
+   phone's Bluetooth settings and play something: the LED blinks red until sound arrives, then stays red, and each song lands in the library. The next
+   time the deck calls the phone itself. The small Bluetooth key on that screen is for another phone.
+8. **A Bluetooth speaker:** the same list, **Bluetooth speaker**, with the speaker in pairing mode. Later that row carries the speaker's name and calls it; the **+** beside it is for another one.
+
+The deck's own network has no password, so anyone near it can open its screen while it is up. It goes away once the deck is on yours.
+
+`deck.py` can also take a picture of the screen, tap and swipe, and show the console (`deck.py log`): its first lines say how.
+
+**Known so far:** the memory stick sometimes doesn't answer after a restart (pull it out and put it back); sound can skip now and then; with a
+Bluetooth speaker left on while recording from a phone, the Bluetooth controller has hung once. The list, with what was measured: [docs/BRINGUP.md](docs/BRINGUP.md).
 
 ## Build and flash
 
@@ -111,6 +196,8 @@ A deck that runs already can fetch it itself: **Settings › ABOUT › CHECK FOR
 settings, networks and paired devices stay. Until the new firmware is complete and checked the old one isn't touched, and if the new one doesn't get going, the next start brings the
 old one back. Let it run for ten seconds after the restart: switched off sooner, it goes back as well.
 
+The Function-CoreBoard-1 is not among these yet, and its build has no update over the network: build it and flash it over USB.
+
 ### Build
 
 Click the environment name in the bar at the bottom of VS Code and pick your board, then click **✓ (Build)**.
@@ -119,6 +206,7 @@ Click the environment name in the bar at the bottom of VS Code and pick your boa
 |-------|-------------|-------------------|
 | Espressif ESP32-S31-Korvo-1 | `korvo1` (the default) | `korvo1-debug` |
 | Waveshare ESP32-S31-Touch-LCD-4.3C | `ws43c` | `ws43c-debug` |
+| Espressif ESP32-S31-Function-CoreBoard-1 | `coreboard1` | |
 
 The first build downloads several GB of tools; later ones are much faster. The project pins the pioarduino platform (ESP-IDF v6.1.1), because the official
 platform has no ESP32-S31 board yet.
@@ -139,7 +227,11 @@ pio run -e korvo1 -t upload -t monitor
 pio run -e ws43c -t upload -t monitor
 ```
 
-Then insert a microSD card, and [try it](#try-it). On the Waveshare board only **BOOT** is a usable button: see [its buttons and battery](docs/MANUAL.md#buttons-and-battery-on-the-waveshare-board).
+```bash
+pio run -e coreboard1 -t upload -t monitor
+```
+
+Then insert a microSD card, and [try it](#try-it). The Function-CoreBoard-1 has [steps of its own](#flash-it-and-try-it). On the Waveshare board only **BOOT** is a usable button: see [its buttons and battery](docs/MANUAL.md#buttons-and-battery-on-the-waveshare-board).
 
 ### If flashing doesn't work
 

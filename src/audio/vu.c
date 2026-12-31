@@ -1,4 +1,6 @@
+#include "esp_log.h"
 #include "audio/vu.h"
+#include "esp_log.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -60,7 +62,13 @@ void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint3
         c.channel = ch ? ch : 2;
         c.bits_per_sample = 16;
         c.no_adts_header = true;
-        if (esp_aac_dec_open(&c, sizeof c, &s_dec) != ESP_AUDIO_ERR_OK) { s_dec = NULL; return; }
+        const esp_audio_err_t rc = esp_aac_dec_open(&c, sizeof c, &s_dec);
+        if (rc != ESP_AUDIO_ERR_OK) {             /* said, and not at every packet: without it the meters stand still and nothing is heard */
+            static uint32_t n;
+            if (n++ % 500 == 0) ESP_LOGW("vu", "the AAC decoder for the meters and the speaker didn't open (%d), %u times", (int)rc, (unsigned)n);
+            s_dec = NULL;
+            return;
+        }
         s_dec_rate = rate;
         s_dec_ch = ch;
     }
@@ -72,7 +80,12 @@ void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint3
     esp_audio_dec_in_raw_t in = { .buffer = (uint8_t *)au, .len = (uint32_t)len };
     esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)s_pcm, .len = s_pcm_cap };
     esp_audio_dec_info_t info = { 0 };
-    if (esp_aac_dec_decode(s_dec, &in, &out, &info) != ESP_AUDIO_ERR_OK || !out.decoded_size) return;
+    const esp_audio_err_t rc = esp_aac_dec_decode(s_dec, &in, &out, &info);
+    if (rc != ESP_AUDIO_ERR_OK || !out.decoded_size) {
+        static uint32_t n;
+        if (n++ % 500 == 0) ESP_LOGW("vu", "a packet of %u bytes of AAC gave no sound (%d, %u bytes out), %u times", (unsigned)len, (int)rc, (unsigned)out.decoded_size, (unsigned)n);
+        return;
+    }
     uint8_t c = info.channel ? info.channel : (ch ? ch : 2);
     const vu_pcm_t got = { s_pcm, out.decoded_size / (2u * c), c, info.sample_rate ? info.sample_rate : rate };
     vu_feed(got.pcm, got.frames, got.ch, got.rate, heard_in_ms);

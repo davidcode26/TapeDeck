@@ -146,6 +146,7 @@ static uint32_t   s_rtp_ts;
 static int64_t    s_t0_us; static uint64_t s_sent_us;    /* pacing */
 static uint32_t   s_out_rate; static uint8_t s_out_ch;
 static bool       s_local;                               /* to the board's own speaker or a USB one: PCM, no encoder */
+static uint32_t s_pass_most;                 /* ms: see "the sound ran dry" */
 static _Atomic int32_t s_lead_ms = INT32_MAX;           /* see player_lead_ms */
 static _Atomic uint32_t s_heard_ms;
 
@@ -247,7 +248,11 @@ static bool enc_open(const bt_src_link_t *l)
     } else {
         /* CBR at a rate whose access units fit the link, ≤ 256 kbps (transparent for LC) */
         uint32_t room = (uint32_t)(l->mtu - BT_SRC_OVERHEAD) * 8u * l->sample_rate / 1024u;
-        uint32_t br = room * 8 / 10;
+        /* The encoder's access units are not all alike: at 80 % of the room one in eight was larger than
+         * the link takes (seen with a speaker of MTU 666: 516 bytes on average, up to 650 and more) and was
+         * left out, which is heard as dropouts and as a speaker that changes its speed. At 60 % the average
+         * is 390 bytes and one of 1.6 times that still fits. */
+        uint32_t br = room * 6 / 10;
         if (br > 256000) br = 256000;
         if (l->aac_max_bps && br > l->aac_max_bps) br = l->aac_max_bps;
         esp_aac_enc_config_t c = ESP_AAC_ENC_CONFIG_DEFAULT();
@@ -670,7 +675,10 @@ static bool send_packet(const uint8_t *data, size_t len, uint16_t frames, uint32
     esp_err_t e = bt_source_send(data, len, frames, s_rtp_ts);
     s_rtp_ts += samples;
     s_sent_us += (uint64_t)samples * 1000000u / s_out_rate;   /* count it as played even if dropped */
-    if (e != ESP_OK && e != ESP_ERR_INVALID_SIZE) ESP_LOGW(TAG, "send: %s", esp_err_to_name(e));
+    if (e == ESP_ERR_INVALID_SIZE) {                           /* too large for the link: left out, and that is heard */
+        static uint32_t left_out;
+        if (left_out++ % 50 == 0) ESP_LOGW(TAG, "a packet of %u bytes is too large for the speaker's link: left out (%u so far)", (unsigned)len, (unsigned)left_out);
+    } else if (e != ESP_OK) ESP_LOGW(TAG, "send: %s", esp_err_to_name(e));
     return e != ESP_ERR_INVALID_STATE;
 }
 
@@ -1617,7 +1625,16 @@ static void player_task(void *arg)
             /* it ran dry, opening a song took long: from here on it is counted anew, or the lead would stay short for good */
             if (!usb_spk_selected() && ahead_us() < 0) {
                 const int late = (int)(-ahead_us() / 1000);
+                /* where the time went: the longest pass of reading, decoding and handing on since the last such line, and how
+                 * much of all passes was waiting for room at the board's speaker */
+#ifdef ESP_PLATFORM                          /* where the time went, on a board: the apps' and the tests' speakers don't keep these */
+                uint32_t slow[3];
+                spk_out_slowest(slow);
+                if (late > 5) ESP_LOGW(TAG, "the sound ran dry: %d ms late (longest pass %u ms, %u ms waiting for the speaker; its task: read %u, mix %u, write %u ms)", late, (unsigned)s_pass_most, (unsigned)spk_out_waited_ms(), (unsigned)slow[0], (unsigned)slow[1], (unsigned)slow[2]);
+#else
                 if (late > 5) ESP_LOGW(TAG, "the sound ran dry: %d ms late", late);
+#endif
+                s_pass_most = 0;
                 s_t0_us = esp_timer_get_time();
                 s_sent_us = 0;
             }
@@ -1657,7 +1674,11 @@ static void player_task(void *arg)
         }
         if (s_state == TD_PLAY_WAITING) post_state(TD_PLAY_PLAYING);
 
-        if (!pump()) {
+        const int64_t pass_at = esp_timer_get_time();
+        const bool more = pump();
+        const uint32_t pass = (uint32_t)((esp_timer_get_time() - pass_at) / 1000);
+        if (pass > s_pass_most) s_pass_most = pass;
+        if (!more) {
             ESP_LOGI(TAG, "end of queue");
             stop_all();
             td_post(TD_EVT_PLAYBACK_ENDED, NULL, 0);

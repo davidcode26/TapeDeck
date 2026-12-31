@@ -1,4 +1,13 @@
 #include "radio/art.h"
+#ifdef TD_NO_COVER_FIND                     /* the boards look for none (src/CMakeLists.txt): the secure connection takes more of the chip's own memory than there is to spare */
+#include <string.h>
+void art_find(uint32_t id, const char *album, const char *artist) { (void)id; (void)album; (void)artist; }
+void art_stop(void) {}
+void art_status(art_status_t *out) { memset(out, 0, sizeof *out); }
+bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap) { (void)i; (void)px; (void)title; (void)about; (void)cap; return false; }
+bool art_put(int i, const char *to) { (void)i; (void)to; return false; }
+bool art_save(int i, const char *song, bool alone) { (void)i; (void)song; (void)alone; return false; }
+#else
 #include "app/psram.h"
 #include "lib/library.h"
 #include "radio/fetch.h"
@@ -256,3 +265,4 @@ bool art_save(int i, const char *song, bool alone)
     const int n = alone ? lf_path(to, sizeof to, song, ".jpg") : snprintf(to, sizeof to, "%.*s/cover.jpg", (int)(slash - song), song);
     return n > 0 && (size_t)n < sizeof to && art_put(i, to);
 }
+#endif

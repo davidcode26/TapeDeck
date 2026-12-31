@@ -7,7 +7,7 @@
  * is read while the flash is written, or that sound passes through on its way. Needs CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
  * (sdkconfig.defaults); without it, and on a computer, it says nothing.
  */
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)           /* the apps build as a chip, on a computer */
 #include "esp_attr.h"
 #define IN_PSRAM EXT_RAM_BSS_ATTR
 #else

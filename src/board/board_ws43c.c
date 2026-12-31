@@ -16,6 +16,7 @@
 #include "esp_vfs_fat.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lcd_touch_gt911.h"
@@ -196,7 +197,11 @@ void board_panel(bool on)
     }
 }
 
-void board_display_tick(bool on) { if (on) lvgl_port_resume(); else lvgl_port_stop(); }
+/* LVGL's time, read from the chip's clock when LVGL asks. The port's own way is a timer every 5 ms that takes a mutex the
+ * drawing task holds for as long as it handles a touch, a whole scroll's work: the timer's task (priority 22) waited for
+ * it, so the drawing task ran at 22 meanwhile, above the speaker's task, and the sound ran dry for 80 to 100 ms */
+static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+void board_display_tick(bool on) { lv_timer_enable(on); }       /* what the port's stop and resume did, without its timer */
 
 /* The GT911 samples INT when reset is released: low selects I2C address 0x5D. */
 static void touch_reset(void)
@@ -248,6 +253,9 @@ esp_err_t board_display_start(void)
     ESP_RETURN_ON_ERROR(lcd_new(&s_panel), TAG, "LCD");
 
     lvgl_port_lock(0);
+    lvgl_port_stop();                       /* its timer; that switches LVGL's own timers off too */
+    lv_timer_enable(true);
+    lv_tick_set_cb(lvgl_ms);
     lv_display_t *disp = s_disp = lv_display_create(LCD_W, LCD_H);
     if (disp) {
         lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
@@ -381,6 +389,7 @@ esp_err_t board_rec_led_init(void)
 }
 
 void board_rec_led_set(bool on) { gpio_set_level(PIN_USER_LED, !on); }
+void board_rec_led_blue(bool blue) { (void)blue; }
 
 /* ---- clock (PCF85063A, kept going by the coin cell) ---- */
 static bool rtc_open(i2c_master_dev_handle_t *out)

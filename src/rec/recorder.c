@@ -65,6 +65,7 @@ static const char *TAG = "rec";
 #define RADIO_SONG_MS    20000
 #endif
 #define REC_STACK        (32 * 1024)   /* libopus wants a deep stack */
+static uint32_t s_stack_caps;          /* where the task's stack is */
 
 typedef enum { IT_AUDIO = 1, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC, IT_PCM } item_type_t;
 typedef struct { uint8_t type; uint8_t rsv; uint16_t len; } item_hdr_t;
@@ -1221,7 +1222,7 @@ static void rec_task(void *arg)
     s_task = NULL;
     s_alive = false;
     xSemaphoreGive(s_done);
-    vTaskDelete(NULL);
+    vTaskDeleteWithCaps(NULL);     /* made with xTaskCreatePinnedToCoreWithCaps */
 }
 
 /* ---- crash recovery ------------------------------------------------------------- */
@@ -1404,7 +1405,10 @@ esp_err_t recorder_start(rec_input_t input, const wav_fmt_t *wav, bool flac)
     s_pre_bytes = 0;
     s_pre_ms = 0;
     s_running = s_alive = true;
-    if (xTaskCreatePinnedToCore(rec_task, "rec", REC_STACK, NULL, 10, &s_task, 1) != pdPASS) {
+    /* Its 32 KB of stack come from PSRAM when the chip's own memory is short: with Bluetooth up on the
+     * ESP32-S31 30 KB were free, the task could not be made and nothing was recorded ("cannot record"). */
+    s_stack_caps = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) > REC_STACK + 64 * 1024 ? MALLOC_CAP_INTERNAL : MALLOC_CAP_SPIRAM;
+    if (xTaskCreatePinnedToCoreWithCaps(rec_task, "rec", REC_STACK, NULL, 10, &s_task, 1, s_stack_caps | MALLOC_CAP_8BIT) != pdPASS) {
         s_running = s_alive = false;
         s_in = IN_OFF;
         nobody_in();

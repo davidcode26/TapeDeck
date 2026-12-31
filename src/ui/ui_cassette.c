@@ -1,3 +1,4 @@
+#ifndef TD_NO_DECK                          /* a board without the deck screen: see the header */
 #include "ui/ui_cassette.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_stripes.h"
@@ -366,3 +367,4 @@ void ui_cassette_set_progress(lv_obj_t *cas, float p)
         lv_obj_set_pos(c->wound[i], (i ? FROM_R : FROM_L) - PANE_X - rad, 22 - rad);
     }
 }
+#endif

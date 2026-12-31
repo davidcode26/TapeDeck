@@ -16,6 +16,25 @@ void esp_td_pairing(bool any, const uint8_t *bda)
     taskEXIT_CRITICAL(&s_mux);
 }
 
+static bool    s_no;
+static uint8_t s_no_bda[6];
+
+void esp_td_refuse(const uint8_t *bda)
+{
+    taskENTER_CRITICAL(&s_mux);
+    s_no = bda != NULL;
+    if (bda) memcpy(s_no_bda, bda, 6);
+    taskEXIT_CRITICAL(&s_mux);
+}
+
+int td_refused(const uint8_t *bda)
+{
+    taskENTER_CRITICAL(&s_mux);
+    const int no = s_no && !memcmp(s_no_bda, bda, 6);
+    taskEXIT_CRITICAL(&s_mux);
+    return no;
+}
+
 int td_may_pair(const uint8_t *bda)
 {
     taskENTER_CRITICAL(&s_mux);

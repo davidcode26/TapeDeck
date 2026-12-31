@@ -96,6 +96,7 @@ void update_info(up_info_t *out)
 }
 bool update_installing(void) { up_info_t i; update_info(&i); return i.state == UP_INSTALLING || i.state == UP_READY; }
 
+#ifndef TD_NO_UPDATE                        /* the boards (src/CMakeLists.txt): new firmware comes over USB */
 #ifdef UP_HOST
 void test_forget(void);
 void test_forget(void) { set(UP_IDLE, UP_FINE); }
@@ -236,6 +237,10 @@ void update_install(void)
 }
 
 /* ---- after a restart ---- */
+#else                                        /* TD_NO_UPDATE: nothing is looked for and nothing fetched */
+void update_check(void) { }
+void update_install(void) { }
+#endif
 static void proven(void *arg)
 {
     (void)arg;

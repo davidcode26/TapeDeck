@@ -186,12 +186,18 @@ static void prints_text(lv_timer_t *t)
     uint32_t n, all;
     char s[64] = "";
     if (!w.scr || w.v != V_JOBS || lv_screen_active() != w.scr) return;
+#ifdef TD_NO_PRINTS                         /* none are made on the boards */
+    if (listener_count(&n, &all)) {
+        if (n < all) snprintf(s, sizeof s, "Listened to %u of %u songs", (unsigned)n, (unsigned)all);
+    }
+#else
     if (printer_count(&n, &all)) {
         uint32_t heard, of;
         if (n < all) snprintf(s, sizeof s, "Audio prints: %u of %u songs", (unsigned)n, (unsigned)all);
         else if (listener_count(&heard, &of) && heard < of) snprintf(s, sizeof s, "Listened to %u of %u songs", (unsigned)heard, (unsigned)of);
         else snprintf(s, sizeof s, "Audio prints of all %u songs are made", (unsigned)all);
     }
+#endif
     ui_label(w.prints, s);
 }
 

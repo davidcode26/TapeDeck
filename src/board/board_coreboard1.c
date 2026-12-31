@@ -20,6 +20,8 @@
 #include "driver/i2s_std.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include <stdatomic.h>
 #include "esp_lvgl_port.h"
 #include "iot_button.h"
 #include "button_gpio.h"
@@ -84,6 +86,20 @@ static bool codec_bus(void)
 
 void board_amp_off(void) { gpio_set_level(PIN_AMP, 0); }
 
+/* The longest the speaker's I2S went between two of its interrupts (10 ms is right), for the stutter hunt: spk_out.c asks */
+static _Atomic uint32_t s_tx_gap;
+static int64_t s_tx_last;
+static bool on_tx_sent(i2s_chan_handle_t h, i2s_event_data_t *e, void *u)
+{
+    (void)h; (void)e; (void)u;
+    const int64_t now = esp_timer_get_time();
+    const uint32_t gap = s_tx_last ? (uint32_t)(now - s_tx_last) : 0;
+    s_tx_last = now;
+    if (gap > s_tx_gap) s_tx_gap = gap;
+    return false;
+}
+uint32_t board_i2s_gap_ms(void) { return atomic_exchange(&s_tx_gap, 0) / 1000; }
+
 esp_codec_dev_handle_t board_codec(void)
 {
     static esp_codec_dev_handle_t dev;
@@ -102,12 +118,15 @@ esp_codec_dev_handle_t board_codec(void)
         .slot_cfg = I2S_STD_PHILIP_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = { .mclk = s_mclk, .bclk = PIN_I2S_BCLK, .ws = PIN_I2S_WS, .dout = PIN_I2S_DOUT, .din = PIN_I2S_DIN },
     };
+    const i2s_event_callbacks_t cbs = { .on_sent = on_tx_sent };
     if (i2s_channel_init_std_mode(tx, &std) != ESP_OK || i2s_channel_init_std_mode(rx, &std) != ESP_OK ||
+        i2s_channel_register_event_callback(tx, &cbs, NULL) != ESP_OK ||
         i2s_channel_enable(tx) != ESP_OK || i2s_channel_enable(rx) != ESP_OK) {
         i2s_del_channel(tx);
         i2s_del_channel(rx);
         return NULL;
     }
+    ESP_LOGI(TAG, "the codec's I2S was opened on core %d: its interrupt is there", (int)xPortGetCoreID());
     audio_codec_i2s_cfg_t i2s_cfg = { .port = I2S_NUM_0, .tx_handle = tx, .rx_handle = rx };
     audio_codec_i2c_cfg_t i2c_cfg = { .port = I2C_NUM_0, .addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = s_i2c };
     const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
@@ -158,10 +177,13 @@ esp_err_t board_rec_led_init(void)
     return led_strip_clear(s_led);
 }
 
+static bool s_led_blue;
+void board_rec_led_blue(bool blue) { s_led_blue = blue; }
 void board_rec_led_set(bool on)
 {
     if (!s_led) return;
-    if (on) { led_strip_set_pixel(s_led, 0, 0x40, 0x0A, 0x08); led_strip_refresh(s_led); }     /* #FF2A1E, a quarter as bright */
+    if (on && s_led_blue) { led_strip_set_pixel(s_led, 0, 0x04, 0x10, 0x40); led_strip_refresh(s_led); }      /* Bluetooth's blue, as dim as the red */
+    else if (on) { led_strip_set_pixel(s_led, 0, 0x40, 0x00, 0x00); led_strip_refresh(s_led); }     /* red alone: with a little green and blue in it, it looked pink */
     else led_strip_clear(s_led);
 }
 

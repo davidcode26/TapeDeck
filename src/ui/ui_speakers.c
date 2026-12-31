@@ -19,6 +19,7 @@ static struct {
     bool        scanning, sweeping, tuned;   /* tuned: the needle is at the one just picked */
     bool        picked;
     uint32_t    asked_at, scan_at, done_at;
+    const char *cant;                        /* why none can be looked for; NULL: they can */
     const char *say;                         /* while no speaker is there */
     char        name[64];
     bool        connected;
@@ -27,6 +28,7 @@ static struct {
 static void show(bool on) { lv_obj_set_hidden(s.over, !on); if (on) lv_obj_move_foreground(s.over); }
 bool ui_speakers_shown(void) { return s.over && !lv_obj_is_hidden(s.over); }
 static void on_back(lv_event_t *e) { (void)e; show(false); }
+void ui_speakers_on(lv_obj_t *screen) { if (s.over && screen && lv_obj_get_parent(s.over) != screen) { const bool on = ui_speakers_shown(); lv_obj_set_parent(s.over, screen); show(on); } }
 
 /* the deck's own speaker and a USB one: no Bluetooth, no station */
 static bool wired(const td_peer_t *p)
@@ -51,7 +53,8 @@ static void state_text(void)
     char t[120], more[160];
     const uint8_t out = app_settings()->output;
     const char *icon = out == OUT_USB ? LV_SYMBOL_USB : out == OUT_BOARD ? LV_SYMBOL_VOLUME_MAX : s.connected ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_REFRESH;
-    if (s.name[0]) snprintf(t, sizeof t, "%s %s%s", icon, s.name, s.connected ? "" : out == OUT_USB ? "  unplugged" : "  tuning in…");
+    if (s.cant) snprintf(t, sizeof t, "%s", s.cant);
+    else if (s.name[0]) snprintf(t, sizeof t, "%s %s%s", icon, s.name, s.connected ? "" : out == OUT_USB ? "  unplugged" : "  tuning in…");
     else snprintf(t, sizeof t, "%s", s.say ? s.say : "No speaker yet");
     const bool busy = s.connected && out == OUT_BT && app_state_get() == DECK_PLAYING;
     snprintf(more, sizeof more, "%s%s", t, busy ? "\nPause the tape to look for others" : "");
@@ -93,6 +96,7 @@ void ui_speakers_scan(void)
     s.scanning = true;
     s.tuned = false;
     s.scan_at = lv_tick_get();
+    s.cant = NULL;
     if (!s.n) s.say = "Scanning the dial…";
 }
 
@@ -177,6 +181,8 @@ void ui_speakers_scanned(void)
     state_text();
 }
 
+void ui_speakers_trouble(const char *why) { s.cant = why; if (s.over) state_text(); }
+
 void ui_speakers_set(const char *name, bool connected)
 {
     const bool was = s.connected;
@@ -199,6 +205,7 @@ void ui_speakers_create(lv_obj_t *deck)
     s.state = up_text(s.over, 16, 60, 448, &lv_font_montserrat_14, C_AMBER, "");
     lv_label_set_long_mode(s.state, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_height(s.state, 36);
+    lv_obj_set_style_text_line_space(s.state, 2, 0);
     ui_dial_build(&s.dial, s.over, 8, 104, 464, "Bluetooth");
     s.list = up_box(s.over, 8, 196, 464, UI_UP_H - 196, C_FACE, 0);
     lv_obj_set_scrollable(s.list, true);

@@ -139,6 +139,7 @@ static bool today(struct tm *t)
     return clock_is_set() && localtime_r(&now, t);
 }
 
+#ifndef TD_NO_DECK                          /* a board without the history screen: only the clock's page below is left */
 /* ---- the diary ----------------------------------------------------------------------------------- */
 static const hist_month_t *page(uint32_t *first, uint32_t *n)
 {
@@ -685,6 +686,7 @@ lv_obj_t *ui_history_create(void)
     return h.scr;
 }
 
+#endif
 /* ---- setting the clock: a little block calendar ---------------------------------------------------------------- */
 static struct { lv_obj_t *over, *val[5]; int v[5]; } k;          /* month, day, year, hour, minute */
 

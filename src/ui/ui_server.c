@@ -1,3 +1,4 @@
+#ifndef TD_FEW_SETTINGS                     /* no music server page on the boards: see the header */
 #include "ui/ui_server.h"
 #include "app/psram.h"
 #include "ui/ui_name.h"
@@ -462,3 +463,4 @@ void ui_server_open(lv_obj_t *screen)
     to_servers();
     if (m.was_yet) on_wifi(NULL);            /* over this: it is there when that closes */
 }
+#endif

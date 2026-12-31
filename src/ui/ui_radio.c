@@ -1,3 +1,4 @@
+#ifndef TD_NO_RADIO                         /* see the header */
 #include "ui/ui_radio.h"
 #include "app/psram.h"
 #include "ui/ui_dial.h"
@@ -335,3 +336,4 @@ void ui_radio_open(lv_obj_t *screen)
     if (saved_count()) look_at(SEE_SAVED); else find();
     if (no_wifi_yet()) to_wifi();            /* over the stations: they are there when it closes */
 }
+#endif

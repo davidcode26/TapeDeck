@@ -117,7 +117,11 @@ void app_main(void)
         history_ids(library_ids);
         history_on_played(library_heard);
         library_on_new(put_on_card);
+#ifdef TD_FEW_SETTINGS                      /* no setting for it there: always */
+        history_enable(true);
+#else
         history_enable(app_settings()->history);
+#endif
         td_post(TD_EVT_SD_MOUNTED, NULL, 0);
     }
     fits_init(TD_ROOT);                  /* the library is there, if there is a card: a search has waited for this */

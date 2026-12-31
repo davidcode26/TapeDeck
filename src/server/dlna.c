@@ -1,3 +1,4 @@
+#ifndef TD_NO_DLNA                          /* see dlna.h */
 #include "server/dlna.h"
 #include "webtext/webtext.h"
 #include <stdio.h>
@@ -349,4 +350,5 @@ int dl_browse(const char *what, char (*urls)[128], int max, uint32_t ms, bool (*
     close(fd);
     return got;
 }
+#endif
 #endif

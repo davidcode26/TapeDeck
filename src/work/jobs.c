@@ -564,12 +564,14 @@ static bool prints(void)
     /* On the chip a song takes half a minute to read and decode, a library hours: there the ear's prints come first, so it
      * can hear the songs as they are made, and the first kind of print after them. */
     const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before)
-#if defined(TD_SLICES) && defined(ESP_PLATFORM)
+#ifndef TD_NO_PRINTS                        /* the boards make neither kind (src/CMakeLists.txt): what is on the card stays */
+#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(__APPLE__))
                       || slicer_work(print_on, &before)
 #endif
                       || printer_work(print_on, &before)
-#if defined(TD_SLICES) && !defined(ESP_PLATFORM)
+#if defined(TD_SLICES) && (!defined(ESP_PLATFORM) || defined(__APPLE__))
                       || slicer_work(print_on, &before)
+#endif
 #endif
                       || listener_work(print_on, &before);
     power_work(false);
@@ -587,6 +589,9 @@ static void jobs_task(void *arg)
         if (!wait) { read_messages(1); continue; }           /* a long tape: the screen may have something to say */
         for (uint32_t i = 0; i < s_n && !next; i++) if (s_jobs[i].state == JOB_WAITING && s_jobs[i].kind != JOB_LABEL && s_jobs[i].kind != JOB_DELETE) next = &s_jobs[i];
         s_hold = s_paused ? HOLD_PAUSED : HOLD_NO;
+#ifdef TD_NO_WORKBENCH                      /* a job that an earlier version left waiting stays so: only labels and deleting are done */
+        next = NULL;
+#endif
         if (next && !s_paused) run(next);
         else if (s_paused || !prints()) read_messages(s_paused || wait < pdMS_TO_TICKS(LOOK_AGAIN_MS) ? wait : pdMS_TO_TICKS(LOOK_AGAIN_MS));
         read_messages(0);
@@ -615,6 +620,10 @@ static bool send(msg_t m) { return s_msgs && xQueueSend(s_msgs, &m, pdMS_TO_TICK
 
 bool jobs_add(const job_t *j)
 {
+#ifdef TD_NO_WORKBENCH                      /* the boards (src/CMakeLists.txt): nothing is converted or given effects there */
+    (void)j;
+    return false;
+#endif
     job_t *c = heap_caps_malloc(sizeof *c, MALLOC_CAP_SPIRAM);
     if (!c) return false;
     *c = *j;

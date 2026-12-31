@@ -91,6 +91,17 @@ REPLACE = {
         ("    if (btm_cb.pairing_disabled) {\n", "    if (!td_may_pair(evt_data.bd_addr)) {      /* Tape Deck patch */\n"),
         ("    if (!p_cb->pairing_disabled && (p_cb->cfg.pin_type", "    if (td_may_pair(p_bda) && (p_cb->cfg.pin_type"),
         ("    else if (p_cb->pairing_disabled\n", "    else if (!td_may_pair(p_bda)\n"),
+        # a device whose calls aren't taken (esp_td_refuse): told no before a link exists
+        ("    tBTM_SEC_DEV_REC  *p_dev_rec = btm_find_dev (bda);\n"
+         "    /* Some device may request a connection before we are done with the HCI_Reset sequence */\n",
+         "    tBTM_SEC_DEV_REC  *p_dev_rec = btm_find_dev (bda);\n"
+         "    extern int td_refused(const UINT8 *bda);      /* Tape Deck patch: btm_td_pairing.c */\n"
+         "    if (td_refused(bda)) {\n"
+         "        BTM_TRACE_WARNING (\"Tape Deck: a call from the speaker isn't taken now\\n\");\n"
+         "        btsnd_hcic_reject_conn (bda, HCI_ERR_HOST_REJECT_DEVICE);\n"
+         "        return;\n"
+         "    }\n"
+         "    /* Some device may request a connection before we are done with the HCI_Reset sequence */\n"),
     ],
     BD + "/CMakeLists.txt": [
         ('    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_sec.c"\n',

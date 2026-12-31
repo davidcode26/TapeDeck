@@ -9,6 +9,29 @@ idf_component_register(
     # No REQUIRES: as the main component it may use every component, incl. managed ones.
 )
 
+# The boards fetch nothing over https, and look for no lyrics and no covers on the internet: a secure connection takes
+# tens of KB of the chip's own memory, which the deck doesn't have to spare. Without https most stations can't be had
+# either, so there is no internet radio: no station list, no tuning in, and so no recording of a station. Songs that
+# another deck or a music server in the house sends still play. Nor do the boards listen to the room for a song (the ear),
+# or make the two kinds of audio print that it compares with: prints that are on the card already stay there.
+# And there is no workbench: no screen for it, and nothing is converted or given effects, so the player's decoder is the
+# only one there ever is. Labels and deleting, which the same task does, go on. Take a name out to have that back.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_HTTPS=1 TD_NO_LYRICS_FIND=1 TD_NO_COVER_FIND=1 TD_NO_RADIO=1 TD_NO_EAR=1 TD_NO_PRINTS=1 TD_NO_WORKBENCH=1)
+# Nor a deck screen, nor a play history to look at: the library is the screen, and a gear on it leads to the settings.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_DECK=1)
+# And few settings: the Tape Deck group, the clock and the time zone. Nothing about recording, playing, the other
+# connections or the history; what is listened to is always written down.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_FEW_SETTINGS=1)
+# No DLNA either: music servers in the house can't be chosen on a board (no row for them in its settings), and the
+# Tape Deck group doesn't use it.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_DLNA=1)
+# Nor sound over USB: no microphone or sound card to record from, no USB speaker to play to. The socket is the memory stick's.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_USB_SOUND=1)
+# And no new firmware over the network: a board has to be set up over USB to get onto the Wi-Fi at all, so it is flashed there too.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_UPDATE=1)
+# Nor a greeting while it starts: the screen is plain until the library is there.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_BOOT_SCREEN=1)
+
 # app/disk.c times the card
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sdmmc_read_sectors" "-Wl,--wrap=sdmmc_write_sectors" "-Wl,--wrap=ff_mutex_take")
 # board/usb_stick.c: a read or write of a memory stick goes in pieces of 64 KB

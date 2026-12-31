@@ -1,3 +1,4 @@
+#ifndef TD_NO_RADIO                         /* see the header */
 #include "radio/directory.h"
 #include "app/psram.h"
 #include "webtext/webtext.h"
@@ -288,3 +289,4 @@ saved_t saved_toggle(const station_t *s)
     unlock();
     return at < 0 ? SAVED_IN : SAVED_OUT;
 }
+#endif

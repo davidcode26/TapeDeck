@@ -9,6 +9,7 @@
 #include "esp_gap_bt_api.h"
 #include "esp_log.h"
 #include "esp_check.h"
+#include "esp_coexist.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -238,15 +239,27 @@ static void on_media_ack(esp_a2d_media_ctrl_t cmd, bool ok)
     }
 }
 
+/* Wi-Fi and Bluetooth share one radio. While a speaker plays, the sound goes first: or a page that
+ * shows the screen takes the radio for so long that the speaker runs dry (heard on the CoreBoard-1). */
+static void radio_for_sound(bool on)
+{
+    static bool was;
+    if (on == was) return;
+    was = on;
+    esp_coex_preference_set(on ? ESP_COEX_PREFER_BT : ESP_COEX_PREFER_BALANCE);
+}
+
 void bt_source_stream_start(void)
 {
     s_want_stream = true;
+    radio_for_sound(true);
     media_kick();
 }
 
 void bt_source_stream_stop(void)
 {
     s_want_stream = false;
+    radio_for_sound(false);
     if (s_media == MS_STARTED) {
         s_media = MS_STOPPING;
         esp_a2d_media_ctrl(ESP_A2D_MEDIA_CTRL_SUSPEND);
@@ -314,14 +327,28 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
             s_delay_ms = USUAL_DELAY_MS;
             set_streaming(false);
             s_media = MS_IDLE;
+            radio_for_sound(false);
             const td_spk_gone_t why = other ? TD_SPK_CHANGED : was ? TD_SPK_LOST : TD_SPK_NO_ANSWER;
             td_post(TD_EVT_SPEAKER_DISCONNECTED, &why, sizeof why);
         }
         break;
     case ESP_A2D_REPORT_SNK_ALL_CODEC_CAPS_EVT:
         s_peer_aac = false;
-        for (int i = 0; i < p->a2d_report_snk_all_codec_caps_stat.sep_num; i++)
-            if (p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc.type == ESP_A2D_MCT_M24) s_peer_aac = true;
+        for (int i = 0; i < p->a2d_report_snk_all_codec_caps_stat.sep_num; i++) {
+            const esp_a2d_mcc_t *m = &p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].mcc;
+            if (m->type == ESP_A2D_MCT_M24) s_peer_aac = true;
+            /* every codec the speaker offers, also those the deck has no encoder for: to see what is worth adding */
+            const uint8_t *c = (const uint8_t *)&m->cie;
+            const unsigned maker = c[0] | c[1] << 8 | (unsigned)c[2] << 16 | (unsigned)c[3] << 24, id = c[4] | c[5] << 8;
+            const char *name = m->type == ESP_A2D_MCT_SBC ? "SBC" : m->type == ESP_A2D_MCT_M12 ? "MPEG-1/2 audio (MP3)" :
+                               m->type == ESP_A2D_MCT_M24 ? "AAC" : m->type == ESP_A2D_MCT_ATRAC ? "ATRAC" :
+                               m->type != ESP_A2D_MCT_NON_A2DP ? "of a kind the deck doesn't know" :
+                               maker == 0x004F && id == 0x0001 ? "aptX" : maker == 0x00D7 && id == 0x0024 ? "aptX HD" :
+                               maker == 0x012D && id == 0x00AA ? "LDAC" : "a maker's own";
+            (void)name; (void)maker; (void)id;              /* a build without a log uses none of them */
+            ESP_LOGI(TAG, "the speaker offers %s (endpoint %u, kind 0x%02x, %02x %02x %02x %02x %02x %02x %02x)", name,
+                     p->a2d_report_snk_all_codec_caps_stat.sep_mcc[i].seid, m->type, c[0], c[1], c[2], c[3], c[4], c[5], c[6]);
+        }
         break;
     case ESP_A2D_REPORT_SNK_CODEC_CAPS_EVT:
         set_preference(p->a2d_report_snk_codec_caps_stat.conn_hdl, &p->a2d_report_snk_codec_caps_stat.mcc);
@@ -375,6 +402,7 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
                 if (nm) { len = len < sizeof peer.name - 1 ? len : sizeof peer.name - 1; memcpy(peer.name, nm, len); }
             }
         }
+        ESP_LOGI(TAG, "found %02x:%02x:..:%02x \"%s\" at %d dBm: %s", peer.bda[0], peer.bda[1], peer.bda[5], peer.name, peer.rssi, is_audio ? "a speaker" : "not for sound, left out");
         if (is_audio) td_post(TD_EVT_SPEAKER_FOUND, &peer, sizeof peer);
         break;
     }
@@ -467,7 +495,14 @@ void bt_source_scan_stop(void) { esp_bt_gap_cancel_discovery(); }
 bool bt_source_connecting(void)
 {
     const uint32_t t = s_trying;
-    return t && (uint32_t)(esp_timer_get_time() / 1000) - t < 20000;
+    if (t && (uint32_t)(esp_timer_get_time() / 1000) - t >= 45000) {       /* it stalled (seen: the chip never answered "encrypt"): hang up, or no later pick is heard */
+        ESP_LOGW(TAG, "no answer in 45 s: gave up");
+        s_trying = 0;
+        esp_td_pairing(false, NULL);
+        esp_a2d_source_disconnect(s_bda);
+        return false;
+    }
+    return t && (uint32_t)(esp_timer_get_time() / 1000) - t < 45000;      /* pairing with a new one takes its time: no scan gets in its way (it did after 20 s) */
 }
 
 void bt_source_forget(const uint8_t bda[6])

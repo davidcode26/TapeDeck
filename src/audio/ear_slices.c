@@ -6,7 +6,7 @@
  *
  * The prints are those work/slicer.c makes, slices.bin: the narrow ones are read into memory when the listening begins, the wide
  * ones from the file when a song is to be confirmed. Songs whose prints aren't made yet can't be heard. */
-#ifdef TD_SLICES
+#if defined(TD_SLICES) && !defined(TD_NO_EAR)
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -26,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
+#include <unistd.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +35,17 @@
 static const char *TAG = "ear";
 
 #define PATH   TD_ROOT "/slices.bin"
-#define RING   (SLICES_RATE * 60)
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+/* A deck scans the narrow prints where they are, on the card, and keeps none of them in memory: a library's would not fit.
+ * A scan wants them in layers (every song's first block, then every second one), and slices.bin has them song by song, so
+ * they are laid out once more that way in a file of their own, which is read front to back, never sought in. The apps
+ * have the memory and keep them there. */
+#define ON_DISK 1
+#define LAYERS TD_ROOT "/slices.lay"
+#define LAYERS_MARK "TDL1"
+#define LAYERS_ROOM (1024 * 1024)           /* of memory while the file is made, a few layers at a time */
+#endif
+#define RING   (SLICES_RATE * 10)       /* of sound between the microphone and the search, which is 40 ms behind on a chip; 160 KB */
 #define EVERY  (5 * SLICES_RATE)            /* between the beginnings of two scans */
 #define BLOCKS 4000                         /* of a scan between two looks at the microphones' sound */
 #define MOVED  (SLICES_RATE * 3 / 10)       /* the song is elsewhere than was told */
@@ -78,16 +89,64 @@ static void on_sound(const int16_t *pcm, size_t frames)      /* 48 kHz stereo */
 }
 
 /* the prints */
-typedef struct { uint64_t file; uint32_t ms, n; uint8_t *narrow; long wide; } song_t;
-static struct { song_t *song; uint32_t songs, layers; FILE *f; uint16_t narrow, wide; } lib;
+typedef struct { uint64_t file; uint32_t ms, n; uint8_t *narrow; long narrow_at, wide; } song_t;     /* narrow: in memory, or NULL and in the file at narrow_at */
+static struct { song_t *song; uint32_t songs, layers; uint16_t narrow, wide; FILE *lay; char *lay_buf; long lay_from; uint8_t rec[64]; } lib;
 
 static void lib_close(void)
 {
     for (uint32_t i = 0; i < lib.songs; i++) free(lib.song[i].narrow);
     free(lib.song);
-    if (lib.f) fclose(lib.f);
+    if (lib.lay) fclose(lib.lay);
+    free(lib.lay_buf);
     memset(&lib, 0, sizeof lib);
 }
+/* The file is open for a moment at a time: on a card it can't be while the workbench writes a song's prints to it, nor
+ * could the workbench write while it is open here */
+static FILE *lib_file(void)
+{
+    FILE *f = NULL;
+    for (int tries = 0; tries < 30 && !(f = fopen(PATH, "rb")); tries++) usleep(100000);
+    return f;
+}
+#ifdef ON_DISK
+/* The file of layers, made anew when slices.bin has other songs than it was made from; f: slices.bin, open. It begins with
+ * LAYERS_MARK, the size of a record, how many songs, and where the last of them ends in slices.bin. */
+static bool layers_open(FILE *f)
+{
+    const uint32_t head[3] = { lib.narrow, lib.songs, (uint32_t)(lib.song[lib.songs - 1].wide + (long)lib.song[lib.songs - 1].n * lib.wide) };
+    uint32_t has[3];
+    char magic[4];
+    FILE *l = fopen(LAYERS, "rb");
+    if (l && (fread(magic, 4, 1, l) != 1 || memcmp(magic, LAYERS_MARK, 4) || fread(has, sizeof has, 1, l) != 1 || memcmp(has, head, sizeof head))) { fclose(l); l = NULL; }
+    if (!l) {
+        const int64_t t0 = esp_timer_get_time();
+        const size_t row = (size_t)lib.songs * lib.narrow;                  /* one layer of all songs */
+        const uint32_t deep = row >= LAYERS_ROOM ? 1 : (uint32_t)(LAYERS_ROOM / row);
+        uint8_t *b = heap_caps_malloc(row * deep, MALLOC_CAP_SPIRAM);
+        bool ok = b && (l = fopen(LAYERS, "wb")) && fwrite(LAYERS_MARK, 4, 1, l) == 1 && fwrite(head, sizeof head, 1, l) == 1;
+        for (uint32_t from = 0; ok && from < lib.layers; from += deep) {
+            for (uint32_t i = 0; ok && i < lib.songs; i++) {
+                const song_t *s = &lib.song[i];
+                if (s->n <= from) continue;
+                const uint32_t n = s->n - from < deep ? s->n - from : deep;
+                ok = !fseek(f, s->narrow_at + (long)from * lib.narrow, SEEK_SET) && fread(b + (size_t)i * deep * lib.narrow, lib.narrow, n, f) == n;
+            }
+            for (uint32_t k = 0; ok && k < deep && from + k < lib.layers; k++)
+                for (uint32_t i = 0; ok && i < lib.songs; i++)
+                    if (lib.song[i].n > from + k) ok = fwrite(b + ((size_t)i * deep + k) * lib.narrow, lib.narrow, 1, l) == 1;
+        }
+        free(b);
+        if (l) ok = !fclose(l) && ok;
+        l = ok ? fopen(LAYERS, "rb") : NULL;
+        if (!l) { ESP_LOGE(TAG, "%s can't be made", LAYERS); remove(LAYERS); return false; }
+        ESP_LOGI(TAG, "the prints in layers for scanning: made in %u ms", (unsigned)((esp_timer_get_time() - t0) / 1000));
+    }
+    lib.lay = l;
+    lib.lay_from = 4 + (long)sizeof head;
+    if ((lib.lay_buf = heap_caps_malloc(16 * 1024, MALLOC_CAP_SPIRAM))) setvbuf(l, lib.lay_buf, _IOFBF, 16 * 1024);
+    return true;
+}
+#endif
 static bool lib_open(slices_plan_t narrow, slices_plan_t wide)
 {
     char magic[4];
@@ -95,43 +154,60 @@ static bool lib_open(slices_plan_t narrow, slices_plan_t wide)
     uint32_t cap = 0;
     lib.narrow = (uint16_t)slices_record(narrow);
     lib.wide = (uint16_t)slices_record(wide);
-    lib.f = fopen(PATH, "rb");
-    if (!lib.f || fread(magic, 4, 1, lib.f) != 1 || memcmp(magic, SLICER_MARK, 4) || fread(size, 2, 2, lib.f) != 2 || size[0] != lib.narrow || size[1] != lib.wide) return false;
+    FILE *f = lib_file();
+    if (!f || fread(magic, 4, 1, f) != 1 || memcmp(magic, SLICER_MARK, 4) || fread(size, 2, 2, f) != 2 || size[0] != lib.narrow || size[1] != lib.wide) { if (f) fclose(f); return false; }
     for (;;) {
         song_t s = { 0 };
-        if (fread(&s.file, 8, 1, lib.f) != 1 || fread(&s.ms, 4, 1, lib.f) != 1 || fread(&s.n, 4, 1, lib.f) != 1 || s.n > 720) break;
+        if (fread(&s.file, 8, 1, f) != 1 || fread(&s.ms, 4, 1, f) != 1 || fread(&s.n, 4, 1, f) != 1 || s.n > 720) break;
         const bool want = s.n && library_of_file(s.file) != LIB_NONE;
         if (want) {
             if (lib.songs == cap) { song_t *b = realloc(lib.song, sizeof *b * (cap = cap ? cap * 2 : 4096)); if (!b) break; lib.song = b; }
+            s.narrow_at = ftell(f);
+#ifdef ON_DISK
+            if (fseek(f, (long)s.n * lib.narrow, SEEK_CUR)) break;
+#else
             if (!(s.narrow = malloc((size_t)s.n * lib.narrow))) break;
-            if (fread(s.narrow, lib.narrow, s.n, lib.f) != s.n) { free(s.narrow); break; }
-            s.wide = ftell(lib.f);
-        } else if (fseek(lib.f, (long)s.n * lib.narrow, SEEK_CUR)) break;
+            if (fread(s.narrow, lib.narrow, s.n, f) != s.n) { free(s.narrow); break; }
+#endif
+            s.wide = ftell(f);
+        } else if (fseek(f, (long)s.n * lib.narrow, SEEK_CUR)) break;
         /* the end of a song that is being written isn't there yet */
         uint8_t last;
-        if (s.n && (fseek(lib.f, (long)s.n * lib.wide - 1, SEEK_CUR) || fread(&last, 1, 1, lib.f) != 1)) { if (want) free(s.narrow); break; }
+        if (s.n && (fseek(f, (long)s.n * lib.wide - 1, SEEK_CUR) || fread(&last, 1, 1, f) != 1)) { if (want) free(s.narrow); break; }
         if (!want) continue;
         lib.song[lib.songs++] = s;
         if (s.n > lib.layers) lib.layers = s.n;
     }
     ESP_LOGI(TAG, "%u songs have prints to listen for, the longest of %u blocks", (unsigned)lib.songs, (unsigned)lib.layers);
+#ifdef ON_DISK
+    const bool laid = lib.songs && lib.narrow <= sizeof lib.rec && layers_open(f);
+    fclose(f);
+    return laid;
+#else
+    fclose(f);
     return lib.songs != 0;
+#endif
 }
 static int read_narrow(void *arg, uint32_t song, int first, int n, uint8_t *out)
 {
     (void)arg;
     if (song >= lib.songs || first < 0 || (uint32_t)first >= lib.song[song].n) return 0;
     const int got = (uint32_t)(first + n) > lib.song[song].n ? (int)lib.song[song].n - first : n;
-    memcpy(out, lib.song[song].narrow + (size_t)first * lib.narrow, (size_t)got * lib.narrow);
-    return got;
+    if (lib.song[song].narrow) { memcpy(out, lib.song[song].narrow + (size_t)first * lib.narrow, (size_t)got * lib.narrow); return got; }
+    FILE *f = lib_file();
+    const int read = f && !fseek(f, lib.song[song].narrow_at + (long)first * lib.narrow, SEEK_SET) ? (int)fread(out, lib.narrow, (size_t)got, f) : 0;
+    if (f) fclose(f);
+    return read;
 }
 static int read_wide(void *arg, uint32_t song, int first, int n, uint8_t *out)
 {
     (void)arg;
     if (song >= lib.songs || first < 0 || (uint32_t)first >= lib.song[song].n) return 0;
     const int got = (uint32_t)(first + n) > lib.song[song].n ? (int)lib.song[song].n - first : n;
-    if (fseek(lib.f, lib.song[song].wide + (long)first * lib.wide, SEEK_SET)) return 0;
-    return (int)fread(out, lib.wide, (size_t)got, lib.f);
+    FILE *f = lib_file();
+    const int read = f && !fseek(f, lib.song[song].wide + (long)first * lib.wide, SEEK_SET) ? (int)fread(out, lib.wide, (size_t)got, f) : 0;
+    if (f) fclose(f);
+    return read;
 }
 static bool kin(void *arg, uint32_t a, uint32_t b) { (void)arg; return a == b || (a < lib.songs && b < lib.songs && library_one_song(lib.song[a].file, lib.song[b].file)); }
 
@@ -210,9 +286,17 @@ static void second(void)
 static void scan_on(void)
 {
     slices_scan_t *sc = slices_find_scan(e.f);
+    if (lib.lay && !e.layer && !e.next) fseek(lib.lay, lib.lay_from, SEEK_SET);
     for (int k = 0; k < BLOCKS && e.layer < lib.layers; ) {
-        for (; e.next < lib.songs && k < BLOCKS; e.next++)
-            if (e.layer < lib.song[e.next].n) { slices_scan_block(sc, e.next, (int)e.layer, lib.song[e.next].narrow + (size_t)e.layer * lib.narrow); k++; }
+        for (; e.next < lib.songs && k < BLOCKS; e.next++) {
+            if (e.layer >= lib.song[e.next].n) continue;
+            const uint8_t *rec = lib.song[e.next].narrow ? lib.song[e.next].narrow + (size_t)e.layer * lib.narrow : lib.rec;
+            /* from the card: the next one of the file; one that can't be read ends the scan with what it has */
+            if (rec == lib.rec && (!lib.lay || fread(lib.rec, lib.narrow, 1, lib.lay) != 1)) { e.layer = lib.layers; e.next = 0; break; }
+            slices_scan_block(sc, e.next, (int)e.layer, rec);
+            k++;
+        }
+        if (e.layer >= lib.layers) break;
         if (e.next == lib.songs) { e.next = 0; e.layer++; }
     }
     if (e.layer >= lib.layers) { slices_find_all(e.f); e.scanning = false; }

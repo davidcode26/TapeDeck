@@ -19,6 +19,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* On a board every list here goes to PSRAM, and to the chip's own memory only if PSRAM has no room. Most are one entry per song and a few
+ * KB long; plain malloc would take those under 4 KB from the chip's own memory, which is the scarce one. free() takes either */
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#include "esp_heap_caps.h"
+#define malloc(n)     heap_caps_malloc_prefer((n), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
+#define calloc(n, k)  heap_caps_calloc_prefer((n), (k), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
+#define realloc(p, n) heap_caps_realloc_prefer((p), (n), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
+#endif
+
 #define COLS   10                                            /* terms that are kept, so that the next heading doesn't ask for them again */
 #define SMALL  SOUND_SMALL                                            /* small clusters of an artist's sounds, at most */
 #define VALUES 64                                            /* of one term */
@@ -846,7 +855,11 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
         const bool ok = c->like && (!f->fits || fits_look_read(f->fits, tag, n, take_tag, &to));
         if (none) { free(none); c->like = NULL; }
         if (!ok) { f->old = true; return false; }
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)                          /* a board has no model and listens to no song: Other is every song that none of the headings has, so a list divided by sound is all in Other and not empty */
+        if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = !c->in[i];
+#else
         if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = get(f->row, i) != LIB_NONE && !c->in[i];
+#endif
         return true;
     }
     if (t->kind == FK_YEAR) {

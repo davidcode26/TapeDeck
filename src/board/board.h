@@ -58,6 +58,7 @@ bool board_has_volume_keys(void);                      /* false: the UI shows to
 /* The LED that mirrors the REC lamp. */
 esp_err_t board_rec_led_init(void);
 void      board_rec_led_set(bool on);
+void      board_rec_led_blue(bool blue);   /* what "on" looks like from now on: blue while Bluetooth is waited for. A one-colored LED takes no notice */
 
 /* The battery-backed clock chip, local time. False: the board has none, or it lost power. */
 bool board_rtc_read(struct tm *out);

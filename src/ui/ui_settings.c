@@ -53,6 +53,11 @@ typedef struct {
 static const item_t k_items[] = {
 #ifdef TD_STORE                             /* only the library: nothing to record with, no radio, no music server, no history to look at */
     { "SYNC", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
+#elif defined(TD_FEW_SETTINGS)              /* the boards: the group, Wi-Fi and the clock. What is played is always written down */
+    { "CONNECTIONS", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
+    { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },         /* which network: also reached over the one the deck makes itself when it finds none */
+    { "CLOCK", "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
+    { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
 #else
     { "RECORDING", "Microphones start the tape", TD_SET_PREREC, 2, { "When I press PAUSE", "5 s before PAUSE" }, { 0, 5 } },
     { NULL, "Split on track change", TD_SET_AUTO_SPLIT, 2, { "Off", "On" }, { 0, 1 } },
@@ -76,11 +81,17 @@ static const item_t k_items[] = {
 };
 #define N_ITEMS (sizeof k_items / sizeof k_items[0])
 
+#ifdef TD_HEADLESS
+#define WIFI_ON_SAYS "On"                   /* its screen is a web page: the Wi-Fi stays */
+#else
+#define WIFI_ON_SAYS "On, when needed"
+#endif
 static struct {
     lv_obj_t *scr, *list;
     lv_obj_t *val[N_ITEMS];
     lv_obj_t *storage, *about;
     lv_obj_t *ask;                      /* "Erase all history?" */
+    lv_obj_t *forget_l; bool forget_sure;       /* the key that forgets every Wi-Fi network: asked once */
     lv_obj_t *up_btn, *up_l, *up_say;
     lv_obj_t *up, *up_head, *up_text, *up_yes, *up_no;       /* new firmware: install it? */
 } s;
@@ -130,7 +141,7 @@ static void on_item(lv_event_t *e)
 static void on_keep(lv_event_t *e)    { (void)e; lv_obj_set_hidden(s.ask, true); }
 static void on_erase(lv_event_t *e)   { on_keep(e); td_post(TD_EVT_UI_CLEAR_HISTORY, NULL, 0); }
 static void on_back(lv_event_t *e)    { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); }
-#ifndef TD_STORE
+#if !defined(TD_STORE) && !defined(TD_NO_WORKBENCH)
 static void on_bench(lv_event_t *e)   { (void)e; td_post(TD_EVT_UI_WORKBENCH, NULL, 0); }
 #endif
 #ifdef TD_ABOUT                         /* in the apps: opens the project's page */
@@ -141,6 +152,17 @@ void TD_GUIDE(void);
 #define TD_GUIDE NULL
 #endif
 static void on_about(lv_event_t *e)   { (void)e; ui_about_open(s.scr, TD_ABOUT, TD_GUIDE); }
+#endif
+#ifdef TD_FEW_SETTINGS
+/* every saved Wi-Fi network at once: a board that can join none then makes its own, and there a list of networks has nothing in it to forget one by one */
+static void on_forget_nets(lv_event_t *e)
+{
+    (void)e;
+    if (!s.forget_sure) { s.forget_sure = true; ui_label(s.forget_l, "SURE? TAP ONCE MORE"); return; }
+    s.forget_sure = false;
+    net_forget_all();
+    ui_label(s.forget_l, net_known() ? LV_SYMBOL_TRASH "  FORGET WI-FI NETWORKS" : "NO NETWORK IS SAVED NOW");
+}
 #endif
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
 #ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
@@ -160,7 +182,7 @@ void ui_settings_refresh(void)
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
         else if (k_items[k].which == TD_SET_GROUP) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, ui_group_line());
         else if (k_items[k].which == TD_SET_ZONE) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, clock_picked() ? clock_picked()->name : "Pick one");
-        else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? "On, when needed" : "Off");
+        else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? WIFI_ON_SAYS : "Off");
         else if (k_items[k].which == TD_SET_SERVER) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, !sv_server(server, sizeof server, NULL) ? "Stream or copy from it" : sv_connected() ? "Connected" : "Not connected");
         else if (k_items[k].which == TD_SET_DEVICES) snprintf(b, sizeof b, "Known to the deck " LV_SYMBOL_RIGHT);
         else if (k_items[k].which == ERASE) snprintf(b, sizeof b, "Every page " LV_SYMBOL_RIGHT);
@@ -253,7 +275,7 @@ static void build_ask(void)
 }
 
 /* ---- new firmware ---- */
-#ifndef TD_STORE
+#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* nor on the boards: one has to be set up over USB anyway */
 static void on_update(lv_event_t *e)
 {
     (void)e;
@@ -317,13 +339,14 @@ static lv_obj_t *frame_button(int y, lv_event_cb_t cb, lv_obj_t **label)
 
 /* What the workbench does with the library when it has nothing else to do, and how far it is: first the prints (AudioPrints),
  * then what each song sounds like (CLAP) */
+#ifndef TD_NO_PRINTS                        /* the boards make none and listen to none (src/CMakeLists.txt): nothing to show */
 static lv_obj_t *s_doing, *s_done_bar, *s_done_all;
 static void doing(lv_timer_t *t)
 {
     (void)t;
     uint32_t done = 0, all = 0;
     const char *what = "Making AudioPrints of your songs";
-#if defined(TD_SLICES) && defined(ESP_PLATFORM)           /* on the chip the new ones are made first (work/jobs.c) */
+#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(__APPLE__))           /* on the chip the new ones are made first (work/jobs.c) */
     what = "Making the new AudioPrints of your songs";
     bool known = slicer_count(&done, &all);
     if (known && done >= all) { what = "Making AudioPrints of your songs"; known = printer_count(&done, &all); }
@@ -346,6 +369,7 @@ static void doing(lv_timer_t *t)
     lv_obj_set_y(s_done_bar, below);
     lv_obj_set_width(s_done_bar, done >= all ? 432 : done ? 4 + (int)((uint64_t)428 * done / all) : 0);
 }
+#endif
 
 lv_obj_t *ui_settings_create(void)
 {
@@ -366,14 +390,14 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_style_border_color(back, C_AMBER3, 0);
     lv_obj_set_style_shadow_width(back, 0, 0);
     lv_obj_add_event_cb(back, on_back, LV_EVENT_CLICKED, NULL);
-#ifdef TD_STORE
+#if defined(TD_STORE) || defined(TD_NO_DECK)
     lv_obj_center(txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "LIBRARY"));
 #else
     { lv_obj_t *l = txt(back, 0, 0, 0, &lv_font_montserrat_14, C_AMBER, "DECK"); lv_obj_center(l); up_tape_icon(back, l); }
 #endif
     txt(bar, 108, 12, 0, &lv_font_montserrat_20, C_TEXT, "SETTINGS");
 
-#ifndef TD_STORE
+#if !defined(TD_STORE) && !defined(TD_NO_WORKBENCH)       /* the boards have no workbench (src/CMakeLists.txt) */
     lv_obj_t *wb = lv_button_create(bar);
     lv_obj_set_pos(wb, 290, 8);
     lv_obj_set_size(wb, 146, 32);
@@ -396,6 +420,7 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_scroll_dir(s.list, LV_DIR_VER);
 
     int y = 10;
+#ifndef TD_NO_PRINTS
     dymo(s.list, y, "WORK ON THE LIBRARY"); y += HEAD;
     s_doing = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, "");
     for (int i = 0; i < 2; i++) {
@@ -411,6 +436,7 @@ lv_obj_t *ui_settings_create(void)
     doing(NULL);
     lv_timer_create(doing, 1000, NULL);
     y += 92;                                                 /* room for two lines and the bar */
+#endif
     for (size_t k = 0; k < N_ITEMS; k++) {
         const item_t *it = &k_items[k];
         if (it->group) { if (k) y += 10; dymo(s.list, y, it->group); y += HEAD; }
@@ -443,6 +469,12 @@ lv_obj_t *ui_settings_create(void)
     frame_button(y, on_rebuild, &rb_l);
     ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
     y += 66;
+#ifdef TD_FEW_SETTINGS
+    frame_button(y, on_forget_nets, &s.forget_l);
+    s.forget_sure = false;
+    ui_label(s.forget_l, LV_SYMBOL_TRASH "  FORGET WI-FI NETWORKS");
+    y += 66;
+#endif
 #ifdef TD_IMPORT
     txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud, OneDrive, Google Drive, a drive");
     y += 56;
@@ -454,7 +486,7 @@ lv_obj_t *ui_settings_create(void)
     dymo(s.list, y, "ABOUT"); y += HEAD;
     s.about = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
     y += 112;
-#ifndef TD_STORE                            /* the store brings its own updates */
+#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* the store brings its own updates; the boards get theirs over USB */
     s.up_btn = frame_button(y, on_update, &s.up_l);
     s.up_say = txt(s.list, 24, y + 60, 432, &lv_font_montserrat_20, C_AMBER, "");
     lv_obj_set_style_text_align(s.up_say, LV_TEXT_ALIGN_CENTER, 0);

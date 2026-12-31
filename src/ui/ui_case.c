@@ -1,3 +1,4 @@
+#ifndef TD_NO_DECK                          /* a board without the deck screen: see the header */
 #include "ui/ui_case.h"
 #include "app/psram.h"
 #include "ui/ui_parts.h"
@@ -599,3 +600,4 @@ bool ui_case_open(void)
     lv_timer_resume(k.timer);
     return true;
 }
+#endif

@@ -165,7 +165,11 @@ static void refresh(void)
     else if (!s_i->on) snprintf(b, sizeof b, "Switched on, it connects only when something needs it. That is the radio, and the clock once a day.");
     else if (s_i->trouble) snprintf(b, sizeof b, "There may not be enough memory just now. Stop the tape, then switch it off and on.");
     else if (!clock_zone_known()) snprintf(b, sizeof b, "Pick your time zone in the settings. From then on the internet keeps the clock right.");
+#ifdef TD_HEADLESS                           /* its screen is a web page: the Wi-Fi stays for that */
+    else if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s.", s_i->ip);
+#else
     else if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s. It disconnects when you leave this page and nothing else needs it.", s_i->ip);
+#endif
     else snprintf(b, sizeof b, "It connects only when something needs it, to the strongest saved network.");
     ui_label(w.sub, b);
     lv_obj_set_style_text_color(w.sub, bad ? C_RED : C_MUTED, 0);

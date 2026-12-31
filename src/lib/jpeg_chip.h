@@ -15,7 +15,7 @@
  * a time at most. The picture may be smaller than the file's: the chip makes it so, down to no less than was asked for */
 typedef void (*jpeg_rows_fn)(void *ctx, const uint8_t *bgr, uint32_t w, uint32_t h, uint32_t top, uint32_t rows);
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
 bool jpeg_chip_size(const uint8_t *jpeg, size_t len, uint32_t *w, uint32_t *h);     /* false: not one for it */
 /* least: the shorter side stays that long at least, or as long as it is. false: nothing was handed over */
 bool jpeg_chip_rows(const uint8_t *jpeg, size_t len, uint32_t least, jpeg_rows_fn fn, void *ctx);

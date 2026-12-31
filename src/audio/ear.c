@@ -1,4 +1,12 @@
-#ifndef TD_SLICES                            /* with it: ear_slices.c */
+#ifdef TD_NO_EAR                             /* the boards (src/CMakeLists.txt): nothing listens to the room, and there is no ear button */
+#include "audio/ear.h"
+bool      ear_init(void) { return true; }
+bool      ear_listening(void) { return false; }
+void      ear_ask(bool on) { (void)on; }
+ear_now_t ear_asked(void) { return EAR_OFF; }
+bool      ear_left(uint32_t *files, int *sure) { (void)files; (void)sure; return false; }
+#endif
+#if !defined(TD_SLICES) && !defined(TD_NO_EAR)          /* with TD_SLICES: ear_slices.c */
 #include "app/psram.h"
 #include "audio/ear.h"
 #include "app/app_events.h"

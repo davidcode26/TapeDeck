@@ -1,3 +1,4 @@
+#ifndef TD_NO_USB_SOUND                     /* see the header */
 #include "audio/usb_spk.h"
 #include "audio/usb_client.h"
 #include "app/app_events.h"
@@ -420,3 +421,4 @@ uint32_t usb_spk_queued_us(void)
     /* in the queue, and in the transfers after it */
     return (uint32_t)((uint64_t)xStreamBufferBytesAvailable(s_queue) * 1000000 / (s_map.n * 2u) / s_play_rate) + s_wire_us;
 }
+#endif

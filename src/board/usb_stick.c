@@ -39,6 +39,7 @@ esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t secto
 #include "esp_heap_caps.h"
 #include "usb/msc_host.h"
 #include "usb/msc_host_vfs.h"
+#include "usb/usb_host.h"
 
 static const char *TAG = "stick";
 
@@ -67,19 +68,27 @@ static void let_go(void)
     s_dev = NULL;
 }
 
+void usb_stick_again(void);
 static void stick_task(void *arg)
 {
     (void)arg;
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
         if (!w.came) {
-            if (w.dev == s_dev) { let_go(); s_anew = true; ESP_LOGE(TAG, "the stick is gone: put it back"); td_post(TD_EVT_SD_REMOVED, NULL, 0); }
+            if (w.dev != s_dev) continue;
+            let_go(); s_anew = true; ESP_LOGE(TAG, "the stick is gone: put it back"); td_post(TD_EVT_SD_REMOVED, NULL, 0);
+            /* pulled, or it is still in and stopped answering: then the port off and on may bring it back, once */
+            if (xQueuePeek(s_what, &w, pdMS_TO_TICKS(3000)) != pdTRUE) usb_stick_again();
             continue;
         }
         if (s_dev) { ESP_LOGW(TAG, "a second stick: left alone"); continue; }
         const esp_vfs_fat_mount_config_t mount = { .format_if_mount_failed = false, .max_files = s_files, .allocation_unit_size = 16 * 1024 };
         esp_err_t e = msc_host_install_device(w.address, &s_dev);
         if (e == ESP_OK) e = msc_host_vfs_register(s_dev, s_root, &mount, &s_vfs);
-        if (e != ESP_OK) { ESP_LOGE(TAG, "the stick can't be read (%s): FAT32 or exFAT?", esp_err_to_name(e)); let_go(); s_anew = true; }
+        if (e != ESP_OK) {
+            static int again;                    /* one that answers but can't be read may be read after the port was off: twice at most */
+            ESP_LOGE(TAG, "the stick can't be read (%s): FAT32 or exFAT?", esp_err_to_name(e)); let_go(); s_anew = true;
+            if (again++ < 2) { usb_stick_again(); continue; }
+        }
         else {
             msc_host_device_info_t i;
             if (msc_host_get_device_info(s_dev, &i) == ESP_OK)
@@ -99,6 +108,18 @@ static void stick_task(void *arg)
 
 bool usb_stick_there(void) { return s_vfs != NULL; }
 
+/* The port off and on again, which the stick sees as being put in anew, as far as the board can do that: there is no switch
+ * in the socket's 5 V, so a stick that has stopped for want of power stays stopped. One that answers again is mounted by
+ * stick_task as any that comes. */
+void usb_stick_again(void)
+{
+    ESP_LOGW(TAG, "the USB port off and on again");
+    const esp_err_t off = usb_host_lib_set_root_port_power(false);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    const esp_err_t on = usb_host_lib_set_root_port_power(true);
+    if (off != ESP_OK || on != ESP_OK) ESP_LOGE(TAG, "the port: off %s, on %s", esp_err_to_name(off), esp_err_to_name(on));
+}
+
 esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms)
 {
     if (!s_what) {
@@ -115,6 +136,9 @@ esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms)
         if ((e = msc_host_install(&cfg)) != ESP_OK) { ESP_LOGE(TAG, "memory sticks: %s", esp_err_to_name(e)); return e; }
     }
     if (!s_vfs) xSemaphoreTake(s_tried, pdMS_TO_TICKS(wait_ms));
+    /* none came: the port off and on, and as long again for it. (Not while one is just being mounted: stick_task holds it then
+     * and gives s_tried when it is done, which is what the wait above ended with.) */
+    if (!s_vfs && !s_dev) { usb_stick_again(); xSemaphoreTake(s_tried, pdMS_TO_TICKS(wait_ms + 2000)); }
     if (!s_vfs) s_anew = true;                   /* the deck goes on without: one that comes later is a new start */
     return s_vfs ? ESP_OK : ESP_ERR_NOT_FOUND;
 }

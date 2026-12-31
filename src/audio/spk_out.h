@@ -21,6 +21,8 @@ bool spk_out_start(void);
 void spk_out_stop(void);
 bool spk_out_running(void);
 bool spk_out_write(const int16_t *stereo, size_t frames);   /* waits for room; 100 ms fit. false: not running */
+void     spk_out_slowest(uint32_t ms[3]);   /* the longest turn of its task since last asked: reading the codec, mixing, writing to it */
+uint32_t spk_out_waited_ms(void);          /* how long writes have waited for room since last asked: for finding out where time goes */
 /* Other sound in the place of what is still waiting to be heard, except for the next few milliseconds. old: gets the first `want` frames of
  * that; cross is told how many there were, and mixes them into fresh; then fresh is what comes next. Quick, and nobody hears a gap if fresh
  * is SPK_SWAP_MS long. Returns how many frames were taken back, -1: not running */

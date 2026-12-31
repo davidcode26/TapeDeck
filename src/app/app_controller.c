@@ -148,6 +148,7 @@ static void offer_speakers(void)
 }
 
 static bool s_picked;                       /* the user picked the speaker being connected */
+static bool s_called;                       /* … by asking for "a Bluetooth speaker": the one of last time. No answer: the dial to find one comes */
 
 static void speaker_ready(const char *name)
 {
@@ -275,6 +276,11 @@ static void tune(const station_t *s)
     ui_flash("This version has no radio");
     return;
 #endif
+#ifdef TD_NO_RADIO                          /* the boards (src/CMakeLists.txt): most stations want https, which they don't have */
+    (void)s;
+    ui_flash("This deck has no internet radio");
+    return;
+#endif
     enter_play();
     end_radio_tape();
     s_told = false;
@@ -394,7 +400,7 @@ static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on th
 #endif
 static void play_resume(void)
 {
-#ifndef TD_STORE                            /* no radio there, whatever another version left */
+#if !defined(TD_STORE) && !defined(TD_NO_RADIO)         /* no radio there, whatever another version left */
     static station_t st IN_PSRAM;
     if (app_station_get(&st)) { tune(&st); return; }
 #endif
@@ -442,8 +448,12 @@ static void keep_volume(const vol_of_t *of, uint8_t v)
     volume_set(of, v);
     esp_timer_stop(s_vol_timer);                /* the flash is written once it has been left alone */
     esp_timer_start_once(s_vol_timer, 3000000);
+#ifdef TD_NO_DECK                            /* a board without the deck screen: the slider in the list of outputs shows it */
+    (void)m;
+#else
     snprintf(m, sizeof m, "VOLUME %u%%", (unsigned)((v * 100 + 63) / 127));
     ui_flash(m);
+#endif
 }
 
 static void change_volume(int delta)
@@ -459,6 +469,8 @@ static void change_volume(int delta)
     keep_volume(of, (uint8_t)v);
     ui_set_volume((uint8_t)v);
 }
+bool app_heard_here(void) { return is_rec_state(app_state_get()) && monitor_on() != MON_OFF; }
+int app_volume(void) { const vol_of_t *of = listening(); return of ? (int)volume_get(of) : -1; }
 
 /* ---- microphones ---- */
 static bool mic_source(void) { return app_settings()->rec_source != REC_SRC_PHONE; }
@@ -688,7 +700,7 @@ static void start_tape(void)
 /* The user's own .lrc file is never replaced, so with one there is nothing to look for */
 static ui_find_t words_find_state(uint32_t id, bool timed)
 {
-#ifdef TD_STORE                             /* the apps for the App Store look for none */
+#if defined(TD_STORE) || defined(TD_NO_LYRICS_FIND)     /* the apps for the App Store look for none, nor do the boards */
     (void)id;
     (void)timed;
     return FIND_CANT;
@@ -849,7 +861,7 @@ static ui_find_t art_find_state(uint32_t id, const char **text, bool *artists)
     const cover_t c = t.has_art ? COVER_HERE : cover_find(&t, &img, &len);
     free(img);
     if (c == COVER_HERE) { *text = t.has_art ? "In the file" : t.served ? NULL : "Beside the song"; return FIND_CANT; }
-#ifdef TD_STORE                             /* covers come with the songs there, or from the group: none is looked for */
+#if defined(TD_STORE) || defined(TD_NO_COVER_FIND)      /* covers come with the songs there, or from the group: none is looked for. Nor on the boards */
     return FIND_CANT;
 #endif
     if (t.from == FROM_RADIO && (!t.artist[0] || !strcmp(t.artist, t.album))) { *text = "None. The station didn't say which song it is"; return FIND_CANT; }
@@ -1009,7 +1021,7 @@ static void on_key(const td_key_event_t *k)
         if (app_state_get() == DECK_STOPPED) {
             go(DECK_REC_STANDBY);
             if (app_state_get() == DECK_STOPPED) ui_flash(mic_failed());
-            else if (!ui_deck_visible()) ui_show_deck_anim();        /* a board's button, over the search: what is recorded is seen on the deck */
+            else if (!ui_deck_visible() && !ui_taping_visible()) ui_show_deck_anim();        /* a board's button, over the search: what is recorded is seen on the deck */
         }
         else if (st == DECK_REC_STANDBY && mic_source()) start_tape();
         break;
@@ -1134,6 +1146,9 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_PAIR:
         if (st == DECK_REC_STANDBY && !mic_source()) bt_sink_pair(!bt_sink_pairing());
         break;
+    case TD_EVT_UI_CALL_PHONE:
+        if (is_rec_state(st) && !mic_source()) bt_sink_call(data);
+        break;
     case TD_EVT_UI_PHONE: {
         const td_answer_t *a = data;
         bt_sink_answer(a->bda, a->yes);
@@ -1172,6 +1187,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_TRACK_CHANGED:
         ui_set_track((const td_track_meta_t *)data);
         break;
+    case TD_EVT_PLAY_POSITION: ui_play_position(*(const uint32_t *)data); break;
     case TD_EVT_COVER_ART_READY: {
         const td_cover_art_t *a = data;
         ui_set_art(a->jpeg, a->len);       /* UI takes ownership */
@@ -1311,6 +1327,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_SPEAKER_CONNECTED: {
         const td_peer_t *p = data;
         if (app_settings()->output != OUT_BT) { bt_source_disconnect(); break; }      /* it called us */
+        s_called = false;
         speaker_ready(p->name[0] ? p->name : "Speaker");
         snprintf(msg, sizeof msg, "Connected to %s", p->name[0] ? p->name : "the speaker");
         ui_flash(msg);
@@ -1338,6 +1355,10 @@ static void handle(int32_t id, void *data)
         else if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
         last_speaker();                        /* one that never connected isn't it */
         own_speaker();
+        if (s_called) {                        /* the one of last time was asked for and isn't there: which one, then? */
+            s_called = false;
+            if (*(const td_spk_gone_t *)data == TD_SPK_NO_ANSWER && !is_rec_state(st)) find_speaker();
+        }
         break;
     case TD_EVT_WIND: {                       /* a server, the radio and a phone can't: then holding does nothing */
         const int dir = *(const int8_t *)data;
@@ -1548,6 +1569,12 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_MONITOR:
         next_monitor();
         break;
+    case TD_EVT_UI_MONITOR_HERE:               /* what a phone plays to the tape is heard here; a microphone never is (monitor_apply) */
+        /* no data, or true: on. false: off (the speaker key of the recording screen) */
+        if (data && !*(const bool *)data) s_mon = MON_OFF;
+        else if (spk_out_present()) s_mon = MON_BOARD;
+        monitor_apply();
+        break;
     case TD_EVT_UI_LEVELS:
         if (!mic_source()) break;
         if (st == DECK_STOPPED) go(DECK_REC_STANDBY);           /* as REC does: the meter needs the microphone on */
@@ -1655,11 +1682,20 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;
         enter_play();
-        if (is_peer(p, &k_here)) { play_to(OUT_BOARD); ui_flash("Playing on this device"); break; }
+        if (is_peer(p, &k_here)) {
+            play_to(OUT_BOARD);
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)  /* a board; in the apps it is the Mac's or the phone's own */
+            ui_flash("Playing on the internal speaker");
+#else
+            ui_flash("Playing on this device");
+#endif
+            break;
+        }
         if (is_peer(p, &s_usb)) { play_to(OUT_USB); snprintf(msg, sizeof msg, "Playing on %s", s_usb.name); ui_flash(msg); break; }
         if (app_settings()->output != OUT_BT) play_to(OUT_BT);
         ui_set_speaker(p->name[0] ? p->name : "Speaker", false);
         s_picked = true;
+        s_called = false;
         bt_source_connect(p->bda, true);
         break;
     }
@@ -1670,13 +1706,38 @@ static void handle(int32_t id, void *data)
         if (is_rec_state(st)) break;
         find_speaker();
         break;
+    case TD_EVT_UI_BT_SPEAKER: {
+        if (is_rec_state(st)) break;
+        uint8_t bda[6];
+        char name[64] = "";
+        if (bt_source_connected()) {            /* it is there already: only where the sound goes changes */
+            enter_play();
+            if (app_settings()->output != OUT_BT) play_to(OUT_BT);
+            speaker_ready(bt_source_peer_name()[0] ? bt_source_peer_name() : "Speaker");
+            break;
+        }
+        if (!bt_source_last(bda)) { find_speaker(); break; }      /* none was ever used: to the dial at once */
+        enter_play();
+        if (bt_source_enable() != ESP_OK) { find_speaker(); break; }       /* the dial says why it can't */
+        bt_source_last_name(name, sizeof name);
+        if (app_settings()->output != OUT_BT) play_to(OUT_BT);
+        ui_set_speaker(name[0] ? name : "Speaker", false);
+        snprintf(msg, sizeof msg, "Calling %s", name[0] ? name : "the speaker");
+        ui_flash(msg);
+        s_picked = s_called = true;
+        if (bt_source_connect(bda, true) != ESP_OK) { s_picked = s_called = false; find_speaker(); }
+        break;
+    }
     case TD_EVT_UI_SCAN:
         if (!*(const bool *)data) { bt_source_scan_stop(); break; }
         /* not while one connects, nor through the music on its way to one: it asks again in a second */
         if (!is_play_state(st) || bt_source_connecting() || (st == DECK_PLAYING && app_settings()->output == OUT_BT)) break;
+        /* Bluetooth is started when PLAY is entered, and isn't if too little memory was free just then: once more now, and said if not */
+        if (bt_source_enable() != ESP_OK) { ui_speakers_cant("Bluetooth can't start: too little memory is free. Stop the song and look again."); break; }
         if (bt_source_scan(10) == ESP_OK) ui_speakers_scanning();
         break;
     case TD_EVT_UI_SEEK: player_seek(*(const uint32_t *)data); break;
+    case TD_EVT_UI_VOLUME: { const vol_of_t *of = listening(); change_volume(of ? (int)*(const uint8_t *)data - (int)volume_get(of) : 0); break; }
     case TD_EVT_UI_SHUFFLE: {
         bool on = *(const bool *)data;
         app_settings()->shuffle = on;

@@ -25,10 +25,38 @@ typedef struct {
     bool        can_next, stopped;
 } case_now_t;
 
+#ifndef TD_NO_DECK
 lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int step), void (*volume)(int step), void (*pause)(void));   /* a screen. song: false if no other one will come */
+#else
+static inline lv_obj_t *ui_case_create(void (*put_away)(void), bool (*song)(int step), void (*volume)(int step), void (*pause)(void)) { (void)put_away; (void)song; (void)volume; (void)pause; return lv_obj_create(NULL); }
+#endif
+#ifndef TD_NO_DECK
 void      ui_case_set_art(artwork_t *art);           /* takes ownership; NULL: none */
+#else
+static inline void      ui_case_set_art(artwork_t *art) { artwork_free(art); }
+#endif
+#ifndef TD_NO_DECK
 void      ui_case_set_label(const case_label_t *l);
+#else
+static inline void      ui_case_set_label(const case_label_t *l) { (void)l; }
+#endif
+#ifndef TD_NO_DECK
 bool      ui_case_open(void);                        /* false: no memory for it */
+#else
+static inline bool      ui_case_open(void) { return false; }
+#endif
+#ifndef TD_NO_DECK
 bool      ui_case_is_open(void);
+#else
+static inline bool      ui_case_is_open(void) { return false; }
+#endif
+#ifndef TD_NO_DECK
 void      ui_case_now(const case_now_t *n);          /* a few times a second while it is open */
+#else
+static inline void      ui_case_now(const case_now_t *n) { (void)n; }
+#endif
+#ifndef TD_NO_DECK
 void      ui_case_volume(int percent);
+#else
+static inline void      ui_case_volume(int percent) { (void)percent; }
+#endif

@@ -1,3 +1,4 @@
+#ifndef TD_NO_USB_SOUND                     /* see the header */
 #include "audio/usb_mic.h"
 #include "audio/usb_client.h"
 #include "audio/usb_pcm.h"
@@ -500,3 +501,4 @@ esp_err_t usb_mic_read(int16_t *out, size_t frames, bool *clipped)
     memmove(s_fifo, s_fifo + 2 * frames, s_fifo_n * 4);
     return ESP_OK;
 }
+#endif

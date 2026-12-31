@@ -18,6 +18,8 @@
 static _Atomic(esp_a2d_cb_t) s_a; static _Atomic(esp_a2d_data_cb_t) s_d; static void (*_Atomic s_g)(esp_bt_gap_cb_event_t, esp_bt_gap_cb_param_t *); static void (*_Atomic s_c)(esp_avrc_ct_cb_event_t, esp_avrc_ct_cb_param_t *);
 static _Atomic int s_any, s_one, s_conn, s_disc, s_hung, s_unbond, s_called, s_meta_asked, s_thumbs, s_named;
 void esp_td_pairing(bool any, const uint8_t *b) { s_any = any; s_one = !any && b ? b[0] : 0; }
+void esp_td_refuse(const uint8_t *b) { (void)b; }
+int app_volume(void) { return -1; }
 esp_err_t esp_a2d_register_callback(esp_a2d_cb_t cb) { s_a = cb; return 0; }
 esp_err_t esp_a2d_sink_register_audio_data_callback(esp_a2d_data_cb_t cb) { s_d = cb; return 0; }
 esp_err_t esp_a2d_sink_init(void) { return 0; }

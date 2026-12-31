@@ -2815,16 +2815,22 @@ uint32_t library_came(uint64_t **file, uint32_t **at)
     GIVE(s_file);                                 /* it is only added to: the rest needs no lock */
     if (in) setvbuf(in, NULL, _IOFBF, 16384);
     came_t *c = NULL;
-    uint32_t n = 0, cap = 0, m = 0;
+    uint32_t n = 0, cap = 0, m = 0, latest = 0;
     while (in && fgets(line, SONGS_LINE, in)) {
         unsigned y, mo, d, h, mi;
-        if (!split(line, f) || sscanf(f[6], "%4u-%2u-%2uT%2u:%2u", &y, &mo, &d, &h, &mi) != 5 || y < 2000 || y > 4000 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) continue;
+        if (!split(line, f)) continue;
+        /* One that came while the deck didn't know the time (a board without a clock, and no answer from the network yet)
+         * has no date that can be used. The file is only added to, so it came after all that stand before it: it counts as
+         * one minute later than the latest of those. */
+        const bool dated = sscanf(f[6], "%4u-%2u-%2uT%2u:%2u", &y, &mo, &d, &h, &mi) == 5 && y >= 2000 && y <= 4000 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59;
+        const uint32_t when = dated ? (((y - 2000) * 12 + mo - 1) * 31 + d - 1) * 1440 + h * 60 + mi + 1 : latest + 1;
+        if (when > latest) latest = when;
         if (n == cap) {
             came_t *t = realloc(c, (cap = cap ? cap * 2 : 256) * sizeof *t);
             if (!t) break;
             c = t;
         }
-        c[n++] = (came_t){ strtoull(f[0], NULL, 16), (((y - 2000) * 12 + mo - 1) * 31 + d - 1) * 1440 + h * 60 + mi + 1 };
+        c[n++] = (came_t){ strtoull(f[0], NULL, 16), when };
     }
     if (in) fclose(in);
     free(line);

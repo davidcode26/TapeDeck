@@ -1,7 +1,9 @@
 #include "radio/words.h"
 #include "app/psram.h"
 #include "lib/library.h"
-#ifdef TD_STORE                              /* the apps for the App Store look for none: they show what is in the song, beside it or in the group */
+/* The apps for the App Store look for none: they show what is in the song, beside it or in the group. Nor do the boards
+ * (TD_NO_LYRICS_FIND, src/CMakeLists.txt): the secure connection takes more of the chip's own memory than there is to spare */
+#if defined(TD_STORE) || defined(TD_NO_LYRICS_FIND)
 void          words_find(const char *path, bool on_card, const lf_song_t *s, bool wait) { (void)path; (void)on_card; (void)s; (void)wait; }
 void          words_no_wait(void) {}
 bool          words_busy(const char *path) { (void)path; return false; }

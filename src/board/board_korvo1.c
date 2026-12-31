@@ -145,6 +145,7 @@ esp_err_t board_rec_led_init(void)
     return ESP_OK;
 }
 
+void board_rec_led_blue(bool blue) { (void)blue; }
 void board_rec_led_set(bool on)
 {
     if (!s_led) return;

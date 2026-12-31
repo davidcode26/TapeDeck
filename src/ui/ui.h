@@ -16,6 +16,8 @@
 esp_err_t ui_init(void);                 /* display + touch, boot screen */
 void      ui_show_deck(void);
 bool      ui_deck_visible(void);
+void      ui_play_position(uint32_t ms); /* where in its song the phone is that is recorded from */
+bool      ui_taping_visible(void);       /* over the library: what is recorded from a phone (ui_taping) */
 void      ui_set_state(deck_state_t s);
 void      ui_set_track(const td_track_meta_t *m);
 void      ui_set_art(uint8_t *jpeg, size_t len);    /* takes ownership */
@@ -55,6 +57,7 @@ void      ui_last_headset(const char *name);                  /* whose microphon
 const char *ui_headset(void);
 bool      ui_radio_plays(void);
 const char *ui_radio_rate(char *out, size_t cap);        /* " · 128 kbps", or nothing if the station doesn't say */
+void      ui_speakers_cant(const char *why);                   /* on the dial: why no speaker can be looked for. why stays valid */
 void      ui_find_speaker(void);                              /* the deck's tuning dial */
 void      ui_speakers_clear(bool scanning);
 void      ui_speakers_scanning(void);        /* it asks for that itself: TD_EVT_UI_SCAN */

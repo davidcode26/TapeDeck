@@ -2,6 +2,8 @@
 #include "bt/bt_core.h"
 #include "bt/bt_known.h"
 #include "esp_td_pairing.h"
+#include "app/app_state.h"
+#include "bt/bt_source.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -108,10 +110,14 @@ static void register_endpoints(void)
 {
     esp_a2d_mcc_t sbc = { .type = ESP_A2D_MCT_SBC };
     sbc.cie.sbc_info.samp_freq    = ESP_A2D_SBC_CIE_SF_44K | ESP_A2D_SBC_CIE_SF_48K;
-    sbc.cie.sbc_info.ch_mode      = ESP_A2D_SBC_CIE_CH_MODE_JOINT_STEREO | ESP_A2D_SBC_CIE_CH_MODE_STEREO;
-    sbc.cie.sbc_info.block_len    = ESP_A2D_SBC_CIE_BLOCK_LEN_16;
-    sbc.cie.sbc_info.num_subbands = ESP_A2D_SBC_CIE_NUM_SUBBANDS_8;
-    sbc.cie.sbc_info.alloc_mthd   = ESP_A2D_SBC_CIE_ALLOC_MTHD_LOUDNESS;
+    /* Everything the standard makes a receiver take, not only what phones use: this stack refuses an endpoint
+     * that says less ("A2DP capability check failed"), and a deck with no endpoint is "not supported" to a phone. */
+    sbc.cie.sbc_info.ch_mode      = ESP_A2D_SBC_CIE_CH_MODE_MONO | ESP_A2D_SBC_CIE_CH_MODE_DUAL_CHANNEL |
+                                    ESP_A2D_SBC_CIE_CH_MODE_STEREO | ESP_A2D_SBC_CIE_CH_MODE_JOINT_STEREO;
+    sbc.cie.sbc_info.block_len    = ESP_A2D_SBC_CIE_BLOCK_LEN_4 | ESP_A2D_SBC_CIE_BLOCK_LEN_8 |
+                                    ESP_A2D_SBC_CIE_BLOCK_LEN_12 | ESP_A2D_SBC_CIE_BLOCK_LEN_16;
+    sbc.cie.sbc_info.num_subbands = ESP_A2D_SBC_CIE_NUM_SUBBANDS_4 | ESP_A2D_SBC_CIE_NUM_SUBBANDS_8;
+    sbc.cie.sbc_info.alloc_mthd   = ESP_A2D_SBC_CIE_ALLOC_MTHD_SNR | ESP_A2D_SBC_CIE_ALLOC_MTHD_LOUDNESS;
     sbc.cie.sbc_info.min_bitpool  = 2;
     sbc.cie.sbc_info.max_bitpool  = 53;
     esp_a2d_sink_register_stream_endpoint(SEID_SBC, &sbc);   /* mandatory */
@@ -121,7 +127,7 @@ static void register_endpoints(void)
     aac.cie.m24_info.obj_type   = ESP_A2D_M24_CIE_OBJ_TYPE_2_AAC_LC | ESP_A2D_M24_CIE_OBJ_TYPE_4_AAC_LC;
     aac.cie.m24_info.samp_freq1 = ESP_A2D_M24_CIE_SF1_44K;
     aac.cie.m24_info.samp_freq2 = ESP_A2D_M24_CIE_SF2_48K;
-    aac.cie.m24_info.ch         = ESP_A2D_M24_CIE_CH_2;
+    aac.cie.m24_info.ch         = ESP_A2D_M24_CIE_CH_1 | ESP_A2D_M24_CIE_CH_2;
     aac.cie.m24_info.vbr        = ESP_A2D_M24_CIE_VBR_SUPPORT;
     aac.cie.m24_info.br1 = 0x7F; aac.cie.m24_info.br2 = 0xFF; aac.cie.m24_info.br3 = 0xFF;  /* no cap */
     esp_a2d_sink_register_stream_endpoint(SEID_AAC, &aac);
@@ -191,6 +197,43 @@ static void welcome(void)
     if (s_streams) td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0);
 }
 
+/* The deck calls a phone it knows, as a car radio does: nobody has to pick the deck on the phone. bda NULL: the phone
+ * that was here last. Another phone that is connected is hung up on first, and the call follows when it has gone.
+ * A phone that isn't there doesn't answer, and the deck goes on waiting. Lock held. */
+static uint8_t s_next[6];
+static bool    s_has_next;
+static void call(const uint8_t *bda)
+{
+    static known_t all[KNOWN_MAX];
+    uint8_t to[6];
+    if (bda) memcpy(to, bda, 6);
+    else {
+        const int n = known_list(all);
+        int i = 0;
+        while (i < n && all[i].kind != KNOWN_PHONE) i++;
+        if (i >= n) return;
+        memcpy(to, all[i].bda, 6);
+    }
+    if (s_connected) {
+        if (!memcmp(to, s_peer.bda, 6)) return;
+        memcpy(s_next, to, 6);
+        s_has_next = true;
+        s_ok = false;
+        esp_a2d_sink_disconnect(s_peer.bda);
+        return;
+    }
+    ESP_LOGI(TAG, "calling the phone %02x:%02x:..:%02x", to[0], to[1], to[5]);
+    esp_a2d_sink_connect(to);
+}
+
+void bt_sink_call(const uint8_t bda[6])
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_enabled) call(bda);
+    xSemaphoreGive(s_lock);
+}
+
 static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6])
 {
     if (state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
@@ -209,6 +252,7 @@ static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6])
         s_connected = s_streams = s_have_codec = false;
         s_ok = false;
         td_post(TD_EVT_SINK_DISCONNECTED, NULL, 0);
+        if (s_has_next) { s_has_next = false; call(s_next); }             /* another phone was asked for */
     }
 }
 
@@ -228,7 +272,7 @@ static void a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
         break;
     case ESP_A2D_PROF_STATE_EVT:
         /* init is asynchronous: SEPs can only be registered once it has completed */
-        if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) register_endpoints();
+        if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) { register_endpoints(); s_has_next = false; if (!s_connected) call(NULL); }
         break;
     default:
         break;
@@ -452,6 +496,24 @@ static void avrc_ct_cb(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
 /* ---- public ------------------------------------------------------------------------ */
 static void on_window_end(void *arg) { (void)arg; bt_sink_pair(false); }
 
+/* A volume control for the phone: its keys set how loud the deck's speaker plays along. A phone that finds none turns the
+ * sound down itself, in the numbers it sends, and that is what gets on the tape: quiet, and coarser. Offered one, it sends
+ * the sound at full level and tells the deck how loud it would like it. */
+static uint8_t s_phone_vol = 0x7f;
+static void avrc_tg_cb(esp_avrc_tg_cb_event_t ev, esp_avrc_tg_cb_param_t *p)
+{
+    if (ev == ESP_AVRC_TG_SET_ABSOLUTE_VOLUME_CMD_EVT) {
+        s_phone_vol = p->set_abs_vol.volume;
+        ESP_LOGI(TAG, "the phone asks for volume %u of 127", (unsigned)s_phone_vol);
+        if (s_ok) td_post(TD_EVT_UI_VOLUME, &s_phone_vol, sizeof s_phone_vol);       /* as the slider does: of the speaker that plays along */
+    } else if (ev == ESP_AVRC_TG_REGISTER_NOTIFICATION_EVT && p->reg_ntf.event_id == ESP_AVRC_RN_VOLUME_CHANGE) {
+        const int here = app_volume();            /* -1: no speaker plays along */
+        if (here >= 0) s_phone_vol = (uint8_t)here;
+        esp_avrc_rn_param_t v = { .volume = s_phone_vol };
+        esp_avrc_tg_send_rn_rsp(ESP_AVRC_RN_VOLUME_CHANGE, ESP_AVRC_RN_RSP_INTERIM, &v);
+    }
+}
+
 esp_err_t bt_sink_enable(const char *name)
 {
     if (s_enabled) return ESP_OK;
@@ -463,6 +525,12 @@ esp_err_t bt_sink_enable(const char *name)
     ESP_RETURN_ON_ERROR(bt_core_init(), TAG, "bt core");
     esp_bt_gap_set_device_name(name);
     esp_bt_gap_register_callback(gap_cb);
+    {                                 /* the speaker the deck plays to calls it too, as it would a phone: not while phones are let in */
+        uint8_t spk[6];
+        const bool has = bt_source_last(spk);
+        esp_td_refuse(has ? spk : NULL);
+        if (has) ESP_LOGI(TAG, "calls from the speaker aren't taken meanwhile");
+    }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     s_connected = s_streams = s_have_codec = s_pairing = false;
@@ -471,6 +539,12 @@ esp_err_t bt_sink_enable(const char *name)
     xSemaphoreGive(s_lock);
     esp_avrc_ct_register_callback(avrc_ct_cb);
     esp_avrc_ct_init();
+    esp_avrc_tg_register_callback(avrc_tg_cb);
+    if (esp_avrc_tg_init() == ESP_OK) {
+        esp_avrc_rn_evt_cap_mask_t evs = { 0 };
+        esp_avrc_rn_evt_bit_mask_operation(ESP_AVRC_BIT_MASK_OP_SET, &evs, ESP_AVRC_RN_VOLUME_CHANGE);
+        esp_avrc_tg_set_rn_evt_cap(&evs);
+    } else ESP_LOGW(TAG, "no volume control is offered to the phone: it turns the sound down itself");
     esp_a2d_register_callback(a2d_cb);
     esp_a2d_sink_register_audio_data_callback(a2d_data_cb);
     esp_a2d_sink_init();              /* endpoints are registered on ESP_A2D_PROF_STATE_EVT */
@@ -498,8 +572,10 @@ void bt_sink_disable(void)
     forget_art();
     xSemaphoreGive(s_lock);
     esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
+    esp_td_refuse(NULL);
     if (ca) esp_avrc_ct_cover_art_disconnect();
     esp_a2d_sink_deinit();
+    esp_avrc_tg_deinit();
     esp_avrc_ct_deinit();
 }
 

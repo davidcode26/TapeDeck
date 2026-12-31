@@ -20,6 +20,7 @@ void      bt_sink_disable(void);
 void      bt_sink_pair(bool on);
 bool      bt_sink_pairing(void);
 void      bt_sink_answer(const uint8_t bda[6], bool yes);
+void      bt_sink_call(const uint8_t bda[6]);       /* connect to this phone, which the deck knows; NULL: the last one. Another is hung up on */
 void      bt_sink_forget(const uint8_t bda[6]);     /* hangs up, if it's the one */
 
 /* Ask the phone to (re)send metadata, e.g. after a manual "new track" split. */

@@ -29,6 +29,7 @@ bool net_known(void);                       /* is any network saved? */
 void net_switch(bool on);
 void net_join(const char *ssid, const char *pass, bool hidden);     /* pass "" for a saved one: the saved password */
 void net_forget(const char *ssid);
+void net_forget_all(void);                  /* every saved one */
 /* ---- its own network (net_brain.h), of the boards only ---- */
 void net_group(const char *ssid, const char *pass);                 /* what the group's is called; NULL: no group */
 void net_own(bool on);

@@ -15,7 +15,7 @@ static const char *TAG = "decoder";
  * library: it takes a sixth less time, and whoever only listens can have the low notes alone, which takes a third less again
  * (play/mp3_low.h). On an emulated chip both gave the same sound from the same sample on, to 4 of 32768, also after a jump and
  * around a spoilt frame. What it needs while it works on a frame lies behind it, not on a stack. */
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
 /* the chip maker's library has functions of these names too */
 #define mp3dec_init         td_mp3dec_init
 #define mp3dec_decode_frame td_mp3dec_decode_frame
@@ -131,7 +131,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
     if (mi->fmt == MF_M4A) {
         ok = aac_open(d);
     } else if (mi->fmt == MF_MP3) {
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
         d->open_mp3 = true;
         if (d->open_mp3) ok = (d->h = mp3_open(d->low)) != NULL; else
 #endif
@@ -161,7 +161,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
             if (!ok) { decoder_close(d); ESP_LOGE(TAG, "no memory for %u streams", mi->streams); return false; }
         }
     }                                                             /* WAV, FLAC, soundscapes: the reader has done it */
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
     if (d->low && ok && mi->fmt == MF_MP3) { d->rate = rate / (uint32_t)mp3low_every((int)rate); d->ch = 1; } else
 #endif
     d->low = false;
@@ -177,7 +177,7 @@ void decoder_reset(decoder_t *d)
         esp_opus_dec_reset(d->h);
         for (int i = 1; i < d->streams; i++) esp_opus_dec_reset(d->more[i]);
     }
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
     else if (d->fmt == MF_MP3 && d->open_mp3) mp3dec_init(d->h);
 #endif
     else if (d->fmt == MF_MP3) esp_mp3_dec_reset(d->h);
@@ -287,7 +287,7 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
     }
     if (d->fmt == MF_UNKNOWN) return -1;
     if (d->streams) return run_streams(d, data, len, give, ctx);
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
     if (d->fmt == MF_MP3 && d->open_mp3) {
         uint8_t ch = d->ch;
         const int n = mp3_run(d, data, len, &ch);

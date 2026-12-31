@@ -68,6 +68,8 @@ void           app_state_init(void);
 deck_state_t   app_state_get(void);
 void           app_state_request(deck_state_t next);
 void           app_state_rearm(void);      /* in REC_STANDBY: the type or source has changed */
+bool           app_heard_here(void);                           /* while recording: a speaker plays along. In app_controller.c */
+int            app_volume(void);                               /* 0..127 of what is heard now; -1: no speaker. In app_controller.c */
 bool           app_mic_voice(void);                            /* the chosen microphone in voice mode */
 bool           app_mic_raw(void);          /* the USB microphone is recorded exactly as it comes */
 bool           app_inputs(void);           /* a USB microphone whose level is set on the inputs screen */

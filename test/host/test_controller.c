@@ -221,6 +221,7 @@ esp_err_t bt_source_connect(const uint8_t bda[6], bool picked) { note("connect %
 /* ---- what is seen and heard ---- */
 static bool s_deck = true, s_slept;
 bool ui_deck_visible(void) { return s_deck; }
+bool ui_taping_visible(void) { return false; }
 bool ui_speakers_open(void) { return true; }
 void ui_show_find(void) { note("search"); s_deck = false; }
 void ui_find_speaker(void) { note("finds a speaker"); s_deck = true; }

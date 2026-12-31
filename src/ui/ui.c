@@ -5,6 +5,7 @@
 #include "ui/ui_cassette.h"
 #include "ui/ui_case.h"
 #include "ui/ui_speakers.h"
+#include "ui/ui_taping.h"
 #include "ui/ui_scape.h"
 #include "ui/ui_settings.h"
 #include "ui/ui_wifi.h"
@@ -319,6 +320,10 @@ const char *ui_radio_rate(char *out, size_t cap)
     return out;
 }
 
+/* REC waits for a phone over Bluetooth: to connect, to be paired, or to play */
+/* The lamp while a phone is recorded from: it blinks blue until a phone is connected, blinks red until the phone's sound
+ * comes, and is red while that is recorded */
+static bool bt_waited(void) { return u.state == DECK_REC_STANDBY && !mic_source() && !u.source[0]; }
 static bool recording_lit(void)
 {
     return u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.taping || (u.state == DECK_REC_STANDBY && (mic_source() || u.blink));
@@ -330,6 +335,8 @@ static void lights(void)
 {
     const bool waits = u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING;
     set_light(K_REC, recording_lit());
+    if (bt_waited() && recording_lit())                     /* it blinks for Bluetooth: in Bluetooth's color */
+        for (int i = 0; i < LIGHTS; i++) if (k_light[i].key == K_REC) lv_obj_set_style_bg_color(s_light[i], lv_color_hex(0x2F7BFF), 0);
     set_light(K_PLAY, u.state == DECK_PLAYING || (u.state == DECK_PAUSED && (!waits || u.blink)));
     set_light(K_PAUSE, u.state == DECK_REC_PAUSED || (u.state == DECK_REC_STANDBY && mic_source()) || (u.state == DECK_PAUSED && !waits) || (u.taping && u.tape_waits));
     const uint8_t repeat = app_settings()->repeat;             /* the library's button and the settings change it, too */
@@ -472,6 +479,7 @@ static void set_art(artwork_t *a)               /* takes ownership */
     u.has_art = a != NULL;
     if (a) u.stripes = a->stripes;
     ui_cassette_set_art(u.cassette, a ? a->small : NULL, a ? a->sw : 0, a ? a->sh : 0);
+    ui_taping_art(a);
     ui_case_set_art(a);
     refresh_stripes();
 }
@@ -500,6 +508,10 @@ static bool placed(const lv_obj_t *s, int *x, int *y)
 static void go_y(void *o, int32_t v) { lv_obj_set_y(o, v); }
 static void go(lv_obj_t *to)
 {
+#ifdef TD_NO_DECK                           /* a board whose only screens are the library and the settings: whatever leads to the deck, its
+                                             * cassette's case or the history ends at the library */
+    if (to && (to == u.scr_deck || to == u.scr_case || to == u.scr_history)) { ui_find_open(); to = u.scr_find; }
+#endif
     lv_obj_t *from = lv_screen_active();
     int fx, fy, tx, ty;
     if (!to || from == to) return;
@@ -722,9 +734,14 @@ static void refresh_next(void)
     ui_next_show(list, line);
     ui_next_poll();
     /* with the RADIO button there it has the place of the hint */
-    const bool hint = !lv_obj_is_hidden(u.radio_row) && !say;
+#ifdef TD_NO_RADIO                          /* no RADIO button: the row is there only for what is beside it */
+    const bool row = !lv_obj_is_hidden(u.radio_row) && (!lv_obj_is_hidden(u.near_btn) || !lv_obj_is_hidden(u.near_art));
+#else
+    const bool row = !lv_obj_is_hidden(u.radio_row);
+#endif
+    const bool hint = row && !say;
     lv_obj_set_hidden(u.vfd_msg, line || hint);
-    lv_obj_set_y(u.vfd_time, !lv_obj_is_hidden(u.radio_row) && say ? -100 : 54);
+    lv_obj_set_y(u.vfd_time, row && say ? -100 : 54);
     lv_obj_set_style_text_color(u.vfd_msg, u.notice[0] && !u.flash_until ? C_RED : C_AMBER3, 0);
 }
 
@@ -761,6 +778,9 @@ static void refresh_level(void)
     up_lit(u.words_btn, u.words_l, have && u.words_on);
     const bool near = (u.near_placed || rests_song()) && (have || ask);       /* beside RADIO, as it is beside SING while a tape plays */
     const bool cover = (u.near || rests_song()) && u.find_art != FIND_CANT, both = near && cover;
+#ifdef TD_NO_RADIO
+    lv_obj_set_hidden(u.radio_btn, true);
+#endif
     lv_obj_set_x(u.radio_btn, 12);
     lv_obj_set_width(u.radio_btn, both ? 140 : near || cover ? 114 + WM / 2 : 238 + WM);
     lv_obj_set_hidden(u.near_art, !cover);
@@ -774,6 +794,9 @@ static void refresh_level(void)
     ui_label(u.near_l, lv_label_get_text(u.words_l));
     lv_obj_set_state(u.near_btn, LV_STATE_DISABLED, ask && u.find == FIND_BUSY);
     up_lit(u.near_btn, u.near_l, have && u.words_on);
+#ifdef TD_NO_RADIO
+    refresh_next();                         /* the hint has the row when nothing is in it, which is known only now */
+#endif
     lv_obj_set_hidden(u.words, !(have && u.words_on));
     const bool voice = play && !u.radio && have && u.words_on && player_can_voice();
     lv_obj_set_hidden(u.voice_row, !voice);
@@ -858,7 +881,11 @@ static void tick_cb(lv_timer_t *t)
     u.blink = !u.blink;
     const bool lamp_on = recording_lit();
     lights();
-    rec_lamp_set(lamp_on && app_settings()->led_mirror);
+    /* a screen where a Bluetooth device is paired is up, the phones' or the speakers': the board's lamp blinks blue for as long */
+    const bool pairs = ui_taping_phones_shown() || ui_speakers_shown();
+    rec_lamp_blue(bt_waited() || pairs);
+    ui_taping_lamp(lamp_on, bt_waited());       /* the dot of the recording screen: as the lamp, at the same moment */
+    rec_lamp_set((pairs ? u.blink : lamp_on) && app_settings()->led_mirror);
 
     const bool play = is_play_role();
     const uint32_t total = recorder_elapsed_ms(), track = recorder_track_ms();
@@ -1209,6 +1236,14 @@ static void build_blank(void)
     lv_obj_set_hidden(u.blank, true);
 }
 
+#ifdef TD_NO_BOOT_SCREEN                    /* the boards (src/CMakeLists.txt): no name, cassette and line of greeting while it starts;
+                                             * the screen it starts on is plain until the library is there, and goes then as before */
+static void boot_screen(void)
+{
+    u.scr_boot = lv_screen_active();
+    lv_obj_set_style_bg_color(u.scr_boot, C_FACE, 0);
+}
+#else
 #ifdef TD_STORE                             /* nothing records there */
 #define TAG_LINE "Find your songs by ear"
 #else
@@ -1231,6 +1266,7 @@ static void boot_screen(void)
     lv_obj_t *tag = label(scr, 0, 0, 0, &lv_font_montserrat_20, lv_color_hex(0xF2E8D0), TAG_LINE " with Tape Deck");
     lv_obj_align(tag, LV_ALIGN_CENTER, 0, 170);
 }
+#endif
 
 static void boot_over(void)
 {
@@ -1252,7 +1288,9 @@ esp_err_t ui_init(void)
     u.scr_settings = ui_settings_create();
     u.scr_history = ui_history_create();
     u.scr_find = ui_find_create();
+#ifndef TD_NO_WORKBENCH                     /* the boards have none (src/CMakeLists.txt) */
     u.scr_bench = ui_workbench_create();
+#endif
     u.scr_inputs = ui_inputs_create();
     build_battery();
     build_blank();
@@ -1309,6 +1347,7 @@ void ui_set_track(const td_track_meta_t *m)
     if (u.song_id != LIB_NONE || rests_radio()) { board_display_unlock(); return; }       /* a phone; the tape that is in is another */
     peek(m->title, m->artist);
     u.meta = *m;
+    ui_taping_track(m);
     refresh_label();
     peek_now();
     board_display_unlock();
@@ -1335,7 +1374,8 @@ void ui_set_source(const char *name)
     board_display_lock(0);
     snprintf(u.source, sizeof u.source, "%s", name ? (name[0] ? name : "PHONE") : "");
     if (!name) memset(&u.codec, 0, sizeof u.codec);
-    if (!name && u.song_id == LIB_NONE) { memset(&u.meta, 0, sizeof u.meta); set_art(NULL); }
+    if (!name && u.song_id == LIB_NONE) { memset(&u.meta, 0, sizeof u.meta); set_art(NULL); ui_taping_track(NULL); }
+    ui_taping_phone(u.source);
     if (u.state == DECK_REC_STANDBY) { refresh_state(); if (name) ui_label(u.vfd_time, "Press play on your phone"); }
     refresh_status();
     refresh_label();
@@ -1346,6 +1386,7 @@ void ui_set_pairing(bool on)
 {
     board_display_lock(0);
     u.pairing = on;
+    ui_taping_pairing(on);
     refresh_state();
     board_display_unlock();
 }
@@ -1372,9 +1413,11 @@ void ui_set_codec(const td_codec_info_t *c)
     board_display_unlock();
 }
 
+bool ui_taping_visible(void) { return ui_taping_shown(); }
+void ui_play_position(uint32_t ms) { ui_taping_position(ms); }
 bool ui_deck_visible(void)
 {
-#ifdef TD_STORE
+#if defined(TD_STORE) || defined(TD_NO_DECK)
     return false;
 #endif
     board_display_lock(0);
@@ -1449,7 +1492,7 @@ void ui_notice(const char *msg)
 /* ---- radio ---- */
 void ui_show_radio(void)
 {
-#ifdef TD_STORE
+#if defined(TD_STORE) || defined(TD_NO_RADIO)           /* no stations to choose from: the apps for the App Store, and the boards */
     return;
 #endif
     board_display_lock(0);
@@ -1748,7 +1791,7 @@ void ui_inputs_changed(void)
 
 void ui_show_workbench(void)
 {
-#ifdef TD_STORE
+#if defined(TD_STORE) || defined(TD_NO_WORKBENCH)
     return;
 #endif
     board_display_lock(0);
@@ -1757,6 +1800,10 @@ void ui_show_workbench(void)
     board_display_unlock();
 }
 
+#ifdef TD_NO_WORKBENCH                      /* there is no such screen to bring up to date */
+void ui_workbench_changed(void) {}
+void ui_workbench_say(const char *msg) { (void)msg; }
+#else
 void ui_workbench_changed(void)
 {
     board_display_lock(0);
@@ -1770,6 +1817,7 @@ void ui_workbench_say(const char *msg)
     ui_workbench_note(msg);
     board_display_unlock();
 }
+#endif
 
 void ui_set_play_pos(uint32_t ms)
 {
@@ -1829,8 +1877,20 @@ void ui_last_speaker(const char *name)
 void ui_find_speaker(void)
 {
     board_display_lock(0);
-    go(u.scr_deck);
+    if (lv_screen_active() == u.scr_find) ui_speakers_on(u.scr_find);      /* asked for there (its list of outputs): it stays there */
+#ifdef TD_NO_DECK                           /* asked for elsewhere, the settings: the library is where it can be seen */
+    else { ui_find_open(); ui_speakers_on(u.scr_find); go(u.scr_find); }
+#else
+    else { ui_speakers_on(u.scr_deck); go(u.scr_deck); }
+#endif
     ui_speakers_show();
+    board_display_unlock();
+}
+
+void ui_speakers_cant(const char *why)
+{
+    board_display_lock(0);
+    ui_speakers_trouble(why);
     board_display_unlock();
 }
 
@@ -1938,7 +1998,7 @@ void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms)
 
 void ui_show_history(void)
 {
-#ifdef TD_STORE
+#if defined(TD_STORE) || defined(TD_NO_DECK)
     return;
 #endif
     board_display_lock(0);
@@ -1967,7 +2027,9 @@ void ui_server_changed(void)
 {
     board_display_lock(0);
     ui_server_refresh();
+#ifndef TD_NO_WORKBENCH
     ui_workbench_refresh();
+#endif
     ui_settings_refresh();
     board_display_unlock();
 }

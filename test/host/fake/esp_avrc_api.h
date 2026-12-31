@@ -23,3 +23,16 @@ esp_err_t esp_avrc_ct_send_metadata_cmd(uint8_t tl, uint8_t mask);
 esp_err_t esp_avrc_ct_cover_art_get_linked_thumbnail(uint8_t *h);
 esp_err_t esp_avrc_ct_cover_art_get_image_properties(uint8_t *h);
 esp_err_t esp_avrc_ct_cover_art_get_image(uint8_t *h, uint8_t *d, uint16_t n);
+
+/* and of its target, with which the deck offers a phone a volume control */
+typedef enum { ESP_AVRC_TG_SET_ABSOLUTE_VOLUME_CMD_EVT = 3, ESP_AVRC_TG_REGISTER_NOTIFICATION_EVT = 4 } esp_avrc_tg_cb_event_t;
+enum { ESP_AVRC_RN_VOLUME_CHANGE = 0x0d, ESP_AVRC_RN_RSP_INTERIM = 13, ESP_AVRC_BIT_MASK_OP_SET = 1 };
+typedef union { struct { uint8_t volume; } set_abs_vol; struct { uint8_t event_id; uint32_t event_parameter; } reg_ntf; } esp_avrc_tg_cb_param_t;
+typedef union { uint8_t volume; } esp_avrc_rn_param_t;
+typedef struct { uint16_t bits; } esp_avrc_rn_evt_cap_mask_t;
+#define esp_avrc_tg_register_callback(cb) ((void)(cb))
+#define esp_avrc_tg_init() 0
+#define esp_avrc_tg_deinit() 0
+#define esp_avrc_rn_evt_bit_mask_operation(op, evs, e) ((void)(evs))
+#define esp_avrc_tg_set_rn_evt_cap(evs) ((void)(evs))
+#define esp_avrc_tg_send_rn_rsp(e, r, p) ((void)(p))

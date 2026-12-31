@@ -21,6 +21,7 @@ void bt_sink_pair(bool on) { pairing(on); }
 bool bt_sink_pairing(void) { return s_pairing; }
 void bt_sink_answer(const uint8_t bda[6], bool yes) { (void)bda; (void)yes; }
 void bt_sink_forget(const uint8_t bda[6]) { (void)bda; }
+void bt_sink_call(const uint8_t bda[6]) { (void)bda; }
 void bt_sink_refresh_metadata(void) {}
 void bt_sink_remote_play_pause(void) {}
 bool bt_sink_remote_next(void) { return false; }

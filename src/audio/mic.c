@@ -54,6 +54,12 @@ static void apply(void)
     if (s_src == MIC_HEADSET) { bt_mic_set_level(s_auto, s_level); return; }
     int rc = 0;
     const bool automatic = s_auto || s_tap;
+#ifdef TAPEDECK_BOARD_COREBOARD1
+    /* An ES8311: it has none of the ES8389's level control, and at those addresses the filter of its own microphone path */
+    rc |= esp_codec_dev_set_in_gain(s_dev, 3.5f + 3.0f * (float)(automatic ? AUTO_PREAMP : s_level));
+    if (rc) ESP_LOGW(TAG, "could not set the microphone level");
+    return;
+#endif
     if (automatic) {
         rc |= esp_codec_dev_write_reg(s_dev, REG_ALC1, ALC1);
         rc |= esp_codec_dev_write_reg(s_dev, REG_ALC3, ALC3);

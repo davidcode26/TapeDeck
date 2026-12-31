@@ -63,10 +63,12 @@ typedef enum {
     TD_EVT_UI_CONNECT_SPEAKER,     /* td_peer_t                                  */
     TD_EVT_UI_SPEAKERS,            /* which ones are there? ui_pick_speaker()    */
     TD_EVT_UI_FIND_SPEAKER,        /* none of those: to the tuning dial          */
+    TD_EVT_UI_BT_SPEAKER,          /* play to a Bluetooth speaker: the one of last time is called; the dial comes if there is none or it does not answer */
     TD_EVT_UI_SCAN,                /* bool: look for speakers, or stop           */
     TD_EVT_UI_SHUFFLE,             /* bool                                       */
     TD_EVT_UI_REPEAT,              /* uint8_t 0 off, 1 all, 2 one                */
     TD_EVT_UI_SEEK,                /* uint32_t ms into the song that plays       */
+    TD_EVT_UI_VOLUME,              /* uint8_t 0..127: of what is heard           */
     TD_EVT_UI_FIND,                /* open the search screen                     */
     TD_EVT_UI_DECK,                /* back to the deck                           */
     TD_EVT_UI_SETTINGS,            /* open the settings screen                   */
@@ -93,6 +95,7 @@ typedef enum {
     TD_EVT_NEARBY_PLACES,          /* td_nearby_places_t: until that is known, all the places where it may be, whenever there are others */
     TD_EVT_NEARBY_AT,              /* td_nearby_at_t: and now it is known where in it. After TD_EVT_NEARBY, and again if that was wrong */
     TD_EVT_UI_MONITOR,             /* hear the recording: the next choice        */
+    TD_EVT_UI_MONITOR_HERE,        /* hear the recording on the deck's own speaker */
     TD_EVT_UI_LEVELS,              /* set the microphone's level, seeing the meter */
     TD_EVT_UI_INPUT,               /* td_input_change_t                          */
     TD_EVT_UI_WORKBENCH,           /* open the workbench screen                  */
@@ -125,6 +128,7 @@ typedef enum {
 
     TD_EVT_UI_GROUP,               /* text: a group's code to join; "": a new group, "!": sync now, "-": leave it */
     TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
+    TD_EVT_UI_CALL_PHONE,          /* uint8_t[6]: record from this phone, which is known */
     TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
     TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
 
