@@ -8,7 +8,7 @@ This is a log of what has been tried on real hardware, what works, and what is s
 
 On this board Tape Deck is a small deck with its screen in a browser. It plays the songs on a memory stick and internet radio, on its own speaker or a Bluetooth speaker. It records what a phone sends over Bluetooth, and takes and gives songs over the web page.
 
-The ear, the making of prints, and fetching a song's lyrics worked here too, and were then switched off to get internal memory back: see "Switched off in the board builds". What still stands between this and a deck to rely on: the stick sometimes stops answering, an iPad can't be recorded from (an iPhone can), and the microphone is far too quiet.
+The ear, the making of prints, and fetching a song's lyrics worked here too, and were then switched off to get internal memory back: see "Switched off in the board builds". What still stands between this and a deck to rely on: a long recording without a restart, now that the cause of two of them is mended (see "Restarts between two songs"); the stick sometimes stops answering, an iPad can't be recorded from (an iPhone can), and the microphone is far too quiet.
 
 ### What it does now
 
@@ -34,19 +34,20 @@ What it leaves out is under "Switched off in the board builds".
 | Firmware starts, LVGL runs without a display | works |
 | Screen as a web page, with touches, scrolling, typing | works; typing and the iPhone keyboard not checked again since their fixes |
 | Memory stick as the card | works. The stick stops answering at some restarts and sometimes under a lot of writing; the deck now brings it back by itself where that is possible (see "The memory stick" below) |
-| Library read from the stick | works (1,361 songs on the test stick) |
+| Library read from the stick | works (1,394 songs on the test stick) |
 | Playing a song through the codec and speaker | works |
 | Sound while the web page is scrolled | works since the fix of 2026-12-30 (see "Stutter while scrolling" below) |
 | Wi-Fi, Bonjour | works: `tapedeck.local`, and with more than one deck around `tapedeck-3f2a.local`, a name for each. A network of its own when it can join none ("Tape Deck 3f2a", open; the digits are the end of the chip's address, `src/app/called.h`): works |
 | Bluetooth to a speaker | works with one speaker (a soundcore Boom 2 Plus): found on the dial, paired, plays AAC without dropouts. It takes 76 KB of internal memory (see "Bluetooth" below) |
-| Recording from an iPhone over Bluetooth | works with one: pairs, the deck calls it by itself the next time, each song lands in the library as M4A with title, artist and cover, and is heard on the board's speaker meanwhile. On 2026-12-31 a song of 5:23 in one piece, with the iPhone's volume changed on the way (see "Recording from a phone" below) |
+| Recording from an iPhone over Bluetooth | works with one: pairs, the deck calls it by itself the next time, each song lands in the library as M4A with title, artist and cover, and is heard on the board's speaker meanwhile. On 2026-12-31 15 songs in a row, 50 minutes, until the restart that is now mended (see "Recording from a phone" and "Restarts between two songs" below) |
 | Recording from an iPad over Bluetooth | **doesn't work** with the one tried: the sound stops after 6 to 40 s (see "An iPad's link dies once sound comes in" below) |
+| Recording from a Mac over Bluetooth | the sound arrives, but no title, artist or cover (see "A Mac sends no titles" below) |
 | Bluetooth LE (sync) | not tried |
 | Internet radio, and https for it | works on this board since 2026-12-30: stations are found, played, and kept as favorites. Two faults were found on the way (see "Radio stations that didn't answer" and "Bent bass at AAC+ stations" below) |
 | The ear, prints, lyrics of the song it recognised | worked, now switched off: a song was found about 20 s after it started, making prints took 40 s per song |
 | Cover search, the workbench | switched off (see below) |
 | The board's microphone | far too quiet, probably not getting its supply (see below) |
-| Internal memory | 230 to 246 KB free half a minute after the start, about 200 KB later on, 125 to 148 KB while a station plays, all with Bluetooth off. Bluetooth takes 73 to 76 KB more: 126 KB were free while an iPhone was recorded (2026-12-31) |
+| Internal memory | 230 to 246 KB free half a minute after the start, about 200 KB later on, 125 to 148 KB while a station plays, all with Bluetooth off. Bluetooth takes 73 to 76 KB more: 110 to 126 KB were free while an iPhone was recorded, the largest piece 61 KB (2026-12-31) |
 | Sync with the apps | not tried on a board |
 
 ## The board
@@ -97,8 +98,10 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 14. **The stick brought back** when it stops answering, without a restart (details below).
 15. **Songs over the web page**, to the deck and from it.
 16. **Internet radio on the library screen**, with https back for it, filters (location, name, genre, popular, favorites) and the stations' tags. Two faults on the way: stations that didn't answer, and bent bass (details below).
+17. **The volume slider moves the phone's**, too, while a phone is recorded. On the board, not yet tried with a phone.
+18. **Restarts between two songs** traced to a fault in the C library, and mended (details below).
 
-Committed on `main` up to step 13 (`c1284b1`). What came after it is in the working tree.
+Committed on `main` (`20d4fe7`), all but the memory check that found the last one: `src/board/heap_watch.c` and its setting are only in the working tree, and in the firmware on the board, until a long recording has gone well.
 
 ## Switched off in the board builds
 
@@ -267,7 +270,7 @@ From one iPhone, on 2026-12-30.
 - **The controller hung for 30 s** (task watchdog, `btdm` on core 0) once, when the saved speaker's link was closed as the phone's came up. While it records, the deck now refuses calls from the saved speaker (`esp_td_refuse`, in the project's patch of the Bluetooth stack). Not tried again with the speaker left on.
 - **It said "recording" with nothing playing.** An iPad opens its sound channel as it connects and sends silence. The tape now starts when the phone says that it plays, or at the first piece of AAC that isn't silence.
 - **"Nothing happens" when recording was picked again.** The stack refuses to start its receiver while it still ends the connection of before; the deck took no notice, and no phone could connect. It now asks again once the stack is done.
-- **Volume, both ways.** The phone's volume keys set the board's speaker. The other way, the deck's slider moves the phone's: built and tested on the Mac on 2026-12-31, not yet tried on the board.
+- **Volume, both ways.** The phone's volume keys set the board's speaker. The other way, the deck's slider moves the phone's: built and tested on the Mac on 2026-12-31, and on the board since. Not yet tried with a phone.
 - **The deck calls the phone** that was here last when recording from Bluetooth is picked, and waits if it doesn't answer. A new phone gets in with the + in the list of outputs, also while another is connected. There is no list of phones any more. For the speaker: the one of last time is called, the dial comes if it does not answer.
 - **The link's packet size** is 1008 bytes (672 was tried, so that a phone's packets fit a speaker with a small link); what a phone sends is recorded at its best, and a song whose packets are too large for a speaker is encoded anew when it plays.
 - **The lamp:** blue blinking while a phone is waited for or a pairing screen is up, red blinking until sound comes, red while it records.
@@ -301,6 +304,15 @@ From one iPad, on 2026-12-30 and 31. Not solved. The deck connects and starts to
 
 **Not likely:** the deck's tasks starving Bluetooth. Bluetooth's run at priority 19 to 23, the sound's at 14 to 17, and the sound that comes in isn't lost. That is from the code and the log; the load was not measured.
 
+### A Mac sends no titles
+
+From one Mac with macOS 27.3.1, playing from Music, on 2026-12-31.
+
+- The deck gets the sound (AAC, 44.1 kHz, 256 kbit/s) and is told when the Mac plays and stops. It got no title, and the Mac doesn't offer covers as the iPhone does.
+- It seems to be macOS: in its Bluetooth log it asks Music only whether it plays, never for the song, and the names in the Mac part of its Bluetooth program are only of play state and playback keys. The deck doesn't log an empty answer to its question for the title, so what came back wasn't seen.
+- No change of song was seen either, so songs probably run together into one recording. Not tried to the end.
+- A way around it, not built: the Mac app reads what Music plays and sends it to the deck over Wi-Fi.
+
 ### Radio stations that didn't answer
 
 "This station doesn't answer" came up for one `http` station after another (KFJC, for one), with 125 KB of internal memory free. The log had `no answer` 1 to 2 ms after each try, while the Mac reached the same address in 0.2 s.
@@ -321,10 +333,14 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - **State.** Tested in the emulator with the recordings, not yet heard on the board.
 
 ### Restarts between two songs: a fault in the C library
-- While recording from a phone the deck restarted twice, after 34 and 53 minutes, each time as one song ended and the next began.
+
+- While recording from an iPhone on 2026-12-31 the deck restarted twice, after 34 and 50 minutes, each time as one song ended and the next began.
 - ESP-IDF 6.1's `open_memstream` writes the 0 at the end of its text one byte behind its buffer when the text just fills it: at 128, 192, 288, 432... characters. The listening history made its lines with it, and the line of the song before the second restart was 192 long. The first restart fits, but its log can't prove it.
 - The history now fills a buffer of its own (`src/lib/history.c`). Nothing else in Tape Deck used that function.
+- It was not only recording: every line of the history was made that way, so also a song that was only played.
 - Found with `CONFIG_HEAP_POISONING_LIGHT`, which names the damaged block, and the ELF file of the very build that ran: keep one for each flash.
+- With that setting a task of the lowest priority also looks over all of the memory every 2 s (`src/board/heap_watch.c`); `/mem` says "in order" or since when it isn't. A look takes 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
+- What was lost: the songs that were done were all saved. Of the one just begun, the first time 139 s could be recovered; the second time it was 0.3 s old, and its file stays unreadable in `.rec`.
 - Not yet confirmed by a long recording with the fix.
 
 ### Stutter while scrolling: found and fixed
@@ -354,8 +370,8 @@ On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling
 - Bluetooth: the missing least key length on this board. Try again with a newer controller from Espressif.
 - Bluetooth: more than one speaker. Everything above is from one.
 - Recording from the iPad: with the music started 40 s after connecting; then a report to Espressif with the logs, without anything personal in them.
-- The volume slider moving the iPhone's: tried on the board.
-- `open_memstream`: a long recording with the fix, then the fault reported to Espressif.
+- The volume slider moving the iPhone's: tried with a phone.
+- `open_memstream`: a long recording with the fix, then the memory check taken out and the fault reported to Espressif.
 - ESP-IDF 6.1.2, once it is out: the repaired Bluetooth library from Espressif itself, in place of the one in `tools/bt_patch/files`.
 - Which of the switched-off parts come back once there is memory for them.
 - Scrolling asks for memory 450 to 900 times per 200 to 300 ms, from PSRAM: rows kept and refilled instead.
