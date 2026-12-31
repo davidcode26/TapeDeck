@@ -12,16 +12,18 @@
   .sub { position: absolute; left: 34px; top: 103px }
   .sub b { font-weight: 700; color: #1d2a55 }
   .row { display: grid; grid-template-columns: 664px repeat(5, 143px); height: 64px; border-top: 1px solid #d3c6a4; align-items: center }
-  .row > :nth-child(2) { background: #1d2a55; align-self: stretch; margin-top: -1px; border-top: 1px solid #35437a }
+  .row > :nth-child(2), .row > :nth-child(3) { background: #1d2a55; align-self: stretch; margin-top: -1px; border-top: 1px solid #35437a }
   .row > div { display: grid; place-items: center }
   .row > p { padding-left: 34px; font-size: 16px; line-height: 22px; color: #5d5a55 }
   .row b { display: block; font-size: 21px; line-height: 27px; font-weight: 600; color: #1d2a55 }
   .head { height: 122px; margin-top: 177px; border: 0; font-size: 18px; line-height: 22px; font-weight: 600; text-align: center }
-  .head > :nth-child(2) { margin: 0; border: 0; border-radius: 10px 10px 0 0; font-size: 23px; line-height: 28px; font-weight: 800; color: #ffb648; padding-bottom: 36px }
+  .head > :nth-child(2), .head > :nth-child(3) { margin: 0; border: 0; font-size: 21px; line-height: 26px; font-weight: 800; color: #ffb648; padding-bottom: 36px }
+  .head > :nth-child(2) { border-radius: 10px 0 0 0 } .head > :nth-child(3) { border-radius: 0 10px 0 0 }
+  .head small { display: block; font-size: 14px; line-height: 18px; font-weight: 600; color: #f2e8cf }
   .head > div { padding-bottom: 36px }
   .part { height: 44px; align-items: end; border: 0; font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: 1.2px; color: #b23a1c }
   .part > span { padding-left: 34px; padding-bottom: 8px }
-  .part > :nth-child(2) { margin: 0; border: 0 }
+  .part > :nth-child(2), .part > :nth-child(3) { margin: 0; border: 0 }
   .head + .part { margin-top: -44px }
   .isnt { border-top: 1px solid #d3c6a4; padding: 20px 34px 22px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; font-size: 16px; line-height: 22px }
   .isnt h2 { grid-column: 1 / -1; font-size: 14px; line-height: 20px; font-weight: 700; letter-spacing: 1.2px; color: #b23a1c; margin-bottom: -14px }
@@ -36,26 +38,26 @@
 </style>
 <main>
   <h1>What is Tape Deck?</h1>
-  <p class="sub">A pocket cassette deck that records, plays and mixes your music.<br><b>It does the jobs of four gadgets, in one place,</b> and a few things none of them do.</p>
+  <p class="sub">A music library with internet radio, in two versions: firmware for an <b>ESP32-S31 board</b>,<br>and an <b>app</b> for the iPhone and the Mac. This is what each of them does today.</p>
 </main>
 <script>
-/* what it does, a few more words, and for each column: y yes, s some models, n not usually */
-/* what it does, a few more words, and for each column: y yes, s some models, n no */
-const COLUMNS = ["Tape<br>Deck", "MP3<br>player", "Field<br>recorder", "Internet<br>radio", "Phone<br>with apps"];
+/* what it does, a few more words, and for each column: y yes, s some models, or for Tape Deck partly, n no. Only what those two versions do now */
+const COLUMNS = ["Tape Deck<small>S31 board</small>", "Tape Deck<small>App Store</small>", "Internet<br>radio", "Media<br>player", "Phone<br>with apps"];
 const ROWS = [
-  "WHAT THE GADGETS YOU KNOW DO",
-  ["Plays your music files", "MP3, AAC, FLAC, Apple Lossless, Opus, Ogg Vorbis, WAV", "yysss"],
-  ["Plays internet radio", "thousands of stations", "ysnyy"],
-  ["Streams from your home music server", "Subsonic or DLNA", "ysnsy"],
-  ["Records with microphones", "its own, or up to 32 inputs over USB", "ysyny"],
-  ["Shows covers and lyrics in time", "and finds missing ones online", "ysnsy"],
-  ["Plays to Bluetooth and USB speakers", "", "ysnsy"],
-  "WHAT ONLY TAPE DECK DOES",
-  ["Records what your phone is playing", "over Bluetooth, tagged, with cover art", "ynnnn"],
-  ["Records internet radio", "exactly as the station sends it", "ynnss"],
-  ["Knows the song playing in the room, offline", "songs of your library, by their sound, with their lyrics in time", "ynnns"],
-  ["Keeps all of it in one library", "one set of playlists, one calendar of what you played and recorded", "ysnns"],
-  ["Open source", "change anything you like", "ynnnn"],
+  "WHAT YOU KNOW FROM OTHERS",
+  ["Plays your music files", "MP3, AAC, FLAC, Apple Lossless, Opus, Ogg Vorbis, WAV", "yysyy"],
+  ["Plays internet radio", "by location, genre or name, with your favorites", "yyysy"],
+  ["Plays to a Bluetooth speaker", "or to its own", "yyssy"],
+  ["Shows covers, and lyrics in time", "those in your files, or beside them", "yyssy"],
+  "WHAT IS SPECIAL ABOUT TAPE DECK",
+  ["Records what your phone is playing", "over Bluetooth, a file for each song, with title and cover", "ynnnn"],
+  ["Takes songs from any browser", "whole folders over your Wi-Fi, and back to the computer", "ynnss"],
+  ["Finds songs by mood, style and instrument", "an AI in the app listens to them, on your device", "synns"],
+  ["Knows the sections of a song", "play from any of them, or find more that sounds like it", "synnn"],
+  ["Knows the song playing in the room, offline", "songs of your library, by their sound", "nynns"],
+  ["Shares one library between your devices", "over your own Wi-Fi, with no cloud", "synns"],
+  ["No ads, no account, no tracking", "", "yysys"],
+  ["Open source", "change anything you like", "yynss"],
 ];
 function box(c, deck) {
   if (c == "n") return "";
@@ -68,11 +70,11 @@ const row = (cls, first, cells) => `<div class="row ${cls}">${first}${cells.map(
 document.querySelector("main").insertAdjacentHTML("beforeend",
   row("head", "<span></span>", COLUMNS.map(c => `<span>${c}</span>`)) +
   ROWS.map(r => typeof r == "string" ? row("part", `<span>${r}</span>`, Array(5).fill("")) :
-    row("", `<p><b>${r[0]}</b>${r[1]}</p>`, [...r[2]].map((c, i) => box(c, !i)))).join("") +
+    row("", `<p><b>${r[0]}</b>${r[1]}</p>`, [...r[2]].map((c, i) => box(c, i < 2)))).join("") +
   `<div class="isnt"><h2>WHAT IT ISN’T</h2>
-   <p><b>A finished gadget</b>It is firmware you put on a touch-screen board. You can try it as a Mac or iPhone app first.</p>
-   <p><b>A hi-fi speaker</b>It has a small one built in, and plays to yours.</p>
-   <p><b>Tried on a real board yet</b>Today it runs as a Mac app and an iPhone app.</p></div>
-   <footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models</span><b>github.com/davidcode26/TapeDeck</b></div></footer>`);
+   <p><b>A finished gadget</b>The board is a bare one, and its screen is a page in your browser. Boards with a touch screen are next.</p>
+   <p><b>A microphone recorder yet</b>That is expected with the next boards, which have microphones made for it.</p>
+   <p><b>A music service</b>It comes with no store and no subscription: it plays your own songs, and the radio.</p></div>
+   <footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models; for Tape Deck: partly</span><b>github.com/davidcode26/TapeDeck</b></div></footer>`);
 </script>
 </html>

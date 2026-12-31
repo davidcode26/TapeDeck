@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "ui/ui_scape.h"
 #include "ui/ui_name.h"
 #include "ui/ui_parts.h"
@@ -40,7 +41,7 @@ static struct {
     lv_obj_t *over, *menu, *kind_l, *cell[CELLS], *what[CELLS], *val[CELLS], *fader[CELLS], *tide, *tide_l, *time_l, *name_l, *len[LONGS], *len_l[LONGS];
     /* stays as it was for the next one */
     int      at; bool again, live; uint32_t minutes; float v[CELLS]; char name[TD_LABEL_NAME];
-} m;
+} m IN_PSRAM;
 
 static const dial_t *dial(int i) { return &k_dials[k_kinds[m.at].scene][i]; }
 /* the sea by the clock: size, distance, rhythm and wind come from the tide and the hour */

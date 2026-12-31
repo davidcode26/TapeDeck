@@ -12,6 +12,9 @@ void esp_td_pairing(bool any, const uint8_t *bda);
  * For the speaker the deck plays to, while the deck is there for phones: it calls the deck as it would a phone, and on the
  * ESP32-S31 the controller stopped for half a minute when that link was closed as a phone's came up. From any task. */
 void esp_td_refuse(const uint8_t *bda);
+/* Links don't go to sleep (sniff mode). Bluedroid sends one there after 3 s without sound, and can't wake it before the controller has said
+ * that it sleeps. Music that began in between came through a link awake twice a second for 16 s, and the iPad hung up. From any task. */
+void esp_td_awake(bool on);
 #ifdef __cplusplus
 }
 #endif

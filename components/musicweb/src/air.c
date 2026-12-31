@@ -1,4 +1,5 @@
 #include "musicweb/air.h"
+#include "musicweb/hls.h"
 #include "webtext/webtext.h"
 #include "audiofiles/mp3_file.h"
 #include <stdio.h>
@@ -96,20 +97,8 @@ int air_post(char *out, size_t cap, const char *host, uint16_t port, bool tls, c
 /* `to` as seen from a->url, into a->url */
 static bool move_to(air_t *a, const char *to)
 {
-    char *const u = a->to_url;
-    int n;
-    const char *slashes = strstr(a->url, "://");
-    if (!strncasecmp(to, "http://", 7) || !strncasecmp(to, "https://", 8)) n = snprintf(u, sizeof a->to_url, "%s", to);
-    else if (!slashes) return false;
-    else if (!strncmp(to, "//", 2)) n = snprintf(u, sizeof a->to_url, "%.*s%s", (int)(slashes + 1 - a->url), a->url, to);
-    else {
-        const size_t root = (size_t)(slashes + 3 - a->url) + strcspn(slashes + 3, "/?#");
-        size_t keep = root;
-        if (*to != '/') for (size_t i = root; a->url[i] && !strchr("?#", a->url[i]); i++) if (a->url[i] == '/') keep = i;
-        n = snprintf(u, sizeof a->to_url, "%.*s%s%s", (int)keep, a->url, *to == '/' ? "" : "/", to);
-    }
-    if (n <= 0 || (size_t)n >= sizeof a->to_url) return false;
-    memcpy(a->url, u, (size_t)n + 1);
+    if (!hls_join(a->to_url, sizeof a->to_url, a->url, to)) return false;
+    memcpy(a->url, a->to_url, strlen(a->to_url) + 1);
     return true;
 }
 
@@ -118,7 +107,7 @@ static air_result_t from_list(air_t *a)
 {
     a->buf[a->n < sizeof a->buf ? a->n : sizeof a->buf - 1] = 0;
     char *s = (char *)a->buf;
-    if (strstr(s, "#EXT-X-")) return AIR_CANT_PLAY;
+    if (strstr(s, "#EXT-X-")) { a->hls = true; return AIR_CANT_PLAY; }
     for (char *l = strtok(s, "\r\n"); l; l = strtok(NULL, "\r\n")) {
         l += strspn(l, " \t\xEF\xBB\xBF");
         if (!strncasecmp(l, "File", 4) && strchr(l, '=')) l = strchr(l, '=') + 1;

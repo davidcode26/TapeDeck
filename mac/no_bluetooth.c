@@ -18,11 +18,12 @@ static void pairing(bool on) { if (s_pairing != on) { s_pairing = on; td_post(TD
 esp_err_t bt_sink_enable(const char *name) { (void)name; pairing(true); return ESP_OK; }
 void bt_sink_disable(void) { pairing(false); }
 void bt_sink_pair(bool on) { pairing(on); }
+void bt_sink_pair_new(void) { pairing(true); }
 bool bt_sink_pairing(void) { return s_pairing; }
 void bt_sink_answer(const uint8_t bda[6], bool yes) { (void)bda; (void)yes; }
 void bt_sink_forget(const uint8_t bda[6]) { (void)bda; }
-void bt_sink_call(const uint8_t bda[6]) { (void)bda; }
 void bt_sink_refresh_metadata(void) {}
+void bt_sink_volume(uint8_t v) { (void)v; }
 void bt_sink_remote_play_pause(void) {}
 bool bt_sink_remote_next(void) { return false; }
 bool bt_sink_remote_prev(void) { return false; }

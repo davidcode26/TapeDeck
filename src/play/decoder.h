@@ -27,6 +27,7 @@ typedef struct {
     bool     low;                           /* asked for before it is opened: only the low notes, in one channel, where that is quicker (MP3 on the
                                              * chip: play/mp3_low.h). After opening: whether it is so; rate and ch are then what comes out */
     bool     open_mp3;                      /* MP3: h is the open decoder (play/minimp3.h), not the chip maker's: on the chip, always */
+    float    room;                          /* AAC: see play/aac_room.h */
     int16_t *pcm;                           /* kept from one song to the next */
     size_t   cap;
 } decoder_t;

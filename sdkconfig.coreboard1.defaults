@@ -4,7 +4,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # The codec on this board
 CONFIG_CODEC_ES8311_SUPPORT=y
 # The web page of board/headless.c has its sockets beside the deck's own
-CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LWIP_MAX_SOCKETS=20
 # A memory stick is read in pieces of up to the size the deck asks for, and each needs one block for the USB controller: PSRAM has it
 CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
 
@@ -12,9 +12,20 @@ CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
 # internal memory (measured), and whoever was given a block of it, the speaker for one, fell behind: sound in bits
 # CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP is not set
 
-# Wi-Fi keeps 4 buffers of each kind ready, not 8: 14 KB of internal memory, and this board sends a web page, not a film
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
-CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=4
+# Songs go to and from the page's browser. What is on its way at once, at most, is what the TCP buffers hold, and with 5,760 bytes
+# that was 0.2 MB a second: they are 64 KB, in PSRAM (SPIRAM_TRY_ALLOCATE_WIFI_LWIP). The radio's own are inside the chip, 1.6 KB each
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=64800
+# What comes in lies in the radio's dynamic buffers until it is read, also what waits for a piece that was lost before it. With 32 of
+# them, fewer than the window has pieces, those took them all: the lost piece itself found none, and the deck heard nothing from
+# anybody for 8 s at a time (4 of 5 pings lost while a phone sent songs). So: many more than one connection can fill
+CONFIG_LWIP_TCP_WND_DEFAULT=46080
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=24
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=128
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=48
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_TX_BA_WIN=16
+CONFIG_ESP_WIFI_RX_BA_WIN=16
 
 # Bluetooth. Its controller sleeps between its turns: the setting is also what has the framework set up the modem
 # clock's part of going to sleep, without which switching the controller on stops the deck (an assert in
@@ -27,3 +38,35 @@ CONFIG_BT_CTRL_ALLOW_MALLOC_FROM_SPIRAM=y
 
 # The song decoders (MP3, AAC, ...) written for the chip's own instructions, not the plain C ones that are the default
 CONFIG_ESP_AUDIO_CODEC_S31_USE_ASM=y
+
+# Internal memory, for when Bluetooth is up (it takes 76 KB). What is asked for in pieces of 1 KB or more comes from PSRAM, not
+# from 4 KB on; the task between Bluetooth and its controller has its stack there; and code that is inside the chip only to
+# sleep sooner, or to run while the flash is written, runs from the flash: this board never sleeps
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+CONFIG_BT_BLUEDROID_HCI_TASK_STACK_IN_EXT_MEM=y
+CONFIG_RINGBUF_PLACE_ISR_FUNCTIONS_INTO_FLASH=y
+CONFIG_PM_SLEEP_FUNC_IN_IRAM=n
+CONFIG_PM_SLP_IRAM_OPT=n
+CONFIG_PM_RTOS_IDLE_OPT=n
+CONFIG_RMT_ENCODER_FUNC_IN_IRAM=n
+CONFIG_RMT_TX_ISR_HANDLER_IN_IRAM=n
+CONFIG_RMT_RX_ISR_HANDLER_IN_IRAM=n
+
+# The flash is written in pieces that stop whenever something has to be read from it (its chip can: XMC-D, 46 40 18, read at the
+# start and in the log). So the code that ran while it was written needn't be inside the chip either
+CONFIG_SPI_FLASH_AUTO_SUSPEND=y
+CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n
+CONFIG_ESP_SYSTEM_IN_IRAM=n
+CONFIG_LIBC_MISC_IN_IRAM=n
+CONFIG_LIBC_LOCKS_PLACE_IN_IRAM=n
+CONFIG_ESP_TIMER_IN_IRAM=n
+CONFIG_LOG_IN_IRAM=n
+CONFIG_ESP_INTR_IN_IRAM=n
+CONFIG_ESP_ROM_PRINT_IN_IRAM=n
+CONFIG_ESP_HW_SUPPORT_FUNC_IN_IRAM=n
+CONFIG_ESP_PERIPH_CTRL_FUNC_IN_IRAM=n
+CONFIG_ESP_REGI2C_CTRL_FUNC_IN_IRAM=n
+CONFIG_RTC_CLK_FUNC_IN_IRAM=n
+CONFIG_RTC_TIME_FUNC_IN_IRAM=n
+# A server on the internet proves who it is with a certificate, and that has a day on which it ends: looked at, which takes a clock that is set
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y

@@ -1,5 +1,5 @@
-#ifndef TD_NO_RADIO                         /* see the header */
 #include "ui/ui_radio.h"
+#ifndef TD_NO_RADIO_PAGE                     /* see the header */
 #include "app/psram.h"
 #include "ui/ui_dial.h"
 #include "ui/ui_name.h"

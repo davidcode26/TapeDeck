@@ -2,8 +2,8 @@
 # Puts Tape Deck on your iPhone: sh ios/build.sh. The first time it has to be plugged in; later the same Wi-Fi will do.
 # With a free Apple account it runs for 7 days; the same command again gives it 7 more and keeps the music on it. Needs Xcode
 # with your Apple account in its settings, and tools/libs/fetch.py run once. sh ios/build.sh sim [ID]: in the simulator that is running.
-# sh ios/build.sh store, or store sim: as for the App Store, with only the library: no deck, recording, radio or music
-# servers, and lyrics only for what the ear hears. It takes the place of the other one on the iPhone, with the same music.
+# sh ios/build.sh store, or store sim: as for the App Store, with only the library, and internet radio in it: no deck, recording or
+# music servers, and no looking for lyrics or covers. It takes the place of the other one on the iPhone, with the same music.
 # BUNDLE_ID=com.you.tapedeck sh ios/build.sh store upload: makes the app as the App Store wants it, signed to give away, and sends it to
 # App Store Connect. That needs the paid Apple Developer Program, and an app there with that bundle ID, which is yours to choose and then
 # stays. With "upload check" it is only built that way, unsigned, and nothing is sent. KEEP=1: the .ipa is kept and not sent.

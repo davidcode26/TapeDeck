@@ -18,6 +18,7 @@
 typedef struct {
     const char *service;                     /* "_tapedeck._tcp.local" */
     char        name[40];                    /* no dots */
+    const char *also;                        /* another name for the same address, which others may answer to as well. NULL: none */
     uint16_t    port;
     uint8_t     ip[4];
     uint8_t     txt[MS_TXT];                 /* as it is sent: a length, then "key=value" */

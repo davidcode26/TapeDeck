@@ -2,20 +2,36 @@
 #ifdef TD_HEADLESS
 #include "app/psram.h"
 #include "board/headless.h"
+#include "radio/radio.h"
+#include "board/who_holds.h"
+#include "board/web_put.h"
+#include "freertos/freertos_debug.h"
+#include "esp_memory_utils.h"
 #include "app/app_events.h"
 #include "net/net_wifi.h"
+#include "net/dns_all.h"
 #include "esp_http_server.h"
 #include "board/usb_stick.h"
 #include "esp_heap_task_info.h"
 #include "minimdns/mdns_say.h"
+#include "app/called.h"
 #include "freertos/idf_additions.h"
+#include <netinet/tcp.h>
+#include <stdatomic.h>
 #include <arpa/inet.h>
 #include "driver/jpeg_encode.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_flash.h"
 #include "bt/bt_core.h"
+#include "app/disk.h"
+#include "audiofiles/bigfile.h"
+#include "lib/library.h"
+#include "lib/zip_out.h"
+#include "esp_random.h"
+#include "lwip/sockets.h"
 #include "esp_timer.h"
 #include <dirent.h>
 #include <errno.h>
@@ -33,7 +49,8 @@
 
 static const char *TAG = "headless";
 
-#define WEB_NAME "tapedeck"                 /* the page is http://tapedeck.local/ */
+#define WEB_NAME "tapedeck"                 /* the page is http://tapedeck-3f2a.local/ (called.h), and http://tapedeck.local/, which any deck here answers to */
+#define DIGITS   "@@@@"                     /* in the page: where those four stand */
 #define W     800
 #define H     480
 #define BYTES (W * H * 2)
@@ -42,23 +59,39 @@ static lv_display_t *s_disp;
 static lv_indev_t   *s_finger;
 static uint8_t      *s_px, *s_copy;             /* what LVGL draws into, and the picture that is being sent */
 static volatile int16_t s_x, s_y;
-static volatile bool    s_down;
+/* What the finger did, not yet looked at: LVGL looks 30 times a second, and gets all of it then, each point with its time */
+#define DID 64
+#define QUICK_MS 30000                        /* after a touch the radio stays awake for so long: another one may follow */
+#define DRAWS_MS 66                          /* 15 pictures a second: nobody sees more of them over the Wi-Fi. The finger is looked at more often */
+static struct { int16_t x, y; bool down; uint32_t t; } s_did[DID] IN_PSRAM;
+static unsigned     s_did_in, s_did_out;
+static portMUX_TYPE s_did_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t s_frames;             /* so often the screen was drawn anew: who has that one needs no other */
 
-static SemaphoreHandle_t s_drawn;               /* given then: the page's request for the picture waits for it */
+static void wake_pages(void);                   /* then: the pages that wait for a picture get it */
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void)a; (void)px;
-    if (lv_display_flush_is_last(d)) { s_frames++; if (s_drawn) xSemaphoreGive(s_drawn); }
+    if (lv_display_flush_is_last(d)) { s_frames++; wake_pages(); }
     lv_display_flush_ready(d);
 }
 static void redraw(lv_event_t *e) { (void)e; lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL); }
 static void finger(lv_indev_t *i, lv_indev_data_t *d)
 {
+    static int16_t x, y;
+    static bool down;
     (void)i;
-    d->point.x = s_x;
-    d->point.y = s_y;
-    d->state = s_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    taskENTER_CRITICAL(&s_did_lock);
+    if (s_did_out != s_did_in) {
+        const unsigned k = s_did_out++ % DID;
+        x = s_did[k].x; y = s_did[k].y; down = s_did[k].down;
+        d->timestamp = s_did[k].t;
+        d->continue_reading = s_did_out != s_did_in;
+    }
+    taskEXIT_CRITICAL(&s_did_lock);
+    d->point.x = x;
+    d->point.y = y;
+    d->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 void headless_turn(bool upright)
@@ -69,14 +102,20 @@ void headless_turn(bool upright)
     lv_obj_invalidate(lv_display_get_screen_active(s_disp));
 }
 
+static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 /* ---- the finger ---- */
-static void touch(int x, int y, bool down)
+static void touch_at(int x, int y, bool down, uint32_t t)
 {
     s_x = (int16_t)x;
     s_y = (int16_t)y;
-    s_down = down;
-    lvgl_port_task_wake(LVGL_PORT_EVENT_TOUCH, s_finger);
+    taskENTER_CRITICAL(&s_did_lock);
+    if (s_did_in - s_did_out == DID) s_did_in--;            /* full: the newest instead of the one before it */
+    s_did[s_did_in % DID].x = (int16_t)x; s_did[s_did_in % DID].y = (int16_t)y; s_did[s_did_in % DID].down = down; s_did[s_did_in % DID].t = t ? t : 1;
+    s_did_in++;
+    taskEXIT_CRITICAL(&s_did_lock);
+    lvgl_port_task_wake(LVGL_PORT_EVENT_USER, NULL);        /* its timer looks at it: ui_glide counts on that */
 }
+static void touch(int x, int y, bool down) { touch_at(x, y, down, lvgl_ms()); }
 static void wait_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms < 1 ? 1 : ms)); }
 static void swipe(int x1, int y1, int x2, int y2, int ms)
 {
@@ -258,13 +297,18 @@ static void console(void *arg)
  *   /                      the page
  *   /screen?have=<n>       204 if picture n is still the one; else 8 bytes (width, height: 16 bits each; n: 32 bits; low byte
  *                          first) and the runs as "shot" has them
- *   /touch?x=&y=&d=        d: 1 down or moved, 0 up
+ *   /touch?p=x,y,d,ms;...  what the finger did, with the times. d: 1 down or moved, 0 up. ms: since it was put down
+ *   /touch?x=&y=&d=        the same for one, now
  *   /key?name=[&long=1]
+ *   /open                  whoever asks is content with the deck's own network, and isn't asked to sign in any more
+ *   /download?n=           the songs of the DOWNLOAD that has this number: X-D says it with the picture
  *   /mem                   how much memory is free, as text
+ *   /stacks                of every task: its stack, and the least of it that was ever free
+ *   /have, /put            files for the library: board/web_put.h
  * Anybody on the network can use it: it is for a board on a desk, which is why only this build has it. */
 static const char k_page[] =
 "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,user-scalable=no'>"
-"<title>Tape Deck</title>"
+"<title>Tape Deck " DIGITS "</title>"
 "<style>html,body{margin:0;height:100%;background:#111;color:#bbb;font:14px system-ui,sans-serif}"
 "body{display:flex;flex-direction:column;align-items:center}"
 /* as large as the screen of 4.3 inches is in the hand: 233 of its points are an inch. How many of the page's points an inch has, the
@@ -272,42 +316,76 @@ static const char k_page[] =
 "canvas{flex:none;touch-action:none;cursor:pointer}"
 "#k{flex:none;padding:6px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center}"
 "button{background:#222;color:#f5a623;border:1px solid #f5a623;border-radius:4px;padding:6px 10px;font:inherit}"
-"#s{min-width:9em}</style>"
+"#u,#ub{flex-basis:100%;text-align:center}#u:empty{display:none}#ub{accent-color:#f5a623;height:8px;max-width:480px}</style>"
 "<canvas id=c width=480 height=800></canvas>"
 /* a line nobody sees: a phone shows its keyboard only for one of these, and only when a finger has just touched the page */
 "<input id=t autocapitalize=off autocomplete=off autocorrect=off spellcheck=false style='position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px'>"
-"<div id=k><span id=s>connecting</span> <button id=kb style='display:none'>KEYBOARD</button></div>"
+"<div id=k><span id=pb style='display:none'><button id=po>OPEN IN BROWSER</button> or type tapedeck-" DIGITS ".local there</span><span id=s>connecting</span> <button id=kb style='display:none'>KEYBOARD</button> <button id=af>ADD FILES</button><button id=ad>ADD FOLDER</button><span id=u></span><progress id=ub max=1 value=0 hidden></progress><input id=ff type=file multiple hidden><input id=fd type=file webkitdirectory hidden></div>"
 "<script>"
 "const c=document.getElementById('c'),g=c.getContext('2d'),s=document.getElementById('s'),k=document.getElementById('k');"
-"let have=0,down=false,want=null,busy=false,wh=null,wt=0;"
+/* what DOWNLOAD was tapped for has a number. The one that is there when the page comes is an old one */
+"let gave=null;function save(n){if(gave===null||n==='0'){if(gave===null)gave=n;return}if(n===gave)return;gave=n;"
+"const a=document.createElement('a');a.href='/download?n='+n;a.download='';document.body.append(a);a.click();a.remove()}"
+"let have=0,down=false,busy=false,wh=null,wt=0;"
 /* on a phone as large as the page lets it be, whole; elsewhere as large as the screen of 4.3 inches is in the hand */
-"function fit(){let w=c.width/233*127;if(matchMedia('(pointer:coarse)').matches)w=Math.min(innerWidth,(innerHeight-30)*c.width/c.height);"
+/* a phone that joined the deck's own network shows this page in a window for signing in, which can do less than its browser. The deck is told
+ * first that this phone is content, or the phone leaves the network with the window */
+"const portal=location.search=='?portal';if(portal){document.getElementById('pb').style.display='';document.getElementById('po').onclick=async()=>{"
+"try{await fetch('/open')}catch(e){}open('http://tapedeck-" DIGITS ".local/','_blank')}}"
+"function fit(){let w=c.width/233*127;if(matchMedia('(pointer:coarse)').matches)w=Math.min(innerWidth,(innerHeight-Math.max(30,k.offsetHeight))*c.width/c.height);"
 "c.style.width=w+'px';c.style.height=w*c.height/c.width+'px'}"
 "addEventListener('resize',fit);"
 "fit();"
 /* the picture comes as a JPEG the chip made, with its number in a header: who has that one is told so, and asks again a little later */
 /* asked once, answered when the screen has changed (or after 20 s that it hasn't): nothing is asked again and again */
 "async function screen(){for(;;){try{const r=await fetch('http://'+location.hostname+':81/frame?have='+have,{cache:'no-store'});"
-"if(r.status==200){have=+r.headers.get('X-N');field(r.headers.get('X-K')==='1');const b=await createImageBitmap(await r.blob());"
+"if(r.status==200){have=+r.headers.get('X-N');save(r.headers.get('X-D'));field(r.headers.get('X-K')==='1');const b=await createImageBitmap(await r.blob());"
 "if(c.width!=b.width||c.height!=b.height){c.width=b.width;c.height=b.height;fit()}"
-"g.drawImage(b,0,0);b.close();s.textContent=''}}"
+"g.drawImage(b,0,0);b.close();s.textContent='Tape Deck " DIGITS "'}}"
 "catch(e){s.textContent='no answer';await new Promise(f=>setTimeout(f,1000))}}}"
 "function at(e){const r=c.getBoundingClientRect(),z=Math.min(r.width/c.width,r.height/c.height),"
 "x=(e.clientX-r.left-(r.width-c.width*z)/2)/z,y=(e.clientY-r.top-(r.height-c.height*z)/2)/z;"
 "return[Math.max(0,Math.min(c.width-1,Math.round(x))),Math.max(0,Math.min(c.height-1,Math.round(y)))]}"
-"async function send(){if(busy)return;busy=true;while(want){const t=want;want=null;try{await fetch('/touch?x='+t[0]+'&y='+t[1]+'&d='+t[2])}catch(e){}}busy=false}"
-/* an up is never dropped for a later move: it is put in line behind whatever is on its way */
-"function touch(e,d){const p=at(e);if(!d&&want&&want[2]){const m=want;want=null;fetch('/touch?x='+m[0]+'&y='+m[1]+'&d=1').finally(()=>{want=[p[0],p[1],0];send()});return}want=[p[0],p[1],d];send()}"
-"c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);down=true;touch(e,1);e.preventDefault()};"
+/* Every point goes to the deck with its time, as many at once as there are by when the last ones have arrived: the way there takes longer
+ * than a finger takes from one point to the next, and how fast it was when it let go is what a list is thrown with */
+"let q=[],t0=0;"
+"async function send(){if(busy)return;busy=true;while(q.length){const b=q.splice(0,24);try{await fetch('/touch?p='+b.map(p=>p.join(',')).join(';'))}"
+"catch(e){const l=b[b.length-1];if(!l[2])q.unshift(l);await new Promise(f=>setTimeout(f,300))}}busy=false}"
+"function put(x,y,d,t,first){if(first)t0=t;q.push([x,y,d,Math.max(0,Math.round(t-t0))]);send()}"
+"function touch(e,d,first){const p=at(e);put(p[0],p[1],d,e.timeStamp,first)}"
+"c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);wend();down=true;touch(e,1,1);e.preventDefault()};"
 "c.onpointermove=e=>{if(down)touch(e,1)};"
 "c.onpointerup=c.onpointercancel=e=>{if(down){down=false;touch(e,0)}};"
 /* two fingers on a trackpad, or a wheel: a finger put down where the pointer is, moved as far as was scrolled, and lifted when that
  * stops or the edge of the screen is reached */
-"function wend(){if(!wh)return;const x=wh[0],y=Math.round(wh[1]);wh=null;"
-"if(want&&want[2]){const m=want;want=null;fetch('/touch?x='+m[0]+'&y='+m[1]+'&d=1').finally(()=>{want=[x,y,0];send()})}else{want=[x,y,0];send()}}"
-"c.addEventListener('wheel',e=>{e.preventDefault();if(down)return;if(!wh){const p=at(e);wh=[p[0],p[1]];want=[p[0],p[1],1];send()}"
+"function wend(){if(!wh)return;clearTimeout(wt);const x=wh[0],y=Math.round(wh[1]);wh=null;put(x,y,0,performance.now())}"
+"c.addEventListener('wheel',e=>{e.preventDefault();if(down)return;if(!wh){const p=at(e);wh=[p[0],p[1]];put(p[0],p[1],1,e.timeStamp,1)}"
 "const y=wh[1]-e.deltaY*c.width/c.getBoundingClientRect().width*(e.deltaMode?16:1),edge=y<0||y>c.height-1;"
-"wh[1]=Math.max(0,Math.min(c.height-1,y));want=[wh[0],Math.round(wh[1]),1];send();clearTimeout(wt);if(edge)wend();else wt=setTimeout(wend,140)},{passive:false});"
+"wh[1]=Math.max(0,Math.min(c.height-1,y));put(wh[0],Math.round(wh[1]),1,e.timeStamp);clearTimeout(wt);if(edge)wend();else wt=setTimeout(wend,140)},{passive:false});"
+/* files and folders for the library: picked, or dropped on the page. One after the other; one that is there already isn't sent */
+"const $=i=>document.getElementById(i),u=$('u');let todo=[],ups=false,un=0,ut=0,uh=0,ux=0,ug='';"
+"const post=(a,b,on)=>new Promise(f=>{const x=new XMLHttpRequest();x.open('POST',a);x.setRequestHeader('X-Deck','1');if(on)x.upload.onprogress=on;"
+"x.onload=()=>f(x.status==200?x.responseText:'');x.onerror=()=>f('');x.send(b)});"
+"const tell=(t,p)=>{u.textContent=t;const b=$('ub');b.hidden=p===undefined;if(p===null)b.removeAttribute('value');else b.value=p||0;fit()},rest=n=>new Promise(f=>setTimeout(f,n));"
+"async function putall(){if(ups)return;ups=true;while(todo.length){const[p,f]=todo.shift();let a='';if(todo.length)todo[0][1].slice(0,1).arrayBuffer().catch(()=>{});"
+"for(let i=0;i<5&&!a;i++){if(i)await rest(2000);const w=(un+uh+ux+1)+' of '+ut;tell(w+': '+f.name,null);a=await post('/have',f.size+'\\n'+p);"
+/* a file that is in a cloud is fetched by the computer when it is read: that comes first, or the deck would wait for it in vain */
+"if(a=='send'){const y=setTimeout(()=>tell(w+', waiting for this device to fetch '+f.name,null),1000);"
+"try{await f.slice(0,1).arrayBuffer()}catch(x){a='no'}clearTimeout(y)}"
+"if(a=='send')a=await post('/put',new Blob([p+'\\n',f]),e=>tell(w+', '+Math.round(e.loaded/e.total*100)+' %: '+f.name,e.loaded/e.total));if(a=='bad')a=''}"
+"if(a=='ok')un++;else if(a=='have')uh++;else ux++;if(a=='full'){ux+=todo.length;todo=[];ug=' The memory stick is full.'}}"
+"tell(un+' added'+(uh?', '+uh+' already there':'')+(ux?', '+ux+' not added':'')+'.'+ug);un=uh=ux=ut=0;ug='';ups=false}"
+"const songs=/\\.(mp3|m4a|mp4|aac|flac|wav|aiff?|aifc|opus|ogg|jpe?g|png|lrc)$/i;"
+"function add(l){l=l.filter(([p])=>songs.test(p)&&!/(^|\\/)\\./.test(p)).map(([p,f])=>[p.normalize('NFC'),f]);if(!l.length&&!ups){tell('No music in there');return}"
+"todo.push(...l);ut+=l.length;putall()}"
+"for(const[b,i]of[['af','ff'],['ad','fd']]){$(b).onclick=e=>{e.target.blur();if(!ups)tell(i=='fd'?'Reading the folder once it is picked...':'Reading the files once they are picked...',null);$(i).click()};$(i).oncancel=()=>{if(!ups)tell('')};"
+"$(i).onchange=e=>{add([...e.target.files].map(f=>[f.webkitRelativePath||f.name,f]));e.target.value=''}}"
+"if(!('webkitdirectory'in $('fd')))$('ad').style.display='none';"
+"async function walk(e,l){if(e.isFile){try{l.push([e.fullPath.slice(1),await new Promise((f,n)=>e.file(f,n))])}catch(x){}return}"
+"const r=e.createReader();for(;;){const k=await new Promise(f=>r.readEntries(f,()=>f([])));if(!k.length)return;for(const i of k)await walk(i,l)}}"
+"addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',async e=>{e.preventDefault();if(!ups)tell('Reading what was dropped...',null);"
+"const s=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(i=>i),l=[];for(const i of s)await walk(i,l);add(l)});"
+"addEventListener('beforeunload',e=>{if(ups)e.preventDefault()});"
 /* the computer's keys, one after the other in the order they were pressed */
 "let keys=Promise.resolve(),open=false;"
 "function key(n){keys=keys.then(()=>fetch('/type?c='+n).catch(()=>{}))}"
@@ -338,7 +416,11 @@ static uint8_t *s_runs;                         /* a picture as it is sent: the 
 static esp_err_t page_get(httpd_req_t *r)
 {
     httpd_resp_set_type(r, "text/html; charset=utf-8");
-    return httpd_resp_send(r, k_page, sizeof k_page - 1);
+    const char *p = k_page;
+    for (const char *z; (z = strstr(p, DIGITS)); p = z + sizeof DIGITS - 1)
+        if (httpd_resp_send_chunk(r, p, z - p) != ESP_OK || (*deck_digits() && httpd_resp_sendstr_chunk(r, deck_digits()) != ESP_OK)) return ESP_FAIL;
+    if (httpd_resp_sendstr_chunk(r, p) != ESP_OK) return ESP_FAIL;
+    return httpd_resp_send_chunk(r, NULL, 0);
 }
 static int asked(httpd_req_t *r, const char *key, int or_else)
 {
@@ -377,64 +459,272 @@ static esp_err_t screen_get(httpd_req_t *r)
 /* The same picture as a JPEG from the chip's encoder: a tenth and less of what the runs are, which is what Wi-Fi has to carry.
  * Not as sharp; who wants every point as it is, asks for /screen. */
 static lv_obj_t *keys_in(lv_obj_t *o);
-static esp_err_t frame_get(httpd_req_t *r)
+
+/* ---- songs for the browser to save ---- */
+typedef struct { uint32_t *ids, n; char name[160]; bool zip; } give_t;
+static give_t   s_give;                         /* the last one that was asked for: with the display lock */
+static uint32_t s_give_n, s_give_to, s_toucher; /* its number, and whose it is */
+static uint32_t peer_of(int fd)                 /* the end of its address, which tells those of a network apart */
 {
-    static SemaphoreHandle_t one;
+    struct sockaddr_storage a;
+    socklen_t n = sizeof a;
+    if (getpeername(fd, (struct sockaddr *)&a, &n)) return 0;
+#if CONFIG_LWIP_IPV6
+    if (a.ss_family == AF_INET6) return ((struct sockaddr_in6 *)&a)->sin6_addr.un.u32_addr[3];
+#endif
+    return ((struct sockaddr_in *)&a)->sin_addr.s_addr;
+}
+static uint32_t peer(httpd_req_t *r) { return peer_of(httpd_req_to_sockfd(r)); }
+void headless_give(uint32_t *ids, uint32_t n, bool zip, const char *name)
+{
+    free(s_give.ids);
+    s_give = (give_t){ .ids = ids, .n = n, .zip = zip };
+    snprintf(s_give.name, sizeof s_give.name, "%s", name);
+    if (!s_give_n) s_give_n = esp_random() >> 1;                    /* a page that is still open from before a restart doesn't know it */
+    s_give_n = s_give_n == INT32_MAX ? 1 : s_give_n + 1;
+    s_give_to = s_toucher;
+    lv_obj_invalidate(lv_display_get_screen_active(s_disp));        /* a new picture takes the number to the page */
+}
+static bool song_path(void *ctx, uint32_t i, char *out, size_t cap)
+{
+    const give_t *g = ctx;
+    return cap >= LIB_PATH_MAX && *library_path(g->ids[i], out);
+}
+static bool give_put(void *ctx, const void *d, size_t n)            /* the music comes first; and a browser may ask somebody before it goes on */
+{
+    const char *p = d;
+    int64_t since = esp_timer_get_time();
+    while (!disk_free()) vTaskDelay(pdMS_TO_TICKS(20));
+    while (n) {
+        const int k = httpd_send(ctx, p, n);
+        if (k > 0) { p += k; n -= (size_t)k; since = esp_timer_get_time(); continue; }
+        if (k != HTTPD_SOCK_ERR_TIMEOUT || esp_timer_get_time() - since > 120 * 1000000LL) return false;
+    }
+    return true;
+}
+static bool give_head(httpd_req_t *r, const char *name, const char *end, uint64_t size)
+{
+    char h[1024];
+    int m = snprintf(h, sizeof h, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\nContent-Length: %llu\r\n"
+                     "Content-Disposition: attachment; filename*=UTF-8''", (unsigned long long)size);
+    for (int k = 0; k < 2; k++, name = end)
+        for (const uint8_t *c = (const uint8_t *)name; *c && m < (int)sizeof h - 16; c++) {
+            const bool plain = (*c | 32) >= 'a' && (*c | 32) <= 'z';
+            m += snprintf(h + m, sizeof h - (size_t)m, plain || (*c >= '0' && *c <= '9') || *c == '.' || *c == '-' ? "%c" : "%%%02X", *c == '/' || *c == ':' ? '-' : *c);
+        }
+    m += snprintf(h + m, sizeof h - (size_t)m, "\r\n\r\n");
+    return give_put(r, h, (size_t)m);
+}
+static _Atomic int s_giving;
+static void give_task(void *arg)                /* only there for as long as it takes */
+{
+    httpd_req_t *r = arg;
+    give_t *g = r->user_ctx;
+    enum { PIECE = 16384 };
+    uint8_t *buf = heap_caps_malloc(PIECE, MALLOC_CAP_SPIRAM);
+    bool ok = false, none = true;
+    const int64_t from = esp_timer_get_time();
+    uint64_t size = 0;
+    disk_back();
+    net_quick(true);
+    if (buf && g->zip) {
+        zip_out_t *z = zip_plan(g->n, song_path, g);
+        if (z) {
+            none = false;
+            size = zip_size(z);
+            ok = give_head(r, g->name, ".zip", size) && zip_send(z, buf, PIECE, give_put, r);
+            zip_free(z);
+        }
+    } else if (buf) {
+        char path[LIB_PATH_MAX];
+        bf_t *f = song_path(g, 0, path, sizeof path) ? bf_open(path, BF_READ) : NULL;
+        if (f) {
+            none = false;
+            size = bf_size(f);
+            const char *name = strrchr(path, '/');
+            ok = give_head(r, name ? name + 1 : path, "", size);
+            for (uint64_t at = 0; ok && at < size; ) {
+                const size_t k = size - at < PIECE ? (size_t)(size - at) : PIECE;
+                ok = bf_read(f, buf, k) == k && give_put(r, buf, k);
+                at += k;
+            }
+            bf_close(f);
+        }
+    }
+    if (none) { httpd_resp_set_status(r, "204 No Content"); ok = httpd_resp_send(r, NULL, 0) == ESP_OK; ESP_LOGW(TAG, "download: no file is there"); }
+    else ESP_LOGI(TAG, "download: %u songs, %llu KB in %u s%s", (unsigned)g->n, (unsigned long long)(size / 1024), (unsigned)((esp_timer_get_time() - from) / 1000000), ok ? "" : ", broken off");
+    const httpd_handle_t h = r->handle;
+    const int fd = httpd_req_to_sockfd(r);
+    net_quick(false);
+    r->user_ctx = NULL;
+    httpd_req_async_handler_complete(r);
+    if (!ok) httpd_sess_trigger_close(h, fd);
+    free(buf);
+    free(g->ids);
+    free(g);
+    s_giving--;
+    vTaskDeleteWithCaps(NULL);
+}
+static esp_err_t give_get(httpd_req_t *r)
+{
+    give_t *g = NULL;
+    httpd_req_t *own = NULL;
+    lvgl_port_lock(0);
+    if (s_give.ids && s_give.n && (uint32_t)asked(r, "n", 0) == s_give_n && s_giving < 2 && (g = malloc(sizeof *g))) {
+        *g = s_give;
+        if ((g->ids = malloc(s_give.n * sizeof *g->ids))) memcpy(g->ids, s_give.ids, s_give.n * sizeof *g->ids); else { free(g); g = NULL; }
+    }
+    lvgl_port_unlock();
+    if (g && httpd_req_async_handler_begin(r, &own) == ESP_OK) {
+        own->user_ctx = g;
+        s_giving++;
+        if (xTaskCreatePinnedToCoreWithCaps(give_task, "download", 8192, own, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) return ESP_OK;
+        s_giving--;
+        own->user_ctx = NULL;
+        httpd_req_async_handler_complete(own);
+    }
+    if (g) { free(g->ids); free(g); }
+    httpd_resp_set_status(r, "204 No Content");         /* the page stays as it is */
+    return httpd_resp_send(r, NULL, 0);
+}
+
+/* ---- the picture for the pages ----
+ * A page asks once and is answered when the screen has changed: nothing goes over the Wi-Fi while it stands still. After 20 s it is told that
+ * nothing is new. Until then only its connection is kept in mind, and nobody waits with it: the server's one task sleeps until a
+ * connection has something to say or it is woken because the screen was drawn (wake_pages). So several pages get along, and a picture is
+ * made once for all that lack it. The answer is written here and not by the server, which would keep a copy of the whole request for that.
+ * This is the second server's only request (port 81): the first one's touches and keys aren't kept waiting. */
+#define PAGES    3
+#define NONE_US  (20 * 1000000ll)
+typedef struct { int fd; uint32_t have; int64_t since; } page_t;      /* fd 0: none; the network's begin far above that */
+static page_t s_page[PAGES];                    /* the server's task alone, as all below but wake_pages */
+static httpd_handle_t s_pics;
+static esp_timer_handle_t s_pace;
+static _Atomic int  s_waiting;
+static _Atomic bool s_woken;
+static void answer_pages(void *arg);
+static void wake_pages(void)                    /* any task */
+{
+    if (s_pics && s_waiting && !atomic_exchange(&s_woken, true) && httpd_queue_work(s_pics, answer_pages, NULL) != ESP_OK) s_woken = false;
+}
+static void on_pace(void *arg) { (void)arg; wake_pages(); }
+static void page_done(page_t *p) { if (p->fd) s_waiting--; *p = (page_t){ 0 }; }
+static bool to_page(int fd, const void *d, size_t n)
+{
+    for (const char *b = d; n;) {
+        const int k = httpd_socket_send(s_pics, fd, b, n, 0);
+        if (k <= 0) return false;
+        b += k; n -= (size_t)k;
+    }
+    return true;
+}
+static void on_page_gone(httpd_handle_t h, int fd)
+{
+    (void)h;
+    for (int i = 0; i < PAGES; i++) if (s_page[i].fd == fd) page_done(&s_page[i]);
+    close(fd);
+}
+#define FOR_ALL "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-N, X-K, X-D\r\n"
+#define NO_NEWS "HTTP/1.1 204 No Content\r\n" FOR_ALL "\r\n"
+#define NO_GOOD "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n" FOR_ALL "\r\n"
+/* The screen as a JPEG, and the number of what is in it. false: it can't be made */
+static bool picture(const uint8_t **b, uint32_t *size, uint32_t *n, bool *field)
+{
     static jpeg_encoder_handle_t enc;
     static uint8_t *out;
     static size_t out_most;
-    static char num[12];
-    if (!one) one = xSemaphoreCreateMutex();
-    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-    /* The page asks once and is answered when the screen has changed: nothing goes over the Wi-Fi while it stands still. After
-     * 20 s it is told that nothing is new, so a page that has gone doesn't hold this up for good. This is the second server's only
-     * request (port 81): the first one's touches and keys aren't kept waiting. */
-    httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", "*");
-    httpd_resp_set_hdr(r, "Access-Control-Expose-Headers", "X-N, X-K");
-    const uint32_t have = (uint32_t)asked(r, "have", 0);
-    if (have == s_frames && s_frames) {
-        if (s_drawn) xSemaphoreTake(s_drawn, pdMS_TO_TICKS(20000));
-        if (have == s_frames) { httpd_resp_set_status(r, "204 No Content"); return httpd_resp_send(r, NULL, 0); }
-    }
-    {                                           /* no more than 10 pictures a second: each is the whole screen copied, packed and sent, and the music comes first */
-        static int64_t last;
-        const int64_t since = (esp_timer_get_time() - last) / 1000;
-        if (since >= 0 && since < 100) vTaskDelay(pdMS_TO_TICKS(100 - since));
-        last = esp_timer_get_time();
-    }
-    if (!one) return httpd_resp_send_500(r);
-    xSemaphoreTake(one, portMAX_DELAY);
     if (!enc) {
         const jpeg_encode_engine_cfg_t eng = { .timeout_ms = 500 };
         const jpeg_encode_memory_alloc_cfg_t out_cfg = { .buffer_direction = JPEG_ENC_ALLOC_OUTPUT_BUFFER };
         if (!out) out = jpeg_alloc_encoder_mem(BYTES / 3, &out_cfg, &out_most);
-        if (!out || jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) { enc = NULL; xSemaphoreGive(one); ESP_LOGE(TAG, "no JPEG encoder for the page"); return httpd_resp_send_500(r); }
+        if (!out || jpeg_new_encoder_engine(&eng, &enc) != ESP_OK) { enc = NULL; ESP_LOGE(TAG, "no JPEG encoder for the page"); return false; }
     }
     lvgl_port_lock(0);
     const int w = lv_display_get_horizontal_resolution(s_disp), h = lv_display_get_vertical_resolution(s_disp);
     lv_refr_now(s_disp);
-    const uint32_t n = s_frames ? s_frames : 1;
-    const bool field = keys_in(lv_layer_top()) || keys_in(lv_screen_active());      /* a line to type into is up: a phone shows its keyboard */
+    *n = s_frames ? s_frames : 1;
+    *field = keys_in(lv_layer_top()) || keys_in(lv_screen_active());      /* a line to type into is up: a phone shows its keyboard */
     lvgl_port_unlock();
     const jpeg_encode_cfg_t cfg = { .height = (uint32_t)h, .width = (uint32_t)w, .src_type = JPEG_ENCODE_IN_FORMAT_RGB565, .sub_sample = JPEG_DOWN_SAMPLING_YUV420, .image_quality = 60 };
-    uint32_t size = 0;
     /* Straight from what LVGL draws into, which is made the way the encoder wants its input (headless_start): no copy of
      * 768 KB to keep and to make for every picture. LVGL may draw meanwhile, so a picture can be of two moments; the next
      * one puts that right. */
-    esp_err_t e = jpeg_encoder_process(enc, &cfg, s_px, BYTES, out, (uint32_t)out_most, &size);
-    if (e != ESP_OK) { xSemaphoreGive(one); ESP_LOGE(TAG, "JPEG of the screen: %s", esp_err_to_name(e)); return httpd_resp_send_500(r); }
-    snprintf(num, sizeof num, "%u", (unsigned)n);
-    httpd_resp_set_hdr(r, "X-N", num);
-    httpd_resp_set_hdr(r, "X-K", field ? "1" : "0");
-    httpd_resp_set_type(r, "image/jpeg");
-    e = httpd_resp_send(r, (const char *)out, size);
-    xSemaphoreGive(one);
-    return e;
+    const esp_err_t e = jpeg_encoder_process(enc, &cfg, s_px, BYTES, out, (uint32_t)out_most, size);
+    if (e != ESP_OK) { ESP_LOGE(TAG, "JPEG of the screen: %s", esp_err_to_name(e)); return false; }
+    *b = out;
+    return true;
+}
+static void answer_pages(void *arg)
+{
+    static int64_t last;
+    static char head[360] IN_PSRAM;
+    (void)arg;
+    s_woken = false;
+    const int64_t now = esp_timer_get_time();
+    bool lacks = false;
+    for (int i = 0; i < PAGES; i++) {
+        page_t *p = &s_page[i];
+        if (!p->fd) continue;
+        if (p->have != s_frames || !s_frames) lacks = true;
+        else if (now - p->since > NONE_US) { to_page(p->fd, NO_NEWS, sizeof NO_NEWS - 1); page_done(p); }
+    }
+    if (!lacks) return;
+    /* no more pictures than are drawn: each is the whole screen packed and sent, and the music comes first */
+    if (now - last < DRAWS_MS * 1000) {
+        if (!esp_timer_is_active(s_pace)) esp_timer_start_once(s_pace, (uint64_t)(DRAWS_MS * 1000 - (now - last)));
+        return;
+    }
+    last = now;
+    const uint8_t *b = NULL;
+    uint32_t size = 0, n = 0;
+    bool field = false;
+    const bool ok = picture(&b, &size, &n, &field);
+    for (int i = 0; i < PAGES; i++) {
+        page_t *p = &s_page[i];
+        if (!p->fd || p->have == n) continue;
+        const int fd = p->fd;
+        page_done(p);
+        if (!ok) { to_page(fd, NO_GOOD, sizeof NO_GOOD - 1); continue; }
+        const int k = snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n" FOR_ALL "X-N: %u\r\nX-K: %d\r\nX-D: %u\r\n\r\n",
+                               (unsigned)size, (unsigned)n, field, s_give_to == peer_of(fd) ? (unsigned)s_give_n : 0u);
+        if (!to_page(fd, head, (size_t)k) || !to_page(fd, b, size)) httpd_sess_trigger_close(s_pics, fd);      /* it got half of it */
+    }
+}
+static esp_err_t frame_get(httpd_req_t *r)
+{
+    const int fd = httpd_req_to_sockfd(r);
+    page_t *p = NULL;
+    for (int i = 0; i < PAGES; i++) if (s_page[i].fd == fd || (!p && !s_page[i].fd)) p = &s_page[i];
+    if (!p) return httpd_resp_send_500(r);      /* there are as many as connections */
+    const int now = 1;                          /* the end of a picture, less than a packet, doesn't wait until all before it has arrived */
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &now, sizeof now);
+    page_done(p);
+    *p = (page_t){ fd, (uint32_t)asked(r, "have", 0), esp_timer_get_time() };
+    s_waiting++;                                /* before the look at what there is: a picture drawn from now on wakes this task */
+    answer_pages(NULL);
+    return ESP_OK;
 }
 
 static esp_err_t touch_get(httpd_req_t *r)
 {
-    touch(asked(r, "x", s_x), asked(r, "y", s_y), asked(r, "d", 0) != 0);
+    s_toucher = peer(r);
+    net_quick_for(QUICK_MS);
+    static char q[512] IN_PSRAM, p[512] IN_PSRAM;            /* the server has one task */
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && httpd_query_key_value(q, "p", p, sizeof p) == ESP_OK) {
+        static uint32_t from;                    /* the page's clock and this one: as if the point that was quickest here had taken no time */
+        static bool on;
+        const uint32_t now = lvgl_ms();
+        uint32_t last = 0;
+        int x, y, d, n;
+        unsigned t;
+        for (const char *c = p; sscanf(c, "%d,%d,%d,%u%n", &x, &y, &d, &t, &n) == 4; c += n + (c[n] == ';')) last = t;
+        if (!on || (int32_t)(from + last - now) > 0) from = now - last;
+        for (const char *c = p; sscanf(c, "%d,%d,%d,%u%n", &x, &y, &d, &t, &n) == 4; c += n + (c[n] == ';')) {
+            if (d && !on && t <= last) from = now - last;     /* a new touch has a new clock */
+            on = d != 0;
+            touch_at(x, y, on, (int32_t)(from + t - now) > 0 ? now : from + t);
+        }
+    } else touch(asked(r, "x", s_x), asked(r, "y", s_y), asked(r, "d", 0) != 0);
     httpd_resp_set_status(r, "204 No Content");
     return httpd_resp_send(r, NULL, 0);
 }
@@ -467,10 +757,59 @@ static esp_err_t type_get(httpd_req_t *r)
 }
 static esp_err_t mem_get(httpd_req_t *r)
 {
-    char m[160];
+    char m[340];
+    uint32_t n, ms, lost;
     mem(m, sizeof m);
+    usb_stick_stalls(&n, &ms, &lost);
+    size_t k = strlen(m);
+#ifdef TD_RADIO_FIND
+    k += (size_t)snprintf(m + k, sizeof m - k, "\nradio: state %d, trouble %d, %u ms ahead", radio_state(), radio_trouble(), (unsigned)radio_ahead_ms());
+#endif
+    snprintf(m + k, sizeof m - k, "\nstick: %u times it stopped answering (the last one for %u ms), %u times it had to be put in anew; running for %u s\n",
+             (unsigned)n, (unsigned)ms, (unsigned)lost, (unsigned)(esp_timer_get_time() / 1000000));
     httpd_resp_set_type(r, "text/plain");
     return httpd_resp_sendstr(r, m);
+}
+#if defined(CONFIG_HEAP_USE_HOOKS) && !defined(CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS)
+#define WHO_HOLDS 1
+static void who_line(const char *line, void *r) { httpd_resp_sendstr_chunk(r, line); }
+static esp_err_t who_get(httpd_req_t *r)
+{
+    httpd_resp_set_type(r, "text/plain");
+    who_holds(who_line, r);
+    if (asked(r, "again", 0)) who_holds_again();
+    return httpd_resp_sendstr_chunk(r, NULL);
+}
+#endif
+/* The least of each task's stack that was ever free: a new stack is filled with one value, and what still has it was never used. (The chip
+ * itself stops a task that leaves its stack: ESP_SYSTEM_HW_STACK_GUARD.) */
+typedef struct { char name[configMAX_TASK_NAME_LEN]; uint32_t size, least; bool in; } stack_t_;
+static int by_least(const void *a, const void *b) { const uint32_t x = ((const stack_t_ *)a)->least, y = ((const stack_t_ *)b)->least; return x < y ? -1 : x > y; }
+static esp_err_t stacks_get(httpd_req_t *r)
+{
+    enum { MOST = 64 };
+    stack_t_ *k = heap_caps_calloc(MOST, sizeof *k, MALLOC_CAP_SPIRAM);
+    int n = 0;
+    char line[96];
+    if (!k) return ESP_ERR_NO_MEM;
+    for (TaskIterator_t i = { 0 }; n < MOST && xTaskGetNext(&i) != -1; ) {
+        TaskSnapshot_t s;
+        if (!i.pxTaskHandle || vTaskGetSnapshot(i.pxTaskHandle, &s) != pdTRUE) continue;
+        const uint8_t *low = xTaskGetStackStart(i.pxTaskHandle);
+        snprintf(k[n].name, sizeof k[n].name, "%s", pcTaskGetName(i.pxTaskHandle));
+        k[n].size = (uint32_t)((const uint8_t *)s.pxEndOfStack - low);
+        k[n].in = esp_ptr_internal(low);
+        k[n++].least = uxTaskGetStackHighWaterMark(i.pxTaskHandle);
+    }
+    qsort(k, (size_t)n, sizeof *k, by_least);
+    httpd_resp_set_type(r, "text/plain");
+    httpd_resp_sendstr_chunk(r, "least free   of   task (bytes; * its stack is in internal memory)\n");
+    for (int i = 0; i < n; i++) {
+        snprintf(line, sizeof line, "%8u %8u   %s%s\n", (unsigned)k[i].least, (unsigned)k[i].size, k[i].name, k[i].in ? " *" : "");
+        httpd_resp_sendstr_chunk(r, line);
+    }
+    free(k);
+    return httpd_resp_sendstr_chunk(r, NULL);
 }
 static esp_err_t key_get(httpd_req_t *r)
 {
@@ -485,10 +824,58 @@ static void where(void)
 {
     static net_info_t i IN_PSRAM;
     net_info(&i);
-    if (i.state == NET_ONLINE) printf("TD OK ip %s: the screen is at http://" WEB_NAME ".local/ and http://%s/\n", i.ip, i.ip);
+    if (i.state == NET_ONLINE) printf("TD OK ip %s: the screen is at http://" WEB_NAME "-%s.local/ and http://%s/\n", i.ip, deck_digits(), i.ip);
     else printf("TD OK ip none: the Wi-Fi is %s. \"wifi <name> <password>\" joins a network\n", !i.on ? "off" : i.state == NET_JOINING ? "joining" : "on no network");
 }
 static void serve(void);
+/* ---- on a network of its own: whoever joins is shown the page ---- */
+static volatile bool s_own, s_names;
+static uint32_t s_content[8];                   /* these have pressed OPEN IN BROWSER */
+static unsigned s_contents;
+static bool content(uint32_t who) { for (int i = 0; i < 8; i++) if (who && s_content[i] == who) return true; return false; }
+static void names_task(void *arg)               /* there as long as that network is */
+{
+    static const uint8_t ip[4] = { 192, 168, 4, 1 };
+    static uint8_t b[512] IN_PSRAM;
+    const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    const struct sockaddr_in me = { .sin_family = AF_INET, .sin_port = htons(53) };
+    const struct timeval wait = { .tv_sec = 1 };
+    (void)arg;
+    if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, sizeof wait) || bind(fd, (const struct sockaddr *)&me, sizeof me)) ESP_LOGE(TAG, "no names for the deck's own network");
+    else while (s_own) {
+        struct sockaddr_in to;
+        socklen_t l = sizeof to;
+        const int n = recvfrom(fd, b, sizeof b, 0, (struct sockaddr *)&to, &l);
+        const size_t m = n > 0 ? dns_all(b, (size_t)n, sizeof b, ip) : 0;
+        if (m) sendto(fd, b, m, 0, (const struct sockaddr *)&to, l);
+    }
+    if (fd >= 0) close(fd);
+    s_names = false;
+    vTaskDeleteWithCaps(NULL);
+}
+static esp_err_t open_get(httpd_req_t *r)
+{
+    const uint32_t who = peer(r);
+    if (!content(who)) s_content[s_contents++ % 8] = who;
+    httpd_resp_set_status(r, "204 No Content");
+    return httpd_resp_send(r, NULL, 0);
+}
+/* Any page there isn't. A phone or a computer that has joined asks for one of its maker's and knows what it should say: what isn't that is
+ * the page to sign in with */
+static esp_err_t other_get(httpd_req_t *r, httpd_err_code_t e)
+{
+    if (!s_own) return httpd_resp_send_err(r, e, NULL);
+    httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    if (content(peer(r))) {                     /* it gets what it waits for */
+        if (strstr(r->uri, "generate_204") || strstr(r->uri, "gen_204")) { httpd_resp_set_status(r, "204 No Content"); return httpd_resp_send(r, NULL, 0); }
+        if (strstr(r->uri, "hotspot-detect") || strstr(r->uri, "/library/test/success")) return httpd_resp_sendstr(r, "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+        if (strstr(r->uri, "connecttest.txt")) { httpd_resp_set_type(r, "text/plain"); return httpd_resp_sendstr(r, "Microsoft Connect Test"); }
+    }
+    httpd_resp_set_status(r, "302 Found");
+    httpd_resp_set_hdr(r, "Location", "http://192.168.4.1/?portal");
+    return httpd_resp_sendstr(r, "Tape Deck");       /* an iPhone wants some text with it */
+}
+
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     static bool was;
@@ -496,10 +883,16 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg; (void)base; (void)id; (void)data;
     net_info(&i);
     if (i.state == NET_ONLINE) serve();
-    if ((i.state == NET_ONLINE) != was && (was = i.state == NET_ONLINE)) ESP_LOGI(TAG, "the screen is at http://" WEB_NAME ".local/ and http://%s/", i.ip);
+    s_own = i.own && i.state == NET_ONLINE;
+    if (!s_own) memset(s_content, 0, sizeof s_content);
+    if (s_own && !s_names) {
+        s_names = true;
+        if (xTaskCreatePinnedToCoreWithCaps(names_task, "names", 4096, NULL, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) s_names = false;
+    }
+    if ((i.state == NET_ONLINE) != was && (was = i.state == NET_ONLINE)) ESP_LOGI(TAG, "the screen is at http://" WEB_NAME "-%s.local/ and http://%s/", deck_digits(), i.ip);
 }
 
-/* Bonjour: the page is found as http://tapedeck.local/, and browsers that list such pages show it. Beside the group's own announcer */
+/* Bonjour: the page is found as http://tapedeck-3f2a.local/, and browsers that list such pages show it. Beside the group's own announcer */
 static bool web_address(uint8_t ip[4])
 {
     static net_info_t i IN_PSRAM;                        /* this task's */
@@ -512,8 +905,9 @@ static bool web_address(uint8_t ip[4])
 static bool for_good(void *arg) { (void)arg; return true; }
 static void web_say(void *arg)
 {
-    static ms_what_t w = { .service = "_http._tcp.local", .name = WEB_NAME, .port = 80 };
+    static ms_what_t w = { .service = "_http._tcp.local", .also = WEB_NAME, .port = 80 };
     (void)arg;
+    snprintf(w.name, sizeof w.name, WEB_NAME "-%s", deck_digits());
     ms_txt(&w, "path", "/");
     for (;;) { ms_serve(&w, web_address, for_good, NULL); vTaskDelay(pdMS_TO_TICKS(5000)); }      /* it comes back only if it couldn't begin */
 }
@@ -530,25 +924,35 @@ static void serve(void)
     cfg.stack_size = 16384;                     /* a request for the picture has LVGL draw the screen, on this stack: 6144 ran over */
     cfg.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     cfg.max_open_sockets = 4;
+    cfg.max_uri_handlers = 16;
     cfg.lru_purge_enable = true;
     if (httpd_start(&h, &cfg) != ESP_OK) { ESP_LOGE(TAG, "no web page"); return; }
     {                                           /* the picture, from a server of its own: its request waits until the screen changes */
         static const httpd_uri_t frame = { .uri = "/frame", .method = HTTP_GET, .handler = frame_get };
-        httpd_handle_t h2 = NULL;
         httpd_config_t c2 = cfg;
         c2.server_port = 81;
         c2.ctrl_port = cfg.ctrl_port + 1;
-        c2.max_open_sockets = 2;
-        s_drawn = xSemaphoreCreateBinary();
-        if (httpd_start(&h2, &c2) != ESP_OK || httpd_register_uri_handler(h2, &frame) != ESP_OK) ESP_LOGE(TAG, "no picture for the web page");
+        c2.max_open_sockets = PAGES;
+        c2.close_fn = on_page_gone;
+        c2.send_wait_timeout = 2;               /* s: a page that takes nothing keeps the others waiting no longer */
+        const esp_timer_create_args_t pace = { .callback = on_pace, .name = "pictures" };
+        if (esp_timer_create(&pace, &s_pace) != ESP_OK || httpd_start(&s_pics, &c2) != ESP_OK || httpd_register_uri_handler(s_pics, &frame) != ESP_OK) ESP_LOGE(TAG, "no picture for the web page");
     }
     static const httpd_uri_t uris[] = {
         { .uri = "/", .method = HTTP_GET, .handler = page_get }, { .uri = "/screen", .method = HTTP_GET, .handler = screen_get },
         { .uri = "/touch", .method = HTTP_GET, .handler = touch_get }, { .uri = "/key", .method = HTTP_GET, .handler = key_get },
+        { .uri = "/download", .method = HTTP_GET, .handler = give_get },
+        { .uri = "/open", .method = HTTP_GET, .handler = open_get },
+        { .uri = "/have", .method = HTTP_POST, .handler = web_have }, { .uri = "/put", .method = HTTP_POST, .handler = web_put },
+        { .uri = "/stacks", .method = HTTP_GET, .handler = stacks_get },
         { .uri = "/mem", .method = HTTP_GET, .handler = mem_get },
+#ifdef WHO_HOLDS
+        { .uri = "/who", .method = HTTP_GET, .handler = who_get },
+#endif
         { .uri = "/type", .method = HTTP_GET, .handler = type_get },
     };
     for (size_t i = 0; i < sizeof uris / sizeof *uris; i++) httpd_register_uri_handler(h, &uris[i]);
+    httpd_register_err_handler(h, HTTPD_404_NOT_FOUND, other_get);
     if (xTaskCreatePinnedToCoreWithCaps(web_say, "web_say", 6144, NULL, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) ESP_LOGE(TAG, "the page has no name on the network");
 }
 
@@ -560,16 +964,19 @@ void headless_web_start(void)
     on_wifi(NULL, NULL, 0, NULL);
 }
 
+static void put_turn(lv_timer_t *t) { (void)t; web_put_turn(); net_quick_turn(); wake_pages(); }      /* wake_pages: who has waited long enough */
+
 /* LVGL's time, read from the chip's clock when LVGL asks. The port's own way is a timer every 5 ms that takes a mutex the
  * drawing task holds for as long as it handles a touch, a whole scroll's work: the timer's task (priority 22) waited for
  * it, so the drawing task ran at 22 meanwhile, above the speaker's task, and the sound ran dry for 80 to 100 ms */
-static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 esp_err_t headless_start(void)
 {
     lvgl_port_cfg_t port = ESP_LVGL_PORT_INIT_CONFIG();
     port.task_stack = 12288;                    /* the library and history screens read files */
     esp_err_t e = lvgl_port_init(&port);
     if (e != ESP_OK) return e;
+    uint32_t chip = 0;
+    if (esp_flash_read_id(NULL, &chip) == ESP_OK) ESP_LOGI(TAG, "the flash chip: %06x", (unsigned)chip);
     if (!(s_px = heap_caps_aligned_calloc(128, 1, BYTES, MALLOC_CAP_SPIRAM))) return ESP_ERR_NO_MEM;
 
     lvgl_port_lock(0);
@@ -586,6 +993,8 @@ esp_err_t headless_start(void)
             lv_indev_set_type(s_finger, LV_INDEV_TYPE_POINTER);
             lv_indev_set_read_cb(s_finger, finger);
             lv_indev_set_display(s_finger, s_disp);
+            lv_timer_set_period(lv_display_get_refr_timer(s_disp), DRAWS_MS);
+            lv_timer_create(put_turn, 1000, NULL);
         }
     }
     lvgl_port_unlock();

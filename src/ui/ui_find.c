@@ -1,5 +1,6 @@
 #include "bt/bt_known.h"
 #include "bt/bt_source.h"
+#include "ui/ui_glide.h"
 #include "ui/ui_find.h"
 #include "app/psram.h"
 #include "ui/ui_icons.h"
@@ -7,6 +8,9 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "board/board.h"
+#ifdef TD_HEADLESS
+#include "board/headless.h"
+#endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -19,6 +23,7 @@
 #include "lib/library.h"
 #include "lib/path_look.h"
 #include "lib/thumbs.h"
+#include "app/called.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
 #include "play/player.h"
@@ -29,6 +34,9 @@
 #include "ui/ui_text.h"
 #include "work/listener.h"
 
+#ifdef TD_RADIO_FIND
+#include "radio/browse.h"
+#endif
 #include <stdatomic.h>
 #include <math.h>
 #include <stdio.h>
@@ -47,9 +55,9 @@
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
 #ifdef TD_ON_A_PHONE
-#define NO_SONGS "No songs yet. Import a folder of them (DECK, then the gear), or record some with REC on the deck."
+#define NO_SONGS "No songs yet. Import a folder of them (DECK, then the gear), or record some with REC on the deck.%.0s"
 #else
-#define NO_SONGS "No songs yet. Press REC on the deck, connect your phone to \"Tape Deck\" and play something, or copy music to TapeDeck/Library on the SD card from a computer."
+#define NO_SONGS "No songs yet. Press REC on the deck, connect your phone to \"%s\" and play something, or copy music to TapeDeck/Library on the SD card from a computer."
 #endif
 #define PLAY_H 52                                            /* the player */
 #define ROW_H  58                                            /* a song */
@@ -71,7 +79,7 @@ typedef struct {
     uint8_t      show;
     int32_t      h;                                          /* of its info */
     find_part_t *part; int parts; bool part_there, asked;
-    find_term_t *about; uint32_t abouts; bool about_there;
+    find_term_t *about; uint32_t abouts; bool about_there, known;      /* known: it was listened to, so others can be compared with it */
     bool         wants, will, new;                           /* it was opened to see what is only known when it was listened to; that is to come soon */
 } drop_t;
 
@@ -85,9 +93,9 @@ struct group {
     int8_t      from;                                        /* top: which filter */
     int         d;                                           /* how deep: 0 the outermost, -1 all of the list */
     int         at; bool fine;                               /* what it is divided by: s.by[at], or before that once more by its own kind, into the finer ones */
-    bool        every;                                       /* top: over all songs, as long as there is no filter: also if they are divided */
+    bool        every;                                       /* top: "Songs", over all the others, always */
     bool        top, open, info, there;                      /* top: over the list, for a filter. there: what is in it is known */
-    find_term_t *about; uint32_t abouts; bool about_there;
+    find_term_t *about; uint32_t abouts; bool about_there, known;      /* known: it was listened to, so others can be compared with it */
     int32_t     h, info_h;
     group_t    *kid; uint32_t kids;
     uint32_t   *id, n;                                       /* FIND_OUT: shown, though it doesn't fit */
@@ -97,7 +105,21 @@ struct group {
 
 /* What was opened or closed by hand, by what it is and not by its place */
 typedef struct { uint64_t key; uint32_t song; uint8_t what, is; } flip_t;     /* song LIB_NONE: a heading; what: 0 open, 1 info */
-typedef struct { find_term_t t[FIND_TERMS]; int n, level; flip_t *flip; uint32_t flips; int32_t y; } search_t;
+/* A look at the radio, instead of songs: how the stations are filtered, what is open, and how far it is scrolled. See ui_find_air.h */
+#ifdef TD_RADIO_FIND
+typedef struct {
+    bool       fav;                                          /* the favorites; else */
+    sl_by_t    by[BROWSE_LEVELS]; int n;                     /* divided by these */
+    char       name[BROWSE_NAME];                            /* only stations with this in their names. "": all */
+    sl_where_t in;                                           /* only there */
+    char       country[48];                                  /* its name */
+    area_t     open[BROWSE_LEVELS]; int opened;
+    int32_t    y;
+} air_view_t;
+#else
+typedef struct { char none; } air_view_t;
+#endif
+typedef struct { find_term_t t[FIND_TERMS]; int n, level; flip_t *flip; uint32_t flips; int32_t y; air_view_t *air; } search_t;        /* air: instead of the others */
 
 typedef enum { I_HEAD, I_SONG, I_NOTE } item_kind_t;
 typedef struct { item_kind_t kind; group_t *g; uint32_t i; int32_t y, h; } item_t;
@@ -129,6 +151,7 @@ typedef struct {
     find_head_t *head; find_part_t *part; find_term_t *about; find_value_t *value; uint32_t *ids;
     uint32_t   count, heard, need; int parts, under; bool asked, ok;            /* need: nothing was found, as so many songs would have to be listened to first */
     bool       new;                                          /* nobody has listened to the song */
+    bool       known;                                        /* J_ABOUT: it was listened to, or a song of its was */
     bool       fine;                                         /* the headings are of the finer kinds */
     bool       again, will;                                  /* again: they had their turn. will: they have it now */
 } job_t;
@@ -136,7 +159,7 @@ typedef struct {
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
     lv_obj_t *tool[3], *follow_l, *ear_i;                    /* new, follow or the ear, deeper */
-    lv_obj_t *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r;
+    lv_obj_t *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r, *mode_b;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
@@ -233,7 +256,9 @@ static void answer(finder_t *f, job_t *j)
     case J_COPIES: j->count = library_files(j->id, &j->ids); j->ok = j->ids != NULL; break;
     case J_TOP:   j->ok = (j->head = finder_heads(f, j->t, 1, (find_kind_t)j->t[0].kind, &j->count)) != NULL; break;
     case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part && !library_scape(j->id); j->ok = true; break;
-    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); j->new = j->id != LIB_NONE && !library_scape(j->id) && !finder_known(f, j->id); j->ok = true; break;
+    case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); 
+        j->known = j->id != LIB_NONE ? finder_known(f, j->id) : j->n && finder_known_any(f, &j->t[j->n - 1]);
+        j->new = j->id != LIB_NONE && !library_scape(j->id) && !j->known; j->ok = true; break;
     case J_VALUES: j->value = finder_values(f, j->t, j->n, j->by, j->typed, &j->count); j->ok = true; break;
     case J_UNDER: j->head = j->fine ? finder_inner(f, j->t, j->n, &j->count) : finder_heads(f, j->t, j->n, j->by, &j->count); j->under = j->head ? under(f, j) : -1; j->ok = true; break;
     case J_PLAY:
@@ -286,7 +311,7 @@ static void worker(void *arg)
 /* ---- terms ---- */
 static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k); }                /* there is one of it at most */
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
-static bool divides(int k) { return !FIND_ORDERS(k) && !FIND_TYPED(k); }       /* without a value */
+static bool divides(int k) { return !FIND_ORDERS(k) && k != FK_TITLE; }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
 static bool one_each(int k) { return k == FK_ALBUM || k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR; }       /* a file has one: two can't both fit, but words of its name can */
 static bool apart(int k)  { return named(k) || k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR; }     /* a song mostly has one of these: two of them at once would hardly find any */
@@ -334,6 +359,15 @@ static void flip(uint64_t key, uint32_t song, uint8_t what, uint8_t is)
     s.keep = KEEP_SOON;
 }
 static int     deepest(void) { int n = s.nby; for (int i = 0; i < s.nby; i++) n += finder_finer(&(find_term_t){ (uint8_t)s.by[i], false, NULL }); return n; }      /* so many headings can be in each other */
+
+/* What plays has the room up to this far from the right end: up to the key for songs with a part like this one, which only the apps have for now */
+#ifdef TD_NO_PRINTS
+#define PART_KEY 0
+#define PLAY_END 84
+#else
+#define PART_KEY 1
+#define PLAY_END 160
+#endif
 
 /* ---- the tree ---- */
 static void group_empty(group_t *g)
@@ -406,6 +440,7 @@ static int path_of(const group_t *g, find_term_t *t)         /* not copied */
     int n = 0;
     if (g == &s.root) { for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text || FIND_ORDERS(s.now.t[i].kind)) t[n++] = s.now.t[i]; return n; }
     n = path_of(g->up, t);
+    if (n && FIND_IS_FOLDER(&g->term) && FIND_IS_FOLDER(&t[n - 1]) && !t[n - 1].other && !several(t[n - 1].text)) n--;      /* a folder says which ones it is in */
     if (n < TERMS) t[n++] = g->term;
     return n;
 }
@@ -471,7 +506,7 @@ static lv_obj_t *word(lv_obj_t *p, int h, const char *t, bool on, lv_event_cb_t 
 static lv_obj_t *kind_icon(lv_obj_t *p, int kind, const char *text, lv_color_t c)
 {
     static const uint8_t is[FK_KINDS] = {
-        [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_LIST,
+        [FK_ALBUM] = UI_ICON_ALBUM, [FK_ARTIST] = UI_ICON_ARTIST, [FK_COPY] = UI_ICON_ALBUM, [FK_DECADE] = UI_ICON_DECADE, [FK_FORMAT] = UI_ICON_BITS,
         [FK_GENRE] = UI_ICON_GENRE, [FK_GROUP] = UI_ICON_GROUP, [FK_INSTRUMENT] = UI_ICON_INSTRUMENT, [FK_MOOD] = UI_ICON_MOOD, [FK_ADDED] = UI_ICON_DECADE, [FK_PLAYS] = UI_ICON_PLAYS, [FK_PATH] = UI_ICON_PATH,
         [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE, [FK_YEAR] = UI_ICON_DECADE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
@@ -503,7 +538,15 @@ static lv_obj_t *touch(lv_obj_t *p, int x, int y, int w, int h, lv_event_cb_t cb
     return o;
 }
 
-/* covers: one, two halves, or four */
+/* covers, n of them one after the other in from, each side x side: one, two halves, or four */
+static void together(uint16_t *to, const uint16_t *from, int n, int side)
+{
+    const int half = side / 2, pic = side * side;
+    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+        const int right = x >= half, low = y >= half;
+        to[y * side + x] = n == 1 ? from[y * side + x] : n < 4 ? from[right * pic + y * side + half / 2 + x % half] : from[(low * 2 + right) * pic + y % half * 2 * side + x % half * 2];
+    }
+}
 static void picture(row_t *r)
 {
     uint16_t *to = s.px + (size_t)(r - s.row) * PIC, *tmp = s.px + (size_t)ROWS * PIC;
@@ -519,17 +562,17 @@ static void picture(row_t *r)
     }
     lv_obj_set_hidden(r->pic, !n);
     if (!n) return;
-    const int half = THUMB_S / 2;
-    for (int y = 0; y < THUMB_S; y++) for (int x = 0; x < THUMB_S; x++) {
-        const int right = x >= half, low = y >= half;
-        to[y * THUMB_S + x] = n == 1 ? tmp[y * THUMB_S + x] : n < 4 ? tmp[right * PIC + y * THUMB_S + half / 2 + x % half] : tmp[(low * 2 + right) * PIC + y % half * 2 * THUMB_S + x % half * 2];
-    }
+    together(to, tmp, n, THUMB_S);
     r->dsc = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = THUMB_S, .h = THUMB_S, .stride = THUMB_S * 2 },
                                .data_size = PIC * 2, .data = (const uint8_t *)to };
     lv_image_set_src(r->pic, &r->dsc);
     lv_obj_invalidate(r->pic);
 }
 /* the button that plays: glass over a cover, or by itself */
+#ifdef TD_HEADLESS
+#define TAKE (LIB_NONE - 1)                                  /* as the first song: the list isn't for the player, on_download */
+static char s_take[160];                                     /* and is called so */
+#endif
 typedef enum { PK_SONG, PK_ALL, PK_SOME } play_key_t;         /* PK_ALL: all that is orange plays. PK_SOME: an album with gray songs, and they play, too */
 /* the ring and the arrow, in o from x on */
 static void play_sign(lv_obj_t *o, int x, lv_color_t c, lv_opa_t ring)
@@ -568,12 +611,12 @@ static void play_place(row_t *r, int y, bool cover, play_key_t is, lv_event_cb_t
 }
 
 /* ---- searches ---- */
-static void search_free(search_t *q) { finder_drop(q->t, q->n); free(q->flip); memset(q, 0, sizeof *q); }
+static void search_free(search_t *q) { finder_drop(q->t, q->n); free(q->flip); free(q->air); memset(q, 0, sizeof *q); }
 static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s.set) s.sets = 0; }
 
 static const char *many_of(int k)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Duplicates", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Duplicates", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "Folders", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
     return k < FK_CHOICES ? many[k] : "";
 }
 static void top(const find_term_t *t, int from)              /* one more header over the list, for the filter from */
@@ -605,7 +648,7 @@ static void in_order(find_term_t *t, int n)
 }
 /* No filter: all songs are in the list, however it is divided or ordered. Only copies are fewer */
 static bool everything(void) { for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text || s.now.t[i].kind == FK_COPY) return false; return true; }
-static int fixed(void) { return s.ntops && s.tops[0].every; }             /* the header over everything is the first one, and stays there */
+static int fixed(void) { return s.ntops && s.tops[0].every; }             /* "Songs" is the first one, and stays there */
 /* Looks up the search that is in s.now, from the start */
 static void begin(void)
 {
@@ -634,7 +677,7 @@ static void begin(void)
     if (copy && s.nby < FIND_TERMS) s.by[s.nby++] = FK_COPY; /* its files are in it, so nothing else can be */
     s.root = (group_t){ .d = -1, .open = true, .song = LIB_NONE, .key = 14695981039346656037u };
     s.tops = calloc(FIND_TERMS + 1, sizeof *s.tops);
-    if (s.tops && everything()) {
+    if (s.tops) {
         s.tops[s.ntops] = (group_t){ .top = true, .every = true, .from = -1, .there = true, .about_there = true, .song = LIB_NONE, .covers = { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE }, .info_h = NOTE_H };
         measure(&s.tops[s.ntops++]);
     }
@@ -649,11 +692,19 @@ static void begin(void)
  *   S  how deep it is open  how far it was scrolled  the filters as lib/filters.h has them (none: an empty search)
  * and what was opened or closed by hand in it are lines after that
  *   F  the heading's key  the song's file, 0: the heading itself  what  is
- * The last one is the one that is there. */
+ * One of the radio is a line that begins with R, see air_write in ui_find_air.h. The last one is the one that is there. */
+static bool air_on(void);
+static void air_go(const air_view_t *v);
+static air_view_t air_left(void);
+static bool air_same(const air_view_t *a, const air_view_t *b);
+static bool air_write(FILE *f, const air_view_t *v);
+static bool air_read(char *l, air_view_t *v);
+static int32_t air_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const air_view_t *v);
 #define KEPT TD_ROOT "/find.tsv"
 #define KEPT_TEXT 3000
 static bool keep_one(FILE *f, const search_t *q, int32_t y, char *b)
 {
+    if (q->air) return air_write(f, q->air);
     *b = 0;
     if (q->n && !finder_write(q->t, q->n, b, KEPT_TEXT)) *b = 0;
     if (fprintf(f, "S\t%d\t%d\t%s\n", q->level, (int)y, b) < 0) return false;
@@ -674,7 +725,9 @@ static void keep(void)
     if (!f) { free(b); return; }
     bool ok = true;
     for (int i = 0; ok && i < s.olds; i++) ok = keep_one(f, &s.old[i], s.old[i].y, b);
-    ok = ok && keep_one(f, &s.now, s.now.y ? s.now.y : lv_obj_get_scroll_y(s.box), b);
+    air_view_t air;
+    if (air_on()) air = air_left();
+    ok = ok && keep_one(f, air_on() ? &(search_t){ .air = &air } : &s.now, s.now.y ? s.now.y : lv_obj_get_scroll_y(s.box), b);
     ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
     ok = fclose(f) == 0 && ok;
     free(b);
@@ -705,10 +758,17 @@ static void kept_read(void)                                  /* once, when the s
         unsigned long long key, song;
         int a, c, at = 0;
         if (sscanf(l, "S\t%d\t%d%n", &a, &c, &at) == 2 && l[at] == '\t') {
-            if (any && q.n && s.olds < EARLIER) s.old[s.olds++] = q; else search_free(&q);
+            if (any && (q.n || q.air) && s.olds < EARLIER) s.old[s.olds++] = q; else search_free(&q);
             q = (search_t){ .level = a < 0 ? 0 : a, .y = c < 0 ? 0 : c };
             q.n = l[at + 1] ? finder_read(l + at + 1, q.t) : 0;
             whole = q.n || !l[at + 1];                       /* not: a later version's */
+            any = true;
+        } else if (!strncmp(l, "R\t", 2)) {
+            air_view_t v, *to = air_read(l + 2, &v) ? malloc(sizeof *to) : NULL;
+            if (!to) continue;                               /* a version without radio, or a later one's */
+            *to = v;
+            if (any && (q.n || q.air) && s.olds < EARLIER) s.old[s.olds++] = q; else search_free(&q);
+            q = (search_t){ .air = to };
             any = true;
         } else if (whole && q.n && sscanf(l, "F\t%llx\t%llx\t%d\t%d", &key, &song, &a, &c) == 4) kept_song(&q, key, song, a, c);
     }
@@ -716,27 +776,41 @@ static void kept_read(void)                                  /* once, when the s
     free(l);
     if (!any) return;
     search_free(&s.now);
+    air_view_t *air = q.air;
+    q.air = NULL;
     s.now = q;
     begin();
+    if (air) air_go(air);
+    free(air);
     s.keep = 0;
+}
+static bool search_same(const search_t *a, const search_t *b)
+{
+    if (a->air || b->air) return a->air && b->air && air_same(a->air, b->air);
+    bool same = a->n == b->n;
+    for (int k = 0; same && k < a->n; k++) same = finder_same(&a->t[k], &b->t[k]);
+    return same;
+}
+static void earlier(const search_t *q)                       /* once, as the latest. It takes what is in it */
+{
+    int to = 0;
+    for (int i = 0; i < s.olds; i++) if (search_same(&s.old[i], q)) search_free(&s.old[i]); else s.old[to++] = s.old[i];
+    s.olds = to;
+    if (s.olds == EARLIER) { search_free(&s.old[0]); memmove(s.old, s.old + 1, --s.olds * sizeof *s.old); }
+    s.old[s.olds++] = *q;
 }
 static void remember(void)                                   /* the one that is left, once, as the latest */
 {
     if (!s.now.n) { free(s.now.flip); s.now.flip = NULL; s.now.flips = 0; return; }
     s.now.y = lv_obj_get_scroll_y(s.box);
-    int to = 0;
-    for (int i = 0; i < s.olds; i++) {
-        bool same = s.old[i].n == s.now.n;
-        for (int k = 0; same && k < s.now.n; k++) same = finder_same(&s.old[i].t[k], &s.now.t[k]);
-        if (same) search_free(&s.old[i]); else s.old[to++] = s.old[i];
-    }
-    s.olds = to;
-    if (s.olds == EARLIER) { search_free(&s.old[0]); memmove(s.old, s.old + 1, --s.olds * sizeof *s.old); }
-    s.old[s.olds++] = s.now;
+    earlier(&s.now);
     memset(&s.now, 0, sizeof s.now);
 }
+static void air_off(void);
+static void air_pan_gone(void);
 static void search(find_term_t *t, int n, int level)         /* takes the texts */
 {
+    air_off();
     remember();
     s.again = false;
     search_free(&s.now);
@@ -753,6 +827,8 @@ static void go_back(int i)
 {
     search_t q = s.old[i];
     memmove(&s.old[i], &s.old[i + 1], (size_t)(--s.olds - i) * sizeof *s.old);
+    if (q.air) { air_go(q.air); search_free(&q); return; }
+    air_off();                                               /* it is among them now, too */
     remember();
     s.now = q;
     s.follow = false;
@@ -872,6 +948,15 @@ static void take_there(const group_t *g, bool only, uint8_t *had, uint32_t *out,
         out[(*n)++] = id;
     }
 }
+/* a list for the player; or, with TAKE for the first song, for the browser to save */
+static bool list_goes(uint32_t *ids, uint32_t n, uint32_t first, uint32_t ms)
+{
+#ifdef TD_HEADLESS
+    if (first == TAKE) { headless_give(ids, n, true, s_take); return true; }
+#endif
+    td_list_req_t r = { .ids = ids, .n = n, .first = first, .shuffle = app_settings()->shuffle, .start_ms = ms };
+    return td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) == ESP_OK;
+}
 static bool play_there(const group_t *g, bool only, const uint32_t *mine, uint32_t mines, uint32_t first, uint32_t ms)
 {
     uint32_t most = 0, top = 0, n = 0;
@@ -886,8 +971,7 @@ static bool play_there(const group_t *g, bool only, const uint32_t *mine, uint32
         put_together(&j);
         free(j.mine);
     } else if (mine) n = 0;
-    td_list_req_t r = { .ids = j.ids, .n = j.count, .first = first, .shuffle = app_settings()->shuffle, .start_ms = ms };
-    if (!n || td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) != ESP_OK) { free(j.ids); return false; }
+    if (!n || !list_goes(j.ids, j.count, first, ms)) { free(j.ids); return false; }
     return true;
 }
 static void play_group(const group_t *g)
@@ -920,6 +1004,32 @@ static void play_song(const group_t *g, uint32_t i, uint32_t ms, bool jump)
     s.play.only = true;
 }
 static int part_at(const find_part_t *p, int n, uint32_t ms) { int k = -1; for (int i = 0; i < n; i++) if (p[i].p.from * 1000 <= (float)ms) k = i; return k; }
+
+#ifdef TD_HEADLESS                           /* its screen is a web page: the browser there saves what the play key beside it would play */
+static void heading_name(const find_term_t *t, char *out, size_t cap)
+{
+    if (FIND_IS_FOLDER(t)) { finder_name(t, out, cap); return; }
+    const char *by = t->kind == FK_ALBUM && t->text ? strchr(t->text, FIND_BY) : NULL;
+    if (by && by > t->text) snprintf(out, cap, "%s - %.*s", by + 1, (int)(by - t->text), t->text); else snprintf(out, cap, "%s", t->text && !by && !t->other ? t->text : "Songs");
+}
+static void on_download(lv_event_t *e)
+{
+    const row_t *r = row_of(e);
+    if (!r) return;
+    if (r->is.kind != I_HEAD) {
+        uint32_t *id = malloc(sizeof *id);
+        if (id) { *id = r->id; headless_give(id, 1, false, ""); }
+        return;
+    }
+    const group_t *g = r->is.g;
+    heading_name(&g->term, s_take, sizeof s_take);
+    if (play_there(g->top ? &s.root : g, only_fits(g), NULL, 0, TAKE, 0)) return;
+    find_term_t t[TERMS + FIND_TERMS];
+    const int n = all_in(g, t);
+    ask_play(t, n, NULL, 0, TAKE, 0);
+    s.play.only = only_fits(g);
+}
+#endif
 
 /* ---- taps on rows ---- */
 static void on_play(lv_event_t *e)
@@ -1073,41 +1183,95 @@ static int32_t terms_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, cons
     }
     return x - 12;
 }
+/* An app listens to a song first if it has to. A board can't: there is something to compare only where another deck has listened */
+#ifdef TD_NO_PRINTS
+#define LIKE_WORKS(known) (known)
+#else
+#define LIKE_WORKS(known) true
+#endif
 static bool like_word(const find_term_t *t) { return exact(t) && named(t->kind); }
 static void on_edit(lv_event_t *e);
 static void on_edit_key(lv_event_t *e);
 static void on_gone(lv_event_t *e);
 static void on_hold(lv_event_t *e);
-/* The cover, large, at the top of what is open under a song or an album: THUMB_L, as the thumbnails' store keeps it. It comes when
- * it has been read; a song without one gets no place for it. Its pixels go with it */
-typedef struct { uint32_t id; uint16_t *px; lv_image_dsc_t dsc; lv_obj_t *img; lv_timer_t *look; } big_t;
+/* The cover, large, at the top of what is open under a song or a heading: THUMB_L, as the thumbnails' store keeps it; of several
+ * albums together as they are on its row. It comes when it has been read; without one there is no place for it. Its pixels go with it */
+#define BIG (THUMB_L * THUMB_L)
+typedef struct { uint32_t id[4]; int n, got; uint16_t *px, *tmp; lv_image_dsc_t dsc; lv_obj_t *img; lv_timer_t *look; } big_t;
+static bool big_read(big_t *b)                              /* true: nothing more will come. Those that have come are the first b->got in tmp */
+{
+    int wait = 0;
+    const int had = b->got;
+    for (int i = 0; i < b->n; i++) {
+        uint16_t *to = b->tmp + b->got * BIG;
+        const int is = thumbs_get(b->id[i], true, to);
+        if (!is) { b->id[wait++] = b->id[i]; continue; }
+        bool same = is != 1;
+        for (int k = 0; k < b->got && !same; k++) same = !memcmp(b->tmp + k * BIG, to, BIG * 2);
+        if (!same) b->got++;
+    }
+    b->n = wait;
+    if (b->got != had) together(b->px, b->tmp, b->got, THUMB_L);
+    if (!wait) { lv_free(b->tmp); b->tmp = NULL; }
+    return !wait;
+}
 static void big_look(lv_timer_t *t)
 {
     big_t *b = lv_timer_get_user_data(t);
-    const int r = thumbs_get(b->id, true, b->px);
-    if (!r) return;                                          /* still being read */
-    if (r == 1) { lv_obj_set_hidden(b->img, false); lv_obj_invalidate(b->img); }
-    lv_timer_pause(t);
+    const int had = b->got;
+    if (big_read(b)) lv_timer_pause(t);
+    if (b->got != had) { lv_obj_set_hidden(b->img, false); lv_obj_invalidate(b->img); }
 }
-static void big_gone(lv_event_t *e) { big_t *b = lv_event_get_user_data(e); lv_timer_delete(b->look); lv_free(b->px); lv_free(b); }
-static void big_cover(lv_obj_t *f, uint32_t id, int w)
+static void big_gone(lv_event_t *e) { big_t *b = lv_event_get_user_data(e); lv_timer_delete(b->look); lv_free(b->tmp); lv_free(b->px); lv_free(b); }
+static bool big_cover(lv_obj_t *f, const uint32_t id[4])   /* the first thing in f; the rest goes round it with flow_round */
 {
-    if (id == LIB_NONE) return;
     big_t *b = lv_malloc(sizeof *b);
-    uint16_t *px = b ? lv_malloc(THUMB_L * THUMB_L * 2) : NULL;
-    const int r = px ? thumbs_get(id, true, px) : -1;
-    if (r < 0) { lv_free(px); lv_free(b); return; }           /* no cover, or no memory: no gap either */
-    *b = (big_t){ .id = id, .px = px };
+    if (!b) return false;
+    *b = (big_t){ .n = 0 };
+    while (b->n < 4 && id[b->n] != LIB_NONE) { b->id[b->n] = id[b->n]; b->n++; }
+    if (b->n) { b->px = lv_malloc(BIG * 2); b->tmp = lv_malloc((size_t)b->n * BIG * 2); }
+    const bool all = b->px && b->tmp && big_read(b);
+    if (!b->px || (!b->tmp && !all) || (all && !b->got)) { lv_free(b->tmp); lv_free(b->px); lv_free(b); return false; }     /* no cover, or no memory: no gap either */
     b->dsc = (lv_image_dsc_t){ .header = { .magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = THUMB_L, .h = THUMB_L, .stride = THUMB_L * 2 },
-                               .data_size = THUMB_L * THUMB_L * 2, .data = (const uint8_t *)px };
-    lv_obj_t *line = up_box(f, 0, 0, w, THUMB_L, C_ROW, 0);  /* a line of its own */
+                               .data_size = BIG * 2, .data = (const uint8_t *)b->px };
+    lv_obj_t *line = up_box(f, 0, 0, THUMB_L, THUMB_L, C_ROW, 0);
     lv_obj_set_style_bg_opa(line, LV_OPA_TRANSP, 0);
     b->img = lv_image_create(line);
     lv_image_set_src(b->img, &b->dsc);
-    lv_obj_set_hidden(b->img, r != 1);
+    lv_obj_set_hidden(b->img, !b->got);
     b->look = lv_timer_create(big_look, 150, b);
-    if (r == 1) lv_timer_pause(b->look);
+    if (all) lv_timer_pause(b->look);
     lv_obj_add_event_cb(b->img, big_gone, LV_EVENT_DELETE, b);
+    return true;
+}
+/* What is in f, w wide, beside the cover for as long as that goes down, and below it from there on. A line of its own (as wide
+ * as f) gets as wide as there is room; a button too wide for beside waits until below */
+static void flow_round(lv_obj_t *f, int32_t w, int32_t gap)
+{
+    lv_obj_update_layout(f);
+    lv_obj_set_layout(f, LV_LAYOUT_NONE);
+    const uint32_t n = lv_obj_get_child_count(f);
+    const int32_t in = THUMB_L + gap + 4;
+    int32_t x = in, y = 0, tall = 0;
+    for (int later = 0; later < 2; later++) {
+        for (uint32_t i = 1; i < n; i++) {
+            lv_obj_t *o = lv_obj_get_child(f, (int32_t)i);
+            int32_t wide = lv_obj_get_width(o);
+            const bool line = wide >= w && !lv_obj_is_clickable(o), waits = !line && wide > w - in;
+            if (waits != (later == 1)) continue;
+            int32_t from = y < THUMB_L ? in : 0;
+            if (x > from && (line || x + wide > w)) { y += tall + gap; tall = 0; from = y < THUMB_L ? in : 0; x = from; }
+            if (waits && from) { y = THUMB_L + gap; x = tall = 0; }
+            if (line && w - x < wide) { wide = w - x; lv_obj_set_width(o, wide); lv_obj_update_layout(o); }
+            lv_obj_set_pos(o, x, y);
+            const int32_t h = lv_obj_get_height(o);
+            tall = h > tall ? h : tall;
+            x += wide + gap;
+            if (line) { y += tall + gap; tall = 0; x = y < THUMB_L ? in : 0; }
+        }
+    }
+    const int32_t end = tall ? y + tall : y - gap;
+    lv_obj_set_height(f, end > THUMB_L ? end : THUMB_L);
 }
 static int32_t make_head(row_t *r, int x, int w)
 {
@@ -1130,7 +1294,7 @@ static int32_t make_head(row_t *r, int x, int w)
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top && !g->every) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
-    if (g->every) snprintf(b, sizeof b, "Everything"); else if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
+    if (g->every) snprintf(b, sizeof b, "Songs"); else if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
     const int at = g->top && !g->every ? 28 : 2, in = file || g->every ? 2 : at + 26, mid = 5 + lv_font_get_line_height(F20) / 2;      /* the icon of its kind is before the name, and before that one the funnel of a filter */
@@ -1141,6 +1305,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
+    else if (g->every && !everything()) snprintf(says, sizeof says, "The songs that fit");
     else if (g->every) {
         const uint64_t min = library_ms() / 60000;
         const unsigned h = (unsigned)(min / 60);
@@ -1163,7 +1328,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (!file && !g->every) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (!g->info) return HEAD_H;
     lv_obj_t *f = flex(r->o, 12, HEAD_H - 2, w - 24, 8);
-    if (g->term.kind == FK_ALBUM && !g->top) big_cover(f, r->cover[0], w - 24);
+    const bool pictured = pic && big_cover(f, r->cover);
     if (means) { ui_text(t, sizeof t, says); lv_obj_t *l = up_text(f, 0, 0, w - 24, F14, C_MUTED, t); lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP); lv_obj_set_height(l, LV_SIZE_CONTENT); }
     if (g->top) {
         if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
@@ -1171,9 +1336,13 @@ static int32_t make_head(row_t *r, int x, int w)
         word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
     }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
-    if (like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
+    if (LIKE_WORKS(g->about_there && g->known) && like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
+#ifdef TD_HEADLESS
+    if (g->term.kind != FK_COPY) word(f, 34, LV_SYMBOL_DOWNLOAD "  DOWNLOAD", false, on_download, NULL);
+#endif
     if (g->about_there) tags(f, g->about, g->abouts, true, true);
     tags(f, g->about, g->abouts, g->about_there, false);
+    if (pictured) flow_round(f, w - 24, 8);
     lv_obj_update_layout(f);
     return HEAD_H + lv_obj_get_height(f) + 8;
 }
@@ -1244,7 +1413,7 @@ static int32_t make_song(row_t *r, int x, int w)
     ui_details_button(r->o, w - 46, 6, 44, 42, show == S_INFO ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (show != S_INFO) { free(k); return ROW_H; }
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
-    big_cover(f, r->id, w - 24);
+    const bool pictured = big_cover(f, r->cover);
     if (!k) k = malloc(sizeof *k);
     if (k && library_get(r->id, k)) {
         int m = snprintf(b, sizeof b, "%s", finder_format(k->format));
@@ -1258,11 +1427,15 @@ static int32_t make_song(row_t *r, int x, int w)
 #else
     boxes(r, f, d, out, w - 24);
 #endif
-    kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
+    if (LIKE_WORKS(d && d->about_there && d->known)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
+#ifdef TD_HEADLESS
+    if (!library_lent(r->id)) word(f, 34, LV_SYMBOL_DOWNLOAD "  DOWNLOAD", false, on_download, NULL);
+#endif
     if (d && d->about_there) tags(f, d->about, d->abouts, true, true);      /* "A feat. B" has a button for each */
     if (*name) { snprintf(b, sizeof b, "Album: %s", name); kind_word(f, 34, FK_ALBUM, NULL, b, false, on_album, NULL); }
     tags(f, d ? d->about : NULL, d ? d->abouts : 0, d && d->about_there, false);
     if (d && d->about_there && d->parts && d->will) up_text(f, 0, 0, 0, F14, C_MUTED, SOON);
+    if (pictured) flow_round(f, w - 24, 8);
     lv_obj_update_layout(f);
     return ROW_H + lv_obj_get_height(f) + 8;
 }
@@ -1472,6 +1645,15 @@ static void rows(void)
         if (!none()) for (int i = 0; i < s.ntops; i++) { look_at(&v, &s.tops[i], y); y += s.tops[i].h; }
         if (!none()) { look_at(&v, &s.root, y); y += s.root.h; }
         lv_obj_set_y(s.space, y + 8);
+        /* The list has got shorter, and all of it is above what is seen: LVGL leaves it there. Not while a finger or its swing pulls it over the end */
+        const int32_t end = y + 9 - lv_obj_get_height(s.box);
+        if (s.root.there && !s.now.y && y0 > 0 && y0 > end && !ui_glides(s.box)) {
+            const bool was = s.moving;
+            s.moving = true;
+            lv_obj_scroll_to_y(s.box, end > 0 ? end : 0, LV_ANIM_OFF);
+            s.moving = was;
+            if (lv_obj_get_scroll_y(s.box) != y0) continue;
+        }
         bool again = false;
         for (int i = 0; i < ROWS; i++) s.row[i].stays = false;
         for (int i = 0; i < v.n; i++) for (int k = 0; k < ROWS; k++) if (s.row[k].used && !s.row[k].redo && same_item(&s.row[k].is, &v.it[i])) s.row[k].stays = true;
@@ -1597,8 +1779,8 @@ void ui_find_words(bool have)
     s.words_timed = ui_lyrics_timed();
     const int x = have ? 212 : 168;
     lv_obj_set_hidden(s.words_b, !have);
-    lv_obj_set_pos(s.title, x, 7); lv_obj_set_width(s.title, FW - 160 - x);
-    lv_obj_set_pos(s.who, x, 28);  lv_obj_set_width(s.who, FW - 160 - x);
+    lv_obj_set_pos(s.title, x, 7); lv_obj_set_width(s.title, FW - PLAY_END - x);
+    lv_obj_set_pos(s.who, x, 28);  lv_obj_set_width(s.who, FW - PLAY_END - x);
     if (have) words_of(lv_label_get_text(s.title), lv_label_get_text(s.who));
     words_look();
     words_go();
@@ -1625,6 +1807,7 @@ void ui_find_room_words_over(void)
 /* ---- the panel: what can be added ---- */
 static void pan_close(void)
 {
+    air_pan_gone();
     if (!s.pan) return;
     lv_obj_set_hidden(s.pan, true);
     lv_obj_delete_async(s.pan);
@@ -1640,7 +1823,7 @@ static void pan_close(void)
     memset(&s.list, 0, sizeof s.list);
 }
 static void on_pan_close(lv_event_t *e) { (void)e; pan_close(); }
-static void pan_open(const char *title)
+static void pan_open_with(const char *title, const char *close)
 {
     pan_close();
     s.pan = up_box(s.scr, 0, 0, FW, FH, C_FACE, 0);
@@ -1648,8 +1831,9 @@ static void pan_open(const char *title)
     char t[320];
     ui_text(t, sizeof t, title);
     up_text(s.pan, 14, 14, FW - 152, F20, C_TEXT, t);
-    up_button(s.pan, FW - 130, 4, 82, 40, "CLOSE", NULL, on_pan_close, NULL);      /* right of it: the battery */
+    up_button(s.pan, FW - 130, 4, 82, 40, close, NULL, on_pan_close, NULL);      /* right of it: the battery */
 }
+static void pan_open(const char *title) { pan_open_with(title, "CLOSE"); }
 static lv_obj_t *pan_flow(int y, int h)
 {
     lv_obj_t *o = flex(s.pan, 0, y, FW, 8);
@@ -1909,7 +2093,7 @@ static void choose(find_kind_t k, int term, bool either)
     int bys = 0;
     for (int i = 0; i < s.now.n; i++) if (!s.now.t[i].text) { bys += divides(s.now.t[i].kind); by |= s.now.t[i].kind == k; }
     lv_obj_t *f = flex(s.pan, 14, 52, FW - 28, 8);
-    if (!by && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
+    if (!by && divides(k)) word(f, 40, LV_SYMBOL_LIST "  GROUP BY", false, on_way, (void *)1);
     if (t && t->text && (!one_each(k) || FIND_IS_WORDS(t->text))) word(f, 40, LV_SYMBOL_PLUS "  AND ANOTHER", false, on_way, (void *)2);
     if (t && t->text && !t->other && !FIND_IS_WORDS(t->text) && !FIND_TYPED(k)) word(f, 40, LV_SYMBOL_PLUS "  OR ANOTHER", either, on_way, (void *)3);
     const bool some = t && several(t->text) && !t->other;
@@ -2001,7 +2185,7 @@ static void on_kind(lv_event_t *e)
         return;
     }
     for (int i = 0; i < s.now.n; i++) if (s.now.t[i].kind == k && (at < 0 || s.now.t[at].text)) at = i;       /* one that has no value yet */
-    if (FIND_TYPED(k) || (at >= 0 && !s.now.t[at].text)) {   /* nothing can be divided by what is typed */
+    if (k == FK_TITLE || (at >= 0 && !s.now.t[at].text)) {   /* something to type, first */
         choose(k, at, false);
         up_button(s.pan, FW - 130 - 90, 4, 82, 40, "BACK", NULL, on_add, NULL);      /* to the other kinds */
         lv_obj_set_width(lv_obj_get_child(s.pan, 0), FW - 152 - 90);
@@ -2015,20 +2199,39 @@ static void on_kind(lv_event_t *e)
     hint(k);
 }
 static int by_name(const void *a, const void *b) { return strcmp(finder_kind(*(const find_kind_t *)a), finder_kind(*(const find_kind_t *)b)); }
-static void on_add(lv_event_t *e)
+#include "ui/ui_find_air.h"
+#ifdef TD_RADIO_FIND                         /* with two tabs */
+#define ADD_Y 112
+#define ADD_OPEN const bool tab = air.tab; pan_open_with("Filter", "BACK"); air.tab = tab; if (air_panel()) return;
+#else
+#define ADD_Y 56
+#define ADD_OPEN pan_open_with("Filter", "BACK");
+#endif
+#define ADD_MID 200                          /* the button in the middle, over the kinds */
+static void on_everything(lv_event_t *e) { (void)e; const bool is = !s.now.n && !air_on(); pan_close(); if (!is) search(NULL, 0, 0); }
+static void add_panel(void)
 {
-    (void)e;
     find_kind_t k[FK_CHOICES];
     for (int i = 0; i < FK_CHOICES; i++) k[i] = (find_kind_t)i;
     qsort(k, FK_CHOICES, sizeof *k, by_name);
-    pan_open("Add a filter");
-    lv_obj_t *o = pan_flow(60, FH - 60);
+    ADD_OPEN
+    lv_obj_t *l;                             /* no filter at all: every song */
+    up_lit(up_button(s.pan, (FW - ADD_MID) / 2, ADD_Y, ADD_MID, 44, "Everything", &l, on_everything, NULL), l, !s.now.n && !air_on());
+    lv_obj_t *o = pan_flow(ADD_Y + 56, FH - ADD_Y - 56);
     for (int i = 0; i < FK_CHOICES; i++) {
         bool on = false;
         for (int j = 0; j < s.now.n; j++) on |= s.now.t[j].kind == k[i];
         lv_obj_t *w = kind_word(o, 56, (int)k[i], NULL, finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
         lv_obj_set_width(w, (FW - 28 - 16) / 3);
     }
+}
+static void on_add(lv_event_t *e)
+{
+    (void)e;
+#ifdef TD_RADIO_FIND
+    air.tab = air.on;
+#endif
+    add_panel();
 }
 static int filter_of(const row_t *r)                         /* the filter that a header stands for. -1: none */
 {
@@ -2302,11 +2505,10 @@ static void on_back(lv_event_t *e)
     if (!s.olds) up_text(o, 0, 0, 0, F20, C_MUTED, "No previous filters");      /* the key is always there: it says so itself */
     for (int i = s.olds - 1; i >= 0; i--) {
         lv_obj_t *w = word(o, 48, "", false, on_old, (void *)(intptr_t)i);
-        lv_obj_set_width(w, terms_line(w, 10, 23, FW - 60, s.old[i].t, s.old[i].n, C_AMBER) + 12);
+        lv_obj_set_width(w, (s.old[i].air ? air_line(w, 10, 23, FW - 60, s.old[i].air) : terms_line(w, 10, 23, FW - 60, s.old[i].t, s.old[i].n, C_AMBER)) + 12);
         lv_obj_set_flex_in_new_track(w, true);
     }
 }
-static void on_fresh(lv_event_t *e) { search(NULL, 0, 0); on_add(e); }          /* a new one begins with its first filter */
 #if defined(TD_STORE) || defined(TD_NO_DECK)        /* there is no deck to go to: the settings are where its key is */
 static void on_settings(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_SETTINGS, NULL, 0); }
 #else
@@ -2317,7 +2519,7 @@ static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); 
 static bool rests(void) { return !s.playing && !s.waits; }
 static bool by_album(void) { return s.now.n == 1 && s.now.t[0].kind == FK_ALBUM && !s.now.t[0].text; }
 static void all_by_album(void) { find_term_t t[FIND_TERMS] = { { FK_ALBUM, false, NULL } }; search(t, 1, 0); }        /* where the ear shows what it hears */
-static void tool_look(void)                                  /* the button beside NEW: while nothing plays it is an ear */
+static void tool_look(void)                                  /* the button beside FILTER: while nothing plays it is an ear */
 {
     const bool ear = rests();
     const bool on = ear ? s.ear == EAR_ON : s.follow;
@@ -2325,7 +2527,7 @@ static void tool_look(void)                                  /* the button besid
     lv_obj_set_hidden(s.follow_l, ear);
     lv_obj_set_hidden(s.ear_i, !ear);
 #ifdef TD_NO_EAR                            /* the boards: nothing listens, so the key is there only to follow what plays */
-    lv_obj_set_hidden(s.tool[1], ear);
+    lv_obj_set_hidden(s.tool[1], ear || air_on());
 #endif
     lv_obj_set_style_image_recolor(s.ear_i, on ? C_FACE : C_AMBER, 0);
     const bool gray = !ear && s.has_from && !from_here();    /* it plays from another search: there is nothing to follow in this one */
@@ -2428,25 +2630,32 @@ static void bar(void)
 {
     s.rebar = false;
     lv_obj_clean(s.head);
-    s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
-    word(s.head, 42, LV_SYMBOL_PLUS "  ADD", false, on_add, NULL);
-    char mine[FILTERS_TEXT] = "";
-    bool saved = false;
-    if (!blank() && set_write(mine)) {
-        for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
-        if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
-    }
-    s.none = none();
-    if (s.none) {
-        lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, NO_SONGS);
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
-        lv_obj_set_width(l, FW - 16);
-        lv_obj_set_height(l, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_top(l, 13, 0);
+    s.shelf_b = NULL;
+    s.none = false;
+    if (!air_bar()) {
+        s.shelf_b = s.sets ? word(s.head, 42, "SAVED  " LV_SYMBOL_DOWN, false, on_shelf, NULL) : NULL;
+        char mine[FILTERS_TEXT] = "";
+        bool saved = false;
+        if (!blank() && set_write(mine)) {
+            for (int i = 0; i < s.sets; i++) saved |= !strcmp(s.set[i], mine);
+            if (!saved) word(s.head, 42, LV_SYMBOL_SAVE "  SAVE", false, on_save, NULL);
+        }
+        s.none = none();
+        if (s.none) {
+            char none[240];
+            snprintf(none, sizeof none, NO_SONGS, deck_called());
+            lv_obj_t *l = up_text(s.head, 0, 0, 0, F14, C_MUTED, none);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+            lv_obj_set_width(l, FW - 16);
+            lv_obj_set_height(l, LV_SIZE_CONTENT);
+            lv_obj_set_style_pad_top(l, 13, 0);
+        }
     }
     lv_obj_set_height(s.head, LV_SIZE_CONTENT);
     lv_obj_update_layout(s.head);
-    const int32_t h = lv_obj_get_height(s.head);
+    const bool bare = !lv_obj_get_child_count(s.head);       /* nothing to save, nothing saved: the list has the room */
+    lv_obj_set_hidden(s.head, bare);
+    const int32_t h = bare ? 0 : lv_obj_get_height(s.head);
     const int32_t by = h - s.head_h, at = lv_obj_get_scroll_y(s.box);
     s.head_h = h;
     if (by) {
@@ -2461,30 +2670,17 @@ static void bar(void)
     const bool tight = board_battery_read(&batt);
     lv_obj_set_x(s.fourth, tight ? 308 : 329);
     lv_obj_set_x(s.tool[1], tight ? 362 : FW - 8 - 68);
-    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], s.none);        /* NEW stays on an empty search too: it asks for the first filter */
+    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], s.none || (i && air_on()));        /* FILTER stays without any song, too */
+    lv_obj_set_hidden(s.mode_b, air_on());
     tool_look();
     s.dirty = true;
 }
 
 /* ---- the player at the bottom ---- */
 static void on_key(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
-/* A finger drawn over what plays turns the volume: to the right up, to the left down, a step of the keys for every 40 points */
-#define VOL_SWIPE 40
-#if defined(ESP_PLATFORM) && !defined(TD_STORE)              /* a deck: it has outputs and inputs of its own to choose from */
+#if (defined(ESP_PLATFORM) || defined(TD_OUTS)) && !defined(TD_STORE)      /* a deck: it has outputs and inputs of its own to choose from. TD_OUTS: a test of them */
 #define OUTS
 #endif
-static bool s_vol_turned;
-static void on_vol_swipe(lv_event_t *e)
-{
-    static int32_t from;
-    lv_indev_t *in = lv_indev_active();
-    lv_point_t p;
-    if (!in) return;
-    lv_indev_get_point(in, &p);
-    if (lv_event_get_code(e) == LV_EVENT_PRESSED) { from = p.x; s_vol_turned = false; return; }
-    for (; p.x - from >= VOL_SWIPE; from += VOL_SWIPE) { td_key(TD_KEY_VOL_UP, false); s_vol_turned = true; }
-    for (; from - p.x >= VOL_SWIPE; from -= VOL_SWIPE) { td_key(TD_KEY_VOL_DOWN, false); s_vol_turned = true; }
-}
 #ifdef OUTS
 /* A tap on what plays: a list that comes up from it, of where the sound goes and where it is recorded from. The deck's own speaker; a
  * Bluetooth speaker, which brings the dial to find and pair one (ui_speakers) over this screen; and Bluetooth with the red dot: what a
@@ -2492,27 +2688,43 @@ static void on_vol_swipe(lv_event_t *e)
 static lv_obj_t *s_outs;
 static void outs_away(void) { if (s_outs) lv_obj_delete_async(s_outs); s_outs = NULL; }
 static void on_outs_beside(lv_event_t *e) { (void)e; outs_away(); }
+/* What a phone plays to the deck goes on the tape: its screen comes, REC is pressed. fresh: a phone the deck doesn't know yet is let in */
+static void record_phone(bool fresh)
+{
+    const td_setting_change_t c = { TD_SET_REC_SOURCE, REC_SRC_PHONE };
+    td_post(TD_EVT_UI_SETTING, &c, sizeof c);
+    td_post(TD_EVT_UI_MONITOR_HERE, NULL, 0);            /* and it is heard on the deck's own speaker meanwhile */
+    ui_taping_show(s.scr);
+    const deck_state_t st = app_state_get();
+    if (st != DECK_RECORDING && st != DECK_REC_PAUSED && st != DECK_REC_STANDBY) td_key(TD_KEY_REC, false);
+    if (fresh) ui_taping_new();
+}
 static void on_out(lv_event_t *e)
 {
     const int i = (int)(intptr_t)lv_event_get_user_data(e);
     outs_away();
     if (i == 0) { const td_peer_t here = { .name = "This device", .rssi = -40 }; td_post(TD_EVT_UI_CONNECT_SPEAKER, &here, sizeof here); }
     else if (i == 1) td_post(TD_EVT_UI_BT_SPEAKER, NULL, 0);
-    else {                                                   /* what a phone plays to the deck goes on the tape: its screen comes, REC is pressed */
-        const td_setting_change_t c = { TD_SET_REC_SOURCE, REC_SRC_PHONE };
-        td_post(TD_EVT_UI_SETTING, &c, sizeof c);
-        td_post(TD_EVT_UI_MONITOR_HERE, NULL, 0);            /* and it is heard on the deck's own speaker meanwhile */
-        ui_taping_show(s.scr);
-        const deck_state_t st = app_state_get();
-        if (st != DECK_RECORDING && st != DECK_REC_PAUSED && st != DECK_REC_STANDBY) td_key(TD_KEY_REC, false);
-    }
+    else record_phone(false);
 }
 static void on_out_pair(lv_event_t *e) { (void)e; outs_away(); td_post(TD_EVT_UI_FIND_SPEAKER, NULL, 0); }
+static void on_out_phone(lv_event_t *e) { (void)e; outs_away(); record_phone(true); }
 static void on_outs_vol(lv_event_t *e) { const uint8_t v = (uint8_t)lv_slider_get_value(lv_event_get_target(e)); td_post(TD_EVT_UI_VOLUME, &v, sizeof v); }
+/* the slider follows when the volume is changed elsewhere: on the phone, on the speaker, by a swipe. Not under a finger */
+static int s_outs_was;
+static void outs_vol_look(lv_timer_t *t)
+{
+    lv_obj_t *sl = lv_timer_get_user_data(t);
+    const int v = app_volume();
+    if (v < 0 || v == s_outs_was || lv_slider_is_dragged(sl)) return;
+    s_outs_was = v;
+    if (lv_slider_get_value(sl) != v) lv_slider_set_value(sl, v, LV_ANIM_OFF);
+}
+static void outs_vol_gone(lv_event_t *e) { lv_timer_delete(lv_event_get_user_data(e)); }
 static void on_outs(lv_event_t *e)
 {
     (void)e;
-    if (s_vol_turned || s_outs) return;                     /* that was the volume */
+    if (s_outs) return;
     enum { ROW = 50, W = 300, TOP = 56 };                    /* TOP: the volume, over the three */
     const uint8_t out = app_settings()->output;
     const deck_state_t st = app_state_get();
@@ -2539,6 +2751,8 @@ static void on_outs(lv_event_t *e)
         lv_obj_set_size(sl, W - 58 - 30, 12);
         lv_slider_set_range(sl, 0, 127);
         lv_slider_set_value(sl, v < 0 ? 0 : v, LV_ANIM_OFF);
+        s_outs_was = v;
+        lv_obj_add_event_cb(sl, outs_vol_gone, LV_EVENT_DELETE, lv_timer_create(outs_vol_look, 200, sl));
         lv_obj_set_ext_click_area(sl, 16);
         lv_obj_set_style_bg_color(sl, C_LINE, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(sl, LV_OPA_COVER, LV_PART_MAIN);
@@ -2547,9 +2761,9 @@ static void on_outs(lv_event_t *e)
         lv_obj_add_event_cb(sl, on_outs_vol, LV_EVENT_VALUE_CHANGED, NULL);
     }
     for (int i = 0; i < 3; i++) {
-        enum { PAIR = 48 };                                  /* beside the speaker's row: a small key to the dial, to find and pair another one */
-        lv_obj_t *l, *b = up_button(card, 8, TOP + 6 + i * ROW, W - 18 - (i == 1 ? PAIR + 6 : 0), 44, "", &l, on_out, (void *)(intptr_t)i);
-        if (i == 1) up_button(card, W - 10 - PAIR, TOP + 6 + i * ROW, PAIR, 44, LV_SYMBOL_PLUS, NULL, on_out_pair, NULL);
+        enum { PAIR = 48 };                                  /* beside the speaker's row and the phone's: a small key to pair another one */
+        lv_obj_t *l, *b = up_button(card, 8, TOP + 6 + i * ROW, W - 18 - (i ? PAIR + 6 : 0), 44, "", &l, on_out, (void *)(intptr_t)i);
+        if (i) up_button(card, W - 10 - PAIR, TOP + 6 + i * ROW, PAIR, 44, LV_SYMBOL_PLUS, NULL, i == 1 ? on_out_pair : on_out_phone, NULL);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 58, 0);
         /* the speaker of last time, and the phone, by their names: that is what a tap on the row calls. None yet: what the row is for */
         char own[64] = "";
@@ -2559,8 +2773,9 @@ static void on_outs(lv_event_t *e)
             const int n = known_list(k);
             for (int j = 0; j < n && !own[0]; j++) if (k[j].kind == KNOWN_PHONE) snprintf(own, sizeof own, "%s", k[j].name);
         }
-        lv_obj_set_width(l, W - 18 - 58 - 8 - (i == 1 ? PAIR + 6 : 0));
+        lv_obj_set_width(l, W - 18 - 58 - 8 - (i ? PAIR + 6 : 0));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_set_height(l, lv_font_get_line_height(F14));      /* one line: a long name ends in dots */
         ui_label(l, own[0] ? own : NAME[i]);
         up_lit(b, l, lit[i]);
         lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, i ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, i == 2 ? 34 : 14, 0);
@@ -2591,7 +2806,7 @@ static void letter(void)
     char l[4] = "", up[4] = "";
     const int k = s.part && s.part_of == s.song && !s.near ? part_at(s.part, s.parts, s.pos) : -1;       /* of what the player has */
     if (k >= 0) finder_letter(&s.part[k].p, l, up);
-    lv_obj_set_hidden(s.letter, k < 0);
+    lv_obj_set_hidden(s.letter, k < 0 || !PART_KEY);
     ui_label(s.letter_l, l);
     ui_label(s.letter_up, up);
 }
@@ -2772,10 +2987,7 @@ static void take_answer(void)
     s.busy = false;
     if (j->what != J_CLOSE) s.heard = j->heard;
     if (j->what == J_PLAY) {
-        if (j->ok && j->count) {
-            td_list_req_t r = { .ids = j->ids, .n = j->count, .first = j->first, .shuffle = app_settings()->shuffle, .start_ms = j->ms };
-            if (td_post(TD_EVT_UI_PLAY_LIST, &r, sizeof r) == ESP_OK) j->ids = NULL;      /* it is the receiver's now */
-        }
+        if (j->ok && j->count && list_goes(j->ids, j->count, j->first, j->ms)) j->ids = NULL;      /* it is the receiver's now */
     } else if (j->gen == atomic_load(&s.gen)) {
         const item_t a = anchor(&dy);
         switch (j->what) {
@@ -2822,8 +3034,8 @@ static void take_answer(void)
         }
         case J_ABOUT: {
             drop_t *d = j->at == UINT32_MAX ? NULL : drop_make(g, j->at);
-            if (d) { if (d->about) finder_drop(d->about, (int)d->abouts); free(d->about); d->about = j->about; d->abouts = j->count; d->about_there = true; soon(d, j); }
-            else { g->about = j->about; g->abouts = j->count; g->about_there = true; }
+            if (d) { if (d->about) finder_drop(d->about, (int)d->abouts); free(d->about); d->about = j->about; d->abouts = j->count; d->about_there = true; d->known = j->known; soon(d, j); }
+            else { g->about = j->about; g->abouts = j->count; g->about_there = true; g->known = j->known; }
             j->about = NULL;
             j->count = 0;
             redo(g, !d, j->at);
@@ -2923,6 +3135,7 @@ static void on_timer(lv_timer_t *t)
         const uint32_t g = thumbs_generation();
         if (g != s.thumb_gen) { s.thumb_gen = g; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && s.row[i].wait) picture(&s.row[i]); }
     }
+    air_tick(here);
     show_paths();
     ask_next();
 }
@@ -3139,7 +3352,7 @@ lv_obj_t *ui_find_create(void)
 
     lv_obj_t *b = up_box(s.scr, 0, 0, FW, BAR_H, C_BAR, 0);
     lv_obj_t *l;
-    /* the new filter's key first, with the room the fourth key leaves; the ear at the far end, and the fourth key half way between it and
+    /* the key of the filters first, with the room the fourth key leaves; the ear at the far end, and the fourth key half way between it and
      * the keys on the left: the gear where there is no deck to go to, else the way to the deck. The same places in every version, but
      * that the two move left where a battery is shown at the far end: bar() */
     const int fourth_x = 329, follow_x = FW - 8 - 68;
@@ -3151,7 +3364,6 @@ lv_obj_t *ui_find_create(void)
     up_tape_icon(s.fourth, NULL);
 #endif
     const int fresh_x = 8, fresh_w = 132, back_x = 146, level_x = 234;
-    const char *fresh = "NEW FILTER";
     s.back = up_button(b, back_x, 4, 82, 40, LV_SYMBOL_DOWN, &l, on_back, NULL);       /* the earlier ones */
     lv_obj_align(l, LV_ALIGN_CENTER, 14, 0);
     lv_obj_t *undo = lv_image_create(s.back);
@@ -3159,9 +3371,9 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_style_image_recolor(undo, C_AMBER, 0);
     lv_obj_set_style_image_recolor_opa(undo, LV_OPA_COVER, 0);
     lv_obj_align(undo, LV_ALIGN_CENTER, -10, 0);
-    s.tool[0] = up_button(b, fresh_x, 4, fresh_w, 40, fresh, &l, on_fresh, NULL);
-    up_funnel(s.tool[0]);
-    lv_obj_align(l, LV_ALIGN_LEFT_MID, 32, 0);
+    s.tool[0] = up_button(b, fresh_x, 4, fresh_w, 40, "FILTER", &l, on_add, NULL);
+    lv_obj_align(up_funnel(s.tool[0]), LV_ALIGN_CENTER, -32, 0);
+    lv_obj_align(l, LV_ALIGN_CENTER, 12, 0);
     s.tool[1] = up_button(b, follow_x, 4, 68, 40, LV_SYMBOL_GPS, &s.follow_l, on_follow, NULL);       /* the list goes along with what plays */
     s.ear_i = lv_image_create(s.tool[1]);
     lv_image_set_src(s.ear_i, &ui_icons[UI_ICON_EAR]);
@@ -3189,19 +3401,17 @@ lv_obj_t *ui_find_create(void)
     up_button(b, 56, 4, 54, 44, LV_SYMBOL_PLAY, &s.play_l, on_key, (void *)(intptr_t)TD_KEY_TOGGLE);
     up_button(b, 114, 4, 46, 44, LV_SYMBOL_NEXT, NULL, on_key, (void *)(intptr_t)TD_KEY_FF);
     {                                                        /* under the words of what plays, and under the key for its lyrics */
-        lv_obj_t *o = up_box(b, 164, 0, FW - 324, PLAY_H, C_BAR, 0);
+        lv_obj_t *o = up_box(b, 164, 0, FW - PLAY_END - 164, PLAY_H, C_BAR, 0);
         lv_obj_set_clickable(o, true);
-        lv_obj_add_event_cb(o, on_vol_swipe, LV_EVENT_PRESSED, NULL);
-        lv_obj_add_event_cb(o, on_vol_swipe, LV_EVENT_PRESSING, NULL);
 #ifdef OUTS
-        lv_obj_add_event_cb(o, on_outs, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(o, on_outs, LV_EVENT_PRESSED, NULL);         /* as soon as it is touched */
 #endif
     }
     s.words_b = up_button(b, 164, 4, 42, 44, "", NULL, on_words, NULL);      /* the lyrics of what plays */
     { lv_obj_t *o = lv_image_create(s.words_b); lv_image_set_src(o, &ui_icons[UI_ICON_WORDS]); lv_obj_set_style_image_recolor(o, C_AMBER, 0); lv_obj_set_style_image_recolor_opa(o, LV_OPA_COVER, 0); lv_obj_center(o); }
     lv_obj_set_hidden(s.words_b, true);
-    s.title = up_text(b, 168, 7, FW - 328, F14, C_TEXT, "");
-    s.who = up_text(b, 168, 28, FW - 328, F14, C_MUTED, "");
+    s.title = up_text(b, 168, 7, FW - PLAY_END - 168, F14, C_TEXT, "");
+    s.who = up_text(b, 168, 28, FW - PLAY_END - 168, F14, C_MUTED, "");
     static lv_anim_t crawl;                                  /* what is too long goes by, and stands still for a while at its beginning */
     lv_anim_init(&crawl);
     lv_anim_set_delay(&crawl, 2000);
@@ -3220,7 +3430,7 @@ lv_obj_t *ui_find_create(void)
     s.letter_up = up_text(s.letter, 0, 0, 0, F14, C_AMBER, "");
     lv_obj_align(s.letter_up, LV_ALIGN_CENTER, 25, -7);
     lv_obj_set_hidden(s.letter, true);
-    lv_obj_t *m = up_button(b, FW - 78, 4, 72, 44, "", NULL, on_mode, NULL);
+    lv_obj_t *m = s.mode_b = up_button(b, FW - 78, 4, 72, 44, "", NULL, on_mode, NULL);
     s.mode_s = up_text(m, 11, 13, 0, F14, C_LINE, LV_SYMBOL_SHUFFLE);
     s.mode_r = up_text(m, 42, 13, 0, F14, C_LINE, LV_SYMBOL_LOOP);
     ui_find_modes();

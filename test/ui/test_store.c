@@ -17,11 +17,11 @@ static bool row(const char *text)
 int main(void)
 {
     start();
-    ui_show_find(); run(600); OK(sees("SETTINGS") && sees("ADD") && !sees("DECK")); shot("store_library");
+    ui_show_find(); run(600); OK(sees(LV_SYMBOL_SETTINGS) && sees("FILTER") && !sees("DECK")); shot("store_library");
     /* whatever wants another page stays here */
     ui_show_deck_anim(); ui_show_deck(); ui_show_radio(); ui_show_workbench(); ui_show_history(); ui_show_inputs(); ui_show_levels(); run(600);
-    OK(sees("ADD") && !ui_deck_visible()); shot("store_stays");
-    s_last = -1; tap_text("SETTINGS"); OK(posted(TD_EVT_UI_SETTINGS));
+    OK(sees("FILTER") && !ui_deck_visible()); shot("store_stays");
+    s_last = -1; tap_text(LV_SYMBOL_SETTINGS); OK(posted(TD_EVT_UI_SETTINGS));
     ui_settings_info("1204 songs in the library\nThe music takes 5.8 GB\n58.0 GB free of 64.0 GB", "Tape Deck 0.1 on the iPhone");
     lv_obj_t *lib = lv_screen_active();
     ui_show_settings(); run(100);                            /* it comes in from the left, straight: neither page is higher or lower meanwhile */
@@ -47,6 +47,6 @@ int main(void)
     shot("store_license_end"); OK(sees("limitations under the License"));    /* the Apache License itself is its end: NOTICE only names it */
     tap_text("BACK"); run(300);
     s_last = -1; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK));
-    ui_show_deck_anim(); run(600); OK(sees("ADD"));
+    ui_show_deck_anim(); run(600); OK(sees("FILTER"));
     return done("store");
 }

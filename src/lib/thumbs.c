@@ -7,6 +7,7 @@
 #include "audiofiles/media_read.h"
 #include "lvgl.h"
 #include "src/libs/tjpgd/tjpgd.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -283,11 +284,22 @@ static bool work_one(void)
 }
 
 #ifdef ESP_PLATFORM
+static void (*_Atomic s_first)(void);
+bool thumbs_first(void (*job)(void))
+{
+    if (!s_task) return false;
+    atomic_store(&s_first, job);
+    xTaskNotifyGive(s_task);
+    return true;
+}
+
 static void worker(void *arg)
 {
     (void)arg;
     for (;;) {
-        while (app_state_get() == DECK_RECORDING || recorder_radio()) vTaskDelay(pdMS_TO_TICKS(500));   /* the recorder has the card */
+        void (*first)(void) = atomic_exchange(&s_first, NULL);
+        if (first) { first(); continue; }
+        if (app_state_get() == DECK_RECORDING || recorder_radio()) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500)); continue; }   /* the recorder has the card */
         if (work_one()) vTaskDelay(1);
         else ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     }

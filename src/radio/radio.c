@@ -1,6 +1,7 @@
 #include "radio/radio.h"
 #include "app/psram.h"
 #include "radio/fetch.h"
+#include "musicweb/hls.h"
 #include "radio/far.h"
 #include "app/app_events.h"
 #include "app/awake.h"
@@ -165,6 +166,101 @@ static void on_net(bool available, void *arg)
     xTaskNotifyGive(s_task);
 }
 
+/* ---- a station that is cut in pieces (musicweb/hls.h) ---- */
+#define LIST_MAX (256 * 1024)                /* some name every piece of the last hours */
+typedef struct {
+    air_t        a;                          /* takes the frames out of what the pieces hold; s_air fetches those */
+    hls_un_t     un;
+    hls_piece_t  piece;
+    hls_info_t   info;
+    char         list[AIR_HOP], to[AIR_HOP]; /* the address of the playlist; "": to be found */
+    uint64_t     next;                       /* the piece to come, */
+    bool         begun, bad;                 /* if any was taken */
+    char        *text;
+    size_t       n, got;
+} cut_t;
+
+static void on_cut_text(void *ctx, const uint8_t *d, size_t n)
+{
+    cut_t *c = ctx;
+    if (n > LIST_MAX - 1 - c->n) { c->bad = true; return; }
+    memcpy(c->text + c->n, d, n);
+    c->n += n;
+}
+static void on_cut_sound(void *ctx, const uint8_t *d, size_t n) { cut_t *c = ctx; if (air_feed(&c->a, d, n) != AIR_OK) c->bad = true; }
+static void on_cut_piece(void *ctx, const uint8_t *d, size_t n)
+{
+    cut_t *c = ctx;
+    c->got += n;
+    if (!c->bad && !hls_un_feed(&c->un, d, n, on_cut_sound, c)) c->bad = true;
+}
+
+static cut_t *cut_new(take_t *t)
+{
+    cut_t *c = heap_caps_calloc(1, sizeof *c, MALLOC_CAP_SPIRAM);
+    if (!c) return NULL;
+    if (!(c->text = heap_caps_malloc(LIST_MAX, MALLOC_CAP_SPIRAM))) { heap_caps_free(c); return NULL; }
+    const air_to_t to = { .ctx = t, .frame = on_frame, .title = on_title };
+    air_begin(&c->a, "", &to);
+    c->a.in_body = true;                     /* only the sound comes in here */
+    return c;
+}
+static void cut_free(cut_t *c) { if (c) heap_caps_free(c->text); heap_caps_free(c); }
+
+/* The playlist as it is now, in c->text; of a list of lists the best one, which it is from then on */
+static fetch_t cut_list(cut_t *c, take_t *t, const char *url, bool home)
+{
+    if (!c->list[0]) strlcpy(c->list, url, sizeof c->list);
+    for (int i = 0; i < 3; i++) {
+        const air_to_t to = { .ctx = c, .body = on_cut_text, .file = true };
+        c->n = 0;
+        c->bad = false;
+        const fetch_t r = fetch(s_air, c->list, &to, home, go_on, t);
+        if (r != FETCH_OK) return r;
+        c->text[c->n] = 0;
+        if (c->bad) return FETCH_CANT_PLAY;
+        const char *at = s_air->url;         /* it may have been sent on */
+        if (!hls_variant(c->text, c->to, sizeof c->to)) return hls_info(c->text, &c->info) ? FETCH_OK : FETCH_CANT_PLAY;
+        if (!hls_join(c->list, sizeof c->list, at, c->to)) return FETCH_CANT_PLAY;
+    }
+    return FETCH_CANT_PLAY;
+}
+
+/* Until nobody wants it any more, or it is gone: the caller begins again then, and it goes on where it was */
+static fetch_t listen_cut(cut_t *c, take_t *t, const char *url, bool home)
+{
+    int64_t new_at = esp_timer_get_time();
+    c->list[0] = 0;
+    for (int missing = 0;;) {
+        fetch_t r = cut_list(c, t, url, home);
+        if (r != FETCH_OK) return r;
+        const uint64_t end = c->info.first + c->info.n;
+        if (!c->info.n) { if (c->info.ended) return FETCH_NO_ANSWER; }
+        else if (!c->begun || c->next < c->info.first || c->next > end + 3) c->next = hls_begin_at(c->text, &c->info);      /* also after a long gap, and when it counts anew */
+        c->begun |= c->info.n > 0;
+        static char base[AIR_HOP] IN_PSRAM;  /* s_air is used for the pieces */
+        strlcpy(base, s_air->url, sizeof base);
+        for (; c->next < end; c->next++) {
+            if (!hls_piece(c->text, c->next, &c->piece) || !hls_join(c->to, sizeof c->to, base, c->piece.url)) return FETCH_CANT_PLAY;
+            if (c->piece.title[0]) on_title(t, c->piece.title);
+            const air_to_t to = { .ctx = c, .body = on_cut_piece, .file = true };
+            const uint32_t had = c->a.frames;
+            c->got = 0;
+            c->bad = false;
+            hls_un_begin(&c->un);
+            r = fetch(s_air, c->to, &to, home, go_on, t);
+            if (r == FETCH_STOPPED) return r;
+            if (c->bad) return FETCH_CANT_PLAY;
+            if (r != FETCH_OK && (c->got || r != FETCH_REFUSED || ++missing > 3)) { if (c->got) c->next++; return r == FETCH_CANT_PLAY ? r : FETCH_NO_ANSWER; }
+            if (r == FETCH_OK) missing = 0;
+            if (c->a.frames != had) new_at = esp_timer_get_time();
+        }
+        if (c->info.ended || esp_timer_get_time() - new_at > 3000ll * c->info.target_ms + 10000000) return FETCH_NO_ANSWER;
+        for (uint32_t ms = c->info.target_ms / 2; ms && go_on(t);) { const uint32_t k = ms < 500 ? ms : 500; ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(k)); ms -= k; }
+        if (!go_on(t)) return FETCH_STOPPED;
+    }
+}
+
 static void listen_to(uint32_t tune, const char *url, bool home)
 {
     static const air_to_t to = { .frame = on_frame, .title = on_title };
@@ -175,6 +271,7 @@ static void listen_to(uint32_t tune, const char *url, bool home)
     net_hold_t *net = net_acquire(on_net, NULL);
     radio_trouble_t gave_up = RADIO_FINE;
     int64_t lost_at = 0;
+    cut_t *cut = NULL;                       /* it is one of those */
     for (int fails = 0; go_on(&t);) {
         if (!s_net) {
             const bool none = s_no_net || !net_on() || !net;
@@ -185,16 +282,24 @@ static void listen_to(uint32_t tune, const char *url, bool home)
             continue;
         }
         say(tune, t.heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
-        const fetch_t r = fetch(s_air, url, &mine, home, go_on, &t);
+        fetch_t r = FETCH_CANT_PLAY;
+        if (!cut) {
+            r = fetch(s_air, url, &mine, home, go_on, &t);
+            if (r == FETCH_CANT_PLAY && s_air->hls && !(cut = cut_new(&t))) r = FETCH_NO_MEMORY;
+        }
+        const uint32_t before = cut ? cut->a.frames : 0;
+        if (cut) r = listen_cut(cut, &t, url, home);
+        const uint32_t frames = cut ? cut->a.frames - before : s_air->frames;
         if (r == FETCH_STOPPED || !go_on(&t)) break;
-        ESP_LOGW(TAG, "the station is gone: %d, after %u frames", r, (unsigned)s_air->frames);
+        ESP_LOGW(TAG, "the station is gone: %d, after %u frames", r, (unsigned)frames);
         const radio_trouble_t why = r == FETCH_REFUSED ? RADIO_REFUSED : r == FETCH_CANT_PLAY ? RADIO_CANT_PLAY : r == FETCH_NO_MEMORY ? RADIO_NO_MEMORY : RADIO_NO_ANSWER;
-        if (s_air->frames) { fails = 0; lost_at = esp_timer_get_time(); }
+        if (frames) { fails = 0; lost_at = esp_timer_get_time(); }
         fails++;
         if (!t.heard ? why != RADIO_NO_ANSWER || fails == 3 : esp_timer_get_time() - lost_at > GIVE_UP) { gave_up = why; break; }
         say(tune, t.heard ? RADIO_AGAIN : RADIO_TUNING, RADIO_FINE);
         for (int s = fails < 5 ? fails * 2 - 1 : 15; s > 0 && go_on(&t); s--) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
     }
+    cut_free(cut);
     net_release(net);
     if (gave_up) say(tune, RADIO_OFF, gave_up);
 }

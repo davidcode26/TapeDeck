@@ -9,6 +9,7 @@
  * It also listens for the group's other boards, while its own Wi-Fi is off: otherwise it finds them there.
  */
 #ifndef __APPLE__
+#include "app/psram.h"
 #include "net/near.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -161,7 +162,7 @@ static void on_gap(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p)
 /* ---- the service ---- */
 static void answer(const esp_ble_gatts_cb_param_t *p)                          /* its state: new each time, so a long one is kept until all of it is read */
 {
-    static esp_gatt_rsp_t r;                 /* this task's; large */
+    static esp_gatt_rsp_t r IN_PSRAM;                 /* this task's; large */
     uint8_t key[SEAL_KEY], no[WAKE_NO];
     char me[40];
     memset(&r, 0, sizeof r);
@@ -273,6 +274,7 @@ static void listen(void)
     };
     esp_ble_gap_set_ext_scan_params(&p);
 }
+bool near_wanted(void) { return to_be_there(); }
 bool near_due(void)
 {
     if (!to_be_there()) return (s_shown >= 0 || s_listens) && bt_core_up();

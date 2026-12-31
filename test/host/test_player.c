@@ -197,12 +197,12 @@ int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTO
 bool library_served(uint32_t id);
 static _Atomic uint32_t s_all_served;                          /* a bit for each song: the music server's (test_stream.c) */
 static _Atomic int s_cant, s_cant_over;
-static _Atomic int s_state = -1, s_ended; static _Atomic uint32_t s_song = LIB_NONE;
+static _Atomic int s_state = -1, s_ended; static _Atomic int s_stops, s_anews; static _Atomic uint32_t s_song = LIB_NONE;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
     (void)n;
-    if (id == TD_EVT_PLAYBACK_STATE) s_state = *(const td_play_state_t *)d;
-    if (id == TD_EVT_PLAYBACK_TRACK) s_song = ((const td_now_playing_t *)d)->id;
+    if (id == TD_EVT_PLAYBACK_STATE) { s_state = *(const td_play_state_t *)d; s_stops += s_state == TD_PLAY_STOPPED; }
+    if (id == TD_EVT_PLAYBACK_TRACK) { s_anews += ((const td_now_playing_t *)d)->anew; s_song = ((const td_now_playing_t *)d)->id; }
     if (id == TD_EVT_PLAYBACK_ENDED) s_ended++;
     if (id == TD_EVT_PLAYBACK_CANT) { const td_cant_play_t *c = d; CHECK((c->deck || s_all_served) && c->served); s_cant++; s_cant_over = c->over; }
     return 0;
@@ -365,8 +365,10 @@ static void play(uint32_t song, uint32_t from)
     uint32_t *ids = malloc(2 * sizeof *ids);
     ids[0] = song; ids[1] = WAV;
     s_song = LIB_NONE;
+    const int stops = s_stops, anews = s_anews;
     CHECK(player_play_list(ids, 2, LIB_NONE, false) == ESP_OK);
     SOON(s_song == song);
+    CHECK(s_stops == stops && s_anews == anews + 1);         /* one song in place of another isn't a stop: the screen would blink */
     (void)from;
 }
 

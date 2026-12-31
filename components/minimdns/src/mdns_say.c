@@ -51,7 +51,7 @@ static size_t head(out_t *o, const how_t *h, const char *first, const char *rest
 }
 static void tail(out_t *o, size_t at) { if (o->bad) return; o->b[at - 2] = (uint8_t)((o->n - at) >> 8); o->b[at - 1] = (uint8_t)(o->n - at); }
 
-enum { HAS_PTR = 1, HAS_SRV = 2, HAS_TXT = 4, HAS_A = 8, HAS_ALL = 15 };
+enum { HAS_PTR = 1, HAS_SRV = 2, HAS_TXT = 4, HAS_A = 8, HAS_ALSO = 16, HAS_ALL = 31 };
 static int records(out_t *o, const how_t *h, int which)
 {
     const ms_what_t *w = h->w;
@@ -60,6 +60,7 @@ static int records(out_t *o, const how_t *h, int which)
     if (which & HAS_SRV) { const size_t at = head(o, h, w->name, w->service, MD_SRV, true); u16(o, 0); u16(o, 0); u16(o, w->port); name(o, w->name, "local"); tail(o, at); n++; }
     if (which & HAS_TXT) { const size_t at = head(o, h, w->name, w->service, MD_TXT, true); if (w->n_txt) put(o, w->txt, w->n_txt); else put(o, "", 1); tail(o, at); n++; }
     if (which & HAS_A)   { const size_t at = head(o, h, w->name, "local", MD_A, true); put(o, w->ip, 4); tail(o, at); n++; }
+    if (which & HAS_ALSO && w->also) { const size_t at = head(o, h, w->also, "local", MD_A, false); put(o, w->ip, 4); tail(o, at); n++; }      /* not ours alone */
     return n;
 }
 
@@ -89,9 +90,10 @@ static size_t skip_name(const uint8_t *p, size_t len, size_t at, char out[MD_NAM
 size_t ms_answer(uint8_t out[MS_MOST], const ms_what_t *w, const uint8_t *q, size_t len, bool direct)
 {
     if (len < 12 || q[2] & 0x80 || q[2] & 0x78) return 0;              /* an answer, or something else than a question */
-    char n[MD_NAME], full[MD_NAME], host[MD_NAME];
+    char n[MD_NAME], full[MD_NAME], host[MD_NAME], also[MD_NAME] = "";
     snprintf(full, sizeof full, "%s.%s", w->name, w->service);
     snprintf(host, sizeof host, "%s.local", w->name);
+    if (w->also) snprintf(also, sizeof also, "%s.local", w->also);
     int want = 0, more = 0;
     size_t at = 12;
     const unsigned asked = (unsigned)q[4] << 8 | q[5];
@@ -105,6 +107,7 @@ size_t ms_answer(uint8_t out[MS_MOST], const ms_what_t *w, const uint8_t *q, siz
             if (type == MD_SRV || type == ANY) { want |= HAS_SRV; more |= HAS_A; }
             if (type == MD_TXT || type == ANY) want |= HAS_TXT;
         } else if (!strcasecmp(n, host) && (type == MD_A || type == ANY)) want |= HAS_A;
+        else if (*also && !strcasecmp(n, also) && (type == MD_A || type == ANY)) want |= HAS_ALSO;
     }
     if (!want) return 0;
     more &= ~want;

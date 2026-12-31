@@ -158,7 +158,9 @@ size_t bf_read(bf_t *f, void *out, size_t n)
             done += k;
             f->pos += k;
         } else if (n - done >= f->cap) {
-            size_t k = get(f, f->pos, (uint8_t *)out + done, n - done);
+            /* a picture of a megabyte in one go would keep the card from everybody else, a song that plays for one */
+            const size_t most = f->cap > 16384 ? f->cap : 16384;
+            size_t k = get(f, f->pos, (uint8_t *)out + done, n - done < most ? n - done : most);
             if (!k) break;
             done += k;
             f->pos += k;

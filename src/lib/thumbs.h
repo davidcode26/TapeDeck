@@ -17,6 +17,7 @@ void     thumbs_init(const char *dir);                      /* folder for the tw
 int      thumbs_get(uint32_t song_id, bool large, uint16_t *px);
 uint32_t thumbs_generation(void);                           /* changes when a requested one is ready */
 void     thumbs_again(void);                                /* a music server's cover has come: whoever waits asks again */
+bool     thumbs_first(void (*job)(void));                    /* a board: this job, on the same task, before any more covers. false: there is no task */
 void     thumbs_retry_missing(void);                        /* look again for albums that had no cover */
 
 /* JPEG → both sizes, centre-cropped. false if it can't be decoded. */

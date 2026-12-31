@@ -1,7 +1,9 @@
+#include "app/psram.h"
 #include "bt/bt_sink.h"
 #include "bt/bt_core.h"
 #include "bt/bt_known.h"
 #include "esp_td_pairing.h"
+#include "esp_coexist.h"
 #include "app/app_state.h"
 #include "bt/bt_source.h"
 #include "esp_timer.h"
@@ -15,6 +17,7 @@
 #include "esp_heap_caps.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -26,12 +29,19 @@ static const char *TAG = "bt_sink";
 /* The app task switches it on and off and answers, the Bluetooth task brings the events, a timer closes the window:
  * s_lock keeps them apart. The sound doesn't take it; it only asks s_ok. Events can still come after the end. */
 static SemaphoreHandle_t s_lock;
-static bool            s_enabled, s_connected, s_streams;
+static bool            s_enabled, s_connected;
+static _Atomic bool    s_streams, s_aac;
 static _Atomic bool    s_pairing;
+static _Atomic bool    s_heard;          /* since the phone's sound channel is open there has been sound in it. An iPad opens it as it connects, and sends silence */
+static bool            s_plays;          /* it says it plays */
+static int64_t         s_since;          /* the phone is connected since then */
+static _Atomic uint8_t s_phone_vol = 0x7f;       /* what the phone's volume slider shows */
+static _Atomic bool    s_vol_asked;              /* it wants to hear of the next change: of one, then it asks again */
+static _Atomic bool    s_waits;           /* for the stack to be rid of what A2DP did before: only then does it start again */
 static _Atomic bool    s_ok;             /* the phone that is connected is allowed */
 static td_peer_t       s_peer;
 static esp_timer_handle_t s_window;
-static td_track_meta_t s_meta, s_told;   /* s_told: what the others have of it */
+static td_track_meta_t s_meta IN_PSRAM, s_told IN_PSRAM;   /* s_told: what the others have of it */
 static td_codec_info_t s_codec;
 static bool            s_have_codec;
 
@@ -162,6 +172,7 @@ static void on_codec_cfg(const esp_a2d_mcc_t *mcc)
     ESP_LOGI(TAG, "codec %s %lu Hz, %u ch, %lu kbps", s_codec.codec == TD_CODEC_AAC ? "AAC" : "SBC",
              (unsigned long)s_codec.sample_rate, s_codec.channels, (unsigned long)s_codec.bitrate_kbps);
     s_have_codec = true;
+    s_aac = s_codec.codec == TD_CODEC_AAC;
     if (s_ok) tell_codec();
 }
 
@@ -184,6 +195,11 @@ static void turn_away(uint8_t bda[6])
     esp_bt_gap_remove_bond_device(bda);
 }
 
+/* The tape starts with the music, not when the sound channel opens: when the phone says that it plays, or at the first piece of AAC that
+ * isn't silence (that takes some 35 bytes, music 700). SBC is as long in either case, and counts at once */
+#define SILENT 120
+static void heard(void) { if (s_ok && s_streams && !s_heard) { s_heard = true; td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0); } }
+
 /* the phone is one of ours: everything about it that was held back */
 static void welcome(void)
 {
@@ -194,52 +210,37 @@ static void welcome(void)
     td_post(TD_EVT_SINK_CONNECTED, &s_peer, sizeof s_peer);
     if (s_have_codec) tell_codec();
     request_metadata();
-    if (s_streams) td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0);
+    if (s_plays) heard();
 }
 
-/* The deck calls a phone it knows, as a car radio does: nobody has to pick the deck on the phone. bda NULL: the phone
- * that was here last. Another phone that is connected is hung up on first, and the call follows when it has gone.
- * A phone that isn't there doesn't answer, and the deck goes on waiting. Lock held. */
-static uint8_t s_next[6];
-static bool    s_has_next;
-static void call(const uint8_t *bda)
+/* The deck calls a phone it knows, as a car radio does: nobody has to pick the deck on the phone. It is the one
+ * that was here last. If it isn't there it doesn't answer, and the deck goes on waiting. Lock held. */
+static uint8_t s_calls[6];               /* the phone that is being called */
+static bool    s_calling, s_new_only;    /* a new phone is wanted: the one that was called meanwhile isn't, nor the one that has to go first */
+static void call(void)
 {
-    static known_t all[KNOWN_MAX];
-    uint8_t to[6];
-    if (bda) memcpy(to, bda, 6);
-    else {
-        const int n = known_list(all);
-        int i = 0;
-        while (i < n && all[i].kind != KNOWN_PHONE) i++;
-        if (i >= n) return;
-        memcpy(to, all[i].bda, 6);
-    }
-    if (s_connected) {
-        if (!memcmp(to, s_peer.bda, 6)) return;
-        memcpy(s_next, to, 6);
-        s_has_next = true;
-        s_ok = false;
-        esp_a2d_sink_disconnect(s_peer.bda);
-        return;
-    }
-    ESP_LOGI(TAG, "calling the phone %02x:%02x:..:%02x", to[0], to[1], to[5]);
-    esp_a2d_sink_connect(to);
+    static known_t all[KNOWN_MAX] IN_PSRAM;
+    const int n = known_list(all);
+    int i = 0;
+    while (i < n && all[i].kind != KNOWN_PHONE) i++;
+    if (i >= n) return;
+    memcpy(s_calls, all[i].bda, 6);
+    ESP_LOGI(TAG, "calling the phone %02x:%02x:..:%02x", s_calls[0], s_calls[1], s_calls[5]);
+    s_calling = esp_a2d_sink_connect(s_calls) == ESP_OK;
 }
 
-void bt_sink_call(const uint8_t bda[6])
-{
-    if (!s_lock) return;
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (s_enabled) call(bda);
-    xSemaphoreGive(s_lock);
-}
-
-static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6])
+/* lost: nobody hung up, the link broke. The deck calls, unless it breaks again and again */
+#define HELD_US 60000000
+static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6], bool lost)
 {
     if (state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
-        const bool known = known_is(bda, KNOWN_PHONE);
+        const bool known = known_is(bda, KNOWN_PHONE), called = s_calling && !memcmp(bda, s_calls, 6);
+        if (called) s_calling = false;
+        if (called && s_new_only && !s_connected) { ESP_LOGI(TAG, "it answers, but a new phone is wanted"); esp_a2d_sink_disconnect(bda); return; }
         if (s_connected || (!known && !s_pairing)) { ESP_LOGW(TAG, "turned away: %s", s_connected ? "one at a time" : "not a phone we know"); if (known) esp_a2d_sink_disconnect(bda); else turn_away(bda); return; }
         s_connected = true;
+        s_since = esp_timer_get_time();
+        s_new_only = false;
         memset(&s_peer, 0, sizeof s_peer);
         memcpy(s_peer.bda, bda, 6);
         window(false);
@@ -248,11 +249,17 @@ static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6])
             if (known) welcome(); else td_post(TD_EVT_SINK_ASK, &s_peer, sizeof s_peer);
         }
     } else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+        if (s_calling && !memcmp(bda, s_calls, 6)) s_calling = false;     /* it doesn't answer */
         if (!s_connected || memcmp(bda, s_peer.bda, 6)) return;           /* one we turned away */
-        s_connected = s_streams = s_have_codec = false;
+        s_connected = s_streams = s_have_codec = s_heard = s_plays = s_vol_asked = false;
         s_ok = false;
         td_post(TD_EVT_SINK_DISCONNECTED, NULL, 0);
-        if (s_has_next) { s_has_next = false; call(s_next); }             /* another phone was asked for */
+        if (s_new_only) window(true);                                     /* it was hung up on for a new one */
+        else if (lost && known_is(bda, KNOWN_PHONE)) {
+            const int64_t held = esp_timer_get_time() - s_since;
+            ESP_LOGW(TAG, "the link to the phone broke after %d s", (int)(held / 1000000));
+            if (held > HELD_US) call();                                   /* the last one: that is it */
+        }
     }
 }
 
@@ -261,35 +268,42 @@ static void a2d_event(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
 {
     switch (ev) {
     case ESP_A2D_CONNECTION_STATE_EVT:
-        on_connection(p->conn_stat.state, p->conn_stat.remote_bda);
+        on_connection(p->conn_stat.state, p->conn_stat.remote_bda, p->conn_stat.disc_rsn == ESP_A2D_DISC_RSN_ABNORMAL);
         break;
     case ESP_A2D_AUDIO_STATE_EVT:
         s_streams = p->audio_stat.state == ESP_A2D_AUDIO_STATE_STARTED;
-        if (s_ok) td_post(s_streams ? TD_EVT_SINK_STREAM_STARTED : TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0);
+        if (!s_streams) { s_heard = false; if (s_ok) td_post(TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0); }
+        else if (s_plays) heard();
         break;
     case ESP_A2D_AUDIO_CFG_EVT:
         on_codec_cfg(&p->audio_cfg.mcc);
         break;
     case ESP_A2D_PROF_STATE_EVT:
         /* init is asynchronous: SEPs can only be registered once it has completed */
-        if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) { register_endpoints(); s_has_next = false; if (!s_connected) call(NULL); }
+        if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) { register_endpoints(); if (!s_connected && !s_new_only) call(); }
         break;
     default:
         break;
     }
 }
 
+static void start(void);
 static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (s_enabled) a2d_event(ev, p);
+    const bool gone = ev == ESP_A2D_PROF_STATE_EVT && p->a2d_prof_stat.init_state == ESP_A2D_DEINIT_SUCCESS;
+    const bool again = gone && s_enabled && s_waits;
+    if (ev == ESP_A2D_PROF_STATE_EVT && p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) s_waits = false;
+    if (s_enabled && !s_waits) a2d_event(ev, p);             /* what comes while it waits is about the time before */
     xSemaphoreGive(s_lock);
+    if (again) start();
 }
 
 /* BTC task: one raw AAC access unit (LATM already stripped by the stack) or one SBC packet. */
 static void a2d_data_cb(esp_a2d_conn_hdl_t conn, esp_a2d_audio_buff_t *buf)
 {
     (void)conn;
+    if (!s_heard && (buf->data_len > SILENT || !s_aac)) heard();
     if (s_ok) recorder_push_encoded(buf->data, buf->data_len, buf->number_frame, buf->timestamp);
     esp_a2d_audio_buff_free(buf);
 }
@@ -418,6 +432,7 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
             memset(&s_told, 0, sizeof s_told);
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_TRACK_CHANGE, 0);
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_POS_CHANGED, 1);
+            esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_STATUS_CHANGE, 0);
             request_metadata();
         } else {
             s_ca_connected = false;
@@ -470,6 +485,11 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
             if (s_ok) recorder_note_position(0);
             request_metadata();
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_TRACK_CHANGE, 0);
+        } else if (p->change_ntf.event_id == ESP_AVRC_RN_PLAY_STATUS_CHANGE) {
+            s_plays = p->change_ntf.event_parameter.playback == ESP_AVRC_PLAYBACK_PLAYING;
+            ESP_LOGI(TAG, "the phone says it %s", s_plays ? "plays" : "doesn't play");
+            if (s_plays) heard();
+            esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_STATUS_CHANGE, 0);
         } else if (p->change_ntf.event_id == ESP_AVRC_RN_PLAY_POS_CHANGED) {
             uint32_t ms = p->change_ntf.event_parameter.play_pos;
             if (s_ok) { recorder_note_position(ms); td_post(TD_EVT_PLAY_POSITION, &ms, sizeof ms); }
@@ -499,19 +519,48 @@ static void on_window_end(void *arg) { (void)arg; bt_sink_pair(false); }
 /* A volume control for the phone: its keys set how loud the deck's speaker plays along. A phone that finds none turns the
  * sound down itself, in the numbers it sends, and that is what gets on the tape: quiet, and coarser. Offered one, it sends
  * the sound at full level and tells the deck how loud it would like it. */
-static uint8_t s_phone_vol = 0x7f;
+void bt_sink_volume(uint8_t v)
+{
+    if (v == s_phone_vol || !atomic_exchange(&s_vol_asked, false)) return;          /* not asked: it is told when it asks */
+    s_phone_vol = v;
+    esp_avrc_rn_param_t p = { .volume = v };
+    esp_avrc_tg_send_rn_rsp(ESP_AVRC_RN_VOLUME_CHANGE, ESP_AVRC_RN_RSP_CHANGED, &p);
+}
+
 static void avrc_tg_cb(esp_avrc_tg_cb_event_t ev, esp_avrc_tg_cb_param_t *p)
 {
     if (ev == ESP_AVRC_TG_SET_ABSOLUTE_VOLUME_CMD_EVT) {
-        s_phone_vol = p->set_abs_vol.volume;
-        ESP_LOGI(TAG, "the phone asks for volume %u of 127", (unsigned)s_phone_vol);
-        if (s_ok) td_post(TD_EVT_UI_VOLUME, &s_phone_vol, sizeof s_phone_vol);       /* as the slider does: of the speaker that plays along */
+        const uint8_t v = s_phone_vol = p->set_abs_vol.volume;
+        ESP_LOGI(TAG, "the phone asks for volume %u of 127", (unsigned)v);
+        if (s_ok) td_post(TD_EVT_SINK_VOLUME, &v, sizeof v);       /* of the speaker that plays along */
     } else if (ev == ESP_AVRC_TG_REGISTER_NOTIFICATION_EVT && p->reg_ntf.event_id == ESP_AVRC_RN_VOLUME_CHANGE) {
         const int here = app_volume();            /* -1: no speaker plays along */
         if (here >= 0) s_phone_vol = (uint8_t)here;
         esp_avrc_rn_param_t v = { .volume = s_phone_vol };
         esp_avrc_tg_send_rn_rsp(ESP_AVRC_RN_VOLUME_CHANGE, ESP_AVRC_RN_RSP_INTERIM, &v);
+        s_vol_asked = true;
+        const int now = app_volume();             /* the slider moved in the meantime */
+        if (now >= 0) bt_sink_volume((uint8_t)now);
     }
+}
+
+/* AVRCP before A2DP, as the stack asks. While a phone or a speaker of a moment ago is still being hung up on, the stack takes neither:
+ * once it says that it is done all of it is asked for again (a2d_cb) */
+static void start(void)
+{
+    s_waits = true;
+    esp_avrc_ct_register_callback(avrc_ct_cb);
+    esp_avrc_ct_init();
+    esp_avrc_tg_register_callback(avrc_tg_cb);
+    if (esp_avrc_tg_init() == ESP_OK) {
+        esp_avrc_rn_evt_cap_mask_t evs = { 0 };
+        esp_avrc_rn_evt_bit_mask_operation(ESP_AVRC_BIT_MASK_OP_SET, &evs, ESP_AVRC_RN_VOLUME_CHANGE);
+        esp_avrc_tg_set_rn_evt_cap(&evs);
+    } else ESP_LOGW(TAG, "no volume control is offered to the phone: it turns the sound down itself");
+    esp_a2d_register_callback(a2d_cb);
+    esp_a2d_sink_register_audio_data_callback(a2d_data_cb);
+    if (esp_a2d_sink_init() == ESP_OK) s_waits = false;      /* endpoints are registered on ESP_A2D_PROF_STATE_EVT */
+    else ESP_LOGI(TAG, "the connection of before is still being ended: it starts after that");
 }
 
 esp_err_t bt_sink_enable(const char *name)
@@ -533,21 +582,15 @@ esp_err_t bt_sink_enable(const char *name)
     }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_connected = s_streams = s_have_codec = s_pairing = false;
+    s_connected = s_streams = s_have_codec = s_pairing = s_calling = s_new_only = s_heard = s_plays = s_vol_asked = false;
     s_ok = false;
     s_enabled = true;                 /* the events of what follows count */
     xSemaphoreGive(s_lock);
-    esp_avrc_ct_register_callback(avrc_ct_cb);
-    esp_avrc_ct_init();
-    esp_avrc_tg_register_callback(avrc_tg_cb);
-    if (esp_avrc_tg_init() == ESP_OK) {
-        esp_avrc_rn_evt_cap_mask_t evs = { 0 };
-        esp_avrc_rn_evt_bit_mask_operation(ESP_AVRC_BIT_MASK_OP_SET, &evs, ESP_AVRC_RN_VOLUME_CHANGE);
-        esp_avrc_tg_set_rn_evt_cap(&evs);
-    } else ESP_LOGW(TAG, "no volume control is offered to the phone: it turns the sound down itself");
-    esp_a2d_register_callback(a2d_cb);
-    esp_a2d_sink_register_audio_data_callback(a2d_data_cb);
-    esp_a2d_sink_init();              /* endpoints are registered on ESP_A2D_PROF_STATE_EVT */
+    esp_td_awake(true);
+    /* The radio is Bluetooth's before it is Wi-Fi's, as with a speaker (bt_source.c). While sound came in, what the deck's controller had to say
+     * to the phone's waited for up to 16 s, and after 30 s without an answer it hangs up ("PEER_LMP_RSP_TO", then 0x22) */
+    esp_coex_preference_set(ESP_COEX_PREFER_BT);
+    start();
 
     /* Audio/Video major class, "HiFi audio device": phones show a speaker icon. */
     esp_bt_cod_t cod = { .major = ESP_BT_COD_MAJOR_DEV_AV, .minor = 0x0A,
@@ -571,6 +614,8 @@ void bt_sink_disable(void)
     s_ca_connected = false;
     forget_art();
     xSemaphoreGive(s_lock);
+    esp_td_awake(false);
+    esp_coex_preference_set(ESP_COEX_PREFER_BALANCE);
     esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
     esp_td_refuse(NULL);
     if (ca) esp_avrc_ct_cover_art_disconnect();
@@ -593,7 +638,20 @@ void bt_sink_pair(bool on)
 {
     if (!s_lock) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (!on) s_new_only = false;
     if (s_enabled && !s_connected) window(on);
+    xSemaphoreGive(s_lock);
+}
+
+void bt_sink_pair_new(void)
+{
+    if (!s_lock) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_enabled) {
+        s_new_only = true;
+        if (!s_connected) window(true);
+        else { s_ok = false; esp_a2d_sink_disconnect(s_peer.bda); }       /* the window opens when it has gone */
+    }
     xSemaphoreGive(s_lock);
 }
 

@@ -2106,7 +2106,7 @@ static void dir_close(dir_t *d) { f_closedir(d); }
 /* 1 = an entry, 0 = the end, -1 = the card can't be read */
 static int dir_next(dir_t *d, char *name, size_t cap, bool *is_dir, uint64_t *size, int64_t *mtime, spot_t *spot)
 {
-    static FILINFO fi;                            /* one scan at a time */
+    static FILINFO fi IN_PSRAM;                            /* one scan at a time */
 #ifndef CARD_BY_PATHS
     if (spot) {
         const FRESULT r = f_readdir_spot(d, &fi, spot);
@@ -2203,11 +2203,11 @@ static bool was_copied(const char *path)
 
 /* ---- what the tags don't say comes from the file's name and its folders: path_names.h ---- */
 static path_folder_t *s_folder;                    /* of the folder looked at last, in s_folder_dir. s_file */
-static char           s_folder_dir[LIB_PATH_MAX];
+static char           s_folder_dir[LIB_PATH_MAX] IN_PSRAM;
 static bool           s_folder_old;                /* the songs that are here were named before there was path_names */
 
 static const char *below(const char *path) { const size_t n = strlen(s_dir); return path[n] ? path + n + 1 : ""; }
-static struct { bool is; spot_t at; char dir[LIB_PATH_MAX]; } s_here;      /* the folder a scan is in, and where that is on the card: see here_is */
+static struct { bool is; spot_t at; char dir[LIB_PATH_MAX]; } s_here IN_PSRAM;      /* the folder a scan is in, and where that is on the card: see here_is */
 /* s_file held */
 static void names_new(const char *dir)
 {
@@ -3304,7 +3304,7 @@ static uint32_t last_same(const was_here_t *w, size_t dir, uint64_t size, int64_
 /* The song of the file in s_walk, by the last look or by see_file, and its row for the next one. One that can't be read has a row, too */
 static uint32_t last_or_look(level_t *l, size_t dir, uint64_t size, int64_t mtime)
 {
-    static was_here_t now;
+    static was_here_t now IN_PSRAM;
     uint32_t at = 0;
     const bool is = last_find(l, ROW_FILE, s_walk + dir + 1, &at);
     uint32_t id = is ? last_same(&s_last->row, dir, size, mtime) : LIB_NONE;
@@ -3418,7 +3418,7 @@ static bool walk(size_t len, int depth, void (*tick)(void), const spot_t *at, le
         }
         if (!ok || !f.n || (more && f.n < FOLDERS_MOST)) continue;
         for (uint32_t i = 0; ok && i < f.n; i++) {                    /* the folders in it so far */
-            static was_here_t w;                                      /* no longer needed when the next folder's is made */
+            static was_here_t w IN_PSRAM;                                      /* no longer needed when the next folder's is made */
             level_t in = { 0 };
             uint32_t row = 0;
             in.is = last_find(l, ROW_IN, f.text + f.e[i].name, &row);

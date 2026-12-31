@@ -215,7 +215,7 @@ int main(void)
     CHECK(total >= 5900 && total <= 6100);
     CHECK(s_saved[0].duration_ms >= 3960 && s_saved[0].duration_ms <= 4040 && s_saved[1].duration_ms >= 1960 && s_saved[1].duration_ms <= 2040);
     CHECK(!s_saved[0].partial && !strcmp(s_saved[0].artist, "Microphones") && strcmp(s_saved[0].title, s_saved[1].title));
-    CHECK(strlen(s_saved[0].title) == 19 && strstr(s_saved[0].path, "/Microphones/Tape 01/") && strstr(s_saved[0].path, ".opus"));
+    CHECK(strlen(s_saved[0].title) == 19 && strstr(s_saved[0].path, "/Library/Recorded/Microphones/Tape 01/") && strstr(s_saved[0].path, ".opus"));
 
     /* a slip of the finger is dropped, 1.5 s is not (the 20 s rule is for songs) */
     CHECK(recorder_start(REC_IN_MIC, NULL, false) == 0); blocks(20); recorder_stop();

@@ -1,6 +1,7 @@
 #include "audiofiles/flac_file.h"
 #include "app/psram.h"
 #include "app/app_state.h"
+#include "app/called.h"
 #include "app/awake.h"
 #include "audio/mic.h"
 #include "audio/spk_out.h"
@@ -219,7 +220,7 @@ static bool arm(void)
         name_source(s_armed);
         keep_last_seconds();
     } else {
-        bt_sink_enable("Tape Deck");
+        bt_sink_enable(deck_called());
         s_armed = ARM_PHONE;
     }
     return true;
@@ -265,8 +266,7 @@ static void change(deck_state_t next)
         if (!is_play(prev)) {                 /* entering PLAY: reconnects the last speaker too */
             spk_out_select(s_settings.output == OUT_BOARD);
             usb_spk_select(s_settings.output == OUT_USB);
-            bt_source_enable();
-            if (s_settings.output == OUT_BT) bt_source_scan(10);
+            if (s_settings.output == OUT_BT) { bt_source_enable(); bt_source_scan(10); }      /* only then: it takes 76 KB inside the chip */
         }
         break;
     default:

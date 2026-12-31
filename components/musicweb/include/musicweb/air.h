@@ -64,7 +64,7 @@ typedef struct {
     uint64_t  eaten, skip;                  /* of the body before buf; and what is still to be stepped over */
     uint64_t  at;                           /* in `frame`: where in the file it begins, with to.from */
     uint32_t  lost, sig;                    /* bytes since the last frame; what all frames have in common, 0: not in step */
-    bool      failed;
+    bool      failed, hls;                  /* hls: it can't be played as a stream, but as musicweb/hls.h says */
 } air_t;
 
 void         air_begin(air_t *a, const char *url, const air_to_t *to);

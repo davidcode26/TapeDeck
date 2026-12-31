@@ -19,12 +19,19 @@ static _Atomic(esp_a2d_cb_t) s_a; static _Atomic(esp_a2d_data_cb_t) s_d; static 
 static _Atomic int s_any, s_one, s_conn, s_disc, s_hung, s_unbond, s_called, s_meta_asked, s_thumbs, s_named;
 void esp_td_pairing(bool any, const uint8_t *b) { s_any = any; s_one = !any && b ? b[0] : 0; }
 void esp_td_refuse(const uint8_t *b) { (void)b; }
-int app_volume(void) { return -1; }
+static _Atomic bool s_awake; void esp_td_awake(bool on) { s_awake = on; }
+static _Atomic int s_here = -1; int app_volume(void) { return s_here; }
+static void (*_Atomic s_t)(esp_avrc_tg_cb_event_t, esp_avrc_tg_cb_param_t *);
+void esp_avrc_tg_register_callback(void (*cb)(esp_avrc_tg_cb_event_t, esp_avrc_tg_cb_param_t *)) { s_t = cb; }
+static _Atomic int s_interim = -1, s_changed = -1, s_changes;            /* the volume as the phone was told it */
+void esp_avrc_tg_send_rn_rsp(int event, int rsp, const esp_avrc_rn_param_t *p) { (void)event; if (rsp == ESP_AVRC_RN_RSP_CHANGED) { s_changed = p->volume; s_changes++; } else s_interim = p->volume; }
 esp_err_t esp_a2d_register_callback(esp_a2d_cb_t cb) { s_a = cb; return 0; }
 esp_err_t esp_a2d_sink_register_audio_data_callback(esp_a2d_data_cb_t cb) { s_d = cb; return 0; }
-esp_err_t esp_a2d_sink_init(void) { return 0; }
+static _Atomic int s_rang, s_leaving, s_starts, s_speaks;             /* the phone that is called; the stack isn't rid of the last connection; how often it has started, for phones and for speakers */
+esp_err_t esp_a2d_sink_connect(esp_bd_addr_t a) { s_rang = a[0]; return 0; }
+esp_err_t esp_a2d_sink_init(void) { if (s_leaving) return ESP_ERR_INVALID_STATE; s_starts++; return 0; }
 esp_err_t esp_a2d_sink_deinit(void) { return 0; }
-esp_err_t esp_a2d_source_init(void) { return 0; }
+esp_err_t esp_a2d_source_init(void) { if (s_leaving) return ESP_ERR_INVALID_STATE; s_speaks++; return 0; }
 esp_err_t esp_a2d_source_deinit(void) { return 0; }
 esp_err_t esp_a2d_sink_disconnect(esp_bd_addr_t a) { s_hung = a[0]; return 0; }
 esp_err_t esp_a2d_source_connect(esp_bd_addr_t a) { s_called = a[0]; return 0; }
@@ -47,7 +54,7 @@ static void (*s_tcb)(void *); static _Atomic int s_armed;
 esp_err_t esp_timer_create(const esp_timer_create_args_t *a, esp_timer_handle_t *h) { static int x; s_tcb = a->callback; *h = (esp_timer_handle_t)&x; return 0; }
 esp_err_t esp_timer_start_once(esp_timer_handle_t h, uint64_t us) { (void)h; CHECK(us == 120000000); s_armed = 1; return 0; }
 esp_err_t esp_timer_stop(esp_timer_handle_t h) { (void)h; s_armed = 0; return 0; }
-int64_t esp_timer_get_time(void) { return 5000000; }
+static _Atomic int64_t s_now = 5000000; int64_t esp_timer_get_time(void) { return s_now; }
 /* the flash */
 static struct { char k[16]; size_t n; uint8_t v[1200]; } s_nvs[8];
 static int slot(const char *k, bool make) { for (int i = 0; i < 8; i++) if (!strcmp(s_nvs[i].k, k)) return i; if (make) for (int i = 0; i < 8; i++) if (!s_nvs[i].k[0]) { strcpy(s_nvs[i].k, k); return i; } return -1; }
@@ -103,8 +110,8 @@ int main(void)
     CHECK(!s_pushed && !s_metas && !s_marks && !s_ev[TD_EVT_SINK_STREAM_STARTED]);
     bt_sink_answer(p2, true); CHECK(!s_ev[TD_EVT_SINK_CONNECTED]);                       /* an answer to an older question */
     const int asked = s_meta_asked;
-    bt_sink_answer(p1, true); CHECK(s_ev[TD_EVT_SINK_CONNECTED] == 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == 1 && s_meta_asked > asked && known_is(p1, KNOWN_PHONE) && !strcmp(s_src, "Mine ALLOWED"));
-    sound(); title("One"); title("One"); CHECK(s_pushed == 1 && s_metas == 1);
+    bt_sink_answer(p1, true); CHECK(s_ev[TD_EVT_SINK_CONNECTED] == 1 && !s_ev[TD_EVT_SINK_STREAM_STARTED] && s_meta_asked > asked && known_is(p1, KNOWN_PHONE) && !strcmp(s_src, "Mine ALLOWED"));
+    sound(); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == 1); title("One"); title("One"); CHECK(s_pushed == 1 && s_metas == 1);
     /* art: once per handle, and a phone that has none isn't asked for ever */
     avrc(ESP_AVRC_CT_COVER_ART_STATE_EVT, (esp_avrc_ct_cb_param_t){ .cover_art_state = { ESP_AVRC_COVER_ART_CONNECTED } });
     image("1000001"); art(true); image("1000001"); image("1000001"); CHECK(s_arts == 1 && s_ev[TD_EVT_COVER_ART_READY] == 1);
@@ -119,8 +126,44 @@ int main(void)
     bt_sink_pair(true); conn(2, true); name(2, ""); CHECK(s_ev[TD_EVT_SINK_ASK] == 2); s_hung = s_unbond = 0; bt_sink_answer(p2, false); CHECK(s_hung == 2 && s_unbond == 2 && !known_is(p2, KNOWN_PHONE)); sound(); CHECK(s_pushed == 2); conn(2, false);
     /* left while it is being asked about */
     bt_sink_pair(true); conn(2, true); name(2, "Two"); conn(2, false); bt_sink_answer(p2, true); CHECK(!known_is(p2, KNOWN_PHONE));
+    /* a new one, although a phone is connected: that is hung up on, and once it has gone the window opens. A phone that is let in ends the wish */
+    { conn(1, true); name(1, "Mine"); bt_sink_pair(true); CHECK(!s_any); s_hung = 0; bt_sink_pair_new(); CHECK(s_hung == 1 && !s_any); const int p = s_pushed; sound(); CHECK(s_pushed == p); conn(1, false); CHECK(s_any && s_armed && bt_sink_pairing());
+      conn(2, true); name(2, "Two"); CHECK(!s_any); conn(2, false); CHECK(!s_any); }
+    /* although one is being called: when that answers it is hung up on and the window stays. If it comes by itself then, it may */
+    a2d(ESP_A2D_PROF_STATE_EVT, (esp_a2d_cb_param_t){ .a2d_prof_stat = { ESP_A2D_INIT_SUCCESS } });      /* now it calls */
+    bt_sink_pair_new(); CHECK(s_any); s_hung = 0; conn(1, true); CHECK(s_hung == 1 && s_any); conn(1, false); CHECK(s_any); conn(1, true); name(1, "Mine"); CHECK(!s_any); conn(1, false); CHECK(!s_any);
+    /* not after all, before the other has gone */
+    conn(1, true); name(1, "Mine"); CHECK(!s_any);
+    bt_sink_pair_new(); bt_sink_pair(false); conn(1, false); CHECK(!s_any);
     conn(1, true); name(1, "Mine"); s_hung = 0; known_forget(p1); bt_sink_forget(p1); CHECK(s_hung == 1); const int was = s_pushed; sound(); CHECK(s_pushed == was); conn(1, false);
     bt_sink_disable(); CHECK(!s_any && s_conn == ESP_BT_NON_CONNECTABLE); conn(1, true); sound(); CHECK(s_pushed == was);
+    /* off and on again at once, with a phone connected: the stack refuses, and is asked once more when it has hung up. The end of the old connection isn't the new one's */
+    { uint8_t g2[6]; const esp_a2d_cb_param_t in = { .a2d_prof_stat = { ESP_A2D_INIT_SUCCESS } }, out = { .a2d_prof_stat = { ESP_A2D_DEINIT_SUCCESS } };
+      known_add(p1, KNOWN_PHONE, "Mine", g2); bt_sink_enable("Tape Deck"); s_rang = 0; a2d(ESP_A2D_PROF_STATE_EVT, in); CHECK(s_rang == 1); conn(1, true); name(1, "Mine");
+      bt_sink_disable(); s_leaving = 1; s_starts = 0; bt_sink_enable("Tape Deck"); CHECK(!s_starts); const int had = s_ev[TD_EVT_SINK_CONNECTED]; conn(1, true); name(1, "Mine"); conn(1, false); CHECK(s_ev[TD_EVT_SINK_CONNECTED] == had);
+      s_leaving = 0; s_rang = 0; a2d(ESP_A2D_PROF_STATE_EVT, out); CHECK(s_starts == 1 && !s_rang); a2d(ESP_A2D_PROF_STATE_EVT, in); CHECK(s_rang == 1); conn(1, true); name(1, "Mine"); CHECK(s_ev[TD_EVT_SINK_CONNECTED] == had + 1);
+      /* a link that breaks: the deck calls. One that was hung up on: it doesn't */
+      s_rang = 0; conn(1, false); CHECK(!s_rang); conn(1, true); name(1, "Mine"); s_now += 61000000;
+      a2d(ESP_A2D_CONNECTION_STATE_EVT, (esp_a2d_cb_param_t){ .conn_stat = { .state = ESP_A2D_CONNECTION_STATE_DISCONNECTED, .remote_bda = BDA(1), .disc_rsn = ESP_A2D_DISC_RSN_ABNORMAL } }); CHECK(s_rang == 1 && s_awake);
+      /* not again if that one breaks soon, too */
+      conn(1, true); name(1, "Mine"); s_now += 30000000; s_rang = 0; a2d(ESP_A2D_CONNECTION_STATE_EVT, (esp_a2d_cb_param_t){ .conn_stat = { .state = ESP_A2D_CONNECTION_STATE_DISCONNECTED, .remote_bda = BDA(1), .disc_rsn = ESP_A2D_DISC_RSN_ABNORMAL } }); CHECK(!s_rang);
+      /* the phone's volume slider follows the deck's: one answer to each time it asks, and none for what it set itself */
+      { esp_avrc_tg_cb_param_t asks = { .reg_ntf = { .event_id = ESP_AVRC_RN_VOLUME_CHANGE } }, sets = { .set_abs_vol = { .volume = 40 } };
+        conn(1, true); name(1, "Mine"); s_changes = 0; s_here = 60; bt_sink_volume(70); CHECK(!s_changes);
+        s_t(ESP_AVRC_TG_REGISTER_NOTIFICATION_EVT, &asks); CHECK(s_interim == 60 && !s_changes);
+        const int ev = s_ev[TD_EVT_SINK_VOLUME]; s_t(ESP_AVRC_TG_SET_ABSOLUTE_VOLUME_CMD_EVT, &sets); s_here = 40; bt_sink_volume(40); CHECK(s_ev[TD_EVT_SINK_VOLUME] == ev + 1 && !s_changes);
+        s_here = 55; bt_sink_volume(55); CHECK(s_changes == 1 && s_changed == 55); s_here = 58; bt_sink_volume(58); CHECK(s_changes == 1);
+        s_t(ESP_AVRC_TG_REGISTER_NOTIFICATION_EVT, &asks); CHECK(s_interim == 58 && s_changes == 1); conn(1, false); bt_sink_volume(90); CHECK(s_changes == 1); s_here = -1; }
+      /* the sound channel opens, with silence in it: that is no music yet. A piece of music is, and so is a phone that says it plays */
+      { static uint8_t much[700]; esp_a2d_audio_buff_t hush = { .data_len = 35, .data = much }, music = { .data_len = 700, .data = much };
+        const esp_avrc_ct_cb_param_t says = { .change_ntf = { .event_id = ESP_AVRC_RN_PLAY_STATUS_CHANGE, .event_parameter = { .playback = ESP_AVRC_PLAYBACK_PLAYING } } }, paused = { .change_ntf = { .event_id = ESP_AVRC_RN_PLAY_STATUS_CHANGE, .event_parameter = { .playback = ESP_AVRC_PLAYBACK_PAUSED } } };
+        const esp_a2d_cb_param_t aac = { .audio_cfg = { .mcc = { .type = ESP_A2D_MCT_M24 } } };
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); const int st = s_ev[TD_EVT_SINK_STREAM_STARTED]; plays(); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_d(1, &hush); s_d(1, &hush); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st);
+        s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 1); conn(1, false);
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); plays(); s_d(1, &hush); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2); conn(1, false); }
+      conn(1, true); name(1, "Mine"); CHECK(s_ev[TD_EVT_SINK_CONNECTED] > had + 3);
+      /* from a phone to a speaker at once: the same */
+      bt_sink_disable(); CHECK(!s_awake); s_leaving = 1; s_speaks = 0; bt_source_enable(); CHECK(!s_speaks); s_leaving = 0; a2d(ESP_A2D_PROF_STATE_EVT, out); CHECK(s_speaks == 1); a2d(ESP_A2D_PROF_STATE_EVT, in); bt_source_disable(); known_forget(p1); }
     /* on and off while a phone is busy */
     uint8_t g[6]; CHECK(!known_add(p1, KNOWN_PHONE, "Mine", g));
     pthread_t t; bt_sink_enable("Tape Deck"); CHECK(!s_any); pthread_create(&t, NULL, hammer, NULL);

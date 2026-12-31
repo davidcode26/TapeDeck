@@ -12,6 +12,7 @@
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
 #include "audiofiles/tag_edit.h"
+#include "work/borrowed.h"
 #include "work/listener.h"
 #include "work/printer.h"
 #ifdef TD_SLICES
@@ -568,12 +569,14 @@ static bool prints(void)
 #if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(__APPLE__))
                       || slicer_work(print_on, &before)
 #endif
-                      || printer_work(print_on, &before)
+#endif
+                      || printer_work(print_on, &before)      /* on a board: only looks after those it got from the others */
+#ifndef TD_NO_PRINTS
 #if defined(TD_SLICES) && (!defined(ESP_PLATFORM) || defined(__APPLE__))
                       || slicer_work(print_on, &before)
 #endif
 #endif
-                      || listener_work(print_on, &before);
+                      || listener_work(print_on, &before) || borrowed_work(print_on, &before);
     power_work(false);
     return more;
 }

@@ -21,6 +21,10 @@
 #include "songid/song_id.h"
 #include "soundscapes/scape.h"
 #include "streamdb/flow.h"
+#ifdef WITH_DECODER
+#include "decoder/impl/esp_aac_dec.h"
+#include "play/aac_room.h"
+#endif
 
 #define CHECK(x) do { if (!(x)) { printf("EMULATOR TESTS FAILED %s:%d: %s\n", __FILE__, __LINE__, #x); fflush(stdout); abort(); } } while (0)
 #define D "/fat"
@@ -313,6 +317,55 @@ static void slices(void)
     puts("slices: ok");
 }
 
+#ifdef WITH_DECODER
+/* play/aac_room.h. bass.aac: 2 s of AAC+ v2 at 32 kbit/s, a tone of 60 Hz at 0.93 of full scale with a faint one of 9 kHz (made with the Mac's
+ * afconvert). Without the room a third of what the chip maker's decoder gave wasn't in it */
+static void bass(void)
+{
+    extern const uint8_t from[] asm("_binary_bass_aac_start"), to[] asm("_binary_bass_aac_end");
+    esp_aac_dec_cfg_t c = { .sample_rate = 24000, .channel = 1, .bits_per_sample = 16, .no_adts_header = true, .aac_plus_enable = true };
+    void *h;
+    static int16_t pcm[4096] __attribute__((aligned(16)));
+    CHECK(esp_aac_dec_open(&c, sizeof c, &h) == ESP_AUDIO_ERR_OK);
+    const double w = 2 * M_PI * 60 / 48000;
+    double s = 0, k = 0, all = 0;                            /* of 8000 samples, 10 whole waves, from the 48000th on */
+    float gain = 1;
+    uint32_t at = 0, n = 0;
+    for (const uint8_t *p = from; p + 7 < to;) {
+        const uint32_t len = (uint32_t)(p[3] & 3) << 11 | (uint32_t)p[4] << 3 | p[5] >> 5, head = p[1] & 1 ? 7 : 9;
+        esp_audio_dec_in_raw_t in = { .buffer = (uint8_t *)(uintptr_t)p + head, .len = len - head };
+        esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)pcm, .len = sizeof pcm };
+        esp_audio_dec_info_t i = { 0 };
+        aac_room_begin();
+        CHECK(esp_aac_dec_decode(h, &in, &out, &i) == ESP_AUDIO_ERR_OK && i.sample_rate == 48000 && i.channel == 2);
+        CHECK(aac_room_half());                              /* else the library no longer has these steps: see aac_room.h */
+        aac_room_fill(pcm, out.decoded_size / 4, 2, &gain);
+        for (uint32_t f = 0; f < out.decoded_size / 4; f++, at++) if (at >= 48000 && n < 8000) {
+            const double v = pcm[2 * f] / 32768.0;
+            s += v * sin(w * n); k += v * cos(w * n); all += v * v; n++;
+        }
+        p += len;
+    }
+    esp_aac_dec_close(h);
+    s *= 2.0 / n; k *= 2.0 / n;
+    const double tone = sqrt(s * s + k * k), rest = sqrt(fmax(0, all / n - tone * tone / 2));
+    printf("loud bass in AAC+: a tone like it was, %.3f, and %.3f of something else\n", tone, rest);
+    CHECK(n == 8000 && tone > .88 && tone < .98 && rest < .04);
+    /* louder than fits: turned down around it, nothing cut off, and back to all of it later */
+    gain = 1;
+    int top = 0, last = 0;
+    for (int b = 0; b < 12; b++) {
+        for (int f = 0; f < 2048; f++) pcm[2 * f] = pcm[2 * f + 1] = (int16_t)((b == 1 ? 22000 : 8000) * sin(w * (f + 2048 * b)));
+        aac_room_fill(pcm, 2048, 2, &gain);
+        last = 0;
+        for (int f = 0; f < 2048; f++) { const int v = abs(pcm[2 * f]); if (v > last) last = v; }
+        if (last > top) top = last;
+    }
+    CHECK(top <= 32000 && top > 31000 && gain == 1 && last > 15900 && last <= 16000);
+    puts("aac room: ok");
+}
+#endif
+
 void app_main(void)
 {
     wl_handle_t wl;
@@ -324,6 +377,9 @@ void app_main(void)
     soundscapes();
     audioprints();
     slices();
+#ifdef WITH_DECODER
+    bass();
+#endif
     vTaskDelay(pdMS_TO_TICKS(200));                          /* the two tasks that ran it are cleared away by the idle task */
     const size_t after = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
     printf("memory: %u bytes free before, %u after\n", (unsigned)before, (unsigned)after);

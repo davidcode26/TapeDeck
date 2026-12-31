@@ -14,7 +14,7 @@
 
 static const char *TAG = "slicer";
 #define PATH TD_ROOT "/slices.bin"
-#define LONG 720                                             /* blocks: an hour of a song at most */
+#define LONG SLICER_LONG
 
 static struct { bool tried, ok; long end; uint64_t *done; uint32_t dones, sorted, cap, next, made; uint16_t narrow, wide; uint8_t *a, *b; } p;
 
@@ -114,6 +114,37 @@ static bool have(uint64_t file, uint32_t were)
     return false;
 }
 
+static void begin(void) { if (!p.tried) { open_it(); p.sorted = p.dones; } }
+/* the ear may be reading the file just now: it has it for a moment at a time */
+static FILE *at_end(void)
+{
+    FILE *f = NULL;
+    for (int tries = 0; tries < 300 && !(f = fopen(PATH, "r+b")); tries++) usleep(100000);
+    if (!f || fseek(f, p.end, SEEK_SET)) { ESP_LOGE(TAG, "%s: it can't be written to", PATH); if (f) fclose(f); return NULL; }
+    return f;
+}
+/* false: the next one is written over what there is of this one */
+static bool append(FILE *f, uint64_t file, uint32_t ms, const uint8_t *a, const uint8_t *b, uint32_t n)
+{
+    if (fwrite(&file, 8, 1, f) != 1 || fwrite(&ms, 4, 1, f) != 1 || fwrite(&n, 4, 1, f) != 1 || fwrite(a, p.narrow, n, f) != n || fwrite(b, p.wide, n, f) != n) {
+        ESP_LOGE(TAG, "%s: it can't be written to", PATH);
+        return false;
+    }
+    p.end = ftell(f);
+    note(file);
+    return true;
+}
+bool slicer_has(uint64_t file) { begin(); return !p.ok || have(file, p.sorted); }        /* no file: none are wanted */
+void slicer_sizes(uint16_t *narrow, uint16_t *wide) { *narrow = p.narrow; *wide = p.wide; }
+bool slicer_add(uint64_t file, uint32_t ms, const uint8_t *narrow, const uint8_t *wide, uint32_t n)
+{
+    begin();
+    FILE *f = p.ok ? at_end() : NULL;
+    if (!f) return false;
+    const bool ok = append(f, file, ms, narrow, wide, n);
+    return !fclose(f) && ok;
+}
+
 bool slicer_work(bool (*on_fn)(void *), void *ctx)
 {
     lib_status_t st;
@@ -121,13 +152,14 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     uint32_t ms, id;
     library_status(&st);
     if (st.scanning) return false;
-    if (!p.tried) { open_it(); s_done = p.dones; p.sorted = p.dones; }
+    begin();
     if (!p.ok) return false;
     for (int k = 0; (id = library_next_file(p.next, &file, &ms)) != LIB_NONE; k++) {
         if (k == 256) return true;
         if (!have(file, p.sorted)) break;
         p.next = id + 1;
     }
+    s_done = library_files_between(0, id == LIB_NONE ? id : p.next);      /* the file also has songs of other decks, and some that are gone */
     if (id == LIB_NONE) {
         if (p.made) { ESP_LOGI(TAG, "all done: %u songs made now, %u in the file", (unsigned)p.made, (unsigned)p.dones); p.made = 0; }
         return false;
@@ -177,23 +209,15 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     }
     for (int i = 0; i < n; i++) if (runs[i]) pthread_join(task[i], NULL); else s_hand[i].e = RN_ERR_MEM;
 #endif
-    /* the ear may be reading the file just now: it has it for a moment at a time */
-    FILE *f = NULL;
-    for (int tries = 0; tries < 300 && !(f = fopen(PATH, "r+b")); tries++) usleep(100000);
-    if (!f || fseek(f, p.end, SEEK_SET)) { ESP_LOGE(TAG, "%s: it can't be written to", PATH); if (f) fclose(f); return false; }
+    FILE *f = at_end();
+    if (!f) return false;
     bool whole = true;                                       /* so far each was written, or can't be listened to: none is to be tried again */
     uint32_t wrote = 0;
     for (int i = 0; i < n; i++) {
         const hand_t *h = &s_hand[i];
         if (h->e == RN_STOPPED || h->e == RN_ERR_MEM) { whole = false; continue; }
         const uint32_t count = (uint32_t)h->n;               /* 0: it can't be listened to; not tried again */
-        if (fwrite(&h->file, 8, 1, f) != 1 || fwrite(&h->ms, 4, 1, f) != 1 || fwrite(&count, 4, 1, f) != 1 || fwrite(h->a, p.narrow, count, f) != count || fwrite(h->b, p.wide, count, f) != count) {
-            ESP_LOGE(TAG, "%s: it can't be written to", PATH);
-            fclose(f);                                       /* the next one is written over what there is of this one */
-            return false;
-        }
-        p.end = ftell(f);
-        note(h->file);
+        if (!append(f, h->file, h->ms, h->a, h->b, count)) { fclose(f); return false; }
         wrote++;
         if (whole) p.next = h->id + 1;
         if (++p.made % 50 == 0) ESP_LOGI(TAG, "%u songs made now, %u in the file; at library id %u", (unsigned)p.made, (unsigned)p.dones, (unsigned)h->id);
@@ -201,7 +225,7 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     fflush(f);
     fsync(fileno(f));                                      /* on a card the file's length is only written down then: without it a deck that was switched off began anew */
     fclose(f);
-    s_done = p.dones;
+    s_done = library_files_between(0, p.next);
     if (wrote) { s_made += wrote; s_ms += (uint32_t)((esp_timer_get_time() - t0) / 1000); }
     return true;
 }

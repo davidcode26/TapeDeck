@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "ui/ui_delete.h"
 #include "ui/ui_details.h"
 #include "ui/ui_parts.h"
@@ -20,7 +21,7 @@ static struct {
     td_delete_t what;
     uint32_t    id;
     void      (*done)(uint32_t id);
-} s;
+} s IN_PSRAM;
 
 static void on_answer(lv_event_t *e)
 {

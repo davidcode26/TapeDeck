@@ -14,6 +14,7 @@ bool near_board(void);                       /* this is one that can be added an
 #define NEAR_PAIR_S 120
 void     near_keep(void);                    /* sees to it that it is in the air, if it is to be. Starts Bluetooth */
 bool     near_due(void);                     /* near_keep() has something to do. Anybody's */
+bool near_wanted(void);                       /* Bluetooth has to stay up for it */
 void     near_pair(bool on);                 /* wants to: for two minutes */
 int      near_pair_s(void);                  /* so long still; 0: no */
 void     near_pair_code(char out[SHARE_CODE]);    /* for the QR code, after BOARD_QR. A new one each time */

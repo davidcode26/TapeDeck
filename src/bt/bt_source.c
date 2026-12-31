@@ -1,4 +1,5 @@
 #include "bt/bt_source.h"
+#include "app/called.h"
 #include "bt/bt_core.h"
 #include "bt/bt_known.h"
 #include "esp_td_pairing.h"
@@ -25,6 +26,7 @@ static const char *TAG = "bt_src";
 typedef enum { MS_IDLE, MS_CHECKING, MS_STARTING, MS_STARTED, MS_STOPPING } media_state_t;
 
 static bool            s_enabled, s_initialised, s_connected;
+static _Atomic bool    s_waits;          /* for the stack to be rid of what A2DP did before (a phone that is still being hung up on): it takes a new start only then */
 static volatile uint32_t s_trying;          /* ms, when it began to connect; 0: it doesn't */
 static _Atomic media_state_t s_media;
 #define USUAL_DELAY_MS 150
@@ -292,8 +294,14 @@ esp_err_t bt_source_send(const uint8_t *data, size_t len, uint16_t frames, uint3
 }
 
 /* ---- callbacks ---------------------------------------------------------------------- */
+static void start(void);
 static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
 {
+    if (ev == ESP_A2D_PROF_STATE_EVT) {
+        const bool again = p->a2d_prof_stat.init_state == ESP_A2D_DEINIT_SUCCESS && s_enabled && s_waits;
+        s_waits = false;
+        if (again) { start(); return; }
+    } else if (s_waits) return;                              /* about the time before */
     switch (ev) {
     case ESP_A2D_PROF_STATE_EVT:
         if (p->a2d_prof_stat.init_state == ESP_A2D_INIT_SUCCESS) {
@@ -443,17 +451,24 @@ static void gap_cb(esp_bt_gap_cb_event_t ev, esp_bt_gap_cb_param_t *p)
 }
 
 /* ---- public ------------------------------------------------------------------------ */
+static void start(void)
+{
+    s_waits = true;
+    bt_avrc_play_enable();                      /* AVRCP before A2DP, as the stack asks */
+    esp_a2d_register_callback(a2d_cb);
+    if (esp_a2d_source_init() == ESP_OK) s_waits = false;       /* endpoints + reconnect on PROF_STATE_EVT */
+    else ESP_LOGI(TAG, "the connection of before is still being ended: it starts after that");
+}
+
 esp_err_t bt_source_enable(void)
 {
     if (s_enabled) return ESP_OK;
     ESP_RETURN_ON_ERROR(bt_core_init(), TAG, "bt core");
-    esp_bt_gap_set_device_name("Tape Deck");
+    esp_bt_gap_set_device_name(deck_called());
     esp_bt_gap_register_callback(gap_cb);
     s_enabled = true;
     if (!s_initialised) {
-        bt_avrc_play_enable();                  /* AVRCP before A2DP, as the stack asks */
-        esp_a2d_register_callback(a2d_cb);
-        esp_a2d_source_init();                  /* endpoints + reconnect on PROF_STATE_EVT */
+        start();
         s_initialised = true;
     }
     /* A player, not a speaker: Audio/Video major class, "capturing" service. */

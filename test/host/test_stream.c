@@ -78,6 +78,7 @@ int esp_tls_conn_destroy(esp_tls_t *t) { s_open--; if (s_c.f) fclose(s_c.f); s_c
 int esp_tls_conn_new_async(const char *h, int n, int port, const esp_tls_cfg_t *c, esp_tls_t *t) { (void)h; (void)n; (void)t; CHECK(c->is_plain_tcp && port == 4533); return s_away ? -1 : 1; }
 esp_err_t esp_tls_get_conn_sockfd(esp_tls_t *t, int *fd) { (void)t; *fd = 3; return 0; }
 ssize_t esp_tls_get_bytes_avail(esp_tls_t *t) { (void)t; return 0; }
+int fake_getsockopt(int fd, int level, int what, void *v, socklen_t *n) { (void)fd; (void)level; (void)what; (void)n; *(int *)v = 0; return 0; }      /* the call is taken */
 int fake_getpeername(int fd, struct sockaddr *a, socklen_t *n) { (void)fd; (void)n; a->sa_family = AF_INET; ((struct sockaddr_in *)(void *)a)->sin_addr.s_addr = htonl(0xC0A80105); return 0; }
 static size_t may(void)                                /* so much has arrived */
 {

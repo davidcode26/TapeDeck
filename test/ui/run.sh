@@ -41,7 +41,7 @@ chmod +x "$OUT/cc"
 echo "== the deck's code"
 export OUT
 (cd "$ROOT/src" && ls ../components/songparts/src/record.c ../components/soundcategories/src/tags.c ../components/soundcategories/src/tags_data.c ../components/soundcategories/src/says.c ../components/soundcategories/src/clusters.c ../components/audioprints/src/print.c ../components/audioprints/src/rough.c ../components/streamdb/src/flow.c ../components/audiofiles/src/bigfile.c ui/*.c ui/fonts/*.c lib/*.c ../components/soundkit/src/effects.c ../components/audiofiles/src/pcm_conv.c ../components/audiofiles/src/chan_mix.c ../components/netkit/src/net_hold.c ../components/netkit/src/net_brain.c play/play_queue.c ../components/audiofiles/src/media_read.c play/media_scape.c ../components/soundscapes/src/scape.c ../components/soundscapes/src/surf.c ../components/soundscapes/src/rain.c ../components/soundscapes/src/brook.c ../components/soundscapes/src/synth.c ../components/soundscapes/src/scape_cover.c ../components/audiofiles/src/mp3_file.c \
-   app/zones.c app/disk.c ../components/musicweb/src/stations.c ../components/musicweb/src/air.c ../components/musicweb/src/lyrics_find.c ../components/musicweb/src/art_find.c ../components/songid/src/song_id.c ../components/webtext/src/webtext.c rec/rec_files.c ../components/audiofiles/src/wav_file.c ../components/audiofiles/src/flac_file.c ../components/audiofiles/src/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
+   app/zones.c app/disk.c ../components/musicweb/src/stations.c ../components/musicweb/src/air.c ../components/musicweb/src/hls.c ../components/musicweb/src/lyrics_find.c ../components/musicweb/src/art_find.c ../components/songid/src/song_id.c ../components/webtext/src/webtext.c rec/rec_files.c ../components/audiofiles/src/wav_file.c ../components/audiofiles/src/flac_file.c ../components/audiofiles/src/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 
 run() # test_$1.c, $2.c for what is called and not needed, and the objects
@@ -58,14 +58,23 @@ for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?
 GLIDE=glide; [ -z "${STORE:-}" ] || GLIDE=
 [ -z "$GLIDE" ] || (rc=0; run glide "" "$OUT/o/ui_glide.o" > "$OUT/run/glide.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/glide.rc") &
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
+AIR=air                                                                  # the radio on the search screen: the boards and the apps for the App Store. phone: where the sound goes and is recorded from: only the boards
+[ -n "${STORE:-}" ] || AIR="air phone"
+if :; then
+  mkdir -p "$OUT/o_air" "$OUT/o_phone"
+  for t in $AIR; do
+    [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH=-DTD_OUTS
+    (rc=0; { for f in ui ui_find; do "$OUT/cc" $WITH -c "$ROOT/src/ui/$f.c" -o "$OUT/o_$t/$f.o"; done && run $t stubs_pages $WITH "$OUT/o_$t"/*.o $(ls "$OUT"/o/*.o | grep -Ev '/(ui|ui_find)[.]o$'); } > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") &
+  done
+fi
 if [ "$(uname)" = Darwin ] && [ -z "${STORE:-}" ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
-  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/path_names.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
+  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/path_names.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$OUT/o/hls.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
      mkdir -p "$OUT/run/extras" && "$OUT/run/test_extras" "$OUT/run/extras" "$HERE/covers"; } > "$OUT/run/extras.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/extras.rc") &
   LAST=extras
 fi
 wait
 bad=0
-for t in $TESTS $GLIDE $PAGES ${LAST:-}; do
+for t in $TESTS $GLIDE $PAGES $AIR ${LAST:-}; do
   grep -v "songs (.* read, " "$OUT/run/$t.log" || true
   [ ! -f "$OUT/run/$t/fail.ppm" ] || mv "$OUT/run/$t/fail.ppm" "$OUT/pictures/fail_$t.ppm"
   [ "$(cat "$OUT/run/$t.rc")" = 0 ] || { grep -q "^$t: FAILED" "$OUT/run/$t.log" || echo "$t: FAILED, stopped early"; bad=1; }

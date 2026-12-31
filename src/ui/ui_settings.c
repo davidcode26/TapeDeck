@@ -6,6 +6,7 @@
 #include "work/slicer.h"
 #endif
 #include "ui/ui_about.h"
+#include "app/called.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include "ui/ui_history.h"
@@ -51,7 +52,7 @@ typedef struct {
 
 /* choices in display order; the value sent is values[i] */
 static const item_t k_items[] = {
-#ifdef TD_STORE                             /* only the library: nothing to record with, no radio, no music server, no history to look at */
+#ifdef TD_STORE                             /* only the library, with its radio: nothing to record with, no music server, no history to look at */
     { "SYNC", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
 #elif defined(TD_FEW_SETTINGS)              /* the boards: the group, Wi-Fi and the clock. What is played is always written down */
     { "CONNECTIONS", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
@@ -420,6 +421,19 @@ lv_obj_t *ui_settings_create(void)
     lv_obj_set_scroll_dir(s.list, LV_DIR_VER);
 
     int y = 10;
+    if (*deck_digits()) {                                    /* not an app */
+        char b[80];
+        dymo(s.list, y, "THIS TAPE DECK"); y += HEAD;
+        txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, deck_called());
+        y += 28;
+#ifdef TD_HEADLESS
+        snprintf(b, sizeof b, "http://tapedeck-%s.local/", deck_digits());
+#else
+        snprintf(b, sizeof b, "On the Wi-Fi and over Bluetooth");
+#endif
+        txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, b);
+        y += 44;
+    }
 #ifndef TD_NO_PRINTS
     dymo(s.list, y, "WORK ON THE LIBRARY"); y += HEAD;
     s_doing = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, "");

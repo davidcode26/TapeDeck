@@ -17,14 +17,17 @@ void      bt_sink_disable(void);
  * BT_PAIR_S, and even then TD_EVT_SINK_ASK asks about it: nothing of it is recorded or shown before the answer.
  * The window opens by itself while no phone is known. TD_EVT_SINK_PAIRING when it opens or closes. */
 #define BT_PAIR_S 120
-void      bt_sink_pair(bool on);
+void      bt_sink_pair(bool on);                    /* not while a phone is connected */
+void      bt_sink_pair_new(void);                   /* also then: that one is hung up on first, and so is one the deck is calling, should it answer */
 bool      bt_sink_pairing(void);
 void      bt_sink_answer(const uint8_t bda[6], bool yes);
-void      bt_sink_call(const uint8_t bda[6]);       /* connect to this phone, which the deck knows; NULL: the last one. Another is hung up on */
 void      bt_sink_forget(const uint8_t bda[6]);     /* hangs up, if it's the one */
 
 /* Ask the phone to (re)send metadata, e.g. after a manual "new track" split. */
 void      bt_sink_refresh_metadata(void);
+
+/* The deck's volume was changed here, 0..127: the phone's own slider follows. Not for what the phone asked for itself (TD_EVT_SINK_VOLUME) */
+void      bt_sink_volume(uint8_t v);
 
 /* Remote transport control of the phone, mapped from deck buttons. */
 void      bt_sink_remote_play_pause(void);

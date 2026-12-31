@@ -1,4 +1,5 @@
 #include "play/decoder.h"
+#include "play/aac_room.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_opus_dec.h"
 #include "decoder/impl/esp_mp3_dec.h"
@@ -98,6 +99,7 @@ static bool aac_open(decoder_t *d)
     c.channel = d->ch;
     c.bits_per_sample = 16;
     c.no_adts_header = true;
+    d->room = 1;
     return esp_aac_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
 }
 
@@ -299,6 +301,9 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
     for (int guard = 0; in.len && guard < 4; guard++) {
         esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)d->pcm, .len = (uint32_t)d->cap };
         esp_audio_dec_info_t info = { 0 };
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+        if (d->fmt == MF_M4A) aac_room_begin();
+#endif
         esp_audio_err_t rc = d->fmt == MF_M4A ? esp_aac_dec_decode(d->h, &in, &out, &info)
                            : d->fmt == MF_MP3 ? esp_mp3_dec_decode(d->h, &in, &out, &info)
                            : d->fmt == MF_ALAC ? esp_alac_dec_decode(d->h, &in, &out, &info)
@@ -313,6 +318,9 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         }
         if (rc != ESP_AUDIO_ERR_OK) return -1;
         uint8_t ch = info.channel ? info.channel : d->ch;
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+        if (d->fmt == MF_M4A && aac_room_half()) aac_room_fill(d->pcm, out.decoded_size / (2u * ch), ch, &d->room);
+#endif
         if (d->fmt == MF_M4A && info.sample_rate) d->rate = info.sample_rate;
         if (d->fmt == MF_ALAC && (d->bits != 16 || d->file_rate != d->rate)) return out.decoded_size ? give_deep(d, out.decoded_size, give, ctx) : 0;
         if (out.decoded_size) give(ctx, d->pcm, out.decoded_size / (2u * ch), ch);

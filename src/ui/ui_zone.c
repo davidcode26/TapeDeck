@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "ui/ui_zone.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -9,7 +10,7 @@
 #define ROW 60
 
 /* row 0: none; then the zones */
-static struct { lv_obj_t *over; up_list_t list; struct { lv_obj_t *name, *places, *time; } row[UL_ROWS]; } z;
+static struct { lv_obj_t *over; up_list_t list; struct { lv_obj_t *name, *places, *time; } row[UL_ROWS]; } z IN_PSRAM;
 
 static void on_back(lv_event_t *e) { (void)e; if (z.over) lv_obj_delete_async(z.over); z.over = NULL; }
 

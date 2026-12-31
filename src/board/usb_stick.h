@@ -8,3 +8,4 @@
 esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms);
 bool      usb_stick_there(void);
 void      usb_stick_again(void);            /* the port off and on: a stick that has stopped answering may come back */
+void      usb_stick_stalls(uint32_t *n, uint32_t *ms, uint32_t *lost);      /* how often it had stopped answering, how long the last time took, and how often it didn't come back by itself */

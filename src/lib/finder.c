@@ -78,8 +78,21 @@ static void value_name(int kind, const char *v, char *out, size_t cap)
     else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
     if (!*out && cap > 8) strcpy(out, kind == FK_ALBUM ? "No album" : "No name");
 }
+/* a folder's value is its path behind a FIND_BY; with a / at the end: what is in no folder of that one */
+static bool loose(const char *v) { const size_t n = strlen(v); return n && v[n - 1] == '/'; }
+static bool in_folder(const char *own, const char *v)        /* own: folder_of. v: behind the FIND_BY */
+{
+    const size_t n = strlen(v);
+    if (loose(v)) return strlen(own) == n - 1 && !strncmp(own, v, n - 1);
+    return !n || (!strncmp(own, v, n) && (!own[n] || own[n] == '/'));
+}
 void finder_name(const find_term_t *t, char *out, size_t cap)
 {
+    if (FIND_IS_FOLDER(t)) {
+        const char *z = strrchr(t->text, '/');
+        snprintf(out, cap, "%s", loose(t->text + 1) ? "Not in a folder" : z ? z + 1 : t->text + 1);
+        return;
+    }
     if (!t->text) {
         if (FIND_ORDERS(t->kind)) { snprintf(out, cap, "%s", KIND[t->kind].name); return; }
         snprintf(out, cap, "By %s", finder_kind(t->kind));
@@ -119,7 +132,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
             [FK_ALBUM] = "Songs that came out together, in their order", [FK_ARTIST] = "Whoever made the music: a singer, a band, a DJ",
             [FK_COPY] = "Songs you have more than once, with their files", [FK_DECADE] = "The time a song sounds like, whatever year it is from",
             [FK_FORMAT] = "The kind of file a song is in", [FK_GENRE] = "The kind of music, as the song's file is labeled",
-            [FK_GROUP] = "Songs that sound alike", [FK_INSTRUMENT] = "What you can hear being played", [FK_MOOD] = "The feeling that the music has",
+            [FK_GROUP] = "Songs that sound alike", [FK_INSTRUMENT] = "What you can hear being played", [FK_MOOD] = "The feeling that the music has", [FK_PATH] = "The folders that the files are in, as they are on the card",
             [FK_SOUND] = "What the music sounds like: warm, bright, noisy", [FK_STYLE] = "The kind of music, by how it sounds",
             [FK_TEMPO] = "How fast the beat is", [FK_VOICE] = "Who sings, or that nobody does", [FK_YEAR] = "The year it came out, as the song's file is labeled" };
         snprintf(out, cap, "%s", t->kind < FK_CHOICES && IS[t->kind] ? IS[t->kind] : "");
@@ -139,6 +152,11 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
         return;
     }
     const bool several = strchr(t->text, FIND_OR) != NULL;
+    if (FIND_IS_FOLDER(t)) {                                 /* the folder it is in: its own name is there already */
+        const char *z = strrchr(t->text, '/');
+        if (!loose(t->text + 1) && z) snprintf(out, cap, "In %.*s", (int)(z - t->text - 1), t->text + 1);
+        return;
+    }
     switch (t->kind) {
     case FK_DECADE:      snprintf(out, cap, "Sounds like what was in the charts then, whatever year it is from"); return;
     case FK_GROUP:       snprintf(out, cap, "Songs that sound alike"); return;
@@ -839,9 +857,17 @@ static void all_path(void *arg, uint32_t id, const char *path)
     const uint32_t p = all_at(a, id);
     if (p != LIB_NONE) a->c->in[p] |= search_path(search_path_own(path, a->f->root), a->v, a->in) != 0;
 }
+/* The folder a song is in, as finder_path has it: "Compilations/Summer"; "" for the library's own */
+static const char *folder_of(const finder_t *f, uint32_t p)
+{
+    const char *d = library_text(get(f->id, p), LIB_FOLDER), *z = strrchr(f->root, '/');
+    const size_t all = strlen(f->root), top = z ? (size_t)(z - f->root) : 0;
+    if ((!strncmp(d, f->root, all) && !strcmp(d + all, "/Library")) || (!strncmp(d, f->root, top) && !d[top])) return "";
+    return search_path_own(d, f->root);
+}
 static bool fill(finder_t *f, const find_term_t *t, col_t *c)
 {
-    char v[300];
+    char v[LIB_PATH_MAX + 2];
     const char *p = t->text;
     const bool sound = heard(t->kind);
     if (!(c->in = calloc(f->n + 1, 1))) return false;
@@ -855,11 +881,7 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
         const bool ok = c->like && (!f->fits || fits_look_read(f->fits, tag, n, take_tag, &to));
         if (none) { free(none); c->like = NULL; }
         if (!ok) { f->old = true; return false; }
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)                          /* a board has no model and listens to no song: Other is every song that none of the headings has, so a list divided by sound is all in Other and not empty */
-        if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = !c->in[i];
-#else
-        if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = get(f->row, i) != LIB_NONE && !c->in[i];
-#endif
+        if (t->other) for (uint32_t i = 0; i < f->n; i++) c->in[i] = !c->in[i];      /* Other: every song that fits none of the headings, also one nobody has listened to */
         return true;
     }
     if (t->kind == FK_YEAR) {
@@ -905,6 +927,7 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
         }
         case FK_PATH: {                                      /* from the card's root on: what that is called isn't theirs */
             char path[LIB_PATH_MAX], want[LIB_PATH_MAX];
+            if (*v == FIND_BY) { for (uint32_t i = 0; i < f->n; i++) c->in[i] |= in_folder(folder_of(f, i), v + 1); break; }      /* the folders are in memory */
             const bool in = *v && v[strlen(v) - 1] == '/';
             text_plain(want, sizeof want, v);
             if (!*want) break;
@@ -1143,12 +1166,96 @@ static year_t *years(finder_t *f, const uint8_t *in, uint32_t *count)
     *count = n;
     return y;
 }
+/* One layer of folders: those that m songs (their places) are in, below the first `in` letters of their paths, which are the same for all of them.
+ * They stand in the order in which the songs bring them, so nothing is sorted, and only this layer's are in memory. which: of each song the
+ * number of its folder, NO_FOLDER: it is in none here */
+typedef struct { const char *path; uint32_t end, hash, songs, first; } folder_t;       /* path up to end is the folder's */
+#define NO_FOLDER UINT32_MAX
+static folder_t *layer(const finder_t *f, const uint32_t *p, uint32_t m, size_t in, uint32_t *which, uint32_t *count)
+{
+    uint32_t n = 0, room = 32, cap = 64, *slot = calloc(cap, sizeof *slot);      /* number + 1 */
+    folder_t *d = malloc(room * sizeof *d);
+    const char *was = NULL;
+    bool ok = slot && d;
+    for (uint32_t i = 0; ok && i < m; i++) {
+        const char *own = folder_of(f, p[i]);
+        if (i && own == was) { which[i] = which[i - 1]; if (which[i] != NO_FOLDER) d[which[i]].songs++; continue; }      /* an album's songs are one after the other */
+        was = own;
+        const size_t from = in + (in && own[in] == '/'), len = strcspn(own + from, "/");
+        if (!len) { which[i] = NO_FOLDER; continue; }
+        uint32_t h = 2166136261u;
+        for (size_t k = 0; k < len; k++) h = (h ^ (uint8_t)own[from + k]) * 16777619u;
+        uint32_t j = h & (cap - 1);
+        while (slot[j]) {
+            const folder_t *x = &d[slot[j] - 1];
+            if (x->hash == h && x->end == from + len && !strncmp(x->path + from, own + from, len)) break;
+            j = (j + 1) & (cap - 1);
+        }
+        if (slot[j]) { which[i] = slot[j] - 1; d[which[i]].songs++; continue; }
+        if (n == room) {
+            folder_t *more = realloc(d, room * 2 * sizeof *d);
+            uint32_t *wide = more ? calloc(cap * 2, sizeof *wide) : NULL;
+            if (more) d = more;
+            if (!(ok = wide != NULL)) break;
+            free(slot);
+            slot = wide; room *= 2; cap *= 2;
+            for (uint32_t k = 0; k < n; k++) { uint32_t q = d[k].hash & (cap - 1); while (slot[q]) q = (q + 1) & (cap - 1); slot[q] = k + 1; }
+            for (j = h & (cap - 1); slot[j];) j = (j + 1) & (cap - 1);
+        }
+        d[n] = (folder_t){ own, (uint32_t)(from + len), h, 1, p[i] };
+        which[i] = n++;
+        slot[j] = n;
+    }
+    free(slot);
+    if (!ok) { free(d); return NULL; }
+    *count = n;
+    return d;
+}
+/* the places of what these terms let through, the best first, and how much of their paths is the innermost folder among the terms */
+static uint32_t *foldered(finder_t *f, const find_term_t *t, int n, const set_t *s, uint32_t *m, size_t *in)
+{
+    *in = 0;
+    for (int i = 0; i < n; i++) if (FIND_IS_FOLDER(&t[i]) && !t[i].other && !strchr(t[i].text, FIND_OR)) {
+        const size_t len = strlen(t[i].text + 1) - loose(t[i].text + 1);
+        if (len > *in) *in = len;
+    }
+    sort_t *o = sorted(f, s, m);
+    uint32_t *p = o ? malloc((*m + 1) * sizeof *p) : NULL;
+    for (uint32_t i = 0; p && i < *m; i++) p[i] = o[i].i;
+    free(o);
+    return p;
+}
+static find_head_t *folders(finder_t *f, const find_term_t *t, int n, const set_t *s, uint32_t *count)
+{
+    uint32_t m, e = 0, k = 0, others = 0, first = LIB_NONE;
+    size_t in;
+    uint32_t *p = foldered(f, t, n, s, &m, &in), *which = p ? malloc((m + 1) * sizeof *which) : NULL;
+    folder_t *d = which ? layer(f, p, m, in, which, &e) : NULL;
+    find_head_t *h = d ? calloc(e + 1, sizeof *h) : NULL;
+    for (uint32_t i = 0; h && i < e; i++) {
+        char *v = malloc(d[i].end + 2);
+        if (!v) continue;
+        snprintf(v, d[i].end + 2, "%c%s", FIND_BY, d[i].path);
+        h[k++] = (find_head_t){ { FK_PATH, false, v }, get(f->id, d[i].first), d[i].songs, 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+    }
+    for (uint32_t i = 0; h && i < m; i++) if (which[i] == NO_FOLDER && !others++) first = p[i];
+    char *v = others ? malloc(in + 3) : NULL;                /* those beside the folders, last */
+    if (v) {
+        const char *own = folder_of(f, first);
+        snprintf(v, in + 3, "%c%.*s/", FIND_BY, (int)in, own);
+        h[k++] = (find_head_t){ { FK_PATH, false, v }, get(f->id, first), others, 0, { LIB_NONE, LIB_NONE, LIB_NONE, LIB_NONE } };
+    }
+    *count = k;
+    free(d); free(which); free(p);
+    return h;
+}
 static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, bool inner, uint32_t *count)
 {
     set_t s;
     *count = 0;
     if (!through(f, t, n, &s)) return NULL;
     if (by == FK_ARTIST || by == FK_ALBUM) { find_head_t *h = crowds(f, t, n, by, &s, count); set_drop(&s); return h; }
+    if (by == FK_PATH) { find_head_t *h = folders(f, t, n, &s, count); set_drop(&s); return h; }
     uint32_t all = 0, most = 0, e = 0;
     for (uint32_t i = 0; i < f->n; i++) all += s.in[i];
     const uint32_t enough = by == FK_FORMAT || by == FK_COPY || by == FK_YEAR || by == FK_GROUP ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
@@ -1274,6 +1381,7 @@ int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
     for (uint32_t i = 0; i < n; i++) {
         const find_term_t *t = &h[i].term;
         if (!t->text) continue;
+        if (FIND_IS_FOLDER(t)) { if (in_folder(folder_of(f, p), t->text + 1)) return (int)i; continue; }
         if (t->kind == FK_ARTIST || t->kind == FK_ALBUM || t->kind == FK_COPY) {       /* there can be thousands of these: by the name */
             bool is = false;
             char v[600];
@@ -1296,6 +1404,7 @@ int finder_under(finder_t *f, const find_head_t *h, uint32_t n, uint32_t song)
 typedef struct { finder_t *f; uint8_t *had; uint32_t *out, n; bool whole; } order_t;       /* whole: an album was asked for, or the list is divided by them, and they play as they are on the record */
 bool finder_finer(const find_term_t *t)
 {
+    if (t->kind == FK_PATH) return !t->text || (FIND_IS_FOLDER(t) && !t->other && !strchr(t->text, FIND_OR) && !loose(t->text + 1));
     if (!heard(t->kind) || t->kind == FK_GROUP || t->other || (t->text && strchr(t->text, FIND_OR))) return false;
     const size_t skip = strlen(KIND[t->kind].name);
     for (int k = 0; k < TAGS; k++) {
@@ -1307,10 +1416,43 @@ bool finder_finer(const find_term_t *t)
 }
 find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count) { return heads(f, t, n, by, false, count); }
 find_head_t *finder_inner(finder_t *f, const find_term_t *t, int n, uint32_t *count) { return heads(f, t, n, (find_kind_t)t[n - 1].kind, true, count); }
-bool finder_worth(const find_head_t *h, uint32_t n) { return n > 1 || (n && !h[0].term.other); }
+bool finder_worth(const find_head_t *h, uint32_t n) { return n > 1 || (n && !h[0].term.other && !(FIND_IS_FOLDER(&h[0].term) && loose(h[0].term.text + 1))); }
+static void give(order_t *o, uint32_t p) { if (!o->had[p]) { o->had[p] = 1; o->out[o->n++] = get(o->f->id, p); } }
+/* All in a folder, or in all of them, as the headings show it: out of one search, instead of one for each folder */
+static bool branch(order_t *o, uint32_t *p, uint32_t m, size_t in)
+{
+    uint32_t n = 0, *which = malloc((m + 1) * sizeof *which), *list = malloc((m + 1) * sizeof *list), *from = NULL;
+    folder_t *d = which && list ? layer(o->f, p, m, in, which, &n) : NULL;
+    bool ok = d && (from = calloc(n + 2, sizeof *from));
+    if (ok) {                                                /* each folder's songs beside each other, in the order they were in; the loose ones behind them */
+        for (uint32_t i = 0; i < m; i++) { if (which[i] == NO_FOLDER) which[i] = n; from[which[i] + 1]++; }
+        for (uint32_t k = 0; k <= n; k++) from[k + 1] += from[k];
+        for (uint32_t i = 0; i < m; i++) list[from[which[i]]++] = p[i];
+        memcpy(p, list, m * sizeof *p);
+    }
+    free(from); free(list); free(which);
+    uint32_t at = 0;
+    for (uint32_t k = 0; ok && k < n; k++) { ok = on(o->f) && branch(o, p + at, d[k].songs, d[k].end); at += ok ? d[k].songs : 0; }
+    for (; ok && at < m; at++) give(o, p[at]);
+    free(d);
+    return ok;
+}
+static bool by_folder(order_t *o, const find_term_t *t, int n)
+{
+    set_t s;
+    uint32_t m;
+    size_t in;
+    if (!through(o->f, t, n, &s)) return false;
+    uint32_t *p = foldered(o->f, t, n, &s, &m, &in);
+    set_drop(&s);
+    const bool ok = p && branch(o, p, m, in);
+    free(p);
+    return ok;
+}
 static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left);
 static bool inside(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left)       /* a heading: the finer ones in it first, as they are shown */
 {
+    if (!left && !o->whole && FIND_IS_FOLDER(&t[n - 1])) return by_folder(o, t, n);
     if (n < FIND_TERMS * 2 && finder_finer(&t[n - 1])) {
         uint32_t m;
         find_head_t *h = finder_inner(o->f, t, n, &m);
@@ -1326,7 +1468,6 @@ static bool inside(order_t *o, find_term_t *t, int n, const find_kind_t *by, int
  * What walk does for each, out of one search. *done: this is it */
 typedef struct { uint8_t *is; uint32_t *list, *own; } room_t;
 static int by_number(const void *a, const void *b) { const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
-static void give(order_t *o, uint32_t p) { if (!o->had[p]) { o->had[p] = 1; o->out[o->n++] = get(o->f->id, p); } }
 static void give_album(order_t *o, uint32_t g, const uint8_t *in)
 {
     for (uint32_t i = 0; i < o->f->album[g].count; i++) { const uint32_t p = get(o->f->on_album, o->f->album[g].first + i); if (o->whole || in[p]) give(o, p); }
@@ -1400,6 +1541,7 @@ static bool walk(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
         return ids != NULL;
     }
     if (*by == FK_COPY || n >= FIND_TERMS * 2) return walk(o, t, n, by + 1, left - 1);
+    if (*by == FK_PATH && left == 1 && !o->whole) return by_folder(o, t, n);
     bool done;
     if (!many(o, t, n, by, left, &done)) return false;
     if (done) return true;
@@ -1773,6 +1915,18 @@ bool finder_known(finder_t *f, uint32_t song)
     uint8_t *rec = sounds_look_get(f->sounds, library_song_key(song), TAG_MODEL);
     free(rec);
     return rec != NULL;
+}
+bool finder_known_any(finder_t *f, const find_term_t *who)
+{
+    if (!who->text || (who->kind != FK_ARTIST && who->kind != FK_ALBUM)) return false;
+    const bool a = who->kind == FK_ARTIST;
+    const uint32_t is = a ? artist_who(f, who->text) : 0;
+    for (uint32_t g = 0; g < (a ? f->artists : f->albums); g++) {
+        if (!(a ? artist_is(f, g, who->text, is) : album_is(f, g, who->text))) continue;
+        const lib_group_t *l = a ? &f->artist[g] : &f->album[g];
+        for (uint32_t i = 0; i < l->count; i++) if (finder_known(f, get(f->id, a ? l->first + i : get(f->on_album, l->first + i)))) return true;
+    }
+    return false;
 }
 uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most)
 {

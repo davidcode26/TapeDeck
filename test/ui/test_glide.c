@@ -38,10 +38,26 @@ static void rest(void) { for (int i = 0; i < 600; i++) s_y[i] = (float)lv_obj_ge
 static void at(int y)  { lv_obj_scroll_to_y(s_list, y, LV_ANIM_OFF); run(50); rest(); s_ends = 0; }
 static int where(void) { return lv_obj_get_scroll_y(s_list); }
 
+/* the page of the board without a screen: what the finger did comes later and all at once, each point with its time */
+static struct { int x, y; bool down; uint32_t t; } s_late[16];
+static int s_lates, s_lately;
+static bool s_page;
+static lv_indev_read_cb_t s_real;
+static void late(lv_indev_t *i, lv_indev_data_t *d)
+{
+    static int x, y; static bool on;
+    if (!s_page) { s_real(i, d); return; }
+    if (s_lately < s_lates) { x = s_late[s_lately].x; y = s_late[s_lately].y; on = s_late[s_lately].down; d->timestamp = s_late[s_lately].t; d->continue_reading = ++s_lately < s_lates; }
+    d->point.x = x; d->point.y = y; d->state = on ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+static void came(int x, int y, bool on, uint32_t t) { if (s_lately == s_lates) s_lately = s_lates = 0; s_late[s_lates].x = x; s_late[s_lates].y = y; s_late[s_lates].down = on; s_late[s_lates++].t = t; }
+
 int main(void)
 {
     NEED(board_display_start() == ESP_OK);
     s_w = 480; s_h = 1000;                                  /* only for the finger: nothing is looked at */
+    s_real = lv_indev_get_read_cb(lv_indev_get_next(NULL));
+    lv_indev_set_read_cb(lv_indev_get_next(NULL), late);
     ui_glide_start(lv_indev_get_next(NULL));
     lv_timer_set_period(lv_indev_get_read_timer(lv_indev_get_next(NULL)), 10);      /* as in the apps */
     lv_obj_t *scr = lv_screen_active();
@@ -102,6 +118,18 @@ int main(void)
     at(654 + by); down(100, 100); drag(100, 377, 100); s_down = false; run(10); rest(); far();
     least = 0; for (int i = 0; i < 600; i++) least = fminf(least, s_y[i]);
     printf(", over the end by %.0f\n", (double)-least); OK(where() == 0 && fabsf(least + 49) < 9);        /* the farthest may be between two pictures */
+    /* the same flick over the Wi-Fi: first it is put down, and 200 ms later all the rest is there. As far; and one that rested throws nothing */
+    s_page = true;
+    for (int rests = 0; rests < 2; rests++) {
+        at(5000);
+        const uint32_t t = lv_tick_get();
+        came(100, 450, true, t); run(200);
+        for (int k = 1; k <= 10; k++) came(100, 450 - 138 * k / 10, true, t + 10 * (uint32_t)k);
+        came(100, 312, false, t + (rests ? 190 : 100)); run(40);
+        far(); printf("late and all at once%s: went %d\n", rests ? ", after a rest" : "", where() - 5000);
+        OK(rests ? abs(where() - 5138) < 12 : abs(where() - 5000 - 138 - 684) < 50);
+    }
+    s_page = false;
     lv_timer_set_period(turns, 10);
 
     /* the program scrolls it: that counts. And it may go while it coasts */

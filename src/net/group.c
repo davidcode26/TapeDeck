@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "net/group.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -55,7 +56,7 @@ static const char *TAG = "group";
 static SemaphoreHandle_t s_lock;             /* everything down to s_fetched */
 static char          s_root[128];
 static uint8_t       s_key[SEAL_KEY];
-static group_info_t  s_info;                 /* without state and ago_s */
+static group_info_t  s_info IN_PSRAM;                 /* without state and ago_s */
 static bool          s_trouble;
 static int64_t       s_fetched;              /* us; 0: not yet */
 
@@ -472,7 +473,7 @@ static void on_net(bool up, void *arg)
 static void ask_task(void *arg)
 {
     (void)arg;
-    static group_peer_t peer[GROUP_MOST];    /* this task's */
+    static group_peer_t peer[GROUP_MOST] IN_PSRAM;    /* this task's */
     int again = 0;                           /* looked again so often for a music server that opens only now that we are here */
     uint32_t told = UINT32_MAX;              /* own() when the others heard of it */
     uint32_t written = UINT32_MAX;           /* own() when it was last written down */

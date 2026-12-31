@@ -143,13 +143,44 @@ static fetch_t song(air_t *a, const char *url, const air_to_t *to, bool (*go_on)
     return FETCH_OK;
 }
 
+/* "http://h/pieces255": a station cut in pieces of 3 s. Its list names a list, that the five newest; of 9 pieces one isn't there, of 11 one breaks off */
+static atomic_int s_lists, s_masters, s_bad_pieces, s_quiet;
+static fetch_t pieces(air_t *a, const char *url, const air_to_t *to, bool (*go_on)(void *), void *arg)
+{
+    snprintf(a->url, sizeof a->url, "%s", url);
+    if (to->frame) { a->hls = true; return FETCH_CANT_PLAY; }
+    CHECK(to->body && to->file);
+    char b[2000]; int n = 0;
+    if (strstr(url, "/pieces")) { s_masters++; n = snprintf(b, sizeof b, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\nlive/list.m3u8\n"); }
+    else if (strstr(url, "/live/list.m3u8")) {
+        static int64_t t0; if (!t0) t0 = esp_timer_get_time();
+        const int first = 100 + (s_quiet ? 0 : (int)((esp_timer_get_time() - t0) / 3000000));
+        s_lists++;
+        n = snprintf(b, sizeof b, "#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXT-X-MEDIA-SEQUENCE:%d\n", first);
+        for (int i = 0; i < 5; i++) n += snprintf(b + n, sizeof b - (size_t)n, "#EXTINF:3.0,Artist 255 - Song %d length=\"00:03:00\"\n../p%d.mp3\n", (first + i) / 8 % 5, first + i);
+    }
+    if (n) { to->body(to->ctx, (const uint8_t *)b, (size_t)n); return FETCH_OK; }
+    int no; CHECK(sscanf(url, "http://h/p%d.mp3", &no) == 1);
+    if (s_bad_pieces && no % 9 == 0) return FETCH_REFUSED;
+    for (int i = 0; i < 115; i++) {
+        uint8_t fr[418] = { 0xFF, 0xFB, 0x90, 0 };
+        if (!go_on(arg)) return FETCH_STOPPED;
+        if (s_bad_pieces && no % 11 == 0 && i == 60) return FETCH_NO_ANSWER;
+        const uint32_t id = (uint32_t)no * 115 + (uint32_t)i; memcpy(fr + 100, &id, 4);
+        to->body(to->ctx, fr, 200); to->body(to->ctx, fr + 200, 217);
+    }
+    return FETCH_OK;
+}
+
 /* "good7": plays for ever; "cut7": 300 frames at a time; "no": no answer; "gone": refused; "odd": can't be played */
 fetch_t fetch(air_t *a, const char *url, const air_to_t *to, bool home, bool (*go_on)(void *), void *arg)
 {
     s_fetches++;
     a->frames = 0;
     if (!strncmp(url, "song ", 5)) return song(a, url, to, go_on, arg);
-    CHECK(home);                                       /* these have no id: written by hand */
+    CHECK(home);
+    if (strstr(url, "//h/")) return pieces(a, url, to, go_on, arg);
+                                                       /* these have no id: written by hand */
     a->frames = 0;
     usleep((useconds_t)(rand() % 300));
     if (!go_on(arg)) return FETCH_STOPPED;
@@ -176,6 +207,7 @@ static atomic_int s_ahead;                             /* only the player may as
 static atomic_int s_halfway, s_timed;                   /* songs without their length, as they were on already; and with it */
 static atomic_int s_now, s_got, s_songs, s_wrong;       /* the tag that is tuned in, 0: none or changing */
 static atomic_bool s_stop, s_hold;
+static atomic_uint s_piece; static atomic_int s_gaps, s_twice;      /* the last frame of a piece, and what was wrong with its number */
 static void *player(void *x)
 {
     (void)x;
@@ -187,8 +219,9 @@ static void *player(void *x)
         const uint32_t ahead = radio_ahead_ms();
         CHECK(ahead < 60000); s_ahead = (int)ahead;
         const bool same = was && was == s_now;
-        if (g == RADIO_FRAME) { CHECK(n == 417 && f.rate == 44100); s_got++; if (same && b[0] != was) s_wrong++; }
-        else if (g == RADIO_SONG) { int k = 0, no = -1; s_songs++; sscanf(s.title, "Song %d", &no); CHECK(s.ms == 180000 || (!s.ms && !no)); if (!s.ms) s_halfway++; else s_timed++; if (same && (sscanf(s.artist, "Artist %d", &k) != 1 || k != was)) s_wrong++; }
+        if (g == RADIO_FRAME) { CHECK(n == 417 && f.rate == 44100); s_got++; if (same && b[0] != was) s_wrong++;
+            if (b[0] == 0xFF) { uint32_t id; memcpy(&id, b + 100, 4); if (s_piece && id <= s_piece) s_twice++; else if (s_piece && id != s_piece + 1) s_gaps++; s_piece = id; } }
+        else if (g == RADIO_SONG) { int k = 0, no = -1; s_songs++; sscanf(s.title, "Song %d", &no); CHECK(s.ms == 180000 || (!s.ms && (!no || strstr(s.artist, "255")))); if (!s.ms) s_halfway++; else s_timed++; if (same && (sscanf(s.artist, "Artist %d", &k) != 1 || k != was)) s_wrong++; }
         else usleep(100);
     }
     return NULL;
@@ -201,7 +234,7 @@ static bool again(void)    { return radio_state() == RADIO_AGAIN; }
 static bool joining(void)  { return radio_state() == RADIO_JOINING; }
 static bool let_go(void)   { return !awake_held() && !net_wanted().need; }
 static bool frames(void)   { return s_got > 1000; }
-static void tune(const char *url) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S %s", url); snprintf(s.url, sizeof s.url, "%s", url); s_now = 0; radio_tune(&s); s_now = !strncmp(url, "good", 4) ? atoi(url + 4) : !strncmp(url, "cut", 3) ? atoi(url + 3) : 0; }
+static void tune(const char *url) { station_t s = { 0 }; snprintf(s.name, sizeof s.name, "S %s", url); snprintf(s.url, sizeof s.url, "%s", url); s_now = 0; radio_tune(&s); s_now = !strncmp(url, "good", 4) ? atoi(url + 4) : !strncmp(url, "cut", 3) ? atoi(url + 3) : strstr(url, "pieces255") ? 255 : 0; }
 static void off(void) { s_now = 0; radio_off(); }
 
 /* what comes out until the end of a song: the first frame, how many, and that none is missing */
@@ -292,13 +325,17 @@ int main(void)
     for (int i = 0; i < 3; i++) { s_fetches = 0; tune(bad[i].url); CHECK(until(is_off) && radio_trouble() == bad[i].t && s_fetches == bad[i].tries); off(); CHECK(radio_trouble() == bad[i].t && until(let_go)); }
     /* it breaks off, and comes back by itself */
     s_got = 0; tune("cut9"); CHECK(until(is_on) && until(again) && until(is_on) && until(frames)); off(); CHECK(until(let_go));
+    /* cut in pieces: each once and in order; with pieces missing there are gaps, and none comes twice; with no new ones it is lost, and is there again */
+    s_got = 0; tune("http://h/pieces255"); CHECK(until(is_on) && until(frames)); s_got = 0; CHECK(until(frames) && !s_gaps && !s_twice && s_masters == 1 && s_lists > 2);
+    s_bad_pieces = 1; for (int i = 0; i < 4; i++) { s_got = 0; CHECK(until(frames)); } CHECK(s_gaps && !s_twice); s_bad_pieces = 0;
+    s_quiet = 1; CHECK(until(again)); s_quiet = 0; s_piece = 0; CHECK(until(is_on)); off(); CHECK(until(let_go)); s_piece = 0;
     /* the Wi-Fi: switched off; out of reach for a while; gone while it plays */
     s_wifi = false; tune("good3"); CHECK(until(is_off) && radio_trouble() == RADIO_NO_WIFI); s_wifi = true;
     s_joined = false; tune("good3"); CHECK(until(joining)); usleep(20000); CHECK(joining()); s_joined = true; s_news++; CHECK(until(is_on)); off(); CHECK(until(let_go));
     /* the dial, turned as fast as it goes */
-    static const char *const any[] = { "good1", "good2", "cut3", "good4", "gone", "no", "cut5", "odd" };
+    static const char *const any[] = { "good1", "good2", "cut3", "good4", "gone", "no", "cut5", "odd", "http://h/pieces255" };
     for (int i = 0; i < 3000; i++) {
-        if (rand() % 4) tune(any[rand() % 8]); else { off(); CHECK(is_off()); }
+        if (rand() % 4) tune(any[rand() % 9]); else { off(); CHECK(is_off()); }
         if (rand() % 3 == 0) usleep((useconds_t)(rand() % 3000));
     }
     tune("good6"); s_got = 0; CHECK(until(is_on) && until(frames)); off(); CHECK(is_off() && until(let_go));

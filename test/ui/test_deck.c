@@ -108,7 +108,8 @@ static lv_color_t light(int x) { return pixel(x, KEYS + 7); }
 static bool red(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green < 100; }
 static bool green(int x) { const lv_color_t c = light(x); return c.green > 200 && c.red < 100; }
 static bool amber(int x) { const lv_color_t c = light(x); return c.red > 220 && c.green > 150; }
-static bool dark_all(void) { return !red(REC) && !green(PLAY) && !amber(REW) && !amber(FF) && !amber(PAUSE); }
+static bool blue(int x) { const lv_color_t c = light(x); return c.blue > 220 && c.red < 100; }
+static bool dark_all(void) { return !red(REC) && !blue(REC) && !green(PLAY) && !amber(REW) && !amber(FF) && !amber(PAUSE); }
 /* seen on and off within a second */
 static bool blinks(bool (*f)(int), int x) { int on = 0; for (int i = 0; i < 8; i++) { run(125); on += f(x); } return on > 1 && on < 7; }
 static bool steady(bool (*f)(int), int x) { int on = 0; for (int i = 0; i < 8; i++) { run(125); on += f(x); } return on == 8; }
@@ -117,7 +118,7 @@ static void key_lights(void)
 {
     s_cfg.rec_source = REC_SRC_PHONE; ui_settings_changed();
     state(DECK_STOPPED, TD_PLAY_STOPPED); run(600); OK(dark_all());
-    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); OK(blinks(red, REC) && !green(PLAY) && !amber(PAUSE));
+    state(DECK_REC_STANDBY, TD_PLAY_STOPPED); OK(blinks(blue, REC) && !red(REC) && !green(PLAY) && !amber(PAUSE));      /* no phone is connected yet */
     state(DECK_RECORDING, TD_PLAY_STOPPED); OK(steady(red, REC) && !green(PLAY) && !amber(PAUSE)); shot("keys_recording"); OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE));
     state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused"); OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE));
     state(DECK_PLAYING, TD_PLAY_PLAYING); OK(steady(green, PLAY) && !red(REC) && !amber(PAUSE));
@@ -482,7 +483,7 @@ static void in_the_room(void)
         lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n[00:11.00]Two in the room\n[00:20.00]Three in the room\n"), &r));
         ui_pop_words(&r, "Paper Lanterns", "Juniper Heights", 9000, true); run(300); OK(sees("One in the room") && sees("Paper Lanterns") && sees("Juniper Heights") && lv_screen_active() == under); shot("near_window"); run(2500); shot("near_window_later");
         { extern int s_ear; s_ear = 1; if (i) ui_pop_words_over(); else tap(UI_UP_W - 30, s_h - 52 - 224 + 17); run(300); OK(s_ear == i); s_ear = 0; }       /* by hand: the ear stops, too */
-        OK(!sees("in the room") && !sees("Paper Lanterns") && lv_screen_active() == under && sees("NEW FILTER"));
+        OK(!sees("in the room") && !sees("Paper Lanterns") && lv_screen_active() == under && sees("FILTER"));
     }
     { lyrics_t r; NEED(lyrics_parse(strdup("[00:01.00]One in the room\n"), &r)); ui_pop_words(&r, "Paper Lanterns", "", 9000, false); run(300); OK(!sees("in the room")); }      /* closed by hand it stays closed */
     ui_show_deck_anim(); run(700);

@@ -49,6 +49,10 @@
 #include "work/listener.h"
 #include "bt/bt_mic.h"
 #include "app/rec_lamp.h"
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#include "ui/ui_taping.h"
+#include "ui/ui_speakers.h"
+#endif
 #include "board/board.h"
 #include "esp_log.h"
 #include "esp_app_desc.h"
@@ -173,7 +177,7 @@ static void play_to(output_t out)
     usb_spk_volume(volume_get(&s_vol_usb));
     spk_out_select(out == OUT_BOARD);
     usb_spk_select(out == OUT_USB);
-    if (out == OUT_BT) return;
+    if (out == OUT_BT) { bt_source_enable(); return; }
     bt_source_disconnect();
     if (out == OUT_BOARD || usb_spk_ready()) speaker_ready(out == OUT_USB ? s_usb.name : k_here.name);
     else ui_set_speaker(s_usb.name, false);
@@ -271,11 +275,6 @@ static void say_if_waiting(void)
 
 static void tune(const station_t *s)
 {
-#ifdef TD_STORE                             /* Siri may still know a station that another version saved */
-    (void)s;
-    ui_flash("This version has no radio");
-    return;
-#endif
 #ifdef TD_NO_RADIO                          /* the boards (src/CMakeLists.txt): most stations want https, which they don't have */
     (void)s;
     ui_flash("This deck has no internet radio");
@@ -304,6 +303,11 @@ static void next_station(int by)
     tune(&s);
 }
 
+#ifdef TD_NET                               /* the apps: a phone has the internet without Wi-Fi, too */
+#define RADIO_OFFLINE "No internet: the radio needs it"
+#else
+#define RADIO_OFFLINE "No Wi-Fi: the radio needs it"
+#endif
 static void radio_event(void)
 {
     if (radio_is_song()) { ui_radio_changed(); return; }       /* the player sees to those */
@@ -314,7 +318,7 @@ static void radio_event(void)
     if (rs == RADIO_ON && !s_told) { s_told = true; dir_listening(&s); }
     if (rs == RADIO_OFF && why) {
         end_radio_tape();                  /* what was recorded is kept */
-        static const char *const say[] = { [RADIO_NO_WIFI] = "No Wi-Fi: the radio needs it", [RADIO_NO_ANSWER] = "The station doesn't answer", [RADIO_REFUSED] = "The station isn't there any more",
+        static const char *const say[] = { [RADIO_NO_WIFI] = RADIO_OFFLINE, [RADIO_NO_ANSWER] = "The station doesn't answer", [RADIO_REFUSED] = "The station isn't there any more",
                                            [RADIO_CANT_PLAY] = "The deck can't play this station's sound", [RADIO_NO_MEMORY] = "Not enough memory for the radio" };
         ui_flash(say[why]);
     }
@@ -400,7 +404,7 @@ static uint32_t s_rest = LIB_NONE, s_rest_told = LIB_NONE;     /* the song on th
 #endif
 static void play_resume(void)
 {
-#if !defined(TD_STORE) && !defined(TD_NO_RADIO)         /* no radio there, whatever another version left */
+#ifndef TD_NO_RADIO
     static station_t st IN_PSRAM;
     if (app_station_get(&st)) { tune(&st); return; }
 #endif
@@ -456,7 +460,7 @@ static void keep_volume(const vol_of_t *of, uint8_t v)
 #endif
 }
 
-static void change_volume(int delta)
+static void change_volume(int delta, bool by_phone)
 {
     const vol_of_t *of = listening();
     if (!of) { ui_flash("No speaker is connected"); return; }
@@ -468,6 +472,7 @@ static void change_volume(int delta)
     else spk_out_volume((uint8_t)v);
     keep_volume(of, (uint8_t)v);
     ui_set_volume((uint8_t)v);
+    if (!by_phone && is_rec_state(app_state_get())) bt_sink_volume((uint8_t)v);
 }
 bool app_heard_here(void) { return is_rec_state(app_state_get()) && monitor_on() != MON_OFF; }
 int app_volume(void) { const vol_of_t *of = listening(); return of ? (int)volume_get(of) : -1; }
@@ -815,7 +820,7 @@ static void room_over(void)
 
 static void words_came(void)
 {
-    static char path[LIB_BESIDE];                           /* this task's */
+    static char path[LIB_BESIDE] IN_PSRAM;                           /* this task's */
     char *text;
     words_state_t st = words_take(path, sizeof path, &text);
     if (st == WORDS_IDLE) return;
@@ -1015,7 +1020,7 @@ static void on_key(const td_key_event_t *k)
 #ifdef TD_STORE                             /* nothing records there */
         break;
 #endif
-        if (radio) { start_radio_tape(); break; }
+        if (radio && (taping || !ui_taping_visible())) { start_radio_tape(); break; }       /* the recording screen is up: a phone is meant, and the radio ends */
         if (recorder_full() && (play || st == DECK_STOPPED || st == DECK_REC_STANDBY)) { card_full(); break; }
         if (play) go(DECK_STOPPED);
         if (app_state_get() == DECK_STOPPED) {
@@ -1096,7 +1101,7 @@ static void on_key(const td_key_event_t *k)
     case TD_KEY_VOL_UP:
     case TD_KEY_VOL_DOWN: {
         int d = k->key == TD_KEY_VOL_UP ? 1 : -1;
-        if (play || monitor_on()) change_volume(8 * d);        /* of what is heard; else the microphone's level */
+        if (play || monitor_on()) change_volume(8 * d, false);        /* of what is heard; else the microphone's level */
         else if (mic_source() && !app_settings()->mic_auto && st != DECK_STOPPED) {
             set_mic_level(false, (int)app_settings()->mic_level + d);
             app_settings_save();
@@ -1119,6 +1124,23 @@ static void keep_served(uint32_t pos_ms)
     if (!library_served(s_last_id) || library_lent(s_last_id) || recorder_full()) return;
     if (!sv_keep(s_last_id)) ESP_LOGW(TAG, "can't copy the song that plays");
 }
+
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+/* Bluetooth takes 76 KB inside the chip. Nobody needs it any more: first it hangs up, and some seconds later, when the links are
+ * gone, it is switched off. Not at once: its controller hung when a link closed while something else began */
+static void bt_rest_tick(void *arg) { (void)arg; if (bt_core_up()) td_post(TD_EVT_BT_REST, NULL, 0); }
+static void bt_rest(deck_state_t st)
+{
+    static uint8_t idle;
+    if (!bt_core_up() || is_rec_state(st) || app_settings()->output == OUT_BT || bt_source_connecting() || ui_speakers_shown() ||
+        ui_taping_waits() || near_wanted()) { idle = 0; return; }
+    idle++;
+    if (idle == 2) bt_source_disable();
+    if (idle < 4 || bt_source_connected()) return;
+    idle = 0;
+    bt_core_down();
+}
+#endif
 
 static void handle(int32_t id, void *data)
 {
@@ -1144,10 +1166,8 @@ static void handle(int32_t id, void *data)
         ui_ask_phone((const td_peer_t *)data);
         break;
     case TD_EVT_UI_PAIR:
-        if (st == DECK_REC_STANDBY && !mic_source()) bt_sink_pair(!bt_sink_pairing());
-        break;
-    case TD_EVT_UI_CALL_PHONE:
-        if (is_rec_state(st) && !mic_source()) bt_sink_call(data);
+        if (!is_rec_state(st) || mic_source()) break;
+        if (*(const uint8_t *)data == PAIR_NEW) bt_sink_pair_new(); else bt_sink_pair(*(const uint8_t *)data == PAIR_OPEN);
         break;
     case TD_EVT_UI_PHONE: {
         const td_answer_t *a = data;
@@ -1391,6 +1411,7 @@ static void handle(int32_t id, void *data)
             history_play_start(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->album, "", 0);
             break;
         }
+        end_radio_tape();                                     /* a song in place of the station */
         app_station_set(NULL);
         s_last_id = s_rest = np->id;
         listener_want(np->id);                                /* what it sounds like is wanted now */
@@ -1398,6 +1419,7 @@ static void handle(int32_t id, void *data)
         s_kept = false;
         if (!library_served(np->id)) app_resume_set(np->id, 0);       /* those are other ones after a restart */
         char song[LIB_PATH_MAX];
+        if (np->anew) history_play_end();
         history_play_start(np->title, np->artist, np->album, library_path(np->id, song), np->duration_ms);
         ui_set_now_playing(np);
         lyrics_t words;
@@ -1681,6 +1703,10 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;
+        if (is_peer(p, &k_here) && app_settings()->output != OUT_BOARD && spk_out_present()) {      /* before it plays, or the Bluetooth speaker of last time would be called first */
+            app_settings()->output = OUT_BOARD;
+            app_settings_save();
+        }
         enter_play();
         if (is_peer(p, &k_here)) {
             play_to(OUT_BOARD);
@@ -1737,7 +1763,8 @@ static void handle(int32_t id, void *data)
         if (bt_source_scan(10) == ESP_OK) ui_speakers_scanning();
         break;
     case TD_EVT_UI_SEEK: player_seek(*(const uint32_t *)data); break;
-    case TD_EVT_UI_VOLUME: { const vol_of_t *of = listening(); change_volume(of ? (int)*(const uint8_t *)data - (int)volume_get(of) : 0); break; }
+    case TD_EVT_UI_VOLUME: { const vol_of_t *of = listening(); change_volume(of ? (int)*(const uint8_t *)data - (int)volume_get(of) : 0, false); break; }
+    case TD_EVT_SINK_VOLUME: { const vol_of_t *of = listening(); if (of) change_volume((int)*(const uint8_t *)data - (int)volume_get(of), true); break; }
     case TD_EVT_UI_SHUFFLE: {
         bool on = *(const bool *)data;
         app_settings()->shuffle = on;
@@ -1902,6 +1929,9 @@ static void handle(int32_t id, void *data)
     case TD_EVT_POWER_RADIO_OFF:
         if (st == DECK_STOPPED && ui_is_dark()) bt_core_down();
         break;
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+    case TD_EVT_BT_REST: bt_rest(st); break;
+#endif
     case TD_EVT_SD_REMOVED:
         if (st != DECK_STOPPED) go(DECK_STOPPED);
         ui_flash("Insert an SD card to record");
@@ -1930,8 +1960,14 @@ static void near_tick(void *arg)
     if (near_due()) td_post(TD_EVT_NEAR, NULL, 0);
 }
 
+
 void app_controller_init(void)
 {
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+    esp_timer_handle_t rest;
+    const esp_timer_create_args_t ra = { .callback = bt_rest_tick, .name = "bt rest", .skip_unhandled_events = true };
+    if (esp_timer_create(&ra, &rest) == ESP_OK) esp_timer_start_periodic(rest, 2000000);
+#endif
     if (near_board()) {
         esp_timer_handle_t t;
         const esp_timer_create_args_t a = { .callback = near_tick, .name = "near", .skip_unhandled_events = true };

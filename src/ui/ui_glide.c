@@ -18,7 +18,8 @@
 #define BACK    0.0085f                     /* let go beyond the end, it comes back at this share of the way each ms */
 #define PULL    0.55f
 #define PAST    50                          /* ms: the finger's speed is that of its last ones */
-#define POINTS  8
+#define POINTS  16
+#define LOOKS   8                           /* so many of them are looked at */
 
 static struct {
     lv_indev_read_cb_t read;
@@ -78,12 +79,12 @@ static float speed(uint32_t now)            /* of the finger that lets go */
     if (g.n < 2) return 0;
     const unsigned last = g.n - 1;
     unsigned to = last, from;
-    while (to && last - to < POINTS - 1 && P(to).x == P(to - 1).x && P(to).y == P(to - 1).y) to--;      /* since then it rested */
+    while (to && last - to < LOOKS - 1 && P(to).x == P(to - 1).x && P(to).y == P(to - 1).y) to--;      /* since then it rested */
     if (now - P(to).t > PAST) return 0;
-    for (from = to; from && last - from < POINTS - 1 && P(to).t - P(from).t < PAST; ) from--;
+    for (from = to; from && last - from < LOOKS - 1 && P(to).t - P(from).t < PAST; ) from--;
     float v = between(from, to);
     /* The boards look 30 times a second. The finger was gone for a part of the last step, so the one before it may tell more */
-    if (to >= 2 && last - to < POINTS - 2 && P(to).t - P(to - 1).t > 20) {
+    if (to >= 2 && last - to < LOOKS - 2 && P(to).t - P(to - 1).t > 20) {
         const float a = between(to - 1, to), b = between(to - 2, to - 1);
         v = a * b > 0 && fabsf(b) > fabsf(a) ? b : a;
     }
@@ -98,6 +99,7 @@ static void on_read(lv_indev_t *i, lv_indev_data_t *d)
     const bool was = i->state == LV_INDEV_STATE_PRESSED;
     if (d->state == LV_INDEV_STATE_PRESSED) {
         if (!was) { g.n = 0; g.caught = g.o != NULL; }
+        while (g.n && (int32_t)(g.p[(g.n - 1) % POINTS].t - d->timestamp) > 0) g.n--;      /* on a page over the Wi-Fi it seemed to rest: this one was still on its way */
         if (!g.n || g.p[(g.n - 1) % POINTS].t != d->timestamp) {
             g.p[g.n % POINTS].x = d->point.x; g.p[g.n % POINTS].y = d->point.y; g.p[g.n % POINTS].t = d->timestamp;
             g.n++;

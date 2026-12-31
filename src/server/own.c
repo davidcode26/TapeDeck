@@ -277,7 +277,7 @@ static void status(ask_t *a)
     unsigned songs;
     const unsigned stamp = own_stamp(&songs);
     begin(a, "ok");
-    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"%u\" written=\"%d\"/>", songs, stamp, (unsigned)prints_count(), decks_written());          /* stamp: for the other decks */
+    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"%u\" age=\"%u\" written=\"%d\"/>", songs, stamp, (unsigned)prints_count(), (unsigned)prints_age(), decks_written());          /* stamp: for the other decks */
     end(a);
 }
 
@@ -522,7 +522,7 @@ static void prints(ask_t *a)
     for (int i = 0; b && i < a->params && n < OWN_PRINTS; i++) {
         const uint64_t file = strcmp(a->key[i], "f") ? 0 : strtoull(a->val[i], NULL, 16);
         const uint32_t id = file ? library_of_file(file) : LIB_NONE;
-        lib_track_t *t = id == LIB_NONE || library_served(id) ? NULL : malloc(sizeof *t);
+        lib_track_t *t = id == LIB_NONE || (library_served(id) && !library_lent(id)) ? NULL : malloc(sizeof *t);
         if (t && library_get(id, t) && (at[n] = prints_find(file, t->duration_ms)) != PRINTS_NONE && prints_get(at[n], &p) && p.steps && p.steps <= PRINTS_LONG) { all += sizeof(own_print_t) + p.steps * PRINT_STEP; n++; }
         free(t);
     }
@@ -537,6 +537,28 @@ static void prints(ask_t *a)
     }
     flush(a);
     free(b);
+}
+static void printed(ask_t *a)
+{
+    own_row_t *r = malloc(OWN_ROWS * sizeof *r);
+    if (!r) { refuse(a, "503 Service Unavailable"); return; }
+    uint32_t i = number(a, "from", 0, UINT32_MAX);
+    const uint32_t all = prints_count();
+    own_list_t h = { .age = prints_age() };
+    print_info_t p;
+    for (; i < all && h.rows < OWN_ROWS; i++) {
+        if (i % 256 == 0) a->io->calm(a->io->arg);
+        if (!prints_get(i, &p) || !p.file || !p.steps) continue;
+        const uint32_t id = library_of_file(p.file);
+        const uint64_t song = id == LIB_NONE ? 0 : library_song_key(id);
+        if (song) r[h.rows++] = (own_row_t){ p.file, song, p.ms, 0 };
+    }
+    h.next = i < all ? i : 0;
+    say(a, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n%s", (unsigned long)(sizeof OWN_LIST - 1 + sizeof h + h.rows * sizeof *r), OWN_LIST);
+    put(a, (const char *)&h, sizeof h);
+    put(a, (const char *)r, h.rows * sizeof *r);
+    flush(a);
+    free(r);
 }
 /* which songs have lyrics: the library doesn't know, so each file is looked at */
 static void lyrics(ask_t *a)
@@ -589,7 +611,7 @@ bool own_answer(const own_io_t *io, const char *pass, const char *name)
     static const struct { const char *method; void (*answer)(ask_t *); } k[] = {
         { "ping", ping }, { "getLicense", license }, { "getOpenSubsonicExtensions", ping }, { "getMusicFolders", folders }, { "getScanStatus", status }, { "search3", search },
         { "getAlbumList2", album_list }, { "getAlbum", one_album }, { "getArtists", artists }, { "getArtist", one_artist }, { "getSong", one_song }, { "getPlaylists", tapes },
-        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckPrints", prints }, { "tapeDeckLyrics", lyrics } };
+        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckPrints", prints }, { "tapeDeckPrinted", printed }, { "tapeDeckLyrics", lyrics } };
     ask_t *a = calloc(1, sizeof *a);
     if (!a) return false;
     a->io = io;

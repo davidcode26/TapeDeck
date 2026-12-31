@@ -13,6 +13,7 @@ void ui_taping_track(const td_track_meta_t *m);     /* NULL: none yet */
 void ui_taping_phone(const char *name);             /* the phone that is connected to the deck. NULL or "": none */
 void ui_taping_position(uint32_t ms);               /* where in the song the phone says it is */
 void ui_taping_lamp(bool lit, bool blue);           /* its dot, as the board's lamp: blue while no phone is connected */
-bool ui_taping_phones_shown(void);               /* its screen of phones, where one is paired, is up */
+bool ui_taping_waits(void);                         /* it waits for a phone, and new ones are let in */
+void ui_taping_new(void);                           /* a new phone is let in: one that is connected is hung up on */
 void ui_taping_pairing(bool on);                    /* a new phone is let in just now */
 void ui_taping_art(const artwork_t *a);             /* copied. NULL: no cover */

@@ -155,11 +155,14 @@ static bool ready(void)
     if (s_task) return true;
     if (!s_lock) return false;
     const uint32_t ps = MALLOC_CAP_SPIRAM;
+    (void)ps;                                /* the apps take their stacks from anywhere */
+#ifndef TD_RADIO_FIND                        /* there radio/browse.c looks for stations: this one only says what is listened to */
     if (!s_found) s_found = heap_caps_calloc(ST_FOUND, sizeof *s_found, ps);
     if (!s_work) s_work = heap_caps_calloc(ST_FOUND, sizeof *s_work, ps);
     if (!s_area_work) s_area_work = heap_caps_calloc(ST_AREAS, sizeof *s_area_work, ps);
     for (int i = DIR_COUNTRIES; i <= DIR_STATES; i++) if (!s_area[i]) s_area[i] = heap_caps_calloc(ST_AREAS, sizeof **s_area, ps);
     if (!s_found || !s_work || !s_area_work || !s_area[DIR_COUNTRIES] || !s_area[DIR_STATES]) return false;
+#endif
     return xTaskCreatePinnedToCoreWithCaps(dir_task, "stations", STACK, NULL, 3, &s_task, 0, ps | MALLOC_CAP_8BIT) == pdPASS;
 }
 

@@ -103,6 +103,18 @@ REPLACE = {
          "    }\n"
          "    /* Some device may request a connection before we are done with the HCI_Reset sequence */\n"),
     ],
+    BD + "/stack/btm/btm_acl.c": [
+        # links that don't go to sleep, not for the other side either (esp_td_awake)
+        ("    /* First, check if hold mode is supported */\n    if (*settings != HCI_DISABLE_ALL_LM_MODES) {\n        if ( (*settings & HCI_ENABLE_MASTER_SLAVE_SWITCH) && (!HCI_SWITCH_SUPPORTED(localFeatures)) ) {\n            *settings &= (~HCI_ENABLE_MASTER_SLAVE_SWITCH);\n            BTM_TRACE_API (\"BTM_SetLinkPolicy switch",
+         "    extern int td_stays_awake(void);              /* Tape Deck patch: btm_td_pairing.c */\n    if (td_stays_awake()) *settings &= (~HCI_ENABLE_SNIFF_MODE);\n\n    /* First, check if hold mode is supported */\n    if (*settings != HCI_DISABLE_ALL_LM_MODES) {\n        if ( (*settings & HCI_ENABLE_MASTER_SLAVE_SWITCH) && (!HCI_SWITCH_SUPPORTED(localFeatures)) ) {\n            *settings &= (~HCI_ENABLE_MASTER_SLAVE_SWITCH);\n            BTM_TRACE_API (\"BTM_SetLinkPolicy switch"),
+    ],
+    BD + "/stack/btm/btm_pm.c": [
+        # links that don't go to sleep (esp_td_awake)
+        ("    /* take out the force bit */\n    mode = p_mode->mode & ~BTM_PM_MD_FORCE;\n",
+         "    /* take out the force bit */\n    mode = p_mode->mode & ~BTM_PM_MD_FORCE;\n"
+         "    extern int td_stays_awake(void);              /* Tape Deck patch: btm_td_pairing.c */\n"
+         "    if (mode == BTM_PM_MD_SNIFF && td_stays_awake()) return BTM_SUCCESS;\n"),
+    ],
     BD + "/CMakeLists.txt": [
         ('    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_sec.c"\n',
          '    "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_sec.c"\n'
@@ -121,6 +133,22 @@ ADD = {
 }
 
 
+# Espressif's controller for the ESP32-S31, repaired by them, for ESP-IDF 6.1.1 (build a30c9a9; Apache 2.0, see NOTICE in esp32s31-bt-lib):
+# https://github.com/espressif/esp-idf/issues/19575#issuecomment-8060212152. The one that comes with 6.1.1 (57b4495) stops sending its own
+# messages to an iPhone or iPad that is on 2.4 GHz Wi-Fi, and hangs up after 30 s (0x22). 6.1.2 is to have the repair: another library than
+# that one is left alone, and then this and files/libbredr_app.a can go.
+LIB = "controller/lib_esp32s31/esp32s31-bt-lib/libbredr_app.a"
+LIB_BROKEN = "c8c5c31694094c6658246d15c954d60443ac535989950769bd77e36f1075ae07"
+
+
+def lib_is_broken(src):
+    p = os.path.join(src, LIB)
+    if not os.path.exists(p):
+        return False
+    with open(p, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest() == LIB_BROKEN
+
+
 def fingerprint(src, here):
     h = hashlib.sha256()
     for rel in sorted(REPLACE):
@@ -131,6 +159,7 @@ def fingerprint(src, here):
         if os.path.isfile(p):
             with open(p, "rb") as f:
                 h.update(f.read())
+    h.update(b"lib" if lib_is_broken(src) else b"")
     h.update(os.path.realpath(src).encode())
     return h.hexdigest()
 
@@ -145,7 +174,10 @@ def generate(idf_path, project_dir, here):
 
     if os.path.lexists(dst):
         shutil.rmtree(dst) if not os.path.islink(dst) else os.unlink(dst)
-    changed = set(REPLACE) | set(ADD)
+    add = dict(ADD)
+    if lib_is_broken(src):
+        add[LIB] = "files/libbredr_app.a"
+    changed = set(REPLACE) | set(add)
     # directories that must be real because something below them changes
     real = {""}
     for rel in changed:
@@ -178,7 +210,7 @@ def generate(idf_path, project_dir, here):
             text = text.replace(old, new)
         with open(os.path.join(dst, rel), "w", encoding="utf-8") as f:
             f.write(text)
-    for rel, file in ADD.items():
+    for rel, file in add.items():
         shutil.copyfile(os.path.join(here, file), os.path.join(dst, rel))
     with open(stamp, "w") as f:
         f.write(fp + "\n")

@@ -25,14 +25,22 @@ static const char *genre(int k) { return k / 20 < 10 ? "Trip Hop" : k / 20 < 20 
 static int s_loved = 5;                                      /* played most */
 uint32_t library_next_file(uint32_t from, uint64_t *file, uint32_t *ms) { const int k = from < FIRST ? 0 : (int)from - FIRST; if (k >= N) return LIB_NONE; *file = key_of(k); *ms = 200000; return (uint32_t)k + FIRST; }
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { (void)from; (void)file; (void)ms; return LIB_NONE; }      /* no other device's songs here */
-const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? k / 10 == 196 ? "" : ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
+/* the first 100 on compilations, one folder of them with an accent of its own; then 100 loose ones in Bands, and the others in folders of a folder there */
+static const char *folder(int k)
+{
+    static char d[8][60];                                    /* they stay where they are, as the library's do */
+    if (k < 200) return k < 60 ? "/sdcard/Music/My Compilations/Vol_1" : k < 100 ? "/sdcard/Music/compilations/Cafe\xcc\x81" : "/sdcard/Music/Bands";
+    if (!*d[k / 250]) snprintf(d[k / 250], sizeof *d, "/sdcard/Music/Bands/Set %d/Disc %d", k / 500, k / 250 % 2);
+    return d[k / 250];
+}
+const char *library_text(uint32_t id, lib_text_t w) { const int k = (int)id - FIRST; return w == LIB_FOLDER ? folder(k) : w == LIB_ARTIST ? s_artist[k / 20] : w == LIB_ALBUM ? k / 10 == 196 ? "" : ALBUM[k / 10 % 3] : w == LIB_GENRE ? genre(k) : ""; }
 void library_titles(void (*on)(void *, uint32_t, const char *), void *arg) { for (uint32_t k = 0; k < N; k += 2) on(arg, k + FIRST, s_title[k]); }      /* the others one by one */
 const char *library_title(uint32_t id, char *out) { return strcpy(out, s_title[id - FIRST]); }
 void library_paths(void (*on)(void *, uint32_t, const char *), void *arg) { char p[LIB_PATH_MAX]; for (uint32_t k = 0; k < N; k += 2) on(arg, k + FIRST, library_path(k + FIRST, p)); }
-const char *library_path(uint32_t id, char *out)              /* the first 100 on compilations, one folder of them with an accent of its own */
+const char *library_path(uint32_t id, char *out)
 {
     const int k = (int)id - FIRST;
-    snprintf(out, LIB_PATH_MAX, "/sdcard/Music/%s/%04d.mp3", k < 60 ? "My Compilations/Vol_1" : k < 100 ? "compilations/Cafe\xcc\x81" : "Bands", k);
+    snprintf(out, LIB_PATH_MAX, "%s/%04d.mp3", folder(k), k);
     return out;
 }
 void library_reading(bool on) { (void)on; }
@@ -219,6 +227,27 @@ int main(int argc, char **argv)
     t[1] = term(FK_ARTIST, NULL); t[2] = term(FK_ALBUM, NULL); id = finder_order(f, t, 3, true, &n); OK(id && n == N / 4); free(id); id = finder_order(f, t, 3, false, &n); OK(id && n == N - 7); free(id);
     t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
 
+    /* ---- folders, a layer at a time: each song is in one of them, or loose beside them */
+    { find_head_t *a = finder_heads(f, NULL, 0, FK_PATH, &n), *b, *c; uint32_t bn, cn; OK(a && n == 1 && !strcmp(a[0].term.text, "\x1dsdcard") && a[0].songs == N && finder_finer(&a[0].term));
+      b = finder_inner(f, &a[0].term, 1, &bn); OK(b && bn == 1 && !strcmp(b[0].term.text, "\x1dsdcard/Music")); finder_heads_free(b, bn);
+      t[0] = term(FK_PATH, "\x1dsdcard/Music"); b = finder_inner(f, t, 1, &bn); OK(b && bn == 3 && finder_worth(b, bn) && !strcmp(b[0].term.text, "\x1dsdcard/Music/My Compilations") && b[0].songs == 60 && b[1].songs == 40 && b[2].songs == N - 100 && b[2].song == FIRST + 100);
+      finder_name(&b[2].term, p, sizeof p); OK(!strcmp(p, "Bands")); finder_says(&b[2].term, p, sizeof p); OK(!strcmp(p, "In sdcard/Music")); finder_heads_free(a, n);
+      c = finder_inner(f, &b[2].term, 1, &cn); OK(c && cn == 5 && !strcmp(c[0].term.text, "\x1dsdcard/Music/Bands/Set 0") && c[0].songs == 300 && c[1].songs == 500 && !strcmp(c[4].term.text, "\x1dsdcard/Music/Bands/") && c[4].songs == 100 && c[4].song == FIRST + 100 && !finder_finer(&c[4].term));
+      finder_name(&c[4].term, p, sizeof p); OK(!strcmp(p, "Not in a folder"));
+      for (uint32_t i = 0; i < cn; i++) { uint32_t m; id = finder_songs(f, &c[i].term, 1, &m); OK(id && m == c[i].songs && id[0] == c[i].song); for (uint32_t k = 0; k < m; k++) OK(finder_under(f, c, cn, id[k]) == (int)i); free(id); }
+      OK(finder_under(f, c, cn, FIRST + 5) == -1);
+      { char w[200]; find_term_t r[FIND_TERMS]; OK(finder_write(&c[4].term, 1, w, sizeof w) && finder_read(w, r) == 1 && finder_same(r, &c[4].term)); finder_drop(r, 1); }
+      finder_heads_free(b, bn); finder_heads_free(c, cn);
+      /* Set 1 only: a folder that begins with the same name isn't it; nothing in Disc 0 is in a folder, so that is no heading */
+      t[0] = term(FK_PATH, "\x1dsdcard/Music/Bands/Set"); id = finder_songs(f, t, 1, &n); OK(!n); free(id);
+      t[0] = term(FK_PATH, "\x1dsdcard/Music/Bands/Set 1/Disc 0"); b = finder_inner(f, t, 1, &bn); OK(b && bn == 1 && b[0].songs == 250 && !finder_worth(b, bn)); finder_heads_free(b, bn);
+      /* played as they are shown: the folders first and then the loose ones, each song once. The same as asking heading by heading, which is done when albums are in the folders */
+      t[0] = term(FK_PATH, NULL); id = finder_order(f, t, 1, false, &n); OK(id && n == N && id[0] == FIRST && id[100] == FIRST + 200 && id[N - 1] == FIRST + 199); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+      t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N); free(id);
+      t[0] = term(FK_PATH, "\x1dsdcard/Music/Bands"); t[1] = (find_term_t){ FK_PATH, true, NULL }; id = finder_order(f, t, 2, false, &n); OK(id && n == N - 100 && id[0] == FIRST + 200 && id[n - 1] == FIRST + 199); free(id);
+      /* with a filter only what fits is counted, and what fits best brings its folder first */
+      t[0] = term(FK_MOOD, "Sad"); a = finder_heads(f, t, 1, FK_PATH, &n); id = finder_songs(f, t, 1, &bn); OK(a && n == 1 && id && a[0].songs == bn && a[0].song == id[0]); free(id); finder_heads_free(a, n); }
+
     /* ---- parts: the first and third are sad, the second isn't */
     int parts; bool asked; t[0] = term(FK_MOOD, "Sad"); right = 0;
     for (int k = 0; k < 20; k++) { find_part_t *q = finder_parts(f, FIRST + (uint32_t)k, t, 1, &parts, &asked); OK(q && parts == 3 && asked && q[0].fits == q[2].fits && (q[0].fits || q[1].fits)); right += q[0].fits && !q[1].fits; free(q); } OK(right > 15);
@@ -253,7 +282,7 @@ int main(int argc, char **argv)
     OK(finder_write(t, 5, s, sizeof s)); find_term_t back[FIND_TERMS]; OK(finder_read(s, back) == 5); for (int i = 0; i < 5; i++) OK(finder_same(&t[i], &back[i])); for (const char *c = s; *c; c++) OK((uint8_t)*c >= ' '); finder_drop(back, 5);
     OK(!finder_write(t, 5, s, 40) && !finder_read("Mood=Sad;Smell=Roses", back) && !finder_read("Like", back) && finder_read("", back) == 0);
     finder_name(&t[0], p, sizeof p); OK(!strcmp(p, "Dreamy or Mellow | Calm")); finder_name(&t[3], p, sizeof p); OK(!strcmp(p, "By artist"));
-    for (int k = 0; k < FK_CHOICES; k++) { const find_term_t by = { (uint8_t)k, false, NULL }; finder_says(&by, p, sizeof p); OK(!*p == (k == FK_PATH || k == FK_TITLE)); }
+    for (int k = 0; k < FK_CHOICES; k++) { const find_term_t by = { (uint8_t)k, false, NULL }; finder_says(&by, p, sizeof p); OK(!*p == (k == FK_TITLE)); }
     finder_says(&t[2], p, sizeof p); OK(!strcmp(p, "Everything that is none of these: Rock")); finder_says(&t[0], p, sizeof p); OK(strstr(p, "Mellow | Calm: Relaxed")); finder_says(&t[4], p, 10); OK(strlen(p) == 9);
 
     /* ---- nobody waits for it any more: no answer, and the next one is right */

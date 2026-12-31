@@ -392,6 +392,13 @@ int main(int argc, char **argv)
         { { 127, 0, 0, 1 }, true }, { { 100, 64, 0, 1 }, true }, { { 100, 127, 9, 9 }, true }, { { 100, 128, 0, 1 }, false }, { { 100, 63, 0, 1 }, false }, { { 8, 8, 8, 8 }, false }, { { 192, 169, 1, 1 }, false }, { { 0, 0, 0, 0 }, false } };
     for (size_t i = 0; i < sizeof k_ip / sizeof *k_ip; i++) CHECK(own_local(k_ip[i].ip) == k_ip[i].near);
     CHECK(v->lends);
+    { /* which prints there are: all of them, in pieces, each under its song */
+      own_list_t h; uint32_t from = 0, rows = 0, pieces = 0; const size_t m = sizeof OWN_LIST - 1;
+      do { char q[40]; snprintf(q, sizeof q, "&from=%u", (unsigned)from); const size_t got = get("tapeDeckPrinted", q, ""); const char *b = strstr(s_got, "\r\n\r\n"); CHECK(b && got); b += 4;
+           CHECK(!memcmp(b, OWN_LIST, m)); memcpy(&h, b + m, sizeof h); CHECK(h.rows <= OWN_ROWS && got == (size_t)(b - s_got) + m + sizeof h + h.rows * sizeof(own_row_t));
+           for (uint32_t i = 0; i < h.rows; i++) { own_row_t r; memcpy(&r, b + m + sizeof h + i * sizeof r, sizeof r); CHECK(r.file && r.song && r.ms); }
+           rows += h.rows; pieces++; CHECK(!h.next || h.next > from); from = h.next; } while (from);
+      CHECK(rows == (uint32_t)v->printed && pieces == 1); }
     puts("what it says: ok");
 
     /* its songs in the other's library */
@@ -406,14 +413,22 @@ int main(int argc, char **argv)
     CHECK(library_card_songs(&ids) == 1); free(ids);
     CHECK(!look() && library_count() == n && reach() == MANY + 2);
     /* and their prints */
-    int prints = 0;
+    int prints = 0, own = 0;
     for (uint32_t i = 0; i < prints_count(); i++) {
         print_info_t p; static uint8_t st[PRINTS_LONG * PRINT_STEP];
+#ifdef TD_NO_PRINTS                         /* a board: also that of its own song, which the other has made of its copy */
+        if (prints_get(i, &p) && library_of_file(p.file) != LIB_NONE && !library_served(library_of_file(p.file))) { CHECK(library_of_file(p.file) == by_title("On both") && prints_read(i, 0, p.steps, st, true) == p.steps && p.steps && !own++); continue; }
+#endif
         CHECK(prints_get(i, &p) && library_lent(library_of_file(p.file)) && prints_read(i, 0, p.steps, st, true) == p.steps);
         for (size_t b = 0; b < p.steps * (size_t)PRINT_STEP; b++) CHECK(st[b] == (uint8_t)(p.file >> b % 57));
         prints++;
     }
-    printf("prints: %d of %d\n", prints, (int)v->printed); CHECK(prints >= v->printed - 1 && prints > 370);
+    printf("prints: %d of %d\n", prints, (int)v->printed); CHECK(prints + own >= v->printed - 1 && prints > 370);
+#ifdef TD_NO_PRINTS
+    CHECK(own == 1);
+#else
+    CHECK(!own);
+#endif
     const uint32_t big = by_title("Big one"), kettle = by_title("Kettle > Cup"), both = by_title("On both");
     CHECK(library_lent(big) && library_lent(kettle) && both != LIB_NONE && !library_served(both));
     { char tr[SONG_ID_TEXT]; CHECK(library_track(big, tr) && !strcmp(tr, id) && library_find_track(id) == big); }

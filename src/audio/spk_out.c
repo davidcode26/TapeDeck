@@ -24,6 +24,7 @@ static const char *TAG = "speaker";
 #define SPK_QUEUE_MS 100
 #endif
 #define QUEUE  (SPK_QUEUE_MS / 10 * BYTES)  /* of music */
+#define FIRST  (4 * BYTES)                  /* 40 ms */
 #define PREAMP 21.5f                        /* dB, the board's microphones for singing close to them */
 
 static SemaphoreHandle_t s_lock;            /* start, stop, select: player and controller */
@@ -143,7 +144,8 @@ static void mix_task(void *arg)
     esp_codec_dev_handle_t dev = board_codec();
     int16_t *in = s_in, *out = s_out;
     sing_t mic = SING_OFF;
-    int vol = -1;
+    int vol = -1, held = 0;
+    bool hold = true;
     memset(out, 0, BYTES);
     for (int i = 0; i < 2; i++) esp_codec_dev_write(dev, out, BYTES);      /* what may go wrong elsewhere: 20 ms */
     while (s_running) {
@@ -179,7 +181,9 @@ static void mix_task(void *arg)
         if (esp_codec_dev_read(dev, in, BYTES) != ESP_CODEC_DEV_OK) { memset(in, 0, BYTES); vTaskDelay(pdMS_TO_TICKS(10)); }
         const int64_t t1 = NOW_US();
         xSemaphoreTake(s_turn, portMAX_DELAY);
-        size_t got = xStreamBufferReceive(s_music, out, BYTES, 0);
+        /* the first music waits until there is some more of it: it was played alone, and then nothing until the next was decoded */
+        if (hold && (xStreamBufferBytesAvailable(s_music) >= FIRST || (xStreamBufferBytesAvailable(s_music) && ++held > 5))) hold = false;
+        size_t got = hold ? 0 : xStreamBufferReceive(s_music, out, BYTES, 0);
         memset((uint8_t *)out + got, 0, BYTES - got);
         vm_mix(vm, out, mic == SING_BOARD ? in : NULL, s_level, s_echo);
         if (s_cm) {                                                        /* one speaker: all of it on both of the codec's slots */

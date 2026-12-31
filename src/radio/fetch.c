@@ -84,10 +84,13 @@ static esp_tls_t *connect_to(char req[REQ], const char *url, const air_to_t *to,
         up = esp_tls_conn_new_async(host, (int)strlen(host), port, &cfg, t);
         if (!up && (at_home(t) < 0 || wait_for(t, false) < 0)) break;       /* it hasn't even taken the call */
     }
-    /* without TLS the call may still be going out */
-    while (up == 1 && !tls && at_home(t) < 0) {
-        const int there = q->go_on(q->arg) && esp_timer_get_time() - t0 < TCP_US ? wait_for(t, true) : -1;
-        if (there < 0 || (there && at_home(t) < 0)) up = -1;
+    /* Without TLS the call is still going out. Who is called is known from the first moment (lwIP's getpeername), but nothing can be sent
+     * until it is taken: that is when the socket can be written to */
+    for (int there = 0; up == 1 && !tls && there <= 0;) {
+        there = q->go_on(q->arg) && esp_timer_get_time() - t0 < TCP_US ? wait_for(t, true) : -1;
+        int fd, bad = 0;
+        socklen_t n_bad = sizeof bad;
+        if (there < 0 || (there && (esp_tls_get_conn_sockfd(t, &fd) != ESP_OK || getsockopt(fd, SOL_SOCKET, SO_ERROR, &bad, &n_bad) != 0 || bad || at_home(t) < 0))) up = -1;
     }
     if (up == 1) {
         const bool is = at_home(t) != 0;
@@ -152,6 +155,7 @@ static bool step(fetching_t *f)
     f->got += (size_t)n;
     if (f->got > BODY_MAX) f->got = BODY_MAX + 1;                    /* a station goes on for days */
     if ((f->rc = air_feed(a, f->buf, (size_t)n)) != AIR_OK) return false;
+    if (a->list && air_whole(a)) { f->rc = air_end(a); return false; }           /* it names the station: the rest is somewhere else */
     if (f->file && air_whole(a)) { f->res = f->q.go_on(f->q.arg) ? FETCH_OK : FETCH_STOPPED; return false; }      /* some don't hang up */
     return true;
 }

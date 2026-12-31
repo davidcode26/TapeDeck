@@ -45,7 +45,7 @@ static const char *TAG = "decks";
 
 typedef struct { char track[SONG_ID_TEXT], path[DECKS_PATH]; decks_song_t state; uint32_t used; } have_t;
 static _Atomic(SemaphoreHandle_t) s_lock;             /* everything down to s_looks */
-static group_peer_t  s_peer[GROUP_MOST];
+static group_peer_t  s_peer[GROUP_MOST] IN_PSRAM;
 static _Atomic int   s_n;
 static char          s_pass[OWN_PASS];
 static have_t        s_have[KEEP] IN_PSRAM;
@@ -74,7 +74,8 @@ typedef struct {
     sub_xml_t    xml;
     sub_answer_t ans;
     char         url[AIR_URL], stamp[12];
-    unsigned     count, prints;
+    unsigned     count, prints, age;
+    bool         lists;                      /* age was said: it can say which prints it has */
     bool         writes;                     /* its songs are in its own file, which comes with the history */
     sub_song_t   songs[PAGE];
     lib_track_t  put[SERVE];
@@ -87,6 +88,7 @@ static void on_status(void *ctx, const char *name, const char *key, const char *
     if (!key || strcmp(name, "scanStatus")) return;
     if (!strcmp(key, "stamp")) snprintf(t->stamp, sizeof t->stamp, "%s", value);
     if (!strcmp(key, "prints")) t->prints = (unsigned)strtoul(value, NULL, 10);
+    if (!strcmp(key, "age")) { t->age = (unsigned)strtoul(value, NULL, 10); t->lists = true; }
     if (!strcmp(key, "written")) t->writes = !strcmp(value, "1");
     if (!strcmp(key, "count")) t->count = (unsigned)strtoul(value, NULL, 10);
 }
@@ -98,6 +100,7 @@ static bool status(talk_t *t, const group_peer_t *p, const char *pass)
     const air_to_t to = { .ctx = t, .body = on_answer };
     t->stamp[0] = 0;
     t->prints = 0;
+    t->lists = false;
     t->writes = false;
     sub_xml_begin(&t->xml, on_status, t);
     return p->music && request(t->url, sizeof t->url, p, pass, "getScanStatus", NULL, NULL, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && t->stamp[0];
@@ -441,7 +444,7 @@ static bool lend_all(talk_t *t)
 }
 
 /* ---- their prints ---- */
-typedef struct { uint8_t *b; size_t n; uint64_t file[OWN_PRINTS]; int asked, kept; bool bad; } take_t;
+typedef struct { uint8_t *b; size_t n; uint64_t file[OWN_PRINTS], mine[OWN_PRINTS]; uint32_t ms[OWN_PRINTS]; int asked, kept; bool bad; } take_t;      /* mine, ms: as the song is known here */
 static void on_prints(void *ctx, const uint8_t *d, size_t n)
 {
     take_t *k = ctx;
@@ -463,16 +466,101 @@ static void on_prints(void *ctx, const uint8_t *d, size_t n)
             k->bad = !h.steps || h.steps > PRINTS_LONG;
             continue;
         }
-        bool wanted = false;
-        for (int i = 0; i < k->asked; i++) wanted |= k->file[i] == h.file;
-        if (!wanted || !prints_add(h.file, h.ms, 0, k->b + magic + sizeof h, h.steps)) k->bad = true; else k->kept++;
+        int i = 0;
+        while (i < k->asked && k->file[i] != h.file) i++;
+        if (i == k->asked || !prints_add(k->mine[i], k->ms[i], 0, k->b + magic + sizeof h, h.steps)) k->bad = true; else k->kept++;
         k->n = magic;
     }
 }
-/* As many as there is time for; the others at the next look. False: not all */
+static bool ask_prints(talk_t *t, const group_peer_t *p, const char *pass, take_t *k)
+{
+    if (!request(t->url, sizeof t->url, p, pass, "tapeDeckPrints", NULL, NULL, NULL, NULL, NULL, NULL)) return false;
+    size_t n = strlen(t->url);
+    for (int i = 0; i < k->asked; i++) n += (size_t)snprintf(t->url + n, sizeof t->url - n, "&f=%016llx", (unsigned long long)k->file[i]);      /* 19 each: there is room, AIR_URL */
+    k->n = 0;
+    k->kept = 0;
+    const air_to_t to = { .ctx = k, .body = on_prints, .file = true };
+    const bool ok = fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && !k->bad;
+    k->asked = 0;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    return ok;
+}
+static uint8_t *print_room(void) { return heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_print_t) + PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM); }
+
+/* All prints another one has, of whoever's songs: what it has made of a board's songs, or of its own copy of one of them (work/borrowed.h).
+ * at: how far its prints have been looked through. Copies are known by their track ID, and nearly as long */
+#define COPY_MS 3000
+#define ROWS_ROOM (sizeof OWN_LIST - 1 + sizeof(own_list_t) + OWN_ROWS * sizeof(own_row_t))
+typedef struct { uint32_t age, at; } far_t;
+typedef struct { uint8_t *b; size_t n; bool bad; } rows_t;
+static void on_rows(void *ctx, const uint8_t *d, size_t n)
+{
+    rows_t *r = ctx;
+    if (r->bad || n > ROWS_ROOM - r->n) { r->bad = true; return; }
+    memcpy(r->b + r->n, d, n);
+    r->n += n;
+}
+/* A song on this deck's own card: its print is made here, except on the boards, which take that from the others, too */
+static bool own_song(uint32_t id, uint64_t *file, uint32_t *ms)
+{
+#ifdef TD_NO_PRINTS
+    return library_next_file(id, file, ms) == id;
+#else
+    (void)id; (void)file; (void)ms;
+    return false;
+#endif
+}
+static bool fetch_new(talk_t *t, const group_peer_t *p, const char *pass, far_t *far, uint32_t age, uint32_t count)
+{
+    const size_t magic = sizeof OWN_LIST - 1;
+    take_t k = { .b = print_room() };
+    rows_t r = { .b = heap_caps_malloc(ROWS_ROOM, MALLOC_CAP_SPIRAM) };
+    const int64_t until = esp_timer_get_time() + PRINTS_US;
+    int all = 0;
+    bool ok = k.b && r.b;
+    if (far->age != age || far->at > count) *far = (far_t){ .age = age };
+    while (ok && far->at < count && s_go_on()) {
+        char from[12];
+        own_list_t h;
+        snprintf(from, sizeof from, "%u", (unsigned)far->at);
+        const air_to_t to = { .ctx = &r, .body = on_rows, .file = true };
+        r.n = 0;
+        ok = request(t->url, sizeof t->url, p, pass, "tapeDeckPrinted", "from", from, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK
+             && !r.bad && r.n >= magic + sizeof h && !memcmp(r.b, OWN_LIST, magic);
+        if (!ok) break;
+        memcpy(&h, r.b + magic, sizeof h);
+        ok = h.age == age && h.rows <= OWN_ROWS && r.n == magic + sizeof h + h.rows * sizeof(own_row_t) && (!h.next || h.next > far->at);
+        for (uint32_t i = 0; ok && i < h.rows; i++) {
+            own_row_t x;
+            uint64_t file;
+            uint32_t ms;
+            memcpy(&x, r.b + magic + sizeof h + i * sizeof x, sizeof x);
+            const uint32_t id = library_of_song(x.song);
+            if (id == LIB_NONE || (library_lent_next(id, &file, &ms) != id && !own_song(id, &file, &ms)) || !file || (x.ms > ms ? x.ms - ms : ms - x.ms) > COPY_MS || prints_find(file, ms) != PRINTS_NONE) continue;
+            bool twice = false;                              /* two of its files are that song */
+            for (int c = 0; c < k.asked; c++) twice |= k.mine[c] == file;
+            if (twice) continue;
+            k.file[k.asked] = x.file;
+            k.mine[k.asked] = file;
+            k.ms[k.asked++] = ms;
+            if (k.asked < OWN_PRINTS) continue;
+            ok = ask_prints(t, p, pass, &k) && esp_timer_get_time() < until;
+            all += k.kept;
+        }
+        if (ok && k.asked) { ok = ask_prints(t, p, pass, &k); all += k.kept; }
+        if (ok) far->at = h.next ? h.next : count;           /* else these are gone through again, for those that are missing */
+        if (esp_timer_get_time() > until) break;
+    }
+    if (all) { prints_keep(); ESP_LOGI(TAG, "%d prints from %s", all, p->name); }
+    heap_caps_free(k.b);
+    heap_caps_free(r.b);
+    return ok && far->at >= count;
+}
+
+/* One of an older version has only those of its own songs. As many as there is time for; the others at the next look. False: not all */
 static bool fetch_prints(talk_t *t, const group_peer_t *p, const char *pass, int dev)
 {
-    take_t k = { .b = heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_print_t) + PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM) };
+    take_t k = { .b = print_room() };
     const int64_t until = esp_timer_get_time() + PRINTS_US;
     uint32_t id = 0;
     int all = 0;
@@ -483,19 +571,12 @@ static bool fetch_prints(talk_t *t, const group_peer_t *p, const char *pass, int
         uint32_t ms;
         k.asked = 0;
         while (k.asked < OWN_PRINTS && (more = (id = library_lent_next(id, &file, &ms)) != LIB_NONE)) {
-            if (library_served_by(id) == (uint32_t)dev + 1 && file && prints_find(file, ms) == PRINTS_NONE) k.file[k.asked++] = file;
+            if (library_served_by(id) == (uint32_t)dev + 1 && file && prints_find(file, ms) == PRINTS_NONE) { k.file[k.asked] = k.mine[k.asked] = file; k.ms[k.asked++] = ms; }
             id++;
         }
         if (!k.asked) break;
-        if (!request(t->url, sizeof t->url, p, pass, "tapeDeckPrints", NULL, NULL, NULL, NULL, NULL, NULL)) { ok = false; break; }
-        size_t n = strlen(t->url);
-        for (int i = 0; i < k.asked; i++) n += (size_t)snprintf(t->url + n, sizeof t->url - n, "&f=%016llx", (unsigned long long)k.file[i]);      /* 19 each: there is room, AIR_URL */
-        k.n = 0;
-        k.kept = 0;
-        const air_to_t to = { .ctx = &k, .body = on_prints, .file = true };
-        ok = fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && !k.bad;
+        ok = ask_prints(t, p, pass, &k);
         all += k.kept;
-        vTaskDelay(pdMS_TO_TICKS(20));
     }
     if (all) { prints_keep(); ESP_LOGI(TAG, "%d prints from %s", all, p->name); }
     heap_caps_free(k.b);
@@ -532,6 +613,9 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     look_for_lists();
     uint32_t there = 0, own = s_own ? s_own : (s_own = own_stamp(NULL));
     unsigned has[LIB_DECKS] = { 0 };
+    static far_t far[LIB_DECKS] IN_PSRAM;
+    unsigned age[LIB_DECKS];
+    bool lists[LIB_DECKS] = { 0 };
     for (int i = 0; i < n; i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, true) : -1;      /* 0: an older version */
         char stamp[12];
@@ -539,6 +623,8 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
         there |= 1u << dev;
         if (!still() || !status(t, &peer[i], pass)) continue;
         has[dev] = t->prints + 1;
+        age[dev] = t->age;
+        lists[dev] = t->lists;
         stamp_of(s_dev[dev], stamp);
         if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) { changed = true; prints_of[dev] = 0; }
     }
@@ -555,9 +641,13 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     if (there != s_there || own != had_own) changed = true;
     s_there = there;
     if (changed && lend_all(t)) { had_own = own; memcpy(seen, now, sizeof seen); s_loaded = true; }
+    /* a board makes none and needs none, but keeps them all the same: whoever is only ever on together with it gets them from it */
+    if (changed) memset(far, 0, sizeof far); /* there are other songs that a print may be of */
     for (int i = 0; i < n && still(); i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, false) : -1;
-        if (dev >= 0 && has[dev] > 1 && (has[dev] != prints_of[dev] || changed) && fetch_prints(t, &peer[i], pass, dev)) prints_of[dev] = has[dev];
+        if (dev < 0 || has[dev] < 2) continue;
+        if (lists[dev]) fetch_new(t, &peer[i], pass, &far[dev], age[dev], has[dev] - 1);
+        else if ((has[dev] != prints_of[dev] || changed) && fetch_prints(t, &peer[i], pass, dev)) prints_of[dev] = has[dev];
     }
     heap_caps_free(t);
     return changed;

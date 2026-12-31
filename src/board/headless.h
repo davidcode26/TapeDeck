@@ -18,10 +18,14 @@
  * Lines of the log may come between the picture's lines, never inside one.
  */
 #include <stdbool.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 esp_err_t headless_start(void);                 /* LVGL in its own task, the display in memory, the finger, and the console's task */
 /* After net_init: the same over the Wi-Fi. http://tapedeck.local/ (Bonjour) or http://<the deck's address>/ shows the screen, and a click
  * or a drag on it is a finger */
 void      headless_web_start(void);
+/* The browser whose finger was on the screen last saves these songs (malloc'd ids of the library; taken over), those that are files here:
+ * one as it is, or all as name.zip. In LVGL's task */
+void      headless_give(uint32_t *ids, uint32_t n, bool zip, const char *name);
 void      headless_turn(bool upright);          /* with the display lock: 480x800 from now on, or 800x480 again */

@@ -13,6 +13,7 @@
  * The decoder and resampler run continuously across track splits, so cuts are
  * sample-accurate and gapless; every .opus file gets a fresh encoder.
  */
+#include "app/psram.h"
 #include "rec/recorder.h"
 #include "audiofiles/flac_file.h"
 #include "bt/bip_xml.h"
@@ -130,10 +131,10 @@ static wav_fmt_t         s_wav;                    /* .rate 0: not to WAV or FLA
 static bool              s_flac;
 static _Atomic bool      s_radio;                  /* this tape is one of a radio station */
 static _Atomic uint32_t  s_radio_no;
-static char              s_station[64], s_url[400];           /* set while no tape runs */
+static char              s_station[64] IN_PSRAM, s_url[400] IN_PSRAM;           /* set while no tape runs */
 static _Atomic bool      s_split;                  /* a file for each song; as set when the tape began */
 static td_codec_info_t   s_codec_latest;           /* last negotiated (BT task) */
-static td_track_meta_t   s_last_meta;              /* latest metadata, even when idle */
+static td_track_meta_t   s_last_meta IN_PSRAM;              /* latest metadata, even when idle */
 static uint8_t          *s_last_art;
 static size_t            s_last_art_len;
 static _Atomic uint32_t s_last_pos_ms;
@@ -143,7 +144,7 @@ static _Atomic uint16_t s_tape_no, s_saved;
 /* ---- task-owned state ------------------------------------------------------ */
 static td_codec_info_t   s_codec;
 static track_t           s_cur;
-static td_track_meta_t   s_next_meta;
+static td_track_meta_t   s_next_meta IN_PSRAM;
 static bool              s_next_meta_set;
 static uint8_t          *s_next_art;
 static size_t            s_next_art_len;
@@ -437,7 +438,7 @@ static void to_monitor(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t r
     if (rate && monitor_on() != MON_OFF) s_cur.heard_us += (uint64_t)frames * 1000000 / rate;
 }
 
-/* Moves a finished file into Library/<Artist>/<Album>/, keeps the biggest cover
+/* Moves a finished file into Library/Recorded/<Artist>/<Album>/, keeps the biggest cover
  * seen as cover.jpg, appends it to the current tape's playlist and announces it. */
 static void file_into_library(const char *tmp, const char *ext, const names_t *n, uint16_t track_no,
                               const uint8_t *art, size_t art_len, uint32_t dur_ms, uint32_t heard_ms, bool partial)

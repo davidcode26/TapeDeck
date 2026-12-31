@@ -22,7 +22,9 @@ static struct {
 } p;
 
 static _Atomic uint32_t s_done, s_all;
+#ifndef TD_NO_PRINTS
 static void count(void) { const uint32_t n = library_files_between(0, p.next); s_done = n; s_all = n + library_files_between(p.next, LIB_NONE); }
+#endif
 bool printer_count(uint32_t *done, uint32_t *all)
 {
     *all = s_all;
@@ -31,6 +33,7 @@ bool printer_count(uint32_t *done, uint32_t *all)
     return *all != 0;
 }
 
+#ifndef TD_NO_PRINTS
 typedef struct { bool (*on)(void *); void *ctx; } on_t;
 static bool tick(void *ctx, uint32_t permille) { (void)permille; const on_t *o = ctx; return o->on(o->ctx); }
 
@@ -61,20 +64,24 @@ static void close_up(void)                                   /* nothing to do: o
     p.made = p.linked = 0;
 }
 
+#endif
 static bool wanted(void *ctx, uint64_t file) { (void)ctx; return library_of_file(file) != LIB_NONE; }
 
 bool printer_work(bool (*on_fn)(void *), void *ctx)
 {
-    on_t on = { on_fn, ctx };
     lib_status_t st;
-    char path[LIB_PATH_MAX];
-    uint64_t file;
-    uint32_t ms, id;
     library_status(&st);
     if (st.scanning) return false;
     if (!p.tried) { p.tried = true; p.open = prints_open(TD_ROOT); if (!p.open) ESP_LOGE(TAG, "no prints: out of memory, or the card can't be written to"); }
     if (!p.open) return false;
-
+#ifdef TD_NO_PRINTS                         /* makes none: it only keeps those of other decks, to pass them on (server/decks.c) */
+    if (!p.tidied && st.whole && decks_ready()) { prints_tidy(wanted, on_fn, ctx); p.tidied = true; }
+    return false;
+#else
+    on_t on = { on_fn, ctx };
+    char path[LIB_PATH_MAX];
+    uint64_t file;
+    uint32_t ms, id;
     for (int k = 0; (id = library_next_file(p.next, &file, &ms)) != LIB_NONE; k++) {
         if (k == 256) return true;                           /* there may be a message */
         const uint32_t i = prints_find(file, ms);
@@ -110,4 +117,5 @@ bool printer_work(bool (*on_fn)(void *), void *ctx)
     }
     p.next = id + 1;
     return true;
+#endif
 }

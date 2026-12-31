@@ -1,8 +1,10 @@
 #include "net/net_wifi.h"
+#include "app/called.h"
 #include "net/net_clock.h"
 #include "app/app_events.h"
 #include "app/awake.h"
 #include "esp_heap_caps.h"
+#include <stdatomic.h>
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -94,6 +96,41 @@ static net_trouble_t trouble(uint8_t reason)
     }
 }
 
+static volatile bool s_wifi_up, s_bt;
+static _Atomic int s_quicks;
+static _Atomic uint32_t s_quick_till;           /* ms, 0: not by the clock */
+static SemaphoreHandle_t s_pausing;
+static void pauses(void)                        /* the radio's: as whoever holds it, the clock and Bluetooth want it now */
+{
+#ifdef TD_HEADLESS
+    static bool quick;                          /* the driver begins with its pauses */
+    if (!s_pausing) return;
+    xSemaphoreTake(s_pausing, portMAX_DELAY);
+    if (!s_wifi_up) quick = false;
+    const bool want = s_wifi_up && !s_bt && (s_quicks > 0 || s_quick_till);
+    if (want != quick) {
+        const esp_err_t e = esp_wifi_set_ps(want ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+        if (e == ESP_OK) quick = want; else ESP_LOGW(TAG, "the radio's pauses: %s", esp_err_to_name(e));
+        ESP_LOGD(TAG, "the radio %s", quick ? "stays awake" : "naps");
+    }
+    xSemaphoreGive(s_pausing);
+#endif
+}
+static uint32_t quick_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000) | 1; }
+void net_beside_bt(bool bt) { s_bt = bt; pauses(); }
+void net_quick(bool on) { s_quicks += on ? 1 : -1; pauses(); }
+void net_quick_for(uint32_t ms)
+{
+    const bool was = s_quick_till != 0;
+    s_quick_till = (quick_ms() + ms) | 1;
+    if (!was) pauses();
+}
+void net_quick_turn(void)
+{
+    uint32_t t = s_quick_till;
+    if (t && (int32_t)(quick_ms() - t) >= 0 && atomic_compare_exchange_strong(&s_quick_till, &t, 0)) pauses();
+}
+
 /* a network of its own. The network stack gives its guests their addresses; this deck is 192.168.4.1 */
 static esp_err_t be_a_net(const net_saved_t *s)
 {
@@ -134,6 +171,8 @@ static esp_err_t start_radio(const net_saved_t *own)
         esp_wifi_deinit();
         return e;
     }
+    s_wifi_up = true;
+    pauses();
     ESP_LOGI(TAG, "on: takes %d KB of internal memory, %u KB left", (int)(before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) / 1024,
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     return ESP_OK;
@@ -143,6 +182,7 @@ static void stop_radio(void)
 {
     if (s_sntp) esp_netif_sntp_deinit();
     s_sntp = false;
+    s_wifi_up = false;
     esp_wifi_disconnect();
     esp_wifi_stop();
     const esp_err_t e = esp_wifi_deinit();
@@ -324,6 +364,7 @@ static void wifi_task(void *arg)
 void net_init(void)
 {
     s_lock = xSemaphoreCreateMutex();
+    s_pausing = xSemaphoreCreateMutex();
     s_queue = xQueueCreate(12, sizeof(ev_t));
     s_brain = heap_caps_calloc(1, sizeof *s_brain, MALLOC_CAP_SPIRAM);
     s_book = heap_caps_calloc(1, sizeof *s_book, MALLOC_CAP_SPIRAM);
@@ -335,7 +376,9 @@ void net_init(void)
 #endif
 #ifdef TD_HEADLESS                           /* a board without a screen: with no network it can join, nobody could get to its page to say
                                              * which one. So it makes one itself then, open, and its page is at http://192.168.4.1/ */
-    nb_spare(s_brain, &(net_saved_t){ .ssid = "Tape Deck" });
+    net_saved_t own = { 0 };
+    snprintf(own.ssid, sizeof own.ssid, "%s", deck_called());
+    nb_spare(s_brain, &own);
 #endif
     if (xTaskCreatePinnedToCore(wifi_task, "net", 5120, NULL, 4, NULL, 0) != pdPASS) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); }
 }

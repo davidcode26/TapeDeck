@@ -163,6 +163,7 @@ static void test_convert(void)
 /* ---- stream buffer ---- */
 struct fake_sb { pthread_mutex_t m; uint8_t *d; size_t cap, n; };
 StreamBufferHandle_t xStreamBufferCreateWithCaps(size_t n, size_t t, int c) { (void)t; (void)c; StreamBufferHandle_t s = calloc(1, sizeof *s); s->d = malloc(n); s->cap = n; pthread_mutex_init(&s->m, NULL); return s; }
+size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); size_t n = s->n; pthread_mutex_unlock(&s->m); return n; }
 size_t xStreamBufferSpacesAvailable(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); size_t n = s->cap - s->n; pthread_mutex_unlock(&s->m); return n; }
 size_t xStreamBufferSend(StreamBufferHandle_t s, const void *p, size_t n, TickType_t w)
 { (void)w; pthread_mutex_lock(&s->m); if (n > s->cap - s->n) n = s->cap - s->n; memcpy(s->d + s->n, p, n); s->n += n; pthread_mutex_unlock(&s->m); return n; }

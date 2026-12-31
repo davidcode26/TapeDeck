@@ -22,7 +22,8 @@ typedef enum {
 
 /* Several values, one of which is enough, have FIND_OR between them. A value: of what is heard its path, "Sad/Lonely"; a name; of an album its name,
  * FIND_BY and its artist; words of a title; of a song its key as 16 digits, FIND_BY and its title, and of a part another FIND_BY and its number.
- * A piece of a path: letters that stand anywhere in where the file is, capitals and signs don't count.
+ * A piece of a path: letters that stand anywhere in where the file is, capitals and signs don't count. A whole folder, with all in it: FIND_BY and
+ * its path, "Compilations/Summer"; with a / behind it only the songs that are in none of the folders in it.
  * Some words of an artist's or album's name: FIND_WORDS in front of them */
 #define FIND_OR    '\x1f'
 #define FIND_BY    '\x1d'
@@ -30,7 +31,8 @@ typedef enum {
 #define FIND_IS_WORDS(v) (*(v) == FIND_WORDS && !strchr(v, FIND_BY))     /* and no album whose name begins so */
 #define FIND_TERMS 16
 typedef struct { uint8_t kind; bool other; char *text; } find_term_t;        /* text: NULL: divides. other: whatever has none of the values. FK_ADDED and FK_PLAYS never have any: they only order */
-#define FIND_TYPED(kind) ((kind) == FK_TITLE || (kind) == FK_PATH)          /* any text; they can't divide */
+#define FIND_TYPED(kind) ((kind) == FK_TITLE || (kind) == FK_PATH)          /* any text; a title can't divide, and a path divides into folders */
+#define FIND_IS_FOLDER(t) ((t)->kind == FK_PATH && (t)->text && *(t)->text == FIND_BY)
 #define FIND_ORDERS(kind) ((kind) == FK_ADDED || (kind) == FK_PLAYS)
 
 const char *finder_kind(find_kind_t k);                      /* "Instrument"; "Sound group" */
@@ -63,7 +65,7 @@ typedef struct { find_term_t term; uint32_t song, songs, of, covers[4]; } find_h
 find_head_t *finder_heads(finder_t *f, const find_term_t *t, int n, find_kind_t by, uint32_t *count);
 void         finder_heads_free(find_head_t *h, uint32_t count);
 /* Some kinds have finer ones in them, as Bells in Percussion: may this heading, or one of this kind (without a text), be divided by its own kind once more?
- * And is it worth it: false if none of its songs is of a finer one */
+ * And is it worth it: false if none of its songs is of a finer one. A folder is divided into the folders in it, a layer at a time */
 bool         finder_finer(const find_term_t *t);
 find_head_t *finder_inner(finder_t *f, const find_term_t *t, int n, uint32_t *count);       /* the finer kinds in the last term, and Other */
 bool         finder_worth(const find_head_t *h, uint32_t count);
@@ -96,5 +98,6 @@ bool finder_like(find_term_t *to, uint32_t song, int part);      /* part -1: all
 const char *finder_format(uint8_t format);                    /* media_fmt_t: "MP3" */
 const char *finder_path(const char *path, const char *root);            /* a file, as Path has it: from the folder with the music on */
 bool finder_known(finder_t *f, uint32_t song);               /* it has been listened to */
+bool finder_known_any(finder_t *f, const find_term_t *who);  /* one song at least of this artist or album has: something can be compared with it */
 uint32_t finder_unheard(finder_t *f, const find_term_t *t, int n, uint32_t *id, uint32_t most);
 bool finder_near(find_term_t *to, const find_term_t *who);       /* an artist or an album, from its own term */

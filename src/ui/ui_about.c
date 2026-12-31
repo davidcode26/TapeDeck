@@ -103,7 +103,7 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void), void (*guide)(void))
     }
     y = para(page, y, "WHAT IT DOES", 
 #ifdef TD_STORE
-                                      "Tape Deck plays your songs, finds them by how they sound, and tells you which song of your library is on in the room. If you have timed lyrics for it, they are shown along with it.");
+                                      "Tape Deck plays your songs and internet radio, finds songs by how they sound, and tells you which song of your library is on in the room. If you have timed lyrics for it, they are shown along with it.");
 #else
                                       "Tape Deck plays and records music the way a cassette deck does. It plays your songs, records from a microphone "
                                       "and from internet radio, "
@@ -113,7 +113,7 @@ void ui_about_open(lv_obj_t *screen, void (*github)(void), void (*guide)(void))
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub.");
 #else
     y = para(page, y, "WHERE IT COMES FROM", "It is open source, on GitHub, for the Mac and the iPhone. The same code is made for a pocket cassette deck, too, that you can put "
-                                             "together yourself from a small touch-screen board. That one hasn't run on a real board yet.");
+                                             "together yourself from a small board.");
 #endif
     up_button(page, (UI_UP_W - WIDE) / 2, y + 4, WIDE, 48, "OPEN  " ABOUT_PAGE, NULL, on_github, NULL);
     y += 72;

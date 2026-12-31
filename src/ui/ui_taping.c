@@ -1,6 +1,7 @@
 #include "ui/ui_taping.h"
 #include "app/psram.h"
 #include "app/app_state.h"
+#include "app/called.h"
 #include "rec/recorder.h"
 #include "bt/bt_known.h"
 #include "ui/ui.h"
@@ -23,8 +24,8 @@ static struct {
     uint16_t       bw, bh;
     uint32_t       duration_ms, shown_at;
     bool           armed, pairing;                           /* armed: the deck has got as far as REC since this came up */
-    lv_obj_t      *pair, *pair_l;
-    lv_obj_t      *list;                                     /* over it: the phones the deck knows, to choose from, and a new one let in */
+    bool           fresh;                                    /* a new phone is wanted, whichever is connected or known */
+    uint32_t       asked;                                    /* when the deck was told to let a new phone in; 0: not since this came up */
     known_t        known[KNOWN_MAX];
     lv_obj_t      *dot;                                      /* red: blinks until sound comes from the phone, then stays */
     lv_obj_t      *spk, *spk_l, *vol;                        /* the speaker that plays along: on or off, and how loud */
@@ -43,10 +44,13 @@ static void fill(void)
 {
     if (!s.over) return;
     char none[160];
-    snprintf(none, sizeof none, s.calling ? "Calling your phone" : "Nothing is connected yet");
-    if (s.phone[0]) snprintf(none, sizeof none, "%s is connected", s.phone);
+    char how[80];
+    const bool there = s.phone[0] && !s.fresh;
+    snprintf(none, sizeof none, s.fresh ? "Pair a new phone" : s.calling ? "Calling your phone" : "Waiting for a phone");
+    snprintf(how, sizeof how, "On the phone, choose \"%s\" under Bluetooth", deck_called());
+    if (there) snprintf(none, sizeof none, "%s is connected", s.phone);
     ui_label(s.title, s.t_title[0] ? s.t_title : none);
-    ui_label(s.who, s.t_title[0] ? s.t_who : s.phone[0] ? "Press play on it" : s.calling ? "It connects by itself if it is near" : "On your phone, choose this deck under Bluetooth");
+    ui_label(s.who, s.t_title[0] ? s.t_who : there ? "Press play on it" : s.calling ? "It connects by itself if it is near" : how);
     lv_image_set_src(s.art, NULL);
     lv_image_cache_drop(&s.dsc);
     const bool pic = s.w && s.h;
@@ -68,7 +72,10 @@ static void fill(void)
     lv_obj_set_hidden(s.none, pic);
 }
 
-static void list_show(void);
+/* To the phone the deck is a speaker: it is chosen there. waits: none is connected, and the one of last time isn't being
+ * called. New ones are let in for as long as that is on the screen */
+static void pair(uint8_t how) { td_post(TD_EVT_UI_PAIR, &how, sizeof how); }
+bool ui_taping_waits(void) { return s.over && !s.calling && (s.fresh || !s.phone[0]); }
 static bool knows_a_phone(void)
 {
     const int n = known_list(s.known);
@@ -86,14 +93,13 @@ static void on_timer(lv_timer_t *t)
     if (rec) s.armed = true;
     /* it was ended elsewhere. But the REC that came with this screen takes a moment to get there, or doesn't: no card, no memory */
     if (!rec && (s.armed || lv_tick_elaps(s.shown_at) > 3000)) { ui_taping_show(NULL); return; }
-    if (s.calling && (s.phone[0] || lv_tick_elaps(s.shown_at) > CALL_MS)) {      /* it has answered, or it won't: then the phones to choose from */
+    if (s.calling && (s.phone[0] || lv_tick_elaps(s.shown_at) > CALL_MS)) {      /* it has answered, or it won't */
         s.calling = false;
-        if (!s.phone[0]) list_show();
         fill();
     }
-    if (s.list) {                                            /* a new phone is let in only while nothing is recorded */
-        ui_label(s.pair_l, s.pairing ? "Tap a phone to record from it. To add a new one, choose Tape Deck under Bluetooth on that phone now."
-                             : st == DECK_REC_STANDBY ? "Tap a phone to record from it." : "Tap a phone to record from it. A new one can be added when nothing is recorded.");
+    if (ui_taping_waits() && !s.pairing && st == DECK_REC_STANDBY && (!s.asked || lv_tick_elaps(s.asked) > 3000)) {      /* also when its time is over */
+        s.asked = lv_tick_get() | 1;
+        pair(PAIR_OPEN);
     }
     const uint32_t track = recorder_track_ms(), total = recorder_elapsed_ms();
     char a[16], b[16], line[48];
@@ -131,62 +137,20 @@ static void on_vol(lv_event_t *e)
     else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) s.vol_held = false;
     else if (c == LV_EVENT_VALUE_CHANGED) { const uint8_t v = (uint8_t)lv_slider_get_value(s.vol); td_post(TD_EVT_UI_VOLUME, &v, sizeof v); }
 }
-static void on_pair(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_PAIR, NULL, 0); }
 
-/* The pairing screen, over the recording screen: the phones the deck knows, and while it is up a new phone can pair, with
- * no key to press for that. It comes by itself when the phone that was called doesn't answer or the one connected leaves,
- * and goes when a phone is connected; the Bluetooth key in the bar brings it up, BACK takes it away. A phone that is tapped
- * is called, which hangs up on the one that is connected. */
-bool ui_taping_phones_shown(void) { return s.over && s.list; }
-static void list_away(void)
-{
-    if (!s.list) return;
-    lv_obj_delete_async(s.list);
-    s.list = NULL;
-    s.pair_l = NULL;
-    if (s.pairing && !s.phone[0]) td_post(TD_EVT_UI_PAIR, NULL, 0);      /* it was open for this screen. A phone that connects ends it itself */
-}
-static void on_list_x(lv_event_t *e) { (void)e; list_away(); }
-static void on_list_phone(lv_event_t *e)
-{
-    const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    td_post(TD_EVT_UI_CALL_PHONE, s.known[i].bda, 6);
-    if (s.phone[0] && !strcmp(s.phone, s.known[i].name)) list_away();        /* the one that is connected: nothing to wait for */
-}
-static void list_show(void)
-{
-    if (!s.over || s.list) return;
-    const int all = known_list(s.known);
-    int n = 0;
-    for (int i = 0; i < all; i++) if (s.known[i].kind == KNOWN_PHONE) s.known[n++] = s.known[i];
-    s.list = up_box(s.over, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
-    lv_obj_set_clickable(s.list, true);
-    up_box(s.list, 0, 0, UI_UP_W, 48, C_BAR, 0);
-    up_button(s.list, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_list_x, NULL);
-    up_text(s.list, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, LV_SYMBOL_BLUETOOTH "  PHONES");
-    s.pair_l = up_text(s.list, 24, 68, UI_UP_W - 48, &lv_font_montserrat_14, C_MUTED, "");
-    lv_label_set_long_mode(s.pair_l, LV_LABEL_LONG_MODE_WRAP);
-    if (!n) up_text(s.list, 24, 140, 0, &lv_font_montserrat_20, C_TEXT, "No phone is known yet");
-    for (int i = 0; i < n; i++) {
-        lv_obj_t *l, *b = up_button(s.list, 24, 132 + i * 56, UI_UP_W - 48, 46, s.known[i].name[0] ? s.known[i].name : "a phone", &l, on_list_phone, (void *)(intptr_t)i);
-        up_lit(b, l, s.phone[0] && !strcmp(s.phone, s.known[i].name));
-    }
-    if (!s.pairing && app_state_get() == DECK_REC_STANDBY) td_post(TD_EVT_UI_PAIR, NULL, 0);       /* a new phone can pair while this is up */
-}
-static void on_phones(lv_event_t *e) { (void)e; list_show(); on_timer(NULL); }
 static void on_x(lv_event_t *e) { (void)e; ui_taping_show(NULL); td_key(TD_KEY_STOP, false); }
 
 void ui_taping_show(lv_obj_t *screen)
 {
-    s.list = s.pair = s.pair_l = NULL;                       /* they go with the screen they are on */
+    s.fresh = false;
+    s.asked = 0;
     if (s.over) { lv_image_set_src(s.art, NULL); lv_image_cache_drop(&s.dsc); lv_obj_delete_async(s.over); s.over = NULL; lv_free(s.big); s.big = NULL; }
     if (!screen) return;
     s.over = up_box(screen, 0, 0, UI_UP_W, UI_UP_H, C_FACE, 0);
     lv_obj_set_clickable(s.over, true);                     /* nothing gets through to the list */
     up_box(s.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     s.dot = up_box(s.over, 14, 14, 20, 20, lv_color_hex(0xE0241A), 10);
-    s.state = up_text(s.over, 46, 15, UI_UP_W - 164, &lv_font_montserrat_14, C_AMBER, "");
-    up_button(s.over, UI_UP_W - 108, 8, 46, 32, LV_SYMBOL_BLUETOOTH, NULL, on_phones, NULL);      /* to the pairing screen */
+    s.state = up_text(s.over, 46, 15, UI_UP_W - 110, &lv_font_montserrat_14, C_AMBER, "");
     up_button(s.over, UI_UP_W - 54, 8, 46, 32, LV_SYMBOL_CLOSE, NULL, on_x, NULL);
     const int x = (UI_UP_W - PIC) / 2, y = ART_Y;
     s.none = up_box(s.over, x, y, PIC, PIC, C_BAR, 6);
@@ -222,12 +186,20 @@ void ui_taping_show(lv_obj_t *screen)
     s.shown_at = lv_tick_get();
     static lv_timer_t *timer;
     if (!timer) timer = lv_timer_create(on_timer, 500, NULL);
-    /* no phone yet: the deck calls the one that was here last, and only if that doesn't answer are the phones shown to choose
-     * from. None is known: nothing to call, so the list at once, with its key to let a new one in */
+    /* no phone yet: the deck calls the one that was here last. Meanwhile, and if there is none, it can be chosen on any phone */
     s.calling = !s.phone[0] && knows_a_phone();
     fill();
-    if (!s.phone[0] && !s.calling) list_show();
     on_timer(NULL);
+}
+
+void ui_taping_new(void)
+{
+    if (!s.over) return;
+    s.calling = false;                                       /* the one of last time isn't wanted */
+    s.fresh = true;
+    s.asked = lv_tick_get() | 1;
+    pair(PAIR_NEW);
+    fill();
 }
 
 void ui_taping_lamp(bool lit, bool blue)
@@ -268,7 +240,7 @@ void ui_taping_art(const artwork_t *a)
 void ui_taping_phone(const char *name)
 {
     snprintf(s.phone, sizeof s.phone, "%s", name ? name : "");
-    if (s.phone[0]) list_away(); else if (!s.calling) list_show();      /* connected: on with the recording. Gone: which one now? */
+    if (s.phone[0]) s.fresh = false;
     fill();
 }
 

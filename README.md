@@ -1,135 +1,76 @@
 # Tape Deck
 
-**A pocket cassette deck for the digital age.** It records, plays, and keeps everything in one library.
+**Your own music and the radio stations of the world, in one library.** As firmware for a small ESP32-S31 board, and as an app for the iPhone and the Mac.
 
-**[How to use the app](https://davidcode26.github.io/TapeDeck/)** · [Manual](docs/MANUAL.md) · [Build it for a Mac](#the-deck-on-a-mac) · [for an iPhone](#the-deck-on-an-iphone) · [for a board](#build-and-flash)
-
-![Tape Deck playing a song, its level meter moving in green and the cassette's spindles turning, and then recording from a phone, with the meter in yellow and red](docs/screens/tape-deck.png)
+**[How to use the app](https://davidcode26.github.io/TapeDeck/)** · [The app](#the-app) · [The board](#the-board-esp32-s31-function-coreboard-1) · [Boards to come](#boards-to-come) · [Build and flash](#build-and-flash)
 
 | | |
 |:---:|:---:|
-| ![The deck: a cassette with the song's title and cover on its label, turning, over an amber display that says PLAYING, a level meter and a row of keys](docs/screens/deck.png)<br>The deck, playing | ![The tape's case held up: the cover large, with the title, artist and album below it in marker](docs/screens/cover.png)<br>The cover, a tap away: swipe for songs and volume |
-| ![The library: the songs that fit Sad, and the parts of the one that plays as boxes A, B and A'](docs/screens/search.png)<br>The library, where it starts: songs by name, or by what songs sound like | ![The history: a wall calendar with highlighter strokes for the time listened each day, over a diary of the day's songs, some marked ADDED or REC](docs/screens/calendar.png)<br>Everything played, recorded and added, by day |
-| ![Lyrics in place of the cassette, with the line that is being sung large and bright](docs/screens/lyrics.png)<br>Lyrics, in time with the song | ![A radio song on the cassette's label, with the lights on REC and PLAY both on](docs/screens/radio.png)<br>Internet radio, recorded while you listen |
+| ![The library: albums with their covers, one of them open with its songs, and the song that plays marked](docs/screens/app-library.png)<br>The library: albums, artists, songs | ![A song's page: its large cover, its section A, and words for how it sounds](docs/screens/app-song.png)<br>A song: its cover, its sections, how it sounds |
+| ![The filters by mood](docs/screens/app-moods.png)<br>Find music by mood, instrument, style or voice | ![The most popular radio stations, one of them playing, two marked as favorites](docs/screens/app-radio.png)<br>Internet radio |
 
-*The deck's own screens, drawn by its code on a Mac. The songs are made up.*
+*The app, in its App Store version. The songs and their covers were made with AI for these pictures; the radio stations are real ones.*
 
-![Table comparing Tape Deck with an MP3 player, a field recorder, an internet radio and a phone with apps. Like those, it plays your music files and internet radio, streams from a home music server, records with microphones, shows covers and lyrics in time, and plays to Bluetooth and USB speakers. Only Tape Deck records what your phone is playing and is open source. It records internet radio, which only some radios and phones can, knows the song playing in the room without the internet, which only some phones can, and keeps all of it in one library with one set of playlists and one calendar. It isn't a finished gadget: it is firmware you put on a touch-screen board, and can be tried as a Mac or iPhone app first. It isn't a hi-fi speaker: it has a small one built in. It hasn't been tried on a real board yet.](docs/comparison.png)
+![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Only the app listens to songs to find them by mood, style and instrument, finds their sections, and knows the song playing in the room without the internet. It shares one library between your devices. The board does those partly: it can use what the app found out, and sharing isn't tried on it yet. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
 
-## What it does
+## Two versions
 
-Tape Deck is firmware for two small touch-screen boards, the Espressif [**ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) and the
-Waveshare [**ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm). It looks and works like a cassette deck.
-Bringing it up on hardware has started: a smaller deck runs on the Espressif **ESP32-S31-Function-CoreBoard-1**, which has no display, so its screen is a web page ([what it does, and how to try it](#on-a-real-esp32-s31-the-function-coreboard-1)).
-Two more ESP32-S31 boards are [planned](#hardware-you-need): one from Guition and the ESP32-S31-NRV16, a knob with a display.
+| | The app | The board |
+|---|---|---|
+| Runs on | iPhone (iOS 17) and Mac | Espressif ESP32-S31-Function-CoreBoard-1 |
+| Its screen | The phone's, or a window on the Mac | A web page, in any browser on your Wi-Fi |
+| Your songs are | In the app | On a USB memory stick |
+| Good at | Finding music by how it sounds, recognizing what is on in the room | Recording what a phone plays |
 
-**Tape Deck is a Mac app, too**, no board needed: the same screens and the same code in a window, with the Mac's
-microphones, speakers and network, and a file as the SD card. It plays, records from microphones and the radio, sings along and keeps the library and its history.
-Only the deck's own Bluetooth and USB are missing, so it can't record a phone. [How to build it](#the-deck-on-a-mac). There is an [iPhone version](#the-deck-on-an-iphone), too.
+Both are made from the same code, and look alike. **Next are boards with a touch screen built in and with microphones to record from:** [boards to come](#boards-to-come).
 
-**Record** what you hear onto a microSD card. Songs from a phone or the radio become a file each, with title and artist.
+## The app
 
-| Record from | Saved as |
-|---|---|
-| A phone, over Bluetooth: it sees the deck as a speaker | M4A, exactly the AAC the phone sent. Opus if it sends none |
-| Internet radio | MP3 or M4A, exactly as the station sends it |
-| The deck's own microphones | Opus, WAV or FLAC |
-| USB microphones and audio interfaces | Opus; or FLAC (up to 8 inputs) and WAV (up to 32), up to 192 kHz |
-| A Bluetooth headset's microphone | Opus, WAV or FLAC, in call quality |
-
-**Play** it through a Bluetooth speaker, a USB speaker or the deck's own.
-
-| Play from | Formats |
-|---|---|
-| The card: your recordings, and any music you copy to it | MP3, M4A (AAC, or Apple Lossless up to 24 bits and 192 kHz), Opus, Ogg Vorbis, FLAC, WAV, AIFF |
-| Internet radio, from all over the world | MP3, AAC |
-| A music server at home (Subsonic, Navidrome, DLNA) | The same as from the card, as the files are; a Subsonic server turns anything else into MP3 |
-
-**Karaoke:** timed lyrics light up line by line, or word by word where the song has the times. The **VOCALS** fader turns the singer down, or off,
-while the song plays. The iPhone and Mac apps do that live with any song that has lyrics. A board needs a karaoke copy of the song, which the apps make:
-one Opus file with music and voice apart. The original stays as it is, and a music server can hold the copies, too. [More in the manual](docs/MANUAL.md#lyrics-and-karaoke). The **SING** button mixes your voice into the music through a live
-microphone, with reverb if you like.
-
-**The library** has all of it in one place: recordings, your own files and the server's songs, by artist, album, genre, decade or by what it sounds like. Filters narrow it down, and stay for the next time.
-The library also remembers: its **history** is a calendar and a diary of every song you played, recorded or added, also from
-the radio. Tap a song to hear it again, or play a whole day; a radio song only if you recorded it.
-
-It **identifies music offline:** when a song of your library plays in the room, on a record player or a neighbor's radio, the deck knows it by its sound and adds it to the history. No internet, no account, and no sound
-leaves the deck.
-
-A **workbench** converts recordings, adds an equalizer, compression or reverb, filters noise out of speech and finds duplicates.
-
-How to use each part is in the [manual](docs/MANUAL.md), and [docs/FEATURES.md](docs/FEATURES.md) is the full specification.
-
-## Hardware you need
-
-None to try it: see [The deck on a Mac](#the-deck-on-a-mac). For the real thing:
-
-| Part | Notes |
-|------|-------|
-| One of these boards | Both have the same module and an 800 × 480 touch LCD. |
-| · [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | ESP32-S31-WROOM-3 module (dual-core RISC-V, 16 MB flash, 16 MB PSRAM, Bluetooth Classic + LE). Comes with the 4.3" 800 × 480 touch LCD subboard (ESP32-S3-LCD-EV-Board-SUB3) that the UI is drawn for. |
-| · [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | Same module, 4.3" 800 × 480 touch LCD with a switchable backlight, and a Li-ion charger with a fuel gauge, so the top bar shows the battery level. Sold in three versions: **-BOX** has a case and a battery, **-BOX-EN** a case but no battery, the plain one neither. No volume keys: **VOL−/VOL+** appear on screen while playing. |
-| · **Espressif ESP32-S31-Function-CoreBoard-1** | Same module, but no display and no card slot: its screen is a web page, a USB memory stick is its card. **The board the firmware runs on today**, as a smaller deck: [what it does and how to try it](#on-a-real-esp32-s31-the-function-coreboard-1). |
-| · Planned: [**Guition ESP32-S31 4.3" IPS touch display board**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) and the [**ESP32-S31-NRV16 knob board**](https://www.aliexpress.us/item/3256813478020992.html), named after [its chip](https://www.espressif.com/en/products/socs/esp32-s31), with a round 1.8" touch display in a knob | Both are ordered. The firmware doesn't support them yet. |
-| microSD card | Holds the library. SDHC (FAT32) or SDXC (exFAT) up to 2 TB, as sold. |
-| USB-C cable | For flashing and logs: the **UART** port on the Korvo-1, the Type-C port on the Waveshare. |
-| USB microphone or speaker (optional) | Up to 32 channels, USB Audio Class 1.0 or 2.0. The Korvo-1 has a USB-A socket. The Waveshare's host port **J3** is a 4-pin MX1.25 connector, so it needs an MX1.25-to-USB-A-socket cable; check the pin order first, 5 V is always on. |
-| Bluetooth speaker | For PLAY. Any A2DP speaker; AAC-capable ones get the recording untouched. |
-
-> ### Hardware bring-up has started
-> Tape Deck is in daily use as a [Mac](#the-deck-on-a-mac) and an iPhone app. Both run the deck's own code, so nearly all of it is tried
-> there every day: the screens, playing, recording, the library, sharing between Tape Decks and recognizing music.
->
-> Since the end of December 2026 the firmware also runs on a real ESP32-S31, the Function-CoreBoard-1. It plays from its library, records
-> what a phone plays and plays to a Bluetooth speaker. It is a smaller deck than the one in the pictures above:
-> [what fits on the chip so far](#on-a-real-esp32-s31-the-function-coreboard-1), and how to try it.
->
-> The two boards with a display build but are still on their way, so display and touch on the real thing come next. Reports and fixes are welcome.
-
-## On a real ESP32-S31: the Function-CoreBoard-1
-
-This is where the firmware is being brought up. Everything found on the way, with figures, is in [docs/BRINGUP.md](docs/BRINGUP.md).
-
-### The board
-
-The **Espressif ESP32-S31-Function-CoreBoard-1** is a bare development board for the ESP32-S31-WROOM-3 module:
+This is what the App Store version does. Internet radio, and lyrics for the songs that the app itself plays, come with the version after 1.0.
 
 | | |
 |---|---|
-| Chip | ESP32-S31: two RISC-V cores, 512 KB of internal RAM, 16 MB of PSRAM, 16 MB of flash, Wi-Fi, Bluetooth Classic and LE |
-| Sound | ES8311 codec, an NS4150B amplifier for a small speaker, one microphone (far too quiet as the board comes, probably not powered) |
-| USB | A Type-A host socket, limited to 0.5 A: the memory stick goes here. A Type-C socket for flashing and the console |
-| Others | An RGB LED, the BOOT button, Ethernet (not used) |
-| Missing | Display, touch, card slot, clock chip, battery |
+| **Your own files** | MP3, AAC, Apple Lossless, FLAC, Opus, Ogg Vorbis, WAV and AIFF, brought in from the Files app, a cloud drive or the Mac's Finder. Songs, albums and artists, with a large cover under a song's or an album's **ⓘ** |
+| **Finds music by its sound** | An AI on your device listens to each song once. Then you can filter by mood, instrument, voice, style and tempo, besides artist, album, genre, year and the rest. The best matches come first, and filters can be saved |
+| **Sections of a song** | It hears where a song changes and which sections are alike: A, B, A'. Play from any of them, or look for others that sound **similar** |
+| **Internet radio** | Under **FILTER**, **Radio**: stations by location, genre and name, the most popular ones, and your favorites |
+| **What is playing here?** | Tap the ear, and it recognizes the songs of your library in the room, by their sound and without the internet |
+| **Lyrics in time** | Those in your files or in an `.lrc` file beside them, for what the app plays and for what the ear hears |
+| **Soundscapes** | Surf, rain and more, made as they play, from a small text file |
+| **Siri** | Ask for a song, an album, an artist or a station |
+| **A Tape Deck group** | Your devices share what is known about your songs over your own Wi-Fi, and play each other's songs. Nothing goes through the internet, and no song is copied |
 
-So the deck does without them. Its screen, 480 × 800 and upright, is served as a web page over Wi-Fi that takes taps, scrolling and typing. A USB memory
-stick stands in for the card. The time comes from the network, once a time zone is picked.
+It has no account, no ads and no tracking, and it doesn't record. How to use it: [the guide](https://davidcode26.github.io/TapeDeck/). What it sends anywhere: [its privacy policy](https://davidcode26.github.io/TapeDeck/privacy.html).
 
-### What this deck does, and what it leaves out
+## The board: ESP32-S31-Function-CoreBoard-1
 
-The chip's 512 KB of internal memory is the tight spot: Bluetooth and Wi-Fi together take most of it. So the board builds are a subset, each part
-left out behind a switch in [src/CMakeLists.txt](src/CMakeLists.txt). The Mac and iPhone apps keep everything.
+The firmware has run on this board since the end of December 2026. It works, and isn't finished: [what is known so far](#known-so-far).
+
+| | |
+|:---:|:---:|
+| ![Recording from a phone: the song's cover, title and artist, and how far it is](docs/screens/board-recording.png)<br>Recording what a phone plays | ![The list that comes up from the player: volume, Internal Speaker, Bluetooth speaker, My iPhone](docs/screens/board-outputs.png)<br>Where it plays, and what it records from |
+| ![Find a speaker: a tuning dial with a list of Bluetooth speakers and their signal](docs/screens/board-speakers.png)<br>Finding a Bluetooth speaker | ![Wi-Fi: connected to a network, with others in the list](docs/screens/board-wifi.png)<br>Picking the Wi-Fi network |
+
+*The board's screens, drawn by its own code on a Mac. The songs, speakers and networks are made up.*
 
 | It does | |
 |---|---|
-| The library | Your songs from the stick, with covers. Filters by artist, album, year, sound and the rest; best matches first; newest first |
-| Playing | MP3, AAC, Apple Lossless, Opus, Vorbis, FLAC, WAV and AIFF, through the board's speaker or a Bluetooth speaker. Lyrics that are in the files or beside them, in time with the song |
-| Recording from a phone | The deck is a Bluetooth speaker to the phone, calls the phone by itself, and writes each song as it arrives, untouched, with its title, artist and cover. You hear it on the board's speaker meanwhile, and the phone's volume keys set the level |
-| A Tape Deck group | Joining your other Tape Decks over Wi-Fi to share the library and play their songs. Built, not tried on the board yet |
+| **The library** | Your songs from the stick, with covers. Filters by artist, album, genre, year and the rest; by sound, too, for songs that the app of the same [group](#the-app) has listened to. Best matches first |
+| **Playing** | MP3, AAC, Apple Lossless, Opus, Ogg Vorbis, FLAC, WAV and AIFF, through the board's speaker or a Bluetooth speaker. Lyrics that are in the files or beside them, in time with the song |
+| **Internet radio** | Under **FILTER**, **Radio**: by location, genre and name, the most popular ones, and your favorites. MP3 and AAC stations |
+| **Recording from a phone** | The deck is a Bluetooth speaker to the phone. It writes each song as it arrives, as a file with title, artist and cover, and plays it on its speaker meanwhile |
+| **Songs over the web page** | From the computer to the stick, whole folders too, and back |
+| **Wi-Fi** | It makes a network of its own until it knows yours, so it can be set up from a phone |
+| **A Tape Deck group** | Sharing the library with your other Tape Decks. Built, not tried on this board yet |
 
-| Left out on the boards | Switch |
+The board:
+
+| | |
 |---|---|
-| Internet radio and recording it; HTTPS altogether | `TD_NO_RADIO`, `TD_NO_HTTPS` |
-| Looking up lyrics and covers on the internet | `TD_NO_LYRICS_FIND`, `TD_NO_COVER_FIND` |
-| The ear (what is playing in the room?) and making audio prints | `TD_NO_EAR`, `TD_NO_PRINTS` |
-| The workbench | `TD_NO_WORKBENCH` |
-| The deck screen with the cassette, the case, the history screen, the greeting at the start | `TD_NO_DECK`, `TD_NO_BOOT_SCREEN` |
-| Most settings, music servers in the house, DLNA | `TD_FEW_SETTINGS`, `TD_NO_DLNA` |
-| USB microphones and USB speakers | `TD_NO_USB_SOUND` |
-| New firmware over the network | `TD_NO_UPDATE` |
-
-It starts on the library. The gear at the top opens what is left of the settings: the Tape Deck group, Wi-Fi, the clock and the time zone.
+| Chip | ESP32-S31 on an ESP32-S31-WROOM-3 module: two RISC-V cores, 512 KB of internal RAM, 16 MB of PSRAM, 16 MB of flash, Wi-Fi, Bluetooth Classic and LE |
+| Sound | ES8311 codec and an amplifier for a small speaker. Its one microphone is far too quiet to record with |
+| USB | A Type-A host socket for the memory stick, limited to 0.5 A. A Type-C socket for flashing and the console |
+| Missing | Display, touch, card slot, clock chip, battery. The time comes from the network, once a time zone is picked |
 
 ### Flash it and try it
 
@@ -137,7 +78,7 @@ You need the board, a USB-C cable that carries data, a USB memory stick (FAT32 o
 Wi-Fi network. [Set up once](#set-up-once) first; the commands below are for the **PlatformIO Core CLI** terminal, in the project's folder.
 
 1. **Put songs on the stick**, on a computer: into a folder `TapeDeck/Library/`, in any folders you like. [Which files, and how they are sorted](docs/MANUAL.md#your-own-music).
-2. **Flash.** Connect the board's USB-C socket to the computer. The first build takes a long while, and the flashing itself three to four minutes.
+2. **Flash.** Connect the board's USB-C socket to the computer. The first build takes a long while, and the flashing itself about a minute.
    ```bash
    pio run -e coreboard1 -t upload
    ```
@@ -151,22 +92,41 @@ Wi-Fi network. [Set up once](#set-up-once) first; the commands below are for the
    ```bash
    ~/.platformio/penv/bin/python tools/headless/deck.py wifi "My Network" "its password"
    ```
-5. **Open its screen on your network:** `http://tapedeck.local/` in a browser. If that name isn't found, this says the address:
+5. **Open its screen on your network:** `http://tapedeck.local/` in a browser. With more than one deck on the network, use the name in its Settings instead, such as `http://tapedeck-3f2a.local/`. If that name isn't found, this says the address:
    ```bash
    ~/.platformio/penv/bin/python tools/headless/deck.py ip
    ```
 6. **Plug in the stick.** The deck reads it in the background; songs appear in the library as it finds them. The round key in front of a song or an album plays it.
 7. **Record from your phone.** Tap the line with the song's name at the bottom, then **Record from Bluetooth**. The LED blinks blue. Pick **Tape Deck** in the
    phone's Bluetooth settings and play something: the LED blinks red until sound arrives, then stays red, and each song lands in the library. The next
-   time the deck calls the phone itself. The small Bluetooth key on that screen is for another phone.
+   time the deck calls the phone itself; if it doesn't answer, pick **Tape Deck** on the phone. The **+** beside that row is for another phone.
 8. **A Bluetooth speaker:** the same list, **Bluetooth speaker**, with the speaker in pairing mode. Later that row carries the speaker's name and calls it; the **+** beside it is for another one.
 
 The deck's own network has no password, so anyone near it can open its screen while it is up. It goes away once the deck is on yours.
 
 `deck.py` can also take a picture of the screen, tap and swipe, and show the console (`deck.py log`): its first lines say how.
 
-**Known so far:** the memory stick sometimes doesn't answer after a restart (pull it out and put it back); sound can skip now and then; with a
-Bluetooth speaker left on while recording from a phone, the Bluetooth controller has hung once. The list, with what was measured: [docs/BRINGUP.md](docs/BRINGUP.md).
+### Known so far
+
+- Recording from a phone works with an iPhone. With the one iPad tried, the Bluetooth link ends soon after the music starts.
+- The memory stick sometimes stops answering. The deck tries to bring it back by itself; if that fails, pull it out and put it back.
+- Sound can skip now and then.
+- With a Bluetooth speaker left on while recording from a phone, the Bluetooth controller has hung once.
+
+The whole list, with what was measured: [docs/BRINGUP.md](docs/BRINGUP.md).
+
+## Boards to come
+
+These have a **touch screen** of their own. With the first two, Tape Deck is also expected to **record from microphones**. Nothing of that has been tried on real hardware yet.
+
+| Board | | Firmware |
+|---|---|---|
+| [**Espressif ESP32-S31-Korvo-1**](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-korvo-1/user_guide.html) | With the 4.3" 800 × 480 touch LCD. MicroSD card | Builds, not tried |
+| [**Waveshare ESP32-S31-Touch-LCD-4.3C**](https://www.waveshare.com/product/iot-communication/esp32-s31-touch-lcd-4.3c.htm) | 4.3" 800 × 480 touch LCD, microSD card, and a charger for a battery | Builds, not tried |
+| [**Guition ESP32-S31 4.3"**](https://www.guition.com/esp32s31-display-module-/esp32-s31-4-3-inch-display-module) | 4.3" touch LCD | Planned |
+| [**ESP32-S31-NRV16**](https://www.aliexpress.us/item/3256813478020992.html) | A knob with a round 1.8" touch display | Planned |
+
+All of them use the same chip as the Function-CoreBoard-1.
 
 ## Build and flash
 
@@ -188,50 +148,32 @@ You need [VS Code](https://code.visualstudio.com/) with one extension, [Git](htt
 > thousands of `name 2.c` copies inside `managed_components/` and breaks the build. Move the folder
 > somewhere that doesn't sync (e.g. `~/Projects/TapeDeck`), or delete `managed_components/` before building.
 
-### Without building it yourself
-
-GitHub builds the newest version for both boards. The files are under [Releases](https://github.com/davidcode26/TapeDeck/releases/tag/latest-build), with a note on which one goes where.
-
-A deck that runs already can fetch it itself: **Settings › ABOUT › CHECK FOR UPDATE**. It looks at GitHub only then, asks before it installs, and restarts at the end; songs,
-settings, networks and paired devices stay. Until the new firmware is complete and checked the old one isn't touched, and if the new one doesn't get going, the next start brings the
-old one back. Let it run for ten seconds after the restart: switched off sooner, it goes back as well.
-
-The Function-CoreBoard-1 is not among these yet, and its build has no update over the network: build it and flash it over USB.
-
 ### Build
 
 Click the environment name in the bar at the bottom of VS Code and pick your board, then click **✓ (Build)**.
 
-| Board | Environment | With debug output |
-|-------|-------------|-------------------|
-| Espressif ESP32-S31-Korvo-1 | `korvo1` (the default) | `korvo1-debug` |
-| Waveshare ESP32-S31-Touch-LCD-4.3C | `ws43c` | `ws43c-debug` |
-| Espressif ESP32-S31-Function-CoreBoard-1 | `coreboard1` | |
+| Board | Environment |
+|-------|-------------|
+| Espressif ESP32-S31-Function-CoreBoard-1 | `coreboard1` |
+| Espressif ESP32-S31-Korvo-1, not tried yet | `korvo1` (the default) |
+| Waveshare ESP32-S31-Touch-LCD-4.3C, not tried yet | `ws43c` |
 
 The first build downloads several GB of tools; later ones are much faster. The project pins the pioarduino platform (ESP-IDF v6.1.1), because the official
 platform has no ESP32-S31 board yet.
 
 ### Flash
 
-1. Connect the board. **Korvo-1:** use the USB-C port marked **UART** (the other one is power only) and slide the power switch to **ON**. **Waveshare:** use its USB-C port.
+1. Connect the board: on the Function-CoreBoard-1 its USB-C socket.
 2. Click **→ (Upload)**. It normally finds the port by itself.
-3. Click the **plug (Serial Monitor)** for the board's log. Press **RESET** to see it from the start.
+3. Click the **plug (Serial Monitor)** for the board's log.
 
 Or in a terminal (**PlatformIO Core CLI** in the extension's sidebar), all in one go; Ctrl+C closes the log:
-
-```bash
-pio run -e korvo1 -t upload -t monitor
-```
-
-```bash
-pio run -e ws43c -t upload -t monitor
-```
 
 ```bash
 pio run -e coreboard1 -t upload -t monitor
 ```
 
-Then insert a microSD card, and [try it](#try-it). The Function-CoreBoard-1 has [steps of its own](#flash-it-and-try-it). On the Waveshare board only **BOOT** is a usable button: see [its buttons and battery](docs/MANUAL.md#buttons-and-battery-on-the-waveshare-board).
+Then [try it](#flash-it-and-try-it).
 
 ### If flashing doesn't work
 
@@ -239,50 +181,30 @@ Then insert a microSD card, and [try it](#try-it). The Function-CoreBoard-1 has 
 - **There is no port:** try another cable first, many only charge. On Linux you may need permission for the port: `sudo usermod -aG dialout $USER`, then log out and back in.
 - **The port is busy:** close the Serial Monitor.
 - **It stops partway:** change `upload_speed` in `platformio.ini` from `921600` to `460800`.
-- **The screen stays dark, or the board keeps restarting:** flash the debug environment and open an issue with the log.
+- **The board keeps restarting:** open an issue with the log.
 
-## Try it
+### Build the app
 
-1. Insert a microSD card, exFAT or FAT32, as it comes from the shop.
-2. Press **SET**, or **REC** on the screen. The deck shows *READY* and appears on your phone as **Tape Deck**: pick it there, and tap **ALLOW** on the deck.
-3. Play music on the phone. Recording starts by itself, and each song becomes a file with its title, artist and cover.
-4. Press **PLAY** to hear it on the deck's own speaker. For a Bluetooth speaker, tap the list at the top right, then **FIND ANOTHER**.
-
-All the rest is in the **[manual](docs/MANUAL.md)**:
-
-| | |
-|---|---|
-| **Recording** | [Try recording](docs/MANUAL.md#try-recording) · [Record with the microphones](docs/MANUAL.md#record-with-the-microphones) |
-| **Playing** | [Try playing](docs/MANUAL.md#try-playing) · [Lyrics and karaoke](docs/MANUAL.md#lyrics-and-karaoke) · [Your own music](docs/MANUAL.md#your-own-music) · [Soundscapes](docs/MANUAL.md#soundscapes) |
-| **The library** | [What a song is](docs/MANUAL.md#what-a-song-is) · [Name a recording](docs/MANUAL.md#name-a-recording) · [History](docs/MANUAL.md#history) · [The workbench](docs/MANUAL.md#the-workbench) |
-| **Listening and sharing** | [What is playing here?](docs/MANUAL.md#what-is-playing-here) · [Sharing between your Tape Decks](docs/MANUAL.md#sharing-between-your-tape-decks) |
-| **From the network** | [Internet radio](docs/MANUAL.md#internet-radio) · [Music from your own server](docs/MANUAL.md#music-from-your-own-server) · [Wi-Fi](docs/MANUAL.md#wi-fi) |
-| **The deck itself** | [Settings](docs/MANUAL.md#settings) · [When the card is full](docs/MANUAL.md#when-the-card-is-full) · [Buttons and battery on the Waveshare board](docs/MANUAL.md#buttons-and-battery-on-the-waveshare-board) |
-| **The apps** | [The deck on a Mac](docs/MANUAL.md#the-deck-on-a-mac) · [The deck on an iPhone](docs/MANUAL.md#the-deck-on-an-iphone) |
-
-## The deck on a Mac
-
-The same screens and the same code in a window, with the Mac's microphones, speakers and network, and a folder of the Mac as the SD card. It needs the command line tools and some of the firmware's libraries:
+It needs a Mac with Xcode or its command line tools, and some of the firmware's libraries:
 
 ```bash
 python3 tools/libs/fetch.py
 ```
 
-```bash
-sh mac/build.sh
-```
-
-What it can do, and what is different from a board: [The deck on a Mac](docs/MANUAL.md#the-deck-on-a-mac) in the manual.
-
-## The deck on an iPhone
-
-The same code as an iPhone app, held upright. It needs iOS 17, a Mac with Xcode and an Apple account, which can be a free one:
+For the Mac, the App Store version. The script opens it when it is done:
 
 ```bash
-sh ios/build.sh
+sh mac/build.sh store
 ```
 
-The steps before that, and how music gets onto the phone: [The deck on an iPhone](docs/MANUAL.md#the-deck-on-an-iphone) in the manual.
+For an iPhone with iOS 17, with an Apple account in Xcode, which can be a free one:
+
+```bash
+sh ios/build.sh store
+```
+
+The steps before that are in the manual: [the deck on an iPhone](docs/MANUAL.md#the-deck-on-an-iphone). Without `store`, both scripts build a larger version, with parts that are being tried out or reworked and that neither the App Store version nor the board has.
+The [manual](docs/MANUAL.md) and [docs/FEATURES.md](docs/FEATURES.md) describe that one.
 
 ## For developers
 
@@ -318,5 +240,6 @@ Tape Deck builds on:
 | [esp_lcd_touch_gt911](https://components.espressif.com/components/espressif/esp_lcd_touch_gt911) | Touch on the Waveshare board | Apache-2.0 |
 | [waveshare_boards](https://github.com/waveshareteam/waveshare_boards) | Pin map and LCD timings for the Waveshare board (not a dependency) | Apache-2.0 |
 
-None of these are stored in this repository. The ESP-IDF component manager downloads them at
+With one exception, none of these are stored in this repository: `tools/bt_patch/files/libbredr_app.a` is Espressif's Bluetooth controller library for the ESP32-S31 in the version they
+repaired (Apache-2.0), until an ESP-IDF comes with it. The ESP-IDF component manager downloads the others at
 build time (versions are pinned in `dependencies.lock`), and each keeps its own license.

@@ -22,6 +22,7 @@ typedef enum {
     TD_EVT_SINK_CODEC_CONFIGURED,  /* td_codec_info_t                            */
     TD_EVT_SINK_STREAM_STARTED,
     TD_EVT_SINK_STREAM_SUSPENDED,
+    TD_EVT_SINK_VOLUME,            /* uint8_t 0..127: as the phone wants it      */
     TD_EVT_TRACK_CHANGED,          /* td_track_meta_t (AVRCP)                    */
     TD_EVT_COVER_ART_READY,        /* td_cover_art_t  (AVRCP BIP)                */
     TD_EVT_PLAY_POSITION,          /* uint32_t ms                                */
@@ -127,8 +128,7 @@ typedef enum {
     TD_EVT_SERVER,                 /* td_server_ev_t: a music server has answered, or something was copied from it */
 
     TD_EVT_UI_GROUP,               /* text: a group's code to join; "": a new group, "!": sync now, "-": leave it */
-    TD_EVT_UI_PAIR,                /* let a new phone in, or not after all       */
-    TD_EVT_UI_CALL_PHONE,          /* uint8_t[6]: record from this phone, which is known */
+    TD_EVT_UI_PAIR,                /* uint8_t, td_pair_t: let a new phone in, or not after all */
     TD_EVT_UI_PHONE,               /* td_answer_t: to TD_EVT_SINK_ASK            */
     TD_EVT_UI_FORGET,              /* uint8_t[6]: a phone or speaker             */
 
@@ -137,6 +137,7 @@ typedef enum {
 
     TD_EVT_POWER_LET_GO,           /* left alone on battery: stop, so that it can sleep */
     TD_EVT_POWER_RADIO_OFF,        /* the same, and Bluetooth isn't needed       */
+    TD_EVT_BT_REST,                /* a board, every 2 s while Bluetooth is up: is it still needed? */
 
     /* Storage */
     TD_EVT_SD_MOUNTED,
@@ -167,6 +168,7 @@ typedef struct {
 } td_peer_t;
 typedef struct { int64_t utc; char zone[40]; } td_group_time_t;
 
+typedef enum { PAIR_SHUT, PAIR_OPEN, PAIR_NEW } td_pair_t;     /* TD_EVT_UI_PAIR. NEW: a new phone and no other: the one that is connected or being called is hung up on */
 typedef struct { uint8_t bda[6]; bool yes; } td_answer_t;     /* TD_EVT_UI_PHONE */
 
 #define TD_META_STR 128
@@ -282,6 +284,7 @@ typedef struct {
     char     genre[64];
     uint16_t track_no, track_total;
     uint32_t duration_ms;
+    bool     anew;            /* it was asked for: heard once more, if it is the one that played */
     bool     radio;           /* a station: album is its name; title "" if it doesn't say what is on */
     char     route[48];       /* e.g. "AAC passthrough", "Opus → SBC": for the log, not shown */
 } td_now_playing_t;           /* TD_EVT_PLAYBACK_TRACK */

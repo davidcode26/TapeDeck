@@ -17,7 +17,12 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
     fseek(f, 0, SEEK_END);
     const long n = ftell(f);
     fseek(f, 0, SEEK_SET);
-    const bool ok = n > 0 && n < COVER_MAX && (*img = malloc((size_t)n)) && fread(*img, 1, (size_t)n, f) == (size_t)n;
+    bool ok = n > 0 && n < COVER_MAX && (*img = malloc((size_t)n));
+    for (size_t at = 0; ok && at < (size_t)n;) {     /* in pieces: a song that plays reads the same card */
+        const size_t k = (size_t)n - at < 16384 ? (size_t)n - at : 16384;
+        ok = fread(*img + at, 1, k, f) == k;
+        at += k;
+    }
     fclose(f);
     if (ok) { *len = (size_t)n; return true; }
     free(*img);

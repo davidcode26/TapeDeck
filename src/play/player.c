@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "play/player.h"
 #include "play/play_queue.h"
 #include "audio/vu.h"
@@ -6,6 +7,7 @@
 #include "audio/spk_out.h"
 #include "audio/usb_spk.h"
 #include "lib/cover.h"
+#include "lib/thumbs.h"
 #include "lib/library.h"
 #include "bt/bt_source.h"
 #include "bt/bt_avrc_play.h"
@@ -69,6 +71,7 @@ typedef struct {
 static QueueHandle_t s_cmds;
 static TaskHandle_t  s_task;
 
+static bool      s_anew;                      /* C_PLAY: said with the song that comes of it */
 static bool      s_leaves;                    /* the song that plays is off the list: gone once another one plays */
 static bool      s_shuffle;                   /* how the queue (play_queue.c) was made */
 static uint32_t  s_seed;                      /* of that shuffle: songs that come later find their places by it */
@@ -112,7 +115,7 @@ static bool         s_net_busy;              /* the tuner still has something of
 static uint8_t      s_net_bad;               /* songs in a row that couldn't be had */
 static uint32_t     s_net_at;                /* paused: the file goes on at this byte */
 static int64_t      s_art_due;               /* its cover is to be read: once enough sound is on its way, or at this time. 0: no */
-static bool         s_art_later;             /* it has no cover, so far */
+static _Atomic bool s_art_later;             /* it has no cover, so far */
 
 static _Atomic bool s_file;                  /* the song that plays is read from a file, so it can be wound */
 static _Atomic bool s_stems;                 /* it has the voice apart */
@@ -301,9 +304,8 @@ static void route_name(char *out, size_t cap, const track_t *t, const bt_src_lin
     else snprintf(out, cap, "%s \xE2\x86\x92 %s %u kHz", in, o, (unsigned)(l->sample_rate / 1000));
 }
 
-static void load_art(const lib_track_t *t)
+static void find_art(const lib_track_t *t)
 {
-    s_art_due = 0;
     uint8_t *img = NULL;
     size_t len = 0;
     bt_avrc_play_set_art_path(t ? t->path : "");           /* for the album's thumb.jpg */
@@ -317,6 +319,32 @@ static void load_art(const lib_track_t *t)
         td_post(TD_EVT_PLAYBACK_ART, &a, sizeof a);
     }
 }
+
+#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+/* On a board a cover takes a quarter of a second to find and read, and 70 ms of sound are on their way to its speaker: every song
+ * stuttered once as it began. The task of the small covers (thumbs.c) does it, before those. Only the last one asked for counts */
+typedef struct { bool none; lib_track_t t; } art_want_t;
+static _Atomic(art_want_t *) s_art_want;
+static void art_now(void)
+{
+    art_want_t *w = atomic_exchange(&s_art_want, NULL);
+    if (w) find_art(w->none ? NULL : &w->t);
+    free(w);
+}
+static void load_art(const lib_track_t *t)
+{
+    s_art_due = 0;
+    art_want_t *w = ps_malloc(sizeof *w);
+    if (!w) { find_art(t); return; }
+    w->none = !t;
+    if (t) w->t = *t;
+    s_art_later = t != NULL;                       /* until it is found: one that comes meanwhile is looked for again */
+    free(atomic_exchange(&s_art_want, w));
+    if (!thumbs_first(art_now)) art_now();         /* no card, no such task */
+}
+#else
+static void load_art(const lib_track_t *t) { s_art_due = 0; find_art(t); }
+#endif
 
 static void close_track(void)
 {
@@ -339,7 +367,7 @@ static bool net_file(const lib_track_t *t, bool made, uint32_t from_ms, uint32_t
 static bool net_tune(uint32_t from_ms, uint32_t at)
 {
     static radio_file_t f;
-    static lib_track_t t;
+    static lib_track_t t IN_PSRAM;
     if (s_copy_on != LIB_NONE && !library_get(s_copy_on, &t)) return false;
     if (!net_file(s_copy_on != LIB_NONE ? &t : &s_cur.t, s_cur.made, from_ms, at, &f)) return false;
     s_net_next = LIB_NONE;
@@ -379,7 +407,7 @@ static void net_ahead(void)
     uint32_t id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
     const uint32_t copy = s_voice < 100 && id != LIB_NONE ? copy_of(id) : LIB_NONE;
     if (copy != LIB_NONE) id = copy;                          /* if that is a file it isn't the tuner's */
-    static lib_track_t t;
+    static lib_track_t t IN_PSRAM;
     static radio_file_t f;
     if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, false, 0, 0, &f)) return;
     if (s_cur.net) { if (!radio_follow(&f)) return; }
@@ -411,7 +439,7 @@ static void tail_out(void);
 
 static bool open_copy(void)
 {
-    static lib_track_t t;
+    static lib_track_t t IN_PSRAM;
     if (s_copy == LIB_NONE || library_served(s_copy)) return false;
     s_copy_on = s_copy;                                       /* said before looking, as s_cur_id is */
     if (library_get(s_copy, &t) && (s_cur.r = mr_open(t.path, &s_cur.mi)) && s_cur.mi.stems) { net_off(); return true; }
@@ -491,7 +519,7 @@ static bool open_track(uint32_t qpos, bool announce)
     s_pos_ms = 0;
     s_last_pos_post = 0;
     if (announce) {
-        td_now_playing_t np = { .id = s_cur.t.id, .queue_pos = qpos, .queue_len = qlen,
+        td_now_playing_t np = { .id = s_cur.t.id, .anew = s_anew, .queue_pos = qpos, .queue_len = qlen,
                                 .track_no = s_cur.t.track_no, .track_total = s_cur.t.track_total,
                                 .duration_ms = s_cur.mi.duration_ms ? s_cur.mi.duration_ms : s_cur.t.duration_ms };
         strlcpy(np.title, s_cur.t.title, sizeof np.title);
@@ -500,6 +528,7 @@ static bool open_track(uint32_t qpos, bool announce)
         strlcpy(np.genre, s_cur.t.genre, sizeof np.genre);
         route_name(np.route, sizeof np.route, &s_cur, l);
         ESP_LOGI(TAG, "[%u/%u] %s — %s (%s)", (unsigned)qpos + 1, (unsigned)qlen, np.artist, np.title, np.route);
+        s_anew = false;
         td_post(TD_EVT_PLAYBACK_TRACK, &np, sizeof np);
         bt_avrc_play_set_track(&np);
         s_art_due = esp_timer_get_time() + ART_LATEST_US;
@@ -1395,11 +1424,12 @@ static void handle(const cmd_t *c)
     if (c->kind != C_WIND && c->kind != C_SHUFFLE && c->kind != C_ART && c->kind != C_COVER && c->kind != C_CHANGE && c->kind != C_AGAIN && c->kind != C_LOOK) wind_end();
     switch (c->kind) {
     case C_PLAY: {
-        stop_all();
+        s_anew = true;
+        halt();                                                  /* not said to be stopped: the next one is on its way, and every key and title would blink */
         pick_free(s_list, s_nlist);
         s_list = c->picks;
         s_nlist = c->picks ? c->n : 0;
-        if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); break; }
+        if (!build_queue((uint32_t)c->arg, app_settings()->shuffle)) { ESP_LOGW(TAG, "library is empty"); post_state(TD_PLAY_STOPPED); break; }
         const uint32_t from = queue_pos();                       /* those before it stay on the tape, before it */
         if (!open_track(from, true) && !advance(true)) { stop_all(); break; }
         if (c->start_ms && queue_pos() == from && c->start_ms + 5000 < s_cur.mi.duration_ms) seek_to(c->start_ms);

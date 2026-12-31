@@ -8,6 +8,8 @@
  *
  * Beside Subsonic's own requests there is one for the other decks: tapeDeckPrints?f=<file ID>&f=... gives the prints of up to OWN_PRINTS
  * files (lib/prints.h), those it has: OWN_MAGIC, then of each an own_print_t and its steps. Songs also say their file ID and exact length.
+ * It gives those it has of other decks' songs, too. tapeDeckPrinted?from=<n> says which there are, from its n-th on: OWN_LIST, an
+ * own_list_t, and an own_row_t for each. File IDs are each device's own, so a song that both have is found by its track ID.
  * And tapeDeckLyrics?f=<file ID>&f=... says of up to OWN_LYRICS files whether they have lyrics, beside them or in their tags: OWN_WORDS,
  * then a line for each one that is here: its ID and 0: none, 1: just text, 2: timed.
  *
@@ -29,6 +31,10 @@ typedef struct {
 #define OWN_LYRICS 16
 #define OWN_WORDS  "TDlyrics1\n"
 typedef struct { uint64_t file; uint32_t ms; uint16_t steps, none; } own_print_t;
+#define OWN_LIST "TDhave01"
+#define OWN_ROWS 1024                        /* at once */
+typedef struct { uint32_t age, next, rows; } own_list_t;      /* age: with another one the prints have other numbers. next: to go on from; 0: that was all */
+typedef struct { uint64_t file, song; uint32_t ms, none; } own_row_t;
 
 #define OWN_USER "tapedeck"
 #define OWN_PASS 17                                            /* with the 0 at its end */

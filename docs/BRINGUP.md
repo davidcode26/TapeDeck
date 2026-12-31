@@ -1,33 +1,52 @@
 # Bringing Tape Deck up on the ESP32-S31
 
-*As of 2026-12-30. The only S31 hardware here so far is one ESP32-S31-Function-CoreBoard-1, on USB since 2026-12-29. The boards with a screen are expected on 2027-01-06.*
+*As of 2026-12-31. The only S31 hardware here so far is one ESP32-S31-Function-CoreBoard-1, on USB since 2026-12-29. The boards with a screen are expected on 2027-01-06.*
 
 This is a log of what has been tried on real hardware, what works, and what is still wrong. It is written to be continued: add to it when a board teaches something.
 
 ## Where it stands
 
-The deck works on this board. Songs play from the stick and the library is read and searched. The ear recognised songs, their lyrics were fetched over Wi-Fi and followed along in time, and the chip made the ear's prints itself, slowly: about 40 s per song, so hours for a library, and 2 to 3 s for each of the ear's scans over about 450 songs.
+On this board Tape Deck is a small deck with its screen in a browser. It plays the songs on a memory stick and internet radio, on its own speaker or a Bluetooth speaker. It records what a phone sends over Bluetooth, and takes and gives songs over the web page.
 
-On 2026-12-30 most of that second sentence was switched off again in the board builds, to get internal memory back and to have one decoder only: see "Switched off in the board builds" below. What is left is a player with a library. The problems further down (a weak microphone, a stick that hangs, little internal memory for what was switched off) are what stands between this and a deck to rely on.
+The ear, the making of prints, and fetching a song's lyrics worked here too, and were then switched off to get internal memory back: see "Switched off in the board builds". What still stands between this and a deck to rely on: the stick sometimes stops answering, an iPad can't be recorded from (an iPhone can), and the microphone is far too quiet.
+
+### What it does now
+
+| | |
+|---|---|
+| **The library** | Reads the songs on the stick, with covers. It starts here. Best matches come first; the list can be grouped and opened level by level |
+| **Filters** | *FILTER* puts headers over the list: album, artist, decade, genre, path, track, mood, sound, duplicates and more. Tap a header to choose a value, swipe it away, carry it to another place. An undo list of earlier searches, saved searches, and all of it back after a restart |
+| **Playing** | MP3, AAC, Apple Lossless, Opus, Vorbis, FLAC, WAV and AIFF. Lyrics that are in the file or beside it, in time with the song. The one-line player at the bottom opens the list of outputs with the volume |
+| **Internet radio** | Under *FILTER*, *Radio*: stations by location, genre, name or tag, the most popular ones, and favorites. MP3, AAC and AAC+, also in pieces (HLS). Undo list, restart and swiping as for songs |
+| **Outputs** | The board's own speaker, or a Bluetooth speaker, which it calls by itself the next time |
+| **Recording** | From a phone over Bluetooth, each song as it arrives, with title, artist and cover, into `Library/Recorded`. The + beside it in the list of outputs lets a new phone in |
+| **Web page** | The screen in any browser: taps, scrolling, typing. *ADD FILES* and *ADD FOLDER* under it put songs on the stick; *DOWNLOAD* under the i of a song or a heading saves them on the computer |
+| **Wi-Fi** | Its own open network when it can join none, for the first setup. A name for each deck. BOOT held for 3 s forgets the networks |
+| **Settings** | The Tape Deck group, Wi-Fi, the clock and the time zone. Built, not tried on the board: sharing in a group |
+| **BOOT button, LED** | Play, pause, stop; the LED shows recording and pairing |
+
+What it leaves out is under "Switched off in the board builds".
+
+### State of each part
 
 | Part | State |
 |---|---|
 | Firmware starts, LVGL runs without a display | works |
 | Screen as a web page, with touches, scrolling, typing | works; typing and the iPhone keyboard not checked again since their fixes |
-| Memory stick as the card | works, but the stick hangs at some restarts (see below) |
-| Library read from the stick | works (about 450 songs on the test stick) |
+| Memory stick as the card | works. The stick stops answering at some restarts and sometimes under a lot of writing; the deck now brings it back by itself where that is possible (see "The memory stick" below) |
+| Library read from the stick | works (1,361 songs on the test stick) |
 | Playing a song through the codec and speaker | works |
 | Sound while the web page is scrolled | works since the fix of 2026-12-30 (see "Stutter while scrolling" below) |
-| Wi-Fi, Bonjour (`tapedeck.local`) | works. A network of its own when it can join none ("Tape Deck", open): works |
+| Wi-Fi, Bonjour | works: `tapedeck.local`, and with more than one deck around `tapedeck-3f2a.local`, a name for each. A network of its own when it can join none ("Tape Deck 3f2a", open; the digits are the end of the chip's address, `src/app/called.h`): works |
 | Bluetooth to a speaker | works with one speaker (a soundcore Boom 2 Plus): found on the dial, paired, plays AAC without dropouts. It takes 76 KB of internal memory (see "Bluetooth" below) |
-| Recording from a phone over Bluetooth | works with one phone (an iPhone): pairs, the deck calls it by itself the next time, each song lands in the library as M4A with title, artist and cover, and is heard on the board's speaker meanwhile (see "Recording from a phone" below) |
+| Recording from an iPhone over Bluetooth | works with one: pairs, the deck calls it by itself the next time, each song lands in the library as M4A with title, artist and cover, and is heard on the board's speaker meanwhile. On 2026-12-31 a song of 5:23 in one piece, with the iPhone's volume changed on the way (see "Recording from a phone" below) |
+| Recording from an iPad over Bluetooth | **doesn't work** with the one tried: the sound stops after 6 to 40 s (see "An iPad's link dies once sound comes in" below) |
 | Bluetooth LE (sync) | not tried |
-| HTTPS, internet radio, lyrics and cover search, the workbench | switched off (see below) |
-| Making the ear's prints (slices) of the library | worked, but slow: about 40 s per song, hours for a library. Switched off now |
-| The ear recognising a song | worked: found a song about 20 s after it started; each scan of about 450 songs took 2 to 3 s. Switched off now |
-| Lyrics for the recognised song | worked: fetched over Wi-Fi, shown on the screen and followed in time with the song. Switched off now |
+| Internet radio, and https for it | works on this board since 2026-12-30: stations are found, played, and kept as favorites. Two faults were found on the way (see "Radio stations that didn't answer" and "Bent bass at AAC+ stations" below) |
+| The ear, prints, lyrics of the song it recognised | worked, now switched off: a song was found about 20 s after it started, making prints took 40 s per song |
+| Cover search, the workbench | switched off (see below) |
 | The board's microphone | far too quiet, probably not getting its supply (see below) |
-| Internal memory | 164 KB free at rest, 110 KB while a song plays, with the parts below switched off and before Bluetooth starts. With Bluetooth up: 47 to 58 KB at rest, 37 to 43 KB while a song plays to a speaker |
+| Internal memory | 230 to 246 KB free half a minute after the start, about 200 KB later on, 125 to 148 KB while a station plays, all with Bluetooth off. Bluetooth takes 73 to 76 KB more: 126 KB were free while an iPhone was recorded (2026-12-31) |
 | Sync with the apps | not tried on a board |
 
 ## The board
@@ -43,7 +62,7 @@ Pins, as found and as Espressif's schematic names them:
 | I2S BCLK / data from the codec / WS / data to the codec | 53 / 54 / 55 / 56 |
 | Amplifier on (high) | 57 |
 | RGB LED | 60 |
-| BOOT button | 61 |
+| BOOT button (short: play or pause; long: stop; held for 3 s: forgets the saved Wi-Fi networks, the LED flashes white) | 61 |
 | Codec I2C and MCLK | among 50 to 52; the firmware finds out which by probing, because Espressif's board definition marks them as not confirmed and contradicts itself |
 
 Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboard_1`) and the schematic `esp32-s31-function-coreboard-1-schematics.pdf` (V1.0, 2026-05-13).
@@ -51,10 +70,10 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 ## Building and driving it
 
 - Build and flash: `pio run -e coreboard1 -t upload --upload-port /dev/cu.usbmodem101`. The env sets `TD_HEADLESS=1` and `TD_SLICES=1` and adds `sdkconfig.coreboard1.defaults`.
-- The screen is a web page at `http://tapedeck.local/` (480 by 800). The board pushes a JPEG, made by the chip's hardware encoder, when the screen has changed. `/touch?x=&y=&d=` puts a finger down or lifts it, `/mem` gives the memory figures.
+- The screen is a web page at `http://tapedeck.local/` (480 by 800; `http://tapedeck-3f2a.local/` with the digits of the board when there are several). The board pushes a JPEG, made by the chip's hardware encoder, when the screen has changed. `/touch?x=&y=&d=` puts a finger down or lifts it, `/mem` gives the free memory, how far ahead the radio is and how often the stick stopped answering; `/stacks` the least each task's stack ever had left.
 - `tools/headless/deck.py` does the same over the USB console: `shot`, `tap`, `swipe`, `key`, `wifi`, `ip`, `log`.
 - Console commands beyond those: `mem`, `cpu`, `who` (memory per task), `ls <folder>`, `stick` (USB port off and on), `log <part> <0..5>` (how much one part of the log says while the board runs, for example `log BT_BTM 4`), `unpair` (drops every Bluetooth pairing key the stack keeps).
-- A flash takes three to four minutes, longer when a setting of the Bluetooth stack changed. Collect changes and flash once.
+- Writing the firmware takes 35 s; building it before that a minute or more, and several when a setting of the Bluetooth stack changed. Collect changes and flash once.
 - Wi-Fi names and passwords are entered once with `deck.py wifi` and kept in the board's own flash. There is no secrets file in the source.
 - Opening the USB console port from the Mac can restart the board. A program that holds the port also makes an upload fail.
 - The emulator and host tests (`test/emulator/run.sh`, `test/host/run.sh`) are quicker than a flash for anything that is not about the hardware.
@@ -75,11 +94,15 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 12. **Outputs on the library screen.** A list behind the now-playing line: volume, this device, a Bluetooth speaker (the dial, over the library screen), recording from Bluetooth (its own screen, `src/ui/ui_taping.c`).
 13. **Bluetooth back on, and a speaker playing.** Three faults were in the way, one after the other (details below).
 
-Committed on `main` up to step 8 (`689a948`, and `94b6c8e` in the slices library). Everything after it is in the working tree, not committed.
+14. **The stick brought back** when it stops answering, without a restart (details below).
+15. **Songs over the web page**, to the deck and from it.
+16. **Internet radio on the library screen**, with https back for it, filters (location, name, genre, popular, favorites) and the stations' tags. Two faults on the way: stations that didn't answer, and bent bass (details below).
+
+Committed on `main` up to step 13 (`c1284b1`). What came after it is in the working tree.
 
 ## Switched off in the board builds
 
-On 2026-12-30, for every board (not for the Mac and iPhone apps). Each is a name in one line of `src/CMakeLists.txt`; taking the name out brings the part back.
+On 2026-12-30, for every board (not for the Mac and iPhone apps), but for the radio, which the Function-CoreBoard-1 has back. Each is a name in one line of `src/CMakeLists.txt`; taking the name out brings the part back.
 
 | Name | What is gone | Why |
 |---|---|---|
@@ -88,7 +111,7 @@ On 2026-12-30, for every board (not for the Mac and iPhone apps). Each is a name
 | `TD_NO_COVER_FIND` | Looking for an album's cover on the internet | Needs https |
 | `TD_NO_RADIO` | Internet radio: no RADIO button, no station list, no tuning in, and so no recording of a station | Most stations and the station list want https |
 | `TD_NO_EAR` | The ear: nothing listens to the room. Its button is hidden while nothing plays; while a song plays the same key still follows it | 3.3 MB of PSRAM and about 30 KB of internal memory while it listened, and the microphone is weak |
-| `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background | A second decoder running for hours beside the player |
+| `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background. Those of the other decks are still kept and passed on | A second decoder running for hours beside the player |
 | `TD_NO_WORKBENCH` | The workbench: its screen, its button in the settings, and its jobs (convert, effects, vocals, speech) | The only other user of a second decoder |
 
 More went the same day, to make a small deck of it. These are also names in `src/CMakeLists.txt`:
@@ -102,19 +125,28 @@ More went the same day, to make a small deck of it. These are also names in `src
 | `TD_NO_UPDATE` | New firmware over the network |
 | `TD_NO_BOOT_SCREEN` | The greeting while it starts |
 
-With `TD_NO_RADIO` the page of stations and the station directory are left out too. Together about 250 KB less firmware (5.18 MB to 4.93 MB); in fixed variables about 0.4 KB of internal memory and 4 KB of PSRAM, so the gain in memory is small.
+All seven of the first table made the firmware about 250 KB smaller (5.18 MB to 4.93 MB); in fixed variables that is about 0.4 KB of internal memory and 4 KB of PSRAM, so the gain is in what they no longer take while running. With the radio back the firmware is 5.08 MB.
+
+**The Function-CoreBoard-1 has the radio back**, with https for it: `-DTAPEDECK_RADIO=1` in its `platformio.ini` section defines `TD_RADIO_FIND` in place of `TD_NO_RADIO` and `TD_NO_HTTPS`. Its stations are not on a page of the deck screen but on the library screen (`src/ui/ui_find_air.h`):
+
+- *Filter* has two tabs, Songs and Radio. A filter of the radio (Location, which is countries and in them states, Name, Genre, Popular, Favorites) takes the place of the search for songs, until the radio's x or *Everything* brings the songs back. Location, Name and Genre stand together; a header is swiped away or removed under its i.
+- A station's i shows its tags, and a tap on one finds the others that have it. The filters and the place in the list are kept over a restart and in the undo list.
+- The first header says *Songs*, or *Radio* while the stations are there; its x brings the songs back.
+- The tab Radio is gray, with the reason, without a network, while the board is an access point itself, and until the clock is set (a certificate has dates).
+- The lists come from radio-browser.info. Each is asked for once, when it is opened, and then kept in the folder `Radio` on the stick for 30 days (not the searches by name): `src/radio/browse.c`, `components/musicweb/src/station_list.c`. Germany's 9,000 stations are an answer of 10.7 MB and a file of 1.3 MB. Only what is open is in memory.
+- Stations that are cut in pieces (HLS, 12 % of the 1,000 most popular) are played by `components/musicweb/src/hls.c` and `listen_cut` in `src/radio/radio.c`. Not those that are encrypted or MP4; none of the 117 that were looked at was. Each piece is a connection of its own.
 
 What stays:
 
 - Songs that another deck or a music server in the house sends: they use the player's decoder.
 - Lyrics and covers that are in a song's file or beside it.
-- Prints that are already on the stick. Nothing reads them while the ear is off.
+- Prints of the other decks of the group: it makes none and uses none, but fetches them, for its own songs too, and gives them to whoever asks. So two devices that are never on together get each other's through the board.
 - Labels and deleting, which the workbench's task also does.
 - The listener's tables. The listener itself never listened on a board: only the apps have its model.
 
 With these, one decoder is all a board ever runs: the player's. The small JSON reader that the lyrics, cover and station searches used needs no switch of its own; with nobody calling it the linker leaves it out.
 
-State: the coreboard1 build compiles and runs with all seven. Seen on the board: the library screen without the ear button, a song playing, the stopped deck screen without the RADIO button, the settings without the WORKBENCH button. The settings' "Work on the library" card is left out with `TD_NO_PRINTS`, since nothing works on the library there. The emulator and host tests have not run on these changes. Not built: the korvo1 and ws43c envs.
+State: all three board builds compile, and the emulator tests and the tests of the screen pass.
 
 Also changed the same day, for the web screen: its JPEG pictures are made straight from the buffer LVGL draws into, with no copy of 768 KB per picture (a picture may be torn if LVGL draws meanwhile; the next one puts it right).
 
@@ -122,10 +154,10 @@ Also changed the same day, for the web screen: its JPEG pictures are made straig
 
 ### Internal memory is the scarce thing
 
-- `malloc` of less than 4096 bytes comes from internal RAM (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096`). Many small allocations can exhaust it while megabytes of PSRAM are free.
+- `malloc` of less than a set size comes from internal RAM (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`). Many small allocations can exhaust it while megabytes of PSRAM are free. It was 4096 bytes when most of the figures here were taken, and is 1024 now.
 - That is what crashed the deck when the ear first ran: its per-song prints were small allocations. The aborts showed up in unrelated places (a lock being made, the USB host parsing a buffer), which made it look like a USB fault.
 - Low points seen: 20 to 41 KB at the start, 24 KB and once 4 KB while the ear listened. Playback wants about 35 KB.
-- With everything above switched off, measured per task: 138 KB free at rest, 83 KB while a song plays. Of those 55 KB the player's task holds 30 (its decoder and buffers) and the controller's task 26 (the codec and the speaker's buffers).
+- With the parts above switched off, measured per task on 2026-12-30: 138 KB free at rest, 83 KB while a song plays. Of those 55 KB the player's task holds 30 (its decoder and buffers) and the controller's task 26 (the codec and the speaker's buffers).
 - The "least ever" figure in the log and in `/mem` is not a moment that happened. The chip's own memory is several regions, and ESP-IDF adds up each region's own lowest point, whenever that was. The readings of 0, 4 and 14 KB "least ever" came from that.
 - Measured properly (free memory read after every request, in a build with `CONFIG_HEAP_USE_HOOKS`), a song's start goes from 145 KB free to 86 KB at its lowest and settles at 91 KB. There is no spike.
 - What a song's start asks for: the library's task 68 KB in 41 requests (lists of 2 to 4 KB, nearly all given back), the controller 39 KB (ten 1.9 KB buffers for the codec, kept), the player 42 KB (22.9 KB for its decoder, 5.1 KB for the speaker task's stack, kept).
@@ -134,12 +166,12 @@ Also changed the same day, for the web screen: its JPEG pictures are made straig
 - After both: 164 KB free at rest, 110 KB while a song plays (before: 138 to 145, and 83 to 91).
 - The 215 ms question seen in the log at a song's start is not the play key's: it is the song's sections (`J_PARTS`), asked once a song plays. It takes that long only the first time after a start; 0 ms for the songs after it.
 - An earlier guess, that the dips came from the lyrics download's secure connection, was not shown either.
-- Bluetooth was switched off for a while to free internal memory and is on again. It starts when it is first needed (a song is played, or the speaker dial is opened) and then takes 76 KB. It refuses to start with less than 104 KB free (128 before, which a deck that had already played a song no longer had: the dial then listed nothing and said nothing; it now says why).
+- Bluetooth was switched off for a while to free internal memory and is on again. It starts when it is first needed (a song is played, or the speaker dial is opened) and then takes 76 KB. It refuses to start with less than 92 KB free (128 at first, which a deck that had already played a song no longer had: the dial then listed nothing and said nothing; it now says why).
 - A screen will make this tighter: frame buffers and the display driver come on top.
 
 ### PSRAM
 
-Of 13.8 MB free with no stick in, measured with the player stopped:
+Now, with 1,361 songs and the radio: 10 MB free after the start, 8.4 MB while a station plays. The figures below are older, from before parts were switched off, of 13.8 MB free with no stick in and the player stopped:
 
 | What | Takes |
 |---|---|
@@ -164,8 +196,9 @@ Of 13.8 MB free with no stick in, measured with the player stopped:
 ### The memory stick
 
 - FatFs is built with file locking (`CONFIG_FATFS_FS_LOCK`): a file open for writing cannot be opened a second time. The workbench kept `slices.bin` open for writing, so the ear could never open it and reported that no song had a print. Both now open it only for a moment.
-- The stick sometimes does not answer after the board restarts. The cause is not known.
-- The firmware can switch the root port off and on (`usb_stick_again()`, console command `stick`). That brings back a stick that is merely confused, in about 2 s. It did not bring back a stick that had truly hung; that needed pulling the stick out.
+- The stick sometimes does not answer after the board restarts, and sometimes stops under a lot of writing. Why is not known.
+- What the deck does about it (`src/board/usb_stick.c`): a request without an answer is followed by the USB storage standard's own reset, and asked again, up to three times. If that doesn't help, the port is switched off and on (`usb_stick_again()`, console command `stick`), which brings back a stick that is merely confused in about 2 s. One that has truly hung still has to be pulled out. `/mem` counts how often it happened.
+- One transfer may be 128 KB less a byte at most. A cover of 150 KB in one piece was refused, and the stick said nothing more until it was pulled. Reads and writes now go in pieces of 64 KB.
 - One suspect is the stick browning out: the socket's 5 V is limited to 0.5 A, and the test stick is a 128 GB one. Not shown yet. A powered hub or a smaller stick would tell.
 - The firmware cannot cut the stick's power as the board is built. The socket's 5 V goes through a TPS2051C switch (U5) whose enable pin is tied to 5 V through R25; the net `VBUS_EN` goes to no pin of the chip. A wire from the unfitted R29's pad on that net to a transistor driven by a spare GPIO would add the control.
 - The switch's fault flag is on test point TP1, pulled up to 5 V: it goes low when the limiter trips. A meter or scope there would show a brown-out. It is not wired to the chip either.
@@ -204,9 +237,7 @@ All of this is from one speaker, a soundcore Boom 2 Plus, on 2026-12-30. It is t
 
 **What the speaker offers.** Every codec a speaker offers is logged when it connects. The Boom 2 Plus: SBC (all rates and modes, bitpool 2 to 53) and AAC-LC (44.1 and 48 kHz, variable bitrate, up to 320 kbps). Whether the stack passes on a maker's own codec (aptX, LDAC) is not known: this speaker has none.
 
-**Recording from a phone.** The deck now says its own link takes 672 bytes (`BTA_AV_MAX_A2DP_MTU` in the patched Bluetooth component, 1008 before), so that a phone's packets can be passed on as they are to a speaker with a link this small. This holds for all three boards and lowers the bitrate a phone sends. Not tried with a phone.
-
-**Memory.** Bluetooth takes 76 KB of internal memory. With it up and Wi-Fi on: 47 to 58 KB free at rest, 37 to 43 KB while a song plays to the speaker. On the board's own speaker with Bluetooth up, 15 to 17 KB were seen once.
+**Memory.** Bluetooth takes 76 KB of internal memory. With it up and Wi-Fi on, 47 to 58 KB were free at rest and 37 to 43 KB while a song played to the speaker; on the board's own speaker, 15 to 17 KB were seen once. That was before more was moved to PSRAM, and has not been measured again.
 
 ### The codec keeps its registers through a restart
 
@@ -234,10 +265,60 @@ From one iPhone, on 2026-12-30.
 - **No task for the recorder.** With a phone connected 21 to 34 KB of internal memory are free. The recorder's stack is taken from PSRAM when the chip's own memory is short.
 - **Very quiet on the board's speaker.** The phone turned the sound down itself, because the deck offered no volume control. The deck is now an AVRCP target with absolute volume: the phone sends at full level and its volume keys set the board's speaker.
 - **The controller hung for 30 s** (task watchdog, `btdm` on core 0) once, when the saved speaker's link was closed as the phone's came up. While it records, the deck now refuses calls from the saved speaker (`esp_td_refuse`, in the project's patch of the Bluetooth stack). Not tried again with the speaker left on.
-- **The deck calls the phone** when recording from Bluetooth is picked, and shows its screen of phones only if that fails. The same for the speaker: the one of last time is called, the dial comes if it does not answer.
-- **The link's packet size** is back at 1008 bytes; what a phone sends is recorded at its best, and a song whose packets are too large for a speaker is encoded anew when it plays.
+- **It said "recording" with nothing playing.** An iPad opens its sound channel as it connects and sends silence. The tape now starts when the phone says that it plays, or at the first piece of AAC that isn't silence.
+- **"Nothing happens" when recording was picked again.** The stack refuses to start its receiver while it still ends the connection of before; the deck took no notice, and no phone could connect. It now asks again once the stack is done.
+- **Volume, both ways.** The phone's volume keys set the board's speaker. The other way, the deck's slider moves the phone's: built and tested on the Mac on 2026-12-31, not yet tried on the board.
+- **The deck calls the phone** that was here last when recording from Bluetooth is picked, and waits if it doesn't answer. A new phone gets in with the + in the list of outputs, also while another is connected. There is no list of phones any more. For the speaker: the one of last time is called, the dial comes if it does not answer.
+- **The link's packet size** is 1008 bytes (672 was tried, so that a phone's packets fit a speaker with a small link); what a phone sends is recorded at its best, and a song whose packets are too large for a speaker is encoded anew when it plays.
 - **The lamp:** blue blinking while a phone is waited for or a pairing screen is up, red blinking until sound comes, red while it records.
 - **Newest first** missed songs: the board has no clock chip and takes the time from the network only once a time zone is picked, so recordings had no date. Songs without one now come after all dated ones before them.
+
+### An iPad's link dies once sound comes in
+
+From one iPad, on 2026-12-30 and 31. Not solved. The deck connects and starts to record, and then the iPad or the deck's controller hangs up. With an iPhone, the same firmware recorded a song of 5:23 and went on.
+
+**What is seen.** One of two things:
+
+- 6 s after the iPad has sent its volume it stops the sound, and the link closes later. Four times.
+- 32 to 40 s after connecting, the controller hangs up: `OLM_PROC: PEER_LMP_RSP_TO`, then `hcif disc complete ... rsn 0x22`. Six times. Each time the answer to the iPad's request for another transmit power was stuck (`type:0x800A`), and a message about radio channels as well (`0x000F` or `0x000D`).
+
+**What it means.** The sound goes on arriving, but what the deck has to say to the iPad doesn't get out. Before the music, the same kind of message took 0.1 s; during it 16 s, or it never went. One link of the iPad didn't break as far as it was watched, 32 s into the music: there the music began 37 s after connecting. With the iPhone it was 30 s; with the iPad otherwise 1 to 10 s. That the wait makes the difference is a guess, not tried on purpose.
+
+**A known fault, or a relative of it.** [espressif/esp-idf 19575](https://github.com/espressif/esp-idf/issues/19575) has the same chip, the same ESP-IDF 6.1.1, the same message and 30 s, with an iPhone in a call: the other side says "don't send now", the packet waits in the controller, and all behind it. There it needed 2.4 GHz Wi-Fi on the iPhone; this iPad was on 5 GHz.
+
+- Espressif's repaired library for 6.1.1 (build a30c9a9, in place of 57b4495) is in `tools/bt_patch/files/libbredr_app.a`. `patch_bt.py` swaps it for exactly that one library in the project's copy of the stack; ESP-IDF itself is left as it is. 6.1.2 is to have the repair, and then both can go.
+- With it the iPad's link broke all the same. Its repair did step in once (`OLC: link 0 tx router 1 withdraw 1`), but only as the link was already being closed.
+
+**Tried:**
+
+| | |
+|---|---|
+| Keep the link from sleeping (`esp_td_awake`) | A fault of its own, kept: the stack sent the link to sleep after 3 s without sound, and couldn't wake it for 16 s as the music began |
+| Bluetooth before Wi-Fi on the radio (`esp_coex_preference_set` in `bt_sink.c`) | Kept. No cure |
+| The deck stays the master of the link | No cure, taken out again |
+| The deck says that it takes no requests for transmit power (the controller's command 0xFDA5) | Accepted by the controller. No cure, taken out again |
+| Calling the phone back after a break | Only if the link had held for a minute: else it breaks every 30 s and leaves a silent file each time |
+
+**Not likely:** the deck's tasks starving Bluetooth. Bluetooth's run at priority 19 to 23, the sound's at 14 to 17, and the sound that comes in isn't lost. That is from the code and the log; the load was not measured.
+
+### Radio stations that didn't answer
+
+"This station doesn't answer" came up for one `http` station after another (KFJC, for one), with 125 KB of internal memory free. The log had `no answer` 1 to 2 ms after each try, while the Mac reached the same address in 0.2 s.
+
+- **Cause.** `connect_to` in `src/radio/fetch.c` took `getpeername` as the sign that a connection stands. In lwIP it succeeds while the connection is still being made. So the request was sent too early, `send` gave `EINPROGRESS`, and that counted as no answer. Stations with `https` were not affected.
+- **Now.** It waits until the socket can be written to and looks at `SO_ERROR` before it sends. On the board since the evening of 2026-12-30: KIIS and one other station played, and the log of four minutes had no failed connection.
+
+### Bent bass at AAC+ stations: a fault in the decoder library
+
+KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s: one channel at half the sample rate, with hints for the treble (SBR) and for the stereo (PS).
+
+- **How it was found.** 12 s of the stream went through the board's own decoder (esp_audio_codec 2.7.0) in the emulator, and through the Mac's; then the two were compared. They agree to 65 to 75 dB, except in a few passages that are up to 0.8 of full scale off.
+- **Cause.** Before the treble is added, the library splits the sound into bands (`calc_sbr_anafilterbank`), in whole numbers. Loud bass runs over in that step. The SIMD and the plain C build of the library make the same mistakes. Turning down the last step, or what comes out of the splitting, doesn't help: by then it has happened.
+- **Who has it.** In the bass alone, of blocks of 21 ms: KIIS 4 of about 540, RMF FM 77 of about 380. NRJ, Süper FM and Mix, which send two channels, had none: they go through simpler steps (`..._LC`). A tone of 60 Hz at 0.93 of full scale shows it best: a third of what came out wasn't in it, and 0.02 is left with the fix.
+- **Fix.** `src/play/aac_room.c`. The linker wraps two functions of the library (`--wrap`, in `src/CMakeLists.txt`): the splitting gets the sound at half its level, and the last step gets the upper bands at half of theirs, so all of it comes out at half. Then it is made as loud as it was. It takes 7 % more decoding time in the emulator, which doesn't count the chip's cycles exactly.
+- **Too loud at the station.** Decoded, KIIS goes up to 1.4 of full scale, as squeezing sound to 48 kbit/s moves its peaks. Those were cut flat; now the sound is turned down around them.
+- **With another version of the library** look at `test/emulator` first: its test "aac room" plays that tone, and fails if the two functions are no longer used or no longer mean the same.
+- **State.** Tested in the emulator with the recordings, not yet heard on the board.
 
 ### Stutter while scrolling: found and fixed
 
@@ -251,29 +332,29 @@ On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling
 - The probes are still in `spk_out.c` and `board_coreboard1.c`; they are built only with FreeRTOS' run-time statistics on (`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`, `USE_TRACE_FACILITY`, `VTASKLIST_INCLUDE_COREID`, `CONFIG_HEAP_USE_HOOKS`).
 - Left: the drawing task shares core 0 with the speaker and Wi-Fi; core 1 is mostly idle.
 
-### Internal memory at nothing
-
-With a song playing, 27 KB (MP3) or 51 KB (FLAC) of internal memory are free, of 160 KB at rest, with Bluetooth off; the lowest point reads 0 KB. The MP3 decoder's 23 KB, taken inside the chip when a song opens, are the difference between the two. What takes the rest is not known yet.
-
 ## Open
 
+- One task for everything that reads or writes the stick, asked by the others: planned, so that a slow stick never holds up the sound or the screen.
+- Radio: KIIS and RMF FM listened to on the board with the bent bass fixed.
+- Radio: the fault in the AAC+ decoder reported to Espressif, with the test tone (`test/emulator/main/bass.aac`).
 - Measure the microphone's supply at J6.
 - A true lowest point of internal memory in `/mem`, in place of the sum of the regions' lowest points.
-- Bluetooth's 76 KB of internal memory: what of it can go to PSRAM or be switched off.
+- Internal memory with Bluetooth up, measured again; and of its 76 KB, what can go to PSRAM or be switched off.
 - Bluetooth: a second speaker picked while the first is still connecting leaves the dial on "tuning in…" for one that is never called.
 - Bluetooth: a pairing that did not finish leaves a key the settings cannot forget.
 - Bluetooth: at its start the deck calls the last speaker by itself; that failed once while a phone held the speaker. Not looked into.
 - Bluetooth: an AAC packet can still be too large on a demanding passage (see above). Watch the log for it.
 - Bluetooth: the missing least key length on this board. Try again with a newer controller from Espressif.
 - Bluetooth: more than one speaker. Everything above is from one.
-- The switched-off parts: the settings and stopped deck screens looked at, the emulator and host tests, the korvo1 and ws43c builds.
+- Recording from the iPad: with the music started 40 s after connecting; then a report to Espressif with the logs, without anything personal in them.
+- The volume slider moving the iPhone's: tried on the board.
+- ESP-IDF 6.1.2, once it is out: the repaired Bluetooth library from Espressif itself, in place of the one in `tools/bt_patch/files`.
 - Which of the switched-off parts come back once there is memory for them.
-- Internal memory: who holds it while a song plays.
 - Scrolling asks for memory 450 to 900 times per 200 to 300 ms, from PSRAM: rows kept and refilled instead.
 - Recording from a phone with the saved speaker left on.
 - The larger cover in the song's and album's sheets, the names on the outputs list's rows, the blue lamp on the pairing screens: built, not all seen on the board.
 - Sharing with a Tape Deck group: built, not tried on a board.
-- Why the stick hangs at restarts: watch TP1, try a powered hub or a smaller stick.
+- Why the stick stops answering: watch TP1, try a powered hub or a smaller stick.
 - A song listened to with the 40 ms I2S buffers and minimp3.
-- The volume swipe, typing, and the iPhone keyboard on the web page.
+- Typing, and the iPhone keyboard on the web page.
 - The screen boards (ES8389, two microphones, a display): everything above about memory will matter more there.

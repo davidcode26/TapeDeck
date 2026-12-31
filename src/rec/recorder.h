@@ -17,7 +17,7 @@
  * A card that fills up ends the tape while there is still room to finish its files properly.
  *
  * Files are written to /sdcard/TapeDeck/.rec/ and moved into
- * Library/<Artist>/<Album>/<NN Title>.m4a when the track closes. Interrupted
+ * Library/Recorded/<Artist>/<Album>/<NN Title>.m4a when the track closes. Interrupted
  * files are repaired on the next boot by recorder_init().
  */
 #include "app/app_state.h"
@@ -31,7 +31,7 @@
 #define TD_LIB_DIR   TD_ROOT "/Library"
 #define TD_TAPE_DIR  TD_ROOT "/Tapes"
 #ifndef TD_SAVE_DIR                      /* where in the library recordings go, and copies of a music server's songs: the iPhone app has a folder for each */
-#define TD_SAVE_DIR  TD_LIB_DIR
+#define TD_SAVE_DIR  TD_LIB_DIR "/Recorded"
 #define TD_COPY_DIR  TD_LIB_DIR
 #endif
 

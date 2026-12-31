@@ -6,10 +6,10 @@ import math, re
 SIZE = 18
 LINE = 2.0
 ICON = {
-    'album': '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="3"/>',
+    'album': '<path stroke-width="4" d="M3.3 6H20.7M3.3 9H20.7M3.3 12H20.7M3.3 15H20.7M3.3 18H20.7"/><path cut="1" stroke-width="6.4" d="M7.2 10.3H16.8"/><circle cx="7.3" cy="10.3" r="1.9" fill="1"/><circle cx="16.7" cy="10.3" r="1.9" fill="1"/><path cut="1" stroke-width="1.4" d="M8.5 18.7H15.5"/>',          # a cassette, solid as the one on the deck's key
     'artist': '<circle cx="12" cy="8" r="4.5"/><path d="M3.5 21c0-5 4-7 8.5-7s8.5 2 8.5 7"/>',
     'decade': '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 2v5M16 2v5"/>',
-    'list': '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    'bits': '<rect x="10" y="2.333" width="4" height="7.333" rx="1.6" stroke-width="1.9"/><rect x="2" y="14.333" width="4" height="7.333" rx="1.6" stroke-width="1.9"/><rect x="18" y="14.333" width="4" height="7.333" rx="1.6" stroke-width="1.9"/><path stroke-width="1.9" d="M2.933 4.2L4.667 2.333V9.667M18.933 4.2L20.667 2.333V9.667M10.933 16.2L12.667 14.333V21.667"/>',          # 101 over 010: the kind of file
     'genre': '<path d="M3 3h9l9.5 9.5-9 9L3 12z"/><circle cx="7.8" cy="7.8" r="1.3"/>',
     'group': '<path stroke-width="1.3" d="M4 7L12 13L15 3.5M12 13L21 15M12 13L6 20.5M4 7L15 3.5"/><circle cx="4" cy="7" r="2.3" fill="1"/>'
              '<circle cx="15" cy="3.5" r="2.3" fill="1"/><circle cx="12" cy="13" r="2.3" fill="1"/><circle cx="21" cy="15" r="2.3" fill="1"/>'
@@ -28,6 +28,10 @@ ICON = {
     'ear': '<path d="M3 21C4 13 6 7 9 2C14 5 19 11 21 21"/><path stroke-width="3" d="M10 10L9 19M10 10L14.5 19M10.5 12L11.8 19"/>',
     'words': '<path d="M3 4h18v12.5h-9L7 21v-4.5H3z"/><path d="M7 8.3h10M7 12.2h6"/>',
     'undo': '<path d="M8 4L3 9l5 5M3 9h11a6 6 0 0 1 0 12H9"/>',
+    'radio': '<rect x="2" y="8.5" width="20" height="13" rx="2"/><path d="M6 8.5L17 2.5"/><circle cx="8" cy="15" r="2.6"/><path stroke-width="1.8" d="M14.5 13h4M14.5 17h4"/>',          # a set with its aerial, dial and loudspeaker
+    'world': '<circle cx="12" cy="12" r="9.5"/><path stroke-width="1.7" d="M2.5 12h19M12 2.5C6.5 7.5 6.5 16.5 12 21.5C17.5 16.5 17.5 7.5 12 2.5"/>',
+    'name': '<path d="M2.5 19L8 5L13.5 19M4.6 14.2h6.8"/><path d="M18.5 3.5v17M16 3.5h5M16 20.5h5"/>',          # a letter and the cursor beside it: typed
+    'heart': '<path d="M12 20.5C5 15 2.5 11.8 2.5 8.4C2.5 5.5 4.7 3.5 7.2 3.5C9.2 3.5 11 4.6 12 6.8C13 4.6 14.8 3.5 16.8 3.5C19.3 3.5 21.5 5.5 21.5 8.4C21.5 11.8 19 15 12 20.5"/>',
 }
 
 
@@ -87,11 +91,12 @@ def away(x, y, a, b):
 
 
 def draw(svg):
-    marks = []                                    # lines and half their width
+    marks = []                                    # lines, half their width, and if they are cut out of what was drawn before
     for kind, at in re.findall(r'<(\w+)([^>]*)/>', svg):
         a = dict(re.findall(r'([\w-]+)="([^"]*)"', at))
         w = float(a.get('stroke-width', LINE)) / 2
         g = lambda k: float(a[k])
+        had = len(marks)
         if kind == 'path': marks += [(l, w) for l in path(a['d'])]
         elif kind == 'circle' and 'fill' in a: marks.append(([(g('cx'), g('cy'))] * 2, g('r')))
         elif kind == 'circle': marks.append(([(g('cx') + g('r') * math.cos(i * math.pi / 24), g('cy') + g('r') * math.sin(i * math.pi / 24)) for i in range(49)], w))
@@ -99,12 +104,17 @@ def draw(svg):
             x, y, W, H, r = g('x'), g('y'), g('width'), g('height'), g('rx')
             marks += [(l, w) for l in path(f'M{x + r} {y}H{x + W - r}A{r} {r} 0 0 1 {x + W} {y + r}V{y + H - r}A{r} {r} 0 0 1 {x + W - r} {y + H}'
                                            f'H{x + r}A{r} {r} 0 0 1 {x} {y + H - r}V{y + r}A{r} {r} 0 0 1 {x + r} {y}')]
+        marks[had:] = [(l, w, 'cut' in a) for l, w in marks[had:]]
     z = SIZE / 24
     px = []
     for j in range(SIZE):
         for i in range(SIZE):
             x, y = (i + .5) / z, (j + .5) / z
-            px.append(round(255 * max(max(0, min(1, (w - away(x, y, a, b)) * z + .5)) for l, w in marks for a, b in zip(l, l[1:]))))
+            v = 0
+            for l, w, cut in marks:
+                c = max(max(0, min(1, (w - away(x, y, a, b)) * z + .5)) for a, b in zip(l, l[1:]))
+                v = min(v, 1 - c) if cut else max(v, c)
+            px.append(round(255 * v))
     return px
 
 

@@ -35,6 +35,10 @@ int td_refused(const uint8_t *bda)
     return no;
 }
 
+static volatile bool s_awake;
+void esp_td_awake(bool on) { s_awake = on; }
+int td_stays_awake(void) { return s_awake; }
+
 int td_may_pair(const uint8_t *bda)
 {
     taskENTER_CRITICAL(&s_mux);

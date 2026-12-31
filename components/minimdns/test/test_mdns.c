@@ -44,6 +44,11 @@ int main(void)
     n = ms_news(a, &w, false); md_found_t f = { .service = SV }; CHECK(md_answer(&f, a, n) && whole(&f) && a[7] == 4);
     CHECK(!ms_answer(c, &w, a, n, false));                                                       /* its own, coming back */
     n = ms_news(a, &w, true); CHECK(n && a[7] == 1 && !memcmp(a + 12 + sizeof SV + 1 + 4, "\0\0\0\0", 4));       /* goodbye: 0 s */
+    /* a second name, which other decks may answer to as well: only its address, and not as ours alone */
+    w.also = "tapedeck"; CHECK(md_address(a, ms_answer(a, &w, q, md_question(q, sizeof q, "TapeDeck.local", NULL, MD_A), false), "tapedeck.local", ip) && !memcmp(ip, IP, 4) && a[7] == 1);
+    { const size_t cls = 12 + sizeof "\x8tapedeck\x5local" + 2; CHECK(!a[cls] && a[cls + 1] == 1); }
+    CHECK(!ms_answer(a, &w, q, md_question(q, sizeof q, "tapedeck.local", NULL, 28), true) && ms_news(a, &w, false) && a[7] == 5);
+    w.also = NULL; CHECK(!ms_answer(a, &w, q, md_question(q, sizeof q, "tapedeck.local", NULL, MD_A), true));
     /* anything at all may come */
     n = md_question(q, sizeof q, SV, "board-07de", 255); srand(3);
     for (int i = 0; i < 400000; i++) {

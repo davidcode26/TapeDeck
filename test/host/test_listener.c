@@ -6,6 +6,8 @@
 #include "soundcategories/tags.h"
 #include "songparts/record.h"
 #include "server/decks.h"
+#include "lib/prints.h"
+#include "work/borrowed.h"
 #include "work/hearing.h"
 #include "work/listener.h"
 #include "work/render.h"
@@ -25,7 +27,7 @@ static bool s_scanning;
 /* another deck's songs: ids from LENT on, the same songs as the numbers S_FROM and so on would have here */
 enum { LENT = 1000000 };
 static int s_lent, s_from; static _Atomic int s_here, s_borrowed, s_borrowing, s_borrow_most, s_wont;
-uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { if (from < LENT) from = LENT; if (from >= LENT + (uint32_t)s_lent) return LIB_NONE; *file = 0; *ms = 60000; return from; }
+uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { if (from < LENT) from = LENT; if (from >= LENT + (uint32_t)s_lent) return LIB_NONE; *file = 500000 + from; *ms = 60000; return from; }
 bool     library_lent(uint32_t id) { return id >= LENT; }
 static uint32_t s_scape = LIB_NONE;
 bool     library_scape(uint32_t id) { return id == s_scape; }
@@ -74,6 +76,16 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void
     return RN_OK;
 }
 void songparts_destroy(songparts_t *s) { free(s); }
+static _Atomic int s_printed;
+rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
+{
+    OK(cap == PRINTS_LONG && access(in, R_OK) == 0);
+    for (int i = 0; i < 5; i++) if (!tick(ctx, 0)) return RN_STOPPED;
+    s_printed++;
+    if (atoi(strrchr(in, '.') + 1) % 10 == 9) return RN_ERR_CODEC;
+    memset(steps, atoi(strrchr(in, '.') + 1), 40 * PRINT_STEP); *n = 40;
+    return RN_OK;
+}
 uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *size)
 {
     (void)s;
@@ -138,6 +150,7 @@ static void group(void)
 /* Songs of another deck, several at a time */
 static void lending(void)
 {
+    OK(prints_open(TD_ROOT));
     uint32_t done, all; int was = s_read, had = 1300;
     s_songs = had; s_at_once = 6; s_from = 1200; s_lent = 600; s_most = 0;           /* 100 of its songs are here as well */
     s_here = 0; s_added++; s_works = 1; go(); OK(s_read == was && listener_count(&done, &all) && done == all);      /* it is away: they don't count */
@@ -150,6 +163,17 @@ static void lending(void)
     while (s_read < was + 30) OK(listener_work(on, NULL)); s_here = 0; go(); OK(s_read < was + 50 && listener_count(&done, &all) && done == all && all < 1900); s_here = 1; go(); OK(s_read == was + 100);
     /* unplugged in the middle: those at hand are finished, and no more are begun */
     s_lent = 900; s_here = 3; was = s_read; while (s_read < was + 30) OK(listener_work(on, NULL)); s_ready = 0; go(); OK(s_read < was + 50 && !s_opened); s_ready = 1; go(); s_now += 11 * 60 * 1000000ll; go(); OK(s_read == was + 200);      /* one that was broken off comes later */
+    /* the prints of all that was fetched were made of the same file; of the rest, which somebody else has listened to, they are fetched for them */
+    { uint32_t without = 0; for (uint32_t i = 0; i < (uint32_t)s_lent; i++) without += prints_find(500000 + LENT + i, 60000) == PRINTS_NONE;
+      OK(without >= 100 && prints_count() == (uint32_t)s_lent - without); const int b = s_borrowed, r = s_printed, l = s_read;
+      s_ready = 0; OK(!borrowed_work(on, NULL)); s_ready = 1; s_here = 0; OK(!borrowed_work(on, NULL)); s_here = 1;
+      for (int k = 0; k < 30; k++) { s_left = k % 12; borrowed_work(on, NULL); } s_left = -1;                             /* a message comes, at any moment */
+      int n = 0; while (borrowed_work(on, NULL)) OK(++n < 5000);
+      printf("prints made with the listening: %d, by themselves: %u\n", r, (unsigned)without);
+      OK(prints_count() == (uint32_t)s_lent && s_borrowed >= b + (int)without && s_read == l);
+      print_info_t p; OK(prints_get(prints_find(500000 + LENT + 9, 60000), &p) && !p.steps && prints_get(prints_find(500000 + LENT + 10, 60000), &p) && p.steps == 40);      /* one that can't be read has none, for good */
+      const int all_b = s_borrowed; while (borrowed_work(on, NULL)) OK(++n < 5000); s_now += 11 * 60 * 1000000ll; while (borrowed_work(on, NULL)) OK(++n < 5000); OK(s_borrowed == all_b);
+      prints_close(); OK(prints_open(TD_ROOT) && prints_count() == (uint32_t)s_lent && rmdir(TD_ROOT "/.heard") == 0 && !mkdir(TD_ROOT "/.heard", 0775)); }
     s_lent = s_here = 0; s_at_once = 1;
 }
 

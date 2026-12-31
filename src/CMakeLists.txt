@@ -16,7 +16,14 @@ idf_component_register(
 # or make the two kinds of audio print that it compares with: prints that are on the card already stay there.
 # And there is no workbench: no screen for it, and nothing is converted or given effects, so the player's decoder is the
 # only one there ever is. Labels and deleting, which the same task does, go on. Take a name out to have that back.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_HTTPS=1 TD_NO_LYRICS_FIND=1 TD_NO_COVER_FIND=1 TD_NO_RADIO=1 TD_NO_EAR=1 TD_NO_PRINTS=1 TD_NO_WORKBENCH=1)
+target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_LYRICS_FIND=1 TD_NO_COVER_FIND=1 TD_NO_EAR=1 TD_NO_PRINTS=1 TD_NO_WORKBENCH=1)
+# The Function-CoreBoard-1 does have internet radio, and https for it (platformio.ini). Its stations are found on the library
+# screen, under "Add a filter" (ui/ui_find_air.h): the page of stations belongs to the deck screen, which no board has.
+if(TAPEDECK_RADIO)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_RADIO_FIND=1)
+else()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_HTTPS=1 TD_NO_RADIO=1)
+endif()
 # Nor a deck screen, nor a play history to look at: the library is the screen, and a gear on it leads to the settings.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_DECK=1)
 # And few settings: the Tape Deck group, the clock and the time zone. Nothing about recording, playing, the other
@@ -34,5 +41,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_BOOT_SCREEN=1)
 
 # app/disk.c times the card
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sdmmc_read_sectors" "-Wl,--wrap=sdmmc_write_sectors" "-Wl,--wrap=ff_mutex_take")
+# play/aac_room.c: loud bass in AAC+ has room in the chip maker's decoder
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=calc_sbr_anafilterbank" "-Wl,--wrap=calc_sbr_synfilterbank")
 # board/usb_stick.c: a read or write of a memory stick goes in pieces of 64 KB
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=scsi_cmd_read10" "-Wl,--wrap=scsi_cmd_write10")

@@ -1,5 +1,6 @@
 #include "bt/bt_core.h"
 #include "board/board.h"
+#include "net/net_wifi.h"
 #include "esp_bt.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
@@ -12,7 +13,7 @@
 #error "The Bluetooth controller must run in dual mode with a call channel: see sdkconfig.defaults, delete sdkconfig.<board> to apply it"
 #endif
 
-#define BT_NEEDS (104 * 1024)                 /* free inside the chip. Measured on the Function-CoreBoard-1: it takes 76 KB. With 128 it was refused for good once a song had played (124 KB free at rest) */
+#define BT_NEEDS (92 * 1024)                  /* free inside the chip. Measured on the Function-CoreBoard-1: it takes 76 KB. With a song on (an MP3 on the deck's own speaker) about 104 are free, and a speaker picked then has to work */
 #define BT_PIECE (32 * 1024)
 
 static const char *TAG = "bt_core";
@@ -43,12 +44,14 @@ esp_err_t bt_core_init(void)
         return ESP_ERR_NO_MEM;
     }
     esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    net_beside_bt(true);
     esp_err_t err = esp_bt_controller_init(&cfg);
-    if (err != ESP_OK) { ESP_LOGE(TAG, "controller init: %s", esp_err_to_name(err)); return err; }
+    if (err != ESP_OK) { ESP_LOGE(TAG, "controller init: %s", esp_err_to_name(err)); net_beside_bt(false); return err; }
     /* Dual mode: BR/EDR for A2DP/AVRCP, BLE for LE Audio (LC3) capture. */
     if ((err = esp_bt_controller_enable(ESP_BT_MODE_BTDM)) != ESP_OK) {
         ESP_LOGE(TAG, "controller on: %s", esp_err_to_name(err));
         esp_bt_controller_deinit();                   /* or it keeps all it took */
+        net_beside_bt(false);
         return err;
     }
     if ((err = esp_bluedroid_init()) != ESP_OK) return err;
@@ -95,5 +98,6 @@ void bt_core_down(void)
     if (e == ESP_OK) e = esp_bluedroid_deinit();
     if (e == ESP_OK) e = esp_bt_controller_disable();
     if (e == ESP_OK) e = esp_bt_controller_deinit();
-    ESP_LOGI(TAG, "Bluetooth off: %s", esp_err_to_name(e));
+    if (e == ESP_OK) net_beside_bt(false);
+    ESP_LOGI(TAG, "Bluetooth off: %s, %u KB of internal memory free", esp_err_to_name(e), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }

@@ -77,7 +77,7 @@ static void lib_task(void *arg)
 esp_err_t uc_run(void)
 {
     if (s_running || !s_installed) return ESP_OK;
-    s_running = xTaskCreatePinnedToCore(lib_task, "usb_lib", 4096, NULL, 10, NULL, 0) == pdPASS;
+    s_running = xTaskCreatePinnedToCoreWithCaps(lib_task, "usb_lib", 4096, NULL, 10, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
     return s_running ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

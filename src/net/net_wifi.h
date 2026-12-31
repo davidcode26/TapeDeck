@@ -23,6 +23,13 @@ typedef struct {
 } net_info_t;
 
 void net_init(void);
+/* The radio naps between the network's calls, which saves current and has everything that is sent to the deck wait, 0.1 s and more. Whoever
+ * needs it at once holds it awake; without anybody it naps. Only on a board without a screen (TD_HEADLESS), whose touches come that way,
+ * and never beside Bluetooth, which needs the naps: that is told before it comes and after it went */
+void net_quick(bool on);                    /* one more, one less */
+void net_quick_for(uint32_t ms);            /* from now on for so long */
+void net_quick_turn(void);                  /* now and then: that time may be over */
+void net_beside_bt(bool bt);
 void net_info(net_info_t *out);
 bool net_on(void);
 bool net_known(void);                       /* is any network saved? */

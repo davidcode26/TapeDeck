@@ -31,6 +31,7 @@
 #include "audio/vu.h"
 #include "app/app_controller.h"
 #include "app/rec_lamp.h"
+#include "app/called.h"
 #include "rec/recorder.h"
 #include "board/board.h"
 #include "esp_heap_caps.h"
@@ -866,7 +867,8 @@ static void refresh_state(void)
     } else if (u.state == DECK_REC_STANDBY && mic_source()) {
         ui_label(u.vfd_time, "Press PAUSE to start the tape");
     } else if (u.state == DECK_REC_STANDBY && !u.source[0]) {
-        ui_label(u.vfd_time, u.pairing ? "On your phone, pick \"Tape Deck\"" : "Waiting for " LV_SYMBOL_BLUETOOTH);
+        snprintf(hint, sizeof hint, "On your phone, pick \"%s\"", deck_called());
+        ui_label(u.vfd_time, u.pairing ? hint : "Waiting for " LV_SYMBOL_BLUETOOTH);
     }
     refresh_label();
     refresh_status();
@@ -882,7 +884,7 @@ static void tick_cb(lv_timer_t *t)
     const bool lamp_on = recording_lit();
     lights();
     /* a screen where a Bluetooth device is paired is up, the phones' or the speakers': the board's lamp blinks blue for as long */
-    const bool pairs = ui_taping_phones_shown() || ui_speakers_shown();
+    const bool pairs = ui_taping_waits() || ui_speakers_shown();
     rec_lamp_blue(bt_waited() || pairs);
     ui_taping_lamp(lamp_on, bt_waited());       /* the dot of the recording screen: as the lamp, at the same moment */
     rec_lamp_set((pairs ? u.blink : lamp_on) && app_settings()->led_mirror);
@@ -992,7 +994,7 @@ static void gear_cb(lv_event_t *e)
 }
 
 static void monitor_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_MONITOR, NULL, 0); }
-static void pair_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_PAIR, NULL, 0); }
+static void pair_cb(lv_event_t *e) { (void)e; const uint8_t p = u.pairing ? PAIR_SHUT : PAIR_NEW; td_post(TD_EVT_UI_PAIR, &p, sizeof p); }
 static void mon_vol_cb(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user_data(e), false); }
 static void source_cb(lv_event_t *e) { (void)e; if (source_fixed()) ui_flash("Stop recording to change this"); else ui_devices_source(u.scr_deck); }
 static void levels_cb(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_LEVELS, NULL, 0); }
@@ -1492,7 +1494,7 @@ void ui_notice(const char *msg)
 /* ---- radio ---- */
 void ui_show_radio(void)
 {
-#if defined(TD_STORE) || defined(TD_NO_RADIO)           /* no stations to choose from: the apps for the App Store, and the boards */
+#if defined(TD_STORE) || defined(TD_NO_RADIO_PAGE)      /* the stations are in the library there: the apps for the App Store, and the boards */
     return;
 #endif
     board_display_lock(0);
@@ -1530,6 +1532,7 @@ void ui_stations_changed(void)
 {
     board_display_lock(0);
     ui_radio_refresh();
+    ui_find_stations_changed();
     board_display_unlock();
 }
 
@@ -1689,6 +1692,13 @@ void ui_set_now_playing(const td_now_playing_t *np)
     if (u.radio) { static station_t st IN_PSRAM; radio_station(&st); u.fm = st.fm; u.radio_kbps = st.kbps; }
     ui_history_mark_playing(np->id);
     ui_history_now(np->title[0] ? np->title : np->album, np->title[0] ? np->artist : "", np->radio ? LIB_NONE : np->id, false);
+#ifdef TD_RADIO_FIND                        /* no other place says which station it is */
+    if (np->radio) {
+        char song[sizeof np->artist + sizeof np->title + 4];
+        snprintf(song, sizeof song, "%s%s%s", np->artist, np->artist[0] && np->title[0] ? " - " : "", np->title);
+        ui_find_now(np->album, song, LIB_NONE, 0);
+    } else
+#endif
     ui_find_now(np->title[0] ? np->title : np->album, np->artist, np->radio ? LIB_NONE : np->id, np->duration_ms);
     refresh_state();
     ui_devices_drop_refresh();             /* the list of sources is another one for the radio */

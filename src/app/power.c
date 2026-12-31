@@ -221,5 +221,7 @@ void power_init(void)
     if (e != ESP_OK) { ESP_LOGE(TAG, "power management: %s", esp_err_to_name(e)); return; }
     gpio_install_isr_service(0);            /* the buttons may have done it already */
     esp_sleep_enable_gpio_wakeup();
+#ifndef TD_HEADLESS                       /* without a screen it is never dark, so it never sleeps: nothing to watch for */
     s_ready = xTaskCreatePinnedToCore(power_task, "power", 4096, NULL, 2, &s_task, 0) == pdPASS;
+#endif
 }

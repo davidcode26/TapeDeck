@@ -10,6 +10,7 @@
 
 struct fake_sb { pthread_mutex_t m; size_t n, cap; uint8_t *d; };
 StreamBufferHandle_t xStreamBufferCreateWithCaps(size_t n, size_t t, int c) { (void)t; (void)c; StreamBufferHandle_t s = calloc(1, sizeof *s); s->d = malloc(n); s->cap = n; pthread_mutex_init(&s->m, NULL); return s; }
+size_t xStreamBufferBytesAvailable(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); size_t n = s->n; pthread_mutex_unlock(&s->m); return n; }
 size_t xStreamBufferSpacesAvailable(StreamBufferHandle_t s) { pthread_mutex_lock(&s->m); size_t n = s->cap - s->n; pthread_mutex_unlock(&s->m); return n; }
 size_t xStreamBufferSend(StreamBufferHandle_t s, const void *p, size_t n, TickType_t w) { (void)w; pthread_mutex_lock(&s->m); if (n > s->cap - s->n) n = s->cap - s->n; memcpy(s->d + s->n, p, n); s->n += n; pthread_mutex_unlock(&s->m); return n; }
 size_t xStreamBufferReceive(StreamBufferHandle_t s, void *p, size_t n, TickType_t w) { (void)w; pthread_mutex_lock(&s->m); if (n > s->n) n = s->n; memcpy(p, s->d, n); memmove(s->d, s->d + n, s->n -= n); pthread_mutex_unlock(&s->m); return n; }

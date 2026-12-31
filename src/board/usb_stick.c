@@ -1,30 +1,8 @@
 /* See usb_stick.h */
-#ifdef ESP_PLATFORM
-#include "esp_err.h"
-#include <stdint.h>
-/* One transfer of the USB host carries 128 KB less a byte at most, and the stick's driver hands a read on as one, however
- * long: a cover of 150 KB that lies in one piece on the stick was refused ("Enqueue URB error"), and the stick answered
- * nothing after that until it was pulled. So what is longer goes in pieces (the linker puts these in front: src/CMakeLists.txt). */
-#define STICK_MOST (64u * 1024)
-esp_err_t __real_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size);
-esp_err_t __real_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size);
-esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size)
-{
-    const uint32_t most = size && size <= STICK_MOST ? STICK_MOST / size : 1;
-    esp_err_t e = ESP_OK;
-    for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) e = __real_scsi_cmd_read10(dev, data, sector, k = n < most ? n : most, size);
-    return e;
-}
-esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size)
-{
-    const uint32_t most = size && size <= STICK_MOST ? STICK_MOST / size : 1;
-    esp_err_t e = ESP_OK;
-    for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) e = __real_scsi_cmd_write10(dev, data, sector, k = n < most ? n : most, size);
-    return e;
-}
-#endif
 #ifdef TAPEDECK_BOARD_COREBOARD1
 #include "board/usb_stick.h"
+#include <stdatomic.h>
+#include <stddef.h>
 #include "audio/usb_client.h"
 #include "app/app_events.h"
 #include "esp_log.h"
@@ -43,7 +21,49 @@ esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t secto
 
 static const char *TAG = "stick";
 
-typedef struct { bool came; uint8_t address; msc_host_device_handle_t dev; } what_t;
+/* One transfer of the USB host carries 128 KB less a byte at most, and the stick's driver hands a read on as one, however
+ * long: a cover of 150 KB that lies in one piece on the stick was refused ("Enqueue URB error"), and the stick answered
+ * nothing after that until it was pulled. So what is longer goes in pieces (the linker puts these in front: src/CMakeLists.txt). */
+#define STICK_MOST (64u * 1024)
+esp_err_t __real_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size);
+esp_err_t __real_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size);
+/* A stick that is written to a lot may say nothing for longer than the driver waits (5 s). The driver gives the request up, but
+ * doesn't tell the stick: from then on the two are out of step and every request ends like that, while everybody who wants
+ * something of the stick waits for the file system. So the stick is told to begin anew (the "reset recovery" of the USB storage
+ * standard) and asked again. That may be done with any sector, whatever became of it before. If it doesn't help, stick_task
+ * switches the port off and on. ESP_FAIL is the stick's own answer: it is in step, and can't do that. */
+#define STICK_TRIES 3                    /* each may take 20 s */
+static uint32_t s_stalls, s_stall_ms, s_lost;
+static void __attribute__((noinline)) stick_dead(void *dev);
+static bool once_more(void *dev, esp_err_t e, int *tries, int64_t *since)
+{
+    if (e == ESP_OK || e == ESP_FAIL) {
+        if (*tries) { s_stall_ms = (uint32_t)((esp_timer_get_time() - *since) / 1000); ESP_LOGW(TAG, "it answers again, after %u ms", (unsigned)s_stall_ms); }
+        return false;
+    }
+    if (!*tries) { *since = esp_timer_get_time(); s_stalls++; }
+    ESP_LOGW(TAG, "no answer (%s): it is told to begin anew", esp_err_to_name(e));
+    if (++*tries < STICK_TRIES) { msc_host_reset_recovery(dev); return true; }
+    s_lost++;
+    stick_dead(dev);
+    return false;
+}
+void usb_stick_stalls(uint32_t *n, uint32_t *ms, uint32_t *lost) { *n = s_stalls; *ms = s_stall_ms; *lost = s_lost; }
+#define IN_PIECES(real) \
+    const uint32_t most = size && size <= STICK_MOST ? STICK_MOST / size : 1; \
+    esp_err_t e = ESP_OK; \
+    int tries = 0; \
+    int64_t since = 0; \
+    for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) { \
+        k = n < most ? n : most; \
+        do e = real(dev, data, sector, k, size); while (once_more(dev, e, &tries, &since)); \
+        if (e == ESP_OK) tries = 0; \
+    } \
+    return e;
+esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10) }
+esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10) }
+
+typedef struct { bool came, dead; uint8_t address; msc_host_device_handle_t dev; } what_t;       /* dead: it is in, and says nothing any more */
 static QueueHandle_t            s_what;
 static SemaphoreHandle_t        s_tried;        /* given each time a stick that came was mounted, or couldn't be */
 static msc_host_device_handle_t s_dev;
@@ -51,6 +71,12 @@ static msc_host_vfs_handle_t    s_vfs;
 static const char              *s_root;
 static int                      s_files;
 static volatile bool            s_anew;         /* the deck runs without a stick: when one comes, it starts anew */
+
+static void stick_dead(void *dev)
+{
+    const what_t w = { .dead = true, .dev = dev };
+    if (s_what) xQueueSend(s_what, &w, 0);
+}
 
 static void on_msc(const msc_host_event_t *e, void *arg)
 {
@@ -69,10 +95,21 @@ static void let_go(void)
 }
 
 void usb_stick_again(void);
+static void msc_task(void *arg)
+{
+    (void)arg;
+    while (msc_host_handle_events(portMAX_DELAY) == ESP_OK) { }
+    vTaskDeleteWithCaps(NULL);
+}
+
 static void stick_task(void *arg)
 {
     (void)arg;
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
+        if (w.dead) {                                /* the port off: then it is gone, and comes back as one that is put in */
+            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); usb_stick_again(); }
+            continue;
+        }
         if (!w.came) {
             if (w.dev != s_dev) continue;
             let_go(); s_anew = true; ESP_LOGE(TAG, "the stick is gone: put it back"); td_post(TD_EVT_SD_REMOVED, NULL, 0);
@@ -113,11 +150,19 @@ bool usb_stick_there(void) { return s_vfs != NULL; }
  * stick_task as any that comes. */
 void usb_stick_again(void)
 {
+    /* Whoever starts the deck and stick_task may both find that there is no stick, at the same moment. Once is enough: a second time
+     * would cut off the stick that is just coming back */
+    static atomic_bool busy;
+    static atomic_llong done;
+    if (atomic_exchange(&busy, true)) return;
+    if (done && esp_timer_get_time() - done < 4000000) { busy = false; return; }
     ESP_LOGW(TAG, "the USB port off and on again");
     const esp_err_t off = usb_host_lib_set_root_port_power(false);
     vTaskDelay(pdMS_TO_TICKS(1000));
     const esp_err_t on = usb_host_lib_set_root_port_power(true);
     if (off != ESP_OK || on != ESP_OK) ESP_LOGE(TAG, "the port: off %s, on %s", esp_err_to_name(off), esp_err_to_name(on));
+    done = esp_timer_get_time();
+    busy = false;
 }
 
 esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms)
@@ -132,8 +177,9 @@ esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms)
         if (e == ESP_OK) e = uc_run();
         if (e != ESP_OK) return e;
         if (xTaskCreatePinnedToCoreWithCaps(stick_task, "stick", 6144, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return ESP_ERR_NO_MEM;
-        const msc_host_driver_config_t cfg = { .create_backround_task = true, .task_priority = 5, .stack_size = 4096, .callback = on_msc };
+        const msc_host_driver_config_t cfg = { .create_backround_task = false, .callback = on_msc };      /* its own task would have its stack inside the chip */
         if ((e = msc_host_install(&cfg)) != ESP_OK) { ESP_LOGE(TAG, "memory sticks: %s", esp_err_to_name(e)); return e; }
+        if (xTaskCreatePinnedToCoreWithCaps(msc_task, "usb_msc", 4096, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) return ESP_ERR_NO_MEM;
     }
     if (!s_vfs) xSemaphoreTake(s_tried, pdMS_TO_TICKS(wait_ms));
     /* none came: the port off and on, and as long again for it. (Not while one is just being mounted: stick_task holds it then

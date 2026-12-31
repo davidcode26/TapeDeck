@@ -1,3 +1,4 @@
+#include "app/psram.h"
 #include "lib/path_look.h"
 #include "lib/search.h"
 #include "songid/song_id.h"
@@ -15,7 +16,7 @@
 static SemaphoreHandle_t s_lock, s_go;
 static TaskHandle_t s_task;
 /* under the lock */
-static char     s_typed[LIB_PATH_MAX], s_root[LIB_PATH_MAX];
+static char     s_typed[LIB_PATH_MAX] IN_PSRAM, s_root[LIB_PATH_MAX] IN_PSRAM;
 static uint32_t s_text, s_news = 1;                          /* count up: another text, another list */
 static bool     s_done;
 static path_look_t *s_have;
@@ -82,7 +83,7 @@ static bool around(const want_t *w, uint32_t *at)
 }
 static void look_task(void *arg)
 {
-    static want_t w;
+    static want_t w IN_PSRAM;
     uint32_t at = 0;
     (void)arg;
     for (;;) {

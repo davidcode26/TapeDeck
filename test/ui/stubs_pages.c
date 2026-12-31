@@ -11,6 +11,9 @@ int ear_asked(void); int ear_asked(void) { return s_ear; }
 uint32_t s_left_n; int s_left_is;                      /* 1: so many are left, 2: none, and it is so sure */
 int s_left_sure;
 _Bool ear_left(uint32_t *n, int *sure); _Bool ear_left(uint32_t *n, int *sure) { *n = s_left_is == 2 ? 0 : s_left_n; *sure = s_left_is == 2 ? s_left_sure : 0; return s_left_is; }
+NOTHING(app_heard_here)
+NOTHING(app_volume)
+NOTHING(bt_source_last_name)
 NOTHING(board_backlight)
 NOTHING(board_display_lock)
 NOTHING(board_display_unlock)
@@ -24,6 +27,7 @@ NOTHING(jobs_paused)
 NOTHING(jobs_retry)
 NOTHING(radio_is_song)
 NOTHING(radio_trouble)
+NOTHING(rec_lamp_blue)
 NOTHING(rec_lamp_set)
 NOTHING(recorder_elapsed_ms)
 NOTHING(recorder_saved_count)

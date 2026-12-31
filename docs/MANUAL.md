@@ -3,7 +3,8 @@
 How to use the deck, on a board or as the Mac and iPhone app. What it is, the hardware and how to build and flash it are in the [README](../README.md);
 how it works inside is in [FEATURES.md](FEATURES.md) and [SYNC.md](SYNC.md).
 
-Nothing here has run on a real board yet: the steps are tried every day in the apps, which run the same code.
+This is about the full version. The App Store app and the firmware of the Function-CoreBoard-1 do less: [what each of them does](../README.md#two-versions). The boards with a touch screen
+haven't been tried yet; the steps here are tried in the full Mac and iPhone apps, which run the same code.
 
 | | |
 |---|---|
@@ -30,7 +31,8 @@ The deck is held **upright**, and starts on the [library](#the-library-screen): 
 2. Press **SET** (or **REC** on the screen). The deck shows *READY*. The first time it also appears on your phone as **Tape Deck**.
    Pick it there, and tap **ALLOW** on the deck.
 3. Play music. Recording starts by itself when audio arrives. That phone connects by itself from now on.
-   For another one, press REC and tap **PAIR A NEW PHONE**: for two minutes phones can see the deck.
+   For another one, press REC and tap **PAIR A NEW PHONE**: for two minutes phones can see the deck. In the list that comes up from what plays,
+   the **+** beside **Record from Bluetooth** does the same, also while a phone is connected: that one is disconnected.
 4. **PAUSE** pauses and resumes; **PLAY** ends the recording and plays, as STOP and then PLAY would. Long-press **SET** (or **SPLIT** on screen) to cut a track by hand.
    Long-press **PLAY** (or **STOP**) to finish.
 
@@ -67,7 +69,7 @@ off. It runs about 0.2 seconds behind the phone. A Bluetooth speaker can't do th
 have answered ALLOW nothing of a new phone is recorded or shown. **Settings › Phones and speakers** lists them; one you **FORGET** has to pair again.
 A phone or speaker that has lost its own pairing (after a reset, say) must pair again too: PAIR A NEW PHONE, or tap the speaker in the list.
 
-Files land in `/TapeDeck/Library/<Artist>/<Album>/` with `cover.jpg` (the biggest cover the phone offered,
+Files land in `/TapeDeck/Library/Recorded/<Artist>/<Album>/` with `cover.jpg` (the biggest cover the phone offered,
 up to 1000 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
 options → Bluetooth audio codec picks AAC or SBC.
 
@@ -94,7 +96,7 @@ microphones close, and leave it off for music. A recording made with it can't be
 **speech filter** in the workbench.
 
 Without it, files are 48 kHz stereo Opus at the bitrate picked in the source list. Either way they are named after the time they started and filed under
-`Library/Microphones/Tape NN/`. Without the clock set they are called *Track NN*. Clips under a second are dropped.
+`Library/Recorded/Microphones/Tape NN/`. Without the clock set they are called *Track NN*. Clips under a second are dropped.
 The speaker amplifier is off meanwhile, so it doesn't end up on the tape.
 
 ### USB microphones
@@ -187,8 +189,8 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 |:---:|:---:|
 | ![The library screen, upright: Sad is chosen, the songs that fit are listed, and under the i of the one that plays are its parts as boxes A, B and A'](screens/search.png)<br>Sad songs, and the parts of the one that plays | ![The same by artist and album: Crew 06 is open and shows its two albums](screens/search-headings.png)<br>The same by artist, then album |
 
-- **Everything** is the first header as long as there is no filter, also over a list that is only grouped: all your songs, by artist and album, and how many hours they play, and its play key plays them all. **NEW** goes back to that, and asks for the first filter at once.
-- **ADD** puts a header over the list, and the list is divided by it: *Moods*, *Artists*, *Decades*. Such a header has a funnel and a line under it; the albums, artists and so on in the list stand in boxes. Tap the header to choose which one you want: *Sad*. *Path* and *Track* ask for the words at once. **BACK** there returns to the list of filters, to pick another. There are *Album, Artist, Decade, Duplicate, Format, Genre, Instrument, Mood, Newest first, Order by plays, Path, Release year, Sound, Sound group, Style, Tempo, Track* (words of a title: the tracks that have them are listed while you type, with their artist; tap one, or the first row for all of them; *Path* is any piece of a folder's or file's name, so "compilations" finds all that is in such a folder. While you type, the folders and files that have it are listed: tap one, or the first row for all of them. A **/** at the end means a folder of exactly that name, and lists what is in it) or *Voice*. Several of them have to fit all at once. To change one, tap it. An artist or album is written there already, and has a check mark among the names that match; the **✕** in the field empties it. **AND ANOTHER** adds a second of the kind, and both have to fit (not for what a file has only one of, like its release year); with **OR ANOTHER** either is enough. If there are several, each has a **✕** of its own there.
+- **Songs** is always the first header. Without a filter it stands for all your songs, and says how many hours they play; with filters under it, for the songs that fit. Its play key plays those, and a tap on it opens or closes what is under it. **FILTER**, then **Everything**, goes back to that.
+- **FILTER** lists the filters there are; the one you tap puts a header over the list, and the list is divided by it: *Moods*, *Artists*, *Decades*. Such a header has a funnel and a line under it; the albums, artists and so on in the list stand in boxes. Tap the header to choose which one you want: *Sad*. *Path* and *Track* ask for the words at once. **BACK** there returns to the list of filters, to pick another. There are *Album, Artist, Decade, Duplicate, Format, Genre, Instrument, Mood, Newest first, Order by plays, Path, Release year, Sound, Sound group, Style, Tempo, Track* (words of a title: the tracks that have them are listed while you type, with their artist; tap one, or the first row for all of them; *Path* is any piece of a folder's or file's name, so "compilations" finds all that is in such a folder. While you type, the folders and files that have it are listed: tap one, or the first row for all of them. A **/** at the end means a folder of exactly that name, and lists what is in it) or *Voice*. Several of them have to fit all at once. To change one, tap it. An artist or album is written there already, and has a check mark among the names that match; the **✕** in the field empties it. **AND ANOTHER** adds a second of the kind, and both have to fit (not for what a file has only one of, like its release year); with **OR ANOTHER** either is enough. If there are several, each has a **✕** of its own there.
 - **More than one that divides:** add *Artist*, then *Album*, and the albums stand in the artists. To change the order, keep a finger on a header until it lights up, and drag it. Albums and tracks always stay below whatever goes by sound or genre. Songs whose files name no album are under *No album*, last. A heading says *8 of 17 songs* if only some of an album fit. **Duplicate** shows only songs you have more than once: open one, and each of its files is there with its format and folder. If no song is there twice, it says so. Tape Deck deletes none of them. **+/-** at the top opens all of it one step deeper with each tap, down to the songs, and then closes it again.
 - **GROUP BY** there goes back a step: *Sad* becomes *Moods*, and the list is divided by mood. **REMOVE** takes the header away. It is under the **i**, too; or swipe the header out of the list to either side: once it is pale, let go. The **bent arrow** brings it back.
 - **A song of several artists** (*A feat. B*, *A vs B*, *A & B*) is found under each of them, and its **i** has a button for each. *A & B* and *A, B* are taken apart only if one of them has other songs of their own, so *Simon & Garfunkel* stay together. Whoever a title names, *(feat. C)* or *(D Remix)*, gets a button too, and so does everybody on an album in its **i**. So does whose song it is, where a compilation has that in the title: *E _ Song*, and *E - Song*, *E / Song* or *Song - E* if *E* is an artist you have. A mix that has a name of its own, like *(Sunset Mix)*, can look like a person.
@@ -406,6 +408,10 @@ How it works, and what is planned: [docs/SYNC.md](SYNC.md). What Tape Deck sends
 
 ## Internet radio
 
+On the Function-CoreBoard-1, which has no deck screen, the stations are in the library: **FILTER**, then the tab **Radio**. The header over them then says *Radio* in place of *Songs*. **Location** opens layer by layer, as *Path* does: countries, their states, the stations. **Genre** can stand under it, or be there alone. **Name** takes a part of a station's name and asks the directory for all that have it, and the others then divide only those; this needs the internet each time. Each has a header under *Radio*. Tap a header to choose one value of it, one country, state or genre, from a list you can narrow by typing; its **i** has **REMOVE**, which takes it away, and so does swiping it out of the list to either side. The **i** of a country, state or genre in the list has **ONLY THIS**: it becomes a header, and only what is in it is left. The **i** of a station has its tags: tap one for all stations that have it. Any other tag can be typed after a tap on *Genres*. The ✕ of *Radio* goes back to the songs. What you looked at is among the earlier searches (the key with the bent arrow), with what was open and how far it was scrolled, and is there again after a restart. Tap a station to hear it.
+The box at the right of a station makes it a favorite; under **Favorites** an unchecked one goes after two seconds. The **✕** in that header brings your songs back.
+The rest of this section is about the decks that have a **RADIO** button.
+
 Press **RADIO** on the deck while nothing is playing. It needs [Wi-Fi](#wi-fi), a speaker as for any other music, and no account.
 If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. Once the deck is online that page closes and the stations are there.
 
@@ -417,7 +423,7 @@ If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. On
 - **REC** records the station while you listen, and the reels turn; while you only listen they stand still. **STOP** ends the recording, once more
   the radio. **PAUSE** pauses the recording but not the station. **SPLIT** starts a new file; the volume is in the amber window meanwhile.
 - **What it records** is the station's own MP3 or AAC, unchanged, as `.mp3` or `.m4a`. With *splitting* on there is a file for each song the station
-  announces, under `Library/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact.
+  announces, under `Library/Recorded/<Artist>/<Station>/`. Stations announce songs a little early or late, so the cuts aren't exact.
   A title that lasts less than 20 seconds, such as a jingle, doesn't get a file of its own. The first song is marked as incomplete.
 - **In each file's tags** are the station's name and the address it came from; they stay when you rename the recording.
 - After a gap in the connection it tries again by itself, for up to ten minutes. A recording goes on in the same file.

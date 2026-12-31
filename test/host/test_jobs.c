@@ -22,6 +22,8 @@ bool decks_ready(void);
 bool decks_ready(void) { return true; }                  /* no other Tape Decks here */
 bool decks_here(uint32_t id);
 bool decks_here(uint32_t id) { (void)id; return false; }
+uint32_t decks_there(void);
+uint32_t decks_there(void) { return 0; }
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); _exit(1); } } while (0)
 

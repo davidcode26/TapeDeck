@@ -377,6 +377,7 @@ default).
 ```
 /sdcard/TapeDeck/
 ├── Library/
+│   ├── Recorded/<Artist>/<Album>/     (what the deck records)
 │   └── <Artist>/<Album>/
 │       ├── 01 <Title>.m4a | .opus | .mp3   (your own files: any folders, up to 8 deep)
 │       ├── 01 <Title>.karaoke.opus    (a copy with voice and music apart, §6.9)

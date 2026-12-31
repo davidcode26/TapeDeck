@@ -6,6 +6,7 @@
 #include "soundcategories/tags.h"
 #include "rec/recorder.h"
 #include "server/decks.h"
+#include "work/borrowed.h"
 #include "work/hearing.h"
 #include "work/render.h"
 #include "esp_log.h"
@@ -58,6 +59,7 @@ typedef enum { FREE, BUSY, DONE } state_t;
 typedef enum { KEEP, LATER, NO_MODEL } end_t;                /* KEEP: also that there is nothing to be heard. LATER: it may go better another time */
 typedef struct {
     _Atomic int state;
+    borrowed_t prints;                                       /* of a song that another deck has */
     TaskHandle_t task;
     uint32_t id;
     uint64_t song;
@@ -167,6 +169,7 @@ static bool borrow(ear_t *e, char path[DECKS_PATH])
     atomic_fetch_sub(&s_borrows, 1);
     return ok;
 }
+static bool always(void *ctx) { (void)ctx; return true; }
 static void listen(ear_t *e)
 {
     char path[LIB_PATH_MAX];
@@ -174,10 +177,10 @@ static void listen(ear_t *e)
     e->rec = NULL;
     e->size = 0;
     e->end = LATER;
-    if (lent ? !borrow(e, path) : !*library_path(e->id, path)) return;
+    if (lent ? !borrow(e, path) : !*library_path(e->id, path)) { e->prints.print = e->prints.slices = false; return; }
     songparts_t *s = NULL;
     const rn_result_t rc = render_sound(path, &s, tick, NULL);
-    if (lent) remove(path);
+    if (lent) { borrowed_make(path, &e->prints, always, NULL); remove(path); }
     if (rc == RN_OK) e->rec = songparts_describe(s, e->m, &e->size);
     songparts_destroy(s);
     if (rc == RN_OK) e->end = e->rec ? KEEP : NO_MODEL;
@@ -207,6 +210,7 @@ static void collect(void)                                    /* sounds are open 
             if (sounds_add(e->song, 0, TAG_MODEL, e->rec, e->size)) l.heard++;
             else ESP_LOGW(TAG, "%u: what it sounds like wasn't kept", (unsigned)e->id);
         }
+        borrowed_keep(e->id, &e->prints);
         if (e->first) s_firsts++;
         e->first = false;
         free(e->rec);
@@ -223,6 +227,7 @@ static bool start(ear_t *e, uint32_t id, uint64_t song, bool first)
     e->id = id;
     e->song = song;
     e->first = first;
+    borrowed_lacks(id, &e->prints);
     e->state = BUSY;
     xTaskNotifyGive(e->task);
     return true;

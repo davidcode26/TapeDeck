@@ -108,4 +108,4 @@ test/host/bigfile.sh fat32
 | `docs/SYNC.md` | How Tape Decks share, and how songs are recognized |
 | `docs/LIBRARIES.md` | The technologies in Tape Deck, and what it takes to make each a library of its own |
 | `docs/comparison.html` | Source of the checklist at the top of the README; `sh docs/comparison.sh` makes the picture, with Chrome |
-| `docs/screens/` | The pictures in the README and the manual, taken with `mac/click.py` and the screen tests. The one that moves is made by `test/ui/film.sh` |
+| `docs/screens/` | The pictures in the README and the manual, taken with `mac/click.py` and the screen tests: `app-*` is the App Store version, `board-*` the Function-CoreBoard-1's screens. `tape-deck.png`, which moves, is made by `test/ui/film.sh` |
