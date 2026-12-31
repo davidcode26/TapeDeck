@@ -1,5 +1,5 @@
 #pragma once
-/* A picture as a baseline JPEG, by what the machine has for it: the S31's JPEG hardware, or macOS and iOS. For a cover that another
+/* A picture as a baseline JPEG, by what the machine has for it: the S31's JPEG hardware, or macOS, iOS and Android. For a cover that another
  * device gets (lib/extras). From 16 x 16 on; its sides are trimmed to a multiple of 16, as the hardware goes by such blocks. */
 #include <stddef.h>
 #include <stdint.h>

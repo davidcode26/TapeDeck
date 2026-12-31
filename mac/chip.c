@@ -2,6 +2,7 @@
 #include "chip.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #undef time
 #undef settimeofday
@@ -66,8 +67,17 @@ static bool gate_wait(gate_t *g, int64_t end)
     if (end == INT64_MAX) { pthread_cond_wait(&g->c, &g->m); return true; }
     const int64_t left = end - esp_timer_get_time();
     if (left <= 0) return false;
+#ifdef __APPLE__
     const struct timespec t = { left / 1000000, left % 1000000 * 1000 };
     pthread_cond_timedwait_relative_np(&g->c, &g->m, &t);
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const int64_t ns = t.tv_nsec + left % 1000000 * 1000;
+    t.tv_sec += (time_t)(left / 1000000 + ns / 1000000000);
+    t.tv_nsec = (long)(ns % 1000000000);
+    pthread_cond_timedwait_monotonic_np(&g->c, &g->m, &t);
+#endif
     return true;
 }
 #define LOCK(x)    pthread_mutex_lock(&(x)->g.m)
@@ -76,7 +86,7 @@ static bool gate_wait(gate_t *g, int64_t end)
 #define AWAIT(x, cond, w) do { const int64_t end_ = until(w); while (!(cond) && gate_wait(&(x)->g, end_)) {} } while (0)
 
 /* ---- tasks ---- */
-struct chip_task { gate_t g; uint32_t n; void (*fn)(void *); void *arg; char name[24]; };
+struct chip_task { gate_t g; uint32_t n; void (*fn)(void *); void *arg; unsigned prio; char name[24]; };
 static _Thread_local TaskHandle_t t_me;
 static TaskHandle_t me(void)
 {
@@ -86,7 +96,14 @@ static TaskHandle_t me(void)
 static void *task_main(void *p)
 {
     t_me = p;
+#ifdef __APPLE__
     pthread_setname_np(t_me->name);
+#else
+    char name[16];                                       /* Linux takes no longer one */
+    snprintf(name, sizeof name, "%s", t_me->name);
+    pthread_setname_np(pthread_self(), name);
+    setpriority(PRIO_PROCESS, (id_t)gettid(), t_me->prio >= 8 ? -16 : t_me->prio > 1 ? 0 : 10);       /* Android's own for sound, for an app, for work behind it */
+#endif
     t_me->fn(t_me->arg);
     return NULL;
 }
@@ -97,6 +114,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
     gate_init(&t->g);
     t->fn = fn;
     t->arg = arg;
+    t->prio = prio;
     snprintf(t->name, sizeof t->name, "%s", name);
     if (h) *h = t;
     pthread_attr_t a;
@@ -105,7 +123,9 @@ BaseType_t xTaskCreatePinnedToCore(void (*fn)(void *), const char *name, uint32_
     pthread_attr_setstacksize(&a, 1 << 20);
     /* The player (9) and whatever is above it go before everything else: with the iPhone locked and an import and the library's scan at
      * work beside it, it woke some 7 ms late each time, the sound ran dry, and iOS then put the app to sleep as one that plays nothing */
+#ifdef __APPLE__
     pthread_attr_set_qos_class_np(&a, prio >= 8 ? QOS_CLASS_USER_INTERACTIVE : prio > 1 ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
+#endif
     pthread_t id;
     const int e = pthread_create(&id, &a, task_main, t);
     pthread_attr_destroy(&a);
@@ -293,7 +313,13 @@ static struct { gate_t g; struct chip_timer *all; bool runs; } s_timers = { .g =
 int64_t esp_timer_get_time(void)
 {
     static _Atomic uint64_t t0;
+#ifdef __APPLE__
     const uint64_t t = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);                /* like the other it stands still while the device sleeps */
+    const uint64_t t = (uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec;
+#endif
     uint64_t none = 0;
     __c11_atomic_compare_exchange_strong(&t0, &none, t, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
     return (int64_t)((t - t0) / 1000);

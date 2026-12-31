@@ -1,6 +1,6 @@
 #pragma once
 /*
- * The parts of ESP-IDF and FreeRTOS that the deck's code uses, for the Mac app. build.sh makes a one-line header of
+ * The parts of ESP-IDF and FreeRTOS that the deck's code uses, for the apps. mac/headers.sh makes a one-line header of
  * each name the code includes ("esp_timer.h", "freertos/task.h", …) that leads here. The codecs' own headers are real.
  */
 #include <assert.h>
@@ -15,7 +15,14 @@
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
 #include <malloc/malloc.h>
+#define chip_size_of(p) malloc_size(p)
+#else
+#include <malloc.h>
+#define chip_size_of(p) malloc_usable_size(p)
+#endif
+#define TD_APP 1                                        /* an app, for the deck's code: with ESP_PLATFORM and without this it is a board */
 
 /* ---- errors, log ---- */
 typedef int esp_err_t;
@@ -59,7 +66,7 @@ static inline void *heap_caps_aligned_calloc(size_t a, size_t n, size_t size, un
 }
 #define heap_caps_realloc(p, n, c)  realloc(p, n)
 #define heap_caps_free              free
-#define heap_caps_get_allocated_size(p) malloc_size(p)
+#define heap_caps_get_allocated_size(p) chip_size_of(p)
 #define heap_caps_get_free_size(c)          ((size_t)((c) & MALLOC_CAP_INTERNAL ? 256 : 8192) * 1024)
 #define heap_caps_get_largest_free_block(c) heap_caps_get_free_size(c)
 #define heap_caps_get_minimum_free_size(c)  heap_caps_get_free_size(c)

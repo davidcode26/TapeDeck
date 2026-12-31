@@ -1,5 +1,5 @@
 /* How a board finds the others of its group and is found, as mac/bonjour.c does it for the apps. */
-#if !defined(__APPLE__) || defined(GROUP_FIND)
+#if !defined(TD_APP) || defined(GROUP_FIND)
 #include "net/group.h"
 #include "app/psram.h"
 #include "minimdns/mdns_ask.h"

@@ -74,7 +74,7 @@ static void on_driver(void *arg, esp_event_base_t base, int32_t id, void *data)
     else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) { esp_wifi_disconnect(); return; }          /* EV_LOST follows */
     else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) { e.what = EV_SCANNED; e.reason = (uint8_t)(((const wifi_event_sta_scan_done_t *)data)->status != 0); }
     else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { e.what = EV_LOST; e.reason = ((const wifi_event_sta_disconnected_t *)data)->reason; }
-#ifndef __APPLE__
+#ifndef TD_APP
     else if (base == WIFI_EVENT && (id == WIFI_EVENT_AP_STACONNECTED || id == WIFI_EVENT_AP_STADISCONNECTED)) e.what = EV_GUESTS;
 #endif
     else return;
@@ -134,7 +134,7 @@ void net_quick_turn(void)
 /* a network of its own. The network stack gives its guests their addresses; this deck is 192.168.4.1 */
 static esp_err_t be_a_net(const net_saved_t *s)
 {
-#ifndef __APPLE__
+#ifndef TD_APP
     static bool s_ap;
     if (!s_ap && !(s_ap = esp_netif_create_default_wifi_ap() != NULL)) return ESP_ERR_NO_MEM;
     wifi_config_t c = { .ap = { .ssid_len = (uint8_t)strlen(s->ssid), .channel = 6, .authmode = s->pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN,     /* no password: an open one */ .max_connection = 8, .beacon_interval = 100, .pmf_cfg.capable = true } };
@@ -279,7 +279,7 @@ static void heard(const ev_t *e)
         return;
     case EV_GUESTS: {
         uint8_t n = 0;
-#ifndef __APPLE__
+#ifndef TD_APP
         wifi_sta_list_t *l = calloc(1, sizeof *l);
         if (l && esp_wifi_ap_get_sta_list(l) == ESP_OK) n = (uint8_t)l->num;
         free(l);

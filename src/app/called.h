@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#if defined ESP_PLATFORM && !defined __APPLE__
+#if defined ESP_PLATFORM && !defined TD_APP
 #if __has_include("esp_mac.h")
 #include "esp_mac.h"
 #define TD_HAS_DIGITS 1

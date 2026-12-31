@@ -117,14 +117,21 @@ static bool simd(void)
 }
 static int32_t dot(const int8_t *a, const int8_t *b) { return simd() ? dot_simd(a, b) : dot_plain(a, b); }
 int32_t songparts_sum(const int8_t *b) { return simd() ? sum_simd(b) : dot_plain(b, b); }
-#elif defined(__APPLE__) && defined(__aarch64__)              /* NEON: every Mac with Apple's chip, iPhones since the A11 */
+#elif (defined(__APPLE__) || defined(__ANDROID__)) && defined(__aarch64__)
 #include <arm_neon.h>
-__attribute__((target("dotprod"))) static int32_t dot(const int8_t *a, const int8_t *b)
+#ifdef __ANDROID__
+#include <sys/auxv.h>
+#define HAS_DOTPROD (getauxval(AT_HWCAP) >> 20 & 1)           /* HWCAP_ASIMDDP: phones with only the oldest 64-bit cores don't */
+#else
+#define HAS_DOTPROD 1                                         /* every Mac with Apple's chip, iPhones since the A11 */
+#endif
+__attribute__((target("dotprod"))) static int32_t dot_neon(const int8_t *a, const int8_t *b)
 {
     int32x4_t s = vdupq_n_s32(0);
     for (int i = 0; i < SONGPARTS_SOUND; i += 16) s = vdotq_s32(s, vld1q_s8(a + i), vld1q_s8(b + i));
     return vaddvq_s32(s);
 }
+static int32_t dot(const int8_t *a, const int8_t *b) { return HAS_DOTPROD ? dot_neon(a, b) : dot_plain(a, b); }
 int32_t songparts_sum(const int8_t *b) { return dot(b, b); }
 #else
 static int32_t dot(const int8_t *a, const int8_t *b) { return dot_plain(a, b); }

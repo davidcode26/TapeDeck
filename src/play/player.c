@@ -320,7 +320,7 @@ static void find_art(const lib_track_t *t)
     }
 }
 
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 /* On a board a cover takes a quarter of a second to find and read, and 70 ms of sound are on their way to its speaker: every song
  * stuttered once as it began. The task of the small covers (thumbs.c) does it, before those. Only the last one asked for counts */
 typedef struct { bool none; lib_track_t t; } art_want_t;

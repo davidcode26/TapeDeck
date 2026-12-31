@@ -8,7 +8,7 @@
  *
  * It also listens for the group's other boards, while its own Wi-Fi is off: otherwise it finds them there.
  */
-#ifndef __APPLE__
+#ifndef TD_APP
 #include "app/psram.h"
 #include "net/near.h"
 #include "app/app_events.h"

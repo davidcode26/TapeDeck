@@ -1,10 +1,10 @@
 /* See jpeg_chip.h */
 #include "lib/jpeg_chip.h"
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 #include "soc/soc_caps.h"
 #endif
 
-#if (defined(ESP_PLATFORM) && !defined(__APPLE__)) && SOC_JPEG_DECODE_SUPPORTED && SOC_PPA_SUPPORTED
+#if (defined(ESP_PLATFORM) && !defined(TD_APP)) && SOC_JPEG_DECODE_SUPPORTED && SOC_PPA_SUPPORTED
 #include "driver/jpeg_decode.h"
 #include "driver/ppa.h"
 #include "esp_heap_caps.h"
@@ -135,7 +135,7 @@ bool jpeg_chip_rows(const uint8_t *jpeg, size_t len, uint32_t least, jpeg_rows_f
     return ok;
 }
 
-#elif (defined(ESP_PLATFORM) && !defined(__APPLE__))
+#elif (defined(ESP_PLATFORM) && !defined(TD_APP))
 bool jpeg_chip_size(const uint8_t *jpeg, size_t len, uint32_t *w, uint32_t *h) { (void)jpeg; (void)len; (void)w; (void)h; return false; }
 bool jpeg_chip_rows(const uint8_t *jpeg, size_t len, uint32_t least, jpeg_rows_fn fn, void *ctx) { (void)jpeg; (void)len; (void)least; (void)fn; (void)ctx; return false; }
 #endif

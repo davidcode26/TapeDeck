@@ -5,7 +5,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 #include "esp_rom_crc.h"
 #endif
 
@@ -31,7 +31,7 @@ static uint32_t g32(const uint8_t *b) { return b[0] | (uint32_t)b[1] << 8 | (uin
 
 static uint32_t crc_of(uint32_t c, const uint8_t *b, size_t n)
 {
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
     return esp_rom_crc32_le(c, b, (uint32_t)n);
 #else
     static const uint32_t k[16] = { 0, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4, 0x4DB26158, 0x5005713C,

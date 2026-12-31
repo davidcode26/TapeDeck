@@ -616,8 +616,21 @@ rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tic
 #include <stdatomic.h>
 static _Atomic uint64_t s_slices_us[3];
 void render_slices_took(uint64_t us[3]) { for (int i = 0; i < 3; i++) us[i] = s_slices_us[i]; }
+#if defined(__APPLE__) || defined(TD_APP)                    /* a computer or a phone: with fractions */
+#define SLICE_FLOATS
 #ifdef __APPLE__
 #include <Accelerate/Accelerate.h>
+static float slice_sum(const float *a, const float *b, int n) { float v = 0; vDSP_dotpr(a, 1, b, 1, &v, (vDSP_Length)n); return v; }
+#else
+/* 16 sums side by side, which the compiler makes SIMD of; n is a multiple of 32 */
+static float slice_sum(const float *a, const float *b, int n)
+{
+    float s[16] = { 0 }, v = 0;
+    for (int i = 0; i + 16 <= n; i += 16) for (int k = 0; k < 16; k++) s[k] += a[i + k] * b[i + k];
+    for (int k = 0; k < 16; k++) v += s[k];
+    return v;
+}
+#endif
 #endif
 /* To 8 kHz in one step: each sample that is made is the sound around its moment behind a low pass, which lets through what the
  * slices look at, up to 3.6 kHz, and nothing that would come down into it. The moments fall between the samples of the sound in
@@ -642,7 +655,7 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
     j->taps = 2 * half;
     const double fc = 3900.0 / rate;                         /* half way down there; gone 800 Hz further up */
     j->have = half - 1;                                      /* silence before the first sample: the first one made is the song's first */
-#ifdef __APPLE__
+#ifdef SLICE_FLOATS
     j->h = malloc(sizeof(float) * (size_t)j->ways * (size_t)j->taps);
     j->buf = malloc(sizeof(float) * (size_t)(j->taps + 256));
     if (!j->h || !j->buf) return false;
@@ -716,14 +729,13 @@ static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
         const int16_t *x = j->mono;
         size_t got = m;
         if (j->ways) {
-#ifdef __APPLE__
+#ifdef SLICE_FLOATS
             for (size_t i = 0; i < m; i++) j->buf[j->have + (int)i] = (float)j->mono[i];
             j->have += (int)m;
             int at = 0;
             for (got = 0; at + j->taps <= j->have; ) {
                 const float *h = j->h + (size_t)j->acc * (size_t)j->taps;
-                float v = 0;
-                vDSP_dotpr(j->buf + at, 1, h, 1, &v, (vDSP_Length)j->taps);
+                const float v = slice_sum(j->buf + at, h, j->taps);
                 j->low[got++] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : lrintf(v));
                 j->acc += j->step;
                 at += j->acc / j->ways;

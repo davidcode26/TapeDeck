@@ -49,7 +49,7 @@
 #include "work/listener.h"
 #include "bt/bt_mic.h"
 #include "app/rec_lamp.h"
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 #include "ui/ui_taping.h"
 #include "ui/ui_speakers.h"
 #endif
@@ -1128,7 +1128,7 @@ static void keep_served(uint32_t pos_ms)
     if (!sv_keep(s_last_id)) ESP_LOGW(TAG, "can't copy the song that plays");
 }
 
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 /* Bluetooth takes 76 KB inside the chip. Nobody needs it any more: first it hangs up, and some seconds later, when the links are
  * gone, it is switched off. Not at once: its controller hung when a link closed while something else began */
 static void bt_rest_tick(void *arg) { (void)arg; if (bt_core_up()) td_post(TD_EVT_BT_REST, NULL, 0); }
@@ -1716,7 +1716,7 @@ static void handle(int32_t id, void *data)
         enter_play();
         if (is_peer(p, &k_here)) {
             play_to(OUT_BOARD);
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)  /* a board; in the apps it is the Mac's or the phone's own */
+#if defined(ESP_PLATFORM) && !defined(TD_APP)  /* a board; in the apps it is the Mac's or the phone's own */
             ui_flash("Playing on the internal speaker");
 #else
             ui_flash("Playing on this device");
@@ -1935,7 +1935,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_POWER_RADIO_OFF:
         if (st == DECK_STOPPED && ui_is_dark()) bt_core_down();
         break;
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
     case TD_EVT_BT_REST: bt_rest(st); break;
 #endif
     case TD_EVT_SD_REMOVED:
@@ -1969,7 +1969,7 @@ static void near_tick(void *arg)
 
 void app_controller_init(void)
 {
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
     esp_timer_handle_t rest;
     const esp_timer_create_args_t ra = { .callback = bt_rest_tick, .name = "bt rest", .skip_unhandled_events = true };
     if (esp_timer_create(&ra, &rest) == ESP_OK) esp_timer_start_periodic(rest, 2000000);

@@ -66,14 +66,16 @@ static _Atomic uint32_t s_done;
 bool slicer_count(uint32_t *done, uint32_t *all) { *done = s_done; *all = library_files_between(0, LIB_NONE); if (*done > *all) *done = *all; return *all != 0; }
 
 /* Songs made at once, each by a task of its own: the workbench's task waits for them, and goes on asking whether it may */
-#ifndef __APPLE__                                            /* a board: one, by the workbench's task itself */
+#ifndef TD_APP                                               /* a board: one, by the workbench's task itself */
 #define HANDS 1
 #else
 #include <pthread.h>
+#ifdef __APPLE__
 #include <pthread/qos.h>
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 bool ios_on_screen(void);                                    /* ios/import.m */
+#endif
 #endif
 #include <unistd.h>
 #define HANDS 8
@@ -82,7 +84,7 @@ typedef struct { char path[LIB_PATH_MAX]; uint64_t file; uint32_t ms, id; uint8_
 static hand_t s_hand[HANDS];
 static _Atomic bool s_stop;
 static _Atomic uint32_t s_made, s_ms, s_at_once;
-#ifndef __APPLE__
+#ifndef TD_APP
 typedef struct { bool (*on)(void *); void *ctx; } on_t;
 static bool tick(void *ctx, uint32_t permille) { (void)permille; const on_t *o = ctx; return o->on(o->ctx); }
 #endif
@@ -90,7 +92,7 @@ static bool hand_tick(void *ctx, uint32_t permille) { (void)ctx; (void)permille;
 static void *hand_run(void *arg) { hand_t *h = arg; h->e = render_slices(h->path, h->a, h->b, LONG, &h->n, hand_tick, NULL); h->done = true; return NULL; }
 static int hands(void)
 {
-#ifndef __APPLE__
+#ifndef TD_APP
     return 1;
 #else
     const long n = sysconf(_SC_NPROCESSORS_ONLN);            /* all of them: the screen and the music go before these */
@@ -180,7 +182,7 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     if (!n) return false;
     const int64_t t0 = esp_timer_get_time();
     s_stop = false;
-#ifndef __APPLE__
+#ifndef TD_APP
     (void)hand_run;
     on_t on = { on_fn, ctx };
     s_hand[0].e = render_slices(s_hand[0].path, s_hand[0].a, s_hand[0].b, LONG, &s_hand[0].n, tick, &on);
@@ -192,10 +194,12 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     pthread_attr_t at;
     pthread_attr_init(&at);
     pthread_attr_setstacksize(&at, 1 << 20);
+#ifdef __APPLE__
 #if TARGET_OS_IPHONE
     pthread_attr_set_qos_class_np(&at, ios_on_screen() ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
 #else
     pthread_attr_set_qos_class_np(&at, QOS_CLASS_UTILITY, 0);
+#endif
 #endif
     for (int i = 0; i < n; i++) runs[i] = !pthread_create(&task[i], &at, hand_run, &s_hand[i]);
     pthread_attr_destroy(&at);

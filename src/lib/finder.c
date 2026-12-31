@@ -21,7 +21,7 @@
 
 /* On a board every list here goes to PSRAM, and to the chip's own memory only if PSRAM has no room. Most are one entry per song and a few
  * KB long; plain malloc would take those under 4 KB from the chip's own memory, which is the scarce one. free() takes either */
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 #include "esp_heap_caps.h"
 #define malloc(n)     heap_caps_malloc_prefer((n), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)
 #define calloc(n, k)  heap_caps_calloc_prefer((n), (k), 2, MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT)

@@ -1,6 +1,6 @@
 # Tape Deck for Android: a plan
 
-*Nothing of this is built. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
+*Step 0 is done; there is no app yet. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
 
 **The goal:** an Android phone or tablet does what the iPhone app does, from the same code. It is the full app, with the deck, recording and music servers. As on the iPhone, `TD_STORE` makes the smaller one for the store (§7).
 
@@ -30,20 +30,22 @@ C        LVGL, Opus, Vorbis                                       ← unchanged
 
 ## 2. Changes to the code there is
 
-First, on their own, and with no effect on the boards or the Apple apps:
+**Done.** With them all of `src/`, `components/`, LVGL, Opus and Vorbis compile for Android, and `mac/chip.c` was tried on a Pixel 11. They have no effect on the boards or the Apple apps:
 
 | What | Why |
 |---|---|
-| A new name, `TD_APP`, for "an app, not a board" | 25 files ask `__APPLE__` for that today. Only real uses of Apple's libraries keep `__APPLE__` |
+| A new name, `TD_APP` (`mac/chip.h`), for "an app, not a board" | 21 files asked `__APPLE__` for that. Only real uses of Apple's libraries still do |
 | `src/work/render.c`: a plain version of its sums beside Apple's Accelerate | Android has no Accelerate |
-| `src/lib/jpeg_write.c`: a third way to write a JPEG | Today there is Apple's and the chip's. Android has `AndroidBitmap_compress` |
-| `print.c` in AudioPrints, `record.c` in SongParts: their fast path for ARM also on Android | It is only on for Apple now. AudioPrints is a repository of its own |
+| `src/lib/jpeg_write.c`: a third way to write a JPEG | There was Apple's and the chip's. Android has `AndroidBitmap_compress` |
+| `print.c` in AudioPrints, `record.c` in SongParts: their fast path for ARM also on Android | It was only on for Apple. Phones with only the oldest 64-bit cores don't have it, so Android is asked first |
 | `src/lib/device.c`: a kind for Android | Others in the group then show it as "Android" |
 | `mac/chip.c`, `chip.h`, `board.c`: a handful of calls only Apple has | Thread names and priorities, clocks, `malloc_size` |
 
 `mac/chip.c` stays where it is. Moving it to a shared folder can wait until the Android app works.
 
 ## 3. What has to be written
+
+Linked together, the shared code lacks 110 functions, and the parts below supply them: 35 for the codecs, 11 for the card, 9 for the Wi-Fi, 8 for https, 12 for boards nearby, and so on. The build also needs `-DGROUP_FIND` (MiniMDNS instead of Bonjour), `-fPIC`, and a small `ogg/config_types.h`.
 
 | Part | On the iPhone | On Android |
 |---|---|---|
@@ -107,7 +109,7 @@ Each ends with something to try on a phone. The one after it isn't started befor
 
 | | Step | Done when |
 |---|---|---|
-| 0 | **Prepare:** §2's changes; Android's tools on the Mac | All tests pass; boards and Apple apps behave as before |
+| 0 | **Prepare:** §2's changes; Android's tools on the Mac. *Done* | All tests pass; boards and Apple apps behave as before |
 | 1 | **It opens:** C code built with the NDK, screens, finger, keyboard, rotation | You can go through all screens with the demo songs |
 | 2 | **It plays:** sound, all formats, background, lock screen, calls and headphones | An album without gaps plays for an hour with the phone locked, on a cheap phone too |
 | 3 | **Your songs:** import, share, recordings, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
@@ -130,10 +132,9 @@ Steps 5 and 6 don't depend on each other. The comparison in step 5 only needs a 
 
 ## 9. To be decided
 
-1. **Which phone to test on.** Without one, step 2 can't be finished.
-2. **Tools on the Mac.** Android's SDK, NDK, an emulator and Java are missing. They are a download of several GB, from Google.
-3. **Google Play or only GitHub** at first. This plan goes by GitHub first.
-4. **Android 11 as the oldest version.** Older ones would cost extra work in files and pictures.
+1. **A second phone, a cheap one.** There is a Pixel 11 (Android 17); step 2 asks for a slow phone as well.
+2. **Google Play or only GitHub** at first. This plan goes by GitHub first.
+3. **Android 11 as the oldest version.** Older ones would cost extra work in files and pictures.
 
 ## 10. What it rests on
 

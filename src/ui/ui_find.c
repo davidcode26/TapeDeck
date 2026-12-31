@@ -2749,7 +2749,7 @@ static void on_outs(lv_event_t *e)
     const deck_state_t st = app_state_get();
     const bool rec = st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY;      /* then nothing plays: only what is recorded is lit */
     const bool lit[3] = { !rec && out == OUT_BOARD, !rec && out == OUT_BT, rec && app_settings()->rec_source == REC_SRC_PHONE };
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)  /* a board: its own speaker is called what it is; in the apps it is the Mac's or the phone's */
+#if defined(ESP_PLATFORM) && !defined(TD_APP)  /* a board: its own speaker is called what it is; in the apps it is the Mac's or the phone's */
     static const char *const NAME[3] = { "Internal Speaker", "Bluetooth speaker", "Record from Bluetooth" };
 #else
     static const char *const NAME[3] = { "This device", "Bluetooth speaker", "Record from Bluetooth" };

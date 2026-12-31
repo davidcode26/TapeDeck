@@ -1,7 +1,7 @@
 #include "play/aac_room.h"
 #include <math.h>
 
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 /* Two tasks may decode at once, each a sound of its own */
 static __thread int s_low = 32;             /* the bands that were split; those above were made by the decoder */
 static __thread bool s_half;

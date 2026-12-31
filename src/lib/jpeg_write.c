@@ -1,4 +1,5 @@
 #include "lib/jpeg_write.h"
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,6 +34,33 @@ static uint8_t *encode(const uint16_t *px, uint32_t stride, uint32_t w, uint32_t
     CGColorSpaceRelease(space);
     free(rgb);
     return out;
+}
+#elif defined __ANDROID__
+#include <android/data_space.h>
+#include <android/bitmap.h>                                  /* libjnigraphics, Android 11 */
+
+typedef struct { uint8_t *d; size_t n, cap; } made_t;
+static bool more(void *arg, const void *p, size_t n)
+{
+    made_t *m = arg;
+    if (n > m->cap - m->n) {
+        const size_t cap = (m->n + n) * 2;
+        uint8_t *d = realloc(m->d, cap);
+        if (!d) return false;
+        m->d = d;
+        m->cap = cap;
+    }
+    memcpy(m->d + m->n, p, n);
+    m->n += n;
+    return true;
+}
+static uint8_t *encode(const uint16_t *px, uint32_t stride, uint32_t w, uint32_t h, int quality, size_t *len)
+{
+    const AndroidBitmapInfo in = { .width = w, .height = h, .stride = stride * 2, .format = ANDROID_BITMAP_FORMAT_RGB_565, .flags = ANDROID_BITMAP_FLAGS_ALPHA_OPAQUE };
+    made_t m = { 0 };
+    if (AndroidBitmap_compress(&in, ADATASPACE_SRGB, px, ANDROID_BITMAP_COMPRESS_FORMAT_JPEG, quality, &m, more) != ANDROID_BITMAP_RESULT_SUCCESS || !m.n) { free(m.d); return NULL; }
+    *len = m.n;
+    return m.d;
 }
 #else
 #include "driver/jpeg_encode.h"

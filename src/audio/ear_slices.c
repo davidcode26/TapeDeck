@@ -35,7 +35,7 @@
 static const char *TAG = "ear";
 
 #define PATH   TD_ROOT "/slices.bin"
-#if defined(ESP_PLATFORM) && !defined(__APPLE__)
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
 /* A deck scans the narrow prints where they are, on the card, and keeps none of them in memory: a library's would not fit.
  * A scan wants them in layers (every song's first block, then every second one), and slices.bin has them song by song, so
  * they are laid out once more that way in a file of their own, which is read front to back, never sought in. The apps

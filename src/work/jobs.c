@@ -566,13 +566,13 @@ static bool prints(void)
      * can hear the songs as they are made, and the first kind of print after them. */
     const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before)
 #ifndef TD_NO_PRINTS                        /* the boards make neither kind (src/CMakeLists.txt): what is on the card stays */
-#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(__APPLE__))
+#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(TD_APP))
                       || slicer_work(print_on, &before)
 #endif
 #endif
                       || printer_work(print_on, &before)      /* on a board: only looks after those it got from the others */
 #ifndef TD_NO_PRINTS
-#if defined(TD_SLICES) && (!defined(ESP_PLATFORM) || defined(__APPLE__))
+#if defined(TD_SLICES) && (!defined(ESP_PLATFORM) || defined(TD_APP))
                       || slicer_work(print_on, &before)
 #endif
 #endif

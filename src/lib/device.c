@@ -5,7 +5,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#if defined __APPLE__ && defined ESP_PLATFORM
+#if defined TD_APP && defined __ANDROID__
+#define KIND "android"
+#elif defined TD_APP
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #define KIND "iphone"

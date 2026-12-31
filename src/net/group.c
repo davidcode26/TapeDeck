@@ -262,7 +262,7 @@ static void music_task(void *arg)
 static void say_time(char *out, size_t cap)
 {
     int64_t utc;
-#ifdef __APPLE__
+#ifdef TD_APP
     const bool sure = clock_greenwich(&utc);
 #else
     const bool sure = clock_sure(&utc);
@@ -270,7 +270,7 @@ static void say_time(char *out, size_t cap)
     const zone_t *z = clock_picked();
     if (sure) snprintf(out, cap, "%lld\t%s", (long long)utc, z ? z->id : "");
 }
-#ifdef __APPLE__
+#ifdef TD_APP
 #define TOLD NULL
 #else
 #define TOLD told_time
@@ -392,7 +392,7 @@ static uint8_t tapes(void)                    /* 4: other tapes are here now */
 /* ---- how long the network is kept ---- */
 static bool may_hold(void)
 {
-#ifndef __APPLE__
+#ifndef TD_APP
     const deck_state_t st = app_state_get();
     if (app_settings()->rec_source == REC_SRC_BT && (st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY)) return false;       /* one antenna, and that can't be repeated */
     bool own;
@@ -429,7 +429,7 @@ static bool after_them(void)
     if (!in.busy || now - said > UN_BATCH_MS) { said = now; s_has = short_of(in.have); }
     const bool was = u.trying;
     const unsent_out_t o = unsent_next(&u, &in, now);
-#ifndef __APPLE__
+#ifndef TD_APP
     static awake_t *up;
     awake_keep(&up, "syncing", o.try || o.soon);
 #endif
@@ -587,7 +587,7 @@ static bool enter(const char *code, bool first)                /* first: it was 
     memset(s_met, 0, sizeof s_met);
     s_in = true;
     unlock();
-#ifndef __APPLE__
+#ifndef TD_APP
     char ssid[33], pass[65];
     share_wifi(key, ssid, pass);
     net_group(ssid, pass);
@@ -606,7 +606,7 @@ void group_init(const char *root)
     s_lock = xSemaphoreCreateMutex();
     if (!s_lock) return;
     snprintf(s_root, sizeof s_root, "%s", root);
-#ifndef __APPLE__
+#ifndef TD_APP
     char dir[240];
     if (device_dir(s_root, dir, sizeof dir)) snprintf(s_info.me, sizeof s_info.me, "%s", device_name(dir));      /* what it is called when it wants to join */
 #endif
@@ -681,7 +681,7 @@ void group_info(group_info_t *out)
     unlock();
 }
 
-#ifndef __APPLE__
+#ifndef TD_APP
 bool group_can_scan(void) { return false; }
 void group_scan(void) {}
 #endif
