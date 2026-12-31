@@ -133,6 +133,13 @@ typedef struct {
     int       shown;                                         /* the part that was brought into view, from 1 */
 } row_t;
 
+/* The sections of a song: the apps. A board shows none, also none that another deck found, and doesn't look for them */
+#ifdef TD_NO_PRINTS
+#define SECTIONS 0
+#else
+#define SECTIONS 1
+#endif
+
 typedef enum { J_HEADS, J_SONGS, J_COPIES, J_TOP, J_PARTS, J_ABOUT, J_PLAY, J_VALUES, J_UNDER, J_CLOSE } job_kind_t;
 typedef struct {
     job_kind_t what;
@@ -257,7 +264,7 @@ static void answer(finder_t *f, job_t *j)
     case J_SONGS: j->ok = (j->ids = finder_songs(f, j->t, j->n, &j->count)) != NULL; break;
     case J_COPIES: j->count = library_files(j->id, &j->ids); j->ok = j->ids != NULL; break;
     case J_TOP:   j->ok = (j->head = finder_heads(f, j->t, 1, (find_kind_t)j->t[0].kind, &j->count)) != NULL; break;
-    case J_PARTS: j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part && !library_scape(j->id); j->ok = true; break;
+    case J_PARTS: if (SECTIONS) j->part = finder_parts(f, j->id, j->t, j->n, &j->parts, &j->asked); j->new = !j->part && !library_scape(j->id); j->ok = true; break;
     case J_ABOUT: j->about = finder_about(f, j->id, j->n ? j->t : NULL, j->n, &j->count); 
         j->known = j->id != LIB_NONE ? finder_known(f, j->id) : j->n && finder_known_any(f, &j->t[j->n - 1]);
         j->new = j->id != LIB_NONE && !library_scape(j->id) && !j->known; j->ok = true; break;
@@ -362,12 +369,10 @@ static void flip(uint64_t key, uint32_t song, uint8_t what, uint8_t is)
 }
 static int     deepest(void) { int n = s.nby; for (int i = 0; i < s.nby; i++) n += finder_finer(&(find_term_t){ (uint8_t)s.by[i], false, NULL }); return n; }      /* so many headings can be in each other */
 
-/* What plays has the room up to this far from the right end: up to the key for songs with a part like this one, which only the apps have for now */
+/* What plays has the room up to this far from the right end: up to the key for songs with a part like this one, which only the apps have */
 #ifdef TD_NO_PRINTS
-#define PART_KEY 0
 #define PLAY_END 84
 #else
-#define PART_KEY 1
 #define PLAY_END 160
 #endif
 
@@ -1424,11 +1429,7 @@ static int32_t make_song(row_t *r, int x, int w)
         lv_obj_set_width(up_text(f, 0, 0, 0, F14, C_MUTED, b), w - 24);       /* a line of its own */
     }
     free(k);
-#ifdef TD_NO_PRINTS                          /* a board: it listens to no song, so parts are there only if another deck found them. No line about them otherwise */
-    if (d && d->part_there && d->parts) boxes(r, f, d, out, w - 24); else { r->boxes = NULL; r->shown = 0; }
-#else
-    boxes(r, f, d, out, w - 24);
-#endif
+    if (SECTIONS) boxes(r, f, d, out, w - 24); else { r->boxes = NULL; r->shown = 0; }
     if (LIKE_WORKS(d && d->about_there && d->known)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
 #ifdef TD_HEADLESS
     if (!library_lent(r->id)) word(f, 34, LV_SYMBOL_DOWNLOAD "  DOWNLOAD", false, on_download, NULL);
@@ -2825,7 +2826,7 @@ static void letter(void)
     char l[4] = "", up[4] = "";
     const int k = s.part && s.part_of == s.song && !s.near ? part_at(s.part, s.parts, s.pos) : -1;       /* of what the player has */
     if (k >= 0) finder_letter(&s.part[k].p, l, up);
-    lv_obj_set_hidden(s.letter, k < 0 || !PART_KEY);
+    lv_obj_set_hidden(s.letter, k < 0 || !SECTIONS);
     ui_label(s.letter_l, l);
     ui_label(s.letter_up, up);
 }
@@ -2954,15 +2955,16 @@ static void ask_next(void)
         if (it->kind == I_HEAD && g->info && !g->about_there) { n = path_of(g, t); ask(J_ABOUT, t, n); s.job.id = LIB_NONE; s.job.g = g; s.job.at = UINT32_MAX; off(); return; }
         if (it->kind != I_SONG) continue;
         const drop_t *d = drop_at(g, it->i);
-        if (d && d->show == S_INFO && !(d->part_there && d->about_there)) {
+        if (d && d->show == S_INFO && !((d->part_there || !SECTIONS) && d->about_there)) {
             n = path_of(g, t);
-            ask(d->part_there ? J_ABOUT : J_PARTS, t, d->part_there ? 0 : n);
+            const bool parts = SECTIONS && !d->part_there;
+            ask(parts ? J_PARTS : J_ABOUT, t, parts ? n : 0);
             s.job.id = s.row[i].id; s.job.g = g; s.job.at = it->i;
             off();
             return;
         }
     }
-    if (s.song != LIB_NONE && !s.near && s.part_of != s.song) { ask(J_PARTS, NULL, 0); s.job.id = s.song; off(); }
+    if (SECTIONS && s.song != LIB_NONE && !s.near && s.part_of != s.song) { ask(J_PARTS, NULL, 0); s.job.id = s.song; off(); }
 }
 static void kids_of(group_t *g, job_t *j)
 {

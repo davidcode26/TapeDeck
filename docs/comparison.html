@@ -79,14 +79,15 @@ const ROWS = [
   "WHAT IS SPECIAL ABOUT TAPE DECK",
   ["Records what your phone is playing", "over Bluetooth, a file for each song, with title and cover", "ynnnn"],
   ["Takes songs from any browser", "whole folders over your Wi-Fi, and back to the computer", "ynnss"],
-  ["Finds songs by mood, style and instrument", "an AI in the app listens to them, on your device", "synns"],
-  ["Knows the sections of a song", "play from any of them, or find more that sounds like it", "synnn"],
+  ["Finds songs by mood, style and instrument", "an AI in the app listens to them, on your device", "aynns"],
+  ["Knows the sections of a song", "play from any of them, or find more that sounds like it", "nynnn"],
   ["Knows the song playing in the room, offline", "songs of your library, by their sound", "nynns"],
-  ["Your devices share what they know of your songs", "tags, plays and lists, over your Wi-Fi. Songs aren’t copied, but can stream", "synns"],
+  ["Your devices share what they know of your songs", "tags, plays and lists, over your Wi-Fi. Songs aren’t copied, but can stream", "yynns"],
   ["No ads, no account, no tracking", "", "yysys"],
   ["Open source", "change anything you like", "yynss"],
 ];
 function box(c, deck) {
+  if (c == "a") return `<span style="position:relative">${box("y", deck)}<b style="position:absolute;left:calc(100% + 4px);top:-9px;font-size:24px;line-height:1;color:${deck ? "#ffb648" : "#1d2a55"}">*</b></span>`;      /* yes, with the note at the bottom */
   if (c == "n") return "";
   const ink = deck ? "#ffb648" : "#1d2a55", line = c == "n" ? (deck ? "#7f88b0" : "#b9ad8d") : ink;
   return `<svg viewBox="0 0 28 28"><rect x="1" y="1" width="26" height="26" rx="5" stroke="${line}" fill="${c == "y" ? ink : "none"}"/>` +
@@ -102,6 +103,6 @@ document.querySelector("main").insertAdjacentHTML("beforeend",
    <p><b>A finished gadget</b>The board is a bare one, and its screen is a page in your browser. Boards with a touch screen are next.</p>
    <p><b>A microphone recorder yet</b>That is expected with the next boards, which have microphones made for it.</p>
    <p><b>A music service</b>It comes with no store and no subscription: it plays your own songs, and the radio.</p></div>
-   <footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models; for Tape Deck: partly</span><b>github.com/davidcode26/TapeDeck</b></div></footer>`);
+   <footer><div>${box("y")}<span>Yes</span>${box("s")}<span>Some models</span><span>* once the app has listened to the songs, and shared it</span><b>github.com/davidcode26/TapeDeck</b></div></footer>`);
 </script>
 </html>

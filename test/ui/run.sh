@@ -63,7 +63,7 @@ AIR=air                                                                  # the r
 if :; then
   mkdir -p "$OUT/o_air" "$OUT/o_phone"
   for t in $AIR; do
-    [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH="-DTD_OUTS -DTD_NO_EAR"
+    [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH="-DTD_OUTS -DTD_NO_EAR -DTD_NO_PRINTS"
     (rc=0; { for f in ui ui_find; do "$OUT/cc" $WITH -c "$ROOT/src/ui/$f.c" -o "$OUT/o_$t/$f.o"; done && run $t stubs_pages $WITH "$OUT/o_$t"/*.o $(ls "$OUT"/o/*.o | grep -Ev '/(ui|ui_find)[.]o$'); } > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") &
   done
 fi

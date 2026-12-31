@@ -116,7 +116,7 @@ On 2026-12-30, for every board (not for the Mac and iPhone apps), but for the ra
 | `TD_NO_COVER_FIND` | Looking for an album's cover on the internet | Needs https |
 | `TD_NO_RADIO` | Internet radio: no RADIO button, no station list, no tuning in, and so no recording of a station | Most stations and the station list want https |
 | `TD_NO_EAR` | The ear: nothing listens to the room. Its button is the arrow at all times, also while paused and over the radio: it goes to the filters that what plays was started in, and to the song or station | 3.3 MB of PSRAM and about 30 KB of internal memory while it listened, and the microphone is weak |
-| `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background. Those of the other decks are still kept and passed on | A second decoder running for hours beside the player |
+| `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background. Those of the other decks are still kept and passed on. Also the sections of a song: none are looked up or shown, also not those that an app of the group found. What the app says a song sounds like, and *SIMILAR*, stay | A second decoder running for hours beside the player |
 | `TD_NO_WORKBENCH` | The workbench: its screen, its button in the settings, and its jobs (convert, effects, vocals, speech) | The only other user of a second decoder |
 
 More went the same day, to make a small deck of it. These are also names in `src/CMakeLists.txt`:
@@ -169,7 +169,7 @@ Also changed the same day, for the web screen: its JPEG pictures are made straig
 - Why the library's task asked at all: the play key gave the search worker a question of its own, "which songs follow this one" (`J_PLAY` in `ui_find.c`, answered by `finder_order` in `finder.c`), which asks the list's whole question a second time with one list per song for each step, all by plain `malloc`; under 4 KB that means internal memory. StreamDB itself asks for nothing there.
 - Two changes for that. The play key now plays from the list on the screen when all of the pressed heading is loaded there (`play_there` in `ui_find.c`); the worker is asked only for a heading with parts never opened, after the library changed (so also the first press after a start), or for a song's list of files. And every list in `finder.c` goes to PSRAM on a board, to internal memory only if PSRAM is full.
 - After both: 164 KB free at rest, 110 KB while a song plays (before: 138 to 145, and 83 to 91).
-- The 215 ms question seen in the log at a song's start is not the play key's: it is the song's sections (`J_PARTS`), asked once a song plays. It takes that long only the first time after a start; 0 ms for the songs after it.
+- The 215 ms question seen in the log at a song's start is not the play key's: it is the song's sections (`J_PARTS`), asked once a song plays. It takes that long only the first time after a start; 0 ms for the songs after it. Since 2026-12-31 the boards don't ask at all.
 - An earlier guess, that the dips came from the lyrics download's secure connection, was not shown either.
 - Bluetooth was switched off for a while to free internal memory and is on again. It starts when it is first needed (a song is played, or the speaker dial is opened) and then takes 76 KB. It refuses to start with less than 92 KB free (128 at first, which a deck that had already played a song no longer had: the dial then listed nothing and said nothing; it now says why).
 - A screen will make this tighter: frame buffers and the display driver come on top.
@@ -319,7 +319,8 @@ From one Mac with macOS 27.3.1, playing from Music, on 2026-12-31.
 
 - While recording from a phone the deck's own speaker ran dry for a moment between two songs. The recording had everything.
 - The recorder's task also decoded the phone's AAC for the speaker and the meters. At the end of a song it finishes one file and opens the next, which takes 0.2 s and more on the memory stick; the speaker has 0.2 s in reserve.
-- Now the packets go to the speaker's `monitor` task as they arrive, and it decodes them (`monitor_feed_aac` in `src/audio/monitor.c`). No new task; its stack grew from 4 to 12 KB and moved to PSRAM. A phone that sends SBC still goes the old way.
+- Now the packets go to the speaker's `monitor` task as they arrive, and it decodes them (`monitor_feed_phone` in `src/audio/monitor.c`). No new task; its stack grew from 4 to 12 KB and moved to PSRAM.
+- SBC the same way since 2026-12-31, after AAC: the monitor and the recorder each decode it, the second one to make Opus of it. Two of Espressif's SBC decoders at a time give exactly what each gives alone, on two cores as well, and the second takes 2 KB (`test/emulator`, on the emulated chip). Not yet tried on the board with a phone that sends SBC.
 - In the test on the Mac, with a stick that takes 0.4 s between songs, no packet waits. Heard on the board on 2026-12-31, over the first four songs of an album: the stutter is gone, and the songs follow each other on the speaker without a seam.
 
 ### Radio stations that didn't answer
@@ -350,7 +351,7 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - Found with `CONFIG_HEAP_POISONING_LIGHT`, which names the damaged block, and the ELF file of the very build that ran: keep one for each flash.
 - With that setting a task of the lowest priority also looks over all of the memory every 2 s (`src/board/heap_watch.c`); `/mem` says "in order" or since when it isn't. A look takes 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
 - What was lost: the songs that were done were all saved. Of the one just begun, the first time 139 s could be recovered; the second time it was 0.3 s old, and its file stays unreadable in `.rec`.
-- With the fix, on 2026-12-31: seven songs of an album recorded one after the other from an iPhone, 34 minutes after the start, no restart, the memory in order each time it was looked over, and the stick never stopped answering. That recording was still running; the second restart had come after 50 minutes, so it isn't proof yet.
+- With the fix, on 2026-12-31: 16 songs of an album recorded one after the other from an iPhone, 65 minutes after the start and still running. No restart, the memory in order each time it was looked over, and the stick never stopped answering. The two restarts had come after 34 and 50 minutes. One packet of AAC, 26 s into "Ok Pal", couldn't be decoded for the speaker; it is in the file as it came. Why isn't known.
 
 ### Stutter while scrolling: found and fixed
 

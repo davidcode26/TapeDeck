@@ -62,7 +62,7 @@ static _Atomic unsigned s_vu_aac; void vu_feed_aac(const uint8_t *a, size_t l, u
 void monitor_feed(const int16_t *p, size_t n, uint8_t c, uint32_t r) { (void)p; (void)n; (void)c; (void)r; }
 static _Atomic monitor_t s_mon;
 monitor_t monitor_on(void) { return s_mon; }
-static _Atomic unsigned s_mon_aac; bool monitor_feed_aac(const uint8_t *a, size_t n, uint8_t c, uint32_t r) { if (!s_mon) return false; CHECK(a && n && c == 2 && r); s_mon_aac++; return true; }
+static _Atomic unsigned s_mon_aac, s_mon_sbc; bool monitor_feed_phone(bool sbc, const uint8_t *a, size_t n, uint8_t c, uint32_t r) { if (!s_mon) return false; CHECK(a && n && c == 2 && r); if (sbc) s_mon_sbc++; else s_mon_aac++; return true; }
 void monitor_feed_raw(const void *p, size_t n, const wav_fmt_t *f) { (void)p; (void)n; (void)f; }
 void vu_reset(void) {}
 
@@ -364,23 +364,25 @@ int main(void)
         recorder_stop(); s_phone = false;
     }
     /* a card that takes 0.4 s between two songs: the monitor has each packet as it comes all the same, and nobody else decodes it */
-    {
-        const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };
+    for (int sbc = 0; sbc < 2; sbc++) {
+        const td_codec_info_t c = { .codec = sbc ? TD_CODEC_SBC : TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };
         uint8_t au[8] = { 2 };
-        s_set.keep_partial_tracks = true; s_nsaved = s_ndisc = 0; s_mon_aac = s_vu_aac = 0; s_slow = s_phone = true; s_mon = MON_BOARD;
+        _Atomic unsigned *mon = sbc ? &s_mon_sbc : &s_mon_aac;
+        s_set.keep_partial_tracks = true; s_nsaved = s_ndisc = 0; s_mon_aac = s_mon_sbc = s_vu_aac = s_vu = 0; s_slow = s_phone = true; s_mon = MON_BOARD;
         recorder_set_input_codec(&c); CHECK(recorder_start(REC_IN_PHONE, NULL, false) == 0);
         unsigned away = 0, sent = 0;
         for (int i = 0; i < 1200; i++) {
             if (i == 600) recorder_mark_track_boundary();
-            CHECK(recorder_push_encoded(au, 8, 1, 0) == 0 && s_mon_aac == ++sent);
+            CHECK(recorder_push_encoded(au, 8, 1, 0) == 0 && *mon == ++sent);
             if (s_away) away++;
             usleep(1000);
         }
         CHECK(away > 50);                                    /* it was away while they came */
-        CHECK(recorder_push_encoded(au, 0, 1, 0) != 0 && s_mon_aac == sent);
-        recorder_pause(true); CHECK(recorder_push_encoded(au, 8, 1, 0) != 0 && s_mon_aac == sent); recorder_pause(false);
+        CHECK(recorder_push_encoded(au, 0, 1, 0) != 0 && *mon == sent);
+        recorder_pause(true); CHECK(recorder_push_encoded(au, 8, 1, 0) != 0 && *mon == sent); recorder_pause(false);
         recorder_stop(); s_slow = s_phone = false; s_mon = MON_OFF; s_set.keep_partial_tracks = false;
-        CHECK(!s_vu_aac && s_nsaved == 2 && s_saved[0].duration_ms == 12800 && s_saved[1].duration_ms == 12800 && s_saved[1].heard_ms + 1 >= 12800);
+        if (sbc) CHECK(!s_vu && !s_mon_aac && s_nsaved == 2 && abs((int)s_saved[0].duration_ms - 12800) <= 40 && abs((int)s_saved[1].duration_ms - 12800) <= 40 && s_saved[1].heard_ms + 40 >= s_saved[1].duration_ms);
+        else CHECK(!s_vu_aac && s_nsaved == 2 && s_saved[0].duration_ms == 12800 && s_saved[1].duration_ms == 12800 && s_saved[1].heard_ms + 1 >= 12800);
         s_nsaved = s_ndisc = 0;
     }
     /* how much of a phone's song was heard: what came while the monitor was on */

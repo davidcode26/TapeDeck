@@ -83,6 +83,23 @@ void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint3
     to(b, 1024, 2, rate);
 }
 
+/* pretend SBC: frames of 128, each with where its square wave is and its own length; the decoder has its own memory, from open to close */
+static _Atomic long s_sbc_decoded, s_vu; static _Atomic int s_sbc_open;
+void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t rate, uint32_t in) { CHECK(p && n == 128 && ch == 2 && rate == 44100 && !in); s_vu++; }
+esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { CHECK(((esp_sbc_dec_cfg_t *)c)->sbc_mode == ESP_SBC_MODE_STD && ((esp_sbc_dec_cfg_t *)c)->ch_num == 2 && n == sizeof(esp_sbc_dec_cfg_t)); s_sbc_open++; *h = malloc(1); return 0; }
+esp_audio_err_t esp_aac_dec_close(void *h) { s_sbc_open--; free(h); return 0; }
+esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f)
+{
+    double ph; int16_t *b = (int16_t *)o->buffer;
+    *(volatile char *)h = 1;
+    CHECK(i->len % 119 == 0 && o->len >= 512);
+    if (i->buffer[118]) return -1;                                      /* damaged */
+    memcpy(&ph, i->buffer, sizeof ph);
+    for (int k = 0; k < 128; k++, ph += 2 * M_PI * 440 / 44100) b[2 * k] = b[2 * k + 1] = (int16_t)(16000 * (sin(ph) > 0 ? 1 : -1));
+    *f = (esp_audio_dec_info_t){ 44100, 2, 16 }; o->decoded_size = 512; i->consumed = 119; s_sbc_decoded++;
+    return 0;
+}
+
 /* ---- a pretend phone, or microphone ---- */
 static _Atomic bool s_feed = true; static _Atomic int s_kind;
 static void *source(void *a)
@@ -90,9 +107,16 @@ static void *source(void *a)
     (void)a;
     static int16_t b[1024 * 2]; static uint8_t raw[960 * 3 * 3]; double t = now_s(), ph = 0;
     while (s_feed) {
+        if (s_kind == 3) {                                              /* SBC, five packets of eight frames at once */
+            static uint8_t sb[8 * 119];
+            for (int k = 0; k < 5; k++) { for (int f = 0; f < 8; f++, ph += 128 * 2 * M_PI * 440 / 44100) memcpy(sb + f * 119, &ph, sizeof ph); monitor_feed_phone(true, sb, sizeof sb, 2, 44100); }
+            t += 5 * 1024 / 44100.0;
+            double w = t - now_s(); if (w > 0) usleep((unsigned)(w * 1e6)); else if (w < -1) t = now_s();
+            continue;
+        }
         if (s_kind == 2) {                                              /* AAC, five packets at once as a phone may */
             static uint8_t au[700];
-            for (int k = 0; k < 5; k++, ph += 1024 * 2 * M_PI * 440 / 44100) { memcpy(au, &ph, sizeof ph); monitor_feed_aac(au, sizeof au, 2, 44100); }
+            for (int k = 0; k < 5; k++, ph += 1024 * 2 * M_PI * 440 / 44100) { memcpy(au, &ph, sizeof ph); monitor_feed_phone(false, au, sizeof au, 2, 44100); }
             t += 5 * 1024 / 44100.0;
             double w = t - now_s(); if (w > 0) usleep((unsigned)(w * 1e6)); else if (w < -1) t = now_s();
             continue;
@@ -136,10 +160,16 @@ int main(void)
     NEXT(s_kind = 2); hear(MON_USB, false, 700);
     NEXT(); hear(MON_BOARD, false, 700);
     uint8_t au[700] = { 0 };
-    NEXT(s_plugged = false); CHECK(!monitor_feed_aac(au, sizeof au, 2, 44100));
+    NEXT(s_plugged = false); CHECK(!monitor_feed_phone(false, au, sizeof au, 2, 44100) && !monitor_feed_phone(true, au, 119, 2, 44100));
     monitor_set(MON_USB, false); s_decoded = 0; usleep(600000); CHECK(s_decoded > 10);
-    NEXT(s_plugged = true); monitor_set(MON_USB, true); CHECK(!monitor_feed_aac(au, sizeof au, 2, 44100));
-    NEXT(s_kind = 0); hear(MON_USB, false, 400);
+    s_kind = 3; usleep(200000); s_sbc_decoded = s_vu = 0; usleep(600000); CHECK(s_sbc_decoded > 80 && s_vu > 80);      /* its SBC, too */
+    NEXT(s_plugged = true); monitor_set(MON_USB, true); CHECK(!monitor_feed_phone(false, au, sizeof au, 2, 44100) && !monitor_feed_phone(true, au, 119, 2, 44100));
+    NEXT(); CHECK(!s_sbc_open);
+    hear(MON_BOARD, false, 700); CHECK(s_sbc_open == 1);
+    NEXT(); hear(MON_USB, false, 400);
+    uint8_t bad[3 * 119] = { 0 }; bad[2 * 119 - 1] = 1; CHECK(monitor_feed_phone(true, bad, sizeof bad, 2, 44100)); hear(MON_USB, false, 400);      /* damaged: that packet's rest is left out */
+    s_kind = 2; usleep(300000); hear(MON_USB, false, 400);                                      /* from one to the other */
+    NEXT(s_kind = 0); CHECK(!s_sbc_open); hear(MON_USB, false, 400);
     /* pulled out and put back */
     long n = s_starts; s_plugged = false; s_usb_on = false; usleep(100000); s_heard = 0; usleep(50000); CHECK(!s_heard);
     s_plugged = true; usleep(400000); CHECK(s_starts == n + 1 && s_heard);

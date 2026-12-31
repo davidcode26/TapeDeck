@@ -3,6 +3,10 @@
 #include "lib/fits.h"
 #include "ui/ui_find.h"
 #include "ui/ui_taping.h"
+#include "lib/sounds.h"
+#include "songparts/record.h"
+#include "soundcategories/tags.h"
+#include <sys/stat.h>
 #include <unistd.h>
 
 static bool pairs(td_pair_t how) { const bool y = s_last == TD_EVT_UI_PAIR && *WITH(uint8_t) == how; s_last = -1; return y; }
@@ -10,6 +14,25 @@ static void menu(void) { const int32_t h = lv_display_get_vertical_resolution(NU
 
 static void songs(void) { for (int i = 0; i < 20; i++) { run(50); usleep(3000); } }     /* they are looked up by a real thread */
 static lv_area_t at(const char *t) { lv_refr_now(NULL); lv_obj_t *o = seen(t, 0, true); if (!o) { printf("FAIL: \"%s\" is not there\n", t); shot("fail"); } NEED(o); lv_area_t a; lv_obj_get_coords(o, &a); return a; }
+
+static void listened(uint32_t id)            /* what another deck found: two sections that sound different */
+{
+    static float x[2][SONGPARTS_SOUND];
+    for (int k = 0; k < 2; k++) for (int d = 0; d < SONGPARTS_SOUND; d++) x[k][d] = (d + k) % 2 ? .04f : -.04f;
+    const songparts_part_t p[2] = { { .from = 0, .to = 10 }, { .from = 10, .to = 20, .letter = 1 } };
+    size_t n;
+    mkdir(TD_ROOT "/Tables", 0777); NEED(sounds_open(TD_ROOT));
+    uint8_t *r = songparts_record_make(TAG_MODEL, p, (int[]){ 0, 1 }, 2, x[0], 2, &n);
+    NEED(r && sounds_add(library_song_key(id), 20000, TAG_MODEL, r, n));
+    free(r);
+}
+static bool label_is(lv_obj_t *o, const char *t)
+{
+    if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), t) && lv_obj_is_visible(o)) return true;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (label_is(lv_obj_get_child(o, (int32_t)i), t)) return true;
+    return false;
+}
+static bool shows(const char *t) { lv_refr_now(NULL); return label_is(lv_screen_active(), t); }      /* these words, and no others with them */
 
 int main(int argc, char **argv)
 {
@@ -47,6 +70,10 @@ int main(int argc, char **argv)
     menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; ui_set_source("My phone"); run(600); s_state = DECK_STOPPED; run(600); OK(!ui_taping_shown() && !sees("Newest first"));
     menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; run(600); s_state = DECK_RECORDING; run(900); OK(ui_taping_shown() && sees("RECORDING")); shot("phone_records"); s_last = -1; tap(s_w - 48, 24); OK(posted(TD_EVT_KEY) && !ui_taping_shown()); s_state = DECK_STOPPED;
     for (int i = 0; i < 6; i++) songs(); shot("phone_newest"); OK(sees("Newest first") && sees("Albums") && sees("Echo Park") && !sees("Fresh Tape"));
-    { put("Recorded/Fresh Tape", "New One", "Somebody", "Fresh Tape", "Pop", 20, false, "ocean"); ui_library_changed(); for (int i = 0; i < 6; i++) songs(); shot("phone_newest_saved"); OK(sees("Fresh Tape") && at("Fresh Tape").y1 < at("Echo Park").y1); }
+    { const uint32_t id = put("Recorded/Fresh Tape", "New One", "Somebody", "Fresh Tape", "Pop", 20, false, "ocean"); listened(id); ui_library_changed(); for (int i = 0; i < 6; i++) songs(); shot("phone_newest_saved"); OK(sees("Fresh Tape") && at("Fresh Tape").y1 < at("Echo Park").y1); }
+    /* another deck has listened to it: similar songs, and what it sounds like, but nothing of its sections */
+    tap_text("Fresh Tape"); for (int i = 0; i < 4; i++) songs();
+    { const lv_area_t a = at("New One"); tap(s_w - 34, a.y1 + 20); } for (int i = 0; i < 6; i++) songs(); run(500); shot("phone_song");
+    OK(sees("Album: Fresh Tape") && sees("SIMILAR") && !shows("A") && !sees("parts") && !sees("Looking"));
     return done("phone");
 }

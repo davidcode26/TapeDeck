@@ -11,13 +11,13 @@
 
 *The app, in its App Store version. The songs and their covers were made with AI for these pictures; the radio stations are real ones.*
 
-![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Only the app listens to songs to find them by mood, style and instrument, finds their sections, and knows the song playing in the room without the internet. Your devices share what they know of your songs (tags, plays and lists) over your own Wi-Fi; the songs themselves aren't copied, but can be streamed from one to the other. The board does those partly: it can use what the app found out, and sharing isn't tried on it yet. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
+![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Both find songs by mood, style and instrument; for that the app listens to the songs first, and the board has it from the app. Only the app knows the sections of a song, and the song playing in the room without the internet. Your devices share what they know of your songs (tags, plays and lists) over your own Wi-Fi; the songs themselves aren't copied, but can be streamed from one to the other. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
 
 ## Two versions
 
 | | The app | The board |
 |---|---|---|
-| Runs on | iPhone (iOS 17) and Mac | Espressif ESP32-S31-Function-CoreBoard-1 |
+| Runs on | iPhone (iOS 17) and Mac | Espressif [ESP32-S31-Function-CoreBoard-1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-function-coreboard-1/user_guide.html) |
 | Its screen | The phone's, or a window on the Mac | A web page, in any browser on your Wi-Fi |
 | Your songs are | In the app | On a USB memory stick |
 | Good at | Finding music by how it sounds, recognizing what is on in the room | Recording what a phone plays |
@@ -110,7 +110,6 @@ The deck's own network has no password, so anyone near it can open its screen wh
 
 - Recording from a phone works with an iPhone. With the one iPad tried, the Bluetooth link ends soon after the music starts.
 - The memory stick sometimes stops answering. The deck tries to bring it back by itself; if that fails, pull it out and put it back.
-- Sound can skip now and then.
 - With a Bluetooth speaker left on while recording from a phone, the Bluetooth controller has hung once.
 
 The whole list, with what was measured: [docs/BRINGUP.md](docs/BRINGUP.md).

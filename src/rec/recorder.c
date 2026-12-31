@@ -291,10 +291,10 @@ void recorder_set_input_codec(const td_codec_info_t *c)
 esp_err_t recorder_push_encoded(const uint8_t *data, size_t len, uint16_t frames, uint32_t ts)
 {
     (void)frames; (void)ts;
-    /* the speaker and the meters get AAC here, not from rec_task: that is away at the card between two songs */
+    /* the speaker and the meters get it here, not from rec_task: that is away at the card between two songs */
     item_type_t t = IT_AUDIO;
     if (len && enter_tape()) {
-        if (!s_paused && s_codec_latest.codec == TD_CODEC_AAC && monitor_feed_aac(data, len, s_codec_latest.channels ? s_codec_latest.channels : 2, s_codec_latest.sample_rate)) t = IT_AUDIO_HEARD;
+        if (!s_paused && (s_codec_latest.codec == TD_CODEC_AAC || s_codec_latest.codec == TD_CODEC_SBC) && monitor_feed_phone(s_codec_latest.codec == TD_CODEC_SBC, data, len, s_codec_latest.channels ? s_codec_latest.channels : 2, s_codec_latest.sample_rate)) t = IT_AUDIO_HEARD;
         leave(true);
     }
     return push_audio(t, data, len, 0, false);
@@ -436,12 +436,6 @@ static uint32_t heard_ms(const track_t *t, uint32_t dur)
 {
     const uint64_t ms = s_radio ? dur : t->heard_us / 1000;
     return ms < dur ? (uint32_t)ms : dur;
-}
-
-static void to_monitor(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate)
-{
-    monitor_feed(pcm, frames, ch, rate);
-    if (rate && monitor_on() != MON_OFF) s_cur.heard_us += (uint64_t)frames * 1000000 / rate;
 }
 
 /* Moves a finished file into Library/Recorded/<Artist>/<Album>/, keeps the biggest cover
@@ -990,7 +984,7 @@ static void pcm_out(const int16_t *pcm, size_t frames, uint32_t rate, uint8_t ch
     }
 }
 
-static void opus_audio(const uint8_t *data, size_t len)
+static void opus_audio(const uint8_t *data, size_t len, bool heard)
 {
     if (!s_dec && !dec_open()) {
         ESP_LOGE(TAG, "%s decoder failed to start", codec_name(s_codec.codec));
@@ -1015,8 +1009,8 @@ static void opus_audio(const uint8_t *data, size_t len)
         }
         if (out.decoded_size && info.channel) {
             const uint32_t rate = info.sample_rate ? info.sample_rate : s_codec.sample_rate;
-            vu_feed((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate, 0);
-            to_monitor((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate);
+            if (!heard) vu_feed((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel), info.channel, rate, 0);
+            else if (rate) s_cur.heard_us += (uint64_t)(out.decoded_size / (2u * info.channel)) * 1000000 / rate;       /* the monitor decodes it, too */
         }
         if (out.decoded_size && info.channel)
             pcm_out((const int16_t *)s_pcm, out.decoded_size / (2u * info.channel),
@@ -1105,7 +1099,7 @@ static void handle_audio(const uint8_t *data, uint16_t len, bool heard)
         if (heard && s_codec.sample_rate) s_cur.heard_us += (uint64_t)M4A_SAMPLES_PER_AU * 1000000 / s_codec.sample_rate;      /* the monitor does it */
         else if (!heard) vu_feed_aac(data, len, s_codec.sample_rate, s_codec.channels ? s_codec.channels : 2, 0, NULL);
     }
-    else opus_audio(data, len);
+    else opus_audio(data, len, heard);
     rotate_if_full();
 }
 

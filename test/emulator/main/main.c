@@ -23,6 +23,9 @@
 #include "streamdb/flow.h"
 #ifdef WITH_DECODER
 #include "decoder/impl/esp_aac_dec.h"
+#include "decoder/impl/esp_sbc_dec.h"
+#include "encoder/impl/esp_sbc_enc.h"
+#include "freertos/semphr.h"
 #include "play/aac_room.h"
 #endif
 
@@ -364,6 +367,91 @@ static void bass(void)
     CHECK(top <= 32000 && top > 31000 && gain == 1 && last > 15900 && last <= 16000);
     puts("aac room: ok");
 }
+
+/* two of Espressif's SBC decoders at a time, as while a phone is recorded and heard (audio/monitor.c and rec/recorder.c): each gives what
+ * it gives alone, taking turns with the other in one task, and in two tasks on two cores */
+typedef struct { uint8_t *sbc; size_t len; int16_t *alone; size_t n; bool same; SemaphoreHandle_t done; } sbc_song_t;
+static size_t sbc_step(void *h, const sbc_song_t *s, size_t *at, int16_t *pcm)      /* one packet of five frames */
+{
+    esp_audio_dec_in_raw_t in = { .buffer = s->sbc + *at, .len = s->len / 40 };
+    size_t n = 0;
+    while (in.len) {
+        esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)(pcm + n), .len = 8192 - n * 2 };
+        esp_audio_dec_info_t i = { 0 };
+        CHECK(esp_sbc_dec_decode(h, &in, &out, &i) == ESP_AUDIO_ERR_OK && in.consumed && in.consumed <= in.len && i.channel == 2 && i.sample_rate == 44100);
+        n += out.decoded_size / 2;
+        in.buffer += in.consumed;
+        in.len -= in.consumed;
+    }
+    *at += s->len / 40;
+    return n;
+}
+static void *sbc_open(void)
+{
+    esp_sbc_dec_cfg_t c = ESP_SBC_DEC_CONFIG_DEFAULT();
+    void *h = NULL;
+    CHECK(esp_sbc_dec_open(&c, sizeof c, &h) == ESP_AUDIO_ERR_OK && h);
+    return h;
+}
+static void sbc_task(void *arg)
+{
+    sbc_song_t *s = arg;
+    int16_t *pcm = malloc(8192);
+    CHECK(pcm);
+    s->same = true;
+    for (int again = 0; again < 5; again++) {
+        void *h = sbc_open();
+        for (size_t at = 0, from = 0; at < s->len; ) { const size_t n = sbc_step(h, s, &at, pcm); s->same = s->same && !memcmp(pcm, s->alone + from, n * 2); from += n; }
+        esp_sbc_dec_close(h);
+    }
+    free(pcm);
+    xSemaphoreGive(s->done);
+    vTaskDelete(NULL);
+}
+static void two_sbc(void)
+{
+    sbc_song_t s[2] = { 0 };
+    int16_t *pcm = malloc(8192);
+    CHECK(pcm);
+    for (int k = 0; k < 2; k++) {
+        esp_sbc_enc_config_t c = ESP_SBC_STD_ENC_CONFIG_DEFAULT();
+        c.sample_rate = 44100; c.ch_mode = ESP_SBC_CH_MODE_JOINT_STEREO; c.bitpool = k ? 35 : 53;
+        void *e = NULL;
+        CHECK(esp_sbc_enc_open(&c, sizeof c, &e) == ESP_AUDIO_ERR_OK);
+        CHECK((s[k].sbc = malloc(200 * 128)) && (s[k].alone = malloc(200 * 128 * 4)) && (s[k].done = xSemaphoreCreateBinary()));
+        for (int f = 0; f < 200; f++) {
+            for (int i = 0; i < 128; i++) { const float t = (float)(f * 128 + i) / 44100; pcm[2 * i] = (int16_t)(9000 * sinf(6.2832f * (k ? 1234.f : 440.f) * t)); pcm[2 * i + 1] = (int16_t)(7000 * sinf(6.2832f * (k ? 90.f : 5000.f) * t)); }
+            esp_audio_enc_in_frame_t in = { .buffer = (uint8_t *)pcm, .len = 512 };
+            esp_audio_enc_out_frame_t out = { .buffer = s[k].sbc + s[k].len, .len = 200 * 128 - s[k].len };
+            CHECK(esp_sbc_enc_process(e, &in, &out) == ESP_AUDIO_ERR_OK && out.encoded_bytes);
+            s[k].len += out.encoded_bytes;
+        }
+        esp_sbc_enc_close(e);
+        CHECK(s[k].len % 200 == 0);
+        void *h = sbc_open();
+        for (size_t at = 0; at < s[k].len; ) { const size_t n = sbc_step(h, &s[k], &at, pcm); memcpy(s[k].alone + s[k].n, pcm, n * 2); s[k].n += n; }
+        esp_sbc_dec_close(h);
+        int loud = 0;
+        for (size_t i = 0; i < s[k].n; i++) if (abs(s[k].alone[i]) > loud) loud = abs(s[k].alone[i]);
+        CHECK(s[k].n == 200 * 256 && loud > 8000 && loud < 10000);
+    }
+    void *a = sbc_open();
+    const size_t free_was = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+    void *b = sbc_open();
+    size_t at[2] = { 0 }, from[2] = { 0 };
+    for (int p = 0; p < 80; p++) {
+        const size_t n = sbc_step(p & 1 ? b : a, &s[p & 1], &at[p & 1], pcm);
+        CHECK(!memcmp(pcm, s[p & 1].alone + from[p & 1], n * 2));
+        from[p & 1] += n;
+    }
+    printf("sbc: a second decoder takes %u bytes of memory\n", (unsigned)(free_was - heap_caps_get_free_size(MALLOC_CAP_DEFAULT)));
+    esp_sbc_dec_close(a); esp_sbc_dec_close(b);
+    for (int k = 0; k < 2; k++) CHECK(xTaskCreatePinnedToCore(sbc_task, "sbc", 8192, &s[k], 5, NULL, k) == pdPASS);
+    for (int k = 0; k < 2; k++) CHECK(xSemaphoreTake(s[k].done, pdMS_TO_TICKS(60000)) && s[k].same);
+    for (int k = 0; k < 2; k++) { free(s[k].sbc); free(s[k].alone); vSemaphoreDelete(s[k].done); }
+    free(pcm);
+    puts("two sbc decoders at a time: ok");
+}
 #endif
 
 void app_main(void)
@@ -379,6 +467,7 @@ void app_main(void)
     slices();
 #ifdef WITH_DECODER
     bass();
+    two_sbc();
 #endif
     vTaskDelay(pdMS_TO_TICKS(200));                          /* the two tasks that ran it are cleared away by the idle task */
     const size_t after = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
