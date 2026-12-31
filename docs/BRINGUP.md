@@ -103,7 +103,7 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 19. **WMA files**, with a decoder made from FFmpeg's (`components/wma`). On the Mac it plays real songs without errors; its load on the chip isn't measured, and it hasn't been heard on the board.
 20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. Not yet tried on the board.
 
-Committed on `main`, all but the memory check that found the last one: `src/board/heap_watch.c` and its setting are only in the working tree, and in the firmware on the board, until a long recording has gone well.
+All of it is committed on `main`. The memory check that found the restarts' cause was never committed, and is taken out of the source again since 2026-12-31; the firmware on the board has it until the next flash.
 
 ## Switched off in the board builds
 
@@ -349,7 +349,7 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - The history now fills a buffer of its own (`src/lib/history.c`). Nothing else in Tape Deck used that function.
 - It was not only recording: every line of the history was made that way, so also a song that was only played.
 - Found with `CONFIG_HEAP_POISONING_LIGHT`, which names the damaged block, and the ELF file of the very build that ran: keep one for each flash.
-- With that setting a task of the lowest priority also looks over all of the memory every 2 s (`src/board/heap_watch.c`); `/mem` says "in order" or since when it isn't. A look takes 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
+- With that setting a task of the lowest priority also looked over all of the memory every 2 s (taken out again since; `heap_caps_check_integrity_all` does the work); `/mem` said "in order" or since when it wasn't. A look took 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
 - What was lost: the songs that were done were all saved. Of the one just begun, the first time 139 s could be recovered; the second time it was 0.3 s old, and its file stays unreadable in `.rec`.
 - With the fix, on 2026-12-31: 16 songs of an album recorded one after the other from an iPhone, 65 minutes after the start and still running. No restart, the memory in order each time it was looked over, and the stick never stopped answering. The two restarts had come after 34 and 50 minutes. One packet of AAC, 26 s into "Ok Pal", couldn't be decoded for the speaker; it is in the file as it came. Why isn't known.
 
