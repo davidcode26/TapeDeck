@@ -6,8 +6,9 @@ name: Build
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "design/**"]
+    paths-ignore: ["**.md", "docs/**", "design/**", "components/*/docs/**", ".gitignore", ".vscode/**"]      # nothing here is built or tested from these. A push that also changes code is built
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "design/**", "components/*/docs/**", ".gitignore", ".vscode/**"]
   workflow_dispatch:
 
 permissions:

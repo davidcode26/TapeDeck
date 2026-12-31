@@ -5,8 +5,9 @@ name: Apps
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "design/**"]
+    paths: ["**", "!**.md", "!docs/**", "!design/**", "!components/*/docs/**", "!.gitignore", "!.vscode/**", "docs/soundscapes/**"]      # not for documentation alone; but the soundscapes are in the apps
   pull_request:
+    paths: ["**", "!**.md", "!docs/**", "!design/**", "!components/*/docs/**", "!.gitignore", "!.vscode/**", "docs/soundscapes/**"]
   workflow_dispatch:
 
 permissions:
