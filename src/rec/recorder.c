@@ -68,7 +68,7 @@ static const char *TAG = "rec";
 #define REC_STACK        (32 * 1024)   /* libopus wants a deep stack */
 static uint32_t s_stack_caps;          /* where the task's stack is */
 
-typedef enum { IT_AUDIO = 1, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC, IT_PCM } item_type_t;
+typedef enum { IT_AUDIO = 1, IT_AUDIO_HEARD, IT_META, IT_ART, IT_BOUNDARY, IT_SPLIT_NOW, IT_CODEC, IT_PCM } item_type_t;      /* HEARD: the monitor has it, too */
 typedef struct { uint8_t type; uint8_t rsv; uint16_t len; } item_hdr_t;
 typedef struct { uint8_t *jpeg; size_t len; } art_ref_t;
 
@@ -291,7 +291,13 @@ void recorder_set_input_codec(const td_codec_info_t *c)
 esp_err_t recorder_push_encoded(const uint8_t *data, size_t len, uint16_t frames, uint32_t ts)
 {
     (void)frames; (void)ts;
-    return push_audio(IT_AUDIO, data, len, 0, false);
+    /* the speaker and the meters get AAC here, not from rec_task: that is away at the card between two songs */
+    item_type_t t = IT_AUDIO;
+    if (len && enter_tape()) {
+        if (!s_paused && s_codec_latest.codec == TD_CODEC_AAC && monitor_feed_aac(data, len, s_codec_latest.channels ? s_codec_latest.channels : 2, s_codec_latest.sample_rate)) t = IT_AUDIO_HEARD;
+        leave(true);
+    }
+    return push_audio(t, data, len, 0, false);
 }
 
 esp_err_t recorder_push_pcm(const int16_t *pcm, size_t frames, uint8_t ch)
@@ -1082,7 +1088,7 @@ static void rotate_if_full(void)
     }
 }
 
-static void handle_audio(const uint8_t *data, uint16_t len)
+static void handle_audio(const uint8_t *data, uint16_t len, bool heard)
 {
     if (s_sd_failed) return;
     track_kind_t k = kind_for_source();
@@ -1096,9 +1102,8 @@ static void handle_audio(const uint8_t *data, uint16_t len)
         m4a_audio(data, len);
         if (s_radio) { rotate_if_full(); return; }                 /* the player has decoded it for the meters */
         /* never decoded; a side decoder drives the meters (the file is untouched) */
-        vu_pcm_t p;
-        vu_feed_aac(data, len, s_codec.sample_rate, s_codec.channels ? s_codec.channels : 2, 0, &p);
-        to_monitor(p.pcm, p.frames, p.ch, p.rate);
+        if (heard && s_codec.sample_rate) s_cur.heard_us += (uint64_t)M4A_SAMPLES_PER_AU * 1000000 / s_codec.sample_rate;      /* the monitor does it */
+        else if (!heard) vu_feed_aac(data, len, s_codec.sample_rate, s_codec.channels ? s_codec.channels : 2, 0, NULL);
     }
     else opus_audio(data, len);
     rotate_if_full();
@@ -1199,7 +1204,8 @@ static void rec_task(void *arg)
         memcpy(&h, it, sizeof h);
         const uint8_t *p = it + sizeof h;
         switch (h.type) {
-        case IT_AUDIO:     handle_audio(p, h.len); break;
+        case IT_AUDIO:
+        case IT_AUDIO_HEARD: handle_audio(p, h.len, h.type == IT_AUDIO_HEARD); break;
         case IT_PCM:       handle_pcm(p, h.len); break;
         case IT_META:      { td_track_meta_t m; memcpy(&m, p, sizeof m); handle_meta(&m); } break;
         case IT_ART:       { art_ref_t a; memcpy(&a, p, sizeof a); handle_art(&a); } break;

@@ -399,7 +399,7 @@ int main(int n_, char **v_)
     ui_set_play_pos(15000); run(200); { const int32_t w = played("Tune 100"); OK(w > 300 && w < 370); } ui_set_play_pos(0); run(200); { const int32_t w = played("Tune 100"); OK(w > 0 && w < 12); }
 
     /* ---- while nothing plays the button beside NEW is an ear; what it hears is shown: its headings open, and once it is known where in it the room is, so is that */
-    { extern int s_ear, s_left_is; extern uint32_t s_left_n; extern int s_left_sure; clear(); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true)); tap(396, 24); OK(!s_ear);
+    { extern int s_ear, s_left_is; extern uint32_t s_left_n; extern int s_left_sure; clear(); answers(); add("Genre", NULL); add("Album", NULL); OK(!seen("Tune 030", 0, true) && !s_ear);
       ui_set_play_state(TD_PLAY_PAUSED); run(100); shot("search_ear"); OK(!sees(LV_SYMBOL_GPS)); tap(396, 24); run(200); answers(); shot("search_ear_on"); OK(s_ear == 1 && sees("Searching ") && sees("All your songs") && sees("All your songs") && sees("Albums") && !sees("Genres")); tap(396, 24); run(200); OK(!s_ear && !sees("Searching")); tap(396, 24); run(200); OK(s_ear == 1);
       /* how far the search is, until one is named: the bar grows as fewer are left, and doesn't go back when it looks again */
       #define FAR() ({ lv_refr_now(NULL); lv_obj_t *t_ = seen("Searching ", 0, true); NEED(t_); lv_obj_get_width(lv_obj_get_child(lv_obj_get_child(lv_obj_get_parent(t_), 1), 0)); })
@@ -432,10 +432,9 @@ int main(int n_, char **v_)
     swipe_by(-60); run(1500); OK(seen("Tune 020", 1, true)); plays(s_first + 100, "Tune 100"); answers(); run(1500); OK(seen("Tune 100", 1, true));       /* moved, but still in view */
     plays(s_first + 20, "Tune 020"); answers(); run(1500); OK(seen("Tune 020", 1, true));
     swipe_by(-250); swipe_by(-250); swipe_by(-250); run(1500); plays(s_first + 21, "Tune 021"); run(1500); shot("search_follow3"); OK(!seen("Tune 021", 1, true));
-    /* with other filters it is gray and does nothing; back in the search it plays from it works again */
+    /* with other filters it brings those back that it plays from, and what plays into view */
     { const lv_color_t was = lv_obj_get_style_text_color(seen(LV_SYMBOL_GPS, 0, false), 0);
-      clear(); answers(); add("Tempo", NULL); shot("search_follow_gray"); OK(!lv_color_eq(lv_obj_get_style_text_color(seen(LV_SYMBOL_GPS, 0, false), 0), was)); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(sees("Tempo") && !seen("Tune 021", 1, true));
-      tap(159, 24); run(250); tap_nth("Newest first", 0); answers(); swipe_by(260); run(1500); tap_text(LV_SYMBOL_GPS); answers(); run(1500); OK(seen("Tune 021", 1, true)); }
+      clear(); answers(); add("Tempo", NULL); shot("search_follow_other"); OK(lv_color_eq(lv_obj_get_style_text_color(seen(LV_SYMBOL_GPS, 0, false), 0), was) && !seen("Tune 021", 1, true)); tap_text(LV_SYMBOL_GPS); answers(); run(1500); shot("search_follow_back"); OK(!sees("Tempo") && seen("Tune 021", 1, true)); }
     /* a song that stands under several headings is followed in the one it was started in, though it is under a closed one over that, too */
     { finder_t *fi = finder_open(TD_ROOT); NEED(fi); uint32_t hn, m, other, x = LIB_NONE, y = LIB_NONE; find_head_t *h = finder_heads(fi, NULL, 0, FK_GROUP, &hn); NEED(h); uint32_t b = 1, a = 0;
       for (; b < hn && b < 7 && x == LIB_NONE; b++) { uint32_t *id = finder_songs(fi, &h[b].term, 1, &m); NEED(id);

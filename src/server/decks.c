@@ -106,7 +106,7 @@ static bool status(talk_t *t, const group_peer_t *p, const char *pass)
     return p->music && request(t->url, sizeof t->url, p, pass, "getScanStatus", NULL, NULL, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && t->stamp[0];
 }
 
-static const struct { const char *s; uint8_t f; } k_end[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV }, { "aiff", MF_AIFF }, { "scape", MF_SCAPE }, { "m4a", MF_ALAC } };
+static const struct { const char *s; uint8_t f; } k_end[] = { { "mp3", MF_MP3 }, { "m4a", MF_M4A }, { "opus", MF_OPUS }, { "ogg", MF_VORBIS }, { "flac", MF_FLAC }, { "wav", MF_WAV }, { "aiff", MF_AIFF }, { "scape", MF_SCAPE }, { "m4a", MF_ALAC }, { "wma", MF_WMA } };
 static uint8_t format_of(const char *suffix)
 {
     for (size_t i = 0; i < sizeof k_end / sizeof *k_end; i++) if (!strcasecmp(suffix, k_end[i].s)) return k_end[i].f;
@@ -748,7 +748,7 @@ static bool put_there(get_t *g, uint8_t format, const char *to, char path[DECKS_
 {
     const char *end = sub_file_ext(sub_file_kind(g->first, g->n_first));
     if (*end == '.') end++;
-    if (!*end) end = format == MF_SCAPE ? "scape" : format == MF_VORBIS ? "ogg" : format == MF_MP3 ? "mp3" : "";
+    if (!*end) end = format == MF_SCAPE ? "scape" : format == MF_VORBIS ? "ogg" : format == MF_WMA ? "wma" : format == MF_MP3 ? "mp3" : "";
     if (!*end || snprintf(path, DECKS_PATH, "%s.%s", to, end) >= DECKS_PATH) return false;
     remove(path);
     return rename(g->part, path) == 0;

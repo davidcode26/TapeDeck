@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include <math.h>
+#include <pthread.h>
 #include <string.h>
 
 #define BLOCK_MS 20
@@ -19,7 +20,8 @@ static unsigned s_head, s_tail;      /* push at head, pop at tail */
 static uint16_t s_acc;
 static uint32_t s_acc_n, s_acc_need;
 
-/* side decoder for AAC that is passed through untouched */
+/* side decoder for AAC that is passed through untouched. The recorder's, the monitor's or the player's: whose turn changes with a button */
+static pthread_mutex_t s_dec_lock = PTHREAD_MUTEX_INITIALIZER;
 static void    *s_dec;
 static uint32_t s_dec_rate;
 static uint8_t  s_dec_ch;
@@ -51,10 +53,9 @@ void vu_feed(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate, uint3
     }
 }
 
-void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms, vu_pcm_t *pcm)
+static void feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms,
+                     void (*to)(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate))
 {
-    if (pcm) *pcm = (vu_pcm_t){ 0 };
-    if (!au || !len) return;
     if (s_dec && (s_dec_rate != rate || s_dec_ch != ch)) { esp_aac_dec_close(s_dec); s_dec = NULL; }
     if (!s_dec) {
         esp_aac_dec_cfg_t c = ESP_AAC_DEC_CONFIG_DEFAULT();
@@ -87,9 +88,19 @@ void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint3
         return;
     }
     uint8_t c = info.channel ? info.channel : (ch ? ch : 2);
-    const vu_pcm_t got = { s_pcm, out.decoded_size / (2u * c), c, info.sample_rate ? info.sample_rate : rate };
-    vu_feed(got.pcm, got.frames, got.ch, got.rate, heard_in_ms);
-    if (pcm) *pcm = got;
+    const size_t frames = out.decoded_size / (2u * c);
+    if (info.sample_rate) rate = info.sample_rate;
+    vu_feed(s_pcm, frames, c, rate, heard_in_ms);
+    if (to) to(s_pcm, frames, c, rate);
+}
+
+void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms,
+                 void (*to)(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate))
+{
+    if (!au || !len) return;
+    pthread_mutex_lock(&s_dec_lock);
+    feed_aac(au, len, rate, ch, heard_in_ms, to);
+    pthread_mutex_unlock(&s_dec_lock);
 }
 
 void vu_reset(void)

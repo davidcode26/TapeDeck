@@ -1,4 +1,4 @@
-# Builds the firmware for both boards on GitHub's own machines, free for a public repository, and runs the tests there, on Linux:
+# Builds the firmware for the three boards on GitHub's own machines, free for a public repository, and runs the tests there, on Linux:
 # every library's own, Tape Deck's, the screens', and the libraries on an emulated ESP32-S31. The apps are in apps.yml.
 # The newest build of main that worked is always under Releases, as "latest-build". Each run also keeps its own files for 7 days.
 name: Build
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false            # each library by itself
       matrix:
-        library: [audiofiles, audioprints, minimdns, musicweb, netkit, songid, soundkit, soundscapes, streamdb, webtext]
+        library: [audiofiles, audioprints, minimdns, musicweb, netkit, songid, soundkit, soundscapes, streamdb, webtext, wma]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -141,7 +141,7 @@ jobs:
     strategy:
       fail-fast: false            # one board can fail alone
       matrix:
-        board: [ws43c, korvo1]
+        board: [ws43c, korvo1, coreboard1]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  latest:                         # only when both boards could be built: else the ones before stay
+  latest:                         # only when all boards could be built: else the ones before stay
     name: Keep as the latest
     needs: firmware
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -183,7 +183,7 @@ jobs:
       - name: Replace the files of the release
         run: |
           mkdir out
-          for b in ws43c korvo1; do
+          for b in ws43c korvo1 coreboard1; do
             cp "built/tapedeck-$b/firmware.factory.bin" "out/tapedeck-$b-full.bin"
             cp "built/tapedeck-$b/firmware.bin" "out/tapedeck-$b-update.bin"
           done
@@ -192,9 +192,10 @@ jobs:
 
           - **ws43c**: Waveshare ESP32-S31-Touch-LCD-4.3C
           - **korvo1**: Espressif ESP32-S31-Korvo-1
+          - **coreboard1**: Espressif ESP32-S31-Function-CoreBoard-1, which has no screen: it shows it as a web page
 
           **full** is for a new board and goes to address 0x0; it erases the deck's settings, saved Wi-Fi networks and paired devices.
-          **update** is the program alone; it keeps them. The deck fetches it itself: Settings, ABOUT, CHECK FOR UPDATE.
+          **update** is the program alone; it keeps them. The CoreBoard fetches it itself: Settings, ABOUT, CHECK FOR UPDATE.
           Over USB it goes to address 0x20000, and then 0x2000 bytes at 0xF000 have to be erased too, or a deck that has updated itself may go on with what it had.
           END
           if gh release view latest-build > /dev/null 2>&1; then

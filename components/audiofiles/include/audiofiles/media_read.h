@@ -8,6 +8,7 @@
  *   .flac up to 8 channels and 24 bit (flac_file.c): comes out as .wav does; tags as in Opus, covers
  *   and one kind more whose sound is made while it is read, if the program has one (media_read_made below)
  *   .wav  PCM of any depth and rate (wav_file.c): comes out as 16 bit at 48 kHz or less
+ *   .wma  Windows Media Audio 1 and 2 (asf_file.c): its blocks, tags and cover; not Pro, Lossless, Voice, or copy protected
  *   .aif  or .aiff, .aifc: the same in Apple's wrapping; tags, cover and lyrics from its ID3 tag
  * All channels of a file come out, with the speaker each is for (chan_mix.h mixes them to whatever
  * there is). Except ambisonics in Opus: only the first stream; and AAC with more than two, which the
@@ -24,7 +25,7 @@
 extern "C" {
 #endif
 
-typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE, MF_ALAC, MF_VORBIS, MF_AIFF } media_fmt_t;     /* in the library's index: new ones at the end */
+typedef enum { MF_UNKNOWN = 0, MF_M4A, MF_OPUS, MF_MP3, MF_WAV, MF_FLAC, MF_SCAPE, MF_ALAC, MF_VORBIS, MF_AIFF, MF_WMA } media_fmt_t;     /* in the library's index: new ones at the end */
 
 #define MEDIA_FRAME_MAX (32 * 1024)      /* a buffer for mr_read that every frame fits in: ALAC's are the big ones, 4096 samples */
 
@@ -65,6 +66,9 @@ typedef struct {
     uint8_t     alac[24];        /* what the decoder of ALAC has to know */
     const uint8_t *vorbis[2];    /* and that of Vorbis: its first and third header without their first 7 bytes, the reader's */
     uint32_t    vorbis_len[2];
+    uint8_t     wma[28];         /* and that of WMA: a WAVEFORMATEX with what follows it */
+    uint8_t     wma_len;
+    bool        locked;          /* copy protected: it can't be played */
     uint16_t    pre_skip;        /* opus, mp3: decoded samples to drop at the start */
     char        title[MR_STR], artist[MR_STR], album[MR_STR], genre[64];
     char        source[64];      /* our own recordings: the phone or microphone it came from */

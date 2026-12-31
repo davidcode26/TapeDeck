@@ -5,6 +5,7 @@
 #include "rec/recorder.h"
 #include "bt/bt_known.h"
 #include "ui/ui.h"
+#include "ui/ui_find.h"
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include "ui/ui_width.h"
@@ -24,6 +25,7 @@ static struct {
     uint16_t       bw, bh;
     uint32_t       duration_ms, shown_at;
     bool           armed, pairing;                           /* armed: the deck has got as far as REC since this came up */
+    bool           taped;                                   /* there was sound to record since it is shown */
     bool           fresh;                                    /* a new phone is wanted, whichever is connected or known */
     uint32_t       asked;                                    /* when the deck was told to let a new phone in; 0: not since this came up */
     known_t        known[KNOWN_MAX];
@@ -83,6 +85,9 @@ static bool knows_a_phone(void)
     return false;
 }
 
+/* It is over: what was recorded is in the list then, the latest album first */
+static void quit(void) { const bool taped = s.taped; ui_taping_show(NULL); if (taped) ui_find_newest(); }
+
 /* how far it is: of the song, if its length is known; else how much is on the tape */
 static void on_timer(lv_timer_t *t)
 {
@@ -91,8 +96,9 @@ static void on_timer(lv_timer_t *t)
     const deck_state_t st = app_state_get();
     const bool runs = st == DECK_RECORDING, rec = runs || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY;
     if (rec) s.armed = true;
+    if (runs) s.taped = true;
     /* it was ended elsewhere. But the REC that came with this screen takes a moment to get there, or doesn't: no card, no memory */
-    if (!rec && (s.armed || lv_tick_elaps(s.shown_at) > 3000)) { ui_taping_show(NULL); return; }
+    if (!rec && (s.armed || lv_tick_elaps(s.shown_at) > 3000)) { quit(); return; }
     if (s.calling && (s.phone[0] || lv_tick_elaps(s.shown_at) > CALL_MS)) {      /* it has answered, or it won't */
         s.calling = false;
         fill();
@@ -138,7 +144,7 @@ static void on_vol(lv_event_t *e)
     else if (c == LV_EVENT_VALUE_CHANGED) { const uint8_t v = (uint8_t)lv_slider_get_value(s.vol); td_post(TD_EVT_UI_VOLUME, &v, sizeof v); }
 }
 
-static void on_x(lv_event_t *e) { (void)e; ui_taping_show(NULL); td_key(TD_KEY_STOP, false); }
+static void on_x(lv_event_t *e) { (void)e; quit(); td_key(TD_KEY_STOP, false); }
 
 void ui_taping_show(lv_obj_t *screen)
 {
@@ -182,7 +188,7 @@ void ui_taping_show(lv_obj_t *screen)
     lv_obj_add_event_cb(s.vol, on_vol, LV_EVENT_ALL, NULL);
     s.vol_held = false;
     s.pos_known = false;
-    s.armed = false;
+    s.armed = s.taped = false;
     s.shown_at = lv_tick_get();
     static lv_timer_t *timer;
     if (!timer) timer = lv_timer_create(on_timer, 500, NULL);

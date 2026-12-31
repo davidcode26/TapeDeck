@@ -11,7 +11,10 @@ static bool row(const char *text)
     lv_obj_t *list = lv_obj_get_child(lv_screen_active(), 1);
     for (int y = 0; y < 3000; y += 80) {
         lv_obj_scroll_to_y(list, y, LV_ANIM_OFF); run(50);
-        if (sees(text)) return true;
+        if (!sees(text)) continue;
+        lv_obj_scroll_to_y(list, y + 80, LV_ANIM_OFF); run(50);        /* its second line may still be below the edge: whether it is depends on the screen's size */
+        if (!sees(text)) { lv_obj_scroll_to_y(list, y, LV_ANIM_OFF); run(50); }
+        return true;
     }
     return false;
 }

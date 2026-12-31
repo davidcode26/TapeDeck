@@ -535,9 +535,12 @@ static void update_asked(bool install)
     get_info_t g;
     sv_get_info(&g);
     if (!install) { ui_update_changed(NULL); update_check(); }
-    else if (st != DECK_STOPPED && st != DECK_SPEAKER_PICK) ui_update_changed("Stop the deck first, then try again");
+    else if ((st != DECK_STOPPED && !is_play_state(st)) || recorder_radio()) ui_update_changed("Finish the recording first, then try again");
     else if (s_scanning || g.busy || jobs_busy()) ui_update_changed("Songs are still being worked on. Try again later");
-    else update_install();
+    else {
+        if (st != DECK_STOPPED && st != DECK_SPEAKER_PICK) go(DECK_STOPPED);        /* the boards have no key for it on the screen */
+        update_install();
+    }
 }
 
 static void update_moved(void)
@@ -1198,7 +1201,9 @@ static void handle(int32_t id, void *data)
             ui_flash("Phone sends SBC: will record Opus");
         break;
     }
+    case TD_EVT_SINK_STREAM_SUSPENDED: ui_phone_rests(true); break;       /* the tape stays as it is, in case it goes on */
     case TD_EVT_SINK_STREAM_STARTED:
+        ui_phone_rests(false);
         if (st != DECK_REC_STANDBY) break;
         if (recorder_full()) card_full();
         else { go(DECK_RECORDING); if (app_state_get() == DECK_RECORDING) ui_notice(NULL); }
@@ -1334,7 +1339,8 @@ static void handle(int32_t id, void *data)
             ui_flash(msg);
             break;
         }
-        snprintf(msg, sizeof msg, "Can't play %u-channel AAC: %.60s", c->channels, c->title);
+        if (c->locked) snprintf(msg, sizeof msg, "Copy protected, can't be played: %.60s", c->title);
+        else snprintf(msg, sizeof msg, "Can't play %u-channel AAC: %.60s", c->channels, c->title);
         ui_flash(msg);
         break;
     }

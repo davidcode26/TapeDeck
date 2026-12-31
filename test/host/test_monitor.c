@@ -4,6 +4,8 @@
 #include "audio/monitor.h"
 #include "audio/spk_out.h"
 #include "audio/usb_spk.h"
+#include "audio/vu.h"
+#include "fake_ring.h"
 #include "soundkit/drift.h"
 #include <math.h>
 
@@ -69,6 +71,18 @@ void spk_out_select(bool on) { s_brd_sel = on; if (!on) s_brd_on = false; }
 bool spk_out_start(void) { CHECK(s_brd_sel); if (!s_brd_on) { s_t0 = now_s(); s_sent = 0; } s_brd_on = true; return true; }
 bool spk_out_write(const int16_t *p, size_t n) { while (s_brd_on && queued() > 100000) usleep(1000); if (!s_brd_on) return false; take(p, n, 2, 48000); return true; }
 
+/* pretend AAC: a packet is where its square wave is, and in the length of a real one */
+static _Atomic long s_decoded;
+void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t in, void (*to)(const int16_t *, size_t, uint8_t, uint32_t))
+{
+    static int16_t b[1024 * 2]; double ph;
+    CHECK(len == 700 && rate == 44100 && ch == 2 && !in && to);
+    memcpy(&ph, au, sizeof ph);
+    for (int i = 0; i < 1024; i++, ph += 2 * M_PI * 440 / rate) b[2 * i] = b[2 * i + 1] = (int16_t)(16000 * (sin(ph) > 0 ? 1 : -1));
+    s_decoded++;
+    to(b, 1024, 2, rate);
+}
+
 /* ---- a pretend phone, or microphone ---- */
 static _Atomic bool s_feed = true; static _Atomic int s_kind;
 static void *source(void *a)
@@ -76,6 +90,13 @@ static void *source(void *a)
     (void)a;
     static int16_t b[1024 * 2]; static uint8_t raw[960 * 3 * 3]; double t = now_s(), ph = 0;
     while (s_feed) {
+        if (s_kind == 2) {                                              /* AAC, five packets at once as a phone may */
+            static uint8_t au[700];
+            for (int k = 0; k < 5; k++, ph += 1024 * 2 * M_PI * 440 / 44100) { memcpy(au, &ph, sizeof ph); monitor_feed_aac(au, sizeof au, 2, 44100); }
+            t += 5 * 1024 / 44100.0;
+            double w = t - now_s(); if (w > 0) usleep((unsigned)(w * 1e6)); else if (w < -1) t = now_s();
+            continue;
+        }
         const int kind = s_kind; const uint32_t rate = kind == 1 ? 96000 : 44100; const int n = kind == 1 ? 960 : 1024;
         for (int i = 0; i < n; i++, ph += 2 * M_PI * 440 / rate) {
             int16_t v = (int16_t)(16000 * (sin(ph) > 0 ? 1 : -1));
@@ -111,6 +132,14 @@ int main(void)
     NEXT(s_rate = 44100; s_ch = 2; s_kind = 1); hear(MON_USB, true, 700);       /* 3 inputs at 96 kHz */
     NEXT(s_rate = 192000; s_kind = 0); hear(MON_USB, false, 400);
     NEXT(s_rate = 48000); hear(MON_USB, false, 400);
+    /* a phone's AAC is decoded here; with no speaker, for the meters; not for a microphone, nor when it is off */
+    NEXT(s_kind = 2); hear(MON_USB, false, 700);
+    NEXT(); hear(MON_BOARD, false, 700);
+    uint8_t au[700] = { 0 };
+    NEXT(s_plugged = false); CHECK(!monitor_feed_aac(au, sizeof au, 2, 44100));
+    monitor_set(MON_USB, false); s_decoded = 0; usleep(600000); CHECK(s_decoded > 10);
+    NEXT(s_plugged = true); monitor_set(MON_USB, true); CHECK(!monitor_feed_aac(au, sizeof au, 2, 44100));
+    NEXT(s_kind = 0); hear(MON_USB, false, 400);
     /* pulled out and put back */
     long n = s_starts; s_plugged = false; s_usb_on = false; usleep(100000); s_heard = 0; usleep(50000); CHECK(!s_heard);
     s_plugged = true; usleep(400000); CHECK(s_starts == n + 1 && s_heard);

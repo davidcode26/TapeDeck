@@ -127,6 +127,7 @@ static struct {
     uint32_t flash_until;
     uint32_t name_id;                    /* what the pencil beside "SAVED" is for */
     bool blink;
+    bool rests;                          /* the phone that is recorded is paused */
     uint32_t song_id;                    /* what meta is about, if it is a song of the library; else LIB_NONE */
     char station[sizeof ((station_t *)0)->name];   /* the one that is on, or was when the deck was stopped; "" for a song */
     bool has_art;
@@ -323,10 +324,11 @@ const char *ui_radio_rate(char *out, size_t cap)
 
 /* REC waits for a phone over Bluetooth: to connect, to be paired, or to play */
 /* The lamp while a phone is recorded from: it blinks blue until a phone is connected, blinks red until the phone's sound
- * comes, and is red while that is recorded */
+ * comes, and is red while that is recorded; when the phone is paused, it blinks red again */
 static bool bt_waited(void) { return u.state == DECK_REC_STANDBY && !mic_source() && !u.source[0]; }
 static bool recording_lit(void)
 {
+    if (u.state == DECK_RECORDING && u.rests && !mic_source()) return u.blink;
     return u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.taping || (u.state == DECK_REC_STANDBY && (mic_source() || u.blink));
 }
 
@@ -595,7 +597,7 @@ static const char *song_type(void)
 {
     lib_track_t t;
     if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
-    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_AIFF ? "AIFF" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : "TYPE I";
+    return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_AIFF ? "AIFF" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : t.format == MF_WMA ? "WMA" : "TYPE I";
 }
 
 static void refresh_type(void)
@@ -1374,6 +1376,7 @@ void ui_set_volume(uint8_t v)
 void ui_set_source(const char *name)
 {
     board_display_lock(0);
+    u.rests = false;
     snprintf(u.source, sizeof u.source, "%s", name ? (name[0] ? name : "PHONE") : "");
     if (!name) memset(&u.codec, 0, sizeof u.codec);
     if (!name && u.song_id == LIB_NONE) { memset(&u.meta, 0, sizeof u.meta); set_art(NULL); ui_taping_track(NULL); }
@@ -1381,6 +1384,13 @@ void ui_set_source(const char *name)
     if (u.state == DECK_REC_STANDBY) { refresh_state(); if (name) ui_label(u.vfd_time, "Press play on your phone"); }
     refresh_status();
     refresh_label();
+    board_display_unlock();
+}
+
+void ui_phone_rests(bool rests)              /* the lamps see it at their next tick */
+{
+    board_display_lock(0);
+    u.rests = rests;
     board_display_unlock();
 }
 

@@ -61,6 +61,8 @@ static size_t text_raw(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_
     return n;
 }
 
+static void text_utf8(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len);
+void id3_text(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len) { text_utf8(d, cap, enc, s, len); }
 static void text_utf8(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len)
 {
     size_t n = text_raw(d, cap, enc, s, len);
@@ -98,6 +100,8 @@ static void set_genre(media_info_t *mi, const char *s)
     }
     snprintf(mi->genre, sizeof mi->genre, "%s", s);
 }
+
+void id3_genre(media_info_t *mi, const char *s) { set_genre(mi, s); }
 
 /* ---- ID3v2 --------------------------------------------------------------------------- */
 typedef struct { bf_t *f; const uint8_t *mem; uint32_t base, len; } src_t;   /* tag body in the file, or in memory */

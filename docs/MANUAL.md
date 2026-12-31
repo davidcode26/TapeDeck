@@ -37,7 +37,7 @@ The deck is held **upright**, and starts on the [library](#the-library-screen): 
    Long-press **PLAY** (or **STOP**) to finish.
 
 The keys on the screen carry symbols only, in three sizes: ● REC and ⏸ PAUSE, then ⏮ REW, a wide ▶ PLAY and ⏭ F.FWD, then ■ ⏏ STOP/EJECT, and repeat and shuffle at the right. PLAY starts and resumes; it does nothing while a song plays, PAUSE is for that. A board's one button does both. They spring back, and their lights
-show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. PAUSE lights up together with the key it pauses, and REC and PLAY together only while you record the radio. REC blinks while it waits for the music, PLAY
+show what the deck is doing: red for REC, green for PLAY, amber for PAUSE. PAUSE lights up together with the key it pauses, and REC and PLAY together only while you record the radio. REC blinks while it waits for the music, also when a phone that is being recorded is paused, PLAY
 while the speaker or the station isn't there yet, and ⏮ and ⏭ blink once for each skip. With a microphone, PAUSE is lit after REC: it starts the tape. On a stopped deck, ■ ⏏ ejects: it opens the library.
 
 **Tap ⏮ or ⏭ to skip, hold them to wind.** Songs on the card are heard while they wind, forwards or backwards: quieter, an octave up, and
@@ -212,7 +212,7 @@ What songs sound like is found out by the apps: a Mac or an iPhone listens to ea
 
 Put a `.lrc` file with the same name next to a song (`Song.mp3`, `Song.lrc`), and **LYRICS** lights up on the deck while it
 plays. Lyrics inside the song's own
-tags (MP3, M4A, Opus, Ogg Vorbis, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
+tags (MP3, M4A, Opus, Ogg Vorbis, WMA, FLAC) work too; the `.lrc` file wins if there are both. With time stamps the deck shows the line being sung, and
 the lines glide up as the song goes on; plain text scrolls by hand.
 
 **FIND LYRICS** is there instead when a song has none, also with the tape stopped. It looks for timed ones on [LRCLIB](https://lrclib.net), a free collection that needs no
@@ -305,9 +305,12 @@ last, or type. Leaving the name empty keeps the old one.
 
 ## Your own music
 
-Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Ogg Vorbis or Opus), `.flac`, `.wav` or `.aiff` files into `TapeDeck/Library/` on the card, in any folders you like (up to
+Copy MP3, `.m4a` (AAC or Apple Lossless), `.opus`, `.ogg` (Ogg Vorbis or Opus), `.wma`, `.flac`, `.wav` or `.aiff` files into `TapeDeck/Library/` on the card, in any folders you like (up to
 8 deep). The deck checks the card at every start, in the background, and reads only what's new, so the
 first start after copying thousands of songs takes a while but you can already play what it has found.
+
+WMA files play if they are Windows Media Audio 1 or 2, as nearly all are. Songs with **copy protection**, from the music shops of the 2000s, can't be played: the deck says so and
+goes on to the next one. Nor can WMA Pro, WMA Lossless and WMA Voice.
 
 - **Sorting** uses the files' tags. What they don't say comes from the path, and the files aren't changed:
   - The folder is the album, and what is above it the artist (`Artist/Album/`); `Artist - Album` works too. `CD2` is a part of the album above it. Folders that only keep things, like `Music` or `misc`, say nothing.
@@ -359,7 +362,7 @@ service; the board itself does it, and so do the apps.
 
 1. **Prints first.** The deck listens through each of your songs once, in the background, and keeps an *audio print*: which tones there are, twice a second, whatever
    the octave. It takes about 10 KB a song. **Settings › WORKBENCH** shows how far it is. Soundscapes get none, and of very long files only the first 30 minutes count.
-2. Tap the **ear** at the top of the **LIBRARY**. It is there while nothing plays; while something does, that button is the arrow that follows it. The deck listens with its own microphones until you tap the ear again, something plays, or the deck goes to sleep. It never listens by itself. Until it knows a song it says how many days of audio it searches, and a bar goes from the left, where it could be any song, towards the right, where only a few are left; the last part of it is how sure the best one is. In a loud room that can take several rounds, and each adds to what the one before found. Its sounds are off meanwhile.
+2. Tap the **ear** at the top of the **LIBRARY**. It is there while nothing plays; while something does, that button is the arrow that follows it: tap it, and the list or the radio goes to the filters it plays from and to the song or station itself, whatever you were looking at. The deck listens with its own microphones until you tap the ear again, something plays, or the deck goes to sleep. It never listens by itself. Until it knows a song it says how many days of audio it searches, and a bar goes from the left, where it could be any song, towards the right, where only a few are left; the last part of it is how sure the best one is. In a loud room that can take several rounds, and each adds to what the one before found. Its sounds are off meanwhile.
    In the iPhone app it also ends when the app goes to the background or you lock the iPhone, and doesn't come back by itself. The screen stays on while a song is known, and for 3 minutes without one.
 3. When it knows the song, usually after 10 to 20 seconds, its name is on the display until it is over. With **Settings › Write down what I listen to** it goes into the history marked *Nearby*, and counts like a song you
    played here if it was on for 30 seconds, or for half of a shorter one.
@@ -409,7 +412,7 @@ How it works, and what is planned: [docs/SYNC.md](SYNC.md). What Tape Deck sends
 ## Internet radio
 
 On the Function-CoreBoard-1, which has no deck screen, the stations are in the library: **FILTER**, then the tab **Radio**. The header over them then says *Radio* in place of *Songs*. **Location** opens layer by layer, as *Path* does: countries, their states, the stations. **Genre** can stand under it, or be there alone. **Name** takes a part of a station's name and asks the directory for all that have it, and the others then divide only those; this needs the internet each time. Each has a header under *Radio*. Tap a header to choose one value of it, one country, state or genre, from a list you can narrow by typing; its **i** has **REMOVE**, which takes it away, and so does swiping it out of the list to either side. The **i** of a country, state or genre in the list has **ONLY THIS**: it becomes a header, and only what is in it is left. The **i** of a station has its tags: tap one for all stations that have it. Any other tag can be typed after a tap on *Genres*. The ✕ of *Radio* goes back to the songs. What you looked at is among the earlier searches (the key with the bent arrow), with what was open and how far it was scrolled, and is there again after a restart. Tap a station to hear it.
-The box at the right of a station makes it a favorite; under **Favorites** an unchecked one goes after two seconds. The **✕** in that header brings your songs back.
+The box at the right of a station makes it a favorite. **Favorites** is a heading right under *Radio*, over whatever you filter: scroll to the top and your stations are there. Tap it to close or open it. In it, an unchecked station goes after two seconds.
 The rest of this section is about the decks that have a **RADIO** button.
 
 Press **RADIO** on the deck while nothing is playing. It needs [Wi-Fi](#wi-fi), a speaker as for any other music, and no account.
@@ -457,7 +460,7 @@ such as [MiniDLNA](https://sourceforge.net/projects/minidlna/) or the one built 
 - **Or type it:** *Another address* takes what you would open in a browser, such as `macbook.local:4533`. A `.local` name goes on working when the computer gets another number.
 - **ALBUMS** has the server's own orders: newest, by artist, by title, most played, last played, starred, random. From a DLNA server only by artist, by title and random. **PLAYLISTS** become tapes when they are copied. **SEARCH** asks the server.
   Tap an album for its songs. **COPY** gets one song, or all of it. You can go on listening, and leave the page.
-- **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (WMA, for example)
+- **It downloads the files as they are.** If the server doesn't allow that, it asks for the unchanged stream instead. Only what the deck can't play (Monkey's Audio, for example)
   is fetched as an MP3 made by the server.
 - They go to `Library/<Artist>/<Album>/` with the album's cover, and are then songs like any others. What is there already isn't copied again.
 - **Settings › Keep the server songs I play** (off at first) copies every song you listen to for 30 seconds, while it plays. If the Wi-Fi is
@@ -661,7 +664,7 @@ The cable is only for the first time. After that the command finds the phone ove
   - Not tried with a library of hundreds of gigabytes.
 - **A folder from another app:** hold a finger on a folder in the Files app, tap *Share* and pick *Tape Deck*: it is imported like one picked with *IMPORT A FOLDER*, and songs that are here already are passed over. Other apps that can share a folder work the same way.
 - **A link:** share a link with *Tape Deck* and open it. If the link leads to a song and needs no sign-in, the song is fetched and belongs to the library. A page with music on it, or a link to a folder in a cloud drive, is not enough.
-- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, Opus and Ogg Vorbis files. The song is copied to the folder *From Other Apps*, belongs to the
+- **From other apps:** *Tape Deck* is in the share sheet and under *Open with* for MP3, M4A, FLAC, WAV, AIFF, WMA, Opus and Ogg Vorbis files. The song is copied to the folder *From Other Apps*, belongs to the
   library from then on, and is played, or only added while the deck records. If the very same file is in the library already, that one is played and no copy is made.
 - **To other apps:** hold a finger on a song in an open case or in the list of the tape, and iOS's share sheet opens with its file.
 - **Music out:** what you record is in the folder *Recordings*, to be dragged the other way. Copies of a music server's songs are in *From Servers*, tapes in *Tapes*.

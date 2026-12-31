@@ -108,7 +108,6 @@ typedef struct { uint64_t key; uint32_t song; uint8_t what, is; } flip_t;     /*
 /* A look at the radio, instead of songs: how the stations are filtered, what is open, and how far it is scrolled. See ui_find_air.h */
 #ifdef TD_RADIO_FIND
 typedef struct {
-    bool       fav;                                          /* the favorites; else */
     sl_by_t    by[BROWSE_LEVELS]; int n;                     /* divided by these */
     char       name[BROWSE_NAME];                            /* only stations with this in their names. "": all */
     sl_where_t in;                                           /* only there */
@@ -186,6 +185,9 @@ static struct {
     int       words_h;                                       /* of the panel with the lyrics; 0: closed */
     uint32_t  words_begin;                                   /* when the room's song began */
     bool      words_have, words_timed, words_room, words_want;      /* room: of what the ear hears; want: those of what plays are to be seen, as soon as it has any */
+    uint32_t  newest;                                        /* the recording ended then: the last song of it is still to come. 0: no */
+    bool      titled;                                        /* something plays, or is paused */
+    bool      wanted;                                        /* the key for it was pressed: a search without what plays gives way to one that has it */
     bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
     uint32_t  song, pos, dur; bool playing, waits;           /* what plays, or is on in the room */
@@ -1980,6 +1982,8 @@ static void on_enter(lv_event_t *e)
 /* Somebody who has just added a header that only divides the list (by album, say) may not know that a tap on it chooses one:
  * for three seconds words say so under it, with an arrow at its funnel that goes up and down. A touch anywhere sends them away. */
 #define HINT_MS 3000
+#define HINT_AIR 1000                        /* and from here on the radio's headers */
+static lv_obj_t   *air_header(int h);
 static int         s_hint_kind = -1, s_hint_tries;
 static lv_obj_t   *s_hint;
 static lv_timer_t *s_hint_timer;
@@ -2000,10 +2004,10 @@ static void hint_gone(void)
 static void hint_look(lv_timer_t *tm)                        /* the header is there as soon as the list is laid out again */
 {
     (void)tm;
-    const row_t *at = NULL;
-    for (int i = 0; i < ROWS && !at; i++) {
+    const lv_obj_t *at = s_hint_kind >= HINT_AIR ? air_header(s_hint_kind - HINT_AIR) : NULL;
+    for (int i = 0; i < ROWS && !at && s_hint_kind < HINT_AIR; i++) {
         const row_t *w = &s.row[i];
-        if (w->used && w->is.kind == I_HEAD && w->is.g->top && !w->is.g->every && !w->is.g->term.text && w->is.g->term.kind == s_hint_kind) at = w;
+        if (w->used && w->is.kind == I_HEAD && w->is.g->top && !w->is.g->every && !w->is.g->term.text && w->is.g->term.kind == s_hint_kind) at = w->o;
     }
     if (!at && ++s_hint_tries < 10) return;
     lv_timer_delete(s_hint_timer);
@@ -2011,7 +2015,7 @@ static void hint_look(lv_timer_t *tm)                        /* the header is th
     if (!at || lv_screen_active() != s.scr) return;
     lv_obj_update_layout(s.scr);
     lv_area_t c;
-    lv_obj_get_coords(at->o, &c);
+    lv_obj_get_coords(at, &c);
     const int32_t x = c.x1 + 58 + 2 + 9, y = c.y2 - 6;       /* the funnel's middle, and just under the header's line */
     if (y < BAR_H || y + 70 > FH - PLAY_H) return;
     s_hint = up_box(s.scr, 0, y, FW, 70, C_BAR, 0);
@@ -2036,10 +2040,10 @@ static void hint_look(lv_timer_t *tm)                        /* the header is th
     lv_anim_set_completed_cb(&a, hint_over);
     lv_anim_start(&a);
 }
-static void hint(find_kind_t k)
+static void hint(int kind)
 {
     hint_gone();
-    s_hint_kind = (int)k;
+    s_hint_kind = kind;
     s_hint_tries = 0;
     s_hint_timer = lv_timer_create(hint_look, 200, NULL);
 }
@@ -2062,7 +2066,7 @@ static void on_way(lv_event_t *e)                            /* the buttons over
     }
     pan_close();
     search(t, n, s.now.level);
-    if (what == GROUP) hint(k);
+    if (what == GROUP) hint((int)k);
 }
 static void on_less(lv_event_t *e)                           /* one of several goes, the others stay */
 {
@@ -2517,20 +2521,27 @@ static void on_deck(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_DECK, NULL, 0); 
 
 /* ---- the filters over the list ---- */
 static bool rests(void) { return !s.playing && !s.waits; }
+static bool is_ear(void)                                     /* the boards have none: there the key is for what plays also while that is paused */
+{
+#ifdef TD_NO_EAR
+    return false;
+#else
+    return rests();
+#endif
+}
+static bool air_there(void);
 static bool by_album(void) { return s.now.n == 1 && s.now.t[0].kind == FK_ALBUM && !s.now.t[0].text; }
 static void all_by_album(void) { find_term_t t[FIND_TERMS] = { { FK_ALBUM, false, NULL } }; search(t, 1, 0); }        /* where the ear shows what it hears */
-static void tool_look(void)                                  /* the button beside FILTER: while nothing plays it is an ear */
+static void tool_look(void)                                  /* the button beside FILTER, always there: to what plays, whatever is in view. While nothing plays it is an ear */
 {
-    const bool ear = rests();
-    const bool on = ear ? s.ear == EAR_ON : s.follow;
+    const bool ear = is_ear();
+    const bool on = ear ? s.ear == EAR_ON : s.follow && !air_on();
     up_lit(s.tool[1], s.follow_l, on);
     lv_obj_set_hidden(s.follow_l, ear);
     lv_obj_set_hidden(s.ear_i, !ear);
-#ifdef TD_NO_EAR                            /* the boards: nothing listens, so the key is there only to follow what plays */
-    lv_obj_set_hidden(s.tool[1], ear || air_on());
-#endif
+    const bool gray = !ear && s.song == LIB_NONE && !air_there();              /* nothing is there to go to */
+    lv_obj_set_hidden(s.tool[1], s.none && (ear || gray));
     lv_obj_set_style_image_recolor(s.ear_i, on ? C_FACE : C_AMBER, 0);
-    const bool gray = !ear && s.has_from && !from_here();    /* it plays from another search: there is nothing to follow in this one */
     if (gray) lv_obj_set_style_text_color(s.follow_l, C_LINE, 0);
     lv_obj_set_style_border_color(s.tool[1], gray ? C_LINE : C_AMBER3, 0);
 }
@@ -2594,13 +2605,20 @@ static void ear_look(void)
 #endif
     if (now == EAR_NO_PRINTS) ui_find_note("No song has an audio print yet, so none can be recognized");
 }
+static void air_show(void);
+static void to_its_search(void)                              /* what plays was started in another one: that one again, as it was left */
+{
+    if (!air_on() && (!s.has_from || from_here())) return;
+    if (!s.has_from) { all_by_album(); return; }
+    for (int i = s.olds - 1; i >= 0; i--) if (search_same(&s.old[i], &s.from)) { go_back(i); s.now.y = 0; return; }
+    find_term_t t[FIND_TERMS];
+    const int n = terms_copy(t, s.from.t, s.from.n);
+    search(t, n, s.from.level);
+}
 static void on_follow(lv_event_t *e)
 {
     (void)e;
-    if (rests()) {
-#ifdef TD_NO_EAR
-        return;
-#endif
+    if (is_ear()) {
         const bool on = ear_asked() != EAR_ON;
         ear_ask(on);
         ear_look();
@@ -2609,10 +2627,10 @@ static void on_follow(lv_event_t *e)
         return;
     }
     s.rebar = true;
-    if (s.follow) { s.follow = false; return; }
-    if (s.song == LIB_NONE) return;
-    if (s.has_from && !from_here()) return;                  /* the button is gray: it plays from another search */
-    s.follow = s.hunt = s.unfold = true;
+    if (s.follow && !air_on()) { s.follow = false; return; }
+    if (s.song == LIB_NONE) { if (air_there()) air_show(); return; }
+    to_its_search();
+    s.follow = s.hunt = s.unfold = s.wanted = true;
     s.by_hand = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) { s.row[i].shown = 0; now_plays(&s.row[i]); }
 }
@@ -2670,7 +2688,7 @@ static void bar(void)
     const bool tight = board_battery_read(&batt);
     lv_obj_set_x(s.fourth, tight ? 308 : 329);
     lv_obj_set_x(s.tool[1], tight ? 362 : FW - 8 - 68);
-    for (int i = 0; i < 3; i++) lv_obj_set_hidden(s.tool[i], s.none || (i && air_on()));        /* FILTER stays without any song, too */
+    for (int i = 0; i < 3; i++) if (i != 1) lv_obj_set_hidden(s.tool[i], s.none || (i && air_on()));        /* FILTER stays without any song, too */
     lv_obj_set_hidden(s.mode_b, air_on());
     tool_look();
     s.dirty = true;
@@ -2778,7 +2796,8 @@ static void on_outs(lv_event_t *e)
         lv_obj_set_height(l, lv_font_get_line_height(F14));      /* one line: a long name ends in dots */
         ui_label(l, own[0] ? own : NAME[i]);
         up_lit(b, l, lit[i]);
-        lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, i ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, i == 2 ? 34 : 14, 0);
+        lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, i ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, i ? 34 : 12, 0);
+        if (i == 1) lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 12, 0);      /* Bluetooth, to be heard; below it, to be recorded */
         if (i == 2) {                                        /* the red dot of what is recorded */
             lv_obj_t *dot = up_box(b, 0, 0, 12, 12, lv_color_hex(0xD8362B), 6);
             lv_obj_align(dot, LV_ALIGN_LEFT_MID, 12, 0);
@@ -2882,11 +2901,14 @@ static void hunt(void)                                       /* for the song tha
     }
     const bool show = s.unfold;
     s.unfold = false;
-    if (show && s.near && !seen_home(&at) && !by_album()) {            /* this search doesn't have it */
+    if (show && (s.near || s.wanted) && !seen_home(&at) && !by_album()) {            /* this search doesn't have it */
         all_by_album();
+        s.follow = s.wanted;
+        s.wanted = false;
         s.unfold = true;
         return;
     }
+    if (show) s.wanted = false;
     s.hunt = false;
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
     if ((s.follow || show) && !s.by_hand) s.reveal = true;
@@ -3238,6 +3260,7 @@ void ui_find_now(const char *title, const char *artist, uint32_t id, uint32_t du
     if (!s.scr) return;
     ui_label(s.title, title ? title : "");
     ui_label(s.who, title ? artist : "");
+    s.titled = title != NULL;
     if (!title && s.near) { s.own.song = LIB_NONE; return; }                  /* it was stopped, and the room is still heard */
     near_over();
     s.dur = duration_ms;
@@ -3250,6 +3273,8 @@ void ui_find_now(const char *title, const char *artist, uint32_t id, uint32_t du
     s.by_hand = false;
     s.hunt = true;
     s.unfold = title && s.follow;
+    s.wanted = false;
+    tool_look();
 }
 void ui_find_playing(bool on, bool waits)
 {
@@ -3275,9 +3300,19 @@ void ui_find_pos(uint32_t ms)
 }
 /* The next question sees it; the list in view stays as it is. But not an empty one: where the card is read anew at each start
  * (a memory stick, whose index isn't kept), the first answer comes before the first song, and "nothing fits" stayed for good. */
+static bool by_newest(void) { return !air_on() && s.now.n == 2 && s.now.t[0].kind != s.now.t[1].kind && !s.now.t[0].text && !s.now.t[1].text && (s.now.t[0].kind == FK_ADDED || s.now.t[1].kind == FK_ADDED) && (s.now.t[0].kind == FK_ALBUM || s.now.t[1].kind == FK_ALBUM); }
+void ui_find_newest(void)
+{
+    if (!s.scr) return;
+    find_term_t t[FIND_TERMS] = { { FK_ADDED, false, NULL }, { FK_ALBUM, false, NULL } };
+    s.stale = true;
+    search(t, 2, 0);
+    s.newest = lv_tick_get() | 1;
+}
 void ui_find_library_changed(void)
 {
     s.stale = true;
+    if (s.newest && lv_tick_elaps(s.newest) < 30000 && s.active && by_newest() && lv_obj_get_scroll_y(s.box) < HEAD_H) { begin(); return; }
     if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
 }
 

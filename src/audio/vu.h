@@ -11,9 +11,9 @@
 #include <stdint.h>
 
 void vu_feed(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate, uint32_t heard_in_ms);
-/* pcm (may be NULL): what it came to, until the next call. frames 0: nothing. */
-typedef struct { const int16_t *pcm; size_t frames; uint8_t ch; uint32_t rate; } vu_pcm_t;
-void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms, vu_pcm_t *pcm);
+/* From any task, one at a time. out (may be NULL) gets what it came to, if it came to anything */
+void vu_feed_aac(const uint8_t *au, size_t len, uint32_t rate, uint8_t ch, uint32_t heard_in_ms,
+                 void (*out)(const int16_t *pcm, size_t frames, uint8_t ch, uint32_t rate));
 void vu_reset(void);                                 /* pause / stop / seek: drop what's queued */
 void vu_sooner(uint32_t ms);                /* what was fed is heard earlier than said */
 /* peak level since the last call, in dBFS×10 (−600 = silence); false if nothing new */

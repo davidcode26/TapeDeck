@@ -31,6 +31,20 @@ Vorbis and Ogg (https://xiph.org/vorbis), libvorbis Copyright (c) 2002-2020
 Xiph.org Foundation, libogg Copyright (c) 2002 Xiph.org Foundation. The same
 license; its "author" is there the Xiph.org Foundation. (Only in the apps.)
 
+FFmpeg (https://ffmpeg.org), Copyright (c) 2002 The FFmpeg Project. Tape Deck
+plays WMA files with FFmpeg's WMA decoder, version 8.1.4, changed for Tape Deck.
+This part, and only this part, is licensed under the GNU Lesser General Public
+License, version 2.1 or (at your option) any later version, whose text is at the
+end. It is free software: you may change it and share it under that license. It
+comes without any warranty.
+
+- The decoder's source as Tape Deck has it, and what was changed:
+  https://github.com/davidcode26/TapeDeck/tree/main/components/wma
+- The source of all of Tape Deck, and how to build it, with that decoder or with
+  another version of it: https://github.com/davidcode26/TapeDeck
+- The original source: https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz, in it
+  libavcodec/wmadec.c, wma.c, wma.h, wma_common.c, wma_freqs.c and wmadata.h
+
 CLAP, "larger_clap_music_and_speech"
 (https://huggingface.co/laion/larger_clap_music_and_speech), by LAION
 (https://github.com/LAION-AI/CLAP), licensed under the Apache License, Version

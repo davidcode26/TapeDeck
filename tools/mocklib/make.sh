@@ -21,7 +21,7 @@ $CC -DCARD_PATHS_OPEN -c "$P/audiofiles/src/bigfile.c" -o "$OUT/bigfile.o"
 $CC \
   "$ROOT/src/lib/library.c" "$ROOT/src/lib/path_names.c" "$ROOT/src/lib/device.c" "$ROOT/src/lib/playlist.c" "$ROOT/src/rec/rec_files.c" "$ROOT/src/play/media_scape.c" "$ROOT/src/lib/fits.c" "$ROOT/src/lib/sounds.c" \
   "$P/streamdb/src/flow.c" "$P/songid/src/song_id.c" "$P"/soundscapes/src/*.c "$P"/soundcategories/src/*.c "$P/songparts/src/record.c" \
-  "$P/audiofiles/src/media_read.c" "$P/audiofiles/src/flac_file.c" "$P/audiofiles/src/mp3_file.c" "$P/audiofiles/src/wav_file.c" "$P/audiofiles/src/pcm_conv.c" "$P/audiofiles/src/chan_mix.c" \
+  "$P/audiofiles/src/media_read.c" "$P/audiofiles/src/asf_file.c" "$P/audiofiles/src/flac_file.c" "$P/audiofiles/src/mp3_file.c" "$P/audiofiles/src/wav_file.c" "$P/audiofiles/src/pcm_conv.c" "$P/audiofiles/src/chan_mix.c" \
   "$HERE/mock_sounds.c" "$HERE/card_paths.c" "$OUT/bigfile.o" -lm -lpthread -o "$OUT/mock_sounds"
 "$OUT/mock_sounds" "$OUT" 2> "$OUT/mock_sounds.log" || { tail -5 "$OUT/mock_sounds.log" >&2; exit 1; }
 rm -f "$OUT/mock_sounds" "$OUT/bigfile.o"

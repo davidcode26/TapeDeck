@@ -20,8 +20,8 @@ typedef enum {
     TD_EVT_SINK_CONNECTED,         /* td_peer_t                                  */
     TD_EVT_SINK_DISCONNECTED,
     TD_EVT_SINK_CODEC_CONFIGURED,  /* td_codec_info_t                            */
-    TD_EVT_SINK_STREAM_STARTED,
-    TD_EVT_SINK_STREAM_SUSPENDED,
+    TD_EVT_SINK_STREAM_STARTED,    /* there is music, also again after:          */
+    TD_EVT_SINK_STREAM_SUSPENDED,  /* the phone is paused, or sends nothing more */
     TD_EVT_SINK_VOLUME,            /* uint8_t 0..127: as the phone wants it      */
     TD_EVT_TRACK_CHANGED,          /* td_track_meta_t (AVRCP)                    */
     TD_EVT_COVER_ART_READY,        /* td_cover_art_t  (AVRCP BIP)                */
@@ -190,7 +190,7 @@ typedef struct {
     bool     is_thumbnail;  /* 200x200 BIP thumbnail vs. larger native image */
 } td_cover_art_t;
 
-typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served, over, deck; } td_cant_play_t;    /* deck: another Tape Deck's; served: from a music server, and why (radio_trouble_t); over: the player has stopped */
+typedef struct { char title[TD_META_STR]; uint8_t channels, trouble; bool served, over, deck, locked; } td_cant_play_t;    /* locked: copy protected. deck: another Tape Deck's; served: from a music server, and why (radio_trouble_t); over: the player has stopped */
                                                  /* TD_EVT_PLAYBACK_CANT */
 
 typedef struct { uint8_t left, right; } td_vu_t; /* 0..255, already ballistic-filtered */

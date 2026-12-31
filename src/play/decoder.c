@@ -5,6 +5,7 @@
 #include "decoder/impl/esp_mp3_dec.h"
 #include "decoder/impl/esp_alac_dec.h"
 #include "decoder/impl/esp_vorbis_dec.h"
+#include "wma/wma.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include <math.h>
@@ -58,6 +59,7 @@ void decoder_close(decoder_t *d)
         else if (d->fmt == MF_MP3) { if (d->open_mp3) heap_caps_free(d->h); else esp_mp3_dec_close(d->h); }
         else if (d->fmt == MF_ALAC) esp_alac_dec_close(d->h);
         else if (d->fmt == MF_VORBIS) esp_vorbis_dec_close(d->h);
+        else if (d->fmt == MF_WMA) wma_close(d->h);
     }
     pconv_free(d->conv);
     d->conv = NULL;
@@ -108,6 +110,7 @@ static uint32_t key_of(const media_info_t *mi)
     uint32_t k = 2166136261u;
     if (mi->fmt == MF_ALAC) for (size_t i = 0; i < sizeof mi->alac; i++) k = (k ^ mi->alac[i]) * 16777619u;
     if (mi->fmt == MF_VORBIS) for (int p = 0; p < 2; p++) for (uint32_t i = 0; i < mi->vorbis_len[p]; i++) k = (k ^ mi->vorbis[p][i]) * 16777619u;
+    if (mi->fmt == MF_WMA) for (int i = 0; i < mi->wma_len; i++) k = (k ^ mi->wma[i]) * 16777619u;
     return k;
 }
 
@@ -115,7 +118,7 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
 {
     const uint32_t key = key_of(mi);
     uint32_t rate = mi->fmt == MF_OPUS ? 48000 : mi->sample_rate;
-    if (!media_playable(mi)) { ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
+    if (!media_playable(mi)) { if (mi->locked) ESP_LOGE(TAG, "copy protected"); else ESP_LOGE(TAG, "%u channels: can't decode those", mi->channels); return false; }
     if (d->fmt == mi->fmt && d->key == key && d->in_rate == rate && d->ch == mi->channels && d->streams == mi->streams && d->coupled == mi->coupled && d->stems == mi->stems &&
         (!d->streams || !memcmp(d->map, mi->stream_map, mi->stems ? 4 : d->ch))) {
         if (d->fmt != MF_M4A) decoder_reset(d);
@@ -149,6 +152,8 @@ bool decoder_open(decoder_t *d, const media_info_t *mi)
         esp_vorbis_dec_cfg_t c = { .info_header = (uint8_t *)(uintptr_t)mi->vorbis[0], .info_size = mi->vorbis_len[0],
                                    .setup_header = (uint8_t *)(uintptr_t)mi->vorbis[1], .setup_size = mi->vorbis_len[1] };
         ok = mi->vorbis[0] && esp_vorbis_dec_open(&c, sizeof c, &d->h) == ESP_AUDIO_ERR_OK;
+    } else if (mi->fmt == MF_WMA) {
+        ok = (d->h = wma_open(mi->wma, mi->wma_len)) != NULL;
     } else if (mi->fmt == MF_OPUS) {
         d->coupled = mi->coupled;
         ok = opus_open(!mi->streams ? mi->channels : mi->coupled ? 2 : 1, &d->h);
@@ -184,6 +189,7 @@ void decoder_reset(decoder_t *d)
 #endif
     else if (d->fmt == MF_MP3) esp_mp3_dec_reset(d->h);
     else if (d->fmt == MF_VORBIS) esp_vorbis_dec_reset(d->h);
+    else if (d->fmt == MF_WMA) wma_reset(d->h);
     else if (d->fmt == MF_ALAC) { esp_alac_dec_reset(d->h); if (d->conv) pconv_reset(d->conv); }
     else if (d->fmt == MF_M4A) {
         esp_aac_dec_close(d->h);
@@ -288,6 +294,7 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
         return 0;
     }
     if (d->fmt == MF_UNKNOWN) return -1;
+    if (d->fmt == MF_WMA) return wma_run(d->h, data, len, give, ctx);
     if (d->streams) return run_streams(d, data, len, give, ctx);
 #if defined(ESP_PLATFORM) && !defined(__APPLE__)
     if (d->fmt == MF_MP3 && d->open_mp3) {

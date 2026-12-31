@@ -16,8 +16,8 @@ The ear, the making of prints, and fetching a song's lyrics worked here too, and
 |---|---|
 | **The library** | Reads the songs on the stick, with covers. It starts here. Best matches come first; the list can be grouped and opened level by level |
 | **Filters** | *FILTER* puts headers over the list: album, artist, decade, genre, path, track, mood, sound, duplicates and more. Tap a header to choose a value, swipe it away, carry it to another place. An undo list of earlier searches, saved searches, and all of it back after a restart |
-| **Playing** | MP3, AAC, Apple Lossless, Opus, Vorbis, FLAC, WAV and AIFF. Lyrics that are in the file or beside it, in time with the song. The one-line player at the bottom opens the list of outputs with the volume |
-| **Internet radio** | Under *FILTER*, *Radio*: stations by location, genre, name or tag, the most popular ones, and favorites. MP3, AAC and AAC+, also in pieces (HLS). Undo list, restart and swiping as for songs |
+| **Playing** | MP3, AAC, Apple Lossless, Opus, Vorbis, WMA (not tried on the board yet), FLAC, WAV and AIFF. Lyrics that are in the file or beside it, in time with the song. The one-line player at the bottom opens the list of outputs with the volume |
+| **Internet radio** | Under *FILTER*, *Radio*: stations by location, genre, name or tag, and the most popular ones; the favorites are a heading at the top of all of them. MP3, AAC and AAC+, also in pieces (HLS). Undo list, restart and swiping as for songs |
 | **Outputs** | The board's own speaker, or a Bluetooth speaker, which it calls by itself the next time |
 | **Recording** | From a phone over Bluetooth, each song as it arrives, with title, artist and cover, into `Library/Recorded`. The + beside it in the list of outputs lets a new phone in |
 | **Web page** | The screen in any browser: taps, scrolling, typing. *ADD FILES* and *ADD FOLDER* under it put songs on the stick; *DOWNLOAD* under the i of a song or a heading saves them on the computer |
@@ -100,8 +100,10 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 16. **Internet radio on the library screen**, with https back for it, filters (location, name, genre, popular, favorites) and the stations' tags. Two faults on the way: stations that didn't answer, and bent bass (details below).
 17. **The volume slider moves the phone's**, too, while a phone is recorded. On the board, not yet tried with a phone.
 18. **Restarts between two songs** traced to a fault in the C library, and mended (details below).
+19. **WMA files**, with a decoder made from FFmpeg's (`components/wma`). On the Mac it plays real songs without errors; its load on the chip isn't measured, and it hasn't been heard on the board.
+20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. Not yet tried on the board.
 
-Committed on `main` (`20d4fe7`), all but the memory check that found the last one: `src/board/heap_watch.c` and its setting are only in the working tree, and in the firmware on the board, until a long recording has gone well.
+Committed on `main`, all but the memory check that found the last one: `src/board/heap_watch.c` and its setting are only in the working tree, and in the firmware on the board, until a long recording has gone well.
 
 ## Switched off in the board builds
 
@@ -113,7 +115,7 @@ On 2026-12-30, for every board (not for the Mac and iPhone apps), but for the ra
 | `TD_NO_LYRICS_FIND` | Looking for a song's lyrics on the internet | Needs https |
 | `TD_NO_COVER_FIND` | Looking for an album's cover on the internet | Needs https |
 | `TD_NO_RADIO` | Internet radio: no RADIO button, no station list, no tuning in, and so no recording of a station | Most stations and the station list want https |
-| `TD_NO_EAR` | The ear: nothing listens to the room. Its button is hidden while nothing plays; while a song plays the same key still follows it | 3.3 MB of PSRAM and about 30 KB of internal memory while it listened, and the microphone is weak |
+| `TD_NO_EAR` | The ear: nothing listens to the room. Its button is the arrow at all times, also while paused and over the radio: it goes to the filters that what plays was started in, and to the song or station | 3.3 MB of PSRAM and about 30 KB of internal memory while it listened, and the microphone is weak |
 | `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background. Those of the other decks are still kept and passed on | A second decoder running for hours beside the player |
 | `TD_NO_WORKBENCH` | The workbench: its screen, its button in the settings, and its jobs (convert, effects, vocals, speech) | The only other user of a second decoder |
 
@@ -125,14 +127,14 @@ More went the same day, to make a small deck of it. These are also names in `src
 | `TD_FEW_SETTINGS` | All settings but the Tape Deck group, Wi-Fi, the clock and the time zone. What is played is always written down. The music server page and the list of phones and speakers |
 | `TD_NO_DLNA` | Finding and asking DLNA servers in the house |
 | `TD_NO_USB_SOUND` | USB microphones and USB speakers |
-| `TD_NO_UPDATE` | New firmware over the network |
+| `TD_NO_UPDATE` | New firmware from GitHub, which is https. Not set on the Function-CoreBoard-1 any more since 2026-12-31: Settings, *ABOUT*, *CHECK FOR UPDATE*. Not tried on it yet |
 | `TD_NO_BOOT_SCREEN` | The greeting while it starts |
 
 All seven of the first table made the firmware about 250 KB smaller (5.18 MB to 4.93 MB); in fixed variables that is about 0.4 KB of internal memory and 4 KB of PSRAM, so the gain is in what they no longer take while running. With the radio back the firmware is 5.08 MB.
 
 **The Function-CoreBoard-1 has the radio back**, with https for it: `-DTAPEDECK_RADIO=1` in its `platformio.ini` section defines `TD_RADIO_FIND` in place of `TD_NO_RADIO` and `TD_NO_HTTPS`. Its stations are not on a page of the deck screen but on the library screen (`src/ui/ui_find_air.h`):
 
-- *Filter* has two tabs, Songs and Radio. A filter of the radio (Location, which is countries and in them states, Name, Genre, Popular, Favorites) takes the place of the search for songs, until the radio's x or *Everything* brings the songs back. Location, Name and Genre stand together; a header is swiped away or removed under its i.
+- *Filter* has two tabs, Songs and Radio. A filter of the radio (Location, which is countries and in them states, Name, Genre, Popular) takes the place of the search for songs, until the radio's x or *Everything* brings the songs back. Location, Name and Genre stand together; a header is swiped away or removed under its i. *Favorites* is no filter but a heading between *Radio* and those, always there, open or closed; with more of them than half a screen a new filter begins at its own header, and they are over it.
 - A station's i shows its tags, and a tap on one finds the others that have it. The filters and the place in the list are kept over a restart and in the undo list.
 - The first header says *Songs*, or *Radio* while the stations are there; its x brings the songs back.
 - The tab Radio is gray, with the reason, without a network, while the board is an access point itself, and until the clock is set (a certificate has dates).
@@ -273,7 +275,7 @@ From one iPhone, on 2026-12-30.
 - **Volume, both ways.** The phone's volume keys set the board's speaker. The other way, the deck's slider moves the phone's: built and tested on the Mac on 2026-12-31, and on the board since. Not yet tried with a phone.
 - **The deck calls the phone** that was here last when recording from Bluetooth is picked, and waits if it doesn't answer. A new phone gets in with the + in the list of outputs, also while another is connected. There is no list of phones any more. For the speaker: the one of last time is called, the dial comes if it does not answer.
 - **The link's packet size** is 1008 bytes (672 was tried, so that a phone's packets fit a speaker with a small link); what a phone sends is recorded at its best, and a song whose packets are too large for a speaker is encoded anew when it plays.
-- **The lamp:** blue blinking while a phone is waited for or a pairing screen is up, red blinking until sound comes, red while it records.
+- **The lamp:** blue blinking while a phone is waited for or a pairing screen is up, red blinking until sound comes, red while it records, and red blinking again when the phone says it is paused or its sound ends. The file stays open meanwhile. When the recording screen is closed after a recording, the library shows the newest albums first.
 - **Newest first** missed songs: the board has no clock chip and takes the time from the network only once a time zone is picked, so recordings had no date. Songs without one now come after all dated ones before them.
 
 ### An iPad's link dies once sound comes in
@@ -313,6 +315,13 @@ From one Mac with macOS 27.3.1, playing from Music, on 2026-12-31.
 - No change of song was seen either, so songs probably run together into one recording. Not tried to the end.
 - A way around it, not built: the Mac app reads what Music plays and sends it to the deck over Wi-Fi.
 
+### Silence between two recorded songs, on the speaker only
+
+- While recording from a phone the deck's own speaker ran dry for a moment between two songs. The recording had everything.
+- The recorder's task also decoded the phone's AAC for the speaker and the meters. At the end of a song it finishes one file and opens the next, which takes 0.2 s and more on the memory stick; the speaker has 0.2 s in reserve.
+- Now the packets go to the speaker's `monitor` task as they arrive, and it decodes them (`monitor_feed_aac` in `src/audio/monitor.c`). No new task; its stack grew from 4 to 12 KB and moved to PSRAM. A phone that sends SBC still goes the old way.
+- In the test on the Mac, with a stick that takes 0.4 s between songs, no packet waits. Heard on the board on 2026-12-31, over the first four songs of an album: the stutter is gone, and the songs follow each other on the speaker without a seam.
+
 ### Radio stations that didn't answer
 
 "This station doesn't answer" came up for one `http` station after another (KFJC, for one), with 125 KB of internal memory free. The log had `no answer` 1 to 2 ms after each try, while the Mac reached the same address in 0.2 s.
@@ -341,7 +350,7 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - Found with `CONFIG_HEAP_POISONING_LIGHT`, which names the damaged block, and the ELF file of the very build that ran: keep one for each flash.
 - With that setting a task of the lowest priority also looks over all of the memory every 2 s (`src/board/heap_watch.c`); `/mem` says "in order" or since when it isn't. A look takes 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
 - What was lost: the songs that were done were all saved. Of the one just begun, the first time 139 s could be recovered; the second time it was 0.3 s old, and its file stays unreadable in `.rec`.
-- Not yet confirmed by a long recording with the fix.
+- With the fix, on 2026-12-31: seven songs of an album recorded one after the other from an iPhone, 34 minutes after the start, no restart, the memory in order each time it was looked over, and the stick never stopped answering. That recording was still running; the second restart had come after 50 minutes, so it isn't proof yet.
 
 ### Stutter while scrolling: found and fixed
 

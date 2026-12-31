@@ -8,7 +8,7 @@ OUT=${1:-${TMPDIR:-/tmp}/audiofiles-test}
 mkdir -p "$OUT/wav" "$OUT/flac"
 CC="${CC:-cc} -std=c11 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE -g -fsanitize=address,undefined -Wall -Wextra -Werror -I$HERE/include"
 S=$HERE/src
-READ="$S/media_read.c $S/flac_file.c $S/bigfile.c $S/mp3_file.c $S/pcm_conv.c $S/chan_mix.c"
+READ="$S/media_read.c $S/asf_file.c $S/flac_file.c $S/bigfile.c $S/mp3_file.c $S/pcm_conv.c $S/chan_mix.c"
 
 echo "== WAV: every depth, 32 channels, power cuts, over 4 GB, and high rates brought down"
 $CC -O1 $READ "$HERE/test/test_wav.c" -o "$OUT/test_wav" -lm                # test_wav.c has wav_file.c in it

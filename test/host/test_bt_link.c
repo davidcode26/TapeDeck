@@ -160,7 +160,13 @@ int main(void)
         const esp_a2d_cb_param_t aac = { .audio_cfg = { .mcc = { .type = ESP_A2D_MCT_M24 } } };
         conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); const int st = s_ev[TD_EVT_SINK_STREAM_STARTED]; plays(); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_d(1, &hush); s_d(1, &hush); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st);
         s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 1); conn(1, false);
-        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); plays(); s_d(1, &hush); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2); conn(1, false); }
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); plays(); s_d(1, &hush); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2);
+        /* paused there, once, though the end of the song still comes; it plays again; the channel closes, and opens with silence, then music */
+        const int su = s_ev[TD_EVT_SINK_STREAM_SUSPENDED]; const esp_a2d_cb_param_t shut = { .audio_stat = { ESP_A2D_AUDIO_STATE_SUSPEND } };
+        for (int i = 0; i < 2; i++) { avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_d(1, &music); s_d(1, &hush); } CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] == su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2);
+        for (int i = 0; i < 2; i++) avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3);
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); a2d(ESP_A2D_AUDIO_STATE_EVT, shut); plays(); s_d(1, &hush); CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] > su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3);
+        s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 4); conn(1, false); }
       conn(1, true); name(1, "Mine"); CHECK(s_ev[TD_EVT_SINK_CONNECTED] > had + 3);
       /* from a phone to a speaker at once: the same */
       bt_sink_disable(); CHECK(!s_awake); s_leaving = 1; s_speaks = 0; bt_source_enable(); CHECK(!s_speaks); s_leaving = 0; a2d(ESP_A2D_PROF_STATE_EVT, out); CHECK(s_speaks == 1); a2d(ESP_A2D_PROF_STATE_EVT, in); bt_source_disable(); known_forget(p1); }

@@ -20,36 +20,7 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 
-/* ring buffer: a list with a byte limit */
-struct item { struct item *next; size_t n; bool ready; _Alignas(8) uint8_t d[]; };
-struct fake_rb { pthread_mutex_t m; struct item *head, **tail; size_t used, cap; };
-RingbufHandle_t xRingbufferCreateWithCaps(size_t n, int type, int caps)
-{ (void)type; (void)caps; RingbufHandle_t r = calloc(1, sizeof *r); pthread_mutex_init(&r->m, NULL); r->tail = &r->head; r->cap = n; return r; }
-int xRingbufferSendAcquire(RingbufHandle_t r, void **p, size_t n, TickType_t w)
-{
-    (void)w;
-    pthread_mutex_lock(&r->m);
-    int ok = r->used + n <= r->cap;
-    if (ok) { struct item *i = calloc(1, sizeof *i + n); i->n = n; r->used += n; *r->tail = i; r->tail = &i->next; *p = i->d; }
-    pthread_mutex_unlock(&r->m);
-    return ok;
-}
-int xRingbufferSendComplete(RingbufHandle_t r, void *p)
-{ pthread_mutex_lock(&r->m); ((struct item *)((uint8_t *)p - offsetof(struct item, d)))->ready = true; pthread_mutex_unlock(&r->m); return 1; }
-void *xRingbufferReceive(RingbufHandle_t r, size_t *n, TickType_t w)
-{
-    for (unsigned t = 0; ; t++) {
-        pthread_mutex_lock(&r->m);
-        struct item *i = r->head;
-        if (i && i->ready) { r->head = i->next; if (!r->head) r->tail = &r->head; pthread_mutex_unlock(&r->m); *n = i->n; return i->d; }
-        pthread_mutex_unlock(&r->m);
-        if (t >= w) return NULL;
-        usleep(1000);
-    }
-}
-void vRingbufferReturnItem(RingbufHandle_t r, void *p)
-{ struct item *i = (struct item *)((uint8_t *)p - offsetof(struct item, d)); pthread_mutex_lock(&r->m); r->used -= i->n; pthread_mutex_unlock(&r->m); free(i); }
-size_t xRingbufferGetCurFreeSize(RingbufHandle_t r) { pthread_mutex_lock(&r->m); size_t n = r->cap - r->used; pthread_mutex_unlock(&r->m); return n; }
+#include "fake_ring.h"
 
 /* codecs */
 /* a phone's AAC, decoded: as many channels as the frame's first byte says, whatever was agreed */
@@ -87,10 +58,11 @@ int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db) { (void)d; s_g
 esp_codec_dev_handle_t board_codec(void) { static int x; return &x; }
 static int s_amp_off; void board_amp_off(void) { s_amp_off++; }
 static _Atomic unsigned s_vu; void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t r, uint32_t in) { (void)p; (void)n; (void)ch; (void)r; (void)in; s_vu++; }
-void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i, vu_pcm_t *p) { (void)a; (void)l; (void)r; (void)c; (void)i; static int16_t pcm[2048]; if (p) *p = s_phone ? (vu_pcm_t){ pcm, 1024, 2, 48000 } : (vu_pcm_t){ 0 }; }
+static _Atomic unsigned s_vu_aac; void vu_feed_aac(const uint8_t *a, size_t l, uint32_t r, uint8_t c, uint32_t i, void (*to)(const int16_t *, size_t, uint8_t, uint32_t)) { (void)a; (void)l; (void)r; (void)c; (void)i; CHECK(!to); s_vu_aac++; }
 void monitor_feed(const int16_t *p, size_t n, uint8_t c, uint32_t r) { (void)p; (void)n; (void)c; (void)r; }
 static _Atomic monitor_t s_mon;
 monitor_t monitor_on(void) { return s_mon; }
+static _Atomic unsigned s_mon_aac; bool monitor_feed_aac(const uint8_t *a, size_t n, uint8_t c, uint32_t r) { if (!s_mon) return false; CHECK(a && n && c == 2 && r); s_mon_aac++; return true; }
 void monitor_feed_raw(const void *p, size_t n, const wav_fmt_t *f) { (void)p; (void)n; (void)f; }
 void vu_reset(void) {}
 
@@ -121,9 +93,11 @@ esp_err_t bt_mic_read(int16_t *o, size_t n, bool *clip) { (void)o; (void)n; (voi
 static deck_settings_t s_set = { .opus_bitrate_kbps = 160, .auto_split_tracks = true };
 deck_settings_t *app_settings(void) { return &s_set; }
 static td_saved_track_t s_saved[32], s_disc; static _Atomic int s_nsaved, s_ndisc, s_nerr, s_lasterr = -1;
+static _Atomic bool s_slow, s_away;          /* a card that takes its time as a song is finished */
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
     (void)n;
+    if (id == TD_EVT_REC_TRACK_SAVED && s_slow) { s_away = true; usleep(400000); s_away = false; }
     if (id == TD_EVT_REC_TRACK_SAVED) { CHECK(s_nsaved < 32); s_saved[s_nsaved] = *(const td_saved_track_t *)d; s_nsaved++; }
     if (id == TD_EVT_REC_DISCARDED) { s_disc = *(const td_saved_track_t *)d; s_ndisc++; }
     if (id == TD_EVT_REC_ERROR) { s_nerr++; s_lasterr = *(const td_rec_error_t *)d; }
@@ -388,6 +362,26 @@ int main(void)
         CHECK(recorder_push_encoded(au, 0, 1, 0) != 0);
         for (int i = 0; i < 300; i++) { au[0] = (uint8_t)(1 + (i + say) % 2); recorder_push_encoded(au, 8, 1, (uint32_t)i * 1024); usleep(300); }
         recorder_stop(); s_phone = false;
+    }
+    /* a card that takes 0.4 s between two songs: the monitor has each packet as it comes all the same, and nobody else decodes it */
+    {
+        const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };
+        uint8_t au[8] = { 2 };
+        s_set.keep_partial_tracks = true; s_nsaved = s_ndisc = 0; s_mon_aac = s_vu_aac = 0; s_slow = s_phone = true; s_mon = MON_BOARD;
+        recorder_set_input_codec(&c); CHECK(recorder_start(REC_IN_PHONE, NULL, false) == 0);
+        unsigned away = 0, sent = 0;
+        for (int i = 0; i < 1200; i++) {
+            if (i == 600) recorder_mark_track_boundary();
+            CHECK(recorder_push_encoded(au, 8, 1, 0) == 0 && s_mon_aac == ++sent);
+            if (s_away) away++;
+            usleep(1000);
+        }
+        CHECK(away > 50);                                    /* it was away while they came */
+        CHECK(recorder_push_encoded(au, 0, 1, 0) != 0 && s_mon_aac == sent);
+        recorder_pause(true); CHECK(recorder_push_encoded(au, 8, 1, 0) != 0 && s_mon_aac == sent); recorder_pause(false);
+        recorder_stop(); s_slow = s_phone = false; s_mon = MON_OFF; s_set.keep_partial_tracks = false;
+        CHECK(!s_vu_aac && s_nsaved == 2 && s_saved[0].duration_ms == 12800 && s_saved[1].duration_ms == 12800 && s_saved[1].heard_ms + 1 >= 12800);
+        s_nsaved = s_ndisc = 0;
     }
     /* how much of a phone's song was heard: what came while the monitor was on */
     for (int kind = 0; kind < 3; kind++) {

@@ -132,7 +132,7 @@ static int put_text(char *o, size_t cap, const char *s) { int n = 0; for (; *s &
 static int dl_item(char *b, size_t cap, int i, const char *id)
 {
     const int k = i % 10; char u[100], res[900]; int n = 0; snprintf(u, sizeof u, "http://%s:%d/MediaItems", dl_ip, s_dl_port);
-    const char *mime = k == 1 ? "audio/x-flac" : k == 2 || k == 3 ? "audio/x-ms-wma" : k == 4 ? "audio/mp4" : "audio/mpeg"; const size_t size = k == 1 ? s_len[F_FLAC] : s_len[F_MP3];
+    const char *mime = k == 1 ? "audio/x-flac" : k == 2 || k == 3 ? "audio/x-ape" : k == 4 ? "audio/mp4" : "audio/mpeg"; const size_t size = k == 1 ? s_len[F_FLAC] : s_len[F_MP3];
     if (k == 2) n = snprintf(res, sizeof res, "<res protocolInfo=\"http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_CI=1\" duration=\"0:00:26.000\">%s/%d.as.mp3?a=1&amp;b=2</res>", u, i);
     n += snprintf(res + n, sizeof res - (size_t)n, "<res size=\"%zu\" duration=\"0:01:26.500\" bitrate=\"16000\" protocolInfo=\"http-get:*:%s:DLNA.ORG_OP=01;DLNA.ORG_CI=0\">%s/%d.x</res>", size, mime, u, i);
     if (k == 5) snprintf(res + n, sizeof res - (size_t)n, "<upnp:albumArtURI dlna:profileID=\"JPEG_TN\">http://10.1.2.3/elsewhere.jpg</upnp:albumArtURI>"); else if (k != 6) snprintf(res + n, sizeof res - (size_t)n, "<upnp:albumArtURI dlna:profileID=\"JPEG_TN\">/AlbumArt/%d.jpg</upnp:albumArtURI>", i);
@@ -211,7 +211,7 @@ static void *serve(void *x)
         char b[4000]; const char *no = strrchr(id, '-'); no = no ? no + 1 : "x";
         snprintf(b, sizeof b, "<album id=\"%s\" name=\"Album: %s?\" artist=\"AC/DC\" songCount=\"5\" coverArt=\"c\"><song id=\"mp3-%s\" title=\"First\" track=\"1\" artist=\"AC/DC\" suffix=\"mp3\" coverArt=\"c-%s\" duration=\"26\" size=\"%zu\" isDir=\"false\"/>"
                  "<song id=\"flac-%s\" title=\"Second\" track=\"2\" discNumber=\"2\" artist=\"AC/DC\" suffix=\"flac\" coverArt=\"c-%s\" duration=\"3\" size=\"%zu\"/><song id=\"alac-%s\" title=\"Third\" track=\"3\" suffix=\"m4a\" duration=\"26\" size=\"999\"/>"
-                 "<song id=\"wma-%s\" title=\"Fourth\" track=\"4\" suffix=\"wma\" duration=\"26\"/><song id=\"gone-%s\" title=\"Fifth\" track=\"5\" suffix=\"mp3\"/></album>", id, no, no, no, s_len[F_MP3], no, no, s_len[F_FLAC], no, no, no);
+                 "<song id=\"ape-%s\" title=\"Fourth\" track=\"4\" suffix=\"ape\" duration=\"26\"/><song id=\"gone-%s\" title=\"Fifth\" track=\"5\" suffix=\"mp3\"/></album>", id, no, no, no, s_len[F_MP3], no, no, s_len[F_FLAC], no, no, no);
         xml(fd, true, b);
     }
     else if (!strcmp(m, "getSong") && !strncmp(id, "gone", 4)) xml(fd, false, "<error code=\"70\" message=\"Song not found\"/>");
@@ -225,7 +225,7 @@ static void *serve(void *x)
         const bool down = m[0] == 'd', raw = !strcmp(f, "raw"), gone = !strncmp(id, "gone", 4);
         if (down) v.downloads++; else if (raw) v.raws++; else { v.mp3s++; CHECK(!strcmp(f, "mp3")); }
         const int k = !strncmp(id, "flac", 4) ? F_FLAC : !strncmp(id, "alac", 4) ? F_ALAC : F_MP3, as = down || raw ? k : F_MP3;
-        CHECK(strncmp(id, "wma", 3) || (!down && !raw));
+        CHECK(strncmp(id, "ape", 3) || (!down && !raw));
         if (gone) xml(fd, false, "<error code=\"70\" message=\"Song not found\"/>");
         else if (down && v.no_download) say(fd, "404 Not Found", "text/plain", (const uint8_t *)"no", 2, 0, false);
         else if (down && v.forbidden) xml(fd, false, "<error code=\"50\" message=\"User is not authorized\"/>");
@@ -284,7 +284,7 @@ static void language(void)
     CHECK(sub_file_kind(vo, 64) == SUB_FILE_VORBIS && !strcmp(sub_file_ext(SUB_FILE_VORBIS), "ogg"));
     CHECK(sub_file_kind(ogg, 64) == SUB_FILE_ODD && sub_file_kind(op, 64) == SUB_FILE_OPUS && sub_file_kind((const uint8_t *)"\xEF\xBB\xBF <?xml version", 17) == SUB_FILE_ANSWER && sub_file_kind((const uint8_t *)"{\"subsonic-r", 12) == SUB_FILE_ANSWER);
     CHECK(sub_file_kind((const uint8_t *)"RIFF\x5A\x15\x83\0WAVEfmt \x1E\0\0\0\x55\0\2\0", 24) == SUB_FILE_MP3 && sub_file_kind((const uint8_t *)"RIFF\x5A\x15\x83\0WAVEfmt \x10\0\0\0\1\0\2\0", 24) == SUB_FILE_WAV);
-    CHECK(sub_file_kind((const uint8_t *)"\xFF\xF1\x50\x80 adts...", 12) == SUB_FILE_ODD && sub_playable("FLAC") && !sub_playable("wma"));
+    CHECK(sub_file_kind((const uint8_t *)"\xFF\xF1\x50\x80 adts...", 12) == SUB_FILE_ODD && sub_playable("FLAC") && sub_playable("wma") && !sub_playable("ape"));
     sub_album_t al = { .name = "../..", .artist = "a/../b" }; sub_song_t so = { .title = "..\\x:y", .track = 3 };
     CHECK(sub_place("/L", &al, &so, d, sizeof d, t, sizeof t)); CHECK(!strstr(d + 2, "/..") && !strchr(t, '\\') && !strcmp(t, "03 _x_y"));
     memset(al.name, 'n', 95); memset(al.artist, 'r', 63); memset(so.title, 't', 95); so.disc = so.track = 65535; CHECK(sub_place("/sdcard/TapeDeck/Library", &al, &so, d, 200, t, 96) && strlen(d) + strlen(t) < 250);

@@ -17,12 +17,13 @@ idf_component_register(
 # And there is no workbench: no screen for it, and nothing is converted or given effects, so the player's decoder is the
 # only one there ever is. Labels and deleting, which the same task does, go on. Take a name out to have that back.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_LYRICS_FIND=1 TD_NO_COVER_FIND=1 TD_NO_EAR=1 TD_NO_PRINTS=1 TD_NO_WORKBENCH=1)
-# The Function-CoreBoard-1 does have internet radio, and https for it (platformio.ini). Its stations are found on the library
+# The Function-CoreBoard-1 does have internet radio, and https for it (platformio.ini), and so can get new firmware from GitHub, too. Its stations are found on the library
 # screen, under "Add a filter" (ui/ui_find_air.h): the page of stations belongs to the deck screen, which no board has.
 if(TAPEDECK_RADIO)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_RADIO_FIND=1)
 else()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_HTTPS=1 TD_NO_RADIO=1)
+    # nor new firmware from GitHub, which is https too: it comes over USB
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_HTTPS=1 TD_NO_RADIO=1 TD_NO_UPDATE=1)
 endif()
 # Nor a deck screen, nor a play history to look at: the library is the screen, and a gear on it leads to the settings.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_DECK=1)
@@ -34,8 +35,6 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_FEW_SETTINGS=1)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_DLNA=1)
 # Nor sound over USB: no microphone or sound card to record from, no USB speaker to play to. The socket is the memory stick's.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_USB_SOUND=1)
-# And no new firmware over the network: a board has to be set up over USB to get onto the Wi-Fi at all, so it is flashed there too.
-target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_UPDATE=1)
 # Nor a greeting while it starts: the screen is plain until the library is there.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_BOOT_SCREEN=1)
 

@@ -36,14 +36,16 @@ int main(void)
     OK(!sees("LRCLIB") && sees("open source") && !sees("cassette deck does") && !sees("touch-screen board"));
     lv_obj_t *page = lv_obj_get_parent(seen(ABOUT_PAGE, 0, false));
     while (!lv_obj_is_scrollable(page)) page = lv_obj_get_parent(page);
-    bool lvgl = false, clap = false;
+    bool lvgl = false, clap = false, ffmpeg = false, gpl = false;
     for (int i = 0; i < 200 && lv_obj_get_scroll_bottom(page) > 0; i++) {
         lv_obj_scroll_by(page, 0, -300, LV_ANIM_OFF); run(50);
         if (i == 1) shot("store_licenses");
+        if (!ffmpeg && sees("FFmpeg")) { ffmpeg = true; shot("store_ffmpeg"); }
+        gpl |= sees("GNU LESSER GENERAL PUBLIC LICENSE");
         lvgl |= sees("LVGL"); clap |= sees("CLAP");
         OK(!sees("Only in the apps") && !sees("IN THE FIRMWARE") && !sees("iPhone app"));
     }
-    OK(lvgl && clap);
+    OK(lvgl && clap && ffmpeg && gpl);
     shot("store_license_end"); OK(sees("limitations under the License"));    /* the Apache License itself is its end: NOTICE only names it */
     tap_text("BACK"); run(300);
     s_last = -1; tap_text("LIBRARY"); OK(posted(TD_EVT_UI_DECK));

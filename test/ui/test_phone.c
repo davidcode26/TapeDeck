@@ -1,5 +1,6 @@
 /* Recording from a phone: the list that comes up from the player, its + for a new phone */
 #include "pages.h"
+#include "lib/fits.h"
 #include "ui/ui_find.h"
 #include "ui/ui_taping.h"
 #include <unistd.h>
@@ -34,5 +35,18 @@ int main(int argc, char **argv)
     /* the one that was called doesn't answer: any phone may, once the deck listens */
     menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; s_last = -1; run(7000); OK(quiet()); run(2000); OK(pairs(PAIR_OPEN) && sees("Waiting for a phone") && sees("choose \"Tape Deck")); shot("phone_waiting");
     ui_taping_show(NULL); s_state = DECK_STOPPED; run(300);
+
+    /* a board has no ear: the key for what plays is there while it is paused, too, and leads to it from another search */
+    fits_init(TD_ROOT);                      /* the search for songs has waited for this */
+    { lib_track_t *l = malloc(sizeof *l); NEED(l && library_get(1, l)); td_now_playing_t np = { .id = 1, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", l->title); ui_set_now_playing(&np); state(DECK_PAUSED, TD_PLAY_PAUSED); run(500);
+      tap_text("FILTER"); tap_text("Artist"); songs(); run(500); OK(sees(LV_SYMBOL_GPS) && !seen(l->title, 1, true)); shot("phone_follow_paused"); tap_text(LV_SYMBOL_GPS); for (int i = 0; i < 6; i++) songs(); run(1500); shot("phone_follow_there"); OK(seen(l->title, 1, true)); free(l); }
+    state(DECK_STOPPED, TD_PLAY_STOPPED); run(300); OK(sees(LV_SYMBOL_GPS)); tap_text(LV_SYMBOL_GPS); run(300);
+
+    /* the recording is over: the latest albums, and the last song comes in when it is saved. Without any sound the list stays */
+    tap_text("FILTER"); tap_text("Everything"); songs(); run(500);
+    menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; ui_set_source("My phone"); run(600); s_state = DECK_STOPPED; run(600); OK(!ui_taping_shown() && !sees("Newest first"));
+    menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; run(600); s_state = DECK_RECORDING; run(900); OK(ui_taping_shown() && sees("RECORDING")); shot("phone_records"); s_last = -1; tap(s_w - 48, 24); OK(posted(TD_EVT_KEY) && !ui_taping_shown()); s_state = DECK_STOPPED;
+    for (int i = 0; i < 6; i++) songs(); shot("phone_newest"); OK(sees("Newest first") && sees("Albums") && sees("Echo Park") && !sees("Fresh Tape"));
+    { put("Recorded/Fresh Tape", "New One", "Somebody", "Fresh Tape", "Pop", 20, false, "ocean"); ui_library_changed(); for (int i = 0; i < 6; i++) songs(); shot("phone_newest_saved"); OK(sees("Fresh Tape") && at("Fresh Tape").y1 < at("Echo Park").y1); }
     return done("phone");
 }

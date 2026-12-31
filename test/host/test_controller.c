@@ -200,6 +200,7 @@ void recorder_stop(void) { if (s_rec) note("tape ends"); s_rec = s_rec_radio = s
 uint32_t recorder_radio(void) { return s_rec_radio; }
 bool recorder_full(void) { return s_full; }
 void recorder_new_tape(void) { note("new tape"); }
+void ui_phone_rests(bool r) { note(r ? "phone rests" : "phone goes on"); }
 esp_err_t mic_start(mic_src_t from, uint32_t raw) { (void)from; (void)raw; note("mic on"); return s_mic_there ? 0 : -1; }
 void mic_stop(void) { note("mic off"); }
 wav_fmt_t mic_raw_format(void) { return (wav_fmt_t){ 0 }; }
@@ -390,6 +391,9 @@ static void tapes(void)
     key(TD_KEY_PAUSE); IS(DECK_REC_STANDBY); OK(!did("phone plays"));
     key(TD_KEY_PLAY); IS(DECK_REC_STANDBY); OK(did("phone plays"));
     event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING); OK(did("record phone"));
+    /* paused on the phone: the tape stays, and only the light says it */
+    clear(); event(TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0); IS(DECK_RECORDING); OK(did("phone rests") && !did("tape"));
+    clear(); event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING); OK(did("phone goes on") && !did("record phone") && !did("tape"));
 }
 
 /* REC while something plays */
@@ -588,7 +592,7 @@ static void firmware(void)
 {
     static const bool look = false, install = true;
     play(1); clear(); event(TD_EVT_UI_UPDATE, &look, 1); IS(DECK_PLAYING); OK(did("looks for firmware") && !did("player stops"));
-    clear(); event(TD_EVT_UI_UPDATE, &install, 1); IS(DECK_PLAYING); OK(did("not now") && !did("installs"));
+    clear(); event(TD_EVT_UI_UPDATE, &install, 1); IS(DECK_STOPPED); OK(did("player stops") && did("installs"));
     stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs"));
     stop(); s_jobs = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_jobs = false;
     s_copying = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_copying = false;

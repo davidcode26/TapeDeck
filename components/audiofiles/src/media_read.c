@@ -1,5 +1,6 @@
 #include "audiofiles/media_read.h"
 #include "audiofiles/mp3_file.h"
+#include "audiofiles/asf_file.h"
 #include "audiofiles/bigfile.h"
 #include "audiofiles/pcm_conv.h"
 #include "audiofiles/flac_file.h"
@@ -52,6 +53,7 @@ media_fmt_t media_fmt_from_path(const char *path)
     if (!strcasecmp(dot, ".wav")) return MF_WAV;
     if (!strcasecmp(dot, ".aif") || !strcasecmp(dot, ".aiff") || !strcasecmp(dot, ".aifc")) return MF_AIFF;
     if (!strcasecmp(dot, ".flac")) return MF_FLAC;
+    if (!strcasecmp(dot, ".wma")) return MF_WMA;
     if (s_made && !strcasecmp(dot, s_made->ext)) return MF_SCAPE;
     return MF_UNKNOWN;
 }
@@ -947,11 +949,76 @@ static int flac_info(bf_t *f, flac_info_t *fi, wav_info_t *w, media_info_t *mi)
     return 0;
 }
 
+/* ================================ WMA ============================================ */
+static void wma_text(void *ctx, const char *name, const uint8_t *u, size_t n, uint32_t number, bool is_number)
+{
+    media_info_t *mi = ctx;
+    char b[MR_STR] = "";
+    if (is_number) snprintf(b, sizeof b, "%u", (unsigned)number); else id3_text(b, sizeof b, 1, u, n);
+    if (!*b) return;
+    if (!strcmp(name, "Title")) snprintf(mi->title, sizeof mi->title, "%s", b);
+    else if (!strcmp(name, "Author")) snprintf(mi->artist, sizeof mi->artist, "%s", b);
+    else if (!strcmp(name, "WM/AlbumTitle")) snprintf(mi->album, sizeof mi->album, "%s", b);
+    else if (!strcmp(name, "WM/Genre")) id3_genre(mi, b);
+    else if (!strcmp(name, "WM/Year")) snprintf(mi->date, sizeof mi->date, "%.23s", b);
+    else if (!strcmp(name, "WM/TrackNumber")) {
+        mi->track_no = (uint16_t)strtoul(b, NULL, 10);
+        const char *of = strchr(b, '/');
+        if (of) mi->track_total = (uint16_t)strtoul(of + 1, NULL, 10);
+    } else if (!strcmp(name, "WM/Track") && !mi->track_no) mi->track_no = (uint16_t)(strtoul(b, NULL, 10) + 1);      /* the old one counts from 0 */
+}
+
+static uint32_t wma_align(const media_info_t *mi) { return mi->wma[12] | (uint32_t)mi->wma[13] << 8; }
+/* samples that always come together, and how many times so many are in a block. Its first byte says so, if frames may go on in the next one */
+static uint32_t wma_frame(const media_info_t *mi)
+{
+    const bool one = mi->wma[0] == 0x60;
+    return mi->sample_rate <= 16000 ? 512 : mi->sample_rate <= 22050 || (one && mi->sample_rate <= 32000) ? 1024 : 2048;
+}
+static uint32_t wma_samples(const media_info_t *mi, uint8_t head, bool first)
+{
+    if (!(mi->wma[mi->wma[0] == 0x60 ? 20 : 22] & 2)) return wma_frame(mi);
+    const uint32_t n = head & 15;
+    return n > (first ? 1u : 0u) ? (n - first) * wma_frame(mi) : 0;
+}
+
+/* Where in the sound the first frame of a block is whose time is ms. Frames that go on in the next block: its time is that of its bytes if every
+ * second had as many, and what it begins with is 0.5 to 1 frames later; so it is known to the sample. fresh: the end of a frame, with
+ * which it begins, is left out */
+static uint64_t wma_place(const media_info_t *mi, uint32_t ms, bool fresh)
+{
+    const uint32_t f = wma_frame(mi);
+    const uint64_t at = (uint64_t)ms * mi->sample_rate / 1000;
+    if (!(mi->wma[mi->wma[0] == 0x60 ? 20 : 22] & 2)) return at;
+    return ms ? (at + f * 5 / 4) / f * f + (fresh ? f : 0) : 0;
+}
+
+static int wma_info(bf_t *f, asf_t *a, media_info_t *mi)
+{
+    uint64_t ms = 0;
+    if (asf_parse(f, a, &ms, wma_text, mi)) return -1;
+    memcpy(mi->wma, a->fmt, sizeof mi->wma);
+    mi->wma_len = a->fmt_len;
+    const uint32_t kind = a->fmt[0] | (uint32_t)a->fmt[1] << 8;
+    mi->locked = a->locked;
+    mi->sample_rate = le32(a->fmt + 4);
+    if (!a->fmt[2] || a->fmt[2] > CM_MAX || a->fmt[3] || !wma_align(mi) || wma_align(mi) > MEDIA_FRAME_MAX) return -1;
+    if (!a->locked && ((kind != 0x160 && kind != 0x161) || a->fmt_len < (kind == 0x160 ? 22 : 24) || mi->sample_rate < 8000 || mi->sample_rate > 48000)) return -1;
+    if (!mi->sample_rate) return -1;
+    mi->channels = a->fmt[2];
+    mi->max_frame = wma_align(mi);
+    mi->kbps = (uint16_t)((le32(a->fmt + 8) * 8 + 500) / 1000);
+    mi->duration_ms = ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
+    mi->total_samples = ms * mi->sample_rate / 1000;
+    mi->has_cover = a->cover_len != 0;
+    return 0;
+}
+
 static bool is_mp4(const media_info_t *mi) { return mi->fmt == MF_M4A || mi->fmt == MF_ALAC; }
 static bool is_ogg(const media_info_t *mi) { return mi->fmt == MF_OPUS || mi->fmt == MF_VORBIS; }
 static bool is_pcm(const media_info_t *mi) { return mi->fmt == MF_WAV || mi->fmt == MF_AIFF || mi->fmt == MF_FLAC; }
 
-bool media_playable(const media_info_t *mi) { return mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
+bool media_playable(const media_info_t *mi) { return !mi->locked && mi->channels && (mi->channels <= 2 || is_pcm(mi) || mi->streams); }
 
 /* AAC and MP3 have one order for each number of channels; the others have said what theirs is */
 static void default_map(media_info_t *mi) { if (mi->map.n != mi->channels) cm_default(&mi->map, mi->channels); }
@@ -982,6 +1049,9 @@ int media_probe(const char *path, media_info_t *mi)
         rc = flac_info(f, &fi, &w, mi);
     } else if (mi->fmt == MF_SCAPE) {
         rc = s_made ? s_made->info(f, mi) : -1;
+    } else if (mi->fmt == MF_WMA) {
+        asf_t a;
+        rc = wma_info(f, &a, mi);
     } else if (mi->fmt == MF_MP3) {
         mp3_t m;
         rc = mp3_open(&m, f, mi);
@@ -996,10 +1066,18 @@ char *media_lyrics(const char *path)
 {
     media_info_t mi = { .fmt = media_fmt_from_path(path) };
     char *t = NULL;
-    bf_t *f = mi.fmt == MF_MP3 || mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC || mi.fmt == MF_AIFF ? bf_open(path, BF_READ) : NULL;
+    bf_t *f = mi.fmt == MF_MP3 || mi.fmt == MF_M4A || mi.fmt == MF_OPUS || mi.fmt == MF_FLAC || mi.fmt == MF_AIFF || mi.fmt == MF_WMA ? bf_open(path, BF_READ) : NULL;
     if (!f) return NULL;
     if (mi.fmt == MF_MP3) {
         t = mp3_lyrics(f);
+    } else if (mi.fmt == MF_WMA) {
+        asf_t a;
+        uint64_t ms;
+        uint8_t *b = !asf_parse(f, &a, &ms, NULL, NULL) && a.lyrics_len <= 256 * 1024 ? part_of(f, a.lyrics, a.lyrics_len) : NULL;
+        const size_t cap = (size_t)a.lyrics_len * 3 / 2 + 2;
+        if (b && (t = malloc(cap))) id3_text(t, cap, 1, b, a.lyrics_len);
+        free(b);
+        if (t && !*t) { free(t); t = NULL; }
     } else if (mi.fmt == MF_AIFF) {
         wav_info_t w;
         if (!aiff_parse(f, &w) && w.id3_at && w.id3_at < UINT32_MAX) t = id3_lyrics(f, (uint32_t)w.id3_at);
@@ -1067,6 +1145,10 @@ int media_cover(const char *path, uint8_t **img, size_t *len)
         rc = s_made && s_made->cover(f, img, len) ? 0 : -1;
     } else if (mi.fmt == MF_MP3) {
         rc = mp3_cover(f, img, len);
+    } else if (mi.fmt == MF_WMA) {
+        asf_t a;
+        uint64_t ms;
+        if (!asf_parse(f, &a, &ms, NULL, NULL) && a.cover_len && a.cover_len <= 8u * 1024 * 1024 && (*img = part_of(f, a.cover, a.cover_len))) { *len = a.cover_len; rc = 0; }
     } else if (mi.fmt == MF_AIFF) {
         wav_info_t w;
         if (!aiff_parse(f, &w) && w.id3_at && w.id3_at < UINT32_MAX) rc = id3_cover(f, (uint32_t)w.id3_at, img, len);
@@ -1123,6 +1205,10 @@ struct media_reader {
     uint16_t     last;          /* vorbis: the block before */
     /* mp3 */
     mp3_t        p;
+    /* wma */
+    asf_t        a;
+    asf_reader_t ar;
+    bool         first;         /* the next block is the first, or that after a jump */
     /* made, not read */
     void        *made;
     /* wav, flac */
@@ -1174,6 +1260,9 @@ media_reader_t *mr_open_from(bf_t *f, media_fmt_t fmt, media_info_t *mi_out)
         if (r->mi.fmt == MF_FLAC ? !(r->fl = flac_reader(r->f, &r->fi)) : bf_seek(r->f, r->w.data_off)) goto fail;
     } else if (r->mi.fmt == MF_SCAPE) {
         if (!s_made || !(r->made = s_made->open(r->f, &r->mi))) goto fail;
+    } else if (r->mi.fmt == MF_WMA) {
+        if (wma_info(r->f, &r->a, &r->mi) || asf_start(&r->ar, r->f, &r->a)) goto fail;
+        r->first = true;
     } else if (r->mi.fmt == MF_MP3) {
         if (mp3_open(&r->p, r->f, &r->mi)) goto fail;
     } else {
@@ -1199,6 +1288,19 @@ int mr_read(media_reader_t *r, uint8_t *buf, size_t cap, size_t *len, uint32_t *
         return *samples > 0;
     }
     if (r->mi.fmt == MF_MP3) return mp3_read(&r->p, buf, cap, len, samples);
+    if (r->mi.fmt == MF_WMA) {
+        const uint8_t *b;
+        uint32_t ms;
+        const int k = asf_block(&r->ar, *len = wma_align(&r->mi), &b, &ms);
+        if (k != 1) return k;
+        if (*len <= cap) memcpy(buf, b, *len);
+        *samples = wma_samples(&r->mi, b[0], r->first);
+        const uint64_t at = ms != UINT32_MAX ? wma_place(&r->mi, ms, r->first) : 0, off = at > r->pos_samples ? at - r->pos_samples : r->pos_samples - at;
+        if (ms != UINT32_MAX && (r->first || off > 2 * wma_frame(&r->mi))) r->pos_samples = at;      /* something was missing in between */
+        r->first = false;
+        r->pos_samples += *samples;
+        return 1;
+    }
     if (is_mp4(&r->mi)) {
         if (r->sample >= r->m.nsamples) return 0;
         uint32_t sz = r->m.fixed_size ? r->m.fixed_size : r->m.sizes[r->sample];
@@ -1296,6 +1398,19 @@ int mr_seek_ms(media_reader_t *r, uint32_t ms)
 {
     if (r->made) { s_made->seek(r->made, ms); r->pos_samples = s_made->pos(r->made); return 0; }
     if (r->mi.fmt == MF_MP3) return mp3_seek(&r->p, (uint64_t)ms * r->mi.sample_rate / 1000 + r->mi.pre_skip);
+    if (r->mi.fmt == MF_WMA) {                             /* the first frame there has only half of its sound */
+        const uint32_t roll = wma_frame(&r->mi) * 3200 / r->mi.sample_rate;
+        const uint32_t want = ms > roll ? ms - roll : 0;
+        if (asf_seek(&r->ar, want)) return -1;
+        asf_reader_t *a = &r->ar;                            /* where that is: the next block says, which stays there to be read */
+        const uint8_t *b;
+        uint32_t at;
+        const int k = asf_block(a, wma_align(&r->mi), &b, &at);
+        r->pos_samples = k == 1 && at != UINT32_MAX ? wma_place(&r->mi, at, true) : r->mi.total_samples;
+        if (k == 1) a->given -= wma_align(&r->mi);
+        r->first = true;
+        return k < 0 ? -1 : 0;
+    }
     if (is_mp4(&r->mi)) {
         uint64_t target = (uint64_t)ms * r->mi.sample_rate / 1000 / r->m.per;
         if (target >= r->m.nsamples) target = r->m.nsamples ? r->m.nsamples - 1 : 0;
@@ -1377,6 +1492,7 @@ void mr_close(media_reader_t *r)
     if (r->made) s_made->close(r->made);
     if (r->f) bf_close(r->f);
     mp3_close(&r->p);
+    asf_stop(&r->ar);
     mp4_free(&r->m);
     ogg_free(&r->o);
     pconv_free(r->pc);

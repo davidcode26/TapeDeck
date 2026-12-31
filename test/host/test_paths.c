@@ -33,8 +33,8 @@ static void song(uint32_t k)
 static void long_song(char *p, size_t len)
 {
     size_t n = (size_t)snprintf(p, len + 1, "%s/Long", lib);
-    CHECK(n + 70 < len);
-    while (len - n > 60) { p[n++] = '/'; memset(p + n, 'a' + (int)(n % 20), 40); n += 40; }
+    CHECK(n + 130 < len);                                    /* few and long folders: more than 8 in each other are not looked at, however short the card's path is */
+    while (len - n > 120) { p[n++] = '/'; memset(p + n, 'a' + (int)(n % 20), 80); n += 80; }
     p[n++] = '/';
     memset(p + n, 's', len - n);
     memcpy(p + len - 4, ".wav", 5);

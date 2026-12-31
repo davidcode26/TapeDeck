@@ -96,7 +96,7 @@ void update_info(up_info_t *out)
 }
 bool update_installing(void) { up_info_t i; update_info(&i); return i.state == UP_INSTALLING || i.state == UP_READY; }
 
-#ifndef TD_NO_UPDATE                        /* the boards (src/CMakeLists.txt): new firmware comes over USB */
+#ifndef TD_NO_UPDATE                        /* boards without https (src/CMakeLists.txt): new firmware comes over USB */
 #ifdef UP_HOST
 void test_forget(void);
 void test_forget(void) { set(UP_IDLE, UP_FINE); }

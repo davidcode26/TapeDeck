@@ -375,7 +375,7 @@ static const char k_page[] =
 "if(a=='send')a=await post('/put',new Blob([p+'\\n',f]),e=>tell(w+', '+Math.round(e.loaded/e.total*100)+' %: '+f.name,e.loaded/e.total));if(a=='bad')a=''}"
 "if(a=='ok')un++;else if(a=='have')uh++;else ux++;if(a=='full'){ux+=todo.length;todo=[];ug=' The memory stick is full.'}}"
 "tell(un+' added'+(uh?', '+uh+' already there':'')+(ux?', '+ux+' not added':'')+'.'+ug);un=uh=ux=ut=0;ug='';ups=false}"
-"const songs=/\\.(mp3|m4a|mp4|aac|flac|wav|aiff?|aifc|opus|ogg|jpe?g|png|lrc)$/i;"
+"const songs=/\\.(mp3|m4a|mp4|aac|flac|wav|aiff?|aifc|wma|opus|ogg|jpe?g|png|lrc)$/i;"
 "function add(l){l=l.filter(([p])=>songs.test(p)&&!/(^|\\/)\\./.test(p)).map(([p,f])=>[p.normalize('NFC'),f]);if(!l.length&&!ups){tell('No music in there');return}"
 "todo.push(...l);ut+=l.length;putall()}"
 "for(const[b,i]of[['af','ff'],['ad','fd']]){$(b).onclick=e=>{e.target.blur();if(!ups)tell(i=='fd'?'Reading the folder once it is picked...':'Reading the files once they are picked...',null);$(i).click()};$(i).oncancel=()=>{if(!ups)tell('')};"

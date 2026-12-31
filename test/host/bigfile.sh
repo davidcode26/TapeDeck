@@ -25,9 +25,9 @@ mkdir -p "$OUT/inc/freertos"
 echo '#define portTICK_PERIOD_MS 1' > "$OUT/inc/freertos/FreeRTOS.h"
 : > "$OUT/inc/freertos/semphr.h"
 cc -std=gnu11 -O2 -g -DBIGFILE_FATFS -include sys/param.h \
-   -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" \
+   -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" \
    "$FF/src/ff.c" "$FF/src/ffunicode.c" "$FF/port/linux/ffsystem.c" "$ROOT/components/audiofiles/src/bigfile.c" \
-   "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/components/soundscapes/src/scape.c" "$ROOT/components/soundscapes/src/surf.c" "$ROOT/components/soundscapes/src/rain.c" "$ROOT/components/soundscapes/src/brook.c" "$ROOT/components/soundscapes/src/synth.c" "$ROOT/components/soundscapes/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
+   "$ROOT/components/audiofiles/src/ogg_opus_writer.c" "$ROOT/components/audiofiles/src/media_read.c" "$ROOT/components/audiofiles/src/asf_file.c" "$ROOT/components/soundscapes/src/scape.c" "$ROOT/components/soundscapes/src/surf.c" "$ROOT/components/soundscapes/src/rain.c" "$ROOT/components/soundscapes/src/brook.c" "$ROOT/components/soundscapes/src/synth.c" "$ROOT/components/soundscapes/src/scape_cover.c" "$ROOT/components/audiofiles/src/flac_file.c" "$ROOT/components/audiofiles/src/mp3_file.c" "$ROOT/components/audiofiles/src/wav_file.c" "$ROOT/components/audiofiles/src/pcm_conv.c" "$ROOT/components/audiofiles/src/chan_mix.c" \
    "$HERE/test_bigfile.c" -o "$OUT/test_bigfile"
 time "$OUT/test_bigfile" "$OUT/card.img"
 DEV=$(attach)

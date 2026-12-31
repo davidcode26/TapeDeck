@@ -1,5 +1,6 @@
 /* The radio on the search screen: its tab, why it is gray, the tree of stations, tuning in, favorites and their two seconds, and the way back to the songs */
 #include "pages.h"
+#include "lib/fits.h"
 #include "radio/browse.h"
 #include "ui/ui_find.h"
 #include <unistd.h>
@@ -57,11 +58,12 @@ static void keep_it(void)                    /* what the event task does with TD
     if (i < 0) s_saved[s_nsaved++] = t; else { memmove(s_saved + i, s_saved + i + 1, (size_t)(--s_nsaved - i) * sizeof *s_saved); }
     ui_stations_changed(); run(100);
 }
-static void radio_tab(void) { tap_text("FILTER"); if (!sees("Favorites")) tap_text("Radio"); run(100); }
+static void radio_tab(void) { tap_text("FILTER"); if (sees("Everything")) tap_text("Radio"); run(100); }
 
 static void info(const char *t) { const lv_area_t a = at(t); tap(s_w - 32, a.y1 + 20); run(200); }        /* the i of a header or heading */
 static void header_gone(const char *t) { info(t); tap_text("REMOVE"); run(300); }
 static void push_out(const char *t, int by) { const lv_area_t a = at(t); down(a.x1 + 20, a.y1 + 10); drag(a.x1 + 20 + by, a.y1 + 12, 200); run(60); up(); run(400); }
+static void to_top(void) { for (int i = 0; i < 12 && !sees("Radio"); i++) { push_up(300, 700); run(1500); } for (int i = 0; i < 2; i++) { push_up(300, 700); run(1500); } }
 static const char *some_station(void)         /* of country 3, one in the middle of what is in view */
 {
     static char b[16];
@@ -82,7 +84,7 @@ int main(int argc, char **argv)
         NEED(ui_init() == ESP_OK); ui_show_deck(); state(DECK_STOPPED, TD_PLAY_STOPPED); run(500);
         s_clock = true; s_qr = true;
         ui_show_find(); songs(); run(700); shot("air_restarted"); OK(w_on && w_nby == 2 && w_open && w_at == 3 && !sees("Radio") && some_station());
-        tap(187, 24); run(300); OK(sees("Popular") && sees("Artist") && sees("Favorites")); shot("air_restarted_earlier");
+        tap(187, 24); run(300); OK(sees("Popular") && sees("Artist")); shot("air_restarted_earlier");
         return done("air after a restart");
     }
     start();
@@ -90,13 +92,14 @@ int main(int argc, char **argv)
     s_qr = false;
     tap_text("FILTER"); OK(sees("Songs") && sees("Radio") && sees("Artist") && !sees("Favorites")); shot("air_tabs");
     /* gray, and why; it follows what changes */
-    tap_text("Radio"); run(100); OK(sees("Favorites") && sees("Radio needs a Wi-Fi network with internet") && !sees("Artist")); shot("air_offline");
-    tap_text("Location"); run(300); OK(sees("Favorites") && !w_on);
+    tap_text("Radio"); run(100); OK(sees("Popular") && sees("Radio needs a Wi-Fi network with internet") && !sees("Artist") && !sees("Favorites")); shot("air_offline");
+    tap_text("Location"); run(300); OK(sees("Popular") && !w_on);
     s_own = true; run(700); OK(sees("a Wi-Fi network of its own now")); s_own = false; s_qr = true; s_clock = false; run(700); OK(sees("pick a time zone")); s_zone = true; run(700); OK(sees("Waiting for the time"));
-    s_clock = true; run(700); OK(!sees("Waiting for the time") && sees("Favorites")); shot("air_filters");
+    s_clock = true; run(700); OK(!sees("Waiting for the time") && sees("Popular")); shot("air_filters");
     tap_text("Songs"); run(100); OK(sees("Artist")); tap_text("Artist"); songs(); OK(sees("Artist"));      /* a search, to be cleared */
 
     /* country: the songs and what works on them are away */
+    radio_tab(); tap_text("Location"); run(700); OK(sees("Tap the header to filter")); shot("air_hint"); run(3500); OK(!sees("Tap the header")); radio_tab(); tap_text("Genre"); run(700); OK(sees("Tap the header to filter")); shot("air_hint_genre"); run(3500); radio_tab(); tap_text("Popular"); run(700); OK(!sees("Tap the header")); tap_text("FILTER"); tap_text("Songs"); run(100); tap_text("Artist"); songs(); run(3500);
     radio_tab(); w_say = "Asking the station directory..."; tap_text("Location"); run(400);
     OK(w_on && w_nby == 2 && sees("Country 00") && sees("Asking the station") && !sees("+/-") && !sees(LV_SYMBOL_SHUFFLE) && !sees("Artist") && !sees("All your songs") && sees("All stations")); shot("air_countries");
     w_say = ""; run(200); OK(!sees("Asking"));
@@ -113,13 +116,25 @@ int main(int argc, char **argv)
     tap_nth("Station 5-01", 0); run(100); OK(!posted(TD_EVT_UI_TUNE));                             /* it is on already */
 
     /* favorites */
-    check("Station 5-01"); keep_it(); check("Station 5-02"); keep_it(); OK(s_nsaved == 2); shot("air_checked");
+    /* what is checked stands under Favorites, at the top of any list, and what was checked stays under the finger */
+    { const int y = at("Country 05").y1; check("Station 5-01"); keep_it(); OK(at("Country 05").y1 == y && sees("Favorites")); }
+    push_up(500, 440); run(3000); { const int y = at("Station 5-03").y1; check("Station 5-02"); keep_it(); OK(s_nsaved == 2 && at("Station 5-03").y1 == y); } shot("air_checked");
     check("Station 5-02"); keep_it(); OK(s_nsaved == 1); check("Station 5-02"); keep_it();
-    radio_tab(); tap_text("Favorites"); run(300); OK(!w_on && sees("Station 5-02") && !sees("Country 05")); shot("air_favorites");
-    check("Station 5-02"); OK(quiet() && sees("Station 5-02")); shot("air_unchecked"); run(1000); check("Station 5-02"); run(3000); OK(quiet() && sees("Station 5-02") && s_nsaved == 2);       /* it was checked again in time */
-    check("Station 5-02"); run(1500); OK(quiet() && sees("Station 5-02")); run(1000); OK(!sees("Station 5-02")); keep_it(); OK(s_nsaved == 1 && !sees("Station 5-02"));
-    check("Station 5-01"); radio_tab(); tap_text("Popular"); keep_it(); OK(s_nsaved == 0 && w_on && !w_nby && sees("most popular") && sees("Station 99-00")); shot("air_popular");       /* left before the two seconds were over */
-    radio_tab(); tap_text("Favorites"); run(300); OK(sees("No favorites yet"));
+    to_top(); OK(at("Radio").y1 < at("Favorites").y1 && at("Favorites").y1 < at("Station 5-01").y1 && at("Station 5-01").y1 < at("Station 5-02").y1 && at("Station 5-02").y1 < at("Location").y1 && at("Location").y1 < at("Country 00").y1 && sees("2 stations")); shot("air_favorites");
+    tap_text("Station 5-02"); OK(posted(TD_EVT_UI_TUNE) && !strcmp(WITH(station_t)->id, "5-2"));
+    /* closed, and open again */
+    { const int d = at("Location").y1; tap_text("Favorites"); run(200); OK((!sees("Station 5-02") || at("Station 5-02").y1 > at("Location").y1) && at("Location").y1 == d - 2 * 58 && sees("2 stations")); shot("air_favorites_shut"); tap_text("Country 00"); run(300); OK(sees("Station 0-00")); tap_text("Country 00"); run(300); tap_text("Favorites"); run(200); OK(at("Location").y1 == d); }
+    /* a tap on a heading under them opens that one; the i of one of them */
+    tap_text("Country 01"); run(300); OK(w_open && w_at == 1 && sees("Station 1-00")); tap_text("Country 01"); run(300); info("Station 5-01"); OK(sees("college radio") && at("Station 5-02").y1 - at("Station 5-01").y1 > 130 && at("Station 5-02").y1 < at("Location").y1); shot("air_favorites_i"); info("Station 5-01");
+    s_last = -1; check("Station 5-02"); OK(quiet() && sees("Station 5-02")); shot("air_unchecked"); run(1000); check("Station 5-02"); run(3000); OK(quiet() && sees("Station 5-02") && s_nsaved == 2);       /* it was checked again in time */
+    check("Station 5-02"); run(1500); OK(quiet() && sees("Station 5-02")); run(1000); OK(!sees("Station 5-02")); keep_it(); OK(s_nsaved == 1 && !sees("Station 5-02") && sees("1 station"));
+    /* over any filter. The two seconds go on over another one; the songs end them */
+    s_last = -1; check("Station 5-01"); radio_tab(); tap_text("Popular"); run(300); OK(w_on && !w_nby && sees("most popular") && sees("Station 99-00") && sees("Favorites")); shot("air_popular"); run(2500); keep_it(); OK(s_nsaved == 0 && sees("Check the box beside a station"));
+    /* many: what is asked for begins at the top, and they are over it */
+    for (int i = 0; i < 20; i++) { s_saved[i] = (station_t){ .kbps = 64, .codec = "AAC" }; snprintf(s_saved[i].name, sizeof s_saved[i].name, "Mine %02d", i); snprintf(s_saved[i].id, sizeof s_saved[i].id, "m%d", i); snprintf(s_saved[i].url, sizeof s_saved[i].url, "http://m/%d", i); } s_nsaved = 20;
+    ui_stations_changed(); run(300); OK(sees("Mine 00")); radio_tab(); tap_text("Location"); run(500); OK(!sees("Mine 00") && !sees("Mine 19") && at("Location").y1 < 120 && sees("Country 03")); shot("air_many_below"); to_top(); OK(sees("Mine 00") && sees("20 stations")); shot("air_many");
+    radio_tab(); tap_text("Location"); run(300); OK(!w_nby);
+    s_nsaved = 0; ui_stations_changed(); run(300); radio_tab(); tap_text("Popular"); run(300);
 
     /* both, one under the other; each goes with its x */
     radio_tab(); OK(!sees("State") && !sees("Country")); tap_text("Location"); run(300); OK(w_nby == 2 && w_by[0] == SL_COUNTRY && w_by[1] == SL_STATE && sees("Location") && sees("All stations")); shot("air_location");
@@ -136,7 +151,7 @@ int main(int argc, char **argv)
     push_out("Genres", 260); OK(w_nby == 2 && !sees("Genres") && sees("jazz")); push_out("jazz", 260); OK(!*w_name && w_nby == 2 && sees("Location")); push_out("Radio", 260); OK(w_on && sees("Radio") && w_nby == 2);
     push_up(600, 300); run(3000); OK(!sees("Radio")); for (int i = 0; i < 4 && !sees("Radio"); i++) { push_up(300, 700); run(3000); } OK(sees("Radio"));      /* the list still scrolls */
     radio_tab(); tap_text("Name"); run(300); NEED(type_in(lv_screen_active(), "jazz")); tap(435, s_h - 35); run(400); radio_tab(); tap_text("Genre"); run(300);
-    tap_text("jazz"); run(300); OK(sees("BACK") && sees("CLOSE")); tap_text("BACK"); run(200); OK(sees("Favorites")); tap_text("BACK"); run(200);
+    tap_text("jazz"); run(300); OK(sees("BACK") && sees("CLOSE")); tap_text("BACK"); run(200); OK(sees("Popular")); tap_text("BACK"); run(200);
     header_gone("jazz"); OK(!*w_name && w_nby == 3 && !sees("jazz"));
     radio_tab(); tap_text("Name"); run(300); NEED(type_in(lv_screen_active(), "blues")); tap(435, s_h - 35); run(400); OK(!strcmp(w_name, "blues"));
     radio_tab(); tap_text("Popular"); run(300); OK(!*w_name && !w_nby && sees("most popular"));
@@ -146,7 +161,7 @@ int main(int argc, char **argv)
     info("Country 02"); info("Country 04"); OK(sees("ONLY THIS")); tap_text("Country 04"); run(300); OK(!sees("ONLY THIS") && sees("Station 4-00")); tap_text("Country 04"); run(300);
     info("Country 02"); tap_text("ONLY THIS"); run(300); OK(!strcmp(w_in.code, "C1") && w_nby == 1 && w_by[0] == SL_STATE && at("States").y1 > at("Country 02").y1 && sees("The stations that fit") && !sees("ONLY THIS")); shot("air_only");
     /* the i of a station: its tags, and all stations of one of them. The others stand below what is open */
-    tap_text("Country 05"); run(300); push_up(400, 340); run(3000); info("Station 5-01"); shot("air_tags"); OK(sees("pop") && sees("college radio") && sees("san francisco bay area")); { const int d = at("Station 5-02").y1 - at("Station 5-01").y1; OK(d > 130 && at("san francisco bay area").y2 < at("Station 5-02").y1); }
+    tap_text("Country 05"); run(300); push_up(560, 340); run(3000); info("Station 5-01"); shot("air_tags"); OK(sees("pop") && sees("college radio") && sees("san francisco bay area")); { const int d = at("Station 5-02").y1 - at("Station 5-01").y1; OK(d > 130 && at("san francisco bay area").y2 < at("Station 5-02").y1); }
     check("Station 5-02"); keep_it(); check("Station 5-02"); keep_it();
     tap_nth("college radio", 2); run(300);                   /* the button: before it are the lines of two stations */ OK(!strcmp(w_in.genre, "college radio") && !strcmp(w_in.code, "C1") && w_nby == 1 && sees("college radio")); header_gone("college radio"); OK(!*w_in.genre && !strcmp(w_in.code, "C1"));
     radio_tab(); tap_text("Popular"); run(300); info("Station 99-01"); OK(sees("free form")); info("Station 99-01"); OK(!sees("free form"));
@@ -169,15 +184,27 @@ int main(int argc, char **argv)
     /* the network goes: the stations stay, gray */
     s_qr = false; run(800); OK(sees("Radio needs a Wi-Fi") && sees("Station 99-03")); shot("air_gone"); tap_text("Station 99-03"); run(100); OK(!posted(TD_EVT_UI_TUNE)); s_qr = true; run(6000); OK(!sees("Radio needs a Wi-Fi"));
 
+    /* the key for what plays: always there. To the station, from other stations and from the songs; to a song, from the stations; not when nothing plays */
+    radio_tab(); tap_text("Location"); run(300); tap_text("Country 03"); run(300); run(300); while (!sees("Station 3-07") || at("Station 3-07").y1 > s_h - 160) { push_up(500, 400); run(1000); } tap_text("Station 3-07"); { const station_t t = *WITH(station_t); OK(posted(TD_EVT_UI_TUNE)); s_station = t; } run(700);
+    { td_now_playing_t np = { .id = LIB_NONE, .radio = true, .queue_len = 1 }; strcpy(np.album, "Station 3-07"); ui_set_now_playing(&np); } ui_set_play_state(TD_PLAY_PLAYING); run(200);
+    push_up(600, 100); push_up(600, 100); push_up(600, 100); run(3000); OK(!seen("Station 3-07", 1, true)); tap_text(LV_SYMBOL_GPS); run(500); OK(seen("Station 3-07", 1, true)); shot("air_follow");
+    radio_tab(); tap_text("Popular"); run(300); OK(!seen("Station 3-07", 1, true)); tap_text(LV_SYMBOL_GPS); run(700); OK(w_nby == 2 && w_open && w_at == 3 && seen("Station 3-07", 1, true));
+    tap_text("FILTER"); tap_text("Songs"); run(100); tap_text("Everything"); songs(); OK(!w_on && sees(LV_SYMBOL_GPS)); tap_text(LV_SYMBOL_GPS); run(700); OK(w_on && w_at == 3 && seen("Station 3-07", 1, true));
+    { station_t t = { .name = "Elsewhere FM", .url = "http://e/1", .id = "e1" }; s_station = t; td_now_playing_t np = { .id = LIB_NONE, .radio = true, .queue_len = 1 }; strcpy(np.album, t.name); ui_set_now_playing(&np); run(300); tap_text(LV_SYMBOL_GPS); run(500); OK(!strcmp(w_name, "Elsewhere FM"));
+      s_saved[0] = t; s_nsaved = 1; ui_stations_changed(); radio_tab(); tap_text("Popular"); run(300); push_up(600, 100); push_up(600, 100); run(3000); OK(!seen("Elsewhere FM", 1, true)); tap_text(LV_SYMBOL_GPS); run(500); OK(!*w_name && seen("Elsewhere FM", 1, true)); s_nsaved = 0; ui_stations_changed(); run(300); }
+    fits_init(TD_ROOT);                      /* the search for songs has waited for this */
+    s_radio = RADIO_OFF; { lib_track_t *l = malloc(sizeof *l); NEED(l && library_get(1, l)); td_now_playing_t np = { .id = 1, .duration_ms = 20000 }; snprintf(np.title, sizeof np.title, "%s", l->title); ui_set_now_playing(&np); ui_set_play_state(TD_PLAY_PLAYING); run(700); OK(w_on); tap_text(LV_SYMBOL_GPS); for (int i = 0; i < 6; i++) songs(); run(1500); shot("air_follow_song"); OK(!w_on && seen(l->title, 1, true)); free(l); }
+    ui_set_play_state(TD_PLAY_STOPPED); run(300); radio_tab(); tap_text("Popular"); run(300);
+
     /* back to the songs, three ways; what was searched for is among the earlier ones */
-    { const lv_area_t a = at("Radio"); tap(s_w - 36, a.y1 + 20); } songs(); OK(sees("All your songs") && !sees("Radio")); OK(!w_on && !sees("Station 99") && sees("+/-")); shot("air_songs");
+    { const lv_area_t a = at("Radio"); tap(s_w - 36, a.y1 + 20); } songs(); OK(sees("All your songs") && !sees("most popular")); OK(!w_on && !sees("Station 99") && sees("+/-")); shot("air_songs");
     radio_tab(); tap_text("Popular"); run(300); tap_text("FILTER"); tap_text("Songs"); run(100); tap_text("Everything"); songs(); OK(!w_on && sees("All your songs") && !sees("Everything"));
     tap_text("FILTER"); tap_text("Artist"); songs();            /* the one of the beginning is no longer among the last 24 */
     radio_tab(); tap_text("Popular"); run(300); tap(187, 24); run(300); OK(sees("Earlier searches")); shot("air_earlier"); for (int i = 0; i < 9 && !seen("Artist", 0, true); i++) push_up(600, 300); tap_text("Artist"); songs(); OK(!w_on && sees("Artist"));
 
     /* what is left is among the earlier ones with what is open and how far it is scrolled, once each, and there again as it was */
     radio_tab(); tap_text("Location"); run(300); tap_text("Country 03"); run(300); push_up(600, 200); run(3000); OK(!sees("Radio")); { const char *t = some_station(); const int y = at(t).y1;
-      radio_tab(); tap_text("Favorites"); run(300); OK(!w_on && !sees(t)); tap(187, 24); run(300); shot("air_earlier_radio"); OK(sees("Location") && sees("Popular") && sees("Genres") && sees("Artist") && !seen("Popular", 1, true));
+      radio_tab(); tap_text("Popular"); run(300); OK(!w_nby && !sees(t)); tap(187, 24); run(300); shot("air_earlier_radio"); OK(sees("Location") && sees("Genres") && sees("Artist"));
       tap_text("Location"); run(500); OK(w_on && w_open && w_at == 3 && at(t).y1 == y);
       /* and over songs in between */
       tap_text("FILTER"); tap_text("Songs"); run(100); tap_text("Everything"); songs(); tap(187, 24); run(300); tap_text("Location"); run(500); OK(at(t).y1 == y); shot("air_back");

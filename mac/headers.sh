@@ -28,6 +28,6 @@ printf '#pragma once\n#include "lvgl.h"\n#include "%s/chip.h"\n#include "%s/card
 cmp -s "$OUT/chip/deck.new" "$OUT/chip/deck.h" || mv "$OUT/chip/deck.new" "$OUT/chip/deck.h"
 { grep -hE '^CONFIG_(FATFS|WL)_' "$ROOT/sdkconfig.ws43c" | sed -E 's/^([A-Z0-9_]+)=y$/#define \1 1/; s/^([A-Z0-9_]+)=(.*)$/#define \1 \2/'; } > "$OUT/chip/sdkconfig.h"
 python3 "$ROOT/tools/fatfs_patch/patch_fatfs.py"
-# the licenses of others that the app has to show: what NOTICE says of the parts that are in it, for ui/ui_about.c. And the Apache License itself, which NOTICE only names
-{ sed -e '/^ONLY IN THE FIRMWARE/,$d' "$ROOT/NOTICE"; echo; cat "$ROOT/LICENSE"; } | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' > "$OUT/chip/td_notice.new"
+# the licenses of others that the app has to show: what NOTICE says of the parts that are in it, for ui/ui_about.c. And the LGPL and the Apache License themselves, which NOTICE only names
+{ sed -e '/^ONLY IN THE FIRMWARE/,$d' "$ROOT/NOTICE"; echo; cat "$ROOT/components/wma/COPYING.LGPLv2.1"; echo; cat "$ROOT/LICENSE"; } | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' > "$OUT/chip/td_notice.new"
 cmp -s "$OUT/chip/td_notice.new" "$OUT/chip/td_notice.h" || mv "$OUT/chip/td_notice.new" "$OUT/chip/td_notice.h"

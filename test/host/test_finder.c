@@ -1,5 +1,6 @@
 /* The search screen's questions, over 2000 made-up songs of 100 artists whose sounds are known: filters, headings and what is left over, whole albums,
  * parts that fit, what sounds like a song, a part, an artist of two styles, what is played most, sets as text, and an answer nobody waits for */
+#include "audiofiles/media_read.h"
 #include "lib/finder.h"
 #include "lib/fits.h"
 #include "lib/library.h"
@@ -63,7 +64,7 @@ bool library_served(uint32_t id) { (void)id; return false; }
 uint32_t library_of_song(uint64_t key) { return library_of_file(key); }
 bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->plays = (int)id - FIRST == s_loved ? 9 : id - FIRST == 777 ? 4 : 1; return true; }
 uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); return id == FIRST + 33 ? 2 : 1; }
-uint32_t library_of_format(uint8_t f, bool lent, uint32_t **ids) { (void)lent; *ids = malloc(N * 4); uint32_t n = 0; for (uint32_t k = 0; k < N; k++) if (f == (k % 4 ? 3 : 5)) (*ids)[n++] = k + FIRST; return n; }      /* MP3, FLAC */
+uint32_t library_of_format(uint8_t f, bool lent, uint32_t **ids) { (void)lent; *ids = malloc(N * 4); uint32_t n = 0; for (uint32_t k = 0; k < N; k++) if (f == (k % 4 == 0 ? MF_FLAC : k % 40 == 2 ? MF_AIFF : k % 40 == 7 ? MF_WMA : MF_MP3)) (*ids)[n++] = k + FIRST; return n; }
 bool library_shelf_shown(lib_by_t by, lib_shelf_t *o)
 {
     const uint32_t each = by == LIB_BY_ARTIST ? 20 : 10;
@@ -192,6 +193,14 @@ int main(int argc, char **argv)
         uint32_t all = 0; for (int k = 0; k < N; k++) all += had[k]; OK(all == N); finder_heads_free(h, n);
     }
     h = finder_heads(f, NULL, 0, FK_GENRE, &n); OK(n == 3 && !strcmp(h[0].term.text, "Rock") && h[0].songs == 798 && !strcmp(h[1].term.text, "Trip Hop") && h[1].songs == 400 && h[2].term.other && h[2].songs == 802); finder_heads_free(h, n);
+    /* each kind of file has a heading, can be asked for, and is in the list to pick from */
+    h = finder_heads(f, NULL, 0, FK_FORMAT, &n); OK(h && n == 4 && !strcmp(h[0].term.text, "MP3"));
+    uint32_t kinds = 0; for (uint32_t i = 0; i < n; i++) kinds += (!strcmp(h[i].term.text, "AIFF") || !strcmp(h[i].term.text, "WMA")) && h[i].songs == N / 40;
+    OK(kinds == 2); finder_heads_free(h, n);
+    t[0] = term(FK_FORMAT, "WMA"); id = finder_songs(f, t, 1, &n); OK(id && n == N / 40); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 40 == 7); free(id);
+    t[0] = term(FK_FORMAT, "AIFF"); id = finder_songs(f, t, 1, &n); OK(id && n == N / 40); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 40 == 2); free(id);
+    of = finder_values(f, NULL, 0, FK_FORMAT, "", &n); OK(of && n == 4); kinds = 0; for (uint32_t i = 0; i < n; i++) kinds += (!strcmp(of[i].value, "AIFF") || !strcmp(of[i].value, "WMA")) && of[i].songs == N / 40;
+    OK(kinds == 2); finder_values_free(of, n);
     /* inside of Sad there are its own kinds, and those beside it, but not itself */
     t[0] = term(FK_MOOD, "Sad"); h = finder_heads(f, t, 1, FK_MOOD, &n); OK(h); bool in = false; for (uint32_t i = 0; i < n; i++) { OK(strcmp(h[i].term.text, "Sad")); in |= !strcmp(h[i].term.text, "Sad/Bittersweet"); } OK(in); finder_heads_free(h, n);
     /* the sad ones first; an artist's covers are of different albums */

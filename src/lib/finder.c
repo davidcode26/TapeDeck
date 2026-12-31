@@ -110,7 +110,7 @@ void finder_name(const find_term_t *t, char *out, size_t cap)
 }
 
 static const char *const FORMATS[] = { [MF_M4A] = "M4A", [MF_OPUS] = "Opus", [MF_MP3] = "MP3", [MF_WAV] = "WAV", [MF_FLAC] = "FLAC", [MF_SCAPE] = "Soundscape",
-                                       [MF_ALAC] = "Apple Lossless", [MF_VORBIS] = "Ogg Vorbis", [MF_AIFF] = "AIFF" };
+                                       [MF_ALAC] = "Apple Lossless", [MF_VORBIS] = "Ogg Vorbis", [MF_AIFF] = "AIFF", [MF_WMA] = "WMA" };
 #define FORMAT_N ((int)(sizeof FORMATS / sizeof *FORMATS))
 
 const char *finder_format(uint8_t format) { return format < FORMAT_N && FORMATS[format] ? FORMATS[format] : "Other"; }

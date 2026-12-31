@@ -12,7 +12,7 @@ typedef struct {
     void    *h;
     uint32_t rate;                          /* of what comes out; AAC+ says so with the first frame: twice in_rate */
     uint32_t in_rate, file_rate;
-    uint32_t key;                           /* ALAC, Vorbis: of what the file told its decoder */
+    uint32_t key;                           /* ALAC, Vorbis, WMA: of what the file told its decoder */
     uint8_t  ch;
     /* Opus with a decoder for each stream: h is the first */
     uint8_t  streams, coupled, map[CM_MAX];

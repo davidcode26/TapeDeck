@@ -993,11 +993,11 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 
 ### 9.3 New firmware from GitHub (as built)
 
-- **Where from:** the `latest-build` release, which `.github/workflows/build.yml` replaces after each push to `main` that builds for both boards. Only when the user taps
-  **CHECK FOR UPDATE** (Settings, ABOUT); there is no login and nothing is sent. Without Wi-Fi the tap leads to the Wi-Fi page.
+- **Where from:** the `latest-build` release, which `.github/workflows/build.yml` replaces after each push to `main` that builds for all three boards. Only when the user taps
+  **CHECK FOR UPDATE** (Settings, ABOUT; on the boards only where there is https, which is the Function-CoreBoard-1); there is no login and nothing is sent. Without Wi-Fi the tap leads to the Wi-Fi page.
 - **Is it newer?** Each firmware file says which board it is for and when its commit was made (`tools/version/stamp.py`), 288 bytes from its start, so the deck reads only the first few KB to
   know. Same or older: "This is the newest". A build of one's own from files not yet committed counts as its last commit.
-- **Installing** (`app/update`) needs a stopped deck and no copying or workbench job; the transport keys are dead meanwhile. The file goes into the OTA slot that isn't running
+- **Installing** (`app/update`) stops what plays. It needs a finished recording and no copying or workbench job; the transport keys are dead meanwhile. The file goes into the OTA slot that isn't running
   and is started only once all of it has come and ESP-IDF has checked its SHA-256 checksum. A power cut on the way costs nothing.
 - **Fallback:** the bootloader starts the new one on trial (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). If it hasn't run for ten seconds after booting, the next start brings the old one back, and
   the deck says so when that version is offered again. The bootloader itself and the partition table are never updated this way.

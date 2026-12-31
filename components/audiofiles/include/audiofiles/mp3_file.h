@@ -36,3 +36,6 @@ bool mp3_wm_album(bf_t *f, uint8_t id[16]);            /* the number Windows Med
 void  id3_names(bf_t *f, uint32_t at, media_info_t *mi);
 int   id3_cover(bf_t *f, uint32_t at, uint8_t **img, size_t *len);
 char *id3_lyrics(bf_t *f, uint32_t at);
+/* A text as in such a tag, to UTF-8. enc: 0 Latin-1, 1 UTF-16 (low byte first, if it doesn't say), 2 UTF-16 with the high byte first, 3 UTF-8 */
+void id3_text(char *d, size_t cap, uint8_t enc, const uint8_t *s, size_t len);
+void id3_genre(media_info_t *mi, const char *s);            /* a name, or a number of ID3's list: "17", "(17)" */

@@ -27,7 +27,7 @@ static NSString *name_of(NSURLResponse *r)
 {
     static NSDictionary *is;
     if (!is) is = @{ @"audio/mpeg": @"mp3", @"audio/mp3": @"mp3", @"audio/mp4": @"m4a", @"audio/x-m4a": @"m4a", @"audio/m4a": @"m4a", @"audio/flac": @"flac", @"audio/x-flac": @"flac", @"audio/wav": @"wav",
-                     @"audio/x-wav": @"wav", @"audio/wave": @"wav", @"audio/vnd.wave": @"wav", @"audio/ogg": @"ogg", @"audio/opus": @"opus", @"audio/aiff": @"aiff", @"audio/x-aiff": @"aiff" };
+                     @"audio/x-wav": @"wav", @"audio/wave": @"wav", @"audio/vnd.wave": @"wav", @"audio/ogg": @"ogg", @"audio/opus": @"opus", @"audio/aiff": @"aiff", @"audio/x-aiff": @"aiff", @"audio/x-ms-wma": @"wma" };
     NSString *n = [r.suggestedFilename.lastPathComponent stringByReplacingOccurrencesOfString:@":" withString:@"-"], *type = r.MIMEType.lowercaseString;
     if ([type isEqualToString:@"text/html"]) return nil;
     if (n.length && media_fmt_from_path(n.fileSystemRepresentation) != MF_UNKNOWN) return n;

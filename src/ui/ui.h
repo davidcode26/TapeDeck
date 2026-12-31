@@ -22,6 +22,7 @@ void      ui_set_state(deck_state_t s);
 void      ui_set_track(const td_track_meta_t *m);
 void      ui_set_art(uint8_t *jpeg, size_t len);    /* takes ownership */
 void      ui_set_source(const char *phone_name);    /* NULL = disconnected */
+void      ui_phone_rests(bool rests);                 /* paused there: the red light blinks until the music goes on */
 void      ui_set_pairing(bool on);                    /* a new phone can pair */
 void      ui_ask_phone(const td_peer_t *p);         /* may it be recorded? NULL: it has gone */
 void      ui_devices_changed(void);

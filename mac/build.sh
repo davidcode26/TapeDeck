@@ -24,7 +24,7 @@ SWIFTLIB=$(dirname "$(dirname "$(xcrun -f swiftc)")")/lib/swift/macosx
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
 P := $ROOT/components
-PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/soundkit/src/*.c \$(P)/soundscapes/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/soundcategories/src/*.c \$(P)/minimdns/src/*.c)
+PSRC := \$(wildcard \$(P)/audioprints/src/*.c \$(P)/streamdb/src/*.c \$(P)/audiofiles/src/*.c \$(P)/wma/src/*.c \$(P)/soundkit/src/*.c \$(P)/soundscapes/src/*.c \$(P)/webtext/src/*.c \$(P)/musicweb/src/*.c \$(P)/netkit/src/*.c \$(P)/songid/src/*.c \$(P)/songparts/src/*.c \$(P)/soundcategories/src/*.c \$(P)/minimdns/src/*.c)
 LV := $LVGL
 OP := $OPUS
 VB := $VORBIS
@@ -36,7 +36,7 @@ FF := $ROOT/components/fatfs/src
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O1 -arch arm64 -mmacosx-version-min=14.0 ${SAN:+-fsanitize=$SAN}
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
-C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -DAUDIOPRINTS_ACCELERATE \$(CONF) ${STORE:+-DTD_STORE -DTD_RADIO_FIND} ${SLICES:+-DTD_SLICES} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_HEARING -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/soundcategories/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
+C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -DAUDIOPRINTS_ACCELERATE \$(CONF) ${STORE:+-DTD_STORE -DTD_RADIO_FIND} ${SLICES:+-DTD_SLICES} -DTAPEDECK_BOARD_WS43C -DTD_VOCALS -DTD_HEARING -DTD_NET='"This Mac"' -I$OUT/chip ${NEARBY:+-DTD_NEARBY} -I$HERE -I\$(S) -I\$(P)/audioprints/include -I\$(P)/streamdb/include -I\$(P)/audiofiles/include -I\$(P)/wma/include -I\$(P)/soundkit/include -I\$(P)/soundscapes/include -I\$(P)/webtext/include -I\$(P)/musicweb/include -I\$(P)/netkit/include -I\$(P)/songid/include -I\$(P)/songparts/include -I\$(P)/soundcategories/include -I\$(P)/minimdns/include -isystem \$(LV) -isystem \$(FF) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem $OPUS/include -isystem $VORBIS/include -isystem $OGG/include
 O := \$(SRC:\$(S)/%.c=o/src/%.o) \$(PSRC:\$(P)/%.c=o/p/%.o) o/p/songparts/apple/coreml.o \$(patsubst $HERE/%,o/mac/%.o,\$(MAC)) ${NEARBY:+o/ios/nearby.o o/ios/voice.o o/ios/activity.o}
 LO := \$(LVSRC:\$(LV)/src/%.c=o/lv/%.o)

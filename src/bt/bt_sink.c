@@ -34,6 +34,7 @@ static _Atomic bool    s_streams, s_aac;
 static _Atomic bool    s_pairing;
 static _Atomic bool    s_heard;          /* since the phone's sound channel is open there has been sound in it. An iPad opens it as it connects, and sends silence */
 static bool            s_plays;          /* it says it plays */
+static _Atomic bool    s_rests;          /* there was sound, and now it says that it doesn't play */
 static int64_t         s_since;          /* the phone is connected since then */
 static _Atomic uint8_t s_phone_vol = 0x7f;       /* what the phone's volume slider shows */
 static _Atomic bool    s_vol_asked;              /* it wants to hear of the next change: of one, then it asks again */
@@ -198,7 +199,9 @@ static void turn_away(uint8_t bda[6])
 /* The tape starts with the music, not when the sound channel opens: when the phone says that it plays, or at the first piece of AAC that
  * isn't silence (that takes some 35 bytes, music 700). SBC is as long in either case, and counts at once */
 #define SILENT 120
-static void heard(void) { if (s_ok && s_streams && !s_heard) { s_heard = true; td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0); } }
+static void heard(void) { if (s_ok && s_streams && (!s_heard || s_rests)) { s_heard = true; s_rests = false; td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0); } }
+/* Paused on the phone, which goes on sending silence for a while, or for good: the end of the song is still coming, so it is over only when the phone says so */
+static void rests(void) { if (s_ok && s_heard && !s_rests) { s_rests = true; td_post(TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0); } }
 
 /* the phone is one of ours: everything about it that was held back */
 static void welcome(void)
@@ -488,7 +491,7 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
         } else if (p->change_ntf.event_id == ESP_AVRC_RN_PLAY_STATUS_CHANGE) {
             s_plays = p->change_ntf.event_parameter.playback == ESP_AVRC_PLAYBACK_PLAYING;
             ESP_LOGI(TAG, "the phone says it %s", s_plays ? "plays" : "doesn't play");
-            if (s_plays) heard();
+            if (s_plays) heard(); else rests();
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_STATUS_CHANGE, 0);
         } else if (p->change_ntf.event_id == ESP_AVRC_RN_PLAY_POS_CHANGED) {
             uint32_t ms = p->change_ntf.event_parameter.play_pos;

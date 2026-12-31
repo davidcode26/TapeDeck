@@ -30,17 +30,17 @@ if [ ! -f "$LIB" ]; then
 fi
 
 rm -rf "$OUT/pictures" "$OUT/run" "$OUT/o" && mkdir -p "$OUT/pictures" "$OUT/run" "$OUT/o"
-{ sed -e '/^ONLY IN THE FIRMWARE/,$d' "$ROOT/NOTICE"; echo; cat "$ROOT/LICENSE"; } | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' > "$OUT/o/td_notice.h"      # as mac/headers.sh does
+{ sed -e '/^ONLY IN THE FIRMWARE/,$d' "$ROOT/NOTICE"; echo; cat "$ROOT/components/wma/COPYING.LGPLv2.1"; echo; cat "$ROOT/LICENSE"; } | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/.*/"&\\n"/' > "$OUT/o/td_notice.h"      # as mac/headers.sh does
 cat > "$OUT/cc" <<EOF
 #!/bin/sh
 exec "$CC" -std=gnu11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Werror $CONF -DTAPEDECK_BOARD_WS43C ${STORE:+-DTD_STORE} ${WIDE:+-DTD_ANY_WIDTH=$WIDE -DTD_VOCALS} -DTD_ROOT='"card"' \\
-  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
+  -I"$ROOT/test/host/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" -I"$OUT/o" -isystem "$LVGL" "\$@"
 EOF
 chmod +x "$OUT/cc"
 
 echo "== the deck's code"
 export OUT
-(cd "$ROOT/src" && ls ../components/songparts/src/record.c ../components/soundcategories/src/tags.c ../components/soundcategories/src/tags_data.c ../components/soundcategories/src/says.c ../components/soundcategories/src/clusters.c ../components/audioprints/src/print.c ../components/audioprints/src/rough.c ../components/streamdb/src/flow.c ../components/audiofiles/src/bigfile.c ui/*.c ui/fonts/*.c lib/*.c ../components/soundkit/src/effects.c ../components/audiofiles/src/pcm_conv.c ../components/audiofiles/src/chan_mix.c ../components/netkit/src/net_hold.c ../components/netkit/src/net_brain.c play/play_queue.c ../components/audiofiles/src/media_read.c play/media_scape.c ../components/soundscapes/src/scape.c ../components/soundscapes/src/surf.c ../components/soundscapes/src/rain.c ../components/soundscapes/src/brook.c ../components/soundscapes/src/synth.c ../components/soundscapes/src/scape_cover.c ../components/audiofiles/src/mp3_file.c \
+(cd "$ROOT/src" && ls ../components/songparts/src/record.c ../components/soundcategories/src/tags.c ../components/soundcategories/src/tags_data.c ../components/soundcategories/src/says.c ../components/soundcategories/src/clusters.c ../components/audioprints/src/print.c ../components/audioprints/src/rough.c ../components/streamdb/src/flow.c ../components/audiofiles/src/bigfile.c ui/*.c ui/fonts/*.c lib/*.c ../components/soundkit/src/effects.c ../components/audiofiles/src/pcm_conv.c ../components/audiofiles/src/chan_mix.c ../components/netkit/src/net_hold.c ../components/netkit/src/net_brain.c play/play_queue.c ../components/audiofiles/src/media_read.c ../components/audiofiles/src/asf_file.c play/media_scape.c ../components/soundscapes/src/scape.c ../components/soundscapes/src/surf.c ../components/soundscapes/src/rain.c ../components/soundscapes/src/brook.c ../components/soundscapes/src/synth.c ../components/soundscapes/src/scape_cover.c ../components/audiofiles/src/mp3_file.c \
    app/zones.c app/disk.c ../components/musicweb/src/stations.c ../components/musicweb/src/air.c ../components/musicweb/src/hls.c ../components/musicweb/src/lyrics_find.c ../components/musicweb/src/art_find.c ../components/songid/src/song_id.c ../components/webtext/src/webtext.c rec/rec_files.c ../components/audiofiles/src/wav_file.c ../components/audiofiles/src/flac_file.c ../components/audiofiles/src/ogg_opus_writer.c | grep -v "lv_mem_psram\|art_find\|extras\|jpeg_write" \
    | xargs -P "$(getconf _NPROCESSORS_ONLN)" -I{} sh -c '"$OUT/cc" -c "$1" -o "$OUT/o/$(basename "$1" .c).o"' - {})
 
@@ -63,12 +63,12 @@ AIR=air                                                                  # the r
 if :; then
   mkdir -p "$OUT/o_air" "$OUT/o_phone"
   for t in $AIR; do
-    [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH=-DTD_OUTS
+    [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH="-DTD_OUTS -DTD_NO_EAR"
     (rc=0; { for f in ui ui_find; do "$OUT/cc" $WITH -c "$ROOT/src/ui/$f.c" -o "$OUT/o_$t/$f.o"; done && run $t stubs_pages $WITH "$OUT/o_$t"/*.o $(ls "$OUT"/o/*.o | grep -Ev '/(ui|ui_find)[.]o$'); } > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") &
   done
 fi
 if [ "$(uname)" = Darwin ] && [ -z "${STORE:-}" ]; then                  # it makes a JPEG with what the machine has for it (lib/jpeg_write)
-  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/path_names.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$OUT/o/hls.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
+  (rc=0; { "$OUT/cc" "$HERE/test_extras.c" "$ROOT/src/net/share.c" "$ROOT/components/netkit/src/seal.c" "$ROOT/src/lib/extras.c" "$ROOT/src/lib/jpeg_write.c" "$OUT/o/artwork.o" "$OUT/o/stripes.o" "$OUT/o/cover.o" "$OUT/o/lyrics.o" "$OUT/o/lyrics_find.o" "$OUT/o/webtext.o" "$OUT/o/library.o" "$OUT/o/path_names.o" "$OUT/o/flow.o" "$OUT/o/device.o" "$OUT/o/song_id.o" "$OUT/o/bigfile.o" "$OUT/o/rec_files.o" "$OUT/o/flac_file.o" "$OUT/o/wav_file.o" "$OUT/o/media_read.o" "$OUT/o/asf_file.o" "$OUT/o/mp3_file.o" "$OUT/o/scape.o" "$OUT/o/surf.o" "$OUT/o/rain.o" "$OUT/o/brook.o" "$OUT/o/synth.o" "$OUT/o/scape_cover.o" "$OUT/o/pcm_conv.o" "$OUT/o/chan_mix.o" "$OUT/o/stations.o" "$OUT/o/air.o" "$OUT/o/hls.o" "$LIB" -framework ImageIO -framework CoreGraphics -framework CoreFoundation -lm -o "$OUT/run/test_extras" &&
      mkdir -p "$OUT/run/extras" && "$OUT/run/test_extras" "$OUT/run/extras" "$HERE/covers"; } > "$OUT/run/extras.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/extras.rc") &
   LAST=extras
 fi

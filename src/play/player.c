@@ -295,7 +295,7 @@ static bool can_pass(const media_info_t *mi, const bt_src_link_t *l)
 static void route_name(char *out, size_t cap, const track_t *t, const bt_src_link_t *l)
 {
     char in[20];
-    int k = snprintf(in, sizeof in, "%s%s", t->net ? "\xEF\x87\xAB " : "", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_AIFF ? "AIFF" : t->mi.fmt == MF_FLAC ? "FLAC" : t->mi.fmt == MF_SCAPE ? "Synth" : t->mi.fmt == MF_ALAC ? "ALAC" : t->mi.fmt == MF_VORBIS ? "Vorbis" : "AAC");
+    int k = snprintf(in, sizeof in, "%s%s", t->net ? "\xEF\x87\xAB " : "", t->mi.fmt == MF_OPUS ? "Opus" : t->mi.fmt == MF_MP3 ? "MP3" : t->mi.fmt == MF_WAV ? "WAV" : t->mi.fmt == MF_AIFF ? "AIFF" : t->mi.fmt == MF_FLAC ? "FLAC" : t->mi.fmt == MF_SCAPE ? "Synth" : t->mi.fmt == MF_ALAC ? "ALAC" : t->mi.fmt == MF_VORBIS ? "Vorbis" : t->mi.fmt == MF_WMA ? "WMA" : "AAC");
     if (t->mi.channels > 2) { in[k++] = ' '; cm_name(&t->mi.map, in + k, sizeof in - (size_t)k); }
     const char *o = l->codec == TD_CODEC_AAC ? "AAC" : "SBC";
     if (l == &k_spk) snprintf(out, cap, "%s \xE2\x86\x92 this device", in);
@@ -498,7 +498,7 @@ static bool open_track(uint32_t qpos, bool announce)
     }
     if (!has_track()) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
     if (!media_playable(&s_cur.mi)) {
-        td_cant_play_t no = { .channels = s_cur.mi.channels };
+        td_cant_play_t no = { .channels = s_cur.mi.channels, .locked = s_cur.mi.locked };
         strlcpy(no.title, s_cur.t.title, sizeof no.title);
         td_post(TD_EVT_PLAYBACK_CANT, &no, sizeof no);
         close_track();

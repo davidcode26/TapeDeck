@@ -11,7 +11,7 @@
 
 *The app, in its App Store version. The songs and their covers were made with AI for these pictures; the radio stations are real ones.*
 
-![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Only the app listens to songs to find them by mood, style and instrument, finds their sections, and knows the song playing in the room without the internet. It shares one library between your devices. The board does those partly: it can use what the app found out, and sharing isn't tried on it yet. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
+![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Only the app listens to songs to find them by mood, style and instrument, finds their sections, and knows the song playing in the room without the internet. Your devices share what they know of your songs (tags, plays and lists) over your own Wi-Fi; the songs themselves aren't copied, but can be streamed from one to the other. The board does those partly: it can use what the app found out, and sharing isn't tried on it yet. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
 
 ## Two versions
 
@@ -30,10 +30,10 @@ This is what the App Store version does. Internet radio, and lyrics for the song
 
 | | |
 |---|---|
-| **Your own files** | MP3, AAC, Apple Lossless, FLAC, Opus, Ogg Vorbis, WAV and AIFF, brought in from the Files app, a cloud drive or the Mac's Finder. Songs, albums and artists, with a large cover under a song's or an album's **ⓘ** |
+| **Your own files** | MP3, AAC, Apple Lossless, FLAC, Opus, Ogg Vorbis, WMA (not copy protected), WAV and AIFF, brought in from the Files app, a cloud drive or the Mac's Finder. Songs, albums and artists, with a large cover under a song's or an album's **ⓘ** |
 | **Finds music by its sound** | An AI on your device listens to each song once. Then you can filter by mood, instrument, voice, style and tempo, besides artist, album, genre, year and the rest. The best matches come first, and filters can be saved |
 | **Sections of a song** | It hears where a song changes and which sections are alike: A, B, A'. Play from any of them, or look for others that sound **similar** |
-| **Internet radio** | Under **FILTER**, **Radio**: stations by location, genre and name, the most popular ones, and your favorites |
+| **Internet radio** | Under **FILTER**, **Radio**: stations by location, genre and name, the most popular ones, and your favorites always at the top |
 | **What is playing here?** | Tap the ear, and it recognizes the songs of your library in the room, by their sound and without the internet |
 | **Lyrics in time** | Those in your files or in an `.lrc` file beside them, for what the app plays and for what the ear hears |
 | **Soundscapes** | Surf, rain and more, made as they play, from a small text file |
@@ -56,8 +56,8 @@ The firmware has run on this board since the end of December 2026. It works, and
 | It does | |
 |---|---|
 | **The library** | Your songs from the stick, with covers. Filters by artist, album, genre, year and the rest; by sound, too, for songs that the app of the same [group](#the-app) has listened to. Best matches first |
-| **Playing** | MP3, AAC, Apple Lossless, Opus, Ogg Vorbis, FLAC, WAV and AIFF, through the board's speaker or a Bluetooth speaker. Lyrics that are in the files or beside them, in time with the song |
-| **Internet radio** | Under **FILTER**, **Radio**: by location, genre and name, the most popular ones, and your favorites. MP3 and AAC stations |
+| **Playing** | MP3, AAC, Apple Lossless, Opus, Ogg Vorbis, WMA (not copy protected), FLAC, WAV and AIFF, through the board's speaker or a Bluetooth speaker. Lyrics that are in the files or beside them, in time with the song |
+| **Internet radio** | Under **FILTER**, **Radio**: by location, genre and name, the most popular ones, and your favorites always at the top. MP3 and AAC stations |
 | **Recording from a phone** | The deck is a Bluetooth speaker to the phone. It writes each song as it arrives, as a file with title, artist and cover, and plays it on its speaker meanwhile |
 | **Songs over the web page** | From the computer to the stick, whole folders too, and back |
 | **Wi-Fi** | It makes a network of its own until it knows yours, so it can be set up from a phone |
@@ -235,11 +235,12 @@ Tape Deck builds on:
 | [esp_audio_codec](https://components.espressif.com/components/espressif/esp_audio_codec) | AAC, SBC and Opus encoders/decoders, and those for MP3, Apple Lossless and Vorbis | Espressif Modified MIT: prebuilt libraries, use only with Espressif chips |
 | [esp_muxer](https://components.espressif.com/components/espressif/esp_muxer) | Component dependency | Espressif Modified MIT |
 | [Opus](https://opus-codec.org) | Its encoder and decoder in the Mac and iPhone apps | BSD-3-Clause |
+| [FFmpeg](https://ffmpeg.org) 8.1.4 | Its WMA decoder, changed: [`components/wma`](components/wma/README.md) | LGPL-2.1-or-later |
 | [LVGL](https://lvgl.io) | User interface | MIT |
 | [ESP32-S31-Korvo-1 BSP](https://components.espressif.com/components/espressif/esp32_s31_korvo_1), [esp_codec_dev](https://components.espressif.com/components/espressif/esp_codec_dev) | Display, touch, SD, buttons, LED, audio codec | Apache-2.0 |
 | [esp_lcd_touch_gt911](https://components.espressif.com/components/espressif/esp_lcd_touch_gt911) | Touch on the Waveshare board | Apache-2.0 |
 | [waveshare_boards](https://github.com/waveshareteam/waveshare_boards) | Pin map and LCD timings for the Waveshare board (not a dependency) | Apache-2.0 |
 
-With one exception, none of these are stored in this repository: `tools/bt_patch/files/libbredr_app.a` is Espressif's Bluetooth controller library for the ESP32-S31 in the version they
+With two exceptions, none of these are stored in this repository. The WMA decoder is in `components/wma`, under its own license, and `tools/bt_patch/files/libbredr_app.a` is Espressif's Bluetooth controller library for the ESP32-S31 in the version they
 repaired (Apache-2.0), until an ESP-IDF comes with it. The ESP-IDF component manager downloads the others at
 build time (versions are pinned in `dependencies.lock`), and each keeps its own license.

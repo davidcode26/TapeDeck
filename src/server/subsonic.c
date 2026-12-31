@@ -297,6 +297,7 @@ sub_file_t sub_file_kind(const uint8_t *p, size_t n)
         return n >= 22 && !memcmp(p + 12, "fmt ", 4) && p[20] == 0x55 && !p[21] ? SUB_FILE_MP3 : SUB_FILE_WAV;
     if (!memcmp(p, "RF64", 4)) return SUB_FILE_WAV;
     if (!memcmp(p, "FORM", 4) && !memcmp(p + 8, "AIF", 3)) return SUB_FILE_AIFF;
+    if (!memcmp(p, "\x30\x26\xB2\x75\x8E\x66\xCF\x11", 8)) return SUB_FILE_WMA;
     if (!memcmp(p, "OggS", 4)) return n >= 36 && !memcmp(p + 28, "OpusHead", 8) ? SUB_FILE_OPUS : n >= 35 && !memcmp(p + 28, "\1vorbis", 7) ? SUB_FILE_VORBIS : SUB_FILE_ODD;
     if (p[0] == 0xFF && p[1] == 0xD8 && p[2] == 0xFF) return SUB_FILE_JPEG;
     size_t i = !memcmp(p, "\xEF\xBB\xBF", 3) ? 3 : 0;
@@ -306,13 +307,13 @@ sub_file_t sub_file_kind(const uint8_t *p, size_t n)
 
 const char *sub_file_ext(sub_file_t k)
 {
-    static const char *const e[] = { [SUB_FILE_MP3] = "mp3", [SUB_FILE_M4A] = "m4a", [SUB_FILE_OPUS] = "opus", [SUB_FILE_VORBIS] = "ogg", [SUB_FILE_FLAC] = "flac", [SUB_FILE_WAV] = "wav", [SUB_FILE_AIFF] = "aiff" };
+    static const char *const e[] = { [SUB_FILE_MP3] = "mp3", [SUB_FILE_M4A] = "m4a", [SUB_FILE_OPUS] = "opus", [SUB_FILE_VORBIS] = "ogg", [SUB_FILE_FLAC] = "flac", [SUB_FILE_WAV] = "wav", [SUB_FILE_AIFF] = "aiff", [SUB_FILE_WMA] = "wma" };
     return (size_t)k < sizeof e / sizeof *e && e[k] ? e[k] : "";
 }
 
 bool sub_playable(const char *suffix)
 {
-    static const char *const k[] = { "mp3", "m4a", "mp4", "opus", "ogg", "flac", "wav", "aif", "aiff", "aifc" };
+    static const char *const k[] = { "mp3", "m4a", "mp4", "opus", "ogg", "flac", "wav", "aif", "aiff", "aifc", "wma" };
     for (size_t i = 0; i < sizeof k / sizeof *k; i++) if (!strcasecmp(suffix, k[i])) return true;
     return !suffix[0];                       /* it doesn't say */
 }

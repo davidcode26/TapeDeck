@@ -276,7 +276,7 @@ static void build_ask(void)
 }
 
 /* ---- new firmware ---- */
-#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* nor on the boards: one has to be set up over USB anyway */
+#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* nor on boards without https */
 static void on_update(lv_event_t *e)
 {
     (void)e;
@@ -500,7 +500,7 @@ lv_obj_t *ui_settings_create(void)
     dymo(s.list, y, "ABOUT"); y += HEAD;
     s.about = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
     y += 112;
-#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* the store brings its own updates; the boards get theirs over USB */
+#if !defined(TD_STORE) && !defined(TD_NO_UPDATE)      /* the store brings its own updates; boards without https get theirs over USB */
     s.up_btn = frame_button(y, on_update, &s.up_l);
     s.up_say = txt(s.list, 24, y + 60, 432, &lv_font_montserrat_20, C_AMBER, "");
     lv_obj_set_style_text_align(s.up_say, LV_TEXT_ALIGN_CENTER, 0);

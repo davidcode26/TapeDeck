@@ -269,7 +269,7 @@ void bt_avrc_play_set_status(td_play_state_t st, uint32_t ms) { (void)st; (void)
 void bt_avrc_play_set_art(const uint8_t *j, size_t n, uint32_t id) { (void)j; (void)n; (void)id; }
 void bt_avrc_play_set_art_path(const char *p) { (void)p; }
 void vu_feed(const int16_t *p, size_t n, uint8_t ch, uint32_t rate, uint32_t in) { (void)p; (void)n; (void)ch; (void)rate; (void)in; }
-void vu_feed_aac(const uint8_t *a, size_t n, uint32_t rate, uint8_t ch, uint32_t in, vu_pcm_t *p) { (void)a; (void)n; (void)rate; (void)ch; (void)in; if (p) memset(p, 0, sizeof *p); }
+void vu_feed_aac(const uint8_t *a, size_t n, uint32_t rate, uint8_t ch, uint32_t in, void (*to)(const int16_t *, size_t, uint8_t, uint32_t)) { (void)a; (void)n; (void)rate; (void)ch; (void)in; (void)to; }
 void vu_reset(void) { }
 void vu_sooner(uint32_t ms) { (void)ms; }
 #ifndef STREAMS                              /* test_stream.c has the real one */
