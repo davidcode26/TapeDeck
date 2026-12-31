@@ -268,6 +268,19 @@ int main(int argc, char **argv)
     history_on_played(NULL);
     CHECK(history_clear() && !history_range(&y0, &m0, &y1, &m1));
 
+    /* lines of every length, those too that just fill a buffer */
+    hist_test_now = at(2026, 12, 5, 9, 0);
+    for (int k = 1; k <= 300; k++) {
+        char t[301];
+        memset(t, 'a' + k % 26, (size_t)k); t[k] = 0;
+        pass(400);
+        history_recorded(t, "A", "B", "/x.m4a", 200000, 0);
+    }
+    CHECK(history_month(2026, 12, &m) && m.n == 300);
+    for (uint32_t i = 0; i < m.n; i++) CHECK(strlen(history_text(&m, i, HIST_TITLE)) == i + 1 && !strcmp(history_text(&m, i, HIST_PATH), "/x.m4a") && !strcmp(history_text(&m, i, HIST_MS), "200000"));
+    history_month_free(&m);
+    CHECK(history_clear());
+
     CHECK(hist_weekday(2026, 12, 22) == 2 && hist_weekday(2024, 2, 29) == 4 && hist_days_in(2100, 2) == 28);
     puts("test_history OK");
     return 0;

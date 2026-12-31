@@ -89,10 +89,11 @@ static uint32_t order_of(int y, int m, int d, uint32_t at)
 }
 
 /* ---- writing --------------------------------------------------------------------------------- */
-static void put_field(FILE *f, const char *s)
+static char *put_field(char *w, const char *s)
 {
-    fputc('\t', f);
-    for (; *s; s++) fputc((uint8_t)*s < ' ' ? ' ' : *s, f);
+    *w++ = '\t';
+    for (; *s; s++) *w++ = (uint8_t)*s < ' ' ? ' ' : *s;
+    return w;
 }
 
 /* for appending; a line torn off by a power cut is closed first, so it can't swallow the next one */
@@ -134,27 +135,22 @@ static void add(int kind, uint32_t up, uint32_t secs, const char *title, const c
     char track[SONG_ID_TEXT] = "", file[FILE_ID_TEXT] = "";
     const hist_ids_fn ids = s_ids;
     if (ids && *path) ids(path, track, file);
-    char *rest = NULL;
-    size_t len;
-    FILE *b = open_memstream(&rest, &len);
-    if (!b) return;
     size_t r = strlen(s_root);
     if (!strncmp(path, s_root, r) && path[r] == '/') path += r + 1;
-    fprintf(b, "\t%s\t%u", kind == HIST_RECORDED ? "recorded" : kind == HIST_HEARD ? "played" : kind == HIST_ADDED ? "added" : "played+recorded", (unsigned)secs);
-    put_field(b, title);
-    put_field(b, artist);
-    put_field(b, album);
-    put_field(b, path);
-    put_field(b, of);
-    put_field(b, track);
-    put_field(b, file);
-    fprintf(b, "\t%u", (unsigned)dur);
-    if (fclose(b) == 0 && rest) {
-        time_t t = now();
-        if (t >= EPOCH_2025) t -= uptime() - up;
-        write_line(t, up, rest);
-        s_own++, s_gen++;
-    }
+    /* Not with open_memstream: ESP-IDF's (6.1) writes the 0 at the end behind its buffer when the text just fills it, at 128, 192,
+     * 288... characters, and the deck crashed at some later malloc or free. */
+    const char *const texts[] = { title, artist, album, path, of, track, file };
+    size_t most = 64;                       /* the kind, both numbers, their tabs and the 0 */
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) most += 1 + strlen(texts[i]);
+    char *rest = malloc(most);
+    if (!rest) return;
+    char *w = rest + snprintf(rest, most, "\t%s\t%u", kind == HIST_RECORDED ? "recorded" : kind == HIST_HEARD ? "played" : kind == HIST_ADDED ? "added" : "played+recorded", (unsigned)secs);
+    for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) w = put_field(w, texts[i]);
+    snprintf(w, most - (size_t)(w - rest), "\t%u", (unsigned)dur);
+    time_t t = now();
+    if (t >= EPOCH_2025) t -= uptime() - up;
+    write_line(t, up, rest);
+    s_own++, s_gen++;
     free(rest);
 }
 

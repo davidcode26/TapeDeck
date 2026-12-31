@@ -320,6 +320,13 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - **With another version of the library** look at `test/emulator` first: its test "aac room" plays that tone, and fails if the two functions are no longer used or no longer mean the same.
 - **State.** Tested in the emulator with the recordings, not yet heard on the board.
 
+### Restarts between two songs: a fault in the C library
+- While recording from a phone the deck restarted twice, after 34 and 53 minutes, each time as one song ended and the next began.
+- ESP-IDF 6.1's `open_memstream` writes the 0 at the end of its text one byte behind its buffer when the text just fills it: at 128, 192, 288, 432... characters. The listening history made its lines with it, and the line of the song before the second restart was 192 long. The first restart fits, but its log can't prove it.
+- The history now fills a buffer of its own (`src/lib/history.c`). Nothing else in Tape Deck used that function.
+- Found with `CONFIG_HEAP_POISONING_LIGHT`, which names the damaged block, and the ELF file of the very build that ran: keep one for each flash.
+- Not yet confirmed by a long recording with the fix.
+
 ### Stutter while scrolling: found and fixed
 
 On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling, 50 to 100 ms late each time. Not so on a Bluetooth speaker.
@@ -348,6 +355,7 @@ On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling
 - Bluetooth: more than one speaker. Everything above is from one.
 - Recording from the iPad: with the music started 40 s after connecting; then a report to Espressif with the logs, without anything personal in them.
 - The volume slider moving the iPhone's: tried on the board.
+- `open_memstream`: a long recording with the fix, then the fault reported to Espressif.
 - ESP-IDF 6.1.2, once it is out: the repaired Bluetooth library from Espressif itself, in place of the one in `tools/bt_patch/files`.
 - Which of the switched-off parts come back once there is memory for them.
 - Scrolling asks for memory 450 to 900 times per 200 to 300 ms, from PSRAM: rows kept and refilled instead.
