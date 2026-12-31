@@ -1,4 +1,4 @@
-/* Espressif's codec library on the Mac's own codecs: AAC, ALAC and MP3; and on libopus and libvorbis. SBC isn't among them, and only Bluetooth needs it. */
+/* Espressif's codec library for the apps: AAC, ALAC and MP3 with Apple's own codecs (Android has them elsewhere), Opus and Vorbis with libopus and libvorbis. SBC isn't among them, and only Bluetooth needs it. */
 #include "chip.h"
 #include "decoder/impl/esp_aac_dec.h"
 #include "decoder/impl/esp_alac_dec.h"
@@ -9,11 +9,14 @@
 #include "encoder/impl/esp_aac_enc.h"
 #include "encoder/impl/esp_opus_enc.h"
 #include "encoder/impl/esp_sbc_enc.h"
+#ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
+#endif
 #include <math.h>
 #include <opus.h>
 #include <vorbis/codec.h>
 
+#ifdef __APPLE__
 #define NO_MORE 1                                       /* from the callback: the rest comes with the next call */
 
 typedef struct {
@@ -169,6 +172,7 @@ esp_audio_err_t esp_alac_dec_decode(void *h, esp_audio_dec_in_raw_t *in, esp_aud
 }
 esp_audio_err_t esp_alac_dec_reset(void *h) { return co_reset(h); }
 esp_audio_err_t esp_alac_dec_close(void *h) { return co_close(h); }
+#endif
 
 /* ---- Vorbis ---- libvorbis: iOS has no decoder for it, only the Mac has */
 typedef struct { vorbis_info i; vorbis_dsp_state d; vorbis_block b; bool runs; } vo_t;
@@ -267,6 +271,7 @@ esp_audio_err_t esp_opus_dec_reset(void *h) { op_t *o = h; opus_decoder_ctl(o->d
 esp_audio_err_t esp_opus_dec_close(void *h) { op_close(h); return ESP_AUDIO_ERR_OK; }
 
 /* ---- encoding ---- */
+#ifdef __APPLE__
 static OSStatus some_pcm(AudioConverterRef c, UInt32 *n, AudioBufferList *b, AudioStreamPacketDescription **d, void *arg)
 {
     (void)c; (void)d;
@@ -303,6 +308,7 @@ static esp_audio_err_t enc_run(co_t *o, esp_audio_enc_in_frame_t *in, esp_audio_
     return ESP_AUDIO_ERR_OK;
 }
 static esp_audio_err_t enc_size(co_t *o, int *in, int *out) { *in = (int)(o->frames * 2 * o->ch); *out = 768 * o->ch; return ESP_AUDIO_ERR_OK; }
+#endif
 
 esp_audio_err_t esp_opus_enc_open(void *cfg, uint32_t sz, void **h)
 {
@@ -340,6 +346,7 @@ esp_audio_err_t esp_opus_enc_get_frame_size(void *h, int *in, int *out) { const 
 esp_audio_err_t esp_opus_enc_get_info(void *h, esp_audio_enc_info_t *i) { op_t *o = h; i->codec_spec_info = o->head; i->spec_info_len = sizeof o->head; return ESP_AUDIO_ERR_OK; }
 void esp_opus_enc_close(void *h) { op_close(h); }
 
+#ifdef __APPLE__
 esp_audio_err_t esp_aac_enc_open(void *cfg, uint32_t sz, void **h)
 {
     (void)sz;
@@ -349,6 +356,7 @@ esp_audio_err_t esp_aac_enc_open(void *cfg, uint32_t sz, void **h)
 esp_audio_err_t esp_aac_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o) { return enc_run(h, i, o); }
 esp_audio_err_t esp_aac_enc_get_frame_size(void *h, int *in, int *out) { return enc_size(h, in, out); }
 void esp_aac_enc_close(void *h) { co_close(h); }
+#endif
 
 /* ---- SBC ---- */
 esp_audio_err_t esp_sbc_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = NULL; return ESP_AUDIO_ERR_NOT_SUPPORT; }

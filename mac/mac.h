@@ -43,7 +43,10 @@ mac_link_t mac_link(bool in, int i);                    /* how one of those list
 void   mac_bluetooth_settings(void);                    /* main.m: macOS's own, to connect a speaker or a headset */
 
 long   mac_deck_zone(long otherwise);
-bool   mac_zone_id(char id[40]);                       /* zone.m: the Mac's time zone, if the deck knows it or one like it */
+bool   mac_zone_id(char id[40]);                       /* zone.c: the Mac's time zone, if the deck knows it or one like it */
+extern long mac_zone;                                  /* s east of Greenwich */
+void   mac_zone_is(const char *id);                    /* zone.m, or ../android/zone.c, has found out; NULL: none the deck knows */
+void   mac_zone_told(void);                            /* and the deck runs: it goes by it if it is another than the last time */
 void   mac_zone_start(void);                           /* first of all */
 void   mac_zone_look(void);                            /* the system's may have changed: on the main thread, once the deck runs */
 

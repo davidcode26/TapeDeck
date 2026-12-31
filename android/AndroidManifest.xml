@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- package, versions and SDKs: build.sh -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.tapedeck.android">
+    <application android:label="Tape Deck" android:icon="@mipmap/icon" android:theme="@style/Deck" android:hasFragileUserData="true"
+        android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="audio">
+        <!-- One window, which stays through every turn: the deck draws itself anew -->
+        <activity android:name="tapedeck.Deck" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorPortrait"
+            android:windowSoftInputMode="adjustResize|stateHidden" android:enableOnBackInvokedCallback="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection|colorMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

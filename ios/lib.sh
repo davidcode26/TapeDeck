@@ -25,7 +25,7 @@ VB := $VORBIS
 OG := $OGG
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := chip.c board.c sound.c codecs.c net.c bonjour.c no_bluetooth.c scan.m near.m zone.m remote.m vocals.m hearing.m
+MAC := chip.c board.c sound.c codecs.c net.c bonjour.c no_bluetooth.c scan.m near.m zone.m zone.c remote.m vocals.m hearing.m
 IOS := \$(notdir \$(wildcard $IOS/*.c $IOS/*.m))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 F := -g -O2 -target $FOR -isysroot $(xcrun --sdk "$SDK" --show-sdk-path)

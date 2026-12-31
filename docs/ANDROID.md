@@ -1,12 +1,14 @@
 # Tape Deck for Android: a plan
 
-*Step 0 is done; there is no app yet. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
+*Steps 0 and 1 are done: the app opens, and its screens work; it has no sound yet. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
 
-**The goal:** an Android phone or tablet does what the iPhone app does, from the same code. It is the full app, with the deck, recording and music servers. As on the iPhone, `TD_STORE` makes the smaller one for the store (§7).
+**The goal:** the features of the iPhone app that is in the App Store, on Android phones and tablets, from the same code: the library with its search and filters, the player, internet radio, the ear, the group. No deck, no recording, no music servers and no looking for lyrics; `TD_STORE` leaves them out.
+
+**The same features, not the same app:** the screens come from the ESP32's code, so they are nearly the same everywhere. What belongs to the phone's system is done Android's way: Back, the media notification, sharing, shortcuts, voice.
 
 **In short**
 
-- It becomes a third app in this repository, `android/`, beside `mac/` and `ios/`. The library, search, player, radio, sync and all screens are the C code there is.
+- It becomes a third app in this repository, `android/`, beside `mac/` and `ios/`. The library, search, player, radio, sync and their screens are the C code there is.
 - What has to be written is what the iPhone's own 26 or so files do: the display, sound, files, codecs, network and the phone's own features.
 - **Two things can fail, so they come early:** the AI that listens to songs has to give the same answers as on Apple's devices (step 5), and sound mustn't skip on slower phones (step 2).
 - **One thing can't be had the same way:** taking the singing out of a song uses Apple's voice isolation (§5).
@@ -14,7 +16,7 @@
 ## 1. How it is put together
 
 ```
-Kotlin   the window, permissions, the service that plays on, notifications, Android Auto, import
+Java     the window, permissions, the service that plays on, notifications, Android Auto, import
   │ JNI
 C        android/*.c: display, sound, files, codecs, network      ← new; does what mac/*.c, *.m and ios/*.m do
 C        mac/chip.c: FreeRTOS and ESP-IDF on threads              ← shared, after small changes (§2)
@@ -22,7 +24,7 @@ C        src/ and components/                                     ← unchanged
 C        LVGL, Opus, Vorbis                                       ← unchanged
 ```
 
-- **As little Kotlin as possible.** It is there where Android has no way in from C.
+- **As little Java as possible.** It is there where Android has no way in from C. Java and not Kotlin, as `android/build.sh` then needs nothing but Android's own tools: no Gradle, no downloads.
 - **The screens are LVGL's,** drawn into the window as on the iPhone. The app looks like Tape Deck, not like other Android apps.
 - **Android 11 (API 30) and newer, 64-bit ARM.** From 11 on, C code can open songs in the phone's Music folder by their path, and Android can write JPEGs for us from C. The emulator on a Mac with Apple's chip runs the same 64-bit ARM code.
 - **Built for Android 16 (API 36),** which Google Play demands today. From API 37 on, talking to devices on the Wi-Fi needs one more permission, so the app has to ask for it once Play demands 37.
@@ -45,19 +47,19 @@ C        LVGL, Opus, Vorbis                                       ← unchanged
 
 ## 3. What has to be written
 
-Linked together, the shared code lacks 110 functions, and the parts below supply them: 35 for the codecs, 11 for the card, 9 for the Wi-Fi, 8 for https, 12 for boards nearby, and so on. The build also needs `-DGROUP_FIND` (MiniMDNS instead of Bonjour), `-fPIC`, and a small `ogg/config_types.h`.
+Linked together, the shared code lacks 110 functions, and the parts below supply them: 35 for the codecs, 11 for the card, 9 for the Wi-Fi, 8 for https, 12 for boards nearby, and so on. For those that aren't written yet, `android/later.c` has stand-ins that say no, and a speaker nobody hears.
 
 | Part | On the iPhone | On Android |
 |---|---|---|
-| Display, finger, rotation, keyboard | `ios/main.m` | A `SurfaceView` that `android/screen.c` draws into; Android's own keyboard |
+| Display, finger, rotation, keyboard | `ios/main.m` | **There:** `android/screen.c` and `Deck.java`. Back presses the page's own BACK or CLOSE, and in the library leaves the app |
 | Sound out and in | `mac/sound.c` | AAudio. It tells when headphones are pulled out; the stream is then opened again |
 | Calls, other apps' sound, volume, choice of output | `ios/devices.m` | Audio focus, `AudioManager` |
 | Playing on in the background, lock screen buttons, cover | `mac/remote.m` | A `mediaPlayback` service with a `MediaSession` |
-| Files | `ios/card.c` | `android/card.c`: real folders and paths, as on the iPhone (§4) |
+| Files | `ios/card.c` | **There:** `android/card.c`, with real folders and paths, as on the iPhone (§4) |
 | AAC, both ways | Apple's | Android's (`MediaCodec`); every phone has to have it |
 | MP3 | Apple's | Android's, too. If its delay gets in the way of songs without gaps, a small C decoder |
 | Apple Lossless | Apple's | **Not among Android's formats.** Apple's own decoder is open source (Apache 2.0) |
-| Opus, Vorbis, FLAC, WMA, WAV, AIFF | Ours | The same code |
+| Opus, Vorbis, FLAC, WMA, WAV, AIFF | Ours | **There:** the same code |
 | https | Apple's | mbedTLS, which the boards use; whether a certificate is good is left to Android |
 | Coming and going of the Wi-Fi | `mac/net.c` | `ConnectivityManager` |
 | Finding the group | Bonjour | MiniMDNS, as on the boards, and a lock that keeps the Wi-Fi listening |
@@ -68,7 +70,7 @@ The group's protocol has nothing of Apple's in it. An Android phone should be ab
 
 ## 4. Where the songs are
 
-**First as on the iPhone:** the app has its own folder, and songs are copied into it: single ones, whole folders, from cloud apps through Android's file picker, or shared from other apps. Everything then works unchanged: covers and `.lrc` files beside songs, changing tags, recordings, playlists.
+**First as on the iPhone:** the app has its own folder, and songs are copied into it: single ones, whole folders, from cloud apps through Android's file picker, or shared from other apps. Everything then works unchanged: covers and `.lrc` files beside songs, changing tags, playlists.
 
 - A long import goes on in the background through `WorkManager`, and picks up where it stopped.
 - **Uninstalling deletes that folder.** Android can offer to keep it (`hasFragileUserData`), and the app should say so once.
@@ -110,12 +112,12 @@ Each ends with something to try on a phone. The one after it isn't started befor
 | | Step | Done when |
 |---|---|---|
 | 0 | **Prepare:** §2's changes; Android's tools on the Mac. *Done* | All tests pass; boards and Apple apps behave as before |
-| 1 | **It opens:** C code built with the NDK, screens, finger, keyboard, rotation | You can go through all screens with the demo songs |
+| 1 | **It opens:** C code built with the NDK, screens, finger, keyboard, tablets. *Done:* `sh android/build.sh install` | You can go through all screens with the demo songs |
 | 2 | **It plays:** sound, all formats, background, lock screen, calls and headphones | An album without gaps plays for an hour with the phone locked, on a cheap phone too |
-| 3 | **Your songs:** import, share, recordings, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
-| 4 | **Radio and the group:** https, stations, music servers, joining by QR code, sync, streaming from each other | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
+| 3 | **Your songs:** import, share, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
+| 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
 | 5 | **The AI:** export, comparison, then sections, filters by mood, "similar" | The comparison of §5 is passed, or it is decided that Android doesn't share |
-| 6 | **The ear and the microphone:** recognizing songs, recording | Songs in the room are recognized about as often as by an iPhone beside it |
+| 6 | **The ear:** recognizing songs through the microphone | Songs in the room are recognized about as often as by an iPhone beside it |
 | 7 | **The rest of §6:** Android Auto, boards over Bluetooth, shortcuts | Each by itself |
 | 8 | **The store** | See below |
 
