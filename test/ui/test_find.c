@@ -8,6 +8,7 @@
 #include "songparts/record.h"
 #include "ui/ui_find.h"
 #include "ui/ui_icons.h"
+#include "ui/ui_parts.h"
 #include "src/core/lv_obj_private.h"
 #include "src/widgets/label/lv_label_private.h"
 #include <unistd.h>
@@ -339,6 +340,13 @@ int main(int n_, char **v_)
       ui_library_changed(); clear(); answers(); put_in("Duplicate"); shot("search_copies"); OK(sees("Duplicates") && sees("3 files") && sees("Opus  -  ") && sees("Compilations/") && sees("Again/") && !sees("card/"));
       for (int i = 0; i < 2; i++) { library_remove(to[i]); remove(to[i]); } ui_library_changed(); clear(); answers(); put_in("Duplicate"); shot("search_copies_none"); OK(sees("No song is here more than once")); free(t); }
 
+    /* ---- a song of another deck, which goes away: it keeps its color, and its antenna is crossed out */
+    { extern _Bool s_reach;
+      const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "Distant Tune", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
+      library_lend_begin(); NEED(library_serve(&lent, 1) == 1); library_lend_end(); ui_library_changed(); clear(); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "distant")); run(300); tap(435, s_h - 35); answers();
+      OK(sees("Distant Tune") && !sees(UP_NO_AIR)); s_reach = false; run(1300); shot("search_far"); OK(sees("Distant Tune") && sees(UP_NO_AIR));
+      s_reach = true; run(1300); OK(!sees(UP_NO_AIR)); library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); clear(); answers(); }
+
     /* ---- songs that come while one looks: on a phone the list takes them in by itself, at its top or once one is back in the app */
     { char p[3][300]; const uint32_t was = library_count();
       #define COMES(i, t) ({ lib_track_t *t_ = malloc(sizeof *t_); const uint32_t id_ = put("Came", t, "Aaron", t, "Soul", 20, false, "grey"); NEED(library_get(id_, t_)); snprintf(p[i], sizeof p[i], "%s", t_->path); free(t_); ui_library_changed(); })
@@ -348,6 +356,11 @@ int main(int n_, char **v_)
       for (int i = 0; i < 3; i++) swipe_by(-250); run(1500); lv_obj_t *o = seen("Record ", 1, true); NEED(o); char at[60]; snprintf(at, sizeof at, "%s", lv_label_get_text(o)); lv_area_t a1, a2; lv_obj_get_coords(o, &a1);
       COMES(2, "ZZZ three"); run(1000); answers(); o = seen(at, 0, true); NEED(o); lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1);   /* further down nothing moves */
       ui_find_back(); run(300); answers(); run(500); o = seen(at, 0, true); NEED(o); lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1);      /* nor when one is back: it keeps its place */
+      /* within headings that were opened: they are asked for again, too, before the place is there, and until then nobody knows how long they are */
+      clear(); answers(); add("Genre", NULL); add("Album", NULL); tap_heading("Soul"); answers(); tap_heading("Record 00"); answers(); for (int i = 0; i < 4; i++) swipe_by(-250); run(1500); answers();
+      o = seen("Record ", 1, true); NEED(o); snprintf(at, sizeof at, "%s", lv_label_get_text(o)); lv_obj_get_coords(o, &a1); shot("search_back_before");
+      ui_library_changed(); ui_find_back(); run(300); answers(); run(500); shot("search_back_within"); o = seen(at, 0, true); OK(o); if (o) { lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1); }
+      clear(); answers(); add("Album", NULL); answers();
       for (int i = 0; i < 12; i++) swipe_by(-250); run(1500); shot("search_came_end");
       for (int i = 0; i < 3; i++) { library_remove(p[i]); remove(p[i]); } ui_library_changed(); for (int i = 0; i < 20; i++) swipe_by(260); run(1500); answers(); OK(!sees("AAA one"));
       ui_find_follows = false; NEED(library_count() == was); }

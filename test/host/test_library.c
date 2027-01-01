@@ -504,7 +504,25 @@ int main(int argc, char **argv)
     id = library_find(b);
     CHECK(library_get(id, &t) && t.ours && !t.place[0]);
     CHECK(!library_label(b, "", "x", false) && !library_label("/nowhere.m4a", "a", "b", false));
+    /* what the shelves are made of: the same as long as no song comes, goes or is called something else. Being played is nothing to it */
+    uint64_t mark = library_mark();
+    library_played(b, "", "", "", 7000, 3);
+    CHECK(library_mark() == mark && library_scan(NULL) == 0 && library_mark() == mark);
     CHECK(library_label(b, "AAA Rehearsal", "Kitchen", false) && library_find(b) == id && library_count() == 5 && library_named(id));
+    CHECK(library_mark() != mark); mark = library_mark();
+    CHECK(library_label(b, "AAB Rehearsal", "Kitchen", false) && library_mark() != mark); mark = library_mark();      /* the title alone */
+    CHECK(library_label(b, "AAA Rehearsal", "Garden", false) && library_mark() != mark); mark = library_mark();
+    CHECK(library_label(b, "AAA Rehearsal", "Kitchen", false) && library_mark() == library_mark());
+    {
+        static lib_track_t far = { .path = LIB_LENT "x1", .title = "From afar", .artist = "Elsewhere", .album = "Far", .duration_ms = 1000 };
+        mark = library_mark();
+        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end();
+        const uint64_t with = library_mark(); CHECK(with != mark);
+        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end(); CHECK(library_mark() == with);      /* the same one again: a sync that brings nothing */
+        strcpy(far.title, "From near");
+        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end(); CHECK(library_mark() != with);
+        library_lend_begin(); library_lend_end(); CHECK(library_mark() != with && library_count() == 5);
+    }
     CHECK(library_get(id, &t) && !strcmp(t.title, "AAA Rehearsal") && !strcmp(library_text(id, LIB_PLACE), "Kitchen"));
     CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && library_count() == 5);
     CHECK(library_get(library_find(b), &t) && !strcmp(t.title, "AAA Rehearsal") && !strcmp(t.place, "Kitchen") && t.ours);

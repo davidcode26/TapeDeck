@@ -35,7 +35,7 @@ NOTHING(board_sd_space)
 NOTHING(library_files)
 __attribute__((weak)) intptr_t library_get(void); intptr_t library_get(void) { return 0; }      /* test_case.c has its own */
 NOTHING(library_lent)
-NOTHING(decks_reach)
+_Bool decks_reach(uint32_t id); _Bool decks_reach(uint32_t id) { (void)id; return 1; }
 NOTHING(decks_song)
 __attribute__((weak)) const char *library_path(uint32_t id, char *out); const char *library_path(uint32_t id, char *out) { (void)id; *out = 0; return out; }
 NOTHING(media_lyrics)

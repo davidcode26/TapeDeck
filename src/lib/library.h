@@ -162,6 +162,7 @@ typedef struct {
  * title, and keeps the order of `within`. Free with library_shelf_free. */
 bool     library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out);
 bool     library_shelf_shown(lib_by_t by, lib_shelf_t *out);      /* of what library_show says, each song once */
+uint64_t library_mark(void);                                      /* made of what such shelves are made of: as long as it is the same, they are. Plays aren't in it */
 void     library_shelf_free(lib_shelf_t *s);
 /* The songs of item i: a pointer into s->ids, count in *n. */
 const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n);

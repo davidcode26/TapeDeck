@@ -3,7 +3,7 @@
 # sh android/build.sh install: also puts it on the phone that is plugged in (USB debugging on), or in the emulator that runs, and opens it;
 # with several of them, SERIAL=... says which (adb devices). What is on it already stays.
 # Needs Android's command line tools, with platforms;android-36, build-tools;36.1.0 and an NDK from 28 on ($ANDROID_HOME), a JDK from 17 on
-# ($JAVA_HOME), and tools/libs/fetch.py run once. No Gradle: nothing is downloaded here.
+# ($JAVA_HOME), and tools/libs/fetch.py run once. AGAIN=1: for measuring, see test/again.c, NIGHT=1: listens to all songs of the phone over and over and keeps nothing; give either a CACHE of its own. No Gradle: nothing is downloaded here.
 set -eu
 AND=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$AND/.." && pwd)
@@ -27,6 +27,13 @@ mkdir -p "$OUT/chip/ogg"
 printf '#pragma once\n#include <stdint.h>\ntypedef int16_t ogg_int16_t;\ntypedef uint16_t ogg_uint16_t;\ntypedef int32_t ogg_int32_t;\ntypedef uint32_t ogg_uint32_t;\ntypedef int64_t ogg_int64_t;\ntypedef uint64_t ogg_uint64_t;\n' > "$OUT/chip/ogg/config_types.new"
 cmp -s "$OUT/chip/ogg/config_types.new" "$OUT/chip/ogg/config_types.h" || mv "$OUT/chip/ogg/config_types.new" "$OUT/chip/ogg/config_types.h"
 
+# the model that hears what songs sound like: not in the repository. Without it the app is built without the listening
+HEARS= EAR=$ROOT/components/songparts/model/ear.bin MODEL=$ROOT/models/Ear8.mlpackage
+if [ -d "$MODEL" ] && [ -f "$EAR" ]; then
+  HEARS=1
+  [ "$CACHE/ear8.net" -nt "$MODEL" ] || python3 "$ROOT/components/songparts/tools/make_net.py" "$MODEL" "$CACHE/ear8.net"
+fi
+
 cat > "$OUT/Makefile.new" <<EOF
 S := $ROOT/src
 P := $ROOT/components
@@ -38,14 +45,14 @@ VB := $VORBIS
 OG := $OGG
 SRC := \$(filter-out %/lv_mem_psram.c \$(S)/audio/usb_client.c \$(S)/audio/usb_mic.c \$(S)/audio/usb_spk.c \$(S)/bt/bt_core.c \$(S)/bt/bt_sink.c \$(S)/bt/bt_source.c \
        \$(S)/bt/bt_mic.c \$(S)/bt/bt_avrc_play.c,\$(shell find \$(S) -name '*.c' -not -path '*/board/*'))
-MAC := chip.c board.c codecs.c zone.c no_bluetooth.c
+MAC := chip.c board.c codecs.c net.c zone.c no_bluetooth.c
 AND := \$(notdir \$(wildcard $AND/*.c))
 LVSRC := \$(shell find \$(LV)/src -name '*.c')
 CC := $CLANG --target=aarch64-linux-android30 -g -O2 -fPIC
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 \
         -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
 # TD_STORE: the library alone, without the deck's screen, recording and music servers, as the iPhone's app for the App Store
-APP := -DTD_STORE -DTD_RADIO_FIND -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DGROUP_FIND -DMAC_NAME='"the phone"' -DAPP_KIND='"Android"' -DTD_NET='"This phone"' \
+APP := ${HEARS:+-DTD_HEARING }${AGAIN:+-DTD_HEAR_AGAIN -DSONGPARTS_WAYS }${NIGHT:+-DTD_HEAR_ALL }-DTD_STORE -DTD_RADIO_FIND -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DGROUP_FIND -DMAC_NAME='"the phone"' -DAPP_KIND='"Android"' -DTD_NET='"This phone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' -DSCREEN_OFF_MS=UINT32_MAX
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) \$(PARTS:%=-I\$(P)/%/include) -isystem \$(LV) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem \$(OP)/include -isystem \$(VB)/include -isystem \$(OG)/include
@@ -63,7 +70,7 @@ o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/app/app_controller.o: C += -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/ui/ui_find.o: C += -DTD_ON_A_PHONE
-o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page -DTD_IMPORT=and_import_folder -DTD_IMPORT_FILES=and_import_files -DTD_IMPORTING=and_importing
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page -DTD_IMPORT=and_import_folder -DTD_IMPORT_FILES=and_import_files -DTD_IMPORTING=and_importing -DTD_MUSIC=and_has_music -DTD_MUSIC_SET=and_music_ask
 o/op/%.o: \$(OP)/%.c Makefile
 	@mkdir -p \$(@D); \$(CC) -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@
 o/vb/ogg/%.o: \$(OG)/src/%.c Makefile
@@ -96,12 +103,13 @@ SONGS=$CACHE/songs
 [ -d "$SONGS" ] || python3 "$HERE/demo_songs.py" "$SONGS"
 cp -R "$SONGS" "$A/assets/Demo Songs"
 cp -R "$ROOT/docs/soundscapes" "$A/assets/Soundscapes"
+[ -z "$HEARS" ] || cp "$CACHE/ear8.net" "$EAR" "$A/assets/"
 "$TOOLS/aapt2" compile --dir "$AND/res" -o "$A/res.zip"
 VERSION=$(sed -nE 's/^#define TD_VERSION +"([^"]*)".*/\1/p' "$ROOT/src/app/version_stamp.h" 2>/dev/null | head -1)
 # more than before for each build of a later minute
 CODE=$(( ($(date +%s) - 1750000000) / 60 ))
 "$TOOLS/aapt2" link -o "$A/raw.apk" -I "$JAR" --manifest "$AND/AndroidManifest.xml" --rename-manifest-package "${APP_ID:-local.tapedeck.android}" --min-sdk-version 30 --target-sdk-version 36 \
-  --version-code "$CODE" --version-name "${VERSION:-1.0}" -A "$A/assets" -0 flac --debug-mode "$A/res.zip"
+  --version-code "$CODE" --version-name "${VERSION:-1.0}" -A "$A/assets" -0 flac -0 net -0 bin --debug-mode "$A/res.zip"
 (cd "$A" && zip -q -0 -r raw.apk lib && zip -q raw.apk classes.dex)
 "$TOOLS/zipalign" -f -P 16 4 "$A/raw.apk" "$A/aligned.apk"
 # signed with a key of this computer's, for one's own phones. A phone only takes a newer version that has the same key

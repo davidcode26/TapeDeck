@@ -93,6 +93,12 @@ public final class Import extends Service {
     /* Shared with Tape Deck, or opened with it: one song that is opened is played */
     static void sent(Intent i) {
         final String a = i.getAction();
+        final String said = Intent.ACTION_SEND.equals(a) ? i.getStringExtra(Intent.EXTRA_TEXT) : null;
+        if (said != null && !i.hasExtra(Intent.EXTRA_STREAM)) {                       // a link, perhaps with words around it
+            final java.util.regex.Matcher m = Pattern.compile("https?://\\S+").matcher(said);
+            if (m.find()) { final String link = m.group(); job(() -> new Run().link(link)); } else tell("There is no link to a song in that");
+            return;
+        }
         if (Intent.ACTION_VIEW.equals(a) || Intent.ACTION_SEND.equals(a) || Intent.ACTION_SEND_MULTIPLE.equals(a)) files(uris(i), Intent.ACTION_VIEW.equals(a));
     }
     @SuppressWarnings("deprecation")
@@ -153,7 +159,7 @@ public final class Import extends Service {
     }
 
     private static byte[] utf(String s) { return s.getBytes(StandardCharsets.UTF_8); }
-    private static void tell(String s) { Log.i(TAG, "import: " + s); note(utf(s)); }
+    static void tell(String s) { Log.i(TAG, "import: " + s); note(utf(s)); }
     private static String songs(int n) { return n == 1 ? "1 song" : n + " songs"; }
 
     /** One run through a folder, or through some files. On its own thread. */
@@ -231,6 +237,64 @@ public final class Import extends Service {
             } catch (Full e) { full = "The import stopped: the phone is full"; }
             took(got.toArray(new byte[0][]), uris.size(), play && uris.size() == 1);
             if (full != null) tell(full);
+        }
+        /* A link that another app shared: the song it leads to, if that needs no sign-in. Many cloud drives show a page, and give the file itself
+         * if they are asked so. As ios/sent.m */
+        void link(String link) {
+            tell("Fetching what the link leads to");
+            list(docs, "");                                                            // first: it clears away what an import left half done
+            String why;
+            try { why = fetch(link, false); } catch (Full e) { why = "The import stopped: the phone is full"; }
+            catch (IOException | RuntimeException e) { Log.w(TAG, "the link: " + e.getClass().getSimpleName()); why = "The link can't be reached"; }       // never the address: whoever has it has the song
+            if (why != null && !stop) tell(why);
+        }
+        private String fetch(String link, boolean again) throws IOException {
+            final java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(link).openConnection();
+            c.setConnectTimeout(15_000);
+            c.setReadTimeout(20_000);
+            try {
+                final int code = c.getResponseCode();
+                final String type = c.getContentType() == null ? "" : c.getContentType().split(";")[0].trim().toLowerCase(java.util.Locale.ROOT);
+                if (code != 200) return code == 401 || code == 403 ? "That link needs a sign-in" : "There is nothing at that link";
+                if (type.equals("text/html")) {
+                    if (again) return "That link leads to a page, not to a song";
+                    final Uri u = Uri.parse(link);
+                    final Uri.Builder b = u.buildUpon().clearQuery();
+                    for (String k : u.getQueryParameterNames()) if (!k.equals("dl") && !k.equals("download")) for (String v : u.getQueryParameters(k)) b.appendQueryParameter(k, v);
+                    return fetch(b.appendQueryParameter("dl", "1").appendQueryParameter("download", "1").build().toString(), true);
+                }
+                String name = android.webkit.URLUtil.guessFileName(c.getURL().toString(), c.getHeaderField("Content-Disposition"), type);
+                name = name(name);
+                if (kind(utf(name)) != SONG) { final String e = ending(type); if (e == null) return "That link leads to a page, not to a song"; name = (name.lastIndexOf('.') > 0 ? name.substring(0, name.lastIndexOf('.')) : name) + "." + e; }
+                final long size = c.getContentLengthLong();
+                if (docs.getUsableSpace() < Math.max(size, 0) + SPARE) throw new Full();
+                final String to = free(NEW, name);
+                final File f = new File(docs, to), part = new File(docs, NEW + "/.import-" + Long.toHexString(System.nanoTime()));
+                part.getParentFile().mkdirs();
+                long n = 0;
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+                    final byte[] b = new byte[256 << 10];
+                    for (int k; !stop && (k = in.read(b)) > 0; n += k) { out.write(b, 0, k); if (docs.getUsableSpace() < SPARE) throw new Full(); }
+                    if (stop || n == 0 || (size > 0 && n < size)) throw new IOException("it ended too soon");
+                } catch (IOException e) { part.delete(); throw e; }
+                final String is = same(part, n);
+                if (is != null) part.delete(); else if (!part.renameTo(f)) { part.delete(); return "There is no room for that song"; }
+                took(new byte[][] { utf(is != null ? is : to) }, 1, true);
+                return null;
+            } finally { c.disconnect(); }
+        }
+        private static String ending(String type) {
+            switch (type) {
+            case "audio/mpeg": case "audio/mp3": return "mp3";
+            case "audio/mp4": case "audio/x-m4a": case "audio/m4a": return "m4a";
+            case "audio/flac": case "audio/x-flac": return "flac";
+            case "audio/wav": case "audio/x-wav": case "audio/wave": case "audio/vnd.wave": return "wav";
+            case "audio/ogg": return "ogg";
+            case "audio/opus": return "opus";
+            case "audio/aiff": case "audio/x-aiff": return "aiff";
+            case "audio/x-ms-wma": return "wma";
+            default: return null;
+            }
         }
         /* Some apps give a song without its ending: then its type says what it is */
         private String typed(String name, Uri u) {

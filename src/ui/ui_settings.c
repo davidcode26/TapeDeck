@@ -180,6 +180,12 @@ static void backup_says(void)
 static void on_backup(lv_event_t *e) { (void)e; TD_BACKUP_SET(!TD_BACKUP()); backup_says(); }
 #endif
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
+#ifdef TD_MUSIC                             /* a device that has a folder of music of its own, and can play from there */
+bool TD_MUSIC(void);
+void TD_MUSIC_SET(bool on);
+static void music_says(lv_timer_t *t) { ui_label(lv_timer_get_user_data(t), TD_MUSIC() ? LV_SYMBOL_CLOSE "  LEAVE THE PHONE'S MUSIC OUT" : LV_SYMBOL_AUDIO "  PLAY THE PHONE'S MUSIC"); }
+static void on_music(lv_event_t *e) { (void)e; TD_MUSIC_SET(!TD_MUSIC()); }
+#endif
 #ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
 void TD_IMPORT(void);
 bool TD_IMPORTING(void);
@@ -378,7 +384,16 @@ static void doing(lv_timer_t *t)
 #endif
     if (known && done >= all) {
         uint32_t heard = 0, of = 0;
-        if (listener_count(&heard, &of)) { what = "Listening to how your songs sound (CLAP)"; done = heard; all = of; }
+        if (listener_count(&heard, &of)) {
+            static char with[120];
+            const uint32_t min = (listener_eta() + 59) / 60;
+            what = "Listening to how your songs sound (CLAP)"; done = heard; all = of;
+            if (min && done < all) {                         /* it only goes on while the device is plugged in */
+                const uint32_t n = min < 90 ? min : min < 48 * 60 ? (min + 30) / 60 : (min + 12 * 60) / (24 * 60);
+                snprintf(with, sizeof with, "%s\nAbout %u %s%s left, plugged in", what, (unsigned)n, min < 90 ? "minute" : min < 48 * 60 ? "hour" : "day", n == 1 ? "" : "s");
+                what = with;
+            }
+        }
     }
     if (!known || !all) { what = "Looking at your library"; done = 0; all = 1; }
     else if (done >= all) what = "All songs are done";
@@ -513,6 +528,14 @@ lv_obj_t *ui_settings_create(void)
     frame_button(y, on_forget_nets, &s.forget_l);
     s.forget_sure = false;
     ui_label(s.forget_l, LV_SYMBOL_TRASH "  FORGET WI-FI NETWORKS");
+    y += 66;
+#endif
+#ifdef TD_MUSIC
+    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Songs in the phone's Music folder can\nplay from there, without being copied");
+    y += 56;
+    lv_obj_t *mu_l;
+    frame_button(y, on_music, &mu_l);
+    music_says(lv_timer_create(music_says, 500, mu_l));
     y += 66;
 #endif
 #ifdef TD_IMPORT

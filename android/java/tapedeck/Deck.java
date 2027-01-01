@@ -1,18 +1,25 @@
 package tapedeck;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.graphics.Insets;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Choreographer;
@@ -40,6 +47,7 @@ public final class Deck extends Activity {
     static { System.loadLibrary("tapedeck"); }
 
     static native void open(String home, String docs, boolean fresh, String zone, int[] minutes, long t);
+    static native void folder(String dir);                         // the phone's Music folder, to play from; null: not
     static native void zone(String zone, int[] minutes, long t);
     static native void size(int w, int h, int left, int top, int right, int bottom, int keys, boolean big);
     static native void surface(Surface s);
@@ -69,25 +77,90 @@ public final class Deck extends Activity {
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         turned();
         if (b == null) came(getIntent());
-        if (!opened) { opened = true; Player.begin(getApplicationContext()); begin(getApplicationContext()); }
+        if (!opened) { opened = true; Player.begin(getApplicationContext()); Net.begin(getApplicationContext()); begin(getApplicationContext()); }
     }
     @Override protected void onDestroy() { if (on == this) on = null; super.onDestroy(); }
-    @Override protected void onStart() { super.onStart(); seen = true; if (ready) { away(false); lookAtZone(); } Choreographer.getInstance().postFrameCallback(screen); }
-    @Override protected void onStop() { super.onStop(); seen = false; if (ready) away(true); }
+    @Override protected void onStart() { super.onStart(); seen = true; if (ready) { away(false); lookAtZone(); } Hear.seen(true); Choreographer.getInstance().postFrameCallback(screen); }
+    @Override protected void onStop() { super.onStop(); seen = false; if (ready) away(true); Hear.seen(false); }
     @Override public void onBackPressed() { goBack(); }           // before Android 13
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); came(i); }
     /* what another app shared or opened: taken in once the deck is there */
     private static Intent waits;
     private static void came(Intent i) {
         if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;      // from the list of apps, it has been taken in already
-        if (ready) Import.sent(i); else waits = i;
+        if (!ready) { waits = i; return; }
+        if (i.getData() != null && "tapedeck".equals(i.getData().getScheme())) invite(i.getDataString(), 0); else Import.sent(i);
     }
+    /* A link to a group: it may come from anywhere, so only the user joins */
+    static native void sees(boolean camera);
+    static native boolean runs();
+    static native String invited(String link);
+    static native boolean grouped();
+    static native void join(String code);
+    private static void invite(String link, int tries) {
+        if (!runs()) { if (tries < 200) main.postDelayed(() -> invite(link, tries + 1), 100); return; }
+        final String code = invited(link);
+        if (code == null || on == null) return;
+        new AlertDialog.Builder(on, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Join this Tape Deck group?")
+            .setMessage(code + "\n\nIts Tape Decks will get this phone's listening history, and it gets theirs. Only join if the code is from one of yours."
+                + (grouped() ? " This phone leaves the group it is in." : ""))
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton("Join", (d, w) -> join(code)).show();
+    }
+    static void scan(int x) { main.post(() -> { if (on != null) on.startActivity(new Intent(on, Scan.class)); }); }
     @Override protected void onActivityResult(int what, int how, Intent i) {
         super.onActivityResult(what, how, i);
         if (how == RESULT_OK && i != null && what >= Import.WANTED) Import.picked(what - Import.WANTED, i);
     }
     static void pick(int what) { main.post(() -> { if (on != null) Import.pick(on, what); }); }
     private void goBack() { if (!ready || !back()) moveTaskToBack(true); }
+
+    /* ---- the phone's own Music folder ---- */
+    private static final String AUDIO = Build.VERSION.SDK_INT >= 33 ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
+    private static final int MAY_READ = 50;
+    private static boolean may(Context c) { return c.checkSelfPermission(AUDIO) == PackageManager.PERMISSION_GRANTED; }
+    private static android.content.SharedPreferences kept(Context c) { return c.getSharedPreferences("deck", Context.MODE_PRIVATE); }
+    static void music(int want) {
+        main.post(() -> {
+            if (on == null) return;
+            if (want != 0 && !may(on)) on.requestPermissions(new String[] { AUDIO }, MAY_READ); else musicIs(on, want != 0);
+        });
+    }
+    private static void musicIs(Context c, boolean yes) { kept(c).edit().putBoolean("music", yes).apply(); folder(yes ? phones() : null); }
+    @SuppressWarnings("deprecation")
+    private static String phones() { return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).getPath(); }
+    @Override public void onRequestPermissionsResult(int what, String[] asked, int[] said) {
+        if (what != MAY_READ || said.length == 0) return;             // none: put away without an answer
+        if (may(this)) musicIs(this, true); else Import.tell("Tape Deck may not read the phone's music: see its permissions in Android's settings");
+    }
+
+    /* ---- listening to what songs sound like: hearing.c ---- */
+    private static native void power(boolean plugged, boolean may);      // may: not hot, not saving power
+    private static native void assets(AssetManager a);
+    private static PowerManager warmth;
+    /* How near the phone is to slowing down much, 10 s from now, 1: there; 10 more if it slows down a little already. It doesn't say: -1, or -2. Called by screen.c, on any thread */
+    static float heat() {
+        if (warmth == null) return -1;
+        final boolean light = warmth.getCurrentThermalStatus() >= PowerManager.THERMAL_STATUS_LIGHT;
+        final float h = warmth.getThermalHeadroom(10);
+        return Float.isNaN(h) ? light ? -2 : -1 : Math.max(h, 0) + (light ? 10 : 0);
+    }
+    private static void hears(Context c) {
+        try { c.getAssets().openFd("ear8.net").close(); } catch (IOException e) { return; }      // built without the model
+        assets(c.getAssets());
+        final PowerManager p = warmth = c.getSystemService(PowerManager.class);
+        final BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context x, Intent i) { look(c, p); } };
+        final IntentFilter f = new IntentFilter(Intent.ACTION_POWER_CONNECTED);
+        f.addAction(Intent.ACTION_POWER_DISCONNECTED);
+        f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        c.registerReceiver(r, f);
+        p.addThermalStatusListener(s -> look(c, p));
+        look(c, p);
+        Hear.begin(c);
+    }
+    private static void look(Context c, PowerManager p) {
+        final Intent b = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        power(b != null && b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, !p.isPowerSaveMode() && p.getCurrentThermalStatus() <= PowerManager.THERMAL_STATUS_LIGHT);
+    }
 
     /* ---- start ---- */
     private static void begin(Context c) {
@@ -100,10 +173,13 @@ public final class Deck extends Activity {
             for (String d : new String[] { "Recordings", "Tapes" }) new File(docs, d).mkdirs();
             main.post(() -> {
                 final long t = System.currentTimeMillis() / 1000;
+                if (may(c) && kept(c).getBoolean("music", false)) folder(phones());
                 open(home.getPath(), docs.getPath(), fresh, TimeZone.getDefault().getID(), minutes(t), t);
                 ready = true;
                 Import.begin(c, docs);
-                if (waits != null) { Import.sent(waits); waits = null; }
+                sees(Scan.can(c));
+                hears(c);
+                if (waits != null) { final Intent i = waits; waits = null; came(i); }
                 if (on != null) { if (on.screen.shown != null) surface(on.screen.shown); away(!on.seen); on.screen.measure(); }
             });
         }, "first songs").start();
@@ -128,6 +204,8 @@ public final class Deck extends Activity {
     /* ---- called by screen.c, on any thread ---- */
     static void turn(int up) { main.post(() -> { upright = up != 0; if (on != null) on.turned(); }); }
     static void keys(int want) { main.post(() -> { keys = want; if (on != null) on.screen.keys(); }); }
+    static void air(int on) { Net.uses(on != 0); }
+    static void rests(int yes) { Net.rests(yes != 0); }
     static void page(int guide) {
         main.post(() -> {
             if (on == null) return;

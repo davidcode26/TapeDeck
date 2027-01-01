@@ -273,6 +273,7 @@ struct finder {
     uint32_t *same, *next, sames;                            /* albums of one name: the first by what is made of it, then the next one */
     col_t     col[COLS];
     uint32_t  clock;
+    uint64_t  mark;                                          /* library_mark, when it was opened */
     bool      old;
     bool    (*on)(void *ctx);
     void     *ctx;
@@ -294,6 +295,16 @@ void finder_close(finder_t *f)
     free(f->id); free(f->at); free(f->by_song); free(f->keys); free(f->artist); free(f->artist_of); free(f->album); free(f->album_of); free(f->on_album); free(f->row);
     free(f->genre_of); free(f->genre); free(f->plays); free(f->added); free(f->copies); free(f->names); free(f->named); free(f->same); free(f->next);
     free(f);
+}
+bool finder_again(finder_t *f)
+{
+    if (!f || f->old || (!f->heard && fits_count()) || library_mark() != f->mark) return false;
+    for (int i = 0; i < COLS; i++) col_drop(&f->col[i]);
+    sounds_look_done(f->sounds);                             /* others' may have come */
+    f->sounds = NULL;
+    free(f->plays); free(f->added);
+    f->plays = f->added = NULL;
+    return true;
 }
 static uint32_t slot(const finder_t *f, uint32_t id)         /* in at. ats: none */
 {
@@ -341,6 +352,7 @@ finder_t *finder_open(const char *root)
     finder_t *f = calloc(1, sizeof *f);
     if (!f) return NULL;
     snprintf(f->root, sizeof f->root, "%s", root);
+    f->mark = library_mark();                                /* first: what changes from here on makes another one */
     uint32_t *ids = (f->fits = fits_look()) ? fits_look_rows(f->fits, &f->rows) : NULL;      /* first: it takes the most for a moment */
     lib_shelf_t s = { 0 };
     bool ok = library_shelf_shown(LIB_BY_ARTIST, &s);

@@ -857,7 +857,7 @@ static void air_head(lv_obj_t *in, int32_t *y, int h, const char *name, const ch
     if (!info) return;
     lv_obj_t *f = flex(o, 12, HEAD_H - 2, FW - 16 - 24, 8);
     word(f, 34, h == AIR_H_NAME ? "Change..." : h == AIR_H_COUNTRY ? "Filter Locations by..." : h == AIR_H_STATE ? "Filter States by..." : "Filter Genres by...", false, on_air_head_key, (void *)(intptr_t)h);
-    word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_air_gone, (void *)(intptr_t)h);
+    remove_word(f, on_air_gone, (void *)(intptr_t)h);
 }
 static void air_favs_head(void)              /* a heading as those of the list, always there */
 {

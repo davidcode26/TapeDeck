@@ -311,6 +311,7 @@ static void find_art(const lib_track_t *t)
     bt_avrc_play_set_art_path(t ? t->path : "");           /* for the album's thumb.jpg */
     s_art_later = t && cover_find(t, &img, &len) != COVER_HERE;
     bt_avrc_play_set_art(img, len, t ? t->id : LIB_NONE);                 /* copies what it needs */
+    if (img && library_lent(t->id)) thumbs_offer(t->id, img, len);        /* the group may send it much later */
     if (img) {
         td_cover_art_t a = { .jpeg = img, .len = len, .is_thumbnail = false };
         if (td_post(TD_EVT_PLAYBACK_ART, &a, sizeof a) != ESP_OK) free(img);   /* receiver owns it */

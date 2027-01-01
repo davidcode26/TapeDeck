@@ -1,5 +1,5 @@
-/* The board's speaker: AAudio. As on the iPhone (mac/sound.c) some sound is kept ready, SND_KEEP_MS while a song plays, because Android fetches it in
- * pieces and may be late with the screen off. When headphones come or go Android ends the stream, and the next sound opens one to what is there
+/* The board's speaker: AAudio. As on the iPhone (mac/sound.c) some sound is kept ready while a song plays, because Android fetches it in
+ * pieces and may be late with the screen off: a whole piece (over Bluetooth 170 ms) and SND_MORE_MS, at least SND_KEEP_MS. When headphones come or go Android ends the stream, and the next sound opens one to what is there
  * then. The microphone comes with the ear: until then it hears nothing. */
 #include "chip.h"
 #include "mac.h"
@@ -15,6 +15,8 @@ static pthread_once_t s_once = PTHREAD_ONCE_INIT;
 static int16_t *s_d;
 static size_t s_cap, s_n, s_first;                      /* samples */
 static int s_ch;
+#define SND_MORE_MS 80
+static _Atomic uint32_t s_keep = SND_KEEP_MS;           /* ms */
 static AAudioStream *s_st;
 static pthread_mutex_t s_st_m = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic bool s_dead;                             /* Android has ended it */
@@ -91,6 +93,8 @@ static bool start(void)
     if (e != AAUDIO_OK) { chip_log('E', "sound", "the speaker doesn't start: %s", AAudio_convertResultToText(e)); return false; }
     chip_log('I', "sound", "the speaker is on: Android fetches %d ms at once and keeps %d", (int)(AAudioStream_getFramesPerBurst(st) * 1000 / (int)s_dev.f.sample_rate),
              (int)(AAudioStream_getBufferSizeInFrames(st) * 1000 / (int)s_dev.f.sample_rate));
+    const uint32_t keep = (uint32_t)(AAudioStream_getFramesPerBurst(st) * 1000 / (int)s_dev.f.sample_rate) + SND_MORE_MS;
+    s_keep = keep < SND_KEEP_MS ? SND_KEEP_MS : keep > 400 ? 400 : keep;
     pthread_mutex_lock(&s_st_m);
     s_st = st;
     pthread_mutex_unlock(&s_st_m);
@@ -160,7 +164,7 @@ int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
     if (!d->open) return -1;
     memset(p, 0, (size_t)n);
     if (!s_st || s_dead) { usleep((useconds_t)((size_t)n / 2 / d->f.channel * 1000000 / d->f.sample_rate)); return 0; }
-    const size_t want = d->f.sample_rate / 1000 * SND_KEEP_MS * (size_t)s_ch;
+    const size_t want = d->f.sample_rate / 1000 * s_keep * (size_t)s_ch;
     const int64_t end = esp_timer_get_time() + 100000;
     pthread_mutex_lock(&s_m);
     if (s_cap < want) {
@@ -208,7 +212,7 @@ uint32_t mac_out_delay_ms(void)                         /* until what is written
         clock_gettime(CLOCK_MONOTONIC, &t);
         const double heard = (double)frame + (double)((int64_t)t.tv_sec * 1000000000 + t.tv_nsec - ns) * s_dev.f.sample_rate / 1e9;
         const double d = ((double)AAudioStream_getFramesWritten(s_st) - heard) * 1000 / s_dev.f.sample_rate;
-        if (d >= 0 && d < 1000) ms = SND_KEEP_MS + (uint32_t)d;
+        if (d >= 0 && d < 1000) ms = s_keep + (uint32_t)d;
     }
     pthread_mutex_unlock(&s_st_m);
     return ms;

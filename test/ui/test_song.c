@@ -43,6 +43,22 @@ static void scapes(void)
     for (int i = 2; i >= 0; i--) { char p[200]; snprintf(p, sizeof p, TD_LIB_DIR "/Soundscapes/%s.scape", scene[i]); remove(p); }
 }
 
+/* an album without a picture, until a song of it is played from another deck and brings one */
+static void offered(void)
+{
+    static uint16_t px[THUMB_L * THUMB_L];
+    uint32_t id = 0;
+    for (int is = 0; is != -1; id += is != -1) { OK(id < library_count()); while (thumbs_work()) { } thumbs_get(id, false, px); while (thumbs_work()) { } is = thumbs_get(id, false, px); }
+    char p[300]; snprintf(p, sizeof p, "%s/sunset.jpg", getenv("COVERS"));
+    FILE *f = fopen(p, "rb"); OK(f);
+    static uint8_t img[200000]; const size_t len = fread(img, 1, sizeof img, f); fclose(f);
+    const uint32_t n = thumbs_offered();
+    thumbs_offer(id, img, len); thumbs_work();
+    OK(thumbs_get(id, false, px) == 1 && thumbs_get(id, true, px) == 1 && thumbs_offered() == n + 1);
+    thumbs_offer(id, img, len); thumbs_work(); OK(thumbs_offered() == n + 1);            /* it has one now */
+    thumbs_offer(id, (const uint8_t *)"no picture", 10); thumbs_work(); OK(thumbs_get(id, false, px) == 1);
+}
+
 /* the i in its circle on the deck */
 static void details(uint32_t clip)
 {
@@ -213,5 +229,6 @@ int main(void)
     deleting(mic[1]);
     speakers();
     scapes();
+    offered();
     return done("song");
 }

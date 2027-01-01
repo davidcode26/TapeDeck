@@ -97,6 +97,8 @@ Any model that turns 10 seconds of sound into a vector will do. The one Tape Dec
 | [tools/make_model.py](tools/make_model.py) | Downloads CLAP, takes its audio half, changes the steps Core ML can't do, checks that it still says what CLAP says, and saves it with 8-bit weights: `Ear8.mlpackage`, about 70 MB |
 | [model/ear.bin](model/ear.bin) | The mean vector of many songs and the 256 directions a record keeps, as 32-bit floats: `mean` and `base` of `songparts_model_t`. Records can only be compared if they were made with the same one |
 | [coreml.h](include/songparts/coreml.h), [apple/coreml.m](apple/coreml.m) | Runs it with Core ML on a Mac, iPhone or iPad (macOS 15, iOS 18), on the Neural Engine or the processor |
+| [tools/make_net.py](tools/make_net.py) | Takes the weights out of `Ear8.mlpackage`, as they are, for where there is no Core ML: one file of 75 MB. Plain Python, nothing to install |
+| [net.h](include/songparts/net.h), [src/net.c](src/net.c) | Runs that on the processor: plain C and no other library, on Android, Linux or a Mac. It takes the best that the processor has, and finds that out by itself: the matrix unit (SME2), 16-bit numbers (ARM since about 2018), or 32-bit ones |
 
 On a Mac with Apple silicon, from this folder:
 
@@ -120,12 +122,36 @@ uint8_t *rec = m ? songparts_describe(s, m, &size) : NULL;
 
 Measured on an iPhone 17 Pro Max: 9 ms for a stretch on the Neural Engine, 113 MB of memory. On a Mac with an M4 Pro, six songs at a time: about 175 songs a minute.
 
+Without Core ML:
+
+```bash
+python3 tools/make_net.py ../../models/Ear8.mlpackage ear8.net
+```
+
+```c
+#include "songparts/net.h"
+
+const songparts_model_t *m = songparts_net_open("ear8.net", "ear.bin", 1, why, sizeof why);
+```
+
+The file is read where it lies, so the system can take its memory back; each stretch that is heard takes 5 MB more. A stretch takes 0.05 s on an M4 Pro with its matrix unit and 0.19 s without. Eight at once: 13 and 24 ms for each, as the processors share the matrix unit.
+
+**How alike they are.** With 300 songs, `net.h` and Core ML gave 288 the same sections; the records are 0.9999 alike, 0.9998 at worst. Neither is closer to the original than the other, which was run from its own 32-bit weights:
+
+| Against the original CLAP, uncut | Stretches: middle | Worst of 4394 | Labels that differ | Songs with other sections |
+| --- | --- | --- | --- | --- |
+| Core ML, Neural Engine | 0.9997 | 0.9955 | 38 of 1454 | 13 of 120 |
+| Core ML, processor | 0.9997 | 0.9949 | 48 of 1454 | 19 of 120 |
+| `net.h` | 0.9997 | 0.9953 | 38 of 1454 | 16 of 120 |
+
+A few songs in a hundred get other sections between any two of them, Core ML with itself on another chip included: a small difference tips what was close.
+
 ## Tests
 
 ```bash
 sh test/run.sh
 ```
 
-They make songs whose parts are known and look for them: at five sample rates, in stereo, in pieces of odd sizes, with silences, a hidden track and two hours of a mix. What the model hears is compared with numbers from CLAP's own code, at five sample rates, and records are made, read, compared and broken. GitHub runs them on Linux with gcc and clang. The Core ML part has no test here: Tape Deck's `mac/hearing_test` runs it with the real model.
+They make songs whose parts are known and look for them: at five sample rates, in stereo, in pieces of odd sizes, with silences, a hidden track and two hours of a mix. What the model hears is compared with numbers from CLAP's own code, at five sample rates, and records are made, read, compared and broken. GitHub runs them on Linux with gcc and clang. Those don't need the model. With it, on a Mac with songs of your own, `sh test/models/run.sh ../../models/Ear8.mlpackage FOLDER` compares Core ML with `net.h`, and Tape Deck's `mac/hearing_test` runs the whole listening.
 
 [Apache License 2.0](../../LICENSE), like Tape Deck.

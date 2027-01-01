@@ -1,5 +1,5 @@
-# Builds the Android app on one of GitHub's own Linux machines. The APK is kept with each run for 14 days, under Artifacts, for phones with
-# 64-bit ARM and Android 11 or newer. It is another app than the one from your own computer ("local.tapedeck.test"), and stands beside it: a phone
+# Builds the Android app on one of GitHub's own Linux machines, for phones with 64-bit ARM and Android 11 or newer. The APK is kept with each run
+# for 14 days, under Artifacts. The newest one of main is also in the release "latest-build", beside the firmware (build.yml), which the README links to. It is another app than the one from your own computer ("local.tapedeck.test"), and stands beside it: a phone
 # takes a newer version only if it is signed with the same key, and here each run makes its own. So the last one of these has to go before the next.
 name: Android
 
@@ -50,3 +50,23 @@ jobs:
           path: apk/*.apk
           retention-days: 14
           if-no-files-found: error
+
+  latest:
+    name: Keep as the latest
+    needs: app
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write                       # only this job may change something: the release's file
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tapedeck-android
+      - name: Replace the app in the release
+        run: |                              # build.yml makes the release, and writes what is said there, about the app too
+          mv TapeDeck-*.apk TapeDeck.apk
+          gh release upload latest-build TapeDeck.apk --clobber

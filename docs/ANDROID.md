@@ -1,6 +1,6 @@
 # Tape Deck for Android: a plan
 
-*Steps 0 and 1 are done: the app opens, and its screens work. Step 2, sound, works: on a Pixel 11 every format plays with the screen off and without dropouts. Still to be tried on a real phone: an hour at a stretch, calls, headphones and other apps' sound. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
+*Steps 0 and 1 are done: the app opens, and its screens work. Steps 3 and 4 work on the virtual phone: songs come in or play from the phone's Music folder, radio plays, and two copies of the app shared one group, one playing the other's song. Still to be tried is a group with an iPhone, a Mac and a board. Step 2, sound, works: on a Pixel 11 every format plays with the screen off and without dropouts. Still to be tried on a real phone: an hour at a stretch, calls, headphones and other apps' sound. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
 
 **The goal:** the features of the iPhone app that is in the App Store, on Android phones and tablets, from the same code: the library with its search and filters, the player, internet radio, the ear, the group. No deck, no recording, no music servers and no looking for lyrics; `TD_STORE` leaves them out.
 
@@ -60,11 +60,11 @@ Linked together, the shared code lacks 110 functions, and the parts below supply
 | MP3, Apple Lossless | Apple's | `src/play/minimp3.h`, as on the boards, and a decoder of our own (`android/alac.c`). Compared with Apple's: lossless is the same to the last bit, MP3 and AAC differ by 1 or 2 of 65,536 steps, AAC+ by up to 26 |
 | Apple Lossless | Apple's | **Not among Android's formats.** Apple's own decoder is open source (Apache 2.0) |
 | Opus, Vorbis, FLAC, WMA, WAV, AIFF | Ours | **There:** the same code |
-| https | Apple's | mbedTLS, which the boards use; whether a certificate is good is left to Android |
-| Coming and going of the Wi-Fi | `mac/net.c` | `ConnectivityManager` |
-| Finding the group | Bonjour | MiniMDNS, as on the boards, and a lock that keeps the Wi-Fi listening |
+| https | Apple's | **There:** Android's own TLS, through Java (`android/tls.c`, `Net.java`): it is on every phone, Android keeps it up to date and says whether a certificate is good |
+| Coming and going of the Wi-Fi | `mac/net.c` | **There:** the same file, told by `ConnectivityManager` |
+| Finding the group | Bonjour | **There:** MiniMDNS, as on the boards, and a lock that keeps the Wi-Fi listening |
 | Boards nearby, over Bluetooth | `mac/near.m` | `BluetoothLeScanner` and GATT. **Not yet tried between an iPhone and a board either** |
-| QR code of the group | `mac/scan.m` | CameraX, and a reader that needs no Google services |
+| QR code of the group | `mac/scan.m` | **There:** a page with the camera (`Scan.java`) and a small reader of our own (`android/qr.c`, tested by `sh android/test/run.sh`), as Android gives apps none. The code is also a link (`tapedeck:join/…`): the phone's camera app can open the app with it, which then asks before it joins (`android/invite.c`) |
 
 The group's protocol has nothing of Apple's in it. An Android phone should be able to join a group of iPhones, Macs and boards as it is, also with the version that is in the App Store.
 
@@ -77,17 +77,41 @@ The group's protocol has nothing of Apple's in it. An Android phone should be ab
 - From a computer: `python3 android/songs.py ~/Music/Erasure` copies over USB. What is there already is passed over, and so is what OneDrive or iCloud only has in the cloud.
 - **Uninstalling deletes that folder.** Android can offer to keep it (`hasFragileUserData`), and the app should say so once.
 
-**Then the phone's own Music folder, without copying.** Many Android phones have music there already, and copying needs the room twice. With permission to read audio, songs there can be opened by their path. It would be read only: a changed tag or a cover found online is kept in the app's folder instead of in the file. Lyrics and covers beside the songs need trying: the permission is for audio files.
+**Then the phone's own Music folder, without copying.** An exception to "the same features as on the iPhone": many Android phones have music there already, and copying needs the room twice. A button in the settings asks for the permission to read audio; the songs are then in the library as the folder `Phone Music`.
+
+- It is read only, which takes nothing away: this version of the app neither deletes nor changes songs.
+- Covers and lyrics that come from other devices of the group are kept in the app's own folder (`card/beside`), as if they lay beside the song (`android/card.c`).
+- Pictures and `.lrc` files that lie beside those songs can't be seen: the permission is for audio files. Covers inside the songs work.
+
+**Not planned,** as the iPhone's App Store app hasn't it: sending a song's file to another app.
 
 ## 5. The AI, and the singing
 
 **The AI (`Ear8`)** hears what a song sounds like: 1 × 1001 × 64 numbers go in, 512 come out. It is made from CLAP with PyTorch and turned into Apple's format. What goes in is made by our own C code, so only the model itself has to be turned into another format.
 
-1. Export it from the same PyTorch code twice: for **LiteRT** (Google's) and for **ONNX Runtime**. Both can be called from C.
-2. **Compare them with Core ML on real songs,** at least 200 of different kinds. This decides whether an Android phone may share its results with the group: a group's records only fit together if they come from the same model. No such test exists for the Apple apps today, so it is to be written first.
-3. Measure time and battery on the phone, on its main processor first. Its AI chips differ from maker to maker.
+**Built, and tried on a Pixel 11.** Neither LiteRT nor ONNX Runtime was needed: the model is one fixed chain of few kinds of steps, and 400 lines of C run it (`components/songparts/src/net.c`). They take the 8-bit weights out of Apple's file as they are, so both have the same model; `android/build.sh` makes the file and puts it into the app, if `models/Ear8.mlpackage` is there. `android/hearing.c` says when it may run, as on the iPhone: only while the phone is charging, not hot and not saving power.
 
-If the answers are close but not close enough, Android gets a version number of its own and doesn't share what it heard. It can still *use* what an iPhone or Mac found out, as the boards do.
+Compared with Core ML on 300 songs: 288 got the same sections, and the records are 0.9999 alike, 0.9998 at worst. On 120 songs both were compared with the original CLAP, uncut: the C code is as close to it as the Neural Engine is (`components/songparts/README.md` has the table).
+
+It uses the matrix unit of new processors (SME2: 3.5 times as fast on a Mac), 16-bit vector code on those since about 2018, and 32-bit vector code on the rest. How many songs are heard at once, and on which cores, each phone finds out for itself (`android/at_once.h`): with a matrix unit two, on the smallest cores that aren't much too small; without one two on all but the biggest, and a third if that turns out to be faster. One while the phone is warm. Settings says how long the rest will take.
+
+Measured on a Pixel 11 with its energy meter, eight songs each, above the 0.95 W that the phone takes with the app open and idle. The first three were run twice and came out within 5 %:
+
+| With the matrix unit | Music heard in a minute | Power | For a minute of music |
+|---|---|---|---|
+| 2 songs, middle cores | 60 min | 3.1 W | 3.1 J |
+| 1 song, any core (it takes the big one) | 54 min | 4.2 W | 4.6 J |
+| 1 song, middle cores | 43 min | 2.2 W | 3.1 J |
+| **2 songs, small cores** | 57 min | 2.3 W | **2.4 J** |
+| 1 song, small cores | 38 min | 1.6 W | 2.5 J |
+
+Three and four songs were hardly faster than two. Without the unit the middle cores heard 24 min in a minute and the small ones 11. To measure again: `android/test/again.c`.
+
+So an Android phone shares what it heard, under the same version number.
+
+It goes on while the phone is locked or another app is in front, as long as the phone is plugged in (`android/java/tapedeck/Hear.java`): as a service with a notification, for which Android allows six hours a day, counted anew when the app is opened; then, or when the phone is plugged in later, as a job that Android runs while it charges. Once Android has ended the app, the rest waits until it is opened. Tried in the emulator: locked, unplugged, plugged in and opened again.
+
+**Still to do:** a whole night of it on a real phone, for the heat. Its AI chip could come later, as a third way to run the model behind the same interface: on the Pixel that takes Google's own tools, and access to them.
 
 The model is about 70 MB and not in the repository.
 
@@ -103,7 +127,7 @@ The model is about 70 MB and not in the repository.
 | Listening with the ear | The same. Android only lets it start while the app is open |
 | Siri, the car | Android Auto, for which the app has to offer its library as a list. Voice requests to be looked into |
 | Shortcuts, Spotlight | App shortcuts. Search from the home screen: later |
-| Songs and links shared from other apps, sending a song | Android's Share menu, both ways |
+| Songs and links shared from other apps | **There:** Android's Share menu |
 | `tapedeck:` links | The same |
 | Syncing in the background when a board is near | `WorkManager`; Android decides when |
 
@@ -116,9 +140,9 @@ Each ends with something to try on a phone. The one after it isn't started befor
 | 0 | **Prepare:** §2's changes; Android's tools on the Mac. *Done* | All tests pass; boards and Apple apps behave as before |
 | 1 | **It opens:** C code built with the NDK, screens, finger, keyboard, tablets. *Done:* `sh android/build.sh install` | You can go through all screens with the demo songs |
 | 2 | **It plays:** sound, all formats, background, lock screen, calls and headphones | An album without gaps plays for an hour with the phone locked, on a cheap phone too |
-| 3 | **Your songs:** import and taking in what is shared (done 2026-12-31, tried on the virtual phone only); sharing out, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
-| 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
-| 5 | **The AI:** export, comparison, then sections, filters by mood, "similar" | The comparison of §5 is passed, or it is decided that Android doesn't share |
+| 3 | **Your songs:** import, taking in what is shared, and the Music folder without copying. *Done* | A library of 1,000 songs is in, and is found again after a restart |
+| 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other. *Built, and tried between two copies of the app* | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
+| 5 | **The AI:** the model in C, comparison, then sections, filters by mood, "similar". *Built, and measured on a Pixel 11* | The comparison of §5 is passed, or it is decided that Android doesn't share |
 | 6 | **The ear:** recognizing songs through the microphone | Songs in the room are recognized about as often as by an iPhone beside it |
 | 7 | **The rest of §6:** Android Auto, boards over Bluetooth, shortcuts | Each by itself |
 | 8 | **The store** | See below |
@@ -144,4 +168,4 @@ Steps 5 and 6 don't depend on each other. The comparison in step 5 only needs a 
 
 Read in Android's documentation: [formats](https://developer.android.com/media/platform/supported-formats), [Play's API level](https://developer.android.com/google/play/requirements/target-sdk), [16 KB pages](https://developer.android.com/guide/practices/page-sizes), [local network](https://developer.android.com/privacy-and-security/local-network-permission), [services in the background](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start), [songs of other apps](https://developer.android.com/training/data-storage/shared/media), [folders](https://developer.android.com/training/data-storage/shared/documents-files), [AAudio](https://developer.android.com/ndk/guides/audio/aaudio/aaudio), [JPEG from C](https://developer.android.com/ndk/reference/group/bitmap), [the car](https://developer.android.com/training/cars/media). And [LiteRT](https://developers.google.com/edge/litert), [ONNX Runtime](https://onnxruntime.ai/docs/tutorials/mobile/), [Apple Lossless](https://github.com/macosforge/alac), Play's [testing rule](https://support.google.com/googleplay/android-developer/answer/14151465) and [fee](https://support.google.com/googleplay/android-developer/answer/6112435).
 
-Not tried, only expected: that the model can be exported to either format, that songs join without gaps through Android's decoders, and that the App Store version accepts an Android device in its group.
+Not tried, only expected: that songs join without gaps through Android's decoders, and that the App Store version accepts an Android device in its group.

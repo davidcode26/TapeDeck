@@ -27,6 +27,13 @@ int main(void)
     ui_show_settings(); run(100);                            /* it comes in from the left, straight: neither page is higher or lower meanwhile */
     printf("library at %d, %d\n", (int)lv_obj_get_x(lib), (int)lv_obj_get_y(lib)); OK(lv_obj_get_y(lib) == 0 && lv_obj_get_x(lib) > 0);
     run(500); shot("store_settings");
+    {   /* how far the listening is, and how long it takes yet; nothing of that before it is known */
+        extern uint32_t s_printed, s_toprint, s_listened, s_to_hear, s_eta;
+        s_printed = s_toprint = s_to_hear = 1204; s_listened = 300; run(2500); OK(sees("Listening to how your songs sound (CLAP)") && !sees("left, plugged in"));
+        s_eta = 60; run(2500); OK(sees("About 1 minute left")); s_eta = 9 * 3600 + 600; run(2500); OK(sees("About 9 hours left, plugged in")); shot("store_listening");
+        s_eta = 60 * 3600; run(2500); OK(sees("About 3 days left")); s_listened = 1204; s_eta = 0; run(2500); OK(sees("All songs are done"));
+        s_printed = s_toprint = s_listened = s_to_hear = 0;
+    }
     OK(sees("LIBRARY") && sees("Tape Deck group") && !sees("WORKBENCH") && !sees("Music server") && !sees("Microphones start the tape") && !sees("Phones and speakers"));
     OK(row("REBUILD") && !row("Erase") && !row("CHECK FOR UPDATE") && !row("Clock")); shot("store_settings_end");
     lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 0, LV_ANIM_OFF); run(100);

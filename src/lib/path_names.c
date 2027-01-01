@@ -110,7 +110,7 @@ bool path_no_name(const char *s)
 /* A folder that only keeps things: no album, and nobody's name */
 static bool keeps(const char *s)
 {
-    static const char *const no[] = { "music", "my music", "mp3", "mp3s", "songs", "misc", "miscellaneous", "various", "various artists", "va", "v a", "compilations", "compilation", "soundtracks",
+    static const char *const no[] = { "music", "my music", "phone music", "mp3", "mp3s", "songs", "misc", "miscellaneous", "various", "various artists", "va", "v a", "compilations", "compilation", "soundtracks",
         "soundtrack", "ost", "albums", "singles", "downloads", "download", "library", "itunes", "itunes media", "itunes music", "media", "audio", "unsorted", "unknown", "unknown artist", "unknown album", "new folder", "new",
         "other", "others", "stuff", "tracks", "flac", "wma", "backup", "temp", "from other apps", "recordings", "recorded", "tapedeck", "imported", "shared", "my shared folder", "playlists", "xbox music", "amazon music", "amazon mp3", NULL };
     if (one_of(s, no)) return true;

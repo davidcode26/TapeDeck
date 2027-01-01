@@ -5,8 +5,12 @@
 #define CHIP_NET
 #include "chip.h"
 #include "net/net_wifi.h"
+#ifdef __ANDROID__                       /* there ../android/tls.c does https and watches the network, through Java */
+#include "../android/android.h"
+#else
 #include <Network/Network.h>
 #include <Security/SecureTransport.h>
+#endif
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -54,8 +58,20 @@ int chip_socket(int d, int t, int p)
     need_wifi("a socket");
     if (!s_online) { errno = ENETUNREACH; return -1; }
     const int fd = socket(d, t, p);
-    if (fd >= 0) { setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int)); keep(fd); }
+    if (fd >= 0) {
+#ifdef SO_NOSIGPIPE                          /* on Android no thread of the app gets that signal */
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &(int){ 1 }, sizeof(int));
+#endif
+        keep(fd);
+    }
     return fd;
+}
+static void done_with(int fd)
+{
+    pthread_mutex_lock(&s_m);
+    for (int i = 0; i < s_fds; i++) if (s_fd[i] == fd) { s_fd[i] = s_fd[--s_fds]; break; }
+    pthread_mutex_unlock(&s_m);
+    close(fd);
 }
 
 /* ---- the Wi-Fi chip ---- */
@@ -66,7 +82,11 @@ static int near_by(const struct ifaddrs *i)
     const uint32_t a = ntohl(((const struct sockaddr_in *)(const void *)i->ifa_addr)->sin_addr.s_addr);
     if (i->ifa_flags & IFF_POINTOPOINT || !(i->ifa_flags & IFF_BROADCAST)) return 1;
     if (a >> 16 == 0xa9fe) return 2;         /* 169.254: made up, as nobody gave it one */
+#ifdef __ANDROID__
+    return strncmp(i->ifa_name, "wlan", 4) && strncmp(i->ifa_name, "eth", 3) ? 3 : 4;
+#else
     return strncmp(i->ifa_name, "en", 2) ? 3 : 4;        /* 3: its own hotspot, bridges */
+#endif
 }
 static uint32_t my_address(int *kind)         /* kind: near_by's, NULL is fine */
 {
@@ -103,6 +123,11 @@ static void changed(bool internet)
     } else if (!none && was && s_radio && !s_online) net_join(TD_NET, "", false);
     else if (s_online && a != s_told) tell_address();
 }
+#ifdef __ANDROID__
+void and_net_changed(bool internet) { changed(internet); }
+void and_net_close(int fd) { done_with(fd); }
+static void watch(void) { and_net_watch(); }
+#else
 static void watch(void)
 {
     static dispatch_once_t once;
@@ -114,6 +139,7 @@ static void watch(void)
         nw_path_monitor_start(m);
     });
 }
+#endif
 esp_err_t esp_wifi_init(const wifi_init_config_t *c) { (void)c; return ESP_OK; }
 esp_err_t esp_wifi_deinit(void) { return ESP_OK; }
 esp_err_t esp_wifi_start(void) { s_radio = true; mac_says(false, true); watch(); return ESP_OK; }
@@ -164,6 +190,7 @@ static void sntp_task(void *arg)
 }
 esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *c) { (void)c; return xTaskCreatePinnedToCore(sntp_task, "sntp", 0, NULL, 5, NULL, 0) ? ESP_OK : ESP_FAIL; }
 
+#ifndef __ANDROID__
 /* ---- https ---- */
 struct esp_tls { int fd; bool shaking; SSLContextRef ssl; };
 esp_err_t esp_crt_bundle_attach(void *conf) { (void)conf; return ESP_OK; }     /* the Mac's own certificates */
@@ -254,12 +281,8 @@ esp_err_t esp_tls_get_conn_sockfd(esp_tls_t *t, int *fd) { *fd = t->fd; return E
 int esp_tls_conn_destroy(esp_tls_t *t)
 {
     if (t->ssl) CFRelease(t->ssl);
-    if (t->fd >= 0) {
-        pthread_mutex_lock(&s_m);
-        for (int i = 0; i < s_fds; i++) if (s_fd[i] == t->fd) { s_fd[i] = s_fd[--s_fds]; break; }
-        pthread_mutex_unlock(&s_m);
-        close(t->fd);
-    }
+    if (t->fd >= 0) done_with(t->fd);
     free(t);
     return 0;
 }
+#endif

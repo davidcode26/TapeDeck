@@ -21,8 +21,9 @@ lv_obj_t *up_mic(lv_obj_t *p, lv_color_t ink, lv_color_t paper);      /* a micro
 /* Montserrat 14 with one more sign: a sender, as the phone's Live Activity shows. It marks what another Tape Deck of the group has;
  * LV_SYMBOL_WIFI what a music server has */
 #define UP_AIR "\xEF\xA3\xA0"
+#define UP_NO_AIR "\xEF\xA3\xA1"            /* crossed out: that Tape Deck isn't here now */
 const lv_font_t *up_font_14(void);
-const char *up_sign(uint32_t id);             /* one of the two and a space, "" for a song of the card */
+const char *up_sign(uint32_t id);             /* one of the three and a space, "" for a song of the card */
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s);   /* w 0: as wide as it is; else one line, "…" */
 lv_obj_t *up_button(lv_obj_t *p, int x, int y, int w, int h, const char *s, lv_obj_t **label, lv_event_cb_t cb, void *arg);
 /* A little cassette, amber, at the left of a button that leads to the deck; its label moves over. Returns the picture */

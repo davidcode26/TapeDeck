@@ -4,6 +4,9 @@
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
 #undef time
 #undef settimeofday
 
@@ -86,7 +89,16 @@ static bool gate_wait(gate_t *g, int64_t end)
 #define AWAIT(x, cond, w) do { const int64_t end_ = until(w); while (!(cond) && gate_wait(&(x)->g, end_)) {} } while (0)
 
 /* ---- tasks ---- */
-struct chip_task { gate_t g; uint32_t n; void (*fn)(void *); void *arg; unsigned prio; char name[24]; };
+struct chip_task {
+    gate_t g; uint32_t n; void (*fn)(void *); void *arg; unsigned prio; char name[24];
+    int own, lent;                                       /* how urgent it is by itself and at present (more is more), and by how many locks it is hurried. s_lending */
+    _Atomic int now;
+#ifdef __APPLE__
+    pthread_t id;
+#else
+    pid_t id;
+#endif
+};
 static _Thread_local TaskHandle_t t_me;
 static TaskHandle_t me(void)
 {
@@ -97,12 +109,16 @@ static void *task_main(void *p)
 {
     t_me = p;
 #ifdef __APPLE__
+    t_me->id = pthread_self();
+    t_me->own = t_me->now = (int)qos_class_self();
     pthread_setname_np(t_me->name);
 #else
     char name[16];                                       /* Linux takes no longer one */
     snprintf(name, sizeof name, "%s", t_me->name);
     pthread_setname_np(pthread_self(), name);
-    setpriority(PRIO_PROCESS, (id_t)gettid(), t_me->prio >= 8 ? -16 : t_me->prio > 1 ? 0 : 10);       /* Android's own for sound, for an app, for work behind it */
+    t_me->id = gettid();
+    t_me->own = t_me->now = t_me->prio >= 8 ? 16 : t_me->prio >= 4 ? 4 : t_me->prio > 1 ? 0 : -10;     /* Android's own for sound, for the screen, for an app, for work behind it */
+    setpriority(PRIO_PROCESS, (id_t)t_me->id, -t_me->own);
 #endif
     t_me->fn(t_me->arg);
     return NULL;
@@ -146,30 +162,108 @@ uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t w)
     return n;
 }
 
-struct chip_sem { gate_t g; int n, deep; pthread_t owner; };
-SemaphoreHandle_t chip_sem(int n) { SemaphoreHandle_t s = calloc(1, sizeof *s); gate_init(&s->g); s->n = n; return s; }
+struct chip_sem {
+    gate_t g; int n, deep; pthread_t owner;
+    bool mutex, lent;                                    /* lent: who has it is hurried for it */
+    TaskHandle_t by;                                     /* who has it; NULL: nobody, or a thread of the phone's */
+    int wanted;                                          /* so urgent is the most urgent that waits, and 1000 more; 0: nobody. It is left to that one */
+#ifdef __APPLE__
+    pthread_override_t over;
+#endif
+};
+SemaphoreHandle_t chip_sem(int n) { SemaphoreHandle_t s = calloc(1, sizeof *s); gate_init(&s->g); s->n = n; s->mutex = n; return s; }
 void vSemaphoreDelete(SemaphoreHandle_t s) { gate_free(&s->g); free(s); }
+/* Whoever has a mutex is as urgent meanwhile as the most urgent that waits for it, as with FreeRTOS. Without it the work behind everything, which
+ * hardly gets a processor on a busy phone, held the library's lock, and the list stood still under the finger for a third of a second at a time.
+ * The system's own mutexes lend nothing on Android, and a condition lends nothing anywhere. */
+static pthread_mutex_t s_lending = PTHREAD_MUTEX_INITIALIZER;
+static int urgency(void)
+{
+#ifdef __APPLE__
+    const int self = (int)qos_class_self();
+#else
+    const int self = 4;                                  /* the phone's own threads: as the screen */
+#endif
+    return t_me ? t_me->now : self;
+}
+/* s's gate held */
+static void lend(SemaphoreHandle_t s)
+{
+    TaskHandle_t h = s->by;
+    if (!h) return;
+    pthread_mutex_lock(&s_lending);
+    const int want = urgency();
+    if (want > h->own && !s->lent) { s->lent = true; h->lent++; }
+    if (want > h->now) {
+        h->now = want;
+#ifdef __APPLE__
+        if (s->over) pthread_override_qos_class_end_np(s->over);
+        s->over = pthread_override_qos_class_start_np(h->id, (qos_class_t)want, 0);
+#else
+        setpriority(PRIO_PROCESS, (id_t)h->id, -want);
+#endif
+    }
+    pthread_mutex_unlock(&s_lending);
+}
+/* s's gate held, by who has it */
+static void given(SemaphoreHandle_t s)
+{
+    TaskHandle_t h = s->by;
+    s->by = NULL;
+    if (!s->lent) return;
+    s->lent = false;
+    pthread_mutex_lock(&s_lending);
+#ifdef __APPLE__
+    if (s->over) { pthread_override_qos_class_end_np(s->over); s->over = NULL; }
+#endif
+    if (!--h->lent) {
+        h->now = h->own;
+#ifndef __APPLE__
+        setpriority(PRIO_PROCESS, (id_t)h->id, -h->own);
+#endif
+    }
+    pthread_mutex_unlock(&s_lending);
+}
+/* s's gate held. It is lent again now and then: who has it may wait for another lock, or may have become more urgent only now who waits */
+static bool free_now(const struct chip_sem *s) { return s->n && !s->deep && (!s->wanted || urgency() + 1000 >= s->wanted); }
+static bool wait_for(SemaphoreHandle_t s, TickType_t w)
+{
+    const int64_t end = until(w);
+    bool ok;
+    while (!(ok = free_now(s))) {
+        if (w && s->mutex) { lend(s); if (urgency() + 1000 > s->wanted) s->wanted = urgency() + 1000; }
+        const int64_t soon = s->mutex ? esp_timer_get_time() + 5000 : INT64_MAX;
+        if (soon < end) gate_wait(&s->g, soon); else if (!gate_wait(&s->g, end)) { ok = free_now(s); break; }
+    }
+    if (s->wanted && urgency() + 1000 >= s->wanted) { s->wanted = 0; if (!ok) TELL(s); }      /* others that wait say so again within 5 ms */
+    return ok;
+}
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t w)
 {
     LOCK(s);
-    AWAIT(s, s->n, w);
-    const bool ok = s->n;
-    s->n = 0;
+    const bool ok = wait_for(s, w);
+    if (ok) { s->n = 0; if (s->mutex) s->by = t_me; }
     UNLOCK(s);
     return ok;
 }
-BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { LOCK(s); const bool was = s->n; s->n = 1; pthread_cond_signal(&s->g.c); UNLOCK(s); return !was; }
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { LOCK(s); const bool was = s->n; if (s->mutex && !was) given(s); s->n = 1; if (s->wanted) TELL(s); else pthread_cond_signal(&s->g.c); UNLOCK(s); return !was; }
 BaseType_t xSemaphoreTakeRecursive(SemaphoreHandle_t s, TickType_t w)
 {
     LOCK(s);
     const bool mine = s->deep && pthread_equal(s->owner, pthread_self());
-    if (!mine) AWAIT(s, !s->deep, w);
-    const bool ok = mine || !s->deep;
-    if (ok) { s->deep++; s->owner = pthread_self(); }
+    const bool ok = mine || wait_for(s, w);
+    if (ok && !s->deep++) { s->owner = pthread_self(); s->by = t_me; }
     UNLOCK(s);
     return ok;
 }
-BaseType_t xSemaphoreGiveRecursive(SemaphoreHandle_t s) { LOCK(s); assert(s->deep && pthread_equal(s->owner, pthread_self())); if (!--s->deep) pthread_cond_signal(&s->g.c); UNLOCK(s); return pdTRUE; }
+BaseType_t xSemaphoreGiveRecursive(SemaphoreHandle_t s)
+{
+    LOCK(s);
+    assert(s->deep && pthread_equal(s->owner, pthread_self()));
+    if (!--s->deep) { given(s); if (s->wanted) TELL(s); else pthread_cond_signal(&s->g.c); }
+    UNLOCK(s);
+    return pdTRUE;
+}
 
 /* ---- queues ---- */
 struct chip_queue { gate_t g; size_t item, cap, n, first; uint8_t d[]; };

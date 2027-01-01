@@ -30,3 +30,5 @@ bool listener_open(uint32_t id);
 bool listener_waits(uint32_t id);
 /* Any task. How many of the songs are listened to. false: that isn't known, or nothing here listens */
 bool listener_count(uint32_t *done, uint32_t *all);
+/* Any task. How long the rest takes, in s, if it goes on as with the last songs; others that help make it shorter. 0: not known yet, or nothing is left */
+uint32_t listener_eta(void);

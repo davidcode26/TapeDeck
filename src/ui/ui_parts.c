@@ -1,4 +1,5 @@
 #include "lib/library.h"
+#include "server/decks.h"
 #include <math.h>
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
@@ -33,6 +34,7 @@ lv_obj_t *up_mic(lv_obj_t *p, lv_color_t ink, lv_color_t paper)
 
 /* ---- the sender: a dot, and two waves to each side ---- */
 #define AIR   0xF8E0
+#define NO_AIR 0xF8E1
 #define AIR_W 21
 #define AIR_H 13
 static bool in_air(float x, float y)
@@ -40,25 +42,31 @@ static bool in_air(float x, float y)
     const float r = sqrtf(x * x + y * y);
     return r < 2.1f || (fabsf(y) < fabsf(x) * 1.05f && ((r > 4.6f && r < 6.2f) || (r > 8.4f && r < 10.0f)));
 }
+static bool in_no_air(float x, float y)                      /* a slash, and a gap along it */
+{
+    const float off = (x + y) * 0.70710678f, along = fabsf(x - y) * 0.70710678f;
+    return fabsf(off) < 2.2f && along < 8.6f ? fabsf(off) < 0.85f : in_air(x, y);
+}
 static bool glyph(const lv_font_t *f, lv_font_glyph_dsc_t *g, uint32_t c, uint32_t next)
 {
     (void)f;
-    if (c != AIR) return lv_font_montserrat_14.get_glyph_dsc(&lv_font_montserrat_14, g, c, next);
+    if (c != AIR && c != NO_AIR) return lv_font_montserrat_14.get_glyph_dsc(&lv_font_montserrat_14, g, c, next);
     g->adv_w = AIR_W + 1;
     g->box_w = AIR_W;
     g->box_h = AIR_H;
     g->ofs_x = 0;
     g->ofs_y = -1;
     g->format = LV_FONT_GLYPH_FORMAT_A8;
-    g->gid.index = AIR;
+    g->gid.index = c;
     return true;
 }
 static const void *bitmap(lv_font_glyph_dsc_t *g, lv_draw_buf_t *b)
 {
-    if (g->gid.index != AIR || g->box_w != AIR_W) return lv_font_montserrat_14.get_glyph_bitmap(g, b);
+    if ((g->gid.index != AIR && g->gid.index != NO_AIR) || g->box_w != AIR_W) return lv_font_montserrat_14.get_glyph_bitmap(g, b);
+    bool (*const in)(float, float) = g->gid.index == AIR ? in_air : in_no_air;
     for (int y = 0; y < AIR_H; y++) for (int x = 0; x < AIR_W; x++) {
         int n = 0;
-        for (int k = 0; k < 16; k++) n += in_air((float)x + (float)(k & 3) * 0.25f + 0.125f - AIR_W / 2.0f, (float)y + (float)(k >> 2) * 0.25f + 0.125f - AIR_H / 2.0f);
+        for (int k = 0; k < 16; k++) n += in((float)x + (float)(k & 3) * 0.25f + 0.125f - AIR_W / 2.0f, (float)y + (float)(k >> 2) * 0.25f + 0.125f - AIR_H / 2.0f);
         b->data[y * (int)b->header.stride + x] = (uint8_t)(n * 255 / 16);
     }
     return b;
@@ -80,7 +88,7 @@ lv_obj_t *up_radio(lv_obj_t *p, lv_color_t ink, lv_color_t paper)
     lv_obj_center(l);
     return m;
 }
-const char *up_sign(uint32_t id) { return !library_served(id) ? "" : library_lent(id) ? UP_AIR "  " : LV_SYMBOL_WIFI "  "; }
+const char *up_sign(uint32_t id) { return !library_served(id) ? "" : library_lent(id) ? decks_reach(id) ? UP_AIR "  " : UP_NO_AIR "  " : LV_SYMBOL_WIFI "  "; }
 
 lv_obj_t *up_text(lv_obj_t *p, int x, int y, int w, const lv_font_t *f, lv_color_t c, const char *s)
 {

@@ -236,7 +236,12 @@ static st_t ask(ask_t *q, const char *url)
     state(ST_ASKING);
     s_net = s_no_net = false;
     net_hold_t *net = net_acquire(on_net, NULL);
-    for (const int64_t t0 = esp_timer_get_time(); net && !s_net && !s_no_net && net_on() && esp_timer_get_time() - t0 < WAIT_US;) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+#ifdef TD_NET                                /* the apps can't switch it off; it may not have begun yet, when the page with the stations is the first */
+    const bool can = true;
+#else
+    const bool can = net_on();
+#endif
+    for (const int64_t t0 = esp_timer_get_time(); net && !s_net && !s_no_net && can && esp_timer_get_time() - t0 < WAIT_US;) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
     air_t *a = s_net ? heap_caps_malloc(sizeof *a, MALLOC_CAP_SPIRAM) : NULL;
     st_t st = s_net ? ST_NO_ROOM : ST_OFFLINE;
     if (a) {

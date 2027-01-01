@@ -5,6 +5,7 @@
 #include "mac.h"
 #include "app/app_state.h"
 #include "board/board.h"
+#include "net/group.h"
 #include "ui/ui.h"
 #include "ui/ui_about.h"
 #include "ui/ui_find.h"
@@ -42,13 +43,23 @@ void and_call(const char *name, int v)
     (*e)->CallStaticVoidMethod(e, s_java, (*e)->GetStaticMethodID(e, s_java, name, "(I)V"), (jint)v);
     if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); }
 }
+float and_heat(bool *light)
+{
+    JNIEnv *e = and_java();
+    *light = false;
+    if (!e) return NAN;
+    const float h = (*e)->CallStaticFloatMethod(e, s_java, (*e)->GetStaticMethodID(e, s_java, "heat", "()F"));
+    if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); return NAN; }
+    *light = h == -2 || h >= 10;                        /* as Deck.java packs it */
+    return h == -1 || h == -2 ? NAN : h >= 10 ? h - 10 : h;
+}
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *x)
 {
     (void)x;
     s_vm = vm;
     pthread_key_create(&s_leaves, leaves);
     JNIEnv *e;
-    if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) { and_remote_load(e); and_take_load(e); }
+    if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) { and_remote_load(e); and_take_load(e); and_tls_load(e); }
     return JNI_VERSION_1_6;
 }
 
@@ -195,7 +206,7 @@ static bool back(void)
 
 /* ---- what the deck asks of the app ---- */
 void mac_says(bool asleep, bool on);
-void mac_says(bool asleep, bool on) { (void)asleep; (void)on; }
+void mac_says(bool asleep, bool on) { if (!asleep) and_call("air", on); }      /* net.c: the deck uses the network, or no longer */
 void esp_restart(void) { fprintf(stderr, "restart\n"); exit(0); }
 void mac_project_page(void) { and_call("page", 0); }
 void mac_guide_page(void) { and_call("page", 1); }
@@ -213,6 +224,22 @@ static void about_task(void *arg)                       /* the first time, what 
     ui_about_open(lv_screen_active(), mac_project_page, mac_guide_page);
     board_display_unlock();
     vTaskDelete(NULL);
+}
+static _Atomic bool s_keeps;                            /* it listens to the songs meanwhile (Hear.java) */
+JNIEXPORT void JNICALL Java_tapedeck_Hear_keeps(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; s_keeps = on; }
+/* Out of sight and with nothing playing, Android soon stops the whole app, and the others of the group would wait for it: it says goodbye in time */
+static void rest_task(void *arg)
+{
+    (void)arg;
+    bool rests = false;
+    for (int quiet = 0;; vTaskDelay(1000)) {
+        if (!mac_ready) continue;
+        quiet = !s_away || app_state_get() == DECK_PLAYING || and_importing() || s_keeps ? 0 : quiet + 1;
+        if (rests == (quiet >= 5)) continue;
+        rests = !rests;
+        group_rest(rests);
+        and_call("rests", rests);
+    }
 }
 static void away_task(void *arg) { (void)arg; while (!mac_ready) vTaskDelay(100); ui_away(s_away); vTaskDelete(NULL); }
 /* The deck runs once for as long as the app's process, however often its window comes and goes */
@@ -238,6 +265,7 @@ static void start(void)
     pthread_create(&id, &a, (void *(*)(void *))(void *)app_main, NULL);
     pthread_attr_destroy(&a);
     and_remote_start();
+    xTaskCreatePinnedToCore(rest_task, "rest", 0, NULL, 2, NULL, 0);
     if (s_new) xTaskCreatePinnedToCore(about_task, "about", 0, NULL, 3, NULL, 0);
 }
 

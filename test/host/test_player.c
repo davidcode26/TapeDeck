@@ -199,12 +199,14 @@ int64_t esp_timer_get_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTO
 bool library_served(uint32_t id);
 static _Atomic uint32_t s_all_served;                          /* a bit for each song: the music server's (test_stream.c) */
 static _Atomic int s_cant, s_cant_over;
+static void forget(void);
+static _Atomic bool s_fresh;      /* what was heard before the next song begins doesn't count: the one before plays on until then */
 static _Atomic int s_state = -1, s_ended; static _Atomic int s_stops, s_anews; static _Atomic uint32_t s_song = LIB_NONE;
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n)
 {
     (void)n;
     if (id == TD_EVT_PLAYBACK_STATE) { s_state = *(const td_play_state_t *)d; s_stops += s_state == TD_PLAY_STOPPED; }
-    if (id == TD_EVT_PLAYBACK_TRACK) { s_anews += ((const td_now_playing_t *)d)->anew; s_song = ((const td_now_playing_t *)d)->id; }
+    if (id == TD_EVT_PLAYBACK_TRACK) { if (atomic_exchange(&s_fresh, false)) forget(); s_anews += ((const td_now_playing_t *)d)->anew; s_song = ((const td_now_playing_t *)d)->id; }
     if (id == TD_EVT_PLAYBACK_ENDED) s_ended++;
     if (id == TD_EVT_PLAYBACK_CANT) { const td_cant_play_t *c = d; CHECK((c->deck || s_all_served) && c->served); s_cant++; s_cant_over = c->over; }
     return 0;
@@ -266,6 +268,7 @@ const char *library_title(uint32_t id, char *out) { (void)id; out[0] = 0; return
 uint32_t playlist_load(const char *dir, const char *name, uint32_t **ids) { (void)dir; (void)name; *ids = NULL; return 0; }
 bool search_same(const char *name, const char *words) { (void)name; (void)words; return false; }
 cover_t cover_find(const lib_track_t *t, uint8_t **img, size_t *len) { (void)t; (void)img; (void)len; return COVER_NONE; }
+void thumbs_offer(uint32_t id, const uint8_t *img, size_t len) { (void)id; (void)img; (void)len; }
 void bt_avrc_play_set_track(const td_now_playing_t *np) { (void)np; }
 void bt_avrc_play_set_status(td_play_state_t st, uint32_t ms) { (void)st; (void)ms; }
 void bt_avrc_play_set_art(const uint8_t *j, size_t n, uint32_t id) { (void)j; (void)n; (void)id; }
@@ -325,7 +328,6 @@ static void pieces(int song)
 }
 
 /* ---- the player ---- */
-static void forget(void);
 /* Two songs one after the other, the first ending by itself: at the join no sample is missing, none is there twice, none is made
  * quieter or mixed with the other song's. Each song's sound rises with its time, so every sample says where in its song it is from */
 static void gapless(uint32_t a, uint32_t b, const char *what)

@@ -33,6 +33,8 @@ static uint32_t s_scape = LIB_NONE;
 bool     library_scape(uint32_t id) { return id == s_scape; }
 bool     decks_here(uint32_t id) { return library_lent(id) && s_here; }
 uint32_t decks_there(void) { return (uint32_t)s_here; }
+static bool s_known = true;
+bool     decks_ready(void) { return s_known; }
 bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *), void *arg)
 {
     const int n = ++s_borrowing; if (n > s_borrow_most) s_borrow_most = n;
@@ -184,6 +186,7 @@ int main(void)
     uint32_t done, all;
     mkdir(TD_ROOT, 0775); mkdir(TD_ROOT "/Tables", 0775);
     s_songs = 60; s_scanning = true; OK(!listener_work(on, NULL) && !listener_count(&done, &all)); s_scanning = false;
+    s_known = false; OK(!listener_tables(on, NULL) && !listener_work(on, NULL) && !listener_tabled() && !listener_count(&done, &all)); s_known = true;      /* the other decks' songs aren't there yet */
     /* the tables come before the prints: whatever waits, on battery too, once, and again when much is new */
     s_ready = 0; OK(!listener_tabled() && !listener_tables(on, NULL) && listener_tabled() && !s_read); s_ready = 1;
     s_ready = 0; OK(!go() && !s_read && !listener_count(&done, &all));                 /* on battery */
@@ -193,6 +196,10 @@ int main(void)
     go(); OK(listener_count(&done, &all) && done == 60 && all == 60 && s_read >= 60 && !s_opened && fits_count() == 54 && sad() == 54);
     const int was = s_read; go(); go(); OK(s_read == was);                             /* each once */
     s_songs = 70; s_added = 10; s_ready = 0; go(); OK(s_read == was && fits_count() == 54); s_ready = 1; go(); OK(s_read == was + 10 && fits_count() == 63 && sad() == 63);
+    /* how long the rest takes: nothing is said of a few songs, then as the last ones went; not when all are done, and the time on battery doesn't count */
+    { s_songs = 100; s_added++; OK(!listener_eta()); const int from = s_read; while (s_read < from + 20) listener_work(on, NULL);
+      const uint32_t eta = listener_eta(); OK(eta < 3600); s_ready = 0; go(); s_now += 5 * 3600 * 1000000ll; s_ready = 1; while (s_read < from + 24) listener_work(on, NULL); OK(listener_eta() <= eta + 60);
+      go(); OK(listener_count(&done, &all) && done == all && !listener_eta()); s_songs = 70; s_added++; go(); }
     /* the song that plays: at once, though a hundred others wait, and on battery too; each once, and not if it is too hot */
     { const int before = s_read, had = s_songs; const uint32_t firsts = listener_firsts(); s_songs = 170; s_added = 20; s_ready = 0;
       listener_want(155); int n = 0; while (listener_first(on, NULL)) OK(++n < 1000);

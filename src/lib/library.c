@@ -4398,6 +4398,33 @@ done:
 
 bool library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out) { return shelf_of(by, within, n, LIB_FILES, out); }
 bool library_shelf_shown(lib_by_t by, lib_shelf_t *out) { return shelf_of(by, NULL, 0, s_from, out); }
+static uint64_t mix(uint64_t h, uint64_t v) { h = (h ^ v) * 0x9e3779b97f4a7c15ull; return h ^ h >> 32; }
+uint64_t library_mark(void)
+{
+    uint64_t h = mix(1, s_from);
+    LOCK();
+    find_twins();
+    h = mix(h, s_nchg);                                      /* also if only a title is another one: that is on the card */
+    UNLOCK();
+    for (int served = 0; served < 2; served++) for (uint32_t i = 0;; ) {
+        LOCK();                                              /* a block at a time: the screen may want it */
+        const uint32_t all = served ? s_served_slots : s_slots, to = i + BLOCK < all ? i + BLOCK : all;
+        for (; i < to; i++) {
+            const entry_t *e = E(served ? SERVED_ID + i : i);
+            if (e->flags & F_DEAD) continue;
+            const shared_t *o = e->of;
+            h = mix(h, (uint64_t)i << 32 | (uint32_t)e->track_no << 8 | (uint8_t)(e->flags & ~F_CARD));
+            h = mix(h, e->song);
+            h = mix(h, (uintptr_t)o->artist); h = mix(h, (uintptr_t)o->shown); h = mix(h, (uintptr_t)o->album);      /* interned */
+            h = mix(h, (uintptr_t)o->genre); h = mix(h, (uintptr_t)o->place); h = mix(h, (uintptr_t)o->dir);
+            h = mix(h, (uint64_t)o->year << 8 | o->format);
+            if (served) for (const char *t = e->rest->text + strlen(e->rest->text) + 1; *t; t++) h = (h ^ (uint8_t)*t) * 1099511628211ull;
+        }
+        UNLOCK();
+        if (i >= all) break;
+    }
+    return h;
+}
 
 void library_shelf_free(lib_shelf_t *s)
 {

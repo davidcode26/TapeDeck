@@ -54,6 +54,17 @@ JAVA(jint, kind)(JNIEnv *e, jclass c, jbyteArray name)
     for (int i = 0; i < 4; i++) if (!strcasecmp(dot, k[i])) return 2;
     return 0;
 }
+/* The settings' other button: Android asks the user, and Deck.java says what came of it */
+void and_music_ask(bool on);
+void and_music_ask(bool on) { and_call("music", on); }
+JNIEXPORT void JNICALL Java_tapedeck_Deck_folder(JNIEnv *e, jclass c, jstring dir)
+{
+    (void)c;
+    const char *d = dir ? (*e)->GetStringUTFChars(e, dir, NULL) : NULL;
+    and_music(d);
+    if (d) (*e)->ReleaseStringUTFChars(e, dir, d);
+    if (mac_ready) td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0);
+}
 JAVA(void, runs)(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; s_runs = on; }
 JAVA(void, say)(JNIEnv *e, jclass c, jbyteArray line, jbyteArray brief)
 {

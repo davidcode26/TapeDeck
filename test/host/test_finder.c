@@ -65,6 +65,7 @@ uint32_t library_of_song(uint64_t key) { return library_of_file(key); }
 bool library_get(uint32_t id, lib_track_t *t) { memset(t, 0, sizeof *t); t->plays = (int)id - FIRST == s_loved ? 9 : id - FIRST == 777 ? 4 : 1; return true; }
 uint32_t library_files(uint32_t id, uint32_t **ids) { *ids = malloc(4); return id == FIRST + 33 ? 2 : 1; }
 uint32_t library_of_format(uint8_t f, bool lent, uint32_t **ids) { (void)lent; *ids = malloc(N * 4); uint32_t n = 0; for (uint32_t k = 0; k < N; k++) if (f == (k % 4 == 0 ? MF_FLAC : k % 40 == 2 ? MF_AIFF : k % 40 == 7 ? MF_WMA : MF_MP3)) (*ids)[n++] = k + FIRST; return n; }
+static uint64_t s_mark = 1; uint64_t library_mark(void) { return s_mark; }
 bool library_shelf_shown(lib_by_t by, lib_shelf_t *o)
 {
     const uint32_t each = by == LIB_BY_ARTIST ? 20 : 10;
@@ -114,6 +115,7 @@ int main(int argc, char **argv)
     pthread_t early; finder_t *f = NULL; OK(!pthread_create(&early, NULL, opens, argv[1])); usleep(200000); OK(!s_opened);
     fits_init(argv[1]); OK(!pthread_join(early, (void **)&f) && s_opened);
     OK(f && finder_songs_all(f) == N && !finder_heard(f));
+    OK(finder_again(f));                                     /* nothing was listened to yet, and there are no tables either */
     find_term_t t[6] = { term(FK_MOOD, "Sad") };
     id = finder_songs(f, t, 1, &n); OK(id && !n); free(id);
     t[0] = term(FK_ARTIST, "lamps"); id = finder_songs(f, t, 1, &n); OK(id && n == 20 && id[0] == FIRST + 60); free(id);
@@ -123,6 +125,12 @@ int main(int argc, char **argv)
     for (int k = 0; k < N; k++) { size_t s; uint8_t *r = record(k, &s); OK(sounds_add(key_of(k), 200000, TAG_MODEL, r, s)); free(r); }
     OK(fits_update(yes, NULL));
     f = finder_open(argv[1]); OK(f && finder_heard(f) == N);
+
+    /* something came. Plays: the tables stay, and the plays are as they are now. Songs: they don't */
+    { const find_term_t by[2] = { term(FK_ARTIST, "Band 05"), term(FK_PLAYS, NULL) };
+      s_loved = 104; id = finder_songs(f, by, 2, &n); OK(id && n && (id[0] & ~FIND_OUT) == FIRST + 104); free(id);
+      s_loved = 107; OK(finder_again(f) && finder_heard(f) == N); id = finder_songs(f, by, 2, &n); OK(id && n && (id[0] & ~FIND_OUT) == FIRST + 107); free(id);
+      s_mark++; OK(!finder_again(f) && !finder_again(NULL)); finder_close(f); f = finder_open(argv[1]); OK(f && finder_again(f)); }
 
     /* ---- filters */
     t[0] = term(FK_MOOD, "Sad"); id = finder_songs(f, t, 1, &n); OK(id && n > 180 && n < 500 && of_kind(id, 100, s_sad) > 90); const uint32_t sad = n; s_loved = (int)id[50] - FIRST; free(id);

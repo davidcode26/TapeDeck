@@ -51,6 +51,7 @@ void      finder_close(finder_t *f);
 uint32_t  finder_songs_all(const finder_t *f);
 bool      finder_by_sound(find_kind_t k);                    /* what fits it is in the tables of lib/fits.h */
 uint32_t  finder_heard(const finder_t *f);                   /* those of which it is known how they sound */
+bool      finder_again(finder_t *f);                         /* something came: plays, or perhaps songs. true: it was only the former, and it goes on with its tables. false: open another one */
 bool      finder_old(const finder_t *f);                     /* the tables are others now: open another one */
 /* Asked now and then while something takes long. false: the answer isn't wanted any more; it is then as if there was nothing */
 void      finder_on(finder_t *f, bool (*on)(void *ctx), void *ctx);

@@ -194,6 +194,7 @@ jobs:
           - **ws43c**: Waveshare ESP32-S31-Touch-LCD-4.3C
           - **korvo1**: Espressif ESP32-S31-Korvo-1
           - **coreboard1**: Espressif ESP32-S31-Function-CoreBoard-1, which has no screen: it shows it as a web page
+          - **TapeDeck.apk**: the app for Android phones, built by itself and perhaps from another change. [How to install it](https://github.com/$GH_REPO#get-it-for-android)
 
           **full** is for a new board and goes to address 0x0; it erases the deck's settings, saved Wi-Fi networks and paired devices.
           **update** is the program alone; it keeps them. The CoreBoard fetches it itself: Settings, ABOUT, CHECK FOR UPDATE.

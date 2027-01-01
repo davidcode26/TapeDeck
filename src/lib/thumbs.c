@@ -234,6 +234,36 @@ static void mem_put(uint64_t key, bool large, int state, const uint16_t *px)
     v->used = ++s_clock;
 }
 
+/* ---- a picture that came with a song ---- */
+#define OFFER_MOST (1024 * 1024)
+static struct { uint64_t key; uint8_t *img; size_t len; } s_offer;
+static _Atomic uint32_t s_offered;
+static void take_offer(uint16_t *s, uint16_t *l)
+{
+    LOCK();
+    const uint64_t key = s_offer.key;
+    uint8_t *img = s_offer.img;
+    const size_t len = s_offer.len;
+    s_offer.img = NULL;
+    UNLOCK();
+    if (!img) return;
+    bool has = false, none = false;
+    for (uint32_t i = 0; i < s_nrec; i++) if (s_rec[i].key == key) *(s_rec[i].slot == NO_SLOT ? &none : &has) = true;
+    if (!has && thumb_make(img, len, s, l)) {
+        if (none) idx_drop_missing();
+        store(key, true, s, l);
+        LOCK();
+        for (int i = 0; i < NSMALL; i++) if (s_small[i].key == key && s_small[i].state < 0) s_small[i].state = 0;
+        for (int i = 0; i < NLARGE; i++) if (s_large[i].key == key && s_large[i].state < 0) s_large[i].state = 0;
+        mem_put(key, false, 1, s);
+        mem_put(key, true, 1, l);
+        s_gen++;
+        s_offered++;
+        UNLOCK();
+    }
+    free(img);
+}
+
 /* finds or makes one requested thumbnail; false when nothing is waiting */
 static bool work_one(void)
 {
@@ -243,6 +273,7 @@ static bool work_one(void)
     if (!s || !l) return false;
     if (!s_loaded) idx_load();
     if (s_retry) { s_retry = false; idx_drop_missing(); }
+    take_offer(s, l);
     LOCK();
     bool any = s_nreq > 0;
     uint64_t key = any ? s_req[s_nreq - 1].key : 0;
@@ -352,7 +383,30 @@ asked:
 }
 
 uint32_t thumbs_generation(void) { return s_gen; }
+uint32_t thumbs_offered(void)    { return s_offered; }
 void     thumbs_again(void)      { s_gen++; }
+
+void thumbs_offer(uint32_t id, const uint8_t *img, size_t len)
+{
+    if (!s_idx[0] || !len || len > OFFER_MOST) return;
+#ifdef ESP_PLATFORM
+    if (!s_task) return;
+#endif
+    const uint64_t key = key_of(id);
+    uint8_t *own = malloc(len);
+    if (!own) return;
+    memcpy(own, img, len);
+    LOCK();
+    uint8_t *old = s_offer.img;                            /* only the last one counts */
+    s_offer.key = key;
+    s_offer.img = own;
+    s_offer.len = len;
+    UNLOCK();
+    free(old);
+#ifdef ESP_PLATFORM
+    xTaskNotifyGive(s_task);
+#endif
+}
 
 void thumbs_retry_missing(void)
 {

@@ -182,7 +182,7 @@ static void begin(uint32_t song, uint32_t ms)
 {
     media_info_t mi; mr_close(mr_open(s_path[song], &mi)); s_skip = mi.pre_skip;
     uint32_t *ids = malloc(sizeof *ids); ids[0] = song;
-    forget(); s_song = LIB_NONE; s_raws = s_mp3s = 0; s_cant = 0;
+    forget(); s_fresh = true; s_song = LIB_NONE; s_raws = s_mp3s = 0; s_cant = 0;
     CHECK(player_play_list_at(ids, 1, LIB_NONE, false, ms) == ESP_OK); SOON(s_song == song);
 }
 static void stop(void) { player_stop(); SOON(s_state == TD_PLAY_STOPPED); for (int i = 0; i < 3000 && s_open; i++) usleep(1000); CHECK(!s_open); }

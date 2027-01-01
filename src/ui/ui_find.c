@@ -131,7 +131,7 @@ typedef struct {
     lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
-    bool      used, stays, wait, plays, redo;
+    bool      used, stays, wait, plays, redo, far;           /* far: a song of a deck that isn't here, when the row was made */
     int       shown;                                         /* the part that was brought into view, from 1 */
 } row_t;
 
@@ -142,7 +142,7 @@ typedef struct {
 #define SECTIONS 1
 #endif
 
-typedef enum { J_HEADS, J_SONGS, J_COPIES, J_TOP, J_PARTS, J_ABOUT, J_PLAY, J_VALUES, J_UNDER, J_CLOSE } job_kind_t;
+typedef enum { J_HEADS, J_SONGS, J_COPIES, J_TOP, J_PARTS, J_ABOUT, J_PLAY, J_VALUES, J_UNDER, J_TABLES, J_CLOSE } job_kind_t;
 typedef struct {
     job_kind_t what;
     uint32_t   gen, id, first, ms;
@@ -221,13 +221,15 @@ static struct {
     job_t     job;
     bool      busy, stale, close;
     bool      news;                                          /* songs came or went: take_in */
+    uint32_t  changed;                                       /* lv_tick: the library changed last, and the tables are to be made anew. 0: no */
+    struct { uint64_t key[8]; int n; uint32_t id; int32_t off; bool on; } at;      /* the row the list goes back to (again_here): its headings, and which song of the last one */
     uint32_t  in_front;                                      /* lv_tick: the app came to the front then */
     lv_obj_t *fourth;                                        /* the key to the deck, or the gear */
     atomic_uint gen;
     atomic_bool done;
     SemaphoreHandle_t go;
     TaskHandle_t task;
-    uint32_t  heard, tried, thumb_gen, away;
+    uint32_t  heard, tried, thumb_gen, thumb_late, away;
 } s IN_PSRAM;
 
 static void choose(find_kind_t k, int term, bool either);
@@ -303,7 +305,7 @@ static void worker(void *arg)
     for (;;) {
         xSemaphoreTake(s.go, portMAX_DELAY);
         job_t *j = &s.job;
-        if (j->fresh || j->what == J_CLOSE) { finder_close(f); f = NULL; }
+        if (j->what == J_CLOSE || (j->fresh && !finder_again(f))) { finder_close(f); f = NULL; }
         for (int go = 0; go < 2 && j->what != J_CLOSE; go++) {       /* twice if the tables were made anew meanwhile */
             const uint32_t t0 = lv_tick_get();
             if (!f && !(f = finder_open(TD_ROOT))) break;
@@ -539,6 +541,14 @@ static lv_obj_t *kind_word(lv_obj_t *p, int h, int kind, const char *text, const
     lv_obj_set_width(o, w);
     return o;
 }
+/* under a header's i: it is the filter that goes, not a song */
+static void remove_word(lv_obj_t *p, lv_event_cb_t cb, void *arg)
+{
+    lv_obj_t *o = word(p, 34, LV_SYMBOL_CLOSE "  REMOVE", false, cb, arg);
+    lv_obj_align(lv_obj_get_child(o, 0), LV_ALIGN_LEFT_MID, 12, 0);
+    lv_obj_align(up_funnel(o), LV_ALIGN_RIGHT_MID, -10, 0);
+    lv_obj_set_width(o, lv_obj_get_style_width(o, 0) + 25);
+}
 static lv_obj_t *touch(lv_obj_t *p, int x, int y, int w, int h, lv_event_cb_t cb)       /* a place to tap, to be filled */
 {
     lv_obj_t *o = up_box(p, x, y, w, h, C_ROW, 4);
@@ -673,6 +683,7 @@ static void begin(void)
     let_go();
     s.ntops = s.nby = 0;
     s.need = 0;
+    s.at.on = false;
     s.hunt = false;
     bool copy = false, by_album = false, albums = false;
     int whole = 0;
@@ -1344,7 +1355,7 @@ static int32_t make_head(row_t *r, int x, int w)
     if (g->top) {
         if (*many_of(g->term.kind)) snprintf(b, sizeof b, "Filter %s by...", many_of(g->term.kind)); else snprintf(b, sizeof b, "Change...");
         if (!single(g->term.kind)) word(f, 34, b, false, on_edit_key, NULL);
-        word(f, 34, LV_SYMBOL_CLOSE "  REMOVE", false, on_gone, NULL);
+        remove_word(f, on_gone, NULL);
     }
     if (!g->top && !s.one) word(f, 34, "ONLY THIS", false, on_only, NULL);
     if (LIKE_WORKS(g->about_there && g->known) && like_word(&g->term) && !(g->term.kind == FK_ALBUM && *g->term.text == FIND_BY)) kind_word(f, 34, FK_LIKE, NULL, "SIMILAR", false, on_like, NULL);
@@ -1405,17 +1416,17 @@ static int32_t make_song(row_t *r, int x, int w)
     r->cover[1] = LIB_NONE;
     play_place(r, 5, cover, PK_SONG, on_play);
     const char *name = library_text(r->id, LIB_ALBUM);
+    const bool far = r->far = away(r->id);
     const int right = 52, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_play);
     char t[LIB_TITLE_MAX + 200], b[LIB_TITLE_MAX + 260];
-    const bool far = away(r->id);
     lib_track_t *k = album || files ? malloc(sizeof *k) : NULL;
     const bool known = k && library_get(r->id, k);
     if (known && album && k->track_no) snprintf(b, sizeof b, "%u  ", (unsigned)k->track_no); else *b = 0;
     library_title(r->id, t);
     snprintf(b + strlen(b), sizeof b - strlen(b), "%s", t);
     ui_text(t, sizeof t, b);
-    up_text(n, 2, 3, tw - 4, F20, out || far ? C_MUTED : filtered ? C_AMBER : C_TEXT, t);
+    up_text(n, 2, 3, tw - 4, F20, out ? C_MUTED /* only that: of a deck that isn't here, the sign says so */ : filtered ? C_AMBER : C_TEXT, t);
     if (known && files) snprintf(b, sizeof b, "%s%s  -  %s", up_sign(r->id), finder_format(k->format), finder_path(k->path, TD_ROOT));      /* which of them it is */
     else snprintf(b, sizeof b, "%s%s", up_sign(r->id), library_text(r->id, LIB_ARTIST));
     if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
@@ -2852,7 +2863,8 @@ static void ask(job_kind_t what, const find_term_t *t, int n)       /* then fill
     s.job.fresh = s.stale || (!s.heard && fits_count());      /* the first songs were listened to since */
     s.stale = false;
 }
-static void off(void) { s.busy = true; xSemaphoreGive(s.go); }
+static lv_timer_t *s_soon;
+static void off(void) { s.busy = true; xSemaphoreGive(s.go); if (s_soon) lv_timer_resume(s_soon); }
 static void look_into(group_t *g)
 {
     find_term_t t[TERMS + 1];
@@ -2918,6 +2930,7 @@ static void hunt(void)                                       /* for the song tha
     for (int i = 0; i < ROWS; i++) if (s.row[i].used) now_plays(&s.row[i]);
     if ((s.follow || show) && !s.by_hand) s.reveal = true;
 }
+static void settle(void);
 static void ask_next(void)
 {
     find_term_t t[TERMS + 1];
@@ -2945,6 +2958,8 @@ static void ask_next(void)
         if (s.busy) return;
     }
     if (none()) return;
+    settle();
+    if (s.busy) return;
     if (s.hunt) { hunt(); if (s.busy) return; }
     for (int go = 0; go < 2; go++) for (int i = -1; i < ROWS; i++) {         /* first the songs, then what is told about them */
         if (i >= 0 && !s.row[i].used) continue;
@@ -3006,6 +3021,54 @@ static void soon(drop_t *d, const job_t *j)                  /* a song that was 
     d->wants = false;
     d->new = j->new;
 }
+/* Asked for afresh, the list goes back to the row that was the first in view: down to it from heading to heading, as to the song that plays (hunt), so
+ * one question for each level, however many others are open. Those fill when they come into view, and until then nobody knows how long they are:
+ * so a place in points would be elsewhere, or beyond the end, where all is black and nothing in view would be asked for */
+static void again_here(void)
+{
+    int32_t off;
+    const int32_t y = lv_obj_get_scroll_y(s.box);
+    const item_t a = anchor(&off);
+    typeof(s.at) at = { .off = off, .id = LIB_NONE };
+    if (a.g && !a.g->top && a.g->d < (int)(sizeof at.key / sizeof *at.key)) {
+        if (a.kind == I_SONG && a.i < a.g->n) at.id = a.g->id[a.i] & ~FIND_OUT;
+        for (const group_t *g = a.g; g != &s.root; g = g->up) at.key[g->d] = g->key;
+        at.n = a.g->d + 1;
+        at.on = at.n || at.id != LIB_NONE;
+    }
+    s.now.y = y;
+    begin();
+    s.at = at;
+}
+static void settle(void)
+{
+    if (!s.now.y || !s.root.there || s.busy) return;
+    int32_t y = s.now.y;
+    if (s.at.on) {
+        group_t *g = &s.root;
+        int k = 0;
+        for (; k < s.at.n || s.at.id != LIB_NONE; k++) {
+            if (!g->there && g->open) { look_into(g); return; }
+            if (k == s.at.n) break;
+            uint32_t i = 0;
+            while (i < g->kids && g->kid[i].key != s.at.key[k]) i++;
+            if (i == g->kids) break;                         /* gone: the heading over it */
+            g = &g->kid[i];
+            if (k + 1 == s.at.n && s.at.id == LIB_NONE) { k++; break; }
+        }
+        item_t it = { I_HEAD, g, 0, 0, 0 };
+        for (uint32_t i = 0; k == s.at.n && s.at.id != LIB_NONE && i < g->n; i++) if ((g->id[i] & ~FIND_OUT) == s.at.id) { it.kind = I_SONG; it.i = i; break; }
+        if (g != &s.root || it.kind == I_SONG) y = place_of(&it) - s.at.off;
+        s.at.on = false;
+    }
+    rows();
+    lv_obj_update_layout(s.box);
+    s.moving = true;
+    lv_obj_scroll_to_y(s.box, y > 0 ? y : 0, LV_ANIM_OFF);
+    s.moving = false;
+    s.now.y = 0;
+    s.dirty = true;                                          /* rows(): it may have got shorter than that */
+}
 static void take_answer(void)
 {
     job_t *j = &s.job;
@@ -3033,15 +3096,8 @@ static void take_answer(void)
             grown(g);
             hold(&a, dy);
             redo(g, false, 0);
-            if (g == &s.root && s.now.y) {                   /* where it was left */
-                rows();
-                lv_obj_update_layout(s.box);
-                s.moving = true;
-                lv_obj_scroll_to_y(s.box, s.now.y, LV_ANIM_OFF);
-                s.moving = false;
-                s.now.y = 0;
-            }
             s.hunt = true;
+            settle();
             break;
         case J_TOP:
             g->there = true;
@@ -3143,12 +3199,11 @@ static void on_timer(lv_timer_t *t)
     const uint32_t made = fits_made();
     if (!s.busy && !s.heard && s.root.there && made != s.tried && by_sound()) {        /* it was asked before the tables were there */
         s.tried = made;
-        s.now.y = lv_obj_get_scroll_y(s.box);
-        begin();
+        again_here();
     }
     const bool here = lv_screen_active() == s.scr;
     if (s.keep && (!--s.keep || !here)) keep();
-    if (s.active && !here && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need */
+    if (s.active && !here && !ui_find_follows && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need. Not on a phone */
     if (here) { s.active = true; s.away = 0; }
     if (here) {
         ear_look();
@@ -3160,16 +3215,49 @@ static void on_timer(lv_timer_t *t)
         if (s.none && !none()) s.rebar = true;               /* the first songs */
         words_go();
         if (s.rebar) bar();
+        static uint32_t looked;
+        if (!s.moving && lv_tick_elaps(looked) > 1000) {     /* another deck has come or gone: its songs say so */
+            looked = lv_tick_get();
+            for (int i = 0; i < ROWS; i++) { row_t *r = &s.row[i]; if (r->used && r->is.kind == I_SONG && r->far != away(r->id)) r->redo = s.dirty = true; }
+        }
         if (s.dirty) { rows(); lost(); }
         if (s.reveal) reveal();
         const uint32_t g = thumbs_generation();
-        if (g != s.thumb_gen) { s.thumb_gen = g; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && s.row[i].wait) picture(&s.row[i]); }
+        if (g != s.thumb_gen) {
+            const uint32_t late = thumbs_offered();
+            for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && (s.row[i].wait || late != s.thumb_late)) picture(&s.row[i]);
+            s.thumb_gen = g;
+            s.thumb_late = late;
+        }
     }
     air_tick(here);
     show_paths();
     ask_next();
+    /* A phone makes the tables anew as soon as the library has been quiet, and not when the next heading is opened: that takes a quarter of a second and more */
+    if (ui_find_follows && here && !s.busy && s.changed && !s.now.y && lv_tick_elaps(s.changed) > 2000) {
+        s.changed = 0;
+        if (s.stale && !air_on()) { ask(J_TABLES, NULL, 0); off(); }
+    }
 }
-static void on_scroll(lv_event_t *e) { (void)e; rows(); lost(); }
+/* While something is asked: most answers are there within a few ms, and each opened heading in view is a question of its own. Were each waited for until
+ * the next on_timer, a page full of them said "Looking..." for half a second and more. A phone does several in one picture */
+static void on_soon(lv_timer_t *t)
+{
+    const uint32_t from = lv_tick_get();
+    while (s.busy) {
+        if (!atomic_load(&s.done)) {
+            if (!ui_find_follows || lv_tick_elaps(from) >= 6) return;
+            vTaskDelay(1);
+            continue;
+        }
+        take_answer();
+        if (lv_screen_active() == s.scr && s.dirty) { rows(); lost(); }
+        ask_next();
+        if (!ui_find_follows) return;
+    }
+    lv_timer_pause(t);
+}
+static void on_scroll(lv_event_t *e) { (void)e; rows(); lost(); if (ui_find_follows && !s.moving && !s.busy && s.root.there) ask_next(); }
 static void on_scroll_begin(lv_event_t *e)
 {
     if (s.moving) return;
@@ -3318,9 +3406,7 @@ static void take_in(void)
     const int32_t y = lv_obj_get_scroll_y(s.box);
     if (!s.in_front && y >= HEAD_H) return;
     s.news = false;
-    s.stale = true;
-    s.now.y = y;
-    begin();
+    again_here();
 }
 void ui_find_back(void) { if (s.scr) s.in_front = lv_tick_get() | 1; }
 
@@ -3338,6 +3424,7 @@ void ui_find_newest(void)
 void ui_find_library_changed(void)
 {
     s.stale = true;
+    s.changed = lv_tick_get() | 1;
     s.news = ui_find_follows;
     if (s.newest && lv_tick_elaps(s.newest) < 30000 && s.active && by_newest() && lv_obj_get_scroll_y(s.box) < HEAD_H) { begin(); return; }
     if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
@@ -3350,7 +3437,7 @@ void ui_find_open(void)
     shelf_read();                                            /* another device may have saved one */
     s.rebar = true;
     if (!s.read) kept_read();
-    if (s.stale || s.news) { s.news = false; s.stale = true; s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
+    if (s.stale || s.news) { s.news = false; again_here(); }
     else redo_all();
     ui_find_modes();
 }
@@ -3499,5 +3586,6 @@ lv_obj_t *ui_find_create(void)
     shelf_read();
     begin();
     lv_timer_create(on_timer, 50, NULL);
+    s_soon = lv_timer_create(on_soon, 10, NULL);
     return s.scr;
 }

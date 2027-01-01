@@ -526,7 +526,7 @@ static void ask_task(void *arg)
         all_mine = true;
         written = own_news();
         wrote = esp_timer_get_time();
-        if (look_on() && decks_look(peer, n, pass, false, look_on)) { news |= 4; tell(4); }
+        if (look_on() && decks_look(peer, n, pass, false, look_on)) tell(4);      /* said once: the lists of songs are made anew for it, which takes a phone up to 3 s */
         const uint32_t own = own_news();
         bool bad = false, good = false, more = false;
         for (int i = 0; i < n && look_on(); i++) {

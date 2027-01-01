@@ -5,10 +5,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <!-- and so does an import -->
+    <!-- and so do an import, and the listening to the songs while the phone is plugged in -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <!-- the radio and the group: the others in the house are found by what they say to everybody there, and the Wi-Fi only passes that on if it is told to -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- the QR code of a group: asked for when the user scans one -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+    <!-- the songs in the phone's own Music folder: asked for when the user wants them played from there -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <application android:label="Tape Deck" android:icon="@mipmap/icon" android:theme="@style/Deck" android:hasFragileUserData="true"
-        android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="audio">
+        android:allowBackup="false" android:usesCleartextTraffic="true" android:extractNativeLibs="false" android:appCategory="audio">
         <!-- One window, which stays through every turn: the deck draws itself anew -->
         <activity android:name="tapedeck.Deck" android:exported="true" android:launchMode="singleTask" android:screenOrientation="sensorPortrait"
             android:windowSoftInputMode="adjustResize|stateHidden" android:enableOnBackInvokedCallback="true"
@@ -31,8 +41,23 @@
                 <data android:scheme="content" android:mimeType="audio/*"/>
                 <data android:scheme="content" android:mimeType="application/ogg"/>
             </intent-filter>
+            <!-- a link to a song, and one to a group: the QR code as the phone's own camera app reads it -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="tapedeck"/>
+            </intent-filter>
         </activity>
+        <activity android:name="tapedeck.Scan" android:exported="false" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|fontScale|locale|layoutDirection"/>
         <service android:name="tapedeck.Import" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <service android:name="tapedeck.Hear" android:exported="false" android:foregroundServiceType="dataSync"/>
+        <service android:name="tapedeck.Hear$Job" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name="tapedeck.Player" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     </application>
 </manifest>

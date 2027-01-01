@@ -95,7 +95,9 @@ uint32_t s_ear_open; bool listener_open(uint32_t id), listener_waits(uint32_t id
 bool listener_open(uint32_t id) { s_ear_open = id; return true; }
 bool listener_waits(uint32_t id) { return id == s_ear_open; }
 bool listener_ask(const uint32_t *id, uint32_t n) { (void)id; s_ear_left = n; return true; }
-bool listener_count(uint32_t *done, uint32_t *all) { *done = *all = 0; return false; }
+uint32_t s_listened, s_to_hear, s_eta;
+uint32_t listener_eta(void); uint32_t listener_eta(void) { return s_eta; }
+bool listener_count(uint32_t *done, uint32_t *all) { *done = s_listened; *all = s_to_hear; return s_to_hear > 0; }
 NOTHING(player_cover)
 NOTHING(player_voice)
 NOTHING(player_can_voice)
