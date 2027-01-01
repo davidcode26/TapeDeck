@@ -73,7 +73,33 @@ public final class Player extends Service {
             @Override public void onStop() { resume = false; press(PAUSE); }
             @Override public void onSkipToNext() { press(NEXT); }
             @Override public void onSkipToPrevious() { press(BACK); }
+            @Override public void onPlayFromMediaId(String id, android.os.Bundle x) { Car.tapped(id); }
+            @Override public void onPlayFromSearch(String words, android.os.Bundle x) { Car.heard(words, x); }
         }, main);
+        final android.os.Bundle room = new android.os.Bundle();                         // the car leaves the two their places
+        room.putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_NEXT", true);
+        room.putBoolean("android.media.playback.ALWAYS_RESERVE_SPACE_FOR.ACTION_SKIP_TO_PREVIOUS", true);
+        session.setExtras(room);
+        say(PlaybackState.STATE_STOPPED, null);
+    }
+    /* ---- for the car (Car.java) ---- */
+    static MediaSession.Token token() { return session.getSessionToken(); }
+    private static final Runnable late = () -> cant("Tape Deck has nothing to play right now.");
+    static void waits() { main.post(() -> { say(PlaybackState.STATE_BUFFERING, null); main.removeCallbacks(late); main.postDelayed(late, 20_000); }); }
+    static void will() { main.postDelayed(() -> { if (st == PLAYING) { main.removeCallbacks(late); tell(); } }, 1000); }      // it may have been what plays already
+    static void cant(String why) {
+        main.post(() -> {
+            main.removeCallbacks(late);
+            say(st == PLAYING ? PlaybackState.STATE_PLAYING : st == WAITING ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_ERROR, why);      // what plays goes on
+        });
+    }
+    private static void say(int state, String why) {
+        final PlaybackState.Builder b = new PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP | PlaybackState.ACTION_SKIP_TO_NEXT
+                | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_PLAY_FROM_MEDIA_ID | PlaybackState.ACTION_PLAY_FROM_SEARCH)
+            .setState(state, pos, st == PLAYING ? 1 : 0, posAt);
+        if (why != null) b.setErrorMessage(why);
+        session.setPlaybackState(b.build());
     }
     private static NotificationChannel channel() {
         final NotificationChannel n = new NotificationChannel("plays", "What plays", NotificationManager.IMPORTANCE_LOW);
@@ -94,6 +120,7 @@ public final class Player extends Service {
             pos = at;
             posAt = now();
             final boolean plays = s == PLAYING || s == WAITING;
+            if (s == PLAYING) main.removeCallbacks(late);
             if (plays) {
                 resume = false;
                 awake.acquire();
@@ -120,7 +147,7 @@ public final class Player extends Service {
         });
     }
     static void art(int song, byte[] img) {
-        final Bitmap b = img != null ? small(img) : null;
+        final Bitmap b = img != null ? small(img, 1000) : null;
         main.post(() -> { cover = b; artId = song; if (st != STOPPED) tell(); });
     }
     static int loud() { final int most = sound.getStreamMaxVolume(AudioManager.STREAM_MUSIC); return Math.round(127f * sound.getStreamVolume(AudioManager.STREAM_MUSIC) / most); }
@@ -132,16 +159,18 @@ public final class Player extends Service {
 
     private static String text(byte[] b) { return new String(b, StandardCharsets.UTF_8); }
     private static long now() { return android.os.SystemClock.elapsedRealtime(); }
-    private static Bitmap small(byte[] img) {
+    static Bitmap small(byte[] img, int most) {
         final BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(img, 0, img.length, o);
         o.inJustDecodeBounds = false;
-        for (o.inSampleSize = 1; Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 1000; ) o.inSampleSize *= 2;
+        for (o.inSampleSize = 1; Math.max(o.outWidth, o.outHeight) / o.inSampleSize > most; ) o.inSampleSize *= 2;
         return BitmapFactory.decodeByteArray(img, 0, img.length, o);
     }
-    private static Bitmap picture() {                                                   // no cover: the app's cassette
-        if (artId == id && cover != null) return cover;
+    private static Bitmap picture() {                                                   // no cover: the app's icon
+        return artId == id && cover != null ? cover : cassette();
+    }
+    static synchronized Bitmap cassette() {
         if (plain == null) {
             final Drawable d = app.getApplicationInfo().loadIcon(app.getPackageManager());
             plain = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
@@ -165,6 +194,7 @@ public final class Player extends Service {
     private static void tell() {
         if (st == STOPPED) {
             session.setActive(false);
+            say(PlaybackState.STATE_STOPPED, null);
             if (on != null) on.end();
             return;
         }
@@ -172,9 +202,7 @@ public final class Player extends Service {
             .putString(MediaMetadata.METADATA_KEY_ALBUM, album).putLong(MediaMetadata.METADATA_KEY_DURATION, ms);
         if (artId == id || cover == null) m.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, picture());
         session.setMetadata(m.build());
-        session.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
-            .setState(st == PLAYING ? PlaybackState.STATE_PLAYING : st == WAITING ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, pos, st == PLAYING ? 1 : 0, posAt).build());
+        say(st == PLAYING ? PlaybackState.STATE_PLAYING : st == WAITING ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED, null);
         session.setActive(true);
         if (on != null && on.front) app.getSystemService(NotificationManager.class).notify(NOTE, note());
         else if (st != PAUSED && !asked) {

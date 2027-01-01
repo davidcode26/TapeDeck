@@ -229,6 +229,8 @@ static void about_task(void *arg)                       /* the first time, what 
 }
 static _Atomic bool s_keeps;                            /* it listens to the songs meanwhile (Hear.java) */
 JNIEXPORT void JNICALL Java_tapedeck_Hear_keeps(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; s_keeps = on; }
+static _Atomic bool s_car;                              /* Android Auto or the assistant is connected (Car.java) */
+JNIEXPORT void JNICALL Java_tapedeck_Car_with(JNIEnv *e, jclass c, jboolean on) { (void)e; (void)c; s_car = on; }
 /* Out of sight and with nothing playing, Android soon stops the whole app, and the others of the group would wait for it: it says goodbye in time */
 static void rest_task(void *arg)
 {
@@ -236,7 +238,7 @@ static void rest_task(void *arg)
     bool rests = false;
     for (int quiet = 0;; vTaskDelay(1000)) {
         if (!mac_ready) continue;
-        quiet = !s_away || app_state_get() == DECK_PLAYING || and_importing() || s_keeps ? 0 : quiet + 1;
+        quiet = !s_away || app_state_get() == DECK_PLAYING || and_importing() || s_keeps || s_car ? 0 : quiet + 1;
         if (rests == (quiet >= 5)) continue;
         rests = !rests;
         group_rest(rests);

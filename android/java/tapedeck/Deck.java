@@ -2,6 +2,7 @@ package tapedeck;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.SearchManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -20,6 +21,7 @@ import android.os.FileUtils;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Choreographer;
@@ -77,8 +79,10 @@ public final class Deck extends Activity {
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         turned();
         if (b == null) came(getIntent());
-        if (!opened) { opened = true; Player.begin(getApplicationContext()); Net.begin(getApplicationContext()); begin(getApplicationContext()); }
+        start(getApplicationContext());
     }
+    /* Also without a window, when the car asks for the library (Car.java) */
+    static void start(Context c) { if (!opened) { opened = true; Player.begin(c); Net.begin(c); begin(c); } }
     @Override protected void onDestroy() { if (on == this) on = null; super.onDestroy(); }
     @Override protected void onStart() { super.onStart(); seen = true; if (ready) { away(false); lookAtZone(); } Hear.seen(true); Choreographer.getInstance().postFrameCallback(screen); }
     @Override protected void onStop() { super.onStop(); seen = false; if (ready) away(true); Hear.seen(false); }
@@ -89,6 +93,7 @@ public final class Deck extends Activity {
     private static void came(Intent i) {
         if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;      // from the list of apps, it has been taken in already
         if (!ready) { waits = i; return; }
+        if (MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH.equals(i.getAction())) { Car.heard(i.getStringExtra(SearchManager.QUERY), i.getExtras()); return; }
         if (i.getData() != null && "tapedeck".equals(i.getData().getScheme())) invite(i.getDataString(), 0); else Import.sent(i);
     }
     /* A link to a group: it may come from anywhere, so only the user joins */
@@ -192,6 +197,13 @@ public final class Deck extends Activity {
                 hears(c);
                 if (waits != null) { final Intent i = waits; waits = null; came(i); }
                 if (on != null) { if (on.screen.shown != null) surface(on.screen.shown); away(!on.seen); on.screen.measure(); }
+                else {                                            // no window yet: it is going to be as large as the display
+                    final android.view.WindowMetrics m = c.getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+                    final Insets e = m.getWindowInsets().getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    final int w = m.getBounds().width(), h = m.getBounds().height();
+                    size(Math.min(w, h), Math.max(w, h), 0, Math.max(e.top, Math.max(e.left, e.right)), 0, e.bottom, 0, c.getResources().getConfiguration().smallestScreenWidthDp >= 600);
+                    away(true);
+                }
             });
         }, "first songs").start();
     }

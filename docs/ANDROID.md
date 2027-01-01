@@ -125,7 +125,7 @@ The model is about 70 MB and not in the repository.
 | Moving cassette cover (iOS 26) | None; the still cover |
 | Live Activity: what is on in the room | A notification that stays while the app listens |
 | Listening with the ear | **There,** while the app is open, as on the iPhone. Android asks for the microphone at the first tap on the ear (`android/sound.c`) |
-| Siri, the car | Android Auto, for which the app has to offer its library as a list. Voice requests to be looked into |
+| Siri, the car | Android Auto and Google's assistant browse the library through Android's own `MediaBrowserService` (`Car.java`, `car.c`): artists, albums, genres and the saved stations, only what can be played at the moment. Names that were said come the same way. Tried with Android Auto on a Pixel 11 and Google's head unit program, also with songs that another device of the group has; a real car not yet. By voice, "play … on Tape Deck" went to YouTube on that Pixel, and Tape Deck was never asked, although it registers for `MEDIA_PLAY_FROM_SEARCH` |
 | Shortcuts, Spotlight | App shortcuts. Search from the home screen: later |
 | Songs and links shared from other apps | **There:** Android's Share menu |
 | `tapedeck:` links | The same |
@@ -144,7 +144,7 @@ Each ends with something to try on a phone. The one after it isn't started befor
 | 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other. *Built, and tried between two copies of the app* | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
 | 5 | **The AI:** the model in C, comparison, then sections, filters by mood, "similar". *Built, and measured on a Pixel 11* | The comparison of §5 is passed, or it is decided that Android doesn't share |
 | 6 | **The ear:** recognizing songs through the microphone. *Built, and it recognizes songs on a Pixel 11. In the emulator, given two songs as its microphone's sound, it named both within 10 s. Not yet compared with an iPhone* | Songs in the room are recognized about as often as by an iPhone beside it |
-| 7 | **The rest of §6:** Android Auto, boards over Bluetooth, shortcuts | Each by itself |
+| 7 | **The rest of §6:** Android Auto (works; a real car to be tried; the voice assistant passes nothing on to it so far), boards over Bluetooth, shortcuts | Each by itself |
 | 8 | **The store** | See below |
 
 Steps 5 and 6 don't depend on each other. The comparison in step 5 only needs a Mac and can be done at any time, also first.
