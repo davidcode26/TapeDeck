@@ -1,0 +1,52 @@
+# Builds the Android app on one of GitHub's own Linux machines. The APK is kept with each run for 14 days, under Artifacts, for phones with
+# 64-bit ARM and Android 11 or newer. It is another app than the one from your own computer ("local.tapedeck.test"), and stands beside it: a phone
+# takes a newer version only if it is signed with the same key, and here each run makes its own. So the last one of these has to go before the next.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["**", "!**.md", "!docs/**", "!design/**", "!components/*/docs/**", "!.gitignore", "!.vscode/**", "!ios/*.m", "!ios/*.swift", "!mac/*.m", "docs/soundscapes/**"]      # the soundscapes are in the app
+  pull_request:
+    paths: ["**", "!**.md", "!docs/**", "!design/**", "!components/*/docs/**", "!.gitignore", "!.vscode/**", "!ios/*.m", "!ios/*.swift", "!mac/*.m", "docs/soundscapes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:                      # a newer push replaces one that is still running
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_ID: local.tapedeck.test
+      CACHE: ${{ github.workspace }}/../android-out
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true                  # AudioPrints and Soundscapes, in components/
+      - name: LVGL, the codecs' headers and Opus; flac for the demo songs
+        run: |
+          sudo apt-get install -y -qq flac
+          python3 tools/libs/fetch.py
+      - name: Build
+        run: JAVA_HOME=$JAVA_HOME_21_X64 sh android/build.sh
+      - name: Is it whole
+        run: |
+          T=$ANDROID_HOME/build-tools/36.1.0; A="$CACHE/Tape Deck.apk"
+          "$T/apksigner" verify "$A" && "$T/zipalign" -c -P 16 4 "$A"
+          "$T/aapt2" dump badging "$A" | grep -E "^package|^launchable|native-code"
+          unzip -l "$A" > "$RUNNER_TEMP/in.txt"
+          grep -q lib/arm64-v8a/libtapedeck.so "$RUNNER_TEMP/in.txt" && grep -q classes.dex "$RUNNER_TEMP/in.txt" && [ "$(grep -c 'Demo Songs/.*[.]flac' "$RUNNER_TEMP/in.txt")" -eq 17 ]
+          mkdir apk && cp "$A" "apk/TapeDeck-$(echo "$GITHUB_SHA" | cut -c1-7).apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tapedeck-android
+          path: apk/*.apk
+          retention-days: 14
+          if-no-files-found: error

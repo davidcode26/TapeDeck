@@ -2,7 +2,7 @@
 """
 Makes a few invented albums, for the Mac app to put on a new card: python3 mac/demo_songs.py FOLDER
 build.sh runs it once. The tunes and the names are made up here; the covers are those of the screen tests.
-macOS only: afconvert makes the files.
+On macOS afconvert makes the files, elsewhere flac.
 """
 import array
 import math
@@ -98,7 +98,8 @@ def song(job):
         w, x = os.path.join(t, "a.wav"), os.path.join(t, "a.flac")
         with open(w, "wb") as f:
             f.write(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, RATE, RATE * 4, 4, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
-        subprocess.run(["afconvert", "-f", "flac", "-d", "flac", w, x], check=True)
+        subprocess.run(["afconvert", "-f", "flac", "-d", "flac", w, x] if sys.platform == "darwin" and not os.environ.get("WITH_FLAC") else
+                       ["flac", "--silent", "--best", "--no-padding", "-o", x, w], check=True)
         tag_flac(x, {"TITLE": title, "ARTIST": artist, "ALBUM": album, "GENRE": genre, "DATE": year, "TRACKNUMBER": no, "TRACKTOTAL": of}, jpeg)
         with open(x, "rb") as f, open(path, "wb") as o:
             o.write(f.read())
