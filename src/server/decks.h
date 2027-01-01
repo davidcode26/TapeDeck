@@ -8,7 +8,7 @@
  * Each deck writes down its own songs in Sync/<deck>/have.tsv, and that travels as the history does (net/share): this one also has the
  * songs of a deck it has never met, if a third one has. An older version is asked for its list instead (Tables/lent-<deck>.tsv).
  *
- * Their prints are fetched, too, a few songs at a time: then such a song is recognized when it is on in the room (audio/ear).
+ * Their slices (lib/slicebook.h) are fetched, too, a few songs at a time: then such a song is recognized when it is on in the room (audio/ear).
  *
  * To be played, a song's file is fetched as it is, all of it, into TapeDeck/.lent, and then it is a file like any other: every format,
  * winding, cross-fades. The next one is fetched while one plays. Only the last few stay, until the deck restarts: nothing is
@@ -19,6 +19,7 @@
 
 /* For the group's asking task: who is there now, and their login. Asks them what they have, if that has changed. sure: nobody can be
  * there, as there is no network; else whoever is missed only once is still counted. true: the library has changed */
+void decks_found(const group_peer_t *peer, int n, const char *pass);            /* these are there, at once; decks_look does the rest, which may take long */
 bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*go_on)(void));
 void decks_write(void);                      /* the same task, before: what has changed on this card goes into its own list */
 uint32_t decks_own(void);                    /* changes with that */
@@ -26,7 +27,7 @@ bool decks_written(void);                    /* all its songs are in there; serv
 bool decks_forget(void);                     /* it has left the group: their songs go, and the lists. true: there were some */
 void decks_none(void);                       /* it is in no group. One of these two is said at the start */
 void decks_expect(void);                     /* it is in a group: there may be lists, which decks_look is going to read */
-bool decks_ready(void);                      /* they have been read, or it was said that there are none. Until then a print may be of a song that isn't known yet */
+bool decks_ready(void);                      /* they have been read, or it was said that there are none. Until then slices may be of a song that isn't known yet */
 #define DECKS_PATH 128
 bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there, or can it be woken (net/near.h)? */
 
@@ -34,6 +35,7 @@ bool decks_reach_name(const char *name);     /* the same of a deck by its name (
 
 /* Lent songs for the workbench, apart from what the player wants (work/listener.h). Is the deck there now that has it? No deck is woken for this */
 bool     decks_here(uint32_t id);
+bool     decks_makes(uint32_t id);           /* does that one make the slices of its songs itself? false: it has said that it doesn't, as the boards do */
 /* What the others say without being asked (group_heard). true: that is news, so the group is to look again. Any task */
 bool     decks_heard(const char *name, bool here);
 void     decks_asking(void);                 /* the asking task, before it looks who is there: who has left before now may be back */

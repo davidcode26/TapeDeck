@@ -7,7 +7,8 @@
 #include "audio/usb_client.h"
 #include "board/board.h"
 #include "bt/bt_core.h"
-#include "lib/prints.h"
+#include "work/twins.h"
+#include "lib/slicebook.h"
 #include "ui/ui.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -100,7 +101,8 @@ static void sleep_now(void)
         if (ms >= WORK_ENDS_MS) { ESP_LOGW(TAG, "somebody is still at work"); xEventGroupSetBits(s_flags, AWAKE); return; }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
-    prints_rest();
+    twins_rest();
+    slicebook_rest();
     board_display_lock(0);                  /* the LVGL task waits for it from now on */
     board_display_tick(false);
     s_touched = false;

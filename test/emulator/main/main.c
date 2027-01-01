@@ -18,7 +18,9 @@
 #include "audioprints/print.h"
 #include "audioprints/slices.h"
 #include "audioprints/tones.h"
+#include "lib/last_of.h"
 #include "songid/song_id.h"
+#include <sys/stat.h>
 #include "soundscapes/scape.h"
 #include "streamdb/flow.h"
 #ifdef WITH_DECODER
@@ -454,12 +456,33 @@ static void two_sbc(void)
 }
 #endif
 
+/* FatFs makes a file larger when somebody goes to before its beginning */
+static void torn_lines(void)
+{
+    static const char *const how[] = { "ab+", "r+b", "rb" };
+    for (int i = 0; i < 3; i++) for (int k = 0; k < 3; k++) {
+        const char *is[] = { "", "one\n", "one\ntw" };
+        FILE *f = fopen(D "/torn", "wb"); CHECK(f); fputs(is[k], f); fclose(f);
+        CHECK((f = fopen(D "/torn", how[i])));
+        const int c = last_of(f);
+        CHECK(c == (k == 0 ? EOF : k == 1 ? '\n' : 'w') && ftell(f) == (long)strlen(is[k]));
+        fclose(f);
+        struct stat st; CHECK(stat(D "/torn", &st) == 0 && st.st_size == (long)strlen(is[k]));
+    }
+    FILE *f = fopen(D "/torn", "wb"); fclose(f);             /* why there is last_of: without it */
+    f = fopen(D "/torn", "ab+"); const int r = fseek(f, -1, SEEK_END); fclose(f);
+    struct stat st; CHECK(stat(D "/torn", &st) == 0);
+    printf("torn: going back from the beginning of an empty file says %d, and it has %lu bytes\n", r, (unsigned long)st.st_size);
+    remove(D "/torn");
+}
+
 void app_main(void)
 {
     wl_handle_t wl;
     const esp_vfs_fat_mount_config_t cfg = { .format_if_mount_failed = true, .max_files = 8, .allocation_unit_size = 4096 };
     CHECK(esp_vfs_fat_spiflash_mount_rw_wl(D, "storage", &cfg, &wl) == ESP_OK);
     const size_t before = heap_caps_get_free_size(MALLOC_CAP_DEFAULT);
+    torn_lines();
     songid();
     streamdb();
     soundscapes();

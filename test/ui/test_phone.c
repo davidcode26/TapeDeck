@@ -68,7 +68,7 @@ int main(int argc, char **argv)
     /* the recording is over: the latest albums, and the last song comes in when it is saved. Without any sound the list stays */
     tap_text("FILTER"); tap_text("Everything"); songs(); run(500);
     menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; ui_set_source("My phone"); run(600); s_state = DECK_STOPPED; run(600); OK(!ui_taping_shown() && !sees("Newest first"));
-    menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; run(600); s_state = DECK_RECORDING; run(900); OK(ui_taping_shown() && sees("RECORDING")); shot("phone_records"); s_last = -1; tap(s_w - 48, 24); OK(posted(TD_EVT_KEY) && !ui_taping_shown()); s_state = DECK_STOPPED;
+    menu(); tap_text("My phone"); s_state = DECK_REC_STANDBY; run(600); s_state = DECK_RECORDING; run(900); OK(ui_taping_shown() && sees("RECORDING")); shot("phone_records"); state(DECK_RECORDING, TD_PLAY_STOPPED); ui_phone_rests(true); run(600); OK(sees("PAUSED") && !sees("RECORDING")); shot("phone_rests"); ui_phone_rests(false); run(600); OK(sees("RECORDING")); state(DECK_STOPPED, TD_PLAY_STOPPED); s_state = DECK_RECORDING; s_last = -1; tap(s_w - 48, 24); OK(posted(TD_EVT_KEY) && !ui_taping_shown()); s_state = DECK_STOPPED;
     for (int i = 0; i < 6; i++) songs(); shot("phone_newest"); OK(sees("Newest first") && sees("Albums") && sees("Echo Park") && !sees("Fresh Tape"));
     { const uint32_t id = put("Recorded/Fresh Tape", "New One", "Somebody", "Fresh Tape", "Pop", 20, false, "ocean"); listened(id); ui_library_changed(); for (int i = 0; i < 6; i++) songs(); shot("phone_newest_saved"); OK(sees("Fresh Tape") && at("Fresh Tape").y1 < at("Echo Park").y1); }
     /* another deck has listened to it: similar songs, and what it sounds like, but nothing of its sections */

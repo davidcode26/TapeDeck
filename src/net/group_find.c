@@ -80,6 +80,7 @@ int group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bo
         if (!s->port || !s->ip[0] || !md_txt(s, "group", t, sizeof t) || strcmp(t, tag) || !md_txt(s, "name", p.name, sizeof p.name) || !p.name[0] || !strcmp(p.name, me)) continue;
         if (md_txt(s, "music", m, sizeof m)) p.music = (uint16_t)strtoul(m, NULL, 10);
         memcpy(p.ip, s->ip, 4);
+        snprintf(p.host, sizeof p.host, "%.63s", s->host);
         out[n++] = p;
     }
     heap_caps_free(f);

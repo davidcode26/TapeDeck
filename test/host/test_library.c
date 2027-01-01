@@ -1,4 +1,5 @@
 /* Host test for src/lib/library.c:  test_library OUT_DIR */
+#include "../lend.h"
 #include "lib/library.h"
 #include "songs_files.h"
 #include "lib/playlist.h"
@@ -514,14 +515,14 @@ int main(int argc, char **argv)
     CHECK(library_label(b, "AAA Rehearsal", "Garden", false) && library_mark() != mark); mark = library_mark();
     CHECK(library_label(b, "AAA Rehearsal", "Kitchen", false) && library_mark() == library_mark());
     {
-        static lib_track_t far = { .path = LIB_LENT "x1", .title = "From afar", .artist = "Elsewhere", .album = "Far", .duration_ms = 1000 };
+        static lib_track_t far = { .path = LIB_LENT "b7c6a1de-0a15-4c55-8f10-2a7c0d1e9f01", .mtime = 1, .title = "From afar", .artist = "Elsewhere", .album = "Far", .duration_ms = 1000 };
         mark = library_mark();
-        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end();
+        lend_begin(); CHECK(lend_put(&far, 1) == 1); lend_end();
         const uint64_t with = library_mark(); CHECK(with != mark);
-        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end(); CHECK(library_mark() == with);      /* the same one again: a sync that brings nothing */
+        lend_begin(); CHECK(lend_put(&far, 1) == 1); lend_end(); CHECK(library_mark() == with);      /* the same one again: a sync that brings nothing */
         strcpy(far.title, "From near");
-        library_lend_begin(); CHECK(library_serve(&far, 1) == 1); library_lend_end(); CHECK(library_mark() != with);
-        library_lend_begin(); library_lend_end(); CHECK(library_mark() != with && library_count() == 5);
+        lend_begin(); CHECK(lend_put(&far, 1) == 1); lend_end(); CHECK(library_mark() != with);
+        lend_begin(); lend_end(); CHECK(library_mark() != with && library_count() == 5);
     }
     CHECK(library_get(id, &t) && !strcmp(t.title, "AAA Rehearsal") && !strcmp(library_text(id, LIB_PLACE), "Kitchen"));
     CHECK(library_init_at(lib, idx) == 0 && library_probe_count() == 0 && library_count() == 5);

@@ -19,7 +19,8 @@
 #include "audiofiles/media_read.h"
 #include "ui/ui.h"
 #include "work/listener.h"
-#include "work/printer.h"
+#include "work/slicer.h"
+#include "work/twins.h"
 
 #define MARK @"import.folder"                           /* the bookmark of the folder that is being taken in */
 #define LATER @"local.tapedeck.ios.import"                /* the work iOS lets the app do by itself, at night on the charger; also in Info.plist */
@@ -63,10 +64,10 @@ static CFAbsoluteTime s_scanned;
 static bool s_new;                                      /* songs came since the library was told */
 static void scan(void) { if (mac_ready) { s_new = false; s_scanned = CFAbsoluteTimeGetCurrent(); ios_scan_now(); } }      /* not ios_scan_soon: the folder isn't quiet while this runs */
 /* Asks iOS to start the app again for this when the iPhone is on the charger and has a network: when, and for how long, is its choice */
-static bool unprinted(void)                             /* songs wait for their AudioPrint, or to be listened to */
+static bool unprinted(void)                             /* songs wait for their slices, to be listened to, or to be compared */
 {
     uint32_t done, all;
-    return mac_ready && ((printer_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all));
+    return mac_ready && ((slicer_count(&done, &all) && done < all) || (twins_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all));
 }
 static void later(void)
 {
@@ -430,16 +431,15 @@ static void unlock_files(void)
     ESP_LOGI(TAG, "%u files and folders: %u could only be read with the iPhone unlocked and can always be now, %u couldn't be changed", seen, changed, failed);
 }
 
-#ifdef TD_SLICES
 #include "work/listener.h"
-#include "work/printer.h"
+#include "work/slicer.h"
+#include "work/twins.h"
 #include "work/slicer.h"
 static bool works(void)
 {
     uint32_t done, all;
-    return (printer_count(&done, &all) && done < all) || (slicer_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all);
+    return (twins_count(&done, &all) && done < all) || (slicer_count(&done, &all) && done < all) || (listener_count(&done, &all) && done < all);
 }
-#endif
 static _Atomic bool s_front;
 bool ios_on_screen(void) { return s_front; }
 void ios_import_start(void)
@@ -452,20 +452,14 @@ void ios_import_start(void)
     [c addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { s_front = false; }];
     [c addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         s_front = true;
-#ifdef TD_SLICES
         UIApplication.sharedApplication.idleTimerDisabled = s_runs || works();
-#else
-        UIApplication.sharedApplication.idleTimerDisabled = s_runs;
-#endif
     }];
-#ifdef TD_SLICES
-    /* and for as long as the workbench has prints to make or songs to listen to: iOS stops an app soon after the screen goes dark */
+    /* and for as long as the workbench has slices or prints to make or songs to listen to: iOS stops an app soon after the screen goes dark */
     static dispatch_source_t on;
     on = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(on, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), 15 * NSEC_PER_SEC, NSEC_PER_SEC);
     dispatch_source_set_event_handler(on, ^{ if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) UIApplication.sharedApplication.idleTimerDisabled = s_runs || works(); });
     dispatch_resume(on);
-#endif
     dispatch_async(dispatch_get_main_queue(), ^{
         s_locked = !UIApplication.sharedApplication.protectedDataAvailable;
         s_front = UIApplication.sharedApplication.applicationState == UIApplicationStateActive;

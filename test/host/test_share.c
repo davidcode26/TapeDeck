@@ -182,6 +182,10 @@ int main(int argc, char **argv)
     OK(meet(1, 0, s_key, 60000, -1, &got) != SHARE_OK && got.sounds > 1000 && !got.bytes && !alike(0, 1, 0, "sounds.rec")); const uint32_t first = got.sounds;
     OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.sounds > 1000 && got.sounds + first < 200000 && !got.bytes && alike(0, 1, 0, "sounds.rec"));       /* on from there */
     OK(meet(2, 1, s_key, -1, -1, &got) == SHARE_OK && got.files == 1 && alike(0, 2, 0, "sounds.rec"));
+    /* a device's name goes along, and nobody is thought to lack anything for it either */
+    write_to(0, 0, "name.tsv", 1, false);
+    OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.files == 1 && got.bytes && alike(0, 1, 0, "name.tsv"));
+    OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && !got.files);
     /* covers and lyrics: so many at a time; an older one doesn't know of them, which is no fault, and it is asked again next time */
     s_wants = 150; OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && got.more && s_all && s_wants == 50);
     OK(meet(1, 0, s_key, -1, -1, &got) == SHARE_OK && !got.more && s_all && !s_wants);

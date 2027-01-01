@@ -21,6 +21,8 @@
 #include "lib/thumbs.h"
 #include "lib/extras.h"
 #include "lib/filters.h"
+#include "lib/names.h"
+#include "app/called.h"
 #include "lib/fits.h"
 #include "lib/tapes.h"
 #include "lib/history.h"
@@ -113,6 +115,13 @@ void app_main(void)
         extras_init(TD_ROOT);
         tapes_init(TD_ROOT, TD_TAPE_DIR);
         filters_init(TD_ROOT);
+        char called[NAMES_TEXT] = "";
+#ifdef TD_APP
+        app_device_called(called, sizeof called);
+#else
+        snprintf(called, sizeof called, "%s", deck_called());
+#endif
+        names_init(TD_ROOT, called);
         plays_init(TD_ROOT);
         history_ids(library_ids);
         history_on_played(library_heard);

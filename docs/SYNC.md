@@ -48,14 +48,15 @@ New, and synced from the start: **how often each song was played** (§4).
 
 It works as in a fingerprint reader. The reader doesn't turn a thumb into the same number each time. It keeps a **print**, gives it a number, and later asks whether a thumb is close enough to print 12.
 
-- **The print:** the same one that recognizes a song in the room (§2a): 36 tones in 16 levels, each 0.48 s, 18 bytes. **9 KB for 4 minutes.** It is in `Tables/prints.tbl` on the card, together with the song's length.
-- **Limits:** a soundscape gets no print, since it has an ID in its file. Of anything else the first 30 minutes count.
-- **Which pairs are compared:** those whose lengths are within 11 seconds and whose tones are about as frequent over the whole song. Of 1,000 pairs of about one length that leaves 2, so nearly all of the prints stay unread.
-- **The check:** one print is laid over the other in pieces of 9.6 seconds, up to 11 seconds earlier or later. **It is the same recording if at least 80 % of the pieces fit, all at the same shift,** and it fits nowhere else nearly as well. Rain or a hum fits everywhere, so nobody can tell.
+- **The print:** the slices by which a song is recognized in the room (§2a). Of every 5 seconds one narrow strip of the sound, chosen by the sound itself, in two widths: 1.4 KB and 10 KB for 4 minutes. They are in `Tables/narrow.tbl` and `Tables/wide.tbl`.
+- **Limits:** a soundscape gets no print, since it has an ID in its file. Of anything else the first hour counts. Two songs need 25 seconds in common.
+- **Which pairs are compared:** those whose lengths are within 11 seconds and that chose the same strips in 42 % of the blocks, wherever one begins on the other. Of 100 pairs of different songs that leaves one.
+- **The check:** one song's slices are slid along the other's, at every 20th of a second up to 15 seconds earlier or later, and correlated wherever both chose the same strip. **It is the same recording if at least 80 % of the blocks fit, all at the best shift.** Under 1 ms a pair on a Mac.
+- **Different versions by their titles** (*remix*, *live*, *instrumental* in one of them and not in the other) need 95 %.
 - **Never joined,** whatever they sound like: the deck's own microphone recordings, and what the workbench changed (*edited*, *speech*).
-- **Tried** on all 32,566 pairs of about one length among 1,085 songs: 36 of 36 copies found, none wrong. The limits were chosen with the same songs, so another library may do a little worse.
+- **Tried** on 130 pairs that the prints before these had joined, from a library of 39,000 songs: 103 are joined. Most of the other 27 are other mixes (one album came out with two) or run at another speed. Of 100 pairs of files with the same title that aren't the same, one came to 90 %, a remix, which its title keeps apart. Of 100,000 other pairs none. Of copies that begin up to 7 seconds later 8 in 100 are missed.
 
-This is built: `work/printer` makes the prints when the workbench has nothing else to do, and joins the copies it finds.
+This is built: `work/twins` compares each song once, when there is nothing else to do, and remembers it in `Tables/twins.tbl`. Before January 2027 it was done with another kind of print, 10 KB a song, which nothing makes any more; its files are deleted at the next start.
 
 **The first try,** before that, had 32 bits five times a second and allowed for songs that run a little faster or slower:
 
@@ -88,7 +89,7 @@ This is built: `work/printer` makes the prints when the workbench has nothing el
 
 1. **A first ID at once, from the tags,** so that nothing has to wait: a print takes seconds a song, and a large library days. It is only a number to begin with, and what the tags say never overrules the sound. It is a UUID version 5 (a hash, RFC 9562) of artist, title, album and the length rounded to 10 seconds, without capitals, accents and punctuation. Most copies agree on every device already.
    Without a title or an artist: of the recording's date and time in the tags, else by chance. **File names and folders play no part in it.**
-2. **Then the sound decides,** when there is time (`work/printer`). The print is compared with the others.
+2. **Then the sound decides,** when there is time (`work/twins`). The slices are compared with those of the others.
    - It is like one of another ID: the two are one song from then on, whatever their tags say, with the ID of the one that was here first.
    - Same tags, but another sound (a studio and a live version of about the same length): it gets an ID of its own. **Not built yet:** until then such a pair counts as one song.
 3. **The prints are synced,** so each song has to be worked out only once in the group. Every deck does it in the background, a board with what is left of its processor and card. (Syncing them isn't built yet.)
@@ -184,15 +185,7 @@ The search and what makes the prints are in the firmware as plain C, and run the
   Another song fits at such a place by chance in 3 of 100 cases, at some moment of the minute. When another song follows, the old one's name stays some seconds longer than it did, unless the new one is known first.
 - The display names the song as long as it is on. If a search ends without an answer it says so once, not again and again while people talk.
 - When the song is over, a line goes into the history, if it was heard for long enough to count (30 seconds, or half of a shorter one).
-- **Rough prints** (`audioprints/rough`, `lib/roughs`) keep the search off the card. Most searches find nothing, and those had to read every print. The rough one has 3 bytes for each second, some 800 for a song instead of 10,000: the 36 tones are taken apart into 12 waves around the octave, and of each only two signs are kept. They only pick songs; the whole prints of those are read and decide, as before.
-  - They are a file of their own, `Tables/rough.tbl`, some 45 MB for 50,000 songs. Of each second only the first of its 3 bytes is in a second file, `Tables/thin.tbl`, 280 bytes a song. Both are written by the first search, which goes through all prints.
-  - **A search reads all of `thin.tbl`,** 0.3 MB for 1,000 songs, 4.5 for 16,000, 14 for 50,000. The thin prints pick 200 songs, whose rough prints are read, and those pick the 30.
-  - **No print stays in the memory,** in a small library neither: all sizes go the same way, and the memory is for other things. What it takes is 2 bytes a song and two pieces of 64 KB. Phones and Macs keep the file in their own cache.
-  - The best 30 are compared whole. Before a song is named they are picked once more by what is heard by then, as a relative of the right one may have been on the first list and the right one not: without that 3 of 1,872 names were wrong, with it none. At the end of a search it goes further down the list, to the best 100 of those that fit at all.
-  - **Songs are picked again while it listens,** whenever half as much more was heard than at the last pick, up to 29 s. At first it was done once, by the 5 s a search can begin with, and then only at the end: if the right song wasn't among those 30, its name took 49 s. Tried with the prints of 1,502 songs and computed noise, 300 clips each, after silence: half of them named after 9, 17 and 29 s with little, more and much noise, instead of 49 s each. As many are found as before. Each pick goes by the newest sound only, as much as came since the search began: the room's noise before a song would spoil it. For songs that begin after room noise, 200 clips each, that is 10, 13 and 20 s; at first it was 15 and 23 s with little and more noise.
-  - Tried with 57,505 songs (the library in other keys and backwards): after 20 s the right one was among the first 30 in 57 of 58 clips, and always among the first 100. With 1,085 songs as many are found as when all are compared, for a fifteenth of the reading.
-  - In the S31 emulator a song of 4.5 minutes takes 0.15 ms with its thin print, 0.3 ms with its rough one and 1.6 ms with the whole one, on the core with SIMD.
-  - **The thin prints** aren't compared with signs of what was heard but with its full values: a table says beforehand how much each of the 256 bytes counts for each second heard. With 21,700 songs in noisy rooms that put the right one among the best 10 in 72 of 100 clips, with signs on both sides in 55.
+- **The narrow slices are searched, the wide ones decide** (`lib/slicebook`, AudioPrints' `slices_find`). All narrow slices are in memory while the ear listens. A song of which there are no wide ones needs to be heard a little longer.
     - Before a song is named, 1,000 are picked instead of 200. Without that 4 of 952 names were wrong, all remixes and the like whose right song had been left out; with it none. In 476 clear clips as many were found as without thin prints (457), in 476 noisy ones 363 instead of 375. That was with 1,085 songs and proportionally fewer picks.
     - With 49,910 songs, in keys of their own or backwards, the right one was among the 200 in 97 of 100 clear clips after 17 s and in all after 23 s; in noisy rooms in 77 and 84.
   - **Tried and not built:**
@@ -379,7 +372,7 @@ Sync/
 - **Clocks:** a board without a coin cell forgets the time. A device never writes an earlier time than the latest it has seen, and boards take the time from the group.
 
 - **Covers and lyrics go along (built: `lib/extras`, `net/share`; not tried on a board).** After the lines, whoever asks goes through the songs the other device has written down (`songs.tsv`, and `extras.tsv` for what it found online later) and asks for what it lacks itself, one thing at a time and in pieces of 4 KB. How far it got is kept (`Known/.<device>.at`), so each line is looked at once.
-  - The sender takes the cover from the song's file, else the one beside it (`Song.jpg`, or `cover.jpg` in the album's folder, if that has no other album's songs). It is asked for with the word `art`: with `cover`, as it was until December 2026, a device gave a mixed folder's one picture for all albums in it. Such covers are dropped once from `Known/`, and asked for anew (`Known/.renewed`). Up to 40 KB it goes as it is. A larger one is made small and sent as a JPEG of its own, by the encoder the machine has: the S31's hardware, or that of macOS and iOS.
+  - The sender takes the cover from the song's file, else the one beside it (`Song.jpg`, or `cover.jpg` in the album's folder, if that has no other album's songs). It is asked for with the word `art`: with `cover`, as it was until December 2026, a device gave a mixed folder's one picture for all albums in it. Such covers are dropped once from `Known/`, and asked for anew (`Known/.renewed2`; a second time in January 2027, since some had been put beside songs and went on from there). Up to 40 KB it goes as it is. A larger one is made small and sent as a JPEG of its own, by the encoder the machine has: the S31's hardware, or that of macOS and iOS.
   - If the receiver has the song, it is saved beside it as if it had been found there, and one that is there is never replaced. Else it goes to `Known/` (§7).
   - The answer names size and checksum first. If the same picture has just come for another song of the album, it isn't sent again.
   - Timed lyrics go before plain ones, and to a file only if it is as long to within a second. For a song the other doesn't have, the length is written into the lyrics.
@@ -471,7 +464,15 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 - What is read is checked with that number. If the index is damaged or gone while the deck is on, a song has no path until the next start, but never a wrong one.
 - A music server's songs keep theirs in memory: they aren't in the index.
 
-**The list of prints** (`lib/prints`): where a print is, how long the song was, of what it is a copy and its short print are in `list.tbl`, 48 bytes a song, all the same length. So the row of any song is one read, and going through all of them reads 8 KB at a time. In memory is a table with 4 bytes a place, which finds a file's row. It isn't one of `streamdb/flow`: rows are only added, and are asked for by number, which needs no sorting. `list.tbl` is made of `prints.tbl` when it is missing, damaged or of other prints. A start used to look at the beginning of every print, spread over the whole file; now it reads the list, 2.4 MB for 50,000 songs.
+**The files of slices** (`lib/slicebook`, `lib/book`): a song's slices lie one after the other in `narrow.tbl` and `wide.tbl`; where each song's begin is in a `.list` beside it, 24 bytes a song. In memory are 5 to 9 bytes a song, which find its row. Songs are only added, many at once. A `.list` is made of its `.tbl` when it is missing or damaged. `twins.tbl`, of what a song is a copy, is such a file, too.
+
+**The songs of the group's other devices** (`lib/library`, `server/decks`) are rows of the same tables since 2027-01-01, not a list in memory. A board whose phone had 34,000 songs had run out of memory and started over.
+
+- **Only what was added to a list is read**: where the last look ended, and a sum of what was there then, are kept. Those lines are sorted by song, as the library's table is, and of two lines about a song the later counts. A new edition of a list is read from its beginning.
+- **Who has a song** is 16 bits a song, in memory and in `Tables/lent.tbl`. It is written after the songs and has a sum over them, so after a power cut between the two, or damage, all lists are read again; nothing is written for a song that is as it was.
+- **A song that is on this card as well keeps its row** and is passed over. Deleting the card's file brings it back without reading any list.
+- **Many new songs at once** don't wait in memory: their rows are made one by one, sorted with at most 1 MB, and merged into the tables.
+- With the real lists of a phone (34,434 songs), a Mac and another phone, on a Mac: the same songs, names and devices as before, 2.5 MB instead of 7.1, 0.6 s the first time and 5 ms at the next start. On a CoreBoard-1 with a USB stick, which has 1,596 songs of its own: 33,158 of the others' came in within four and a half minutes, with 8.2 MB of PSRAM free after it, and at each start the library is there after 3 s.
 
 **What an album's songs have in common** (`lib/library`): artist, album, genre, folder and the sort of file are in memory once for all songs that have the same, and a song points to them.
 
@@ -558,6 +559,32 @@ An app with it is in the App Store, so devices with **version 1** will be around
 - **If the pieces themselves have to change** (sealing, lengths, the first bytes), that is `TDG2`. A device that knows it still answers `TDG1`, and asks with it when the other one hangs up on `TDG2`: version 1 hangs up on everything else without a word, so it can't say that it is older.
 - **What isn't part of it:** the tables in `Tables/`. Each device makes its own from those files, so they may change with any version.
 
+### Version 2 (a plan; its first step is built)
+
+What a group of an iPhone, two Macs and a Pixel with 34,000 songs showed, and what version 2 does about it:
+
+| Now | Measured | Version 2 |
+|---|---|---|
+| A cover that was sent can't be taken back. A wrong one spread for a week, and each device had to drop all it had been sent | 33 songs with another album's cover | `covers.tsv`: for each song which picture it is (a checksum) and where it came from. Another one replaces it, and a line can take it back. What was put beside a song by syncing is noted, so that it can go, too |
+| After a meeting a device only knows that something came, and looks through everything | | Who takes the files in is told which device's file grew, and from where to where: only those lines are read, and only what they are about is made again |
+| Files only grow. To shorten one, all of the device's files have to start anew | `have.tsv` of the iPhone: 8.7 MB, of which 4.6 still count | An edition for each file, not only for each device. A list that is half out of date is written anew, one at a time and never the history |
+| Text goes as it is | The iPhone's history, songs and list: 26 MB | Packed in pieces of 4 KB, each by itself: 30 to 48 % of the size, about 10 MB. The board needs only the unpacking to begin with |
+| Prints of the old kind are passed on | about 10 KB a song, 260 MB on the Pixel | **Gone from syncing entirely** (decided by the user, January 1, 2027), also towards devices of version 1: they aren't given out, asked for, or made of other devices' songs, and those that came from others are thrown out. Slices take their place. The narrow ones, with which a song is found, go to everybody: about 1.4 KB for 4 minutes, some 50 MB for 34,000 songs. The wide ones (about 10 KB), for the closer look, go to the board whose song it is. **Built** |
+| Headings of the library say `iphone-b0cc` | | **A name for people:** each device writes the one it has in its system's settings (a board: the one in its own) to `name.tsv` beside its files: a new line when it changes, and the last one counts. It goes along with whatever else there is to sync. The library's headings and the group's page show it, two of one name with the digits after it: *iPhone (b0cc)*. Folders and everything else go on using the short one, so a device can be renamed at any time. An older version doesn't send the file, and is shown by its kind, *iPhone (b0cc)*; in the list it reads the file's size as 0, so it doesn't keep asking for it. iOS tells an app only "iPhone" or "iPad", but the phone's host on the network has its name (*Annas-iPhone.local*): whoever finds it there makes *Anna's iPhone* of it and keeps that for itself (`Sync/.hosts.tsv`). **Built** (`lib/names`) |
+| A device that is gone for good leaves its songs in the group | | A line that says so, written on any device of the group |
+
+- **Version 1 goes on being answered.** All of this are new words and new files, as above: an older device says `?` or leaves the file out. So the first four bytes stay `TDG1`, and a new word, `can`, tells what the other one knows. Old files go on being written as long as a device of version 1 is in the group.
+- **Left alone:** the group, its code and key, pairing and waking.
+- **Steps,** each tested and usable by itself: 1. slices in the apps and in syncing, and in the same step the old prints out of it: on their own, the apps would no longer know a song by ear that only another device has; and the devices' names; 2. covers that can be corrected; 3. only what changed is taken in; 4. packing, and files that are written anew; 5. devices that are gone. The recorded meeting of version 1 has to pass after each of them, and version 2 gets one of its own.
+- **Slices have taken over from the old prints everywhere** (the user's goal, January 1, 2027), not only in syncing. **Built:**
+  - **The ear** of the phones and Macs uses them. The boards have no ear at present (`TD_NO_EAR`).
+  - **Who makes them:** phones and Macs. A new song's are made while the model listens to it, in one decoding; songs that were listened to before get theirs by themselves. Songs of a board are fetched from it, and it gets their slices, narrow and wide. Devices that make their own do so for themselves.
+  - **Which files are the same recording:** §2, `work/twins`.
+  - **Where a song's parts begin** needs no stored print: SongParts measures the tones itself while the model listens, and keeps nothing of it.
+  - `prints.tbl`, `list.tbl`, `rough.tbl` and `thin.tbl` are deleted, on every device.
+- **A device of version 1** recognizes only its own songs after that. Everything else goes on as before.
+- **Open:** how long the S31 takes to unpack 10 MB.
+
 ### In the field: a board makes its own Wi-Fi (built, not tried)
 
 Without a router or the internet, a board can be the network the others meet on.
@@ -617,7 +644,7 @@ Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple acc
 - **The list of the songs:** each device writes its own to `Sync/<device>/have.tsv`: a line for each song (track ID, file ID, length, size, format, track number, title, artist, album, genre), another one when that changes, and `-` with the track ID when it is gone. The last line about a song counts. The year a song came out, if its file says one, is a line of its own right after the song's: `#y` and the year; a version that knows nothing of it skips that line. It is only added to, so it is synced as the history is, only what is new, and **through others**: a deck also has the songs of one it has never met, if a third one has met it.
   So all of the group's songs are there on every device at once after a start, and stay when the others are away. The copies go when this one leaves the group. Nothing is written as gone until the card has been read to the end. A line takes about 150 bytes.
 - **An older version** doesn't write that file. It is asked for its list, which is kept in `Tables/lent-<device>.tsv` until its file comes, and fetched again only if it has changed. A list that breaks off on the way changes nothing.
-- **Not solved:** a device that never comes back, or an app that was deleted and installed again under a new name, leaves its songs in the group, faded, unless another device has them. And the others' songs are all in memory, unlike those on the card: too much for a board if there are tens of thousands.
+- **Not solved:** a device that never comes back, or an app that was deleted and installed again under a new name, leaves its songs in the group, faded, unless another device has them.
 - **Away** is a deck that wasn't found twice in a row, which takes up to two minutes, or at once without a network.
 - **Its songs count once:** one that is here already, by its track ID, isn't shown a second time. If several decks have it, one that is here now is asked.
 - **Playing:** the song's file is fetched while it plays, and the next one ahead. The last three are kept in `.lent`, and nothing is added to the library's folders.

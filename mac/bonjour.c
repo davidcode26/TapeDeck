@@ -108,6 +108,7 @@ static void DNSSD_API on_known(DNSServiceRef r, DNSServiceFlags f, uint32_t itf,
     o->p.name[k] = 0;
     if (!strcmp(o->p.name, o->me)) return;
     snprintf(o->host, sizeof o->host, "%s", host);
+    snprintf(o->p.host, sizeof o->p.host, "%s", host);
     o->p.port = ntohs(port);
     uint8_t mn = 0;
     const char *m = TXTRecordGetValuePtr(len, txt, "music", &mn);

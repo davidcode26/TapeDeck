@@ -146,6 +146,7 @@ void     flow_pair_free(flow_pair_t *p);
  * Once that is written, the notes can go. If the power goes in between, they are merged in twice, which changes nothing.
  * A change has to have a larger `at` than the one before it to the same thing. */
 bool    flow_note(const char *path, const flow_row_t *rows, int n);              /* on the card when it returns true */
+bool    flow_note_all(const char *path, flow_t *rows);                           /* however many, brought to the card once, at the end. rows is freed */
 flow_t *flow_notes(const char *path);                                            /* no file: no rows */
 /* The table as it is now, which is the line above. table: its step, or NULL if there is none yet. room, tmp: as for flow_sort */
 flow_t *flow_now(flow_t *table, const char *notes, size_t room, const char *tmp);

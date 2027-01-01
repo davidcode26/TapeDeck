@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Listens to the songs, some at a time (hearing_at_once), and writes down what each sounds like (lib/sounds.h): where there is a model (work/hearing.h), when it may
- * work, and with nothing else to do on the workbench, not even prints (work/printer.h). Then it brings the tables up to date that are made of it
+ * work, and with nothing else to do on the workbench. The slices of a song are made of the same sound (work/borrowed.h). Then it brings the tables up to date that are made of it
  * (lib/fits.h); that happens on every device, also with what others heard.
  * Songs that only another deck of the group has are fetched for it, if that deck is there, and deleted again (server/decks.h).
  * For the workbench's task only, but for listener_count.
@@ -9,8 +9,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* One song, or a part of the way to the next; as printer_work */
+/* One song, or a part of the way to the next; as slicer_work */
 bool listener_work(bool (*on)(void *ctx), void *ctx);
+/* The workbench's: is that song still to be listened to here? Then its slices are made on the way (work/borrowed.h) */
+bool listener_will(uint32_t id);
 /* The tables alone, before the prints: those of thousands of new songs take hours, and without tables no search by sound finds anything. After a start,
  * and when much is new. true: it was stopped, and is to go on. And, for any task: have they been brought up to date since the start? */
 bool listener_tables(bool (*on)(void *ctx), void *ctx);

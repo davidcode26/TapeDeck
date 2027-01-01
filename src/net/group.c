@@ -5,6 +5,7 @@
 #include "app/awake.h"
 #include "app/clock.h"
 #include "app/power.h"
+#include "lib/names.h"
 #include "lib/device.h"
 #include "lib/extras.h"
 #include "lib/filters.h"
@@ -191,11 +192,13 @@ static void met(const uint8_t ip[4])
     s_met[at].when = esp_timer_get_time();
     unlock();
 }
+/* Not too long ago. While it is still asking those it found, which takes minutes the first time, they count however long ago that was */
+static bool lately(int64_t when) { return when && ((s_busy && when >= s_seen_at) || esp_timer_get_time() - when < MET_S * 1000000ll); }
 static bool have_met(const uint8_t ip[4])
 {
     bool yes = false;
     lock();
-    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= s_met[i].when && !memcmp(s_met[i].ip, ip, 4) && esp_timer_get_time() - s_met[i].when < MET_S * 1000000ll;
+    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= !memcmp(s_met[i].ip, ip, 4) && lately(s_met[i].when);
     unlock();
     return yes;
 }
@@ -203,7 +206,7 @@ static bool somebody(void)
 {
     bool yes = false;
     lock();
-    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= s_met[i].when && esp_timer_get_time() - s_met[i].when < MET_S * 1000000ll;
+    for (int i = 0; i < 2 * GROUP_MOST; i++) yes |= lately(s_met[i].when);
     unlock();
     return yes;
 }
@@ -532,14 +535,18 @@ static void ask_task(void *arg)
         const int n = group_look(me, tag, peer, look_on);
         ESP_LOGI(TAG, "%d others here", n);
         bool shut = false;
-        for (int i = 0; i < n; i++) { met(peer[i].ip); seen(peer[i].name); shut |= !peer[i].music; }
         s_seen_at = esp_timer_get_time();
+        for (int i = 0; i < n; i++) { met(peer[i].ip); seen(peer[i].name); shut |= !peer[i].music; }
         s_seen++;
         bool came = false;
         for (int i = 0; i < n; i++) came |= peer[i].music && decks_heard(peer[i].name, true);
+        bool named = false;
+        for (int i = 0; i < n; i++) named |= names_host(peer[i].name, peer[i].host);
+        if (named) tell(4);                  /* the headings have it */
         if (came) tell(0);                   /* the screen needn't wait until they have all been asked */
         char pass[OWN_PASS];
         music_pass(key, pass);
+        decks_found(peer, n, pass);          /* a song may be waited for */
         uint8_t news = tapes();
         decks_write();
         share_have(root, all_mine ? me : NULL, mine, me);

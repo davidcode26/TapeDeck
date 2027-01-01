@@ -6,7 +6,7 @@
 #include "soundcategories/tags.h"
 #include "songparts/record.h"
 #include "server/decks.h"
-#include "lib/prints.h"
+#include "lib/slicebook.h"
 #include "work/borrowed.h"
 #include "work/hearing.h"
 #include "work/listener.h"
@@ -28,10 +28,13 @@ static bool s_scanning;
 enum { LENT = 1000000 };
 static int s_lent, s_from; static _Atomic int s_here, s_borrowed, s_borrowing, s_borrow_most, s_wont;
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms) { if (from < LENT) from = LENT; if (from >= LENT + (uint32_t)s_lent) return LIB_NONE; *file = 500000 + from; *ms = 60000; return from; }
+uint32_t library_lent_after(uint32_t from) { uint64_t file; uint32_t ms; return library_lent_next(from, &file, &ms); }
+uint32_t library_lent_count(void) { return (uint32_t)s_lent; }
 bool     library_lent(uint32_t id) { return id >= LENT; }
 static uint32_t s_scape = LIB_NONE;
 bool     library_scape(uint32_t id) { return id == s_scape; }
 bool     decks_here(uint32_t id) { return library_lent(id) && s_here; }
+static bool s_makes; bool decks_makes(uint32_t id) { OK(library_lent(id)); return s_makes; }
 uint32_t decks_there(void) { return (uint32_t)s_here; }
 static bool s_known = true;
 bool     decks_ready(void) { return s_known; }
@@ -64,7 +67,22 @@ const char *library_text(uint32_t id, lib_text_t what) { (void)id; (void)what; r
 const char *library_path(uint32_t id, char *out) { snprintf(out, 256, "%u", (unsigned)id); return out; }
 void library_status(lib_status_t *st) { *st = (lib_status_t){ .whole = true, .scanning = s_scanning, .added = s_added }; }
 /* every tenth can't be read */
-rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void *ctx)
+static _Atomic int s_sliced, s_along;
+static rn_result_t slices_of(int song, uint8_t *narrow, uint8_t *wide, int cap, int *n)
+{
+    OK(cap == SLICES_LONGEST);
+    if (song % 10 == 9) return RN_ERR_CODEC;
+    memset(narrow, song, 12 * SLICE_NARROW); memset(wide, song, 12 * SLICE_WIDE); *n = 12;
+    return RN_OK;
+}
+rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int cap, int *n, rn_tick_t tick, void *ctx)
+{
+    OK(access(in, R_OK) == 0);
+    for (int i = 0; i < 5; i++) if (!tick(ctx, 0)) return RN_STOPPED;
+    s_sliced++;
+    return slices_of(atoi(strrchr(in, '.') + 1), narrow, wide, cap, n);
+}
+rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices, rn_tick_t tick, void *ctx)
 {
     *out = NULL;
     for (int i = 0; i < 20; i++) if (!tick(ctx, 0)) return RN_STOPPED;
@@ -74,20 +92,11 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void
     if (name) OK(access(in, R_OK) == 0);
     s_now_read--; s_read++;
     if (s_works && atoi(name ? name + 1 : in) % 10 == 9) return RN_ERR_CODEC;      /* with a model that fails all can be read: which song is first goes by the device's ID, and that is a new one each time */
+    if (slices) { s_along++; slices_of(atoi(name ? name + 1 : in), slices->narrow, slices->wide, slices->cap, &slices->n); }      /* of the same sound */
     *out = malloc(1);
     return RN_OK;
 }
 void songparts_destroy(songparts_t *s) { free(s); }
-static _Atomic int s_printed;
-rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
-{
-    OK(cap == PRINTS_LONG && access(in, R_OK) == 0);
-    for (int i = 0; i < 5; i++) if (!tick(ctx, 0)) return RN_STOPPED;
-    s_printed++;
-    if (atoi(strrchr(in, '.') + 1) % 10 == 9) return RN_ERR_CODEC;
-    memset(steps, atoi(strrchr(in, '.') + 1), 40 * PRINT_STEP); *n = 40;
-    return RN_OK;
-}
 uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *size)
 {
     (void)s;
@@ -98,6 +107,7 @@ uint8_t *songparts_describe(songparts_t *s, const songparts_model_t *m, size_t *
     return songparts_record_make(m->version, &p, (int[]){ 0 }, 1, x, 1, size);
 }
 static bool hear(void *arg, const float *s, float *v) { (void)arg; (void)s; v[0] = 1; return s_works; }
+bool hearing_there(void) { return true; }
 static _Atomic int s_may = 1; bool hearing_may(void) { return s_may; }
 bool hearing_ready(void) { return s_ready && s_may; }
 const songparts_model_t *hearing_open(void) { static const songparts_model_t m = { .hear = hear, .dim = 2, .version = TAG_MODEL }; s_opened = 1; return &m; }
@@ -152,7 +162,7 @@ static void group(void)
 /* Songs of another deck, several at a time */
 static void lending(void)
 {
-    OK(prints_open(TD_ROOT));
+    OK(slicebook_open(TD_ROOT)); book_t *narrow = slicebook(SLICES_NARROW), *wide = slicebook(SLICES_WIDE);
     uint32_t done, all; int was = s_read, had = 1300;
     s_songs = had; s_at_once = 6; s_from = 1200; s_lent = 600; s_most = 0;           /* 100 of its songs are here as well */
     s_here = 0; s_added++; s_works = 1; go(); OK(s_read == was && listener_count(&done, &all) && done == all);      /* it is away: they don't count */
@@ -165,17 +175,18 @@ static void lending(void)
     while (s_read < was + 30) OK(listener_work(on, NULL)); s_here = 0; go(); OK(s_read < was + 50 && listener_count(&done, &all) && done == all && all < 1900); s_here = 1; go(); OK(s_read == was + 100);
     /* unplugged in the middle: those at hand are finished, and no more are begun */
     s_lent = 900; s_here = 3; was = s_read; while (s_read < was + 30) OK(listener_work(on, NULL)); s_ready = 0; go(); OK(s_read < was + 50 && !s_opened); s_ready = 1; go(); s_now += 11 * 60 * 1000000ll; go(); OK(s_read == was + 200);      /* one that was broken off comes later */
-    /* the prints of all that was fetched were made of the same file; of the rest, which somebody else has listened to, they are fetched for them */
-    { uint32_t without = 0; for (uint32_t i = 0; i < (uint32_t)s_lent; i++) without += prints_find(500000 + LENT + i, 60000) == PRINTS_NONE;
-      OK(without >= 100 && prints_count() == (uint32_t)s_lent - without); const int b = s_borrowed, r = s_printed, l = s_read;
+    /* the slices of all that was fetched were made of the same file; of the rest, which somebody else has listened to, they are fetched for them */
+    { uint32_t without = 0; for (uint32_t i = 0; i < (uint32_t)s_lent; i++) without += !slicebook_has(500000 + LENT + i, 60000);
+      OK(without >= 100 && book_count(narrow) == (uint32_t)s_lent - without && !s_sliced && s_along); const int b = s_borrowed, r = s_along, l = s_read;
+      s_makes = true; for (int k = 0; k < 100; k++) borrowed_work(on, NULL); OK(s_borrowed == b); s_makes = false; s_now += 11 * 60 * 1000000ll;      /* whoever has them makes them, and they come from there */
       s_ready = 0; OK(!borrowed_work(on, NULL)); s_ready = 1; s_here = 0; OK(!borrowed_work(on, NULL)); s_here = 1;
       for (int k = 0; k < 30; k++) { s_left = k % 12; borrowed_work(on, NULL); } s_left = -1;                             /* a message comes, at any moment */
       int n = 0; while (borrowed_work(on, NULL)) OK(++n < 5000);
-      printf("prints made with the listening: %d, by themselves: %u\n", r, (unsigned)without);
-      OK(prints_count() == (uint32_t)s_lent && s_borrowed >= b + (int)without && s_read == l);
-      print_info_t p; OK(prints_get(prints_find(500000 + LENT + 9, 60000), &p) && !p.steps && prints_get(prints_find(500000 + LENT + 10, 60000), &p) && p.steps == 40);      /* one that can't be read has none, for good */
+      printf("slices made with the listening: %d, by themselves: %u\n", r, (unsigned)without);
+      OK(book_count(narrow) == (uint32_t)s_lent && book_count(wide) == (uint32_t)s_lent && s_borrowed >= b + (int)without && s_read == l);
+      book_song_t p; OK(book_get(narrow, book_find(narrow, 500000 + LENT + 9, 60000), &p) && !p.n && book_get(wide, book_find(wide, 500000 + LENT + 10, 60000), &p) && p.n == 12);      /* one that can't be read has none, for good */
       const int all_b = s_borrowed; while (borrowed_work(on, NULL)) OK(++n < 5000); s_now += 11 * 60 * 1000000ll; while (borrowed_work(on, NULL)) OK(++n < 5000); OK(s_borrowed == all_b);
-      prints_close(); OK(prints_open(TD_ROOT) && prints_count() == (uint32_t)s_lent && rmdir(TD_ROOT "/.heard") == 0 && !mkdir(TD_ROOT "/.heard", 0775)); }
+      OK(rmdir(TD_ROOT "/.heard") == 0 && !mkdir(TD_ROOT "/.heard", 0775)); }
     s_lent = s_here = 0; s_at_once = 1;
 }
 

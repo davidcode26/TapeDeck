@@ -10,7 +10,8 @@
 #include "songparts/net.h"
 #include "soundcategories/tags.h"
 #include "work/listener.h"
-#include "work/printer.h"
+#include "work/twins.h"
+#include "work/slicer.h"
 #include <android/asset_manager_jni.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -35,9 +36,11 @@ JNIEXPORT void JNICALL Java_tapedeck_Deck_assets(JNIEnv *e, jclass c, jobject a)
 }
 
 #ifndef TD_HEAR_AGAIN
+bool hearing_there(void) { return s_assets != NULL; }
 bool hearing_may(void) { return s_assets && s_fine; }
 bool hearing_ready(void) { return s_plugged && hearing_may(); }
 #else                                                        /* test/again.c listens instead */
+bool hearing_there(void) { return false; }
 bool hearing_may(void) { return false; }
 bool hearing_ready(void) { return false; }
 #endif
@@ -133,8 +136,9 @@ const songparts_model_t *hearing_open(void)
 /* ---- while the app isn't on the screen (Hear.java) ---- */
 static bool counts(uint32_t *done, uint32_t *all, bool *prints)          /* the prints come first. false: nothing is left */
 {
-    *prints = printer_count(done, all) && *done < *all;
-    return *prints || (listener_count(done, all) && *done < *all);
+    *prints = slicer_count(done, all) && *done < *all;
+    if (*prints || (listener_count(done, all) && *done < *all)) return true;
+    return *prints = twins_count(done, all) && *done < *all;
 }
 JNIEXPORT jint JNICALL Java_tapedeck_Hear_left(JNIEnv *e, jclass c)
 {
@@ -142,7 +146,7 @@ JNIEXPORT jint JNICALL Java_tapedeck_Hear_left(JNIEnv *e, jclass c)
     uint32_t done, all;
     bool prints;
     if (counts(&done, &all, &prints)) return s_plugged ? 2 : 1;          /* hot, it waits until it isn't */
-    return s_plugged && (!printer_count(&done, &all) || !listener_count(&done, &all)) ? 3 : 0;
+    return s_plugged && (!slicer_count(&done, &all) || !twins_count(&done, &all) || !listener_count(&done, &all)) ? 3 : 0;
 }
 JNIEXPORT jbyteArray JNICALL Java_tapedeck_Hear_says(JNIEnv *e, jclass c)
 {

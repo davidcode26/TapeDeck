@@ -393,7 +393,8 @@ default).
 ├── Tables/heard.tbl                  (how often each song was heard and when last; made from the history at each start)
 ├── Tables/same.notes                 (pairs of songs that turned out to be one)
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
-├── Tables/prints.tbl                 (what each song sounds like, about 11 KB a song; deleted, it is made again, which takes long)
+├── Tables/narrow.tbl, wide.tbl       (what each song sounds like, about 12 KB a song; deleted, they are made again, which takes long)
+├── Tables/twins.tbl                  (which songs are copies of which; deleted, they are compared again)
 ├── Tables/fits.grid, fits-new.grid   (which songs fit "Sad" or "Bells", a byte for each song and tag; and those that came since. Made of the lines below)
 ├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
@@ -529,8 +530,8 @@ Opened from Settings. `work/jobs` keeps up to 64 jobs in `/TapeDeck/jobs.bin`; o
   resumes it. A file that can't be deleted within five minutes is reported and shown again.
 - **Out of the way:** lowest priority, so it goes on while the deck plays and records with whatever they leave. The card has no priorities: `app/disk` counts
   how long it is busy for the background and for the rest, and the background waits when that is more than 70 % together. Labels and deleting still wait for the end of a recording.
-- **Prints** (`work/printer`): with nothing on the list the same task makes the print of each song, for finding copies and for *nearby* (`docs/SYNC.md` §2). The workbench shows how far it is: *Audio prints: 320 of 1085 songs*.
-- **What songs sound like** (`work/listener`, `work/hearing`): once the prints are made, an app listens to each song once, with a model (CLAP) that it brings along, and writes down the parts of the song and how each sounds, about 1.2 KB. Only while the device is plugged in, not hot and not saving power; a song takes a second on an M4 Mac, which listens to six at a time. When its own songs are done, it goes on with those of the other devices of the group that are there: each file is fetched over the Wi-Fi, two at a time, listened to and deleted at once (`.heard` on the card; `decks_borrow`). No device is woken for that. An iPhone goes on with it at night, on the charger. Of that `lib/fits` fills the tables of which songs fit which of 216 tags. Boards have no model. The workbench shows how far it is: *Listened to 320 of 1085 songs*.
+- **Prints** (`work/slicer`, `work/twins`): with nothing on the list the same task makes the slices of each song, on phones and Macs, for finding copies and for *nearby* (`docs/SYNC.md` §2). The workbench shows how far it is: *Audio prints: 320 of 1085 songs*.
+- **What songs sound like** (`work/listener`, `work/hearing`): an app listens to each song once, with a model (CLAP) that it brings along, makes the song's slices in the same go, and writes down the parts of the song and how each sounds, about 1.2 KB. Only while the device is plugged in, not hot and not saving power; a song takes a second on an M4 Mac, which listens to six at a time. When its own songs are done, it goes on with those of the other devices of the group that are there: each file is fetched over the Wi-Fi, two at a time, listened to and deleted at once (`.heard` on the card; `decks_borrow`). No device is woken for that. An iPhone goes on with it at night, on the charger. Of that `lib/fits` fills the tables of which songs fit which of 216 tags. Boards have no model. The workbench shows how far it is: *Listened to 320 of 1085 songs*.
   Copies become one song of the library: plays are counted together and the best file plays. Every file stays, on its album.
 - **Power cuts:** work happens in `/TapeDeck/.jobs/` and moves into place when done; an interrupted job starts again.
 

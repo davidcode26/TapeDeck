@@ -289,7 +289,7 @@ static FILE *table_open(const char *path)
     return whole && rename(tmp, path) == 0 ? fopen(path, "rb") : NULL;
 }
 
-struct flow_out { FILE *f; bool ok; uint32_t rows, sum, at, apart; int n; mark_t *marks; char path[PATH], tmp[PATH + 4]; };
+struct flow_out { FILE *f; bool ok, passing; uint32_t rows, sum, at, apart; int n; mark_t *marks; char path[PATH], tmp[PATH + 4]; };
 
 flow_out_t *flow_out_list(const char *path, const void *head, size_t head_len)
 {
@@ -336,9 +336,9 @@ bool flow_put(void *out, const flow_row_t *r)
 }
 
 /* The new file takes the place of the old one, if all of it is on the card */
-static bool replace(FILE *f, bool ok, const char *tmp, const char *path)
+static bool replace(FILE *f, bool ok, const char *tmp, const char *path, bool passing)
 {
-    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = ok && fflush(f) == 0 && (passing || fsync(fileno(f)) == 0);
     ok = fclose(f) == 0 && ok;
     if (ok) { remove(path); ok = rename(tmp, path) == 0; }             /* FAT doesn't rename over a file */
     if (!ok) remove(tmp);
@@ -356,7 +356,7 @@ bool flow_done(flow_out_t *o, bool keep)
         t.check = check(check(~0u, o->marks, n), &t, offsetof(foot_t, check));
         ok = fwrite(o->marks, 1, n, o->f) == n && fwrite(&t, 1, sizeof t, o->f) == sizeof t;
     }
-    ok = replace(o->f, ok, o->tmp, o->path);
+    ok = replace(o->f, ok, o->tmp, o->path, o->passing);
     free(o->marks);
     free(o);
     return ok;
@@ -547,7 +547,7 @@ bool flow_grid_done(flow_grid_out_t *o, bool keep)
     if (!o) return false;
     bool ok = keep && o->ok && (!o->n || block(o));
     o->t.check = check(~0u, &o->t, offsetof(grid_t, check));
-    ok = replace(o->f, ok && fwrite(&o->t, 1, sizeof o->t, o->f) == sizeof o->t, o->tmp, o->path);
+    ok = replace(o->f, ok && fwrite(&o->t, 1, sizeof o->t, o->f) == sizeof o->t, o->tmp, o->path, false);
     free(o->mem);
     free(o);
     return ok;
@@ -811,17 +811,31 @@ bool flow_pair_update(const char *big, const char *small, uint32_t kind, uint32_
 typedef struct { uint16_t magic; disk_t d; } __attribute__((packed)) note_t;
 typedef struct { FILE *f; long at; char text[FLOW_TEXT]; } notes_t;
 
+static bool note_put(FILE *f, const flow_row_t *r)
+{
+    const note_t t = { NOTE, { r->key, r->n, r->at, r->len } };
+    const uint32_t c = check(check(~0u, &t, sizeof t), r->text, r->len);
+    return r->len <= FLOW_TEXT && fwrite(&t, 1, sizeof t, f) == sizeof t && fwrite(r->text, 1, r->len, f) == r->len && fwrite(&c, 1, sizeof c, f) == sizeof c;
+}
 bool flow_note(const char *path, const flow_row_t *rows, int n)
 {
     FILE *f = fopen(path, "ab");
     if (!f) return false;
     bool ok = true;
-    for (int i = 0; ok && i < n; i++) {
-        const flow_row_t *r = &rows[i];
-        const note_t t = { NOTE, { r->key, r->n, r->at, r->len } };
-        const uint32_t c = check(check(~0u, &t, sizeof t), r->text, r->len);
-        ok = r->len <= FLOW_TEXT && fwrite(&t, 1, sizeof t, f) == sizeof t && fwrite(r->text, 1, r->len, f) == r->len && fwrite(&c, 1, sizeof c, f) == sizeof c;
-    }
+    for (int i = 0; ok && i < n; i++) ok = note_put(f, &rows[i]);
+    ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    return fclose(f) == 0 && ok;
+}
+bool flow_note_all(const char *path, flow_t *rows)
+{
+    FILE *f = rows ? fopen(path, "ab") : NULL;
+    if (!f) { flow_free(rows); return false; }
+    setvbuf(f, NULL, _IOFBF, BUFFER);
+    bool ok = true;
+    flow_row_t r;
+    while (ok && flow_next(rows, &r)) ok = note_put(f, &r);
+    ok = flow_ok(rows) && ok;
+    flow_free(rows);
     ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0;
     return fclose(f) == 0 && ok;
 }
@@ -1114,6 +1128,7 @@ static bool run_from(sort_t *s, flow_t *from, uint8_t size)            /* from: 
     flow_out_t *o = flow_out(p, NULL, 0);
     bool ok = o != NULL;
     flow_row_t r;
+    if (o) o->passing = true;               /* nobody wants it after a power cut */
     if (from) while (ok && flow_next(from, &r)) ok = flow_put(o, &r);
     else for (uint32_t i = 0; ok && i < s->rows; i++) ok = flow_put(o, sorted(s, i));
     if (from) { ok = ok && flow_ok(from); flow_free(from); }

@@ -1,3 +1,4 @@
+#include "lib/last_of.h"
 #include "lib/history.h"
 #include "app/psram.h"
 #include "lib/device.h"
@@ -103,11 +104,8 @@ static FILE *open_end(int y, int m)
     file_name(p, sizeof p, y, m);
     FILE *f = fopen(p, "r+b");
     if (!f) return fopen(p, "wb");
-    if (fseek(f, -1, SEEK_END) == 0) {
-        int c = fgetc(f);
-        fseek(f, 0, SEEK_END);
-        if (c != '\n') fputc('\n', f);
-    }
+    const int c = last_of(f);
+    if (c != EOF && c != '\n') fputc('\n', f);
     return f;
 }
 
@@ -331,17 +329,7 @@ static bool clear_dir(const char *dir, void *all)
  * (net/share.h). Written first: a power cut may leave old lines, which are then sent again, but never copies nobody erases */
 static bool next_edition(void)
 {
-    char p[256], tmp[270], b[16] = "";
-    if (!s_dir[0]) return true;
-    snprintf(p, sizeof p, "%s/edition.txt", s_dir);
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    FILE *f = fopen(p, "rb");
-    if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
-    if (!(f = fopen(tmp, "wb"))) return false;
-    fprintf(f, "%u\n", (unsigned)strtoul(b, NULL, 10) + 1);
-    if (finish(f) && rename(tmp, p) == 0) return true;
-    remove(p);                                  /* FAT doesn't replace a file */
-    return rename(tmp, p) == 0;
+    return !s_dir[0] || device_next_edition(s_dir);
 }
 
 bool history_clear(void)

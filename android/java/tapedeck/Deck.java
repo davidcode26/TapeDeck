@@ -22,6 +22,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Choreographer;
@@ -50,6 +51,7 @@ public final class Deck extends Activity {
 
     static native void open(String home, String docs, boolean fresh, String zone, int[] minutes, long t);
     static native void folder(String dir);                         // the phone's Music folder, to play from; null: not
+    private static native void called(byte[] name);                // the phone's own name, in UTF-8
     static native void zone(String zone, int[] minutes, long t);
     static native void size(int w, int h, int left, int top, int right, int bottom, int keys, boolean big);
     static native void surface(Surface s);
@@ -190,6 +192,8 @@ public final class Deck extends Activity {
             main.post(() -> {
                 final long t = System.currentTimeMillis() / 1000;
                 if (may(c) && kept(c).getBoolean("music", false)) folder(phones());
+                final String called = Settings.Global.getString(c.getContentResolver(), Settings.Global.DEVICE_NAME);
+                called((called != null ? called : Build.MODEL).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 open(home.getPath(), docs.getPath(), fresh, TimeZone.getDefault().getID(), minutes(t), t);
                 ready = true;
                 Import.begin(c, docs);

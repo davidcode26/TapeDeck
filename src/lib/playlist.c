@@ -1,3 +1,4 @@
+#include "lib/last_of.h"
 #include "lib/playlist.h"
 #include "lib/library.h"
 #include "rec/rec_files.h"
@@ -380,10 +381,9 @@ int playlist_add(const char *dir, const char *name, uint32_t id)
     rf_playlists_lock(true);
     FILE *f = access(path, F_OK) == 0 ? fopen(path, "r+b") : NULL;
     bool ok = f != NULL;
-    if (ok && fseek(f, 0, SEEK_END) == 0 && ftell(f) > 0) {             /* its last line may have no end */
-        ok = fseek(f, -1, SEEK_END) == 0;
-        const int last = ok ? fgetc(f) : '\n';
-        ok = ok && fseek(f, 0, SEEK_END) == 0 && (last == '\n' || fputc('\n', f) != EOF);
+    if (ok) {                                                           /* its last line may have no end */
+        const int last = last_of(f);
+        ok = last == EOF || last == '\n' || fputc('\n', f) != EOF;
     }
     ok = ok && put_song(f, dir, id);
     if (f && (fflush(f) != 0 || fsync(fileno(f)) != 0)) ok = false;

@@ -11,7 +11,8 @@
 #include "play/vocals.h"
 #include "server/server.h"
 #include "work/listener.h"
-#include "work/printer.h"
+#include "work/twins.h"
+#include "work/slicer.h"
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
 #include <stdio.h>
@@ -191,10 +192,11 @@ static void prints_text(lv_timer_t *t)
         if (n < all) snprintf(s, sizeof s, "Listened to %u of %u songs", (unsigned)n, (unsigned)all);
     }
 #else
-    if (printer_count(&n, &all)) {
-        uint32_t heard, of;
+    if (slicer_count(&n, &all)) {
+        uint32_t heard, of, copies, among;
         if (n < all) snprintf(s, sizeof s, "Audio prints: %u of %u songs", (unsigned)n, (unsigned)all);
         else if (listener_count(&heard, &of) && heard < of) snprintf(s, sizeof s, "Listened to %u of %u songs", (unsigned)heard, (unsigned)of);
+        else if (twins_count(&copies, &among) && copies < among) snprintf(s, sizeof s, "Looked for copies: %u of %u songs", (unsigned)copies, (unsigned)among);
         else snprintf(s, sizeof s, "Audio prints of all %u songs are made", (unsigned)all);
     }
 #endif

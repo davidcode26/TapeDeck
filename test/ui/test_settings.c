@@ -200,8 +200,8 @@ static void group(void)
     s_group.state = GROUP_FINE; s_group.n = 2; s_group.ago_s = 20; strcpy(s_group.name[0], "iphone-91bc"); strcpy(s_group.name[1], "mac-1111");
     s_group.music = 4540; s_net = (net_info_t){ .state = NET_ONLINE, .on = true, .ip = "192.168.1.23" };
     ui_group_news(); run(200); shot("group"); OK(sees("Only this group can play its songs") && !sees("password"));
-    strcpy(s_group.pass, "abcdefgh23456789"); ui_group_news(); run(200); shot("group_open"); OK(sees("http://192.168.1.23:4540, user tapedeck, password abcdefgh23456789") && sees("iphone-91bc, mac-1111") && sees("Up to date"));
-    s_group.waits = 1; snprintf(s_group.waits_name, sizeof s_group.waits_name, "deck-3f2a"); ui_group_news(); run(200); shot("group_unsent"); OK(sees("deck-3f2a doesn't have the newest yet")); s_group.waits = 0;
+    strcpy(s_group.pass, "abcdefgh23456789"); ui_group_news(); run(200); shot("group_open"); OK(sees("http://192.168.1.23:4540, user tapedeck, password abcdefgh23456789") && sees("iPhone (91bc), Mac (1111)") && sees("Up to date"));
+    s_group.waits = 1; snprintf(s_group.waits_name, sizeof s_group.waits_name, "deck-3f2a"); ui_group_news(); run(200); shot("group_unsent"); OK(sees("Tape Deck (3f2a) doesn't have the newest yet")); s_group.waits = 0;
     /* an app: adds a board, and has one make a Wi-Fi */
     tap_text("ADD A BOARD"); run(300); shot("group_add"); OK(s_near_look && sees("PAIR WITH A QR CODE. Then")); s_scanned = false; tap_text("SCAN ITS QR CODE"); OK(s_scanned);
     s_add = NEAR_JOINING; ui_group_news(); run(200); OK(sees("Giving the board") && !sees("SCAN ITS QR CODE"));

@@ -13,7 +13,7 @@ idf_component_register(
 # tens of KB of the chip's own memory, which the deck doesn't have to spare. Without https most stations can't be had
 # either, so there is no internet radio: no station list, no tuning in, and so no recording of a station. Songs that
 # another deck or a music server in the house sends still play. Nor do the boards listen to the room for a song (the ear),
-# or make the two kinds of audio print that it compares with: prints that are on the card already stay there.
+# or make the audio prints (slices) that it compares with: those of the group's apps are kept and passed on.
 # And there is no workbench: no screen for it, and nothing is converted or given effects, so the player's decoder is the
 # only one there ever is. Labels and deleting, which the same task does, go on. Take a name out to have that back.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_LYRICS_FIND=1 TD_NO_COVER_FIND=1 TD_NO_EAR=1 TD_NO_PRINTS=1 TD_NO_WORKBENCH=1)

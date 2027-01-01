@@ -1,5 +1,6 @@
 /* Tape Deck for Android: the display, the finger, the keyboard, and the start. The deck runs in threads of its own, app_main() as on the
  * board. As on the iPhone (ios/main.m) its pages use what the phone's screen is longer than the board's. */
+#include "lib/names.h"
 #include "android.h"
 #include "chip.h"
 #include "mac.h"
@@ -55,6 +56,14 @@ float and_heat(bool *light)
     *light = h == -2 || h >= 10;                        /* as Deck.java packs it */
     return h == -1 || h == -2 ? NAN : h >= 10 ? h - 10 : h;
 }
+static char s_called[64];                               /* said before the deck starts */
+JNIEXPORT void JNICALL Java_tapedeck_Deck_called(JNIEnv *e, jclass c, jbyteArray name)
+{
+    (void)c;
+    const jsize n = (*e)->GetArrayLength(e, name);
+    (*e)->GetByteArrayRegion(e, name, 0, n < (jsize)sizeof s_called ? n : (jsize)sizeof s_called - 1, (jbyte *)s_called);
+}
+void app_device_called(char *out, size_t cap) { snprintf(out, cap, "%s", s_called); }
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *x)
 {
     (void)x;

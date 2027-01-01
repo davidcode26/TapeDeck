@@ -1,12 +1,14 @@
-/* work/hearing.h in both apps: when the model may run. Core ML runs it (songparts/coreml.h) */
+/* What both apps ask the system: when the model may run (work/hearing.h; Core ML runs it, songparts/coreml.h), and what the device is called (lib/names.h) */
 #import <Foundation/Foundation.h>
 #import <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
 #else
 #import <IOKit/ps/IOPowerSources.h>
+#import <SystemConfiguration/SystemConfiguration.h>
 #endif
 #include "work/hearing.h"
+#include "lib/names.h"
 #include "songparts/coreml.h"
 #include "soundcategories/tags.h"
 #include "esp_log.h"
@@ -16,6 +18,19 @@
 static const char *TAG = "hearing";
 
 static NSURL *model_at(void) { return [NSBundle.mainBundle URLForResource:@"Ear8" withExtension:@"mlmodelc"]; }
+
+void app_device_called(char *out, size_t cap)
+{
+    __block NSString *n = nil;
+#if TARGET_OS_IPHONE
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);    /* only the main thread may ask. Since iOS 16 it says "iPhone" or "iPad", and no more */
+    dispatch_async(dispatch_get_main_queue(), ^{ n = UIDevice.currentDevice.name; dispatch_semaphore_signal(done); });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC))) { *out = 0; return; }
+#else
+    n = CFBridgingRelease(SCDynamicStoreCopyComputerName(NULL, NULL));
+#endif
+    snprintf(out, cap, "%s", n.UTF8String ?: "");
+}
 
 static bool plugged(void)
 {
@@ -42,13 +57,17 @@ static bool plugged(void)
 #endif
 }
 
+bool hearing_there(void)
+{
+    static dispatch_once_t once;
+    static bool there;
+    if (@available(macOS 15, iOS 18, *)) dispatch_once(&once, ^{ @autoreleasepool { there = model_at() != nil; } });
+    return there;
+}
 bool hearing_may(void)
 {
     if (@available(macOS 15, iOS 18, *)) {
-        static dispatch_once_t once;
-        static bool there;
-        dispatch_once(&once, ^{ @autoreleasepool { there = model_at() != nil; } });
-        if (!there) return false;
+        if (!hearing_there()) return false;
         @autoreleasepool {
             NSProcessInfo *p = NSProcessInfo.processInfo;
             return !p.lowPowerModeEnabled && p.thermalState <= NSProcessInfoThermalStateFair;

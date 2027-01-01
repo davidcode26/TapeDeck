@@ -15,9 +15,10 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lib/device.h"
-#include "lib/prints.h"
+#include "lib/slicebook.h"
 #include "net/near.h"
 #include "songid/song_id.h"
+#include "streamdb/flow.h"
 #include <dirent.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -30,15 +31,14 @@ static const char *TAG = "decks";
 #define DIR_LENT TD_ROOT "/.lent"
 #define KEEP     3                           /* files: this song, the next, the one before */
 #define PAGE     200
-#define SERVE    50
-#define STACK    (10 * 1024)
+#define STACK    (12 * 1024)
 #define TRIES    4                           /* goes on where it broke off */
 #define WAKE_MS  45000                       /* until a board that was woken has joined the Wi-Fi and been found */
 #ifndef FRESH_MS
 #define FRESH_MS 12000                       /* to look who is there now, if those known don't answer */
 #endif
-#ifndef PRINTS_US
-#define PRINTS_US (20 * 1000000ll)           /* for them at each look */
+#ifndef SLICES_US
+#define SLICES_US (20 * 1000000ll)           /* for those of a kind at each look */
 #endif
 #define PATH     200
 #define ROOM_MIN (64ull * 1024 * 1024)
@@ -74,12 +74,11 @@ typedef struct {
     sub_xml_t    xml;
     sub_answer_t ans;
     char         url[AIR_URL], stamp[12];
-    unsigned     count, prints, age;
-    bool         lists;                      /* age was said: it can say which prints it has */
+    unsigned     count, has[SLICES_KINDS], age[SLICES_KINDS];      /* its slices: of how many songs, and what own_list_t says */
+    bool         makes_none;                 /* of its own songs: it has said so */
     bool         writes;                     /* its songs are in its own file, which comes with the history */
     sub_song_t   songs[PAGE];
-    lib_track_t  put[SERVE];
-    uint64_t     file[SERVE];
+    lib_track_t  put;
 } talk_t;
 static void on_answer(void *ctx, const uint8_t *d, size_t n) { sub_xml_feed(&((talk_t *)ctx)->xml, (const char *)d, n); }
 static void on_status(void *ctx, const char *name, const char *key, const char *value)
@@ -87,8 +86,12 @@ static void on_status(void *ctx, const char *name, const char *key, const char *
     talk_t *t = ctx;
     if (!key || strcmp(name, "scanStatus")) return;
     if (!strcmp(key, "stamp")) snprintf(t->stamp, sizeof t->stamp, "%s", value);
-    if (!strcmp(key, "prints")) t->prints = (unsigned)strtoul(value, NULL, 10);
-    if (!strcmp(key, "age")) { t->age = (unsigned)strtoul(value, NULL, 10); t->lists = true; }
+    static const char *const has[] = { "slices", "wide" }, *const age[] = { "sliceAge", "wideAge" };
+    for (int k = 0; k < SLICES_KINDS; k++) {
+        if (!strcmp(key, has[k])) t->has[k] = (unsigned)strtoul(value, NULL, 10);
+        if (!strcmp(key, age[k])) t->age[k] = (unsigned)strtoul(value, NULL, 10);
+    }
+    if (!strcmp(key, "makes")) t->makes_none = !strcmp(value, "0");
     if (!strcmp(key, "written")) t->writes = !strcmp(value, "1");
     if (!strcmp(key, "count")) t->count = (unsigned)strtoul(value, NULL, 10);
 }
@@ -99,8 +102,8 @@ static bool status(talk_t *t, const group_peer_t *p, const char *pass)
 {
     const air_to_t to = { .ctx = t, .body = on_answer };
     t->stamp[0] = 0;
-    t->prints = 0;
-    t->lists = false;
+    memset(t->has, 0, sizeof t->has);
+    t->makes_none = false;
     t->writes = false;
     sub_xml_begin(&t->xml, on_status, t);
     return p->music && request(t->url, sizeof t->url, p, pass, "getScanStatus", NULL, NULL, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && t->stamp[0];
@@ -133,6 +136,7 @@ static char s_dev[LIB_DECKS][40] IN_PSRAM;            /* the asking task's: whos
 static _Atomic uint32_t s_there;             /* a bit for each: it is here now */
 static _Atomic uint32_t s_left;              /* and of these, who has said goodbye since it was last asked who is there */
 static _Atomic uint32_t s_said;              /* who has said that it is here, or was just found. It counts as here until the asking task has looked, which may be busy for half a minute */
+static _Atomic uint32_t s_none;              /* who makes no slices of its songs */
 static uint32_t s_said_then;                 /* the asking task's: as of when it began to look */
 static atomic_bool s_doubt, s_news;          /* missed once; somebody left: what is lent by whom is to be made anew */
 static atomic_bool s_loaded, s_expect, s_told;
@@ -141,10 +145,13 @@ void decks_none(void)          { s_told = true; }
 void decks_expect(void)        { s_expect = s_told = true; }
 bool decks_ready(void)         { return s_told && (!s_expect || s_loaded); }
 /* This one may itself have its Wi-Fi off to save its battery: then nobody has been looked for */
+static uint32_t who_has(uint32_t id) { return library_lent(id) ? library_on(id) >> 1 : 0; }      /* a bit for each place in s_dev */
 bool decks_reach(uint32_t id)
 {
-    const uint32_t by = library_served_by(id);
-    return by && by <= LIB_DECKS && ((s_there | s_said) >> (by - 1) & 1 || group_naps() || near_there(s_dev[by - 1]));
+    const uint32_t who = who_has(id);
+    bool is = who & (s_there | s_said) || (who && group_naps());
+    for (int i = 0; !is && i < LIB_DECKS; i++) is = who >> i & 1 && near_there(s_dev[i]);
+    return is;
 }
 
 bool decks_reach_name(const char *name)
@@ -185,6 +192,12 @@ static int place_of(const char *dev, bool make)
 }
 static void look_for_lists(void)
 {
+    for (uint32_t i = 0; i < LIB_DECKS; i++) {               /* the library knows their places from before the start */
+        lib_lender_t is;
+        if (s_dev[i][0]) continue;
+        library_lender(i + 1, &is);
+        if (good_name(is.name)) snprintf(s_dev[i], sizeof s_dev[i], "%s", is.name);
+    }
     DIR *d = opendir(LISTS);
     for (struct dirent *e; d && (e = readdir(d));) {
         char name[40];
@@ -261,10 +274,20 @@ static int by_row(const void *pa, const void *pb)
     return c ? c : a->at < b->at ? -1 : a->at > b->at;
 }
 static uint64_t sum_of(const char *s) { uint64_t h = 14695981039346656037ull; while (*s) h = (h ^ (uint8_t)*s++) * 1099511628211ull; return h ? h : 1; }
+/* In the order of the IDs, each with its last line only */
+static uint32_t last_ones(row_t *r, uint32_t k)
+{
+    uint32_t n = 0;
+    qsort(r, k, sizeof *r, by_row);
+    for (uint32_t i = 0; i < k; i++) if (i + 1 == k || by_id(&r[i], &r[i + 1])) r[n++] = r[i];
+    return n;
+}
 /* The last line about each song, in the order of the IDs. malloc'd; NULL: no memory. whole: it ends with a whole line */
 static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
 {
-    uint32_t cap = 1024, k = 0;
+    struct stat st;
+    /* by the file's length, a line being about 100 bytes: growing takes the old and the new one at once. A phone's list had 85,000 lines about 35,000 songs */
+    uint32_t cap = 1024 + (fstat(fileno(f), &st) ? 0 : (uint32_t)(st.st_size / 160)), k = 0;
     row_t *r = heap_caps_malloc(cap * sizeof *r, MALLOC_CAP_SPIRAM);
     *whole = true;
     bool song = false;                       /* the line before was a song's: its year may follow */
@@ -285,8 +308,8 @@ static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
         memcpy(id, from, l);
         id[l] = 0;
         if (!song_id_read(&x.id, id)) continue;
-        if (k == cap) {
-            row_t *more = heap_caps_realloc(r, (cap *= 2) * sizeof *r, MALLOC_CAP_SPIRAM);
+        if (k == cap && (k = last_ones(r, k)) > cap / 4 * 3) {
+            row_t *more = heap_caps_realloc(r, (cap += cap / 2) * sizeof *r, MALLOC_CAP_SPIRAM);
             if (!more) { heap_caps_free(r); return NULL; }
             r = more;
         }
@@ -294,10 +317,9 @@ static row_t *rows_of(FILE *f, char *line, uint32_t *n, bool *whole)
         song = !gone;
     }
     if (!r) return NULL;
-    qsort(r, k, sizeof *r, by_row);
-    *n = 0;
-    for (uint32_t i = 0; i < k; i++) if (i + 1 == k || by_id(&r[i], &r[i + 1])) r[(*n)++] = r[i];
-    return r;
+    *n = last_ones(r, k);
+    row_t *less = heap_caps_realloc(r, (*n + 1) * sizeof *r, MALLOC_CAP_SPIRAM);      /* it is held while the library takes the songs in */
+    return less ? less : r;
 }
 
 /* ---- this deck's own ---- */
@@ -374,139 +396,234 @@ static bool write_own(void)
     return ok;
 }
 
-/* ---- all lists into the library, but for the songs that are here ---- */
-typedef struct { song_id_t track; uint32_t id; } own_t;      /* the track first: by_id */
-static own_t *own_songs(uint32_t *n)
+/* ---- what the lists say, into the library ----
+ * They only grow, so each is read from where it ended the last time. What is new is put in the order of the songs, in which the library has them,
+ * too, and of two lines about a song the later one counts:
+ *
+ *     new lines ── sort ── latest ── library_lend, library_lend_not
+ *
+ * A list that isn't what it was (share.h: a new edition) is read from its beginning. No list is ever in memory as a whole */
+#define SORT     (64 * 1024)
+#define SORT_ALL (4096 * 1024)               /* a whole one of tens of thousands: fewer files to put together */
+#define MARK     1024
+typedef struct { FILE *f; char *line; flow_new_t row, held; uint32_t at, n, end; bool has, over; } lines_t;     /* held: a song whose year may be in the next line. end: what is read for good */
+/* Of what a list has before `at`, and of its first line, which says which one it is if it was asked for */
+static uint64_t mark_of(FILE *f, uint32_t at)
 {
-    uint32_t *ids, k = 0;
-    *n = library_card_songs(&ids);
-    own_t *own = ids ? heap_caps_malloc((*n + 1) * sizeof *own, MALLOC_CAP_SPIRAM) : NULL;
-    for (uint32_t i = 0; own && i < *n; i++) { char track[SONG_ID_TEXT]; if (library_track(ids[i], track) && song_id_read(&own[k].track, track)) own[k++].id = ids[i]; }
-    free(ids);
-    *n = k;
-    if (own) qsort(own, k, sizeof *own, by_id);
-    return own;
+    uint8_t *b = malloc(MARK);
+    uint64_t h = 14695981039346656037ull ^ at;
+    const uint32_t n = at < MARK ? at : MARK;
+    bool ok = b && at;
+    for (int i = 0; ok && i < 2; i++) {
+        const uint32_t k = i ? n : n < 128 ? n : 128;
+        ok = fseek(f, i ? (long)(at - n) : 0, SEEK_SET) == 0 && fread(b, 1, k, f) == k;
+        for (uint32_t j = 0; ok && j < k; j++) h = (h ^ b[j]) * 1099511628211ull;
+    }
+    free(b);
+    return ok ? h ? h : 1 : 0;
 }
-static bool lend_all(talk_t *t)
+static bool give(lines_t *l, flow_row_t *r)
 {
-    uint32_t n_own, lent = 0;
-    own_t *own = own_songs(&n_own);
-    char *line = malloc(LINE);
-    bool room = own && line;
-    if (room) library_lend_begin();
+    l->row = l->held;
+    l->row.r.text = l->row.text;
+    l->has = false;
+    *r = l->row.r;
+    return true;
+}
+/* A row: the song, the later the line the larger its `at`; then the track ID and the line, without which the song is gone, and with its year */
+static bool next_line(void *arg, flow_row_t *r)
+{
+    lines_t *l = arg;
+    while (!l->over) {
+        const uint32_t at = l->at;
+        const bool more = fgets(l->line, LINE, l->f) != NULL;
+        const size_t len = more ? strlen(l->line) : 0;
+        if (!more || !len || l->line[len - 1] != '\n') {
+            if (more && !feof(l->f)) { l->at = (uint32_t)ftell(l->f); continue; }      /* damaged: zeros in it, or far too long */
+            l->over = true;                  /* the rest of it is still to come. And the year of the last song may be: that one is read again */
+            if (!l->has) l->end = at;
+            break;
+        }
+        l->at = (uint32_t)ftell(l->f);
+        l->line[len - 1] = 0;
+        if (l->line[0] == '#') {
+            const uint16_t year = l->has ? year_of(l->line) : 0;
+            if (year) { flow_add_num(&l->held, year); return give(l, r); }
+            continue;
+        }
+        const bool gone = !strncmp(l->line, "-\t", 2);
+        const char *from = l->line + (gone ? 2 : 0);
+        char track[SONG_ID_TEXT];
+        song_id_t id;
+        uint64_t h[2];
+        const size_t n = strcspn(from, "\t");
+        const bool was = l->has;
+        bool good = n < sizeof track;
+        if (was) give(l, r);
+        if (good) { memcpy(track, from, n); track[n] = 0; good = song_id_read(&id, track); }
+        if (good) {
+            memcpy(h, id.b, sizeof h);
+            flow_new(&l->held, h[0] ^ h[1], 1, ++l->n + 1);
+            song_id_text(&id, track);        /* a name of a file is made of it */
+            flow_add_text(&l->held, track);
+            if (!gone) flow_add_text(&l->held, from + n);
+            l->has = !l->held.full;
+            l->end = at;
+        }
+        if (was) return true;
+    }
+    return l->has && give(l, r);
+}
+static bool lend_row(const flow_row_t *r, lib_track_t *l)
+{
+    flow_cols_t c = flow_cols(r);
+    const char *track = flow_text(&c);
+    if (c.bad) return true;
+    if (c.p >= c.end) { library_lend_not(track); return true; }
+    char line[LINE], *w[10] = { line };
+    int n = 1;
+    memset(l, 0, sizeof *l);
+    snprintf(l->path, sizeof l->path, LIB_LENT "%s", track);
+    snprintf(line, sizeof line, "%s", flow_text(&c));
+    l->year = c.p < c.end ? (uint16_t)flow_num(&c) : 0;
+    for (char *s = line; n < 10 && (s = strchr(s, '\t')); ) { *s++ = 0; w[n++] = s; }
+    if (n < 10 || (l->format = format_of(w[4])) == MF_UNKNOWN) return true;
+    l->duration_ms = (uint32_t)strtoul(w[2], NULL, 10);
+    l->size = strtoull(w[3], NULL, 10);
+    l->track_no = (uint16_t)strtoul(w[5], NULL, 10);
+    snprintf(l->title, sizeof l->title, "%s", w[6]);
+    snprintf(l->artist, sizeof l->artist, "%s", w[7]);
+    snprintf(l->album, sizeof l->album, "%s", w[8]);
+    snprintf(l->genre, sizeof l->genre, "%s", w[9]);
+    return library_lend(l, strtoull(w[1], NULL, 16));
+}
+/* What is new in the list of s_dev[i]. false: memory is full */
+static bool lend_list(int i, const char *path, lib_track_t *t)
+{
+    lib_lender_t is;
+    struct stat st;
+    library_lender((uint32_t)i + 1, &is);
+    lines_t *l = heap_caps_calloc(1, sizeof *l, MALLOC_CAP_SPIRAM);
+    if (l) l->line = malloc(LINE);
+    if (!l || !l->line || !(l->f = fopen(path, "rb"))) { const bool none = l && l->line; if (l) free(l->line); heap_caps_free(l); return none; }
+    setvbuf(l->f, NULL, _IOFBF, 16384);
+    const uint32_t size = fstat(fileno(l->f), &st) ? 0 : (uint32_t)st.st_size;
+    const bool on = is.at && !strcmp(is.name, s_dev[i]) && is.at <= size && mark_of(l->f, is.at) == is.mark;
+    if (!on) is.at = 0;
+    l->at = l->end = is.at;
+    bool ok = fseek(l->f, (long)is.at, SEEK_SET) == 0 && library_lend_begin((uint32_t)i + 1, !on), room = ok;
+    if (ok) {
+        mkdir(LISTS, 0775);
+        const size_t want = (size_t)(size - is.at) + (size - is.at) / 2;       /* in memory as far as there is plenty, the rest through files */
+#if defined ESP_PLATFORM && !defined TD_APP
+        const size_t third = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) / 3, most = third < SORT_ALL ? third : SORT_ALL;
+#else
+        const size_t most = SORT_ALL;
+#endif
+        const size_t big = want < SORT || most < SORT ? SORT : want < most ? want : most;
+        flow_t *f = flow_latest(flow_sort(flow_calls(next_line, l), big, LISTS "/lent.sort"));
+        if (!f && big > SORT) f = flow_latest(flow_sort(flow_calls(next_line, l), SORT, LISTS "/lent.sort"));
+        flow_row_t r;
+        room = f != NULL;
+        while (room && flow_next(f, &r)) room = lend_row(&r, t);
+        ok = room && flow_ok(f) && !ferror(l->f);
+        flow_free(f);
+        library_lend_end(ok);
+    }
+    if (ok) {
+        memset(&is, 0, sizeof is);
+        snprintf(is.name, sizeof is.name, "%s", s_dev[i]);
+        is.at = l->end;
+        is.mark = mark_of(l->f, l->end);
+        library_lender_set((uint32_t)i + 1, &is);
+    }
+    fclose(l->f);
+    free(l->line);
+    heap_caps_free(l);
+    return room;
+}
+static void lend_none(int i)                 /* whoever had that place is nobody's business any more */
+{
+    const lib_lender_t none = { 0 };
+    if (!library_lend_begin((uint32_t)i + 1, true)) { library_lend_end(false); return; }
+    library_lend_end(true);
+    library_lender_set((uint32_t)i + 1, &none);
+}
+static bool is_there(const char *path) { struct stat st; return stat(path, &st) == 0; }
+/* now: of each list what have_seen says. was: the same when it was read */
+static bool lend_all(talk_t *t, const uint64_t now[LIB_DECKS], uint64_t was[LIB_DECKS], bool asked)
+{
+    bool room = true, all = true;
     library_lend_name(0, own_name());
-    for (uint32_t i = 0; i < LIB_DECKS; i++) library_lend_name(i + 1, s_dev[i]);
     for (int round = 0; round < 2; round++) for (int i = 0; room && i < LIB_DECKS; i++) {        /* who is here comes first */
         if (!s_dev[i][0] || (s_there >> i & 1) != (round == 0)) continue;
-        char p[PATH];
-        if (have_seen(s_dev[i])) have_path(p, s_dev[i]); else list_path(p, s_dev[i], "tsv");
-        FILE *f = fopen(p, "rb");
-        if (!f) continue;
-        setvbuf(f, NULL, _IOFBF, 16384);
-        uint32_t k = 0, n_rows = 0;
-        bool whole;
-        row_t *rows = rows_of(f, line, &n_rows, &whole);
-        room = rows != NULL;
-        rewind(f);
-        for (bool more = true; more && room;) {
-            const uint32_t at = (uint32_t)ftell(f);
-            more = fgets(line, LINE, f) != NULL;
-            char *c[10] = { line };
-            int n = 1;
-            song_id_t id;
-            if (more && line[0] != '#' && line[0] != '-') {
-                line[strcspn(line, "\n")] = 0;
-                for (char *s = line; n < 10 && (s = strchr(s, '\t')); ) { *s++ = 0; c[n++] = s; }
-                lib_track_t *l = &t->put[k];
-                memset(l, 0, sizeof *l);
-                const row_t *r = n == 10 && song_id_read(&id, c[0]) ? bsearch(&id, rows, n_rows, sizeof *rows, by_id) : NULL;
-                const own_t *here = r && r->at == at ? bsearch(&id, own, n_own, sizeof *own, by_id) : NULL;
-                if (here) library_lend_on(here->id, i + 1);
-                else if (r && r->at == at && (l->format = format_of(c[4])) != MF_UNKNOWN) {
-                    char track[SONG_ID_TEXT];
-                    song_id_text(&id, track);              /* a name of a file is made of it */
-                    snprintf(l->path, sizeof l->path, LIB_LENT "%s", track);
-                    const uint32_t other = library_serve_has(l->path);
-                    if (other != LIB_NONE) library_lend_on(other, i + 1);
-                    else {
-                        t->file[k] = strtoull(c[1], NULL, 16);
-                        l->duration_ms = (uint32_t)strtoul(c[2], NULL, 10);
-                        l->size = strtoull(c[3], NULL, 10);
-                        l->track_no = (uint16_t)strtoul(c[5], NULL, 10);
-                        snprintf(l->title, sizeof l->title, "%s", c[6]);
-                        snprintf(l->artist, sizeof l->artist, "%s", c[7]);
-                        snprintf(l->album, sizeof l->album, "%s", c[8]);
-                        snprintf(l->genre, sizeof l->genre, "%s", c[9]);
-                        l->year = r->year;
-                        l->mtime = i + 1;
-                        k++;
-                    }
-                }
-            }
-            if (k < SERVE && (more || !k)) continue;
-            room = library_serve(t->put, k) == k;
-            for (uint32_t s = 0; s < k; s++) library_lend_file(library_serve_has(t->put[s].path), t->file[s]);
-            lent += k;
-            k = 0;
-        }
-        heap_caps_free(rows);
-        fclose(f);
+        char p[PATH], dir[PATH];
+        have_path(p, s_dev[i]);
+        if (!now[i]) {
+            list_path(p, s_dev[i], "tsv");
+            snprintf(dir, sizeof dir, SYNC "/%s", s_dev[i]);
+            lib_lender_t is;
+            library_lender((uint32_t)i + 1, &is);
+            if (!is_there(p)) { if (is.at && is_there(SYNC) && !is_there(dir)) lend_none(i); continue; }      /* a list that is fetched anew is missing for a moment */
+        } else if (now[i] == was[i]) continue;
+        if (!now[i] && !asked) continue;
+        room = lend_list(i, p, &t->put);
+        if (room) was[i] = now[i]; else all = false;
     }
-    if (own && line) library_lend_end();
+    library_lend_done(all && room);
+    library_decks();                         /* works out now who has which song twice: else the player's task does, when it reads the tape again */
+    for (uint32_t i = 0; i < LIB_DECKS; i++) library_lend_name(i + 1, s_dev[i]);
     if (!room) ESP_LOGW(TAG, "no room for all of their songs");
-    heap_caps_free(own);
-    free(line);
-    (void)lent;
-    ESP_LOGI(TAG, "%u songs are on other Tape Decks", (unsigned)lent);
-    return own && line;
+    ESP_LOGI(TAG, "%u songs are on other Tape Decks", (unsigned)library_lent_count());
+    return room;
 }
 
-/* ---- their prints ---- */
-typedef struct { uint8_t *b; size_t n; uint64_t file[OWN_PRINTS], mine[OWN_PRINTS]; uint32_t ms[OWN_PRINTS]; int asked, kept; bool bad; } take_t;      /* mine, ms: as the song is known here */
-static void on_prints(void *ctx, const uint8_t *d, size_t n)
+/* ---- their slices (lib/slicebook.h) ---- */
+static const size_t k_block[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
+typedef struct { uint8_t *b; size_t n; slices_kind_t kind; uint64_t file[OWN_SLICES], mine[OWN_SLICES]; uint32_t ms[OWN_SLICES]; int asked, kept; bool bad; } take_t;      /* mine, ms: as the song is known here */
+static void on_slices(void *ctx, const uint8_t *d, size_t n)
 {
     take_t *k = ctx;
     const size_t magic = sizeof OWN_MAGIC - 1;
     while (n && !k->bad) {
-        own_print_t h = { 0 };
+        own_slices_t h = { 0 };
         size_t need = magic;
         if (k->n >= magic) {
             need = magic + sizeof h;
-            if (k->n >= need) { memcpy(&h, k->b + magic, sizeof h); need += h.steps * PRINT_STEP; }
+            if (k->n >= need) { memcpy(&h, k->b + magic, sizeof h); need += h.blocks * k_block[k->kind]; }
         }
         const size_t take = need - k->n < n ? need - k->n : n;
         memcpy(k->b + k->n, d, take);
         k->n += take; d += take; n -= take;
         if (k->n < need) break;
         if (k->n == magic) { k->bad = memcmp(k->b, OWN_MAGIC, magic) != 0; continue; }
-        if (k->n == magic + sizeof h && !h.steps) {
+        if (k->n == magic + sizeof h && !h.blocks) {
             memcpy(&h, k->b + magic, sizeof h);
-            k->bad = !h.steps || h.steps > PRINTS_LONG;
+            k->bad = !h.blocks || h.blocks > SLICES_LONGEST;
             continue;
         }
         int i = 0;
         while (i < k->asked && k->file[i] != h.file) i++;
-        if (i == k->asked || !prints_add(k->mine[i], k->ms[i], 0, k->b + magic + sizeof h, h.steps)) k->bad = true; else k->kept++;
+        if (i == k->asked || !book_add(slicebook(k->kind), k->mine[i], k->ms[i], k->b + magic + sizeof h, h.blocks)) k->bad = true; else k->kept++;
         k->n = magic;
     }
 }
-static bool ask_prints(talk_t *t, const group_peer_t *p, const char *pass, take_t *k)
+static bool ask_slices(talk_t *t, const group_peer_t *p, const char *pass, take_t *k)
 {
-    if (!request(t->url, sizeof t->url, p, pass, "tapeDeckPrints", NULL, NULL, NULL, NULL, NULL, NULL)) return false;
+    if (!request(t->url, sizeof t->url, p, pass, "tapeDeckSlices", "w", k->kind == SLICES_WIDE ? "1" : "0", NULL, NULL, NULL, NULL)) return false;
     size_t n = strlen(t->url);
     for (int i = 0; i < k->asked; i++) n += (size_t)snprintf(t->url + n, sizeof t->url - n, "&f=%016llx", (unsigned long long)k->file[i]);      /* 19 each: there is room, AIR_URL */
     k->n = 0;
     k->kept = 0;
-    const air_to_t to = { .ctx = k, .body = on_prints, .file = true };
+    const air_to_t to = { .ctx = k, .body = on_slices, .file = true };
     const bool ok = fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK && !k->bad;
     k->asked = 0;
     vTaskDelay(pdMS_TO_TICKS(20));
     return ok;
 }
-static uint8_t *print_room(void) { return heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_print_t) + PRINTS_LONG * PRINT_STEP, MALLOC_CAP_SPIRAM); }
 
-/* All prints another one has, of whoever's songs: what it has made of a board's songs, or of its own copy of one of them (work/borrowed.h).
- * at: how far its prints have been looked through. Copies are known by their track ID, and nearly as long */
+/* All another one has, of whoever's songs: of its own, those it has made of a board's songs, and its own copy of one of them (work/borrowed.h).
+ * at: how far they have been looked through. Copies are known by their track ID, and nearly as long */
 #define COPY_MS 3000
 #define ROWS_ROOM (sizeof OWN_LIST - 1 + sizeof(own_list_t) + OWN_ROWS * sizeof(own_row_t))
 typedef struct { uint32_t age, at; } far_t;
@@ -518,87 +635,66 @@ static void on_rows(void *ctx, const uint8_t *d, size_t n)
     memcpy(r->b + r->n, d, n);
     r->n += n;
 }
-/* A song on this deck's own card: its print is made here, except on the boards, which take that from the others, too */
-static bool own_song(uint32_t id, uint64_t *file, uint32_t *ms)
+/* Which song here would get them, and how long it is? The narrow ones are fetched for all songs of others. Of a song on this deck's own card both are
+ * made here (work/slicer.h), except on the boards, which take them from the others. */
+static bool lacks(slices_kind_t kind, uint64_t song, uint64_t *file, uint32_t *ms)
 {
+    library_let_pass();
+    const uint32_t id = library_of_song(song);
+    if (id == LIB_NONE) return false;
+    bool is = kind == SLICES_NARROW && library_lent_next(id, file, ms) == id;
 #ifdef TD_NO_PRINTS
-    return library_next_file(id, file, ms) == id;
-#else
-    (void)id; (void)file; (void)ms;
-    return false;
+    is = is || library_next_file(id, file, ms) == id;
 #endif
+    return is && *file && book_find(slicebook(kind), *file, *ms) == BOOK_NONE;
 }
-static bool fetch_new(talk_t *t, const group_peer_t *p, const char *pass, far_t *far, uint32_t age, uint32_t count)
+static bool fetch_slices(talk_t *t, const group_peer_t *p, const char *pass, slices_kind_t kind, far_t *far, uint32_t age, uint32_t count)
 {
     const size_t magic = sizeof OWN_LIST - 1;
-    take_t k = { .b = print_room() };
+    if (far->age != age || far->at > count) *far = (far_t){ .age = age };
+    if (far->at >= count) return true;
+    take_t k = { .b = heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_slices_t) + SLICES_LONGEST * k_block[kind], MALLOC_CAP_SPIRAM), .kind = kind };
     rows_t r = { .b = heap_caps_malloc(ROWS_ROOM, MALLOC_CAP_SPIRAM) };
-    const int64_t until = esp_timer_get_time() + PRINTS_US;
+    const int64_t until = esp_timer_get_time() + SLICES_US;
     int all = 0;
     bool ok = k.b && r.b;
-    if (far->age != age || far->at > count) *far = (far_t){ .age = age };
     while (ok && far->at < count && s_go_on()) {
         char from[12];
         own_list_t h;
         snprintf(from, sizeof from, "%u", (unsigned)far->at);
         const air_to_t to = { .ctx = &r, .body = on_rows, .file = true };
         r.n = 0;
-        ok = request(t->url, sizeof t->url, p, pass, "tapeDeckPrinted", "from", from, NULL, NULL, NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK
+        ok = request(t->url, sizeof t->url, p, pass, "tapeDeckSliced", "from", from, "w", kind == SLICES_WIDE ? "1" : "0", NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK
              && !r.bad && r.n >= magic + sizeof h && !memcmp(r.b, OWN_LIST, magic);
         if (!ok) break;
         memcpy(&h, r.b + magic, sizeof h);
         ok = h.age == age && h.rows <= OWN_ROWS && r.n == magic + sizeof h + h.rows * sizeof(own_row_t) && (!h.next || h.next > far->at);
+        library_reading(true);                               /* else the tables are opened anew for each of them */
         for (uint32_t i = 0; ok && i < h.rows; i++) {
             own_row_t x;
             uint64_t file;
             uint32_t ms;
             memcpy(&x, r.b + magic + sizeof h + i * sizeof x, sizeof x);
-            const uint32_t id = library_of_song(x.song);
-            if (id == LIB_NONE || (library_lent_next(id, &file, &ms) != id && !own_song(id, &file, &ms)) || !file || (x.ms > ms ? x.ms - ms : ms - x.ms) > COPY_MS || prints_find(file, ms) != PRINTS_NONE) continue;
+            if (!lacks(kind, x.song, &file, &ms) || (x.ms > ms ? x.ms - ms : ms - x.ms) > COPY_MS) continue;
             bool twice = false;                              /* two of its files are that song */
             for (int c = 0; c < k.asked; c++) twice |= k.mine[c] == file;
             if (twice) continue;
             k.file[k.asked] = x.file;
             k.mine[k.asked] = file;
             k.ms[k.asked++] = ms;
-            if (k.asked < OWN_PRINTS) continue;
-            ok = ask_prints(t, p, pass, &k) && esp_timer_get_time() < until;
+            if (k.asked < OWN_SLICES) continue;
+            ok = ask_slices(t, p, pass, &k) && esp_timer_get_time() < until;
             all += k.kept;
         }
-        if (ok && k.asked) { ok = ask_prints(t, p, pass, &k); all += k.kept; }
+        library_reading(false);
+        if (ok && k.asked) { ok = ask_slices(t, p, pass, &k); all += k.kept; }
         if (ok) far->at = h.next ? h.next : count;           /* else these are gone through again, for those that are missing */
         if (esp_timer_get_time() > until) break;
     }
-    if (all) { prints_keep(); ESP_LOGI(TAG, "%d prints from %s", all, p->name); }
+    if (all) { book_keep(slicebook(kind)); ESP_LOGI(TAG, "%s slices of %d songs from %s", kind == SLICES_WIDE ? "wide" : "narrow", all, p->name); }
     heap_caps_free(k.b);
     heap_caps_free(r.b);
     return ok && far->at >= count;
-}
-
-/* One of an older version has only those of its own songs. As many as there is time for; the others at the next look. False: not all */
-static bool fetch_prints(talk_t *t, const group_peer_t *p, const char *pass, int dev)
-{
-    take_t k = { .b = print_room() };
-    const int64_t until = esp_timer_get_time() + PRINTS_US;
-    uint32_t id = 0;
-    int all = 0;
-    bool ok = k.b != NULL, more = true;
-    while (ok && more && s_go_on()) {
-        if (esp_timer_get_time() > until) { ok = false; break; }
-        uint64_t file;
-        uint32_t ms;
-        k.asked = 0;
-        while (k.asked < OWN_PRINTS && (more = (id = library_lent_next(id, &file, &ms)) != LIB_NONE)) {
-            if (library_served_by(id) == (uint32_t)dev + 1 && file && prints_find(file, ms) == PRINTS_NONE) { k.file[k.asked] = k.mine[k.asked] = file; k.ms[k.asked++] = ms; }
-            id++;
-        }
-        if (!k.asked) break;
-        ok = ask_prints(t, p, pass, &k);
-        all += k.kept;
-    }
-    if (all) { prints_keep(); ESP_LOGI(TAG, "%d prints from %s", all, p->name); }
-    heap_caps_free(k.b);
-    return ok && s_go_on();
 }
 
 static uint32_t s_own;                       /* own_stamp, as of the last decks_write */
@@ -609,11 +705,9 @@ void decks_write(void)
     if ((s_own != done || !s_written) && write_own()) done = s_own;
 }
 
-bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*still)(void))
+/* Who is there now, for whoever waits for a song: said at once, as what else there is to do may take a board long */
+static bool who_is_there(const group_peer_t *peer, int n, const char *pass)
 {
-    static uint32_t had_own;                 /* own_stamp, as the library was made */
-    static uint32_t prints_of[LIB_DECKS];    /* how many it had when it was asked for all; its number and 1 */
-    static uint64_t seen[LIB_DECKS];         /* their files, as the library was made */
     if (!s_lock) { SemaphoreHandle_t l = xSemaphoreCreateMutex(); if (!l) return false; s_lock = l; }
     lock();
     s_n = n;
@@ -623,53 +717,71 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     s_looked = esp_timer_get_time();
     s_looks++;
     if (s_task) xTaskNotifyGive(s_task);
+    return true;
+}
+void decks_found(const group_peer_t *peer, int n, const char *pass) { who_is_there(peer, n, pass); }
+static bool found(uint32_t by)               /* it can be asked for a song; s_there says so only once its lists have been looked at */
+{
+    bool is = false;
+    if (!by || by > LIB_DECKS) return false;
+    lock();
+    for (int i = 0; i < s_n; i++) is |= s_peer[i].music && !strcmp(s_peer[i].name, s_dev[by - 1]);
+    unlock();
+    return is;
+}
+
+bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bool (*still)(void))
+{
+    static uint32_t had_own;                 /* own_stamp, as of the last look */
+    static uint64_t seen[LIB_DECKS];         /* their files, as they were read */
+    if (!who_is_there(peer, n, pass)) return false;
     talk_t *t = heap_caps_calloc(1, sizeof *t, MALLOC_CAP_SPIRAM);
     if (!t) return false;
     s_go_on = still;
-    bool changed = !s_loaded;
-    if (atomic_exchange(&s_news, false)) changed = true;
+    bool lists = !s_loaded, asked = lists;   /* there is something to be read; and among them one that was asked for */
+    bool changed = atomic_exchange(&s_news, false);
     look_for_lists();
     uint32_t there = 0, own = s_own ? s_own : (s_own = own_stamp(NULL));
-    unsigned has[LIB_DECKS] = { 0 };
-    static far_t far[LIB_DECKS] IN_PSRAM;
-    unsigned age[LIB_DECKS];
-    bool lists[LIB_DECKS] = { 0 };
+    static far_t far[LIB_DECKS][SLICES_KINDS] IN_PSRAM;
+    static struct { unsigned has[SLICES_KINDS], age[SLICES_KINDS]; } of[LIB_DECKS] IN_PSRAM;
+    memset(of, 0, sizeof of);
     for (int i = 0; i < n; i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, true) : -1;      /* 0: an older version */
         char stamp[12];
         if (dev < 0) continue;
         there |= 1u << dev;
         if (!still() || !status(t, &peer[i], pass)) continue;
-        has[dev] = t->prints + 1;
-        age[dev] = t->age;
-        lists[dev] = t->lists;
+        memcpy(of[dev].has, t->has, sizeof t->has);
+        memcpy(of[dev].age, t->age, sizeof t->age);
+        if (t->makes_none) s_none |= 1u << dev; else s_none &= ~(1u << dev);
         stamp_of(s_dev[dev], stamp);
-        if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) { changed = true; prints_of[dev] = 0; }
+        if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) lists = asked = true;
     }
     there &= ~s_left;
     if (s_there & ~there && !sure && !s_doubt) { s_doubt = true; there |= s_there; }
     else s_doubt = false;
     uint64_t now[LIB_DECKS];
     for (int i = 0; i < LIB_DECKS; i++) if ((now[i] = s_dev[i][0] ? have_seen(s_dev[i]) : 0) != seen[i]) {
-        changed = true;
+        lists = true;
         if (!now[i] || seen[i]) continue;    /* the first time: the list that was asked for isn't needed any more */
         char p[PATH];
         list_path(p, s_dev[i], "tsv");
         remove(p);
     }
     if (there != s_there || own != had_own) changed = true;
+    had_own = own;
     s_there = there;
     s_there &= ~s_left;                      /* just now */
     s_said &= sure ? 0 : ~s_said_then;       /* now it has been looked */
     s_said_then = 0;
-    if (changed && lend_all(t)) { had_own = own; memcpy(seen, now, sizeof seen); s_loaded = true; }
+    if (lists && lend_all(t, now, seen, asked)) s_loaded = true;
+    for (int k = 0; k < 3 && library_lend_waits(); k++) { library_lend_done(false); lists = true; }      /* again: a table may prove to be damaged on the way */
+    changed |= lists;
     /* a board makes none and needs none, but keeps them all the same: whoever is only ever on together with it gets them from it */
-    if (changed) memset(far, 0, sizeof far); /* there are other songs that a print may be of */
+    if (changed) memset(far, 0, sizeof far); /* there are other songs that they may be of */
     for (int i = 0; i < n && still(); i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, false) : -1;
-        if (dev < 0 || has[dev] < 2) continue;
-        if (lists[dev]) fetch_new(t, &peer[i], pass, &far[dev], age[dev], has[dev] - 1);
-        else if ((has[dev] != prints_of[dev] || changed) && fetch_prints(t, &peer[i], pass, dev)) prints_of[dev] = has[dev];
+        for (int k = 0; dev >= 0 && k < SLICES_KINDS; k++) if (of[dev].has[k] && slicebook(k)) fetch_slices(t, &peer[i], pass, k, &far[dev][k], of[dev].age[k], of[dev].has[k]);
     }
     heap_caps_free(t);
     return changed;
@@ -686,6 +798,7 @@ bool decks_forget(void)
         remove(p);
         have_path(p, s_dev[i]);
         remove(p);
+        lend_none(i);
         s_dev[i][0] = 0;
         any = true;
     }
@@ -695,7 +808,7 @@ bool decks_forget(void)
     s_loaded = false;                        /* perhaps it joins another one */
     if (s_lock) { lock(); s_n = 0; unlock(); }
     for (uint32_t i = 0; i <= LIB_DECKS; i++) library_lend_name(i, "");
-    if (any) { library_lend_begin(); library_lend_end(); }
+    if (any) library_lend_done(true);
     return any;
 }
 
@@ -802,7 +915,8 @@ static bool fetch_song(const char *track)
                 unlock();
                 if (!more || (ok = get_from(g, &p, pass)) || !wanted(g)) break;
             }
-            const uint32_t from = library_served_by(id);
+            uint32_t from = library_served_by(id);                     /* of those that have it one that can be waited for */
+            for (uint32_t i = 0, who = who_has(id); i < LIB_DECKS; i++) if (who >> i & 1 && (s_said >> i & 1 || near_there(s_dev[i]))) { from = i + 1; break; }
             const char *name = from && from <= LIB_DECKS && !(s_there >> (from - 1) & 1) ? s_dev[from - 1] : NULL;
             const bool woken = !ok && !round && wanted(g) && library_elsewhere(id) == LIB_NONE && (napped || (name && s_said >> (from - 1) & 1) || (name && near_there(name) && near_wake(name, WAKE_USUAL, 10, wanted, g)));
             if (ok || round || !wanted(g) || (!woken && !s_n && esp_timer_get_time() - s_looked < FRESH_MS * 1000ll)) break;      /* nobody is there: that was looked up just now */
@@ -810,7 +924,7 @@ static bool fetch_song(const char *track)
             if (woken) {                     /* it has to join the Wi-Fi first, and be found there. Or it has just come */
                 ESP_LOGI(TAG, "waiting for %s", by && by <= LIB_DECKS ? s_dev[by - 1] : "?");
                 const int64_t until = esp_timer_get_time() + WAKE_MS * 1000ll;
-                for (int i = 0; !(by && by <= LIB_DECKS && s_there >> (by - 1) & 1) && wanted(g) && esp_timer_get_time() < until; i++) {
+                for (int i = 0; !found(by) && wanted(g) && esp_timer_get_time() < until; i++) {
                     if (i % 40 == 0) group_now();
                     vTaskDelay(pdMS_TO_TICKS(100));
                 }
@@ -855,15 +969,19 @@ bool decks_doubt(void)  { return s_doubt; }
 uint32_t decks_there(void) { return s_there; }
 bool     decks_here(uint32_t id)
 {
-    const uint32_t by = library_served_by(id);
-    return by && by <= LIB_DECKS && s_there >> (by - 1) & 1;
+    return who_has(id) & s_there;
+}
+bool     decks_makes(uint32_t id)
+{
+    const uint32_t who = who_has(id);
+    return !who || who & ~s_none;
 }
 bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)(void *arg), void *arg)
 {
     if (!s_lock || !decks_here(id)) return false;
     get_t *g = heap_caps_calloc(1, sizeof *g, MALLOC_CAP_SPIRAM);
     lib_track_t *t = malloc(sizeof *t);
-    const char *name = s_dev[library_served_by(id) - 1];
+    const uint32_t who = who_has(id) & s_there;
     uint64_t all, left;
     bool ok = false;
     if (g && t && library_get(id, t) && library_track(id, g->track) && snprintf(g->part, sizeof g->part, "%s.part", to) < (int)sizeof g->part
@@ -871,7 +989,7 @@ bool decks_borrow(uint32_t id, const char *to, char path[DECKS_PATH], bool (*on)
         group_peer_t p = { 0 };
         char pass[OWN_PASS];
         lock();
-        for (int i = 0; i < s_n; i++) if (!strcmp(s_peer[i].name, name)) p = s_peer[i];
+        for (int i = 0; i < s_n; i++) { const int at = place_of(s_peer[i].name, false); if (at >= 0 && who >> at & 1) p = s_peer[i]; }
         memcpy(pass, s_pass, sizeof pass);
         unlock();
         g->on = on;

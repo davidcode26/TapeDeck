@@ -1,10 +1,7 @@
 #include "work/render.h"
 #include "soundkit/denoise.h"
 #include "audiofiles/pcm_conv.h"
-#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
-#include "audioprints/tones.h"
 #include "audiofiles/bigfile.h"
-#include "audioprints/print.h"
 #include "play/decoder.h"
 #include "play/vocals.h"
 #include "audiofiles/ogg_opus_writer.h"
@@ -555,6 +552,7 @@ static rn_result_t listen_to(const char *in, listenjob_t *j, rn_tick_t tick, voi
     }
     rc = RN_ERR_CODEC;
     dec.low = j->low;
+    dec.rush = true;
     if (!decoder_open(&dec, mi)) goto done;
     if (dec.low) j->in_ch = j->ch = 1;
     rc = RN_ERR_MEM;
@@ -566,6 +564,9 @@ static rn_result_t listen_to(const char *in, listenjob_t *j, rn_tick_t tick, voi
         if (!tick(ctx, 0)) { rc = RN_STOPPED; goto done; }
         if ((len > FRAME || decoder_run(&dec, frame, len, listen_take, j) < 0) && ++bad > 50) { rc = RN_ERR_CODEC; goto done; }
     }
+#ifdef __ANDROID__
+    if (got == 0 && j->now == LS_MORE) decoder_rest(&dec, listen_take, j);
+#endif
     rc = j->now == LS_NO_MEM ? RN_ERR_MEM : got < 0 ? RN_ERR_READ : RN_OK;
 done:
     heap_caps_free(j->mixed);
@@ -576,41 +577,12 @@ done:
     return rc;
 }
 
-/* its print */
-typedef struct { tones_t *t; uint8_t *steps; int cap, n; } printjob_t;
-static void print_tone(void *arg, uint32_t n, const float v[TONES])
-{
-    printjob_t *j = arg;
-    if (n % TONES_STEP || n / TONES_STEP >= (uint32_t)j->cap) return;
-    print_pack(v, j->steps + n / TONES_STEP * PRINT_STEP);
-    j->n = (int)(n / TONES_STEP) + 1;
-}
-static bool print_begin(void *arg, uint32_t rate, int ch) { printjob_t *j = arg; return (j->t = tones_create(rate, ch, print_tone, j)) != NULL; }
-static listen_t print_feed(void *arg, const int16_t *pcm, size_t n) { printjob_t *j = arg; tones_feed(j->t, pcm, n); return j->n < j->cap ? LS_MORE : LS_ENOUGH; }
-
-rn_result_t render_print(const char *in, uint8_t *steps, int cap, int *n, rn_tick_t tick, void *ctx)
-{
-    printjob_t j = { .steps = steps, .cap = cap };
-    listenjob_t *l = calloc(1, sizeof *l);
-    *n = 0;
-    if (!l) return RN_ERR_MEM;
-    l->begin = print_begin;
-    l->feed = print_feed;
-    l->arg = &j;
-    const rn_result_t rc = listen_to(in, l, tick, ctx);
-    if (rc == RN_OK || rc == RN_ERR_READ) *n = j.n;
-    tones_destroy(j.t);
-    free(l);
-    return rc;
-}
-
-
 /* its parts, and what the model wants to hear of them */
 #define SOUND_LONG 1800                                      /* s. A longer one is a whole evening, and nobody looks for what it sounds like at the end */
-#ifdef TD_SLICES
-/* its prints of the third kind: mono at 8 kHz into two encoders, which make their blocks at the same moments */
+
+/* its slices: mono at 8 kHz into two encoders, which make their blocks at the same moments */
 #include "audioprints/slices.h"
-#include "work/slicer.h"
+#include "lib/slicebook.h"
 #include "esp_timer.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -643,7 +615,7 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
     slicejob_t *j = arg;
     slices_plan_t plan[2];
     if (!slices_plan_make(&plan[0], 20, 1) || !slices_plan_make(&plan[1], 160, 1)) return false;
-    for (int k = 0; k < 2; k++) { j->rec[k] = slices_record(plan[k]); if (!(j->s[k] = slices_create(plan[k], SLICER_LOW, SLICER_HIGH))) return false; }
+    for (int k = 0; k < 2; k++) { j->rec[k] = slices_record(plan[k]); if (!(j->s[k] = slices_create(plan[k], SLICES_LOWEST, SLICES_HIGHEST))) return false; }
     j->ch = ch;
     if (rate == SLICES_RATE) return true;
     uint32_t g = rate, r = SLICES_RATE;
@@ -775,6 +747,18 @@ static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
     }
     return j->n[0] < j->cap ? LS_MORE : LS_ENOUGH;
 }
+/* rc: how the listening ended. The last blocks, and all memory back */
+static int slice_over(slicejob_t *j, rn_result_t rc)
+{
+    if (rc == RN_OK || rc == RN_ERR_READ) for (int k = 0; k < 2; k++) while (j->s[k] && j->n[k] < j->cap && slices_end(j->s[k], j->out[k] + j->rec[k] * (size_t)j->n[k])) j->n[k]++;
+    for (int k = 0; k < 2; k++) slices_destroy(j->s[k]);
+    if (j->rs) rs_destroy(j->rs);
+    free(j->h);
+    free(j->buf);
+    free(j->hq);
+    free(j->bq);
+    return rc != RN_OK && rc != RN_ERR_READ ? 0 : j->n[0] < j->n[1] ? j->n[0] : j->n[1];
+}
 rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int cap, int *n, rn_tick_t tick, void *ctx)
 {
     slicejob_t *j = calloc(1, sizeof *j);
@@ -789,46 +773,43 @@ rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int ca
     const int64_t t0 = esp_timer_get_time();
     const rn_result_t rc = listen_to(in, l, tick, ctx);
     s_slices_us[0] += (uint64_t)(esp_timer_get_time() - t0);
-    if (rc == RN_OK || rc == RN_ERR_READ) {
-        for (int k = 0; k < 2; k++) while (j->s[k] && j->n[k] < cap && slices_end(j->s[k], j->out[k] + j->rec[k] * (size_t)j->n[k])) j->n[k]++;
-        *n = j->n[0] < j->n[1] ? j->n[0] : j->n[1];
-    }
-    for (int k = 0; k < 2; k++) slices_destroy(j->s[k]);
-    if (j->rs) rs_destroy(j->rs);
-    free(j->h);
-    free(j->buf);
-    free(j->hq);
-    free(j->bq);
+    *n = slice_over(j, rc);
     free(l);
     free(j);
     return rc;
 }
-#endif
 
-typedef struct { songparts_t *s; uint64_t left; } soundjob_t;
+typedef struct { songparts_t *s; uint64_t left; slicejob_t *slices; listen_t of_parts, of_slices; } soundjob_t;      /* slices: NULL: not wanted */
 static bool sound_begin(void *arg, uint32_t rate, int ch)
 {
     soundjob_t *j = arg;
     j->left = (uint64_t)rate * SOUND_LONG;
-    return (j->s = songparts_create(rate, ch)) != NULL && songparts_spectra(j->s);
+    return (j->s = songparts_create(rate, ch)) != NULL && songparts_spectra(j->s) && (!j->slices || slice_begin(j->slices, rate, ch));
 }
 static listen_t sound_feed(void *arg, const int16_t *pcm, size_t n)
 {
     soundjob_t *j = arg;
-    if (n > j->left) n = (size_t)j->left;
-    j->left -= n;
-    return !songparts_feed(j->s, pcm, n) ? LS_NO_MEM : j->left ? LS_MORE : LS_ENOUGH;
+    if (j->slices && j->of_slices == LS_MORE) j->of_slices = slice_feed(j->slices, pcm, n);
+    if (j->of_parts == LS_MORE) {
+        const size_t some = n > j->left ? (size_t)j->left : n;
+        j->left -= some;
+        j->of_parts = !songparts_feed(j->s, pcm, some) ? LS_NO_MEM : j->left ? LS_MORE : LS_ENOUGH;
+    }
+    return j->of_parts == LS_NO_MEM || (j->slices && j->of_slices == LS_NO_MEM) ? LS_NO_MEM : j->of_parts == LS_MORE || (j->slices && j->of_slices == LS_MORE) ? LS_MORE : LS_ENOUGH;
 }
-rn_result_t render_sound(const char *in, songparts_t **out, rn_tick_t tick, void *ctx)
+rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices, rn_tick_t tick, void *ctx)
 {
     soundjob_t j = { 0 };
     listenjob_t *l = calloc(1, sizeof *l);
     *out = NULL;
-    if (!l) return RN_ERR_MEM;
+    if (slices) slices->n = 0;
+    if (slices && (j.slices = calloc(1, sizeof *j.slices))) { j.slices->out[0] = slices->narrow; j.slices->out[1] = slices->wide; j.slices->cap = slices->cap; }
+    if (!l || (slices && !j.slices)) { free(l); free(j.slices); return RN_ERR_MEM; }
     l->begin = sound_begin;
     l->feed = sound_feed;
     l->arg = &j;
     const rn_result_t rc = listen_to(in, l, tick, ctx);
+    if (j.slices) { slices->n = slice_over(j.slices, rc); free(j.slices); }
     if (rc == RN_OK) *out = j.s;
     else songparts_destroy(j.s);
     free(l);

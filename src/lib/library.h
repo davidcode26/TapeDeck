@@ -117,22 +117,35 @@ bool     library_served(uint32_t id);        /* whether it still is there or not
 uint32_t library_served_ids(uint32_t **ids);         /* all of them, in browse order, malloc'd. Returns how many */
 uint32_t library_served_count(void);         /* library_count has them as well */
 /* ---- songs that another Tape Deck of the group has (server/decks.h) ----
- * They are served ones, too, but apart from the music server's: both can be there at once, and what is said of served songs above
- * (begin to served_count) is only about the server's, but for library_serve and library_served, which are about both. Their path is LIB_LENT and the track ID, which
- * is the one they have on that deck, and their mtime which deck's they are, from 1 to LIB_DECKS. */
+ * They are served ones, too, but apart from the music server's, and what is said of served songs above (begin to served_count) is only about the
+ * server's, but for library_served, which is about both. They are in the library's tables on the card as its own songs are, so they are there
+ * at the start, and there may be tens of thousands. Their path is LIB_LENT and the track ID, which is the one they have on that deck, and their
+ * mtime which deck's they are, from 1 to LIB_DECKS. One that is on this card as well is passed over by all lists, and not counted. */
+#define LIB_SERVER_IDS 131072                /* a music server's songs have ids from here, all others smaller ones */
 #define LIB_LENT  LIB_SERVED "~deck/"
 #define LIB_DECKS 16                         /* library_served_by: up to here it is a deck; a music server's are larger */
-void     library_lend_begin(void);
-void     library_lend_end(void);             /* those not served since begin are gone */
+/* What a deck's list says: begin; for each of its songs lend, or lend_not for one it has no more; end. whole: the list is read from its beginning,
+ * and songs of that deck that it doesn't have are gone at the end, if that says ok. Else it is what was added to it since. After the lists of all
+ * decks: done, which puts what is new in its places and writes it down; all: every deck's list is known, and a song that is in none is gone.
+ * One task at a time. false: memory is full */
+bool     library_lend_begin(uint32_t place, bool whole);
+bool     library_lend(const lib_track_t *t, uint64_t file);                     /* path, title, artist, album, genre, track_no, year, duration_ms, size, format. file: the ID its file has there */
+void     library_lend_not(const char *track);
+void     library_lend_end(bool ok);
+void     library_lend_done(bool all);
+bool     library_lend_waits(void);           /* a table was damaged, or the power went before they were written: done is to be called, or some are in no list */
+/* How far each list was read is kept with the songs: at: so many bytes; mark: of what was there then. No name: nobody has that place */
+typedef struct { char name[40]; uint32_t at; uint64_t mark; } lib_lender_t;
+void     library_lender(uint32_t place, lib_lender_t *out);
+void     library_lender_set(uint32_t place, const lib_lender_t *to);
 bool     library_lent(uint32_t id);
-void     library_lend_file(uint32_t id, uint64_t file);                         /* the ID its file has there, by which its print is found */
-/* A song can be on several of them, and here as well. Between begin and end it is said of each song who has it (place: 1 to LIB_DECKS), which
- * counts from the end on, for all at once. Two bytes a song, and none where there is no group */
-void     library_lend_on(uint32_t id, uint32_t place);
+uint32_t library_lent_count(void);
+uint32_t library_lent_after(uint32_t from);  /* as library_lent_next, without what is on the card of it */
 #define LIB_DECK_NAME 40
 void     library_lend_name(uint32_t place, const char *name);                   /* who that is; place 0: this deck. "": nobody */
 bool     library_deck(uint32_t place, char name[LIB_DECK_NAME]);                /* false: nobody. In no group there is nobody at all */
-uint32_t library_on(uint32_t id);                                               /* bit 0: this deck has it; bit 1 to LIB_DECKS: those places. A music server's: 0 */
+uint32_t library_on(uint32_t id);                                               /* bit 0: this deck has it; bit 1 to LIB_DECKS: those places. Two bytes a song, and none where there is no group. A music server's: 0 */
+uint32_t library_decks(void);                /* the places that have songs, as bits like those of library_on, without 1: as of the last library_lend_done */
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms);        /* the first one from this id on, LIB_NONE: that was all. from: 0 at first */
 /* The songs that are on this card, each once, in browse order; malloc'd. Returns how many */
 uint32_t library_card_songs(uint32_t **ids);
@@ -192,6 +205,8 @@ bool        library_scape(uint32_t id);                         /* a soundscape,
 void library_titles(void (*on)(void *arg, uint32_t id, const char *title), void *arg);
 void library_paths(void (*on)(void *arg, uint32_t id, const char *path), void *arg);        /* and their paths, a folder's together */
 const char *library_title(uint32_t id, char *out);
+void library_first(bool on);                /* somebody waits for what this task does with all the songs: whoever calls library_let_pass stands aside until false. No lock of the library's is held */
+void library_let_pass(void);                /* between two songs of a long work in the background */
 void library_reading(bool on);              /* many titles will be asked for, until false: the file stays open meanwhile */
 bool     library_has(uint32_t id);           /* still there */
 const char *library_from_name(uint32_t id);     /* where it came from, as the LIB_BY_ORIGIN shelf names it: "Radio", "Imported", … */
@@ -216,7 +231,7 @@ void     library_ids(const char *path, char *track, char *file);
 uint32_t library_find_track(const char *track);      /* the best file of the song with this ID */
 /* dst was made from src and has just been added. same: only in another format, so it is the same song. Else another one */
 void     library_made_from(const char *dst, const char *src, bool same);
-/* ---- the prints of the songs (work/printer.h) ---- */
+/* ---- songs for which something is made (work/slicer.h, work/listener.h, work/twins.h) ---- */
 /* When the files came, of those of which it is known: their IDs, going up, and for each a number that is larger for a later one.
  * Reads all of songs.tsv. Both malloc'd, returns how many */
 uint32_t library_came(uint64_t **file, uint32_t **at);

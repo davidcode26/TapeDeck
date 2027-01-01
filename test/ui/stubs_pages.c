@@ -84,8 +84,10 @@ bool art_picture(int i, uint16_t *px, char *title, char *about, size_t cap)
 
 #include <stdbool.h>
 uint32_t s_printed, s_toprint;
-bool printer_count(uint32_t *done, uint32_t *all);
-bool printer_count(uint32_t *done, uint32_t *all) { *done = s_printed; *all = s_toprint; return s_toprint != 0; }
+bool twins_count(uint32_t *done, uint32_t *all);
+bool twins_count(uint32_t *done, uint32_t *all) { *done = s_printed; *all = s_toprint; return s_toprint != 0; }
+bool slicer_count(uint32_t *done, uint32_t *all);
+bool slicer_count(uint32_t *done, uint32_t *all) { return twins_count(done, all); }
 bool listener_count(uint32_t *done, uint32_t *all);
 bool s_tabled = true, listener_tabled(void);
 bool listener_tabled(void) { return s_tabled; }

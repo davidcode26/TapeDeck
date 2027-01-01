@@ -14,10 +14,8 @@
 #include "audiofiles/tag_edit.h"
 #include "work/borrowed.h"
 #include "work/listener.h"
-#include "work/printer.h"
-#ifdef TD_SLICES
+#include "work/twins.h"
 #include "work/slicer.h"
-#endif
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -562,21 +560,10 @@ static bool prints(void)
     uint32_t before = s_got;
     s_cancel = false;
     power_work(true);
-    /* On the chip a song takes half a minute to read and decode, a library hours: there the ear's prints come first, so it
-     * can hear the songs as they are made, and the first kind of print after them. */
-    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before)
-#ifndef TD_NO_PRINTS                        /* the boards make neither kind (src/CMakeLists.txt): what is on the card stays */
-#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(TD_APP))
-                      || slicer_work(print_on, &before)
-#endif
-#endif
-                      || printer_work(print_on, &before)      /* on a board: only looks after those it got from the others */
-#ifndef TD_NO_PRINTS
-#if defined(TD_SLICES) && (!defined(ESP_PLATFORM) || defined(TD_APP))
-                      || slicer_work(print_on, &before)
-#endif
-#endif
-                      || listener_work(print_on, &before) || borrowed_work(print_on, &before);
+    /* The slices come first: with them the ear hears the songs as they are made. A new song's are made while it is listened to. Copies are looked
+     * for when nothing else is left, all at once. The boards do none of it (TD_NO_PRINTS in src/CMakeLists.txt): they only look after the slices they got from the others */
+    const bool more = listener_first(print_on, &before) || listener_tables(print_on, &before) || slicer_work(print_on, &before)
+                      || listener_work(print_on, &before) || twins_work(print_on, &before) || borrowed_work(print_on, &before);
     power_work(false);
     return more;
 }

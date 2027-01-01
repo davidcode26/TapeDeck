@@ -12,8 +12,26 @@
 #define TEXT   200
 #define NOBODY UINT32_MAX
 
+/* ---- texts, in blocks: thousands of small pieces would fill a board's internal memory, where small ones go ---- */
+#define BLOCK 8160
+typedef struct block { struct block *next; size_t used; char b[]; } block_t;
+static char *keep(block_t **l, const char *t)                /* NULL: no memory */
+{
+    const size_t n = strlen(t) + 1;
+    if (!*l || (*l)->used + n > BLOCK) {
+        block_t *b = malloc(sizeof *b + (n > BLOCK ? n : BLOCK));
+        if (!b) return NULL;
+        b->next = *l; b->used = 0;
+        *l = b;
+    }
+    char *to = memcpy((*l)->b + (*l)->used, t, n);
+    (*l)->used += n;
+    return to;
+}
+static void blocks_drop(block_t *l) { while (l) { block_t *b = l; l = b->next; free(b); } }
+
 /* ---- texts, each once, by number ---- */
-typedef struct { char **text; uint32_t *slot, n, cap, slots; } names_t;
+typedef struct { char **text; block_t *in; uint32_t *slot, n, cap, slots; } names_t;
 static uint32_t hash(const char *t) { uint32_t h = 2166136261u; for (; *t; t++) h = (h ^ (uint8_t)*t) * 16777619u; return h; }
 static uint32_t look(const names_t *a, const char *t, uint32_t *at)
 {
@@ -42,14 +60,15 @@ static uint32_t name_add(names_t *a, const char *t)          /* NOBODY: no memor
         if (!x) { a->cap = a->n; return NOBODY; }
         a->text = x;
     }
-    if (!(a->text[a->n] = strdup(t))) return NOBODY;
+    if (!(a->text[a->n] = keep(&a->in, t))) return NOBODY;
     return a->slot[at] = a->n++;
 }
-static void names_drop(names_t *a) { for (uint32_t i = 0; i < a->n; i++) free(a->text[i]); free(a->text); free(a->slot); *a = (names_t){ 0 }; }
+static void names_drop(names_t *a) { blocks_drop(a->in); free(a->text); free(a->slot); *a = (names_t){ 0 }; }
 
 struct joint {
     names_t   who;                                           /* what an artist is known by: small letters, no The */
     char    **name;
+    block_t  *names;                                         /* what they point into */
     uint32_t *first, *of, *lfirst, *lines, n;
 };
 
@@ -274,7 +293,7 @@ joint_t *joint_split(const char *(*line)(void *, uint32_t), const uint32_t *song
             uint32_t *x = &to[j->of[i]];
             if (*x == NOBODY) {
                 *x = name_add(&j->who, was.text[j->of[i]]);
-                w.ok = *x != NOBODY && (j->name[*x] = strdup(w.said.text[best[j->of[i]]])) != NULL;
+                w.ok = *x != NOBODY && (j->name[*x] = keep(&j->names, w.said.text[best[j->of[i]]])) != NULL;
                 e = j->who.n;
             }
             j->of[i] = *x;
@@ -320,7 +339,7 @@ int joint_feat(const joint_t *j, const char *t, char out[][TEXT], int most)   { 
 void joint_free(joint_t *j)
 {
     if (!j) return;
-    for (uint32_t i = 0; j->name && i < j->who.n; i++) free(j->name[i]);
+    blocks_drop(j->names);
     names_drop(&j->who);
     free(j->name); free(j->first); free(j->of); free(j->lfirst); free(j->lines);
     free(j);

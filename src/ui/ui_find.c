@@ -1,5 +1,6 @@
 #include "bt/bt_known.h"
 #include "bt/bt_source.h"
+#include "ui/ui_stripes.h"
 #include "ui/ui_glide.h"
 #include "ui/ui_find.h"
 #include "app/psram.h"
@@ -69,6 +70,7 @@
 #define NEAR   160                                           /* rows this far out of view are there already */
 #define ROWS   32
 #define PIC    (THUMB_S * THUMB_S)
+#define BANDS_H 20           /* as on the cassette */
 #define EARLIER 24
 #define TERMS  (FIND_TERMS * 2)
 #define C_WHITE lv_color_hex(0xFFFFFF)
@@ -126,7 +128,7 @@ typedef enum { I_HEAD, I_SONG, I_NOTE } item_kind_t;
 typedef struct { item_kind_t kind; group_t *g; uint32_t i; int32_t y, h; } item_t;
 typedef struct {
     item_t    is;
-    lv_obj_t *o, *pic, *boxes;
+    lv_obj_t *o, *pic, *bands, *boxes;                      /* bands: a song on its album's heading, which has the cover: that one's two colours */
     lv_obj_t *marks;                                         /* over all of it: the places where it may be */
     lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
@@ -222,6 +224,8 @@ static struct {
     job_t     job;
     bool      busy, stale, close;
     bool      news;                                          /* songs came or went: take_in */
+    bool      decked;                                        /* a device has its first songs, or none any more, and there is a heading for each */
+    uint32_t  decks;                                         /* library_decks, as of then */
     uint32_t  changed;                                       /* lv_tick: the library changed last, and the tables are to be made anew. 0: no */
     struct { uint64_t key[8]; int n; uint32_t id; int32_t off; bool on; } at;      /* the row the list goes back to (again_here): its headings, and which song of the last one */
     uint32_t  in_front;                                      /* lv_tick: the app came to the front then */
@@ -610,7 +614,37 @@ static void picture(row_t *r)
     lv_image_set_src(r->pic, &r->dsc);
     lv_obj_invalidate(r->pic);
 }
-/* the button that plays: glass over a cover, or by itself */
+/* The two colours that the cassette gets from this cover. Worked out once for a cover: the songs of an album are under each other */
+static bool cover_bands(uint32_t id, stripes_t *out, bool *wait)
+{
+    static struct { uint32_t sum; bool is; stripes_t of; } had[4];
+    static int next;
+    uint16_t *px = s.px + (size_t)ROWS * PIC;
+    const int is = thumbs_get(id, false, px);
+    *wait = !is;
+    if (is != 1) return false;
+    uint32_t sum = 2166136261u;
+    for (int i = 0; i < PIC; i++) sum = (sum ^ px[i]) * 16777619u;
+    int k = 0;
+    while (k < 4 && !(had[k].is && had[k].sum == sum)) k++;
+    if (k == 4) {
+        k = next;
+        next = (next + 1) % 4;
+        stripes_from(px, PIC, &had[k].of);
+        had[k].sum = sum;
+        had[k].is = true;
+    }
+    *out = had[k].of;
+    return true;
+}
+static void bands(row_t *r)
+{
+    stripes_t c;
+    const bool has = cover_bands(r->cover[0], &c, &r->wait);
+    lv_obj_set_hidden(r->bands, !has);
+    if (has) ui_stripes_set(r->bands, &c);
+}
+/* the button that plays: glass over a cover, or by itself; over the cover's colours where that is on the heading */
 #ifdef TD_HEADLESS
 #define TAKE (LIB_NONE - 1)                                  /* as the first song: the list isn't for the player, on_download */
 static char s_take[160];                                     /* and is called so */
@@ -633,7 +667,7 @@ static bool some_gray(const group_t *g)                      /* an album of whic
     for (uint32_t i = 0; i < g->kids; i++) if (some_gray(&g->kid[i])) return true;
     return false;
 }
-static void play_place(row_t *r, int y, bool cover, play_key_t is, lv_event_cb_t cb)
+static void play_place(row_t *r, int y, bool cover, bool colours, play_key_t is, lv_event_cb_t cb)
 {
     lv_obj_t *o = touch(r->o, 6, y, THUMB_S, THUMB_S, cb);
     if (cover) {
@@ -641,6 +675,9 @@ static void play_place(row_t *r, int y, bool cover, play_key_t is, lv_event_cb_t
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
         r->pic = lv_image_create(o);
         picture(r);
+    } else if (colours) {
+        r->bands = ui_stripes_create(o, 0, (THUMB_S - BANDS_H) / 2, THUMB_S, BANDS_H);
+        bands(r);
     }
     lv_obj_t *g = up_box(o, (THUMB_S - 30) / 2, (THUMB_S - 30) / 2, 30, 30, cover ? lv_color_black() : C_FACE, 15);
     lv_obj_set_style_bg_opa(g, cover ? LV_OPA_50 : LV_OPA_COVER, 0);
@@ -1333,7 +1370,7 @@ static int32_t make_head(row_t *r, int x, int w)
     }
     memcpy(r->cover, g->covers, sizeof r->cover);
     if (r->cover[0] == LIB_NONE) r->cover[0] = g->song;
-    play_place(r, 9, pic, !only_fits(g) && some_gray(g->top ? &s.root : g) ? PK_SOME : PK_ALL, on_play);
+    play_place(r, 9, pic, false, !only_fits(g) && some_gray(g->top ? &s.root : g) ? PK_SOME : PK_ALL, on_play);
     const bool folds = !g->top || g->every, open = g->top ? any_open() : g->open;      /* a header stands for a filter: a tap changes it. The headings in the list open and close */
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
@@ -1436,7 +1473,7 @@ static int32_t make_song(row_t *r, int x, int w)
     r->o = up_box(s.box, x, 0, w, ROW_H - 4, C_ROW, 6);
     r->cover[0] = r->id;
     r->cover[1] = LIB_NONE;
-    play_place(r, 5, cover, PK_SONG, on_play);
+    play_place(r, 5, cover, album, PK_SONG, on_play);
     const char *name = library_text(r->id, LIB_ALBUM);
     const bool far = r->far = away(r->id);
     const int right = 52, tw = w - 60 - right;
@@ -3250,7 +3287,11 @@ static void on_timer(lv_timer_t *t)
         const uint32_t g = thumbs_generation();
         if (g != s.thumb_gen) {
             const uint32_t late = thumbs_offered();
-            for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].pic && (s.row[i].wait || late != s.thumb_late)) picture(&s.row[i]);
+            for (int i = 0; i < ROWS; i++) {
+                row_t *r = &s.row[i];
+                if (!r->used || (!r->wait && late == s.thumb_late)) continue;
+                if (r->pic) picture(r); else if (r->bands) bands(r);
+            }
             s.thumb_gen = g;
             s.thumb_late = late;
         }
@@ -3429,8 +3470,8 @@ static void take_in(void)
     if (s.in_front && lv_tick_elaps(s.in_front) > BACK_MS) s.in_front = 0;
     if (!s.news || s.busy || s.moving || air_on()) return;
     const int32_t y = lv_obj_get_scroll_y(s.box);
-    if (!s.in_front && y >= HEAD_H) return;
-    s.news = false;
+    if (!s.in_front && !s.decked && y >= HEAD_H) return;
+    s.news = s.decked = false;
     again_here();
 }
 void ui_find_back(void) { if (s.scr) s.in_front = lv_tick_get() | 1; }
@@ -3451,7 +3492,11 @@ void ui_find_library_changed(void)
 {
     s.stale = true;
     s.changed = lv_tick_get() | 1;
-    s.news = ui_find_follows;
+    const uint32_t decks = library_decks();
+    /* a heading for each device: a new one is there at once, wherever one is in the list and on whatever it is shown. That is rare, and the list keeps its place */
+    if (decks != s.decks) for (int i = 0; i < s.now.n; i++) s.decked |= s.now.t[i].kind == FK_DECK && !s.now.t[i].text;
+    s.decks = decks;
+    s.news = ui_find_follows || s.decked;
     if (s.newest && lv_tick_elaps(s.newest) < 30000 && s.active && by_newest() && lv_obj_get_scroll_y(s.box) < HEAD_H) { begin(); return; }
     if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
 }
@@ -3463,7 +3508,7 @@ void ui_find_open(void)
     shelf_read();                                            /* another device may have saved one */
     s.rebar = true;
     if (!s.read) kept_read();
-    if (s.stale || s.news) { s.news = false; again_here(); }
+    if (s.stale || s.news) { s.news = s.decked = false; again_here(); }
     else redo_all();
     ui_find_modes();
 }

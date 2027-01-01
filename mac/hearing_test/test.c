@@ -19,7 +19,7 @@ static void *worker(void *arg)
     for (int i; (i = s_j.at++) < s_j.n;) {
         songparts_t *s;
         size_t size = 0;
-        const rn_result_t rc = render_sound(s_j.in[i], &s, on, NULL);
+        const rn_result_t rc = render_sound(s_j.in[i], &s, NULL, on, NULL);
         uint8_t *rec = rc == RN_OK ? songparts_describe(s, s_j.m, &size) : NULL;
         songparts_destroy(s);
         if (!rec != !s_j.rec[i] || (rec && (size != s_j.size[i] || memcmp(rec, s_j.rec[i], size)))) { printf("%d: not the same\n", i); s_j.wrong++; }
@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     for (int k = 0; a < argc; a++, k++) {
         const int64_t t = esp_timer_get_time();
         songparts_t *s;
-        const rn_result_t rc = render_sound(argv[a], &s, on, NULL);
+        const rn_result_t rc = render_sound(argv[a], &s, NULL, on, NULL);
         const int64_t u = esp_timer_get_time();
         size_t size = 0;
         uint8_t *rec = rc == RN_OK ? songparts_describe(s, m, &size) : NULL, row[TAGS];

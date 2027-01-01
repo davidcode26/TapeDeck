@@ -5,7 +5,7 @@
 #include "lib/library.h"
 #include "lib/lyrics.h"
 #include "lib/playlist.h"
-#include "lib/prints.h"
+#include "lib/slicebook.h"
 #include "songid/song_id.h"
 #include "audiofiles/media_read.h"
 #include "rec/recorder.h"
@@ -15,6 +15,7 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +24,7 @@
 #define HEAD   3072                          /* a request, all of it */
 #define OUT    4096
 #define PIECE  (32 * 1024)
-#define PARAMS (OWN_PRINTS + 8)
+#define PARAMS (OWN_SLICES + 8)
 #define MOST   500                           /* in one answer, as the others do it */
 
 typedef struct {
@@ -277,7 +278,16 @@ static void status(ask_t *a)
     unsigned songs;
     const unsigned stamp = own_stamp(&songs);
     begin(a, "ok");
-    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"%u\" age=\"%u\" written=\"%d\"/>", songs, stamp, (unsigned)prints_count(), (unsigned)prints_age(), decks_written());          /* stamp: for the other decks */
+    /* for the other decks. stamp: of the list of songs. slices, wide: how many it has of each kind; then their ages, and whether it makes them of its own songs.
+     * prints: an older version asks for those if there are some */
+#ifdef TD_NO_PRINTS
+    const int makes = 0;
+#else
+    const int makes = 1;
+#endif
+    book_t *n = slicebook(SLICES_NARROW), *w = slicebook(SLICES_WIDE);
+    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"0\" slices=\"%u\" wide=\"%u\" sliceAge=\"%u\" wideAge=\"%u\" makes=\"%d\" written=\"%d\"/>", songs, stamp,
+        n ? (unsigned)book_count(n) : 0, w ? (unsigned)book_count(w) : 0, n ? (unsigned)book_age(n) : 0, w ? (unsigned)book_age(w) : 0, makes, decks_written());
     end(a);
 }
 
@@ -512,28 +522,32 @@ static void file(ask_t *a)
     free(t);
 }
 
-static void prints(ask_t *a)
+static const size_t k_block[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
+static void slices(ask_t *a)
 {
-    uint32_t at[OWN_PRINTS];
+    uint32_t at[OWN_SLICES];
     int n = 0;
     size_t all = sizeof OWN_MAGIC - 1;
-    print_info_t p;
-    uint8_t *b = malloc(PRINTS_LONG * PRINT_STEP);
-    for (int i = 0; b && i < a->params && n < OWN_PRINTS; i++) {
+    book_song_t p;
+    const slices_kind_t kind = number(a, "w", 0, 1) ? SLICES_WIDE : SLICES_NARROW;
+    const size_t block = k_block[kind];
+    book_t *book = slicebook(kind);
+    uint8_t *b = book ? malloc(SLICES_LONGEST * block) : NULL;
+    for (int i = 0; b && i < a->params && n < OWN_SLICES; i++) {
         const uint64_t file = strcmp(a->key[i], "f") ? 0 : strtoull(a->val[i], NULL, 16);
         const uint32_t id = file ? library_of_file(file) : LIB_NONE;
         lib_track_t *t = id == LIB_NONE || (library_served(id) && !library_lent(id)) ? NULL : malloc(sizeof *t);
-        if (t && library_get(id, t) && (at[n] = prints_find(file, t->duration_ms)) != PRINTS_NONE && prints_get(at[n], &p) && p.steps && p.steps <= PRINTS_LONG) { all += sizeof(own_print_t) + p.steps * PRINT_STEP; n++; }
+        if (t && library_get(id, t) && (at[n] = book_find(book, file, t->duration_ms)) != BOOK_NONE && book_get(book, at[n], &p) && p.n) { all += sizeof(own_slices_t) + p.n * block; n++; }
         free(t);
     }
     if (!b) { refuse(a, "503 Service Unavailable"); return; }
     say(a, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n%s", (unsigned long)all, OWN_MAGIC);
     for (int i = 0; i < n && a->ok; i++) {
         a->io->calm(a->io->arg);
-        if (!prints_get(at[i], &p) || prints_read(at[i], 0, p.steps, b, true) != p.steps) { a->ok = false; break; }     /* it breaks off: the length no longer fits */
-        const own_print_t h = { p.file, p.ms, p.steps, 0 };
+        if (!book_get(book, at[i], &p) || book_read(book, at[i], 0, p.n, b, true) != p.n) { a->ok = false; break; }     /* it breaks off: the length no longer fits */
+        const own_slices_t h = { p.file, p.ms, (uint16_t)p.n, 0 };
         put(a, (const char *)&h, sizeof h);
-        put(a, (const char *)b, p.steps * PRINT_STEP);
+        put(a, (const char *)b, p.n * block);
     }
     flush(a);
     free(b);
@@ -542,20 +556,21 @@ static void prints(ask_t *a)
 typedef struct { uint64_t file; uint32_t ms; } look_t;
 typedef struct { look_t p[LOOKED]; uint64_t file[LOOKED]; uint32_t id[LOOKED]; } looked_t;
 static int by_file(const void *a, const void *b) { const uint64_t x = ((const look_t *)a)->file, y = ((const look_t *)b)->file; return x < y ? -1 : x > y; }
-static void printed(ask_t *a)
+static void sliced(ask_t *a)
 {
     own_row_t *r = malloc(OWN_ROWS * sizeof *r);
     looked_t *l = malloc(sizeof *l);
     if (!r || !l) { free(r); free(l); refuse(a, "503 Service Unavailable"); return; }
     uint32_t i = number(a, "from", 0, UINT32_MAX);
-    const uint32_t all = prints_count();
-    own_list_t h = { .age = prints_age() };
-    print_info_t p;
+    book_t *book = slicebook(number(a, "w", 0, 1) ? SLICES_WIDE : SLICES_NARROW);
+    const uint32_t all = book ? book_count(book) : 0;
+    own_list_t h = { .age = book ? book_age(book) : 0 };
+    book_song_t p;
     /* looked up many at a time: one by one each goes through all the songs that other decks have, and whoever searches waited for that */
     while (i < all && h.rows < OWN_ROWS) {
         uint32_t n = 0;
         a->io->calm(a->io->arg);
-        for (; i < all && n < LOOKED && h.rows + n < OWN_ROWS; i++) if (prints_get(i, &p) && p.file && p.steps) l->p[n++] = (look_t){ p.file, p.ms };
+        for (; i < all && n < LOOKED && h.rows + n < OWN_ROWS; i++) if (book_get(book, i, &p) && p.n) l->p[n++] = (look_t){ p.file, p.ms };
         qsort(l->p, n, sizeof *l->p, by_file);         /* library_of_files wants them so */
         for (uint32_t k = 0; k < n; k++) l->file[k] = l->p[k].file;
         library_of_files(l->file, n, l->id);
@@ -593,9 +608,23 @@ static void lyrics(ask_t *a)
     flush(a);
 }
 
+/* Each of the others asks for it every few seconds, and it goes over all songs: worked out again only when the library is another one */
 unsigned own_stamp(unsigned *songs)
 {
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;
+    static uint64_t of;
+    static unsigned stamp, count;
+    static bool is;
+    pthread_mutex_lock(&one);
+    const uint64_t mark = library_mark();                    /* first: what changes from here on makes another one */
+    if (is && mark == of) {
+        const unsigned s = stamp;
+        if (songs) *songs = count;
+        pthread_mutex_unlock(&one);
+        return s;
+    }
     uint32_t *ids, n = library_card_files(&ids), h = 2166136261u;
+    library_reading(true);
     lib_track_t *t = malloc(sizeof *t);
     for (uint32_t i = 0; ids && t && i < n; i++) {
         char track[ID_TEXT];
@@ -606,9 +635,13 @@ unsigned own_stamp(unsigned *songs)
         for (int k = 0; k < 4; k++) { for (const char *s = text[k]; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u; h = (h ^ 1) * 16777619u; }
         h = (h ^ t->track_no) * 16777619u;
     }
+    library_reading(false);
+    is = ids && t;
+    of = mark; stamp = h; count = n;
     free(ids);
     free(t);
     if (songs) *songs = n;
+    pthread_mutex_unlock(&one);
     return h;
 }
 
@@ -623,7 +656,7 @@ bool own_answer(const own_io_t *io, const char *pass, const char *name)
     static const struct { const char *method; void (*answer)(ask_t *); } k[] = {
         { "ping", ping }, { "getLicense", license }, { "getOpenSubsonicExtensions", ping }, { "getMusicFolders", folders }, { "getScanStatus", status }, { "search3", search },
         { "getAlbumList2", album_list }, { "getAlbum", one_album }, { "getArtists", artists }, { "getArtist", one_artist }, { "getSong", one_song }, { "getPlaylists", tapes },
-        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckPrints", prints }, { "tapeDeckPrinted", printed }, { "tapeDeckLyrics", lyrics } };
+        { "getPlaylist", tapes }, { "getCoverArt", cover }, { "stream", file }, { "download", file }, { "scrobble", ping }, { "tapeDeckSlices", slices }, { "tapeDeckSliced", sliced }, { "tapeDeckLyrics", lyrics } };
     ask_t *a = calloc(1, sizeof *a);
     if (!a) return false;
     a->io = io;

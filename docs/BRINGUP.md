@@ -116,7 +116,7 @@ On 2026-12-30, for every board (not for the Mac and iPhone apps), but for the ra
 | `TD_NO_COVER_FIND` | Looking for an album's cover on the internet | Needs https |
 | `TD_NO_RADIO` | Internet radio: no RADIO button, no station list, no tuning in, and so no recording of a station | Most stations and the station list want https |
 | `TD_NO_EAR` | The ear: nothing listens to the room. Its button is the arrow at all times, also while paused and over the radio: it goes to the filters that what plays was started in, and to the song or station | 3.3 MB of PSRAM and about 30 KB of internal memory while it listened, and the microphone is weak |
-| `TD_NO_PRINTS` | Making both kinds of audio print (slices and the older prints) in the background. Those of the other decks are still kept and passed on. Also the sections of a song: none are looked up or shown, also not those that an app of the group found. What the app says a song sounds like, and *SIMILAR*, stay | A second decoder running for hours beside the player |
+| `TD_NO_PRINTS` | Making audio prints (slices) in the background, and looking for copies with them. Those of the other decks are still kept and passed on. Also the sections of a song: none are looked up or shown, also not those that an app of the group found. What the app says a song sounds like, and *SIMILAR*, stay | A second decoder running for hours beside the player |
 | `TD_NO_WORKBENCH` | The workbench: its screen, its button in the settings, and its jobs (convert, effects, vocals, speech) | The only other user of a second decoder |
 
 More went the same day, to make a small deck of it. These are also names in `src/CMakeLists.txt`:

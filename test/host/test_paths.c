@@ -278,7 +278,7 @@ int main(int argc, char **argv)
         if (i % 4 != 3) titled();                           /* all songs are still there, in order: from memory, if the table can't be read */
         CHECK(library_init_at(lib, idx) == 0 && good(0) == 451);
         titled();
-        CHECK(relist() && titled() == 451);      /* and a whole one is made again */
+        CHECK(relist(NULL, 0) && titled() == 451);      /* and a whole one is made again */
     }
 
     /* index.bin, as it was before there was a table: its songs are taken over as they are, and it goes */

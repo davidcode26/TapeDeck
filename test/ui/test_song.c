@@ -57,6 +57,7 @@ static void offered(void)
     OK(thumbs_get(id, false, px) == 1 && thumbs_get(id, true, px) == 1 && thumbs_offered() == n + 1);
     thumbs_offer(id, img, len); thumbs_work(); OK(thumbs_offered() == n + 1);            /* it has one now */
     thumbs_offer(id, (const uint8_t *)"no picture", 10); thumbs_work(); OK(thumbs_get(id, false, px) == 1);
+    const uint32_t g = thumbs_generation(); thumbs_retry_missing(); OK(thumbs_generation() != g && thumbs_offered() == n + 2);      /* rows that are on screen without one ask again */
 }
 
 /* the i in its circle on the deck */

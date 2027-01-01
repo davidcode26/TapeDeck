@@ -1,3 +1,4 @@
+#include "lib/last_of.h"
 #include "lib/tapes.h"
 #include "lib/device.h"
 #include "lib/library.h"
@@ -50,11 +51,24 @@ static _Atomic uint32_t s_own;
 static uint64_t s_seen;                      /* what everything looked like when there was nothing to do */
 
 uint32_t tapes_own(void) { return s_own; }
+/* A file of 4 GB of whatever was on the card, as a fault of January 2027 made it (lib/last_of.h): it goes, and the others throw away what they have
+ * of it. The tapes themselves are in their own files, and are written down anew */
+static void mend(void)
+{
+    char dir[240], p[PATH], b[6] = "";
+    if (!device_dir(s_root, dir, sizeof dir) || snprintf(p, sizeof p, "%s/tapes.tsv", dir) >= PATH) return;
+    FILE *f = fopen(p, "rb");
+    if (!f) return;
+    const bool any = fread(b, 1, 5, f) > 0;
+    fclose(f);
+    if (any && strcmp(b, "tape\t") && strcmp(b, "gone\t") && strcmp(b, "kept\t") && device_next_edition(dir)) remove(p);
+}
 void tapes_init(const char *root, const char *dir)
 {
     snprintf(s_root, sizeof s_root, "%s", root);
     snprintf(s_dir, sizeof s_dir, "%s", dir);
     s_seen = 0;
+    mend();
 }
 
 /* ---- small things ---- */
@@ -296,11 +310,8 @@ static FILE *open_own(work_t *w, uint32_t *at)
     if (!sync_file(w, w->me, w->p)) return NULL;
     FILE *f = fopen(w->p, "ab+");
     if (!f) return NULL;
-    if (fseek(f, -1, SEEK_END) == 0) {                                         /* a line torn off by a power cut is closed first */
-        const int c = fgetc(f);
-        fseek(f, 0, SEEK_END);
-        if (c != '\n') fputc('\n', f);
-    }
+    const int c = last_of(f);                                                  /* a line torn off by a power cut is closed first */
+    if (c != EOF && c != '\n') fputc('\n', f);
     fseek(f, 0, SEEK_END);
     *at = (uint32_t)ftell(f);
     return f;

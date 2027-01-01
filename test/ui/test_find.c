@@ -1,4 +1,5 @@
 /* The search screen over 260 songs whose sounds are known: filters, headings, a list without an end, parts, what was opened stays so, playing */
+#include "../lend.h"
 #include "pages.h"
 #include "lib/filters.h"
 #include "lib/finder.h"
@@ -246,13 +247,22 @@ int main(int n_, char **v_)
     { /* in a group: its devices, and a song under each that has it */
       uint32_t *ids, all = library_card_songs(&ids); OK(all > 20);
       library_lend_name(0, "deck-1a2b"); library_lend_name(1, "iphone-3c4d"); library_lend_name(2, "mac-5e6f");
-      library_lend_begin(); for (uint32_t i = 0; i < all; i++) { if (i % 2) library_lend_on(ids[i], 1); if (i % 3 == 0) library_lend_on(ids[i], 2); } library_lend_end(); free(ids);
+      lend_begin(); for (uint32_t i = 0; i < all; i++) { if (i % 2) lend_on(ids[i], 1); if (i % 3 == 0) lend_on(ids[i], 2); } lend_end(); free(ids);
       ui_find_library_changed(); answers(); clear(); answers(); tap_text("FILTER"); shot("search_add_group"); OK(sees("Sync group")); tap_text("BACK");
-      add("Sync group", NULL); shot("search_group"); OK(sees("deck-1a2b") && sees("iphone-3c4d") && sees("mac-5e6f") && sees("Sync group") && sees(UP_AIR) && !sees(UP_NO_AIR));
+      add("Sync group", NULL); shot("search_group"); OK(sees("Tape Deck (1a2b)") && sees("iPhone (3c4d)") && sees("Mac (5e6f)") && sees("Sync group") && sees(UP_AIR) && !sees(UP_NO_AIR));
       extern char stub_gone[40]; strcpy(stub_gone, "mac-5e6f"); ui_find_reach(); run(200); shot("search_group_gone"); OK(sees(UP_NO_AIR) && sees(UP_AIR)); *stub_gone = 0; ui_find_reach(); run(200); OK(!sees(UP_NO_AIR));
-      clear(); answers(); add("Sync group", "iphone-3c4d"); shot("search_group_one"); OK(sees("iphone-3c4d") && !sees("mac-5e6f") && a_song());
+      /* one comes while one looks: its heading too, on a board as on a phone, and where one is in the list nothing moves */
+      #define HAVE(three) do { uint32_t *i_, a_ = library_card_songs(&i_); lend_begin(); for (uint32_t i = 0; i < a_; i++) { if (i % 2) lend_on(i_[i], 1); if (i % 3 == 0) lend_on(i_[i], 2); if (three && i % 4) lend_on(i_[i], 3); } lend_end(); free(i_); ui_library_changed(); } while (0)
+      library_lend_name(3, "deck-66fe"); ui_library_changed(); run(500); answers(); OK(!sees("Tape Deck (66fe)"));
+      HAVE(1); run(500); answers(); shot("search_group_comes"); OK(sees("Tape Deck (66fe)") && sees("Mac (5e6f)"));
+      HAVE(0); run(500); answers(); OK(!sees("Tape Deck (66fe)") && sees("Mac (5e6f)"));
+      tap_heading("Tape Deck (1a2b)"); answers(); for (int i = 0; i < 3; i++) swipe_by(-250); run(1500); answers();
+      lv_obj_t *o = seen("Tune ", 1, true); NEED(o); char at[60]; snprintf(at, sizeof at, "%s", lv_label_get_text(o)); lv_area_t a1, a2; lv_obj_get_coords(o, &a1);
+      HAVE(1); run(500); answers(); run(500); o = seen(at, 0, true); OK(o); if (o) { lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1); }
+      for (int i = 0; i < 30; i++) swipe_by(260); run(1500); answers(); HAVE(0); run(500); answers(); library_lend_name(3, "");
+      clear(); answers(); add("Sync group", "iPhone (3c4d)"); shot("search_group_one"); OK(sees("iPhone (3c4d)") && !sees("Mac (5e6f)") && a_song());
       for (uint32_t i = 0; i < 3; i++) library_lend_name(i, "");
-      library_lend_begin(); library_lend_end(); ui_find_library_changed(); clear(); answers(); } int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
+      lend_begin(); lend_end(); ui_find_library_changed(); clear(); answers(); } int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
     fresh(); tap_text("SAVED"); shot("search_saved_two"); tap_nth("Bells | Percussion", k_); answers(); shot("search_saved_open"); OK(sees("Albums") && sees("Tune 19") && !sees(LV_SYMBOL_SAVE "  SAVE"));
     fresh(); tap_text("SAVED"); shelf_x("Albums", 0); run(200); tap_text("DELETE"); run(200); tap(240, 700); run(200); free(filters_all(&n)); OK(n == 1);
 
@@ -316,6 +326,9 @@ int main(int n_, char **v_)
     add("Genre", NULL); OK(sees("Rock") && sees("Soul") && !sees("Record 0")); tap_heading("Soul"); answers(); shot("search_album_words_in"); OK(sees("Record 00") && sees("Record 01") && !sees("Record 02") && !sees("Tune 0"));
     clear(); answers(); put_in("Album"); tap_text("Albums"); run(200); type_in(lv_screen_active(), "record 07"); answers(); tap_text("Record 07"); answers();
     OK(seen("Record 07", 1, true)); tap_heading("Record 07"); answers(); shot("search_album_closed"); OK(seen("Record 07", 1, true) && !sees("Tune 042") && !sees("GROUP BY")); tap_heading("Record 07"); answers(); OK(sees("Tune 042"));
+    /* the cover is on the heading: its songs have its two colours behind the key, as on the cassette */
+    covers(); run(300); shot("search_album_bands"); { lv_refr_now(NULL); lv_area_t c; lv_obj_get_coords(seen("Tune 042", 0, false), &c); lv_point_t at = { 36, c.y1 + 14 }; lv_obj_t *o = lv_indev_search_obj(lv_screen_active(), &at); NEED(o && lv_obj_get_child_count(o) == 2);
+      lv_obj_t *b = lv_obj_get_child(o, 0); NEED(lv_obj_get_child_count(b) == 2); OK(!lv_obj_is_hidden(b) && !lv_color_eq(lv_obj_get_style_bg_color(lv_obj_get_child(b, 0), 0), lv_obj_get_style_bg_color(lv_obj_get_child(b, 1), 0))); }
     tap_nth("Record 07", 0); answers(); shot("search_album_tapped"); OK(sees("REMOVE") && sees("GROUP BY") && sees(LV_SYMBOL_OK "  Record 07")); tap_text("CLOSE"); answers(); OK(sees("Tune 042"));
     change("Record 07"); tap_text("GROUP BY"); answers(); OK(sees("Albums") && sees("Songs that came out") && !sees("Tune 042"));
 
@@ -353,9 +366,9 @@ int main(int n_, char **v_)
     /* ---- a song of another deck, which goes away: it keeps its color, and its antenna is crossed out */
     { extern _Bool s_reach;
       const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "Distant Tune", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
-      library_lend_begin(); NEED(library_serve(&lent, 1) == 1); library_lend_end(); ui_library_changed(); clear(); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "distant")); run(300); tap(435, s_h - 35); answers();
+      lend_begin(); NEED(lend_put(&lent, 1) == 1); lend_end(); ui_library_changed(); clear(); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "distant")); run(300); tap(435, s_h - 35); answers();
       OK(sees("Distant Tune") && !sees(UP_NO_AIR)); s_reach = false; ui_find_reach(); run(200); shot("search_far"); OK(sees("Distant Tune") && sees(UP_NO_AIR));
-      s_reach = true; ui_find_reach(); run(200); OK(!sees(UP_NO_AIR)); library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); clear(); answers(); }
+      s_reach = true; ui_find_reach(); run(200); OK(!sees(UP_NO_AIR)); lend_begin(); lend_end(); library_unserve(); ui_library_changed(); clear(); answers(); }
 
     /* ---- songs that come while one looks: on a phone the list takes them in by itself, at its top or once one is back in the app */
     { char p[3][300]; const uint32_t was = library_count();

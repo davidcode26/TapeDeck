@@ -326,9 +326,10 @@ const char *ui_radio_rate(char *out, size_t cap)
 /* The lamp while a phone is recorded from: it blinks blue until a phone is connected, blinks red until the phone's sound
  * comes, and is red while that is recorded; when the phone is paused, it blinks red again */
 static bool bt_waited(void) { return u.state == DECK_REC_STANDBY && !mic_source() && !u.source[0]; }
+static bool phone_rests(void) { return u.state == DECK_RECORDING && u.rests && !mic_source(); }
 static bool recording_lit(void)
 {
-    if (u.state == DECK_RECORDING && u.rests && !mic_source()) return u.blink;
+    if (phone_rests()) return u.blink;
     return u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED || u.taping || (u.state == DECK_REC_STANDBY && (mic_source() || u.blink));
 }
 
@@ -828,10 +829,11 @@ static void refresh_sign(void)
     const bool radio = radio_on() || rests_radio();
     const char *now = big[u.state];
     if (u.state == DECK_PAUSED && u.play_state == TD_PLAY_WAITING) now = u.radio ? "TUNING" : "WAITING";
+    if (phone_rests()) now = "REC PAUSED";
     if (u.state == DECK_REC_STANDBY && mic_source()) now = "REC PAUSED";       /* a microphone is on already: PAUSE lets the tape go. A phone is waited for */
     if (u.state == DECK_SPEAKER_PICK && !u.speaker_connected && !rests() && !rests_radio()) now = "NO SPEAKER";
     if (radio_on() && u.state == DECK_PLAYING && u.taping) now = u.tape_waits ? "REC PAUSED" : "RECORDING";
-    const bool red = u.state == DECK_RECORDING || (radio_on() && u.state == DECK_PLAYING && u.taping && !u.tape_waits);
+    const bool red = (u.state == DECK_RECORDING && !phone_rests()) || (radio_on() && u.state == DECK_PLAYING && u.taping && !u.tape_waits);
     ui_label(u.vfd_src, u.state == DECK_BOOT ? "" : radio ? "RADIO" : is_rec_role() ? (mic_source() ? src_text()->sign : "BLUETOOTH")
                       : u.song_id != LIB_NONE && library_served(u.song_id) ? library_lent(u.song_id) ? "BORROWED TAPE" : "MUSIC SERVER" : u.near ? "NEARBY" : "TAPE");
     ui_label(u.vfd_big, now);
@@ -889,6 +891,7 @@ static void tick_cb(lv_timer_t *t)
     const bool pairs = ui_taping_waits() || ui_speakers_shown();
     rec_lamp_blue(bt_waited() || pairs);
     ui_taping_lamp(lamp_on, bt_waited());       /* the dot of the recording screen: as the lamp, at the same moment */
+    ui_taping_rests(phone_rests());
     rec_lamp_set((pairs ? u.blink : lamp_on) && app_settings()->led_mirror);
 
     const bool play = is_play_role();
@@ -1391,6 +1394,7 @@ void ui_phone_rests(bool rests)              /* the lamps see it at their next t
 {
     board_display_lock(0);
     u.rests = rests;
+    refresh_sign();
     board_display_unlock();
 }
 

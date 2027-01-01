@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #define NAME  40                             /* of a device, and of a file */
+#define LIST_MOST (256u * 1024 * 1024)       /* larger than any list: something is wrong with it there */
 #define CHECK 1024                           /* so much before the place where it goes on has to be alike */
 
 /* ---- the group ---- */
@@ -87,9 +88,12 @@ static bool good_device(const char *n) { const size_t l = strlen(n); return l > 
  * alike: nobody is woken for it, or a board would be for every song that the phone has listened to. It has nothing to do with the history either, and
  * stays when that is erased */
 static bool heavy(const char *n) { return !strcmp(n, "sounds.rec"); }
+/* What a device is called (lib/names.h). It goes along with the rest, and doesn't count either: one with an older version never gets it, and would seem
+ * to lack something for good. So its size is said as "0:20", which an older one takes for 0 */
+static bool slight(const char *n) { return !strcmp(n, "name.tsv"); }
 static bool good_file(const char *n)
 {
-    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv") || !strcmp(n, "tapes.tsv") || !strcmp(n, "have.tsv") || !strcmp(n, "filters.tsv") || !strcmp(n, "sounds.rec")) return true;
+    if (!strcmp(n, "songs.tsv") || !strcmp(n, "extras.tsv") || !strcmp(n, "tapes.tsv") || !strcmp(n, "have.tsv") || !strcmp(n, "filters.tsv") || slight(n) || !strcmp(n, "sounds.rec")) return true;
     if (strlen(n) != 11 || strcmp(n + 7, ".tsv") || n[4] != '-') return false;                  /* 2026-12.tsv */
     for (int i = 0; i < 7; i++) if (i != 4 && (n[i] < '0' || n[i] > '9')) return false;
     return true;
@@ -115,7 +119,7 @@ void share_have(const char *root, const char *only, void (*each)(void *arg, cons
         snprintf(p, sizeof p, "%s/Sync/%s", root, d->d_name);
         DIR *one = opendir(p);
         for (struct dirent *e; one && (e = readdir(one));) {
-            if (!good_file(e->d_name) || heavy(e->d_name)) continue;
+            if (!good_file(e->d_name) || heavy(e->d_name) || slight(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
             size += size_of(p);
         }
@@ -178,9 +182,9 @@ static bool list(share_t *s, const char *root, listed_t *listed)
             if (!good_file(e->d_name)) continue;
             snprintf(p, sizeof p, "%s/Sync/%s/%s", root, d->d_name, e->d_name);
             const uint32_t size = size_of(p);
-            if (!heavy(e->d_name)) sum += size;
+            if (!heavy(e->d_name) && !slight(e->d_name)) sum += size;
             if (n > SHARE_PIECE - 128) { ok = say(s, ANSWERS, n); n = 0; }
-            n += (size_t)snprintf((char *)s->buf + n, 128, "%s\t%u\t%s\t%u\n", d->d_name, (unsigned)ed, e->d_name, (unsigned)size);
+            n += (size_t)snprintf((char *)s->buf + n, 128, "%s\t%u\t%s\t%s%u\n", d->d_name, (unsigned)ed, e->d_name, slight(e->d_name) ? "0:" : "", (unsigned)size);
         }
         if (one) closedir(one);
         note(listed, d->d_name, ed, sum);
@@ -366,12 +370,12 @@ static share_end_t take_files(share_t *s, FILE *f, const char *root, const char 
         char *w[4], p[300];
         line[strcspn(line, "\n")] = 0;
         if (fields(line, w, 4) != 4 || !good_device(w[0]) || !strcmp(w[0], me) || (w[2][0] && !good_file(w[2])) || heavy(w[2]) != heavies) continue;
-        const uint32_t ed = (uint32_t)strtoul(w[1], NULL, 10), size = (uint32_t)strtoul(w[3], NULL, 10), mine = edition(root, w[0]);
+        const uint32_t ed = (uint32_t)strtoul(w[1], NULL, 10), size = (uint32_t)strtoul(w[3] + (slight(w[2]) && !strncmp(w[3], "0:", 2) ? 2 : 0), NULL, 10), mine = edition(root, w[0]);
         if (ed < mine) continue;                                          /* the other hasn't heard yet */
         snprintf(p, sizeof p, "%s/Sync/%s", root, w[0]);
         mkdir(p, 0775);
         if (ed > mine && !start_anew(root, w[0], ed)) { e = SHARE_CARD; break; }
-        if (!w[2][0]) continue;
+        if (!w[2][0] || (!heavies && size > LIST_MOST)) continue;
         snprintf(p, sizeof p, "%s/Sync/%s/%s", root, w[0], w[2]);
         if (size > size_of(p)) e = take(s, root, w[0], w[2], got);
     }

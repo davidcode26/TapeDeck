@@ -4,6 +4,7 @@
 #include "ui/ui_parts.h"
 #include "ui/ui_text.h"
 #include "app/app_events.h"
+#include "lib/names.h"
 #include "net/group.h"
 #include "net/near.h"
 #include "net/net_wifi.h"
@@ -56,7 +57,9 @@ static const char *ago(char *b, size_t n, uint32_t s)
 /* those that are here are alike, but not all are here */
 static const char *waits(char *b, size_t n, const group_info_t *i)
 {
-    if (i->waits == 1) snprintf(b, n, "%s doesn't have the newest yet", i->waits_name);
+    char of[NAMES_TEXT + 8];
+    names_of(i->waits_name, of, sizeof of);
+    if (i->waits == 1) snprintf(b, n, "%s doesn't have the newest yet", of);
     else snprintf(b, n, "%d others don't have the newest yet", i->waits);
     return b;
 }
@@ -204,14 +207,16 @@ void ui_group_changed(void)
         snprintf(b, sizeof b, GROUP_QR "%s", i.code);
         lv_qrcode_update(lv_obj_get_child(g.qr, 0), b, (uint32_t)strlen(b));
     }
-    size_t n = (size_t)snprintf(b, sizeof b, "This one is %s\n", i.me);
+    char of[NAMES_TEXT + 8];
+    names_of(i.me, of, sizeof of);
+    size_t n = (size_t)snprintf(b, sizeof b, "This one is %s\n", of);
     if (i.state == GROUP_NO_WIFI && group_naps()) n += (size_t)snprintf(b + n, sizeof b - n, "Its Wi-Fi is off to save the battery. SYNC NOW turns it on for a while");
     else if (i.state == GROUP_NO_WIFI) n += (size_t)snprintf(b + n, sizeof b - n, "Waiting for Wi-Fi: see Settings");
     else if (i.state == GROUP_BUSY && !i.n) n += (size_t)snprintf(b + n, sizeof b - n, "Looking for the others");
     else if (!i.n) n += (size_t)snprintf(b + n, sizeof b - n, "None of the others is on this Wi-Fi now, with Tape Deck open");
     else {
         n += (size_t)snprintf(b + n, sizeof b - n, "Here now: ");
-        for (int k = 0; k < i.n && n < sizeof b; k++) n += (size_t)snprintf(b + n, sizeof b - n, "%s%s", k ? ", " : "", i.name[k]);
+        for (int k = 0; k < i.n && n < sizeof b; k++) { names_of(i.name[k], of, sizeof of); n += (size_t)snprintf(b + n, sizeof b - n, "%s%s", k ? ", " : "", of); }
     }
     if (n < sizeof b) snprintf(b + n, sizeof b - n, "\n%s", i.state == GROUP_TROUBLE ? "They don't answer properly. It is tried again" : i.state == GROUP_BUSY && i.n ? "Asking what is new" : i.waits ? waits(t, sizeof t, &i) : ago(t, sizeof t, i.ago_s));
     ui_label(g.who, b);

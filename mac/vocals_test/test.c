@@ -1,8 +1,8 @@
 /* A voice over music, taken apart by work/render.h and put together again by play/decoder.h: full, it is the song; down, the music. */
 #include "audiofiles/media_read.h"
 #include "audiofiles/wav_file.h"
-#define AUDIOPRINTS_OLD_PRINTS                /* still in use here, knowingly: audioprints/old.h */
-#include "audioprints/print.h"
+#include "audioprints/slices.h"
+#include "lib/slicebook.h"
 #include "play/decoder.h"
 #include "play/vocals.h"
 #include "work/render.h"
@@ -103,14 +103,13 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < k; i++) { const size_t j = (size_t)((uint64_t)i * wi.fmt.rate / RATE); const double s = j < n ? sung[j] : 0; in_all += s * best.pcm[2 * i]; in_none += s * none.pcm[2 * i]; }
     const double left = 20 * log10(fabs(in_none) / fabs(in_all));
     printf("one Opus stream of 128 kbps: %.1f dB off. Music and voice added up: %.1f dB off. Voice down: %.1f dB of it left. %u kbps\n", e1, e4, left, mi.kbps);
-    /* its print is that of the sum: the same recording as the song */
-    static uint8_t ps[400 * PRINT_STEP], pk[400 * PRINT_STEP]; int ns, nk;
-    CHECK(render_print(song, ps, 400, &ns, tick, NULL) == RN_OK && render_print(out, pk, 400, &nk, tick, NULL) == RN_OK && abs(ns - nk) <= 1);
-    uint8_t ws[PRINT_STEP], wk[PRINT_STEP]; print_whole(ps, ns, ws); print_whole(pk, nk, wk);
-    const float same = print_same(ps, ns, pk, nk), alike = print_alike(ws, wk);
-    int off = 0; for (int i = 0; i < 36 * (ns < nk ? ns : nk); i++) { const int d = abs((ps[i / 2] >> (i & 1) * 4 & 15) - (pk[i / 2] >> (i & 1) * 4 & 15)); off += d; }
-    printf("prints of %d and %d steps: the same in %.2f of the song, tones alike %.3f, %.2f of 16 levels off on average\n", ns, nk, same, alike, (double)off / 36 / (ns < nk ? ns : nk));
-    CHECK(same >= PRINT_SAME && alike >= PRINT_ALIKE);
+    /* its slices are those of the sum: the same recording as the song */
+    static uint8_t a[2][200 * SLICE_WIDE], b[2][200 * SLICE_WIDE], oa[200], ob[200]; int na, nb;
+    CHECK(render_slices(song, a[0], a[1], 200, &na, tick, NULL) == RN_OK && render_slices(out, b[0], b[1], 200, &nb, tick, NULL) == RN_OK && abs(na - nb) <= 1);
+    slices_plan_t plan; CHECK(slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1)); slices_outline(plan, a[0], na, oa); slices_outline(plan, b[0], nb, ob);
+    const float alike = slices_outlines(oa, na, ob, nb), same = slices_same(&(slices_song_t){ a[0], na, SLICE_NARROW }, &(slices_song_t){ a[1], na, SLICE_WIDE }, &(slices_song_t){ b[0], nb, SLICE_NARROW }, &(slices_song_t){ b[1], nb, SLICE_WIDE });
+    printf("slices of %d and %d blocks: the same places in %.2f of them, the same in %.2f of the song\n", na, nb, alike, same);
+    CHECK(alike >= SLICES_MAYBE && same >= SLICES_SAME);
     CHECK(e4 < -20 && e4 < e1 + 3 && left < -20);
     puts("vocals_test OK");
     return 0;

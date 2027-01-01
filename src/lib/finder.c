@@ -1,4 +1,5 @@
 #include "lib/finder.h"
+#include "lib/names.h"
 #include "audiofiles/media_read.h"
 #include "lib/fits.h"
 #include "lib/credits.h"
@@ -74,6 +75,7 @@ static void value_name(int kind, const char *v, char *out, size_t cap)
         const char *t = strchr(v, FIND_BY), *e = t ? strchr(t + 1, FIND_BY) : NULL;
         snprintf(out, cap, "%.*s", t ? e ? (int)(e - t - 1) : (int)strlen(t + 1) : 0, t ? t + 1 : "");
     } else if (heard(kind) && kind != FK_GROUP && s) snprintf(out, cap, "%s | %.*s", s + 1, (int)(s - v), v);
+    else if (kind == FK_DECK) names_of(v, out, cap);
     else if (FIND_TYPED(kind) || ((kind == FK_ARTIST || kind == FK_ALBUM) && FIND_IS_WORDS(v))) snprintf(out, cap, "\"%s\"", v + FIND_IS_WORDS(v));
     else snprintf(out, cap, "%.*s", (int)strcspn(v, (char[]){ FIND_BY, 0 }), v);
     if (!*out && cap > 8) strcpy(out, kind == FK_ALBUM ? "No album" : "No name");
@@ -265,7 +267,7 @@ typedef struct { union { const char *text; size_t at; }; uint32_t p; uint8_t sur
 struct finder {
     char      root[200];
     uint32_t  n;                                             /* songs */
-    u24_t    *id, *at;                                       /* place → id, id → place: those of the card, up to `card`, then those of servers, from `served` */
+    u24_t    *id, *at;                                       /* place → id, id → place: those of the card and of other decks, up to `card`, then those of servers, from `served` */
     uint32_t  card, served, ats;
     u24_t    *by_song;                                       /* places in the order of their songs' keys: place_song */
     uint32_t *keys;                                          /* and the upper half of these: asking the library for them takes its lock each time */
@@ -374,7 +376,7 @@ finder_t *finder_open(const char *root)
     f->served = LIB_NONE;
     for (uint32_t i = 0; ok && i < f->n; i++) {
         const uint32_t id = get(f->id, i);
-        if (!library_served(id)) { if (id >= f->card) f->card = id + 1; continue; }
+        if (id < LIB_SERVER_IDS) { if (id >= f->card) f->card = id + 1; continue; }
         if (id < f->served) f->served = id;
         if (id > last) last = id;
     }

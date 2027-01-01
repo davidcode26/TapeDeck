@@ -352,6 +352,29 @@ static void anything(unsigned seed)
     if (logs(0) + logs(1) + logs(2) != a) { printf("FAIL: seed %u: it never ends\n", seed); s_bad++; }
 }
 
+/* a file of whatever was on the card, as a board made it: it goes, its edition goes up, and the tapes are written down again */
+static void mended(void)
+{
+    char p[300], b[64] = "";
+    fresh();
+    tape(0, 3, 1);
+    look(0);
+    const long had = logs(0);
+    snprintf(p, sizeof p, "%s/Sync/%s/tapes.tsv", s_root, DEV[0]);
+    FILE *f = fopen(p, "wb"); fputs("\xff\xfbmusic\nand so on\n", f); fclose(f);
+    be(0);
+    if (access(p, F_OK) == 0) { puts("FAIL: the damaged list is still there"); s_bad++; }
+    look(0);
+    if (!(f = fopen(p, "rb")) || !fgets(b, sizeof b, f) || strncmp(b, "tape\t", 5) || logs(0) != had) { puts("FAIL: not written again"); s_bad++; }
+    if (f) fclose(f);
+    snprintf(p, sizeof p, "%s/Sync/%s/edition.txt", s_root, DEV[0]);
+    b[0] = 0; if ((f = fopen(p, "rb"))) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
+    if (atoi(b) != 1) { puts("FAIL: the others aren't told"); s_bad++; }
+    be(0); look(0);
+    b[0] = 0; if ((f = fopen(p, "rb"))) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
+    if (atoi(b) != 1) { puts("FAIL: a good one was thrown away"); s_bad++; }
+}
+
 int main(int argc, char **argv)
 {
     char *real = realpath(argv[1], NULL);                    /* without a "//" in it */
@@ -362,6 +385,7 @@ int main(int argc, char **argv)
     both();
     recorded();
     trouble();
+    mended();
     for (unsigned i = 1; i <= 60; i++) anything(i);
     if (s_bad) return 1;
     puts("ok");

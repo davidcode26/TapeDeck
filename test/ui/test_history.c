@@ -1,4 +1,5 @@
 /* The calendar and the diary beside it, and setting the clock. */
+#include "../lend.h"
 #include "pages.h"
 #include "ui/ui_history.h"
 
@@ -110,10 +111,10 @@ int main(void)
     /* one of another Tape Deck, which goes away meanwhile */
     extern _Bool s_reach;
     const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "From the Phone", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
-    library_lend_begin(); OK(library_serve(&lent, 1) == 1); library_lend_end();
+    lend_begin(); OK(lend_put(&lent, 1) == 1); lend_end();
     heard(day + 11 * 3600, &lent); ui_library_changed(); ui_show_history(); run(300); shot("hist_lent"); OK(sees("From the Phone"));
     s_reach = false; ui_library_changed(); run(300); shot("hist_lent_away"); s_reach = true;
-    library_lend_begin(); library_lend_end();
+    lend_begin(); lend_end();
     library_unserve(); ui_library_changed(); ui_show_history(); run(300); shot("hist_unserved");
     OK(sees("From the Cellar"));
     tap_text(LV_SYMBOL_PLAY "  DAY"); shot("hist_not_here"); OK(quiet() && sees("None are in the library now"));
@@ -165,7 +166,7 @@ int main(void)
         snprintf(f[i].path, sizeof f[i].path, LIB_LENT "%s", FAR[i]); snprintf(f[i].title, sizeof f[i].title, "Far %d", i); strcpy(f[i].artist, "Away"); strcpy(f[i].album, "Distance");
         f[i].track_no = (uint16_t)(i + 1); f[i].duration_ms = 200000; f[i].served = true; f[i].mtime = 1; f[i].format = MF_FLAC;
     }
-    library_lend_begin(); OK(library_serve(f, 3) == 3); library_lend_end(); ui_library_changed();
+    lend_begin(); OK(lend_put(f, 3) == 3); lend_end(); ui_library_changed();
     uint32_t at[3]; for (int i = 0; i < 3; i++) at[i] = library_find(f[i].path);
     qsort(at, 3, sizeof *at, by_pos);
     history_ids(far_ids);
@@ -181,7 +182,7 @@ int main(void)
     tap_text("Their Tape"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 2 && l->ids[0] == library_find(f[1].path) && l->ids[1] == library_find(f[0].path));
     s_last = -1;
     tap_text("Far 1"); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n >= 2 && l->first == library_find(f[1].path));       /* on with what it came with */
-    library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); ui_show_history(); run(300); s_last = -1;
+    lend_begin(); lend_end(); library_unserve(); ui_library_changed(); ui_show_history(); run(300); s_last = -1;
     tap_text("Distance"); OK(quiet() && sees("None are in the library now"));
     history_ids(NULL);
     OK(history_clear());

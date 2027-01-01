@@ -1,6 +1,7 @@
 #include "lib/device.h"
 #include "songid/song_id.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -45,4 +46,19 @@ bool device_dir(const char *root, char *out, size_t cap)
     mkdir(out, 0775);
     struct stat st;
     return stat(out, &st) == 0;
+}
+
+bool device_next_edition(const char *dir)
+{
+    char p[260], tmp[270], b[16] = "";
+    snprintf(p, sizeof p, "%s/edition.txt", dir);
+    snprintf(tmp, sizeof tmp, "%s.tmp", p);
+    FILE *f = fopen(p, "rb");
+    if (f) { if (!fgets(b, sizeof b, f)) b[0] = 0; fclose(f); }
+    if (!(f = fopen(tmp, "wb"))) return false;
+    bool ok = fprintf(f, "%u\n", (unsigned)strtoul(b, NULL, 10) + 1) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    ok = fclose(f) == 0 && ok;
+    if (ok && rename(tmp, p) == 0) return true;
+    if (ok) remove(p);                          /* FAT doesn't replace a file */
+    return ok && rename(tmp, p) == 0;
 }

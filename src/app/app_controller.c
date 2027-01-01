@@ -25,6 +25,7 @@
 #include "lib/thumbs.h"
 #include "lib/extras.h"
 #include "lib/history.h"
+#include "lib/names.h"
 #include "app/clock.h"
 #include "rec/rec_files.h"
 #include "rec/recorder.h"
@@ -1201,7 +1202,7 @@ static void handle(int32_t id, void *data)
             ui_flash("Phone sends SBC: will record Opus");
         break;
     }
-    case TD_EVT_SINK_STREAM_SUSPENDED: ui_phone_rests(true); break;       /* the tape stays as it is, in case it goes on */
+    case TD_EVT_SINK_STREAM_SUSPENDED: ui_phone_rests(true); break;       /* the tape waits, in case it goes on: bt_sink leaves out what isn't music */
     case TD_EVT_SINK_STREAM_STARTED:
         ui_phone_rests(false);
         if (st != DECK_REC_STANDBY) break;
@@ -1875,7 +1876,7 @@ static void handle(int32_t id, void *data)
         break;
     }
     case TD_EVT_GROUP:
-        if (*(const uint8_t *)data & 1) { history_came(); recount(); }
+        if (*(const uint8_t *)data & 1) { names_came(); history_came(); recount(); }
         if (*(const uint8_t *)data & 2) extras_came();
         if (*(const uint8_t *)data & 4) ui_library_changed();
         ui_group_news();

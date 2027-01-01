@@ -1,10 +1,8 @@
 #include "ui/ui_width.h"
 #include "ui/ui_settings.h"
 #include "work/listener.h"
-#include "work/printer.h"
-#ifdef TD_SLICES
+#include "work/twins.h"
 #include "work/slicer.h"
-#endif
 #include "ui/ui_about.h"
 #include "app/called.h"
 #include "ui/ui_parts.h"
@@ -372,16 +370,7 @@ static void doing(lv_timer_t *t)
     (void)t;
     uint32_t done = 0, all = 0;
     const char *what = "Making AudioPrints of your songs";
-#if defined(TD_SLICES) && (defined(ESP_PLATFORM) && !defined(TD_APP))           /* on the chip the new ones are made first (work/jobs.c) */
-    what = "Making the new AudioPrints of your songs";
     bool known = slicer_count(&done, &all);
-    if (known && done >= all) { what = "Making AudioPrints of your songs"; known = printer_count(&done, &all); }
-#else
-    bool known = printer_count(&done, &all);
-#ifdef TD_SLICES
-    if (known && done >= all) { what = "Making the new AudioPrints of your songs"; known = slicer_count(&done, &all); }
-#endif
-#endif
     if (known && done >= all) {
         uint32_t heard = 0, of = 0;
         if (listener_count(&heard, &of)) {
@@ -395,6 +384,7 @@ static void doing(lv_timer_t *t)
             }
         }
     }
+    if (known && done >= all && twins_count(&done, &all)) what = "Looking for copies among your songs";
     if (!known || !all) { what = "Looking at your library"; done = 0; all = 1; }
     else if (done >= all) what = "All songs are done";
     ui_label(s_doing, what);

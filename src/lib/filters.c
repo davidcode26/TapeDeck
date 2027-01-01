@@ -1,3 +1,4 @@
+#include "lib/last_of.h"
 #include "lib/filters.h"
 #include "lib/device.h"
 #include <dirent.h>
@@ -85,11 +86,8 @@ static bool write_down(const char *set, bool on)
     FILE *f = fopen(p, "a+b");
     if (!f) return false;
     bool ok = true;
-    if (fseek(f, -1, SEEK_END) == 0) {                         /* a line torn off by a power cut is closed first */
-        const int c = fgetc(f);
-        fseek(f, 0, SEEK_END);
-        if (c != '\n') ok = fputs("\t\n", f) >= 0;             /* and with the tab it is no set, whatever there is of it */
-    }
+    const int c = last_of(f);
+    if (c != EOF && c != '\n') ok = fputs("\t\n", f) >= 0;     /* a line torn off by a power cut is closed first, and with the tab it is no set, whatever there is of it */
     ok = ok && fprintf(f, "%lld\t%c\t%s\n", (long long)now, on ? '+' : '-', set) > 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
     ok = fclose(f) == 0 && ok;
     if (ok) s_own++;
