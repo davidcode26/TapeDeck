@@ -123,7 +123,7 @@ static void key_lights(void)
     ui_phone_rests(true); OK(blinks(red, REC) && !blue(REC) && !amber(PAUSE)); ui_phone_rests(false); run(300); OK(steady(red, REC));      /* the phone is paused, and goes on */
     ui_phone_rests(true); s_cfg.rec_source = REC_SRC_MIC; run(300); OK(steady(red, REC)); s_cfg.rec_source = REC_SRC_PHONE;
     /* it is paused, and then it goes away: blue; it is there again: red, and steady once it plays */
-    ui_set_source("My phone"); state(DECK_RECORDING, TD_PLAY_STOPPED); ui_phone_rests(true); run(300); OK(blinks(red, REC)); ui_set_source(NULL); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(300); OK(blinks(blue, REC) && !red(REC));
+    ui_set_source("My phone"); state(DECK_RECORDING, TD_PLAY_STOPPED); ui_phone_rests(true); run(300); OK(blinks(red, REC) && sees("REC PAUSED")); ui_phone_rests(false); run(300); OK(!sees("REC PAUSED") && sees("RECORDING")); ui_phone_rests(true); ui_set_source(NULL); state(DECK_REC_STANDBY, TD_PLAY_STOPPED); run(300); OK(blinks(blue, REC) && !red(REC));
     ui_set_source("My phone"); run(300); OK(blinks(red, REC) && !blue(REC)); state(DECK_RECORDING, TD_PLAY_STOPPED); run(300); OK(steady(red, REC)); ui_set_source(NULL);
     state(DECK_REC_PAUSED, TD_PLAY_STOPPED); OK(steady(red, REC) && steady(amber, PAUSE) && !green(PLAY)); shot("keys_rec_paused"); OK(sees("SPLIT") && !sees(LV_SYMBOL_SHUFFLE));
     state(DECK_PLAYING, TD_PLAY_PLAYING); OK(steady(green, PLAY) && !red(REC) && !amber(PAUSE));

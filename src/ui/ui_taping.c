@@ -32,6 +32,7 @@ static struct {
     lv_obj_t      *dot;                                      /* red: blinks until sound comes from the phone, then stays */
     lv_obj_t      *spk, *spk_l, *vol;                        /* the speaker that plays along: on or off, and how loud */
     bool           vol_held;
+    bool           rests;                                   /* the phone is paused, and the tape waits for it */
     bool           calling;                                  /* the deck is calling the phone that was here last: the list waits for how that ends */
     bool           pos_known;                                /* the phone has said where in the song it is: it may have begun in the middle */
     uint32_t       pos_ms, pos_at;
@@ -115,7 +116,7 @@ static void on_timer(lv_timer_t *t)
     if (known) {
         /* where the phone is, if it says so, and on from there while it stays silent (it says it every second); else what is on the tape */
         uint32_t on = lv_tick_elaps(s.pos_at);
-        if (!runs) on = 0; else if (on > 3000) on = 3000;
+        if (!runs || s.rests) on = 0; else if (on > 3000) on = 3000;
         const uint32_t now = s.pos_known ? s.pos_ms + on : track;
         const uint32_t at = now < s.duration_ms ? now : s.duration_ms;
         lv_obj_set_width(s.bar, at ? 4 + (int32_t)((uint64_t)(BAR_W - 4) * at / s.duration_ms) : 0);
@@ -132,7 +133,7 @@ static void on_timer(lv_timer_t *t)
     ui_label(s.spk_l, heard ? LV_SYMBOL_VOLUME_MAX : LV_SYMBOL_MUTE);
     lv_obj_set_style_opa(s.vol, heard ? LV_OPA_COVER : LV_OPA_40, 0);
     if (heard && !s.vol_held && app_volume() >= 0 && lv_slider_get_value(s.vol) != app_volume()) lv_slider_set_value(s.vol, app_volume(), LV_ANIM_OFF);
-    ui_label(s.state, runs ? LV_SYMBOL_BLUETOOTH "  RECORDING" : st == DECK_REC_PAUSED ? LV_SYMBOL_BLUETOOTH "  PAUSED" : !s.phone[0] ? LV_SYMBOL_BLUETOOTH "  NO PHONE CONNECTED" : LV_SYMBOL_BLUETOOTH "  READY");
+    ui_label(s.state, runs && !s.rests ? LV_SYMBOL_BLUETOOTH "  RECORDING" : runs || st == DECK_REC_PAUSED ? LV_SYMBOL_BLUETOOTH "  PAUSED" : !s.phone[0] ? LV_SYMBOL_BLUETOOTH "  NO PHONE CONNECTED" : LV_SYMBOL_BLUETOOTH "  READY");
 }
 
 static void on_spk(lv_event_t *e) { (void)e; const bool on = !app_heard_here(); td_post(TD_EVT_UI_MONITOR_HERE, &on, sizeof on); }
@@ -214,6 +215,8 @@ void ui_taping_lamp(bool lit, bool blue)
     lv_obj_set_style_bg_color(s.dot, lv_color_hex(blue ? 0x2A6BFF : 0xE0241A), 0);
     lv_obj_set_style_opa(s.dot, lit ? LV_OPA_COVER : LV_OPA_20, 0);
 }
+
+void ui_taping_rests(bool rests) { s.rests = rests; }
 
 void ui_taping_position(uint32_t ms) { s.pos_ms = ms; s.pos_at = lv_tick_get(); s.pos_known = true; }
 

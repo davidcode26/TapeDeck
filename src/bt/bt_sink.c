@@ -35,6 +35,7 @@ static _Atomic bool    s_pairing;
 static _Atomic bool    s_heard;          /* since the phone's sound channel is open there has been sound in it. An iPad opens it as it connects, and sends silence */
 static bool            s_plays;          /* it says it plays */
 static _Atomic bool    s_rests;          /* there was sound, and now it says that it doesn't play */
+static _Atomic int64_t s_rest_at;        /* since when, us */
 static int64_t         s_since;          /* the phone is connected since then */
 static _Atomic uint8_t s_phone_vol = 0x7f;       /* what the phone's volume slider shows */
 static _Atomic bool    s_vol_asked;              /* it wants to hear of the next change: of one, then it asks again */
@@ -199,9 +200,10 @@ static void turn_away(uint8_t bda[6])
 /* The tape starts with the music, not when the sound channel opens: when the phone says that it plays, or at the first piece of AAC that
  * isn't silence (that takes some 35 bytes, music 700). SBC is as long in either case, and counts at once */
 #define SILENT 120
+#define REST_US 2000000
 static void heard(void) { if (s_ok && s_streams && (!s_heard || s_rests)) { s_heard = true; s_rests = false; td_post(TD_EVT_SINK_STREAM_STARTED, NULL, 0); } }
 /* Paused on the phone, which goes on sending silence for a while, or for good: the end of the song is still coming, so it is over only when the phone says so */
-static void rests(void) { if (s_ok && s_heard && !s_rests) { s_rests = true; td_post(TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0); } }
+static void rests(void) { if (s_ok && s_heard && !s_rests) { s_rest_at = esp_timer_get_time(); s_rests = true; td_post(TD_EVT_SINK_STREAM_SUSPENDED, NULL, 0); } }
 
 /* the phone is one of ours: everything about it that was held back */
 static void welcome(void)
@@ -254,7 +256,7 @@ static void on_connection(esp_a2d_connection_state_t state, uint8_t bda[6], bool
     } else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
         if (s_calling && !memcmp(bda, s_calls, 6)) s_calling = false;     /* it doesn't answer */
         if (!s_connected || memcmp(bda, s_peer.bda, 6)) return;           /* one we turned away */
-        s_connected = s_streams = s_have_codec = s_heard = s_plays = s_vol_asked = false;
+        s_connected = s_streams = s_have_codec = s_heard = s_rests = s_plays = s_vol_asked = false;
         s_ok = false;
         td_post(TD_EVT_SINK_DISCONNECTED, NULL, 0);
         if (s_new_only) window(true);                                     /* it was hung up on for a new one */
@@ -306,8 +308,11 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
 static void a2d_data_cb(esp_a2d_conn_hdl_t conn, esp_a2d_audio_buff_t *buf)
 {
     (void)conn;
-    if (!s_heard && (buf->data_len > SILENT || !s_aac)) heard();
-    if (s_ok) recorder_push_encoded(buf->data, buf->data_len, buf->number_frame, buf->timestamp);
+    if (!s_heard && (s_aac ? buf->data_len > SILENT : !s_rests)) heard();
+    /* paused: a phone may go on sending silence for hours, and that isn't part of the song. What still comes of the song's end is; where
+     * silence can't be told from music (SBC), that is taken to be over after a moment */
+    const bool nothing = s_rests && (s_aac ? buf->data_len <= SILENT : esp_timer_get_time() - s_rest_at > REST_US);
+    if (s_ok && !nothing) recorder_push_encoded(buf->data, buf->data_len, buf->number_frame, buf->timestamp);
     esp_a2d_audio_buff_free(buf);
 }
 

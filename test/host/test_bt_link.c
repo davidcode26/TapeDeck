@@ -163,10 +163,19 @@ int main(void)
         conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); name(1, "Mine"); plays(); s_d(1, &hush); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2);
         /* paused there, once, though the end of the song still comes; it plays again; the channel closes, and opens with silence, then music */
         const int su = s_ev[TD_EVT_SINK_STREAM_SUSPENDED]; const esp_a2d_cb_param_t shut = { .audio_stat = { ESP_A2D_AUDIO_STATE_SUSPEND } };
-        for (int i = 0; i < 2; i++) { avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_d(1, &music); s_d(1, &hush); } CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] == su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2);
-        for (int i = 0; i < 2; i++) avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3);
+        s_pushed = 0; s_d(1, &hush); CHECK(s_pushed == 1);      /* silence in a song is part of it; once paused it isn't, but the song's end is */
+        for (int i = 0; i < 2; i++) { avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_d(1, &music); s_d(1, &hush); } CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] == su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 2 && s_pushed == 3);
+        for (int i = 0; i < 2; i++) avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3); s_d(1, &hush); CHECK(s_pushed == 4);
         avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); a2d(ESP_A2D_AUDIO_STATE_EVT, shut); plays(); s_d(1, &hush); CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] > su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3);
-        s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 4); conn(1, false); }
+        s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 4); conn(1, false);
+        /* SBC: what is silence can't be seen. Two seconds after it was paused nothing more is taken, until the phone plays, also if the channel closes meanwhile */
+        const esp_a2d_cb_param_t sbc = { .audio_cfg = { .mcc = { .type = ESP_A2D_MCT_SBC } } };
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, sbc); name(1, "Mine"); plays(); s_d(1, &music); const int s5 = s_ev[TD_EVT_SINK_STREAM_STARTED]; CHECK(s5 == st + 5);
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_pushed = 0; s_now += 1000000; s_d(1, &music); CHECK(s_pushed == 1); s_now += 2000000; s_d(1, &music); CHECK(s_pushed == 1);
+        a2d(ESP_A2D_AUDIO_STATE_EVT, shut); plays(); s_d(1, &music); CHECK(s_pushed == 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == s5);
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); s_d(1, &music); CHECK(s_pushed == 2 && s_ev[TD_EVT_SINK_STREAM_STARTED] == s5 + 1);
+        /* gone while it was paused: the next connection begins anew */
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); conn(1, false); conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, sbc); name(1, "Mine"); plays(); s_d(1, &music); CHECK(s_pushed == 3 && s_ev[TD_EVT_SINK_STREAM_STARTED] == s5 + 2); conn(1, false); }
       conn(1, true); name(1, "Mine"); CHECK(s_ev[TD_EVT_SINK_CONNECTED] > had + 3);
       /* from a phone to a speaker at once: the same */
       bt_sink_disable(); CHECK(!s_awake); s_leaving = 1; s_speaks = 0; bt_source_enable(); CHECK(!s_speaks); s_leaving = 0; a2d(ESP_A2D_PROF_STATE_EVT, out); CHECK(s_speaks == 1); a2d(ESP_A2D_PROF_STATE_EVT, in); bt_source_disable(); known_forget(p1); }
