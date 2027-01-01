@@ -235,6 +235,25 @@ decks_song_t decks_song(uint32_t id, char path[DECKS_PATH])
     CHECK(snprintf(path, DECKS_PATH, "%s", s_path[OPUS]) < DECKS_PATH);
     return DECKS_HERE;
 }
+/* LENT while it comes: the WAV, as much of it as s_some says */
+struct decks_early { FILE *f; uint64_t size; };
+static _Atomic uint64_t s_some; static _Atomic bool s_broke, s_slow; static _Atomic int s_opened; static void (*_Atomic s_told)(void);
+static size_t some_read(void *c, uint64_t at, void *b, size_t n) { decks_early_t *e = c; const uint64_t is = s_some; if (s_broke || at >= is) return 0; if (n > is - at) n = (size_t)(is - at); return fseek(e->f, (long)at, SEEK_SET) ? 0 : fread(b, 1, n, e->f); }
+static uint64_t some_size(void *c) { return ((decks_early_t *)c)->size; }
+static void some_close(void *c) { decks_early_t *e = c; fclose(e->f); free(e); s_opened--; }
+const bf_source_t decks_early_file = { .read = some_read, .size = some_size, .close = some_close };
+uint64_t decks_early_have(void *e) { (void)e; return s_broke ? DECKS_LOST : s_some; }
+void decks_early_tell(void (*more)(void)) { s_told = more; }
+bool decks_early_enough(const decks_early_t *e, uint64_t at) { return s_some == e->size || (!s_slow && s_some >= at + 192 * 1024); }
+bool decks_early_ready(uint32_t id, uint32_t ms) { return id == LENT && !s_here && !s_broke && s_some && !s_slow && s_some >= (uint64_t)ms * 192 + 192 * 1024; }
+decks_early_t *decks_early(uint32_t id, media_fmt_t *fmt)
+{
+    if (!decks_early_ready(id, 0)) return NULL;
+    decks_early_t *e = calloc(1, sizeof *e); CHECK(e && (e->f = fopen(s_path[WAV], "rb")) && !fseek(e->f, 0, SEEK_END));
+    e->size = (uint64_t)ftell(e->f); *fmt = MF_WAV; s_opened++;
+    return e;
+}
+static void comes(uint64_t n) { s_some = n; void (*t)(void) = s_told; if (t) t(); }
 static _Atomic int s_has, s_has_us;                       /* so often it was asked; and how long that takes */
 bool library_has(uint32_t id) { s_has++; if (s_has_us) usleep((useconds_t)s_has_us); return id < SONGS; }
 uint32_t library_count(void) { return SONGS; }
@@ -657,8 +676,45 @@ int main(int argc, char **argv)
     player_stop(); s_other = LIB_NONE;
     some = malloc(2 * sizeof *some); some[0] = some[1] = GONE;
     s_cant = 0; s_cant_over = false; CHECK(player_play_list(some, 2, LIB_NONE, false) == ESP_OK); SOON(s_cant_over); SOON(s_state == TD_PLAY_STOPPED);
+    /* it leaves while the tape plays: its songs are gone past, without trying; the one that is waited for, too */
+    s_off = false; s_here = false; s_cant = 0;
+    some = malloc(4 * sizeof *some); some[0] = WAV; some[1] = LENT; some[2] = LENT; some[3] = MP3;
+    CHECK(player_play_list(some, 4, LIB_NONE, false) == ESP_OK); SOON(s_song == WAV); SOON(s_state == TD_PLAY_PLAYING);
+    s_off = true; s_want[0] = LIB_NONE; player_next(); SOON(s_song == MP3); CHECK(!s_cant && s_want[0] != LENT && queue_pos() == 3);
+    player_jump(0, WAV); SOON(s_song == WAV); s_off = false; player_next(); SOON(s_song == LENT); SOON(s_state == TD_PLAY_WAITING);
+    s_off = true; player_pause(true); player_pause(false); SOON(s_song == MP3); CHECK(s_cant == 1 && !s_cant_over);
     s_off = false;
     puts("  another deck's song ok");
+
+    /* the same, begun while it is still coming */
+    { FILE *w_ = fopen(s_path[WAV], "rb"); CHECK(w_ && !fseek(w_, 0, SEEK_END)); const uint64_t all = (uint64_t)ftell(w_), kb = 1024; fclose(w_);
+      #define HEARD(ms) (now_sound() >= at_ms(ms) - 60 && now_sound() <= at_ms(ms) + 250)
+      player_stop(); SOON(s_state == TD_PLAY_STOPPED); CHECK(!s_opened); s_skip = 0; s_here = false; s_cant = 0;
+      uint32_t *l = malloc(3 * sizeof *l); l[0] = LENT; l[1] = WAV; l[2] = MP3; comes(100 * kb);
+      CHECK(player_play_list(l, 3, LIB_NONE, false) == ESP_OK); SOON(s_song == LENT); SOON(s_state == TD_PLAY_WAITING); usleep(100000); CHECK(!s_opened);
+      forget(); comes(300 * kb); SOON(s_state == TD_PLAY_PLAYING); CHECK(s_opened == 1 && !player_can_wind()); player_wind(1); usleep(100000); CHECK(!player_winding()); player_wind(0);
+      /* no more comes: it waits, at what hasn't come, and goes on from there */
+      SOON(s_state == TD_PLAY_WAITING); { const uint32_t at = player_position_ms(); CHECK(at > 900 && at < 1600); forget(); usleep(200000); CHECK(player_position_ms() == at && s_opened == 1);
+        comes(600 * kb); SOON(s_state == TD_PLAY_PLAYING); SOON(enough(2000)); CHECK(HEARD(at)); }
+      /* paused, and on again */
+      comes(2000 * kb); player_pause(true); SOON(s_state == TD_PLAY_PAUSED); player_pause(false); SOON(s_state == TD_PLAY_PLAYING);
+      /* to what is there, and to what isn't yet */
+      player_seek(5000); SOON(player_position_ms() >= 5000); forget(); SOON(enough(3000)); CHECK(player_position_ms() < 7000 && HEARD(5000) && s_opened == 1);
+      player_seek(30000); SOON(s_state == TD_PLAY_WAITING); SOON(!s_opened); CHECK(player_position_ms() == 30000 && s_song == LENT); usleep(100000); CHECK(s_state == TD_PLAY_WAITING);
+      forget(); comes(6400 * kb); SOON(s_state == TD_PLAY_PLAYING); SOON(enough(3000)); CHECK(HEARD(30000) && player_position_ms() >= 30000 && player_position_ms() < 32000);
+      /* all of it: it can be wound */
+      comes(all); SOON(player_can_wind()); CHECK(s_state == TD_PLAY_PLAYING && s_opened == 1); player_wind(1); SOON(player_winding() == 1); player_wind(0); SOON(!player_winding());
+      /* another one is asked for */
+      player_next(); SOON(s_song == WAV); SOON(!s_opened); CHECK(!s_cant);
+      /* it breaks off, and comes from somewhere else, whole */
+      comes(600 * kb); player_jump(0, LENT); SOON(s_song == LENT); SOON(s_state == TD_PLAY_PLAYING); SOON(player_position_ms() > 400);
+      s_broke = true; comes(600 * kb); SOON(s_state == TD_PLAY_WAITING); CHECK(!s_opened && s_song == LENT && player_position_ms() > 200);
+      { media_info_t o; mr_close(mr_open(s_path[OPUS], &o)); s_skip = o.pre_skip; } s_here = true; SOON(s_state == TD_PLAY_PLAYING); CHECK(!s_opened); SOON(player_can_wind()); s_skip = 0;
+      /* it breaks off, and nobody has it: the next one */
+      player_next(); SOON(s_song == WAV); s_here = s_broke = false; player_jump(0, LENT); SOON(s_song == LENT); SOON(s_state == TD_PLAY_PLAYING); SOON(s_opened == 1);
+      s_broke = s_off = true; s_told(); SOON(s_song == WAV || s_cant); player_next(); player_jump(0, LENT); s_off = s_broke = false;
+      player_stop(); SOON(s_state == TD_PLAY_STOPPED); CHECK(!s_opened); s_some = 0; s_cant = 0; }
+    puts("  another deck's song, begun before all of it is there ok");
 
     /* AAC goes to a Bluetooth speaker as it is; winding it has to be made anew, and afterwards it goes as it is again */
     player_stop(); SOON(s_state == TD_PLAY_STOPPED);

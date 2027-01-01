@@ -55,6 +55,9 @@ static void fill(int r, uint32_t i)
 
 static void draw(void)
 {
+#ifdef TD_NO_DECK                           /* it is on the deck's screen, which a board doesn't have: nothing is read from the card for it */
+    return;
+#endif
     static const char *const how[] = { "", "  \xE2\x80\xA2  REPEAT ALL", "  \xE2\x80\xA2  REPEAT ONE" };
     char b[80];
     queue_view_t v;

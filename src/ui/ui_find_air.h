@@ -529,13 +529,13 @@ static void air_off(void)
 }
 /* In find.tsv: R, how far it was scrolled, 2 if the favorites are closed (1: a list of only those, of an earlier version), what divides them as digits, the country, its name, the state, the
  * genre, a part of the names; then what is open, each a code and a name. Nothing of the directory has a tab in it (station_list.c) */
-static bool air_write(FILE *f, const air_view_t *v)
+static void air_write(text_t *f, const air_view_t *v)
 {
     char by[BROWSE_LEVELS + 1] = "";
     for (int i = 0; i < v->n; i++) { by[i] = (char)('0' + v->by[i]); by[i + 1] = 0; }
-    fprintf(f, "R\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s", (int)v->y, air.shut ? 2 : 0, by, v->in.code, v->country, v->in.state, v->in.genre, v->name);
-    for (int i = 0; i < v->opened; i++) fprintf(f, "\t%s\t%s", v->open[i].code, v->open[i].name);
-    return fputc('\n', f) != EOF;
+    text_add(f, "R\t%d\t%d\t%s\t%s\t%s\t%s\t%s\t%s", (int)v->y, air.shut ? 2 : 0, by, v->in.code, v->country, v->in.state, v->in.genre, v->name);
+    for (int i = 0; i < v->opened; i++) text_add(f, "\t%s\t%s", v->open[i].code, v->open[i].name);
+    text_add(f, "\n");
 }
 static bool air_read(char *l, air_view_t *v) /* after "R\t". false: that isn't one */
 {
@@ -1033,7 +1033,7 @@ static bool air_bar(void) { return false; }
 static void air_go(const air_view_t *v) { (void)v; }
 static air_view_t air_left(void) { return (air_view_t){ 0 }; }
 static bool air_same(const air_view_t *a, const air_view_t *b) { (void)a; (void)b; return true; }
-static bool air_write(FILE *f, const air_view_t *v) { (void)f; (void)v; return true; }
+static void air_write(text_t *f, const air_view_t *v) { (void)f; (void)v; }
 static bool air_read(char *l, air_view_t *v) { (void)l; (void)v; return false; }
 static int32_t air_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const air_view_t *v) { (void)p; (void)mid; (void)end; (void)v; return x; }
 static void air_off(void) { }

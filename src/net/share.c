@@ -360,13 +360,32 @@ static share_end_t take(share_t *s, const char *root, const char *dev, const cha
     if (e == SHARE_OK) got->files++;
     return e;
 }
-/* what the list f says that the other has more of */
-static share_end_t take_files(share_t *s, FILE *f, const char *root, const char *me, bool heavies, share_got_t *got)
+/* The other's list: in s->list, or in the file f if that is too small for it */
+typedef struct { share_t *s; size_t n, at; FILE *f; char tmp[260]; } list_t;
+static bool list_add(list_t *l, const void *p, size_t n)
+{
+    if (!l->f && n <= sizeof l->s->list - l->n) { memcpy(l->s->list + l->n, p, n); l->n += n; return true; }
+    if (!l->f && (!(l->f = fopen(l->tmp, "w+b")) || fwrite(l->s->list, 1, l->n, l->f) != l->n)) return false;
+    return fwrite(p, 1, n, l->f) == n;
+}
+static void list_first(list_t *l) { l->at = 0; if (l->f) rewind(l->f); }
+static bool list_line(list_t *l, char *out, size_t cap)                   /* as fgets() */
+{
+    if (l->f) return fgets(out, (int)cap, l->f) != NULL;
+    size_t k = 0;
+    while (l->at < l->n && k < cap - 1) if ((out[k++] = l->s->list[l->at++]) == '\n') break;
+    out[k] = 0;
+    return k > 0;
+}
+static void list_gone(list_t *l) { if (l->f) { fclose(l->f); remove(l->tmp); } }
+
+/* what the list says that the other has more of */
+static share_end_t take_files(share_t *s, list_t *f, const char *root, const char *me, bool heavies, share_got_t *got)
 {
     share_end_t e = SHARE_OK;
     char line[160];
-    rewind(f);
-    while (e == SHARE_OK && fgets(line, sizeof line, f)) {
+    list_first(f);
+    while (e == SHARE_OK && list_line(f, line, sizeof line)) {
         char *w[4], p[300];
         line[strcspn(line, "\n")] = 0;
         if (fields(line, w, 4) != 4 || !good_device(w[0]) || !strcmp(w[0], me) || (w[2][0] && !good_file(w[2])) || heavy(w[2]) != heavies) continue;
@@ -447,15 +466,16 @@ static share_end_t take_knows(share_t *s, const char *peer)
     return e;
 }
 /* its list, as one number for each device */
-static void take_list(share_t *s, FILE *f, const char *peer)
+static void take_list(share_t *s, list_t *f, const char *peer)
 {
     const share_knows_t *k = s->io.knows;
     char line[160], of[NAME] = "";
     uint32_t ed = 0, sum = 0;
+    list_first(f);
     k->begin(k->arg, peer);
     for (bool more = true; more;) {
         char *w[4] = { "" };
-        more = fgets(line, sizeof line, f) != NULL;
+        more = list_line(f, line, sizeof line);
         if (more && (fields(line, w, 4) != 4 || !good_device(w[0]))) continue;
         if (!more || strcmp(w[0], of)) {
             if (of[0]) k->has(k->arg, peer, of, ed, sum, true);
@@ -466,13 +486,12 @@ static void take_list(share_t *s, FILE *f, const char *peer)
         ed = (uint32_t)strtoul(w[1], NULL, 10);
         if (!heavy(w[2])) sum += (uint32_t)strtoul(w[3], NULL, 10);
     }
-    rewind(f);
 }
 
 share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_KEY], const char *root, const char *me, bool news, share_got_t *got)
 {
     uint8_t hello[20] = "TDG1", theirs[16], k[SEAL_KEY];
-    char tmp[260], line[160];
+    char line[160];
     memset(got, 0, sizeof *got);
     s->io = *io;
     s->in = s->out = 0;
@@ -487,21 +506,18 @@ share_end_t share_ask(share_t *s, const share_io_t *io, const uint8_t key[SEAL_K
     char peer[NAME] = "";
     if (good_device((char *)s->buf)) snprintf(peer, sizeof peer, "%s", (char *)s->buf);
 
-    snprintf(tmp, sizeof tmp, "%s/Sync/.list.tmp", root);
-    FILE *f = fopen(tmp, "w+b");
-    if (!f) return SHARE_CARD;
+    list_t l = { .s = s }, *f = &l;
+    snprintf(l.tmp, sizeof l.tmp, "%s/Sync/.list.tmp", root);
     bool card = true;
-    while ((e = hear(s, ANSWERS)) == SHARE_OK && s->n) if (card && fwrite(s->buf, 1, s->n, f) != s->n) card = false;
+    while ((e = hear(s, ANSWERS)) == SHARE_OK && s->n) if (card && !list_add(f, s->buf, s->n)) card = false;
     if (e == SHARE_OK && io->told) e = take_time(s);                      /* before anything is dated by it */
-    if (!card || fflush(f)) e = e == SHARE_OK ? SHARE_CARD : e;
-    rewind(f);
+    if (!card || (l.f && fflush(l.f))) e = e == SHARE_OK ? SHARE_CARD : e;
     if (e == SHARE_OK && io->knows && peer[0]) take_list(s, f, peer);
     if (e == SHARE_OK) e = take_files(s, f, root, me, false, got);
     if (e == SHARE_OK && peer[0] && io->knows) e = take_knows(s, peer);
     if (e == SHARE_OK && peer[0]) e = take_extras(s, peer, got);
     if (e == SHARE_OK) e = take_files(s, f, root, me, true, got);
-    fclose(f);
-    remove(tmp);
+    list_gone(f);
     if (e == SHARE_OK) says(s, 0, "bye");
     return e;
 }

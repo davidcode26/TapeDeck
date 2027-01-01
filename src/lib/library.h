@@ -182,7 +182,8 @@ typedef struct {
  * title, and keeps the order of `within`. Free with library_shelf_free. */
 bool     library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out);
 bool     library_shelf_shown(lib_by_t by, lib_shelf_t *out);      /* of what library_show says, each song once */
-uint64_t library_mark(void);                                      /* made of what such shelves are made of: as long as it is the same, they are. Plays aren't in it */
+uint64_t library_mark(void);                                      /* made of what such shelves are made of: as long as it is the same, they are. Plays aren't in it, nor who else has a song */
+void     library_news(uint32_t of[2]);                            /* for the log: how many changes to songs there were, and how often songs of others came or went */
 void     library_shelf_free(lib_shelf_t *s);
 /* The songs of item i: a pointer into s->ids, count in *n. */
 const uint32_t *library_shelf_songs(const lib_shelf_t *s, uint32_t i, uint32_t *n);
@@ -199,6 +200,7 @@ static inline bool library_same_name(const char *a, const char *b) { return a ==
 /* A song's text without copying it: stays valid until library_init. "" if the id is unknown. */
 typedef enum { LIB_ARTIST, LIB_ALBUM, LIB_GENRE, LIB_FOLDER, LIB_PLACE, LIB_COVER } lib_text_t;      /* FOLDER: its file's, without the / at the end. COVER: a served one's */
 const char *library_text(uint32_t id, lib_text_t what);
+uint8_t     library_format(uint32_t id);                        /* media_fmt_t */
 bool        library_scape(uint32_t id);                         /* a soundscape, no song */
 /* Its title, from the card. Songs beside each other in LIB_BY_SONG are read together. out: LIB_TITLE_MAX. Returns it */
 /* Those that are in the table, from first to last: much faster than one by one. Not the ones that came just now or are a server's */

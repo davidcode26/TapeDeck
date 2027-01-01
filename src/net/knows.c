@@ -5,7 +5,7 @@
 
 #define MOST 200                             /* names: more than that is no group */
 typedef struct { char name[KNOWS_NAME]; int64_t near_ms, utc; bool peer; } dev_t_;      /* peer: a device, not only somebody's old files */
-typedef struct { uint8_t who, of; knows_far_t far; } cell_t;
+typedef struct { uint8_t who, of; knows_far_t far, saved; } cell_t;                       /* saved: as knows_changed() last found it */
 struct knows { dev_t_ *d; cell_t *c; int n, cells, room; bool changed; };                /* d[0] is this device */
 
 static bool good(const char *n) { const size_t l = strlen(n); return l > 0 && l < KNOWS_NAME && strspn(n, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == l; }
@@ -61,7 +61,6 @@ void knows_far(knows_t *k, const char *who, const char *of, knows_far_t far, boo
     }
     if (same(c->far, far) || (!sure && !more(far, c->far))) return;
     c->far = far;
-    if (w) k->changed = true;                                            /* its own is on the card anyway */
 }
 static knows_far_t far_of(const knows_t *k, int w, int o) { const cell_t *c = w < 0 || o < 0 ? NULL : cell(k, w, o); return c ? c->far : (knows_far_t){ 0 }; }
 knows_far_t knows_how_far(const knows_t *k, const char *who, const char *of) { return far_of(k, find(k, who), find(k, of)); }
@@ -132,4 +131,15 @@ void knows_hear(knows_t *k, const char *line, const char *from)
     const uint32_t ed = (uint32_t)strtoul(b + 1, &e, 10);
     if (*e == '\t') knows_far(k, who, of, (knows_far_t){ ed, (uint32_t)strtoul(e + 1, NULL, 10) }, false);
 }
-bool knows_changed(knows_t *k) { const bool was = k->changed; k->changed = false; return was; }
+/* A list that says the same again is no change, though knows_begin() has taken all away in between */
+bool knows_changed(knows_t *k)
+{
+    bool yes = k->changed;
+    k->changed = false;
+    for (int i = 0; i < k->cells; i++) {
+        cell_t *c = &k->c[i];
+        if (c->who && !same(c->far, c->saved)) yes = true;               /* its own is on the card anyway */
+        c->saved = c->far;
+    }
+    return yes;
+}

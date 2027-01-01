@@ -63,6 +63,8 @@ typedef struct {
     bool            net;           /* it comes from a music server, by way of the tuner; r is NULL */
     bool            made;          /* … which makes an MP3 of it, as it can't be had or played as it is */
     bool            wait;          /* its file is still coming from another Tape Deck (server/decks.h); r is NULL */
+    decks_early_t  *early;         /* the same, but enough of it is there to play. r's, as long as that is open */
+    bool            dry;           /* early: not enough any more, so it waits */
     bool            pass;          /* AAC passthrough */
     uint32_t        rate;          /* what the three below are counted in: AAC+ turns out to have twice as much */
     uint64_t        in_samples;    /* samples consumed from this track (after trim) */
@@ -403,12 +405,23 @@ static bool copy_left(void)
     return net_tune(s_pos_ms, 0);
 }
 
+static bool           s_any;                   /* also those of a Tape Deck that isn't here now */
+static uint32_t       s_asked = LIB_NONE;      /* the file that was asked for: it plays, not a better one of the same song */
+/* Only a Tape Deck that isn't here now has it: gone past, without trying. Who is here is known at once, without the card */
+static bool away(uint32_t id) { return !s_any && library_lent(id) && !decks_reach(id) && library_elsewhere(id) == LIB_NONE; }
+/* The one that will play after this one; of many that aren't here only the first few are looked at */
+static uint32_t next_song(void)
+{
+    uint32_t p = queue_next(app_settings()->repeat, false), id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
+    for (int i = 0; i < 16 && id != LIB_NONE && away(id); i++) id = ++p < queue_len() ? queue_fetch(p) : LIB_NONE;
+    return id != LIB_NONE && away(id) ? LIB_NONE : id;
+}
+
 /* The next song, while this one still plays: then there is no gap */
 static void net_ahead(void)
 {
     if (s_radio || s_net_next != LIB_NONE || (s_cur.net ? radio_state() != RADIO_DONE : !s_cur.mi.duration_ms || s_pos_ms + NET_AHEAD_MS < s_cur.mi.duration_ms)) return;
-    const uint32_t p = queue_next(app_settings()->repeat, false);
-    uint32_t id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
+    uint32_t id = next_song();
     static uint32_t of = LIB_NONE, now = LIB_NONE, copy = LIB_NONE;      /* looked up on the card: once, not with every piece of the last 20 seconds */
     if (s_voice < 100 && (of != id || now != s_cur.t.id)) { copy = id != LIB_NONE ? copy_of(id) : LIB_NONE; of = id; now = s_cur.t.id; }
     if (s_voice < 100 && copy != LIB_NONE) id = copy;                          /* if that is a file it isn't the tuner's */
@@ -427,6 +440,20 @@ static void net_off(void)
     radio_off();
 }
 
+/* A song that is still coming: this much has to be there beyond what has been read, or reading would have to wait */
+#define EARLY_LOW (64u * 1024)
+#ifndef TD_APP
+static uint32_t s_early_not = LIB_NONE;      /* this one can't be read so */
+#endif
+static bool early_short(void)
+{
+#ifndef TD_APP
+    const uint64_t have = s_cur.early ? decks_early_have(s_cur.early) : 0;
+    return s_cur.early && have != decks_early_file.size(s_cur.early) && (have == DECKS_LOST || have < ahead_at() + EARLY_LOW);
+#else
+    return false;
+#endif
+}
 static bool has_track(void) { return s_cur.r || s_cur.net || s_cur.wait; }
 
 /* The next one, if another Tape Deck has it: early, as all of its file has to be here. Again near the end, the queue may have changed */
@@ -436,8 +463,7 @@ static void lent_ahead(void)
     const uint32_t mark = s_cur.t.id * 2 + (all && s_pos_ms + 2 * NET_AHEAD_MS > all);
     if (s_radio || s_lent_for == mark || s_pos_ms < 2000) return;
     s_lent_for = mark;
-    const uint32_t p = queue_next(app_settings()->repeat, false);
-    decks_want(s_cur.t.id, p == QUEUE_NONE ? LIB_NONE : queue_fetch(p));
+    decks_want(s_cur.t.id, next_song());
 }
 
 static void tail_out(void);
@@ -451,6 +477,32 @@ static media_reader_t *song_open(const char *path, media_info_t *mi)
 #else
     return mr_open(path, mi);
 #endif
+}
+static bool early_ready(uint32_t ms)
+{
+#ifndef TD_APP
+    return s_cur.t.id != s_early_not && decks_early_ready(s_cur.t.id, ms);
+#else
+    (void)ms;
+    return false;                                             /* a phone or a Mac has the whole file in a moment */
+#endif
+}
+static bool open_early(void)
+{
+#ifndef TD_APP
+    media_fmt_t fmt;
+    decks_early_t *e = early_ready(0) ? decks_early(s_cur.t.id, &fmt) : NULL;
+    if (!e) return false;
+    decks_early_tell(ahead_more);
+    const uint32_t id = s_cur.t.id;
+    bf_t *f = ahead_early(&decks_early_file, e, decks_early_have);
+    s_cur.r = f ? mr_open_from(f, fmt, &s_cur.mi) : NULL;
+    if (!s_cur.r) { s_early_not = id; s_cur.mi = (media_info_t){ 0 }; return false; }
+    s_cur.early = e;
+    ESP_LOGI(TAG, "it begins with %u of %u KB", (unsigned)(decks_early_have(e) / 1024), (unsigned)(decks_early_file.size(e) / 1024));
+    if (!s_cur.mi.duration_ms) s_cur.mi.duration_ms = s_cur.t.duration_ms;
+#endif
+    return s_cur.r != NULL;
 }
 static bool open_copy(void)
 {
@@ -501,7 +553,8 @@ static bool open_track(uint32_t qpos, bool announce)
         s_lent_for = LIB_NONE;
         decks_want(id, LIB_NONE);
         const decks_song_t is = decks_song(id, file);
-        if (is != DECKS_HERE || !(s_cur.r = song_open(file, &s_cur.mi))) {
+        if (is == DECKS_HERE) s_cur.r = song_open(file, &s_cur.mi); else if (is == DECKS_COMING) open_early();
+        if (!s_cur.r) {
             /* the loop opens it once it is here, or says that it can't be had */
             s_cur.wait = true;
             s_cur.mi = (media_info_t){ .fmt = (media_fmt_t)s_cur.t.format, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
@@ -520,9 +573,9 @@ static bool open_track(uint32_t qpos, bool announce)
         return false;
     }
     const bt_src_link_t *l = out_link();
-    s_file = s_cur.r != NULL;
+    s_file = s_cur.r && !s_cur.early;                         /* until all of it is there it isn't wound */
     s_stems = s_cur.mi.stems;
-    if (s_file) s_lent_bad = 0;
+    if (s_cur.r) s_lent_bad = 0;
     s_cur.pass = can_pass(&s_cur.mi, l);
     s_cur.skip = s_cur.mi.pre_skip;            /* 0 for AAC */
     s_cur.rate = s_cur.mi.sample_rate;
@@ -559,6 +612,10 @@ static bool advance(bool user)
         uint32_t p = queue_next(app_settings()->repeat, user);
         if (p == QUEUE_NONE) return false;
         queue_go(p);
+        if (away(queue_fetch(p))) {                           /* not "user": that would begin again at the end of the tape */
+            if (app_settings()->repeat == REPEAT_ONE) user = true;
+            continue;
+        }
         if (open_track(p, true)) return true;
         user = true;                                          /* skip broken files */
     }
@@ -941,12 +998,13 @@ static void radio_begin(const station_t *st)
 /* ---- winding ---- */
 static void handle(const cmd_t *c);
 static void seek_file(uint32_t ms);
+static void early_back(uint32_t ms);
 static void pause_cmd(bool on) { handle(&(cmd_t){ .kind = on ? C_PAUSE : C_RESUME }); }
 
 static void wind_start(int dir)
 {
     if (s_wind_dir == dir) return;
-    if (!s_cur.r || s_radio || s_state == TD_PLAY_STOPPED) return;
+    if (!s_cur.r || s_cur.early || s_radio || s_state == TD_PLAY_STOPPED) return;
     if (s_cur.pass && !decoder_open(&s_dec, &s_cur.mi)) return;
     if (!s_wind_dir && s_state == TD_PLAY_PAUSED) { s_wind_paused = true; pause_cmd(false); }
     else if (!s_wind_dir) {                                  /* from what is heard now */
@@ -1072,6 +1130,7 @@ static bool pump(void)
             return true;
         }
         /* end of track (or an oversized frame, which we treat as the end) */
+        if (!s_reads_tape && s_cur.early && decks_early_have(s_cur.early) == DECKS_LOST) { early_back(s_pos_ms); return true; }
         return s_reads_tape || advance(false);
     }
 
@@ -1092,6 +1151,7 @@ static bool pump(void)
             else continue;
         }
         if (s_reads_tape) return true;
+        if (s_cur.early && decks_early_have(s_cur.early) == DECKS_LOST) { early_back(s_pos_ms); return true; }
         /* end of this track: on to the next, gapless (the FIFO carries over) */
 #ifdef __ANDROID__
         decoder_rest(&s_dec, decoded, NULL);
@@ -1117,8 +1177,6 @@ static bool pump(void)
 /* The songs of the tape as the queue reads them, from the first to the last, whenever it needs some: nobody lists them. The
  * library's, or those of s_list */
 typedef struct { lib_all_t *all; picked_t *picked; } tape_src_t;
-static bool           s_any;                   /* also those of a Tape Deck that isn't here now */
-static uint32_t       s_asked = LIB_NONE;      /* the file that was asked for: it plays, not a better one of the same song */
 static lib_shuffle_t *s_sh;                    /* while they are read */
 /* Going through 35,000 songs takes a third of a second and more, and the speaker has less than a tenth in hand: in between, the song that
  * plays goes on. Not over its end, as what comes next is being found out */
@@ -1141,7 +1199,7 @@ static bool tape_next(void *arg, uint32_t *id)
     tape_src_t *t = arg;
     static uint32_t count;
     while ((!t->all || ++count % 32 || (play_on(), true)) && (t->all ? library_all_next(t->all, id) : picked_next(t->picked, id)))
-        if (s_any || *id == s_asked || !library_lent(*id) || decks_reach(*id) || library_elsewhere(*id) != LIB_NONE) return true;
+        if (*id == s_asked || !away(*id)) return true;
     return false;
 }
 static void tape_close(void *arg)
@@ -1302,9 +1360,25 @@ static void seek_file(uint32_t ms)
     seek_song(ms);
 }
 
+/* What has come of the song doesn't do for that place, or no more is coming: it waits, as if none of it had been there */
+static void early_back(uint32_t ms)
+{
+    mr_close(s_cur.r);
+    s_cur.r = NULL;
+    s_cur.early = NULL;
+    s_cur.dry = s_cur.pass = false;
+    s_cur.wait = true;
+    reset_output();
+    live_reset();
+    s_pos_ms = ms;
+    bt_avrc_play_set_status(s_state, ms);
+    td_post(TD_EVT_PLAYBACK_POS, &ms, sizeof ms);
+}
+
 static void seek_song(uint32_t ms)                           /* a file; what was on its way has been seen to */
 {
     if (s_cur.mi.duration_ms && ms >= s_cur.mi.duration_ms) ms = s_cur.mi.duration_ms > 1000 ? s_cur.mi.duration_ms - 1000 : 0;
+    if (s_cur.early && !early_ready(ms)) { early_back(ms); return; }
     if (mr_seek_ms(s_cur.r, ms) != 0) ESP_LOGW(TAG, "seek failed");
     uint32_t at = mr_pos_ms(s_cur.r);
     landed(ms, mr_raw_samples(s_cur.r), mr_pos_exact(s_cur.r), at);
@@ -1532,7 +1606,7 @@ static void handle(const cmd_t *c)
         {
             uint32_t p = queue_pos();
             bool ok = false;
-            while (!ok && p) ok = open_track(--p, true);         /* over those that are gone, or on a server that isn't connected */
+            while (!ok && p) ok = !away(queue_fetch(--p)) && open_track(p, true);         /* over those that are gone, or on a server that isn't connected */
             if (!ok && !advance(true)) stop_all();
         }
         break;
@@ -1613,10 +1687,12 @@ static bool lent_came(void)
     char file[DECKS_PATH];
     const uint32_t at = s_pos_ms;
     const decks_song_t is = library_lent(s_cur.t.id) ? decks_song(s_cur.t.id, file) : DECKS_GONE;
-    if (is == DECKS_COMING) return false;
-    if (is == DECKS_HERE && open_track(queue_pos(), true) && s_cur.r) {
-        if (at) seek_to(at);
-        return true;
+    const bool some = is == DECKS_COMING && early_ready(at);
+    if (is == DECKS_COMING && !some && (s_cur.t.id == s_asked || !away(s_cur.t.id))) return false;       /* what was asked for is waited for */
+    if ((is == DECKS_HERE || some) && open_track(queue_pos(), true)) {
+        if (s_cur.r && at) seek_to(at);
+        if (s_cur.r) return true;
+        if (some) { s_pos_ms = at; return false; }
     }
     const uint32_t other = library_elsewhere(s_cur.t.id);      /* it was there just now, but isn't any more */
     if (other != LIB_NONE) {
@@ -1634,7 +1710,7 @@ static bool lent_came(void)
 
 static void play_on(void)
 {
-    if (!s_cur.r || s_radio || s_cur.net || s_cur.wait || s_wind_dir || s_state != TD_PLAY_PLAYING || !s_have_enc || !s_t0_us || s_restarted || !out_streaming()) return;
+    if (!s_cur.r || early_short() || s_radio || s_cur.net || s_cur.wait || s_wind_dir || s_state != TD_PLAY_PLAYING || !s_have_enc || !s_t0_us || s_restarted || !out_streaming()) return;
     const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
     for (int i = 0; i < 8 && ahead_us() < lead * 3 / 4; i++) pump();
 }
@@ -1668,6 +1744,26 @@ static void player_task(void *arg)
             if (xQueueReceive(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE) handle(&c);
             continue;
         }
+#ifndef TD_APP
+        if (s_cur.early) {
+            const uint64_t have = decks_early_have(s_cur.early);
+            if (have == DECKS_LOST) { early_back(s_heard_ms < s_pos_ms ? s_heard_ms : s_pos_ms); continue; }      /* from another deck, perhaps, or the next song */
+            if (have == decks_early_file.size(s_cur.early)) {  /* all of it: a file like any other */
+                s_cur.early = NULL;
+                s_cur.dry = false;
+                s_file = true;
+                if (s_art_later) s_art_due = esp_timer_get_time();             /* it may be in it */
+            } else if (playing && (s_cur.dry ? !decks_early_enough(s_cur.early, ahead_at()) : early_short())) {
+                if (!s_cur.dry) ESP_LOGW(TAG, "more was played than has come: waiting");
+                s_cur.dry = true;
+                s_lead_ms = INT32_MAX;
+                if (s_state == TD_PLAY_PLAYING) post_state(TD_PLAY_WAITING);
+                cmd_t c;
+                if (xQueueReceive(s_cmds, &c, pdMS_TO_TICKS(50)) == pdTRUE) handle(&c);
+                continue;
+            } else if (s_cur.dry) { s_cur.dry = false; s_t0_us = s_sent_us = 0; }
+        }
+#endif
         if (playing && (s_radio || s_cur.net)) {
             const radio_state_t rs = radio_state();           /* before looking: what came with it is there then */
             const bool there = radio_enough(s_radio_need);

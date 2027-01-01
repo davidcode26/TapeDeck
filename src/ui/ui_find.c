@@ -3,6 +3,7 @@
 #include "ui/ui_stripes.h"
 #include "ui/ui_glide.h"
 #include "ui/ui_find.h"
+#include "app/disk.h"
 #include "app/psram.h"
 #include "ui/ui_icons.h"
 #include "audio/ear.h"
@@ -22,6 +23,7 @@
 #include "lib/finder.h"
 #include "lib/fits.h"
 #include "lib/library.h"
+#include "lib/lines.h"
 #include "lib/path_look.h"
 #include "lib/thumbs.h"
 #include "app/called.h"
@@ -40,6 +42,7 @@
 #endif
 #include <stdatomic.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,7 +136,8 @@ typedef struct {
     lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
-    bool      used, stays, wait, plays, redo, far;           /* far: a song of a deck that isn't here, or the heading of one, when the row was made */
+    lv_obj_t *name, *sub;                                    /* late: what is on the card of the song, its title first, isn't there yet: words_come */
+    bool      used, stays, wait, plays, redo, late, far;           /* far: a song of a deck that isn't here, or the heading of one, when the row was made */
     int       shown;                                         /* the part that was brought into view, from 1 */
 } row_t;
 
@@ -169,7 +173,7 @@ typedef struct {
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
     lv_obj_t *tool[3], *follow_l, *ear_i;                    /* new, follow or the ear, deeper */
-    lv_obj_t *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r, *mode_b;
+    lv_obj_t *disk, *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r, *mode_b;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
@@ -234,10 +238,12 @@ static struct {
     atomic_bool done;
     SemaphoreHandle_t go;
     TaskHandle_t task;
-    uint32_t  heard, tried, thumb_gen, thumb_late, away;
+    uint32_t  heard, tried, thumb_gen, thumb_late, away, line_gen;
+    bool      reads;                                         /* find.tsv is being read: kept_take */
 } s IN_PSRAM;
 
 static void choose(find_kind_t k, int term, bool either);
+static void decks_seen(void);
 
 /* ---- the worker: one question at a time ---- */
 static _Atomic bool s_rest, s_cut;                           /* ui_find_rest; cut: the answer isn't whole */
@@ -312,19 +318,38 @@ static void answer_drop(job_t *j)
 static void worker(void *arg)
 {
     finder_t *f = NULL;
+    uint32_t news[2] = { 0 };                                /* library_news, when it was opened */
     (void)arg;
     for (;;) {
         xSemaphoreTake(s.go, portMAX_DELAY);
         job_t *j = &s.job;
-        if (j->what == J_CLOSE || (j->fresh && !finder_again(f))) { finder_close(f); f = NULL; }
+        if (j->what == J_CLOSE || (j->fresh && !finder_again(f))) {
+            if (f && j->what != J_CLOSE) {
+                uint32_t is[2];
+                library_news(is);
+                (void)is;
+                ESP_LOGI("find", "starts over: %u changes to songs, others' songs came or went %u times, tables %s", (unsigned)(is[0] - news[0]), (unsigned)(is[1] - news[1]), finder_old(f) || !finder_heard(f) ? "anew" : "as they were");
+            }
+            finder_close(f);
+            f = NULL;
+        }
         for (int go = 0; go < 2 && j->what != J_CLOSE; go++) {       /* twice if the tables were made anew meanwhile */
             const uint32_t t0 = lv_tick_get();
+            if (!f) library_news(news);
             if (!f && !(f = finder_open(TD_ROOT))) break;
             const uint32_t t1 = lv_tick_get();
-            (void)t0, (void)t1;                       /* the tests have no log */
+            disk_sum_t d0;
+            disk_sum(&d0);
+            (void)t0, (void)t1, (void)d0;                       /* the tests have no log */
             finder_on(f, wanted, NULL);
             answer(f, j);
-            ESP_LOGI("find", "opened in %u ms, answered in %u ms (question %d)", (unsigned)(t1 - t0), (unsigned)(lv_tick_get() - t1), (int)j->what);
+            char of[40] = "";                         /* what it was about: the kinds of its terms */
+            for (int i = 0, k = 0; i < j->n && k < (int)sizeof of - 4; i++) k += snprintf(of + k, sizeof of - (size_t)k, " %d%s", j->t[i].kind, j->t[i].text ? "=" : "");
+            disk_sum_t d1;
+            disk_sum(&d1);
+            (void)of, (void)d1;
+            ESP_LOGI("find", "opened in %u ms, answered in %u ms (question %d by %d of%s), %u reads of %u KB meanwhile", (unsigned)(t1 - t0), (unsigned)(lv_tick_get() - t1), (int)j->what,
+                     (int)j->by, of, (unsigned)(d1.reads - d0.reads), (unsigned)((d1.read - d0.read) / 1024));
             if (!finder_old(f)) break;
             finder_close(f);
             f = NULL;
@@ -365,7 +390,8 @@ static void terms_name(const find_term_t *t, int n, char *out, size_t cap)
     }
 }
 static bool blank(void) { return !s.now.n; }                 /* no header: all songs */
-static bool none(void) { return blank() && !library_count(); }
+static lines_all_t all_of(void) { lines_all_t a; lines_all(&a); return a; }
+static bool none(void) { return blank() && !all_of().count; }
 
 /* ---- what is open ---- */
 static flip_t *flip_of(uint64_t key, uint32_t song, uint8_t what)
@@ -697,7 +723,37 @@ static void play_place(row_t *r, int y, bool cover, bool colours, play_key_t is,
 
 /* ---- searches ---- */
 static void search_free(search_t *q) { finder_drop(q->t, q->n); free(q->flip); free(q->air); memset(q, 0, sizeof *q); }
-static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s.set) s.sets = 0; }
+/* The saved ones are on the card, which the screen doesn't wait for (lib/lines.h). `what`: lines of + and a set to save, and - and one to drop; malloc'd,
+ * or NULL. Then all are read again, and come with shelf_take */
+typedef struct { char (*set)[FILTERS_TEXT]; int n; } shelf_t;
+static _Atomic(shelf_t *) s_shelf;
+static void shelf_work(void *arg)
+{
+    char *what = arg;
+    bool ok = true;
+    for (char *l = what, *to; l && *l && ok; l = to) {
+        to = strchr(l, '\n');
+        if (to) *to++ = 0;
+        if (*l == '+') ok = filters_save(l + 1); else filters_drop(l + 1);
+    }
+    free(what);
+    shelf_t *is = calloc(1, sizeof *is);
+    if (!is) return;
+    is->set = filters_all(&is->n);
+    shelf_t *was = atomic_exchange(&s_shelf, is);
+    if (was) { free(was->set); free(was); }
+}
+static void shelf_take(void)
+{
+    shelf_t *is = s.pan ? NULL : atomic_exchange(&s_shelf, NULL);      /* not under a list of them */
+    if (!is) return;
+    free(s.set);
+    s.set = is->set;
+    s.sets = is->set ? is->n : 0;
+    s.rebar = true;
+    free(is);
+}
+static void shelf_read(char *what) { if (!lines_do(shelf_work, what)) free(what); shelf_take(); }
 
 static const char *many_of(int k)
 {
@@ -783,64 +839,117 @@ static bool air_on(void);
 static void air_go(const air_view_t *v);
 static air_view_t air_left(void);
 static bool air_same(const air_view_t *a, const air_view_t *b);
-static bool air_write(FILE *f, const air_view_t *v);
+typedef struct { char *b; size_t n, cap; bool bad; } text_t;      /* it grows */
+static void text_add(text_t *t, const char *f, ...) __attribute__((format(printf, 2, 3)));
+static void air_write(text_t *f, const air_view_t *v);
 static bool air_read(char *l, air_view_t *v);
 static int32_t air_line(lv_obj_t *p, int32_t x, int32_t mid, int32_t end, const air_view_t *v);
 #define KEPT TD_ROOT "/find.tsv"
 #define KEPT_TEXT 3000
-static bool keep_one(FILE *f, const search_t *q, int32_t y, char *b)
+static void text_add(text_t *t, const char *f, ...)
 {
-    if (q->air) return air_write(f, q->air);
+    for (int again = 0; again < 2 && !t->bad; again++) {
+        va_list a;
+        va_start(a, f);
+        const int n = vsnprintf(t->b + t->n, t->cap - t->n, f, a);
+        va_end(a);
+        if (n >= 0 && (size_t)n < t->cap - t->n) { t->n += (size_t)n; return; }
+        char *more = n < 0 ? NULL : realloc(t->b, t->cap + (size_t)n + KEPT_TEXT);
+        if (!more) break;
+        t->b = more;
+        t->cap += (size_t)n + KEPT_TEXT;
+    }
+    t->bad = true;
+}
+/* The screen's task makes the text and reads it, but never the card: what the file says instead of the song's id, its file's key, is put in and taken out
+ * by lib/lines.h's task. In the text it is the id, from 1 */
+static void keep_one(text_t *f, const search_t *q, int32_t y, char *b)
+{
+    if (q->air) { air_write(f, q->air); return; }
     *b = 0;
     if (q->n && !finder_write(q->t, q->n, b, KEPT_TEXT)) *b = 0;
-    if (fprintf(f, "S\t%d\t%d\t%s\n", q->level, (int)y, b) < 0) return false;
+    text_add(f, "S\t%d\t%d\t%s\n", q->level, (int)y, b);
     for (uint32_t i = 0; *b && i < q->flips; i++) {
         const flip_t *k = &q->flip[i];
-        const uint64_t song = k->song == LIB_NONE ? 0 : library_file_key(k->song);
-        if (k->song != LIB_NONE && !song) continue;
-        if (fprintf(f, "F\t%llx\t%llx\t%d\t%d\n", (unsigned long long)k->key, (unsigned long long)song, k->what, k->is) < 0) return false;
+        text_add(f, "F\t%llx\t%llx\t%d\t%d\n", (unsigned long long)k->key, k->song == LIB_NONE ? 0ull : k->song + 1ull, k->what, k->is);
     }
-    return true;
+}
+static void keep_work(void *arg)                             /* on that task */
+{
+    char *text = arg;
+    FILE *f = fopen(KEPT ".new", "wb");
+    bool ok = f != NULL;
+    for (char *l = text, *to; ok && *l; l = to) {
+        to = strchr(l, '\n');
+        if (!to) break;
+        *to++ = 0;
+        unsigned long long key, song;
+        int a, c;
+        if (sscanf(l, "F\t%llx\t%llx\t%d\t%d", &key, &song, &a, &c) != 4 || !song) { ok = fprintf(f, "%s\n", l) > 0; continue; }
+        song = library_file_key((uint32_t)(song - 1));
+        if (song) ok = fprintf(f, "F\t%llx\t%llx\t%d\t%d\n", key, song, a, c) > 0;
+    }
+    free(text);
+    if (f) { ok = ok && fflush(f) == 0 && fsync(fileno(f)) == 0; ok = fclose(f) == 0 && ok; }
+    if (ok) { remove(KEPT); ok = rename(KEPT ".new", KEPT) == 0; }
+    if (!ok) ESP_LOGW("find", "the searches couldn't be written down");
 }
 static void keep(void)
 {
     s.keep = 0;
     if (!s.read) return;
     char *b = malloc(KEPT_TEXT);
-    FILE *f = b ? fopen(KEPT ".new", "wb") : NULL;
-    if (!f) { free(b); return; }
-    bool ok = true;
-    for (int i = 0; ok && i < s.olds; i++) ok = keep_one(f, &s.old[i], s.old[i].y, b);
+    text_t f = { .b = malloc(KEPT_TEXT), .cap = KEPT_TEXT };
+    if (!b || !f.b) { free(b); free(f.b); return; }
+    for (int i = 0; i < s.olds; i++) keep_one(&f, &s.old[i], s.old[i].y, b);
     air_view_t air;
     if (air_on()) air = air_left();
-    ok = ok && keep_one(f, air_on() ? &(search_t){ .air = &air } : &s.now, s.now.y ? s.now.y : lv_obj_get_scroll_y(s.box), b);
-    ok = fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
-    ok = fclose(f) == 0 && ok;
+    keep_one(&f, air_on() ? &(search_t){ .air = &air } : &s.now, s.now.y ? s.now.y : lv_obj_get_scroll_y(s.box), b);
     free(b);
-    if (ok) { remove(KEPT); ok = rename(KEPT ".new", KEPT) == 0; }
-    if (!ok) ESP_LOGW("find", "the searches couldn't be written down");
+    if (f.bad) free(f.b); else if (!lines_do(keep_work, f.b)) { free(f.b); s.keep = KEEP_SOON; }
 }
 static void kept_song(search_t *q, uint64_t key, uint64_t song, int what, int is)
 {
-    const uint32_t id = song ? library_of_file(song) : LIB_NONE;
-    if (song && id == LIB_NONE) return;
+    const uint32_t id = song ? (uint32_t)(song - 1) : LIB_NONE;
     flip_t *more = realloc(q->flip, (q->flips + 1) * sizeof *more);
     if (!more) return;
     q->flip = more;
     more[q->flips++] = (flip_t){ key, id, (uint8_t)what, (uint8_t)is };
 }
-static void kept_read(void)                                  /* once, when the screen is first shown: the card wasn't there yet when it was made */
+static _Atomic(char *) s_kept;                               /* what was in the file; "": nothing */
+static void kept_work(void *arg)                             /* on that task */
 {
-    s.read = true;
+    (void)arg;
     char *l = malloc(KEPT_TEXT + 40);
-    FILE *f = l ? fopen(KEPT, "rb") : NULL;
-    if (l && !f) f = fopen(KEPT ".new", "rb");               /* the power went between the two */
+    text_t t = { .b = calloc(1, KEPT_TEXT), .cap = KEPT_TEXT };
+    FILE *f = l && t.b ? fopen(KEPT, "rb") : NULL;
+    if (l && t.b && !f) f = fopen(KEPT ".new", "rb");        /* the power went between the two */
+    if (!t.b) t.bad = true;
+    while (f && fgets(l, KEPT_TEXT + 40, f)) {
+        unsigned long long key, song;
+        int a, c;
+        if (sscanf(l, "F\t%llx\t%llx\t%d\t%d", &key, &song, &a, &c) != 4 || !song) { text_add(&t, "%s", l); continue; }
+        const uint32_t id = library_of_file(song);
+        if (id != LIB_NONE) text_add(&t, "F\t%llx\t%llx\t%d\t%d\n", key, id + 1ull, a, c);
+    }
+    if (f) fclose(f);
+    free(l);
+    if (t.bad) { free(t.b); t.b = strdup(""); }
+    free(atomic_exchange(&s_kept, t.b));
+}
+/* Once, when the screen is first shown: the card wasn't there yet when it was made. False: it is still being read */
+static bool kept_take(void)
+{
+    char *text = atomic_exchange(&s_kept, NULL);
+    if (!text) return false;
+    s.read = true;
+    s.reads = false;
     search_t q = { 0 };
     bool any = false, whole = true;
-    while (f && fgets(l, KEPT_TEXT + 40, f)) {
-        char *nl = strchr(l, '\n');
-        if (!nl) break;
-        *nl = 0;
+    for (char *l = text, *to; *l; l = to) {
+        to = strchr(l, '\n');
+        if (!to) break;
+        *to++ = 0;
         unsigned long long key, song;
         int a, c, at = 0;
         if (sscanf(l, "S\t%d\t%d%n", &a, &c, &at) == 2 && l[at] == '\t') {
@@ -858,9 +967,8 @@ static void kept_read(void)                                  /* once, when the s
             any = true;
         } else if (whole && q.n && sscanf(l, "F\t%llx\t%llx\t%d\t%d", &key, &song, &a, &c) == 4) kept_song(&q, key, song, a, c);
     }
-    if (f) fclose(f);
-    free(l);
-    if (!any) return;
+    free(text);
+    if (!any) return true;
     search_free(&s.now);
     air_view_t *air = q.air;
     q.air = NULL;
@@ -869,6 +977,7 @@ static void kept_read(void)                                  /* once, when the s
     if (air) air_go(air);
     free(air);
     s.keep = 0;
+    return true;
 }
 static bool search_same(const search_t *a, const search_t *b)
 {
@@ -970,6 +1079,26 @@ static void alike(find_term_t v)                             /* what sounds like
     t[0] = v;
     for (int i = 0; i < s.now.n && n < FIND_TERMS; i++) if (!s.now.t[i].text && divides(s.now.t[i].kind) && finder_copy(&t[n], &s.now.t[i])) n++;
     search(t, n, 0);
+}
+
+/* What sounds like a song, or like a part of it (-1: all of it): its title is asked for first, on the card */
+typedef struct { uint32_t song; int part; bool ok; find_term_t t; } like_t;
+static _Atomic(like_t *) s_like;
+static void like_free(like_t *l) { if (l && l->ok) finder_drop(&l->t, 1); free(l); }
+static void like_work(void *arg) { like_t *l = arg; l->ok = finder_like(&l->t, l->song, l->part); like_free(atomic_exchange(&s_like, l)); }
+static void like_take(void)
+{
+    like_t *l = atomic_exchange(&s_like, NULL);
+    if (l && l->ok) { alike(l->t); l->ok = false; }          /* the term is the search's now */
+    like_free(l);
+}
+static void alike_song(uint32_t song, int part)
+{
+    like_t *l = calloc(1, sizeof *l);
+    if (!l) return;
+    l->song = song;
+    l->part = part;
+    if (lines_do(like_work, l)) like_take(); else free(l);
 }
 
 /* ---- playing ---- */
@@ -1221,7 +1350,7 @@ static void on_like(lv_event_t *e)
 {
     const row_t *r = row_of(e);
     find_term_t t;
-    if (r && (r->is.kind == I_SONG ? finder_like(&t, r->id, -1) : finder_near(&t, &r->is.g->term))) alike(t);
+    if (r && r->is.kind == I_SONG) alike_song(r->id, -1); else if (r && finder_near(&t, &r->is.g->term)) alike(t);
 }
 static bool of_song(uint32_t id, find_kind_t k, find_term_t *out)      /* its artist or its album, as a term with nobody else's */
 {
@@ -1381,20 +1510,19 @@ static int32_t make_head(row_t *r, int x, int w)
     const int right = folds ? 74 : 50, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 4, w - 58 - 48, HEAD_H - 8, !g->top ? on_open : folds ? on_fold : on_edit);
     if (g->top && !g->every) for (int i = 0; i < 5; i++) lv_obj_add_event_cb(n, on_hold, (lv_event_code_t[]){ LV_EVENT_PRESSED, LV_EVENT_LONG_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST }[i], NULL);
-    if (g->every) snprintf(b, sizeof b, "Songs"); else if (file) library_title(g->song, b); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
+    line_t *k = file ? malloc(sizeof *k) : NULL;
+    if (k && !lines_get(g->song, k)) r->late = true;
+    if (g->every) snprintf(b, sizeof b, "Songs"); else if (file) snprintf(b, sizeof b, "%s", k ? k->title : ""); else if (kind && !FIND_ORDERS(g->term.kind)) snprintf(b, sizeof b, "%s", many_of(g->term.kind)); else finder_name(&g->term, b, sizeof b);
+    free(k);
     char t[600], says[600];
     ui_text(t, sizeof t, b);
-    const int at = g->top && !g->every ? 28 : 2, in = file || g->every ? 2 : at + 26, mid = 5 + lv_font_get_line_height(F20) / 2;      /* the icon of its kind is before the name, and before that one the funnel of a filter */
-    if (at > 2) { lv_obj_t *o = up_funnel(n); lv_obj_update_layout(o); lv_obj_align(o, LV_ALIGN_TOP_LEFT, 2, mid - lv_obj_get_height(o) / 2); }
-    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, g->term.text, C_AMBER), at, mid - ui_icons[0].header.h / 2);
-    up_text(n, in, 5, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     const char *by = g->term.kind == FK_ALBUM && exact(&g->term) ? strchr(g->term.text, FIND_BY) : NULL;
     if (by == g->term.text) by = NULL;                       /* songs of no album are nobody's */
     if (by) snprintf(says, sizeof says, "%s", by + 1);
     else if (file) snprintf(says, sizeof says, "%s", library_text(g->song, LIB_ARTIST));
     else if (g->every && !everything()) snprintf(says, sizeof says, "The songs that fit");
     else if (g->every) {
-        const uint64_t min = library_ms() / 60000;
+        const uint64_t min = all_of().ms / 60000;
         const unsigned h = (unsigned)(min / 60);
         s.hours = min != 0;
         if (!min) snprintf(says, sizeof says, "All your songs");
@@ -1405,12 +1533,17 @@ static int32_t make_head(row_t *r, int x, int w)
     else finder_says(&g->term, says, sizeof says);
     for (char *c = says; *c; c++) if (*c == '\n') *c = ' ';
     const bool means = !by && !file && *says;
-    char line[660], many[40] = "";
-    if (!g->top && g->of > g->songs) snprintf(many, sizeof many, "%u of %u songs", (unsigned)g->songs, (unsigned)g->of);      /* the others are in gray */
-    else if (!g->top) snprintf(many, sizeof many, "%u %s", (unsigned)g->songs, g->term.kind == FK_COPY ? "files" : g->songs == 1 ? "song" : "songs");
-    snprintf(line, sizeof line, "%s%s%s", means ? many : says, *many && *says ? "  -  " : "", means ? says : many);       /* a long sentence may end in dots: all of it is under the i */
+    char line[660], many[40] = "";                           /* only where it explains something: why some songs of an album are gray, and why a song is here twice */
+    if (!g->top && g->of > g->songs) snprintf(many, sizeof many, "%u of %u songs", (unsigned)g->songs, (unsigned)g->of);
+    else if (file) snprintf(many, sizeof many, "%u files", (unsigned)g->songs);
+    snprintf(line, sizeof line, "%s%s%s", says, *many && *says ? "  -  " : "", many);       /* a long sentence may end in dots: all of it is under the i */
+    const int top = *line ? 5 : 16;                          /* a name alone stands in the middle */
+    const int at = g->top && !g->every ? 28 : 2, in = file || g->every ? 2 : at + 26, mid = top + lv_font_get_line_height(F20) / 2;      /* the icon of its kind is before the name, and before that one the funnel of a filter */
+    if (at > 2) { lv_obj_t *o = up_funnel(n); lv_obj_update_layout(o); lv_obj_align(o, LV_ALIGN_TOP_LEFT, 2, mid - lv_obj_get_height(o) / 2); }
+    if (in > 2) lv_obj_set_pos(kind_icon(n, g->term.kind, g->term.text, C_AMBER), at, mid - ui_icons[0].header.h / 2);
+    up_text(n, in, top, tw - 2 - in, F20, g->top && !kind ? C_AMBER : C_TEXT, t);
     ui_text(t, sizeof t, line);
-    up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
+    if (*line) up_text(n, 2, 33, tw - 4, F14, C_MUTED, t);
     if (folds) up_text(r->o, w - 70, 24, 0, F14, open ? C_AMBER : C_MUTED, open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);      /* a tap on it opens it */
     if (!file && !g->every) ui_details_button(r->o, w - 46, 10, 44, 44, g->info ? C_AMBER : C_MUTED, on_info_i, NULL);
     if (!g->info) return HEAD_H;
@@ -1465,10 +1598,54 @@ static void boxes(row_t *r, lv_obj_t *in, const drop_t *d, bool out, int w)     
     }
 }
 static bool away(uint32_t id) { return library_lent(id) && !decks_reach(id); }       /* another deck has it, and that isn't here now */
+static void show_pos(void);
+static void near_long(void)                                  /* how long the song is that is heard in the room: known at once, or when words_come */
+{
+    line_t *t = malloc(sizeof *t);
+    s.dur = t && lines_get(s.song, t) ? t->duration_ms : 0;
+    free(t);
+}
+/* The two lines of a song. What is on the card of it may come later: words_come */
+static void song_words(row_t *r)
+{
+    const group_t *g = r->is.g;
+    const bool files = g->term.kind == FK_COPY, album = !g->top && g->term.kind == FK_ALBUM && g != &s.root;
+    bool cover = true;
+    for (int i = 0; i < s.nby; i++) cover &= s.by[i] != FK_ALBUM;
+    const char *name = library_text(r->id, LIB_ALBUM);
+    char t[LIB_TITLE_MAX + 200], b[LIB_PATH_MAX + 60] = "";
+    line_t *k = malloc(sizeof *k);
+    if (!k) return;
+    r->late = !lines_get(r->id, k);
+    if (album && k->track_no) snprintf(b, sizeof b, "%u  ", (unsigned)k->track_no);
+    snprintf(b + strlen(b), sizeof b - strlen(b), "%s", k->title);
+    ui_text(t, sizeof t, b);
+    ui_label(r->name, t);
+    if (files && *k->path) snprintf(b, sizeof b, "%s%s  -  %s", up_sign(r->id), finder_format(k->format), finder_path(k->path, TD_ROOT));      /* which of them it is */
+    else snprintf(b, sizeof b, "%s%s", up_sign(r->id), library_text(r->id, LIB_ARTIST));
+    if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
+    ui_text(t, sizeof t, b);
+    ui_label(r->sub, t);
+    free(k);
+}
+static void words_come(void)
+{
+    const uint32_t gen = lines_generation();
+    if (gen == s.line_gen) return;
+    s.line_gen = gen;
+    for (int i = 0; i < ROWS; i++) {
+        row_t *r = &s.row[i];
+        if (!r->used || !r->late) continue;
+        const drop_t *d = r->is.kind == I_SONG ? drop_at(r->is.g, r->is.i) : NULL;
+        if (r->is.kind != I_SONG || (d && d->show == S_INFO)) r->redo = s.dirty = true; else song_words(r);
+    }
+    decks_seen();
+    if (s.near && !s.dur) { near_long(); show_pos(); }
+}
 static int32_t make_song(row_t *r, int x, int w)
 {
     group_t *g = r->is.g;
-    const bool out = g->id[r->is.i] & FIND_OUT, files = g->term.kind == FK_COPY, album = !g->top && g->term.kind == FK_ALBUM && g != &s.root;
+    const bool out = g->id[r->is.i] & FIND_OUT, album = !g->top && g->term.kind == FK_ALBUM && g != &s.root;
     r->id = g->id[r->is.i] & ~FIND_OUT;
     const drop_t *d = drop_at(g, r->is.i);
     const uint8_t show = d ? d->show : S_NONE;
@@ -1484,25 +1661,17 @@ static int32_t make_song(row_t *r, int x, int w)
     const bool far = r->far = away(r->id);
     const int right = 52, tw = w - 60 - right;
     lv_obj_t *n = touch(r->o, 58, 2, tw, ROW_H - 8, on_play);
-    char t[LIB_TITLE_MAX + 200], b[LIB_TITLE_MAX + 260];
-    lib_track_t *k = album || files ? malloc(sizeof *k) : NULL;
-    const bool known = k && library_get(r->id, k);
-    if (known && album && k->track_no) snprintf(b, sizeof b, "%u  ", (unsigned)k->track_no); else *b = 0;
-    library_title(r->id, t);
-    snprintf(b + strlen(b), sizeof b - strlen(b), "%s", t);
-    ui_text(t, sizeof t, b);
-    up_text(n, 2, 3, tw - 4, F20, out ? C_MUTED /* only that: of a deck that isn't here, the sign says so */ : filtered ? C_AMBER : C_TEXT, t);
-    if (known && files) snprintf(b, sizeof b, "%s%s  -  %s", up_sign(r->id), finder_format(k->format), finder_path(k->path, TD_ROOT));      /* which of them it is */
-    else snprintf(b, sizeof b, "%s%s", up_sign(r->id), library_text(r->id, LIB_ARTIST));
-    if (cover && !files && *name) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  %s", name);
-    ui_text(t, sizeof t, b);
-    up_text(n, 2, 29, tw - 4, F14, C_MUTED, t);
+    char b[LIB_TITLE_MAX + 260];
+    r->name = up_text(n, 2, 3, tw - 4, F20, out ? C_MUTED /* only that: of a deck that isn't here, the sign says so */ : filtered ? C_AMBER : C_TEXT, "");
+    r->sub = up_text(n, 2, 29, tw - 4, F14, C_MUTED, "");
+    song_words(r);
     ui_details_button(r->o, w - 46, 6, 44, 42, show == S_INFO ? C_AMBER : C_MUTED, on_info_i, NULL);
-    if (show != S_INFO) { free(k); return ROW_H; }
+    if (show != S_INFO) return ROW_H;
     lv_obj_t *f = flex(r->o, 12, ROW_H - 2, w - 24, 8);
     const bool pictured = big_cover(f, r->cover);
-    if (!k) k = malloc(sizeof *k);
-    if (k && library_get(r->id, k)) {
+    line_t *k = malloc(sizeof *k);
+    if (k) {
+        lines_get(r->id, k);                                 /* the length may come later: then this is made again */
         int m = snprintf(b, sizeof b, "%s", finder_format(k->format));
         if (k->duration_ms) { m += snprintf(b + m, sizeof b - (size_t)m, "  -  Length: "); ui_clock(b + m, sizeof b - (size_t)m, k->duration_ms); }
         if (far) snprintf(b + strlen(b), sizeof b - strlen(b), "  -  The deck that has it isn't here");
@@ -2467,8 +2636,11 @@ static void on_save(lv_event_t *e)
 {
     (void)e;
     char t[FILTERS_TEXT];
-    if (set_write(t) && filters_save(t)) for (int i = 0; i < s.sets; i++) if (set_same(s.set[i], t) && strcmp(s.set[i], t)) filters_drop(s.set[i]);        /* the same, opened otherwise: this one takes its place */
-    shelf_read();
+    text_t w = { .b = malloc(KEPT_TEXT), .cap = KEPT_TEXT };
+    if (!w.b || !set_write(t)) { free(w.b); return; }
+    text_add(&w, "+%s\n", t);
+    for (int i = 0; i < s.sets; i++) if (set_same(s.set[i], t) && strcmp(s.set[i], t)) text_add(&w, "-%s\n", s.set[i]);        /* the same, opened otherwise: this one takes its place */
+    if (w.bad) free(w.b); else shelf_read(w.b);
     s.rebar = true;
 }
 static void on_saved(lv_event_t *e)
@@ -2577,7 +2749,13 @@ static void bar(void);
 static void on_forget(lv_event_t *e)
 {
     const int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (i >= 0 && i < s.sets) { filters_drop(s.set[i]); shelf_read(); bar(); }
+    if (i >= 0 && i < s.sets) {
+        char *w = malloc(FILTERS_TEXT + 2);
+        if (w) snprintf(w, FILTERS_TEXT + 2, "-%s", s.set[i]);
+        if (i < --s.sets) memmove(s.set[i], s.set[i + 1], (size_t)(s.sets - i) * sizeof *s.set);      /* gone at once, wherever the card is */
+        if (w) shelf_read(w);
+        bar();
+    }
     on_shelf(NULL);                                          /* the others, if there are any */
 }
 static void on_old(lv_event_t *e)
@@ -2660,7 +2838,7 @@ static void ear_says(void)
     }
     if (!timed) {                                            /* its length isn't known at once after a start */
         char b[80];
-        const unsigned h = (unsigned)(library_ms() / 3600000);
+        const unsigned h = (unsigned)(all_of().ms / 3600000);
         timed = h != 0;
         if (h >= 48) snprintf(b, sizeof b, "Searching %u days of audio...", h / 24);
         else if (h > 1) snprintf(b, sizeof b, "Searching %u hours of audio...", h);
@@ -2901,9 +3079,8 @@ static void on_mode(lv_event_t *e)                           /* in order, shuffl
 static void on_letter(lv_event_t *e)                         /* songs with a part that sounds like the one that plays */
 {
     (void)e;
-    find_term_t t;
     const int k = s.part_of == s.song ? part_at(s.part, s.parts, s.pos) : -1;
-    if (k >= 0 && finder_like(&t, s.song, k)) alike(t);
+    if (k >= 0) alike_song(s.song, k);
 }
 static void letter(void)
 {
@@ -3010,7 +3187,7 @@ static void ask_next(void)
 {
     find_term_t t[TERMS + 1];
     int n;
-    if (s.busy || s_takes || s_rest) return;
+    if (s.busy || s.reads || s_takes || s_rest) return;
     if (s.play.on) {
         ask(J_PLAY, s.play.t, s.play.n);
         s.job.mine = s.play.mine; s.job.mines = s.play.mines; s.job.first = s.play.first; s.job.ms = s.play.ms; s.job.only = s.play.only;
@@ -3258,6 +3435,7 @@ static void forget(group_t *g, uint32_t id)
 }
 static void near_goes_on(void);
 static void take_in(void);
+static void opened(void);
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
@@ -3281,12 +3459,18 @@ static void on_timer(lv_timer_t *t)
     }
     const bool here = lv_screen_active() == s.scr;
     if (s.keep && (!--s.keep || !here)) keep();
+    if (s.reads && kept_take()) opened();
+    shelf_take();
+    like_take();
+    words_come();
     if (s.active && !here && !ui_find_follows && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need. Not on a phone */
     if (here) { s.active = true; s.away = 0; }
     if (here) {
+        const bool waits = disk_waits();
+        if (waits == lv_obj_is_hidden(s.disk)) lv_obj_set_hidden(s.disk, !waits);
         ear_look();
         ear_says();
-        if (!s.hours && library_ms()) { s.hours = true; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_HEAD && s.row[i].is.g->every) s.row[i].redo = s.dirty = true; }
+        if (!s.hours && all_of().ms) { s.hours = true; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_HEAD && s.row[i].is.g->every) s.row[i].redo = s.dirty = true; }
         near_goes_on();
         take_in();
         bury();
@@ -3390,14 +3574,12 @@ void ui_find_heard(const char *title, uint32_t id)
     if (!s.scr) return;
     if (!title) { if (s.near) { s.ended = true; s.placed = false; show_pos(); } return; }           /* it stays until another one is heard, or something plays */
     if (!s.near) { s.own.song = s.song; s.own.pos = s.pos; s.own.dur = s.dur; }
-    lib_track_t *t = malloc(sizeof *t);
-    s.dur = t && library_get(id, t) ? t->duration_ms : 0;
-    free(t);
     s.near = true;
     wiggle();
     s.placed = s.ended = false;
     s.may.n = 0;
     s.song = id;
+    near_long();
     s.pos = 0;
     s.by_hand = false;
     s.hunt = true;
@@ -3407,7 +3589,8 @@ void ui_find_heard(const char *title, uint32_t id)
 }
 void ui_find_heard_places(const uint32_t *ms, int n, uint32_t heard_ms)
 {
-    if (!s.scr || !s.near || s.ended || s.placed) return;
+    if (!s.scr || !s.near || s.ended) return;
+    s.placed = false;                                        /* it may have been, at a place that was wrong */
     s.may.n = n < TD_PLACES ? n : TD_PLACES;
     memcpy(s.may.ms, ms, (size_t)s.may.n * sizeof *ms);
     s.may.heard = heard_ms;
@@ -3483,7 +3666,7 @@ static void take_in(void)
 {
     for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) if (lv_indev_get_state(i) == LV_INDEV_STATE_PRESSED) { s.in_front = 0; return; }
     if (s.in_front && lv_tick_elaps(s.in_front) > BACK_MS) s.in_front = 0;
-    if (!s.news || s.busy || s.moving || air_on()) return;
+    if (!s.news || s.busy || s.moving || s.now.y || air_on()) return;            /* now.y: it is still on its way to its place after the last time, and would lose it */
     const int32_t y = lv_obj_get_scroll_y(s.box);
     if (!s.in_front && !s.decked && y >= HEAD_H) return;
     s.news = s.decked = false;
@@ -3507,24 +3690,35 @@ void ui_find_library_changed(void)
 {
     s.stale = true;
     s.changed = lv_tick_get() | 1;
-    const uint32_t decks = library_decks();
-    /* a heading for each device: a new one is there at once, wherever one is in the list and on whatever it is shown. That is rare, and the list keeps its place */
-    if (decks != s.decks) for (int i = 0; i < s.now.n; i++) s.decked |= s.now.t[i].kind == FK_DECK && !s.now.t[i].text;
-    s.decks = decks;
+    lines_changed();
+    decks_seen();
     s.news = ui_find_follows || s.decked;
     if (s.newest && lv_tick_elaps(s.newest) < 30000 && s.active && by_newest() && lv_obj_get_scroll_y(s.box) < HEAD_H) { begin(); return; }
     if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
 }
+/* After a change, and again when it was counted (words_come) */
+static void decks_seen(void)
+{
+    const uint32_t decks = all_of().decks;
+    /* a heading for each device: a new one is there at once, wherever one is in the list and on whatever it is shown. That is rare, and the list keeps its place */
+    if (decks != s.decks) for (int i = 0; i < s.now.n; i++) s.decked |= s.now.t[i].kind == FK_DECK && !s.now.t[i].text;
+    s.decks = decks;
+    s.news |= s.decked;
+}
 
+static void opened(void)                                     /* what is to be shown is known */
+{
+    if (s.stale || s.news) { s.news = s.decked = false; again_here(); }
+    else redo_all();
+}
 void ui_find_open(void)
 {
     s.active = true;
     s.away = 0;
-    shelf_read();                                            /* another device may have saved one */
+    shelf_read(NULL);                                        /* another device may have saved one */
     s.rebar = true;
-    if (!s.read) kept_read();
-    if (s.stale || s.news) { s.news = s.decked = false; again_here(); }
-    else redo_all();
+    if (!s.read && !s.reads) { s.reads = lines_do(kept_work, NULL); s.read = !s.reads; }
+    if (!s.reads || kept_take()) opened();
     ui_find_modes();
 }
 
@@ -3565,6 +3759,7 @@ void ui_find_note(const char *msg)
 
 lv_obj_t *ui_find_create(void)
 {
+    lines_init();
     s.song = s.part_of = LIB_NONE;
     s.old = calloc(EARLIER, sizeof *s.old);
     s.px = heap_caps_malloc((ROWS + 4) * PIC * sizeof *s.px, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -3647,6 +3842,13 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_hidden(s.words_b, true);
     s.title = up_text(b, 168, 7, FW - PLAY_END - 168, F14, C_TEXT, "");
     s.who = up_text(b, 168, 28, FW - PLAY_END - 168, F14, C_MUTED, "");
+    s.disk = up_box(b, FW - PLAY_END - 24, 4, 24, 22, C_BAR, 0);             /* like the light of a disk: the card takes its time with an answer */
+    lv_obj_t *drive = up_box(s.disk, 4, 5, 18, 13, C_BAR, 3);              /* a drive from the front, with its light: LVGL's sign for one is a tray for letters */
+    lv_obj_set_style_border_width(drive, 2, 0);
+    lv_obj_set_style_border_color(drive, C_AMBER, 0);
+    up_box(s.disk, 8, 12, 6, 2, C_AMBER, 0);
+    up_box(s.disk, 16, 11, 3, 3, C_AMBER, 1);
+    lv_obj_set_hidden(s.disk, true);
     static lv_anim_t crawl;                                  /* what is too long goes by, and stands still for a while at its beginning */
     lv_anim_init(&crawl);
     lv_anim_set_delay(&crawl, 2000);
@@ -3669,7 +3871,7 @@ lv_obj_t *ui_find_create(void)
     s.mode_s = up_text(m, 11, 13, 0, F14, C_LINE, LV_SYMBOL_SHUFFLE);
     s.mode_r = up_text(m, 42, 13, 0, F14, C_LINE, LV_SYMBOL_LOOP);
     ui_find_modes();
-    shelf_read();
+    shelf_read(NULL);
     begin();
     lv_timer_create(on_timer, 50, NULL);
     s_soon = lv_timer_create(on_soon, 10, NULL);

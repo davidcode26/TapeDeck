@@ -3,6 +3,7 @@
 #include "board/usb_stick.h"
 #include <stdatomic.h>
 #include <stddef.h>
+#include <string.h>
 #include "audio/usb_client.h"
 #include "app/app_events.h"
 #include "app/disk.h"
@@ -66,6 +67,14 @@ static bool once_more(void *dev, esp_err_t e, int *tries, int64_t *since)
     return false;
 }
 void usb_stick_stalls(uint32_t *n, uint32_t *ms, uint32_t *lost) { *n = s_stalls; *ms = s_stall_ms; *lost = s_lost; }
+/* A good stick needs a thousandth of a second. Where it needs half a second and more, again and again, it has trouble with itself: always the same places, or any? */
+static void slow(uint32_t ms, uint32_t sector, uint32_t n, bool write)
+{
+    if (ms < 120) return;
+    char what[72];
+    disk_what(what, sizeof what);
+    ESP_LOGW(TAG, "slow: %u ms to %s %u sectors at %u, for \"%s\": %s", (unsigned)ms, write ? "write" : "read", (unsigned)n, (unsigned)sector, pcTaskGetName(NULL), what);
+}
 #define IN_PIECES(real, write) \
     const uint32_t most = size && size <= STICK_MOST ? STICK_MOST / size : 1; \
     esp_err_t e = ESP_OK; \
@@ -73,16 +82,52 @@ void usb_stick_stalls(uint32_t *n, uint32_t *ms, uint32_t *lost) { *n = s_stalls
     int64_t since = 0; \
     for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) { \
         k = n < most ? n : most; \
-        const int64_t from = esp_timer_get_time(); \
-        do e = real(dev, data, sector, k, size); while (once_more(dev, e, &tries, &since)); \
+        const int64_t from = (int64_t)disk_asks(); \
+        do e = s_gone ? ESP_ERR_INVALID_STATE : real(dev, data, sector, k, size); while (once_more(dev, e, &tries, &since)); \
         disk_did((uint64_t)from, write, k * size); \
+        slow((uint32_t)((esp_timer_get_time() - from) / 1000), sector, k, write); \
         if (e == ESP_OK) tries = 0; \
     } \
     return e;
 esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10, false) }
 esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10, true) }
 
+/* Would the stick take the notice that sectors are free again (SCSI's UNMAP)? The driver has none: what FatFs says of files that were removed never
+ * reaches the stick, which goes on keeping what was in them. Only asked and written into the log, before anybody reads from it. A stick that doesn't know a
+ * question may say nothing any more until it begins anew; so not after a restart of the deck's own, which is what comes of a stick that stays silent:
+ * that can't go round and round */
+typedef struct __attribute__((packed)) { uint32_t signature, tag, bytes; uint8_t flags, lun, length, cmd[16]; } ask_t;      /* the driver's own are private */
+esp_err_t bot_execute_command(void *dev, void *ask, void *data, size_t size);
+static bool ask(void *dev, const uint8_t cmd[16], uint8_t length, uint8_t *to, size_t size)
+{
+    static uint32_t tag = 0x54440000;
+    ask_t a = { .signature = 0x43425355, .tag = ++tag, .bytes = size, .flags = 0x80, .length = length };
+    memcpy(a.cmd, cmd, sizeof a.cmd);
+    memset(to, 0, size);
+    const esp_err_t e = s_gone ? ESP_ERR_INVALID_STATE : bot_execute_command(dev, &a, to, size);
+    if (e != ESP_OK && e != ESP_FAIL && !s_gone) begin_anew(dev);
+    return e == ESP_OK || e == ESP_FAIL;             /* ESP_FAIL: no, or it had less to say than there was room for: what came tells */
+}
+static void ask_unmap(void *dev)
+{
+    const esp_reset_reason_t why = esp_reset_reason();
+    static bool asked;
+    if (asked || why == ESP_RST_SW || why == ESP_RST_PANIC || why == ESP_RST_INT_WDT || why == ESP_RST_TASK_WDT || why == ESP_RST_BROWNOUT) return;
+    asked = true;
+    uint8_t b[64];
+    char pages[3 * 24 + 1] = "";
+    bool listed = false;
+    const bool l = ask(dev, (const uint8_t[16]){ 0x12, 1, 0x00, 0, sizeof b }, 6, b, sizeof b) && b[1] == 0x00 && b[3];
+    for (int i = 0; l && i < b[3] && i < 24; i++) { snprintf(pages + 3 * i, 4, " %02x", b[4 + i]); listed |= b[4 + i] == 0xb2; }
+    uint8_t how = 0;
+    if (listed && ask(dev, (const uint8_t[16]){ 0x12, 1, 0xb2, 0, sizeof b }, 6, b, sizeof b) && b[1] == 0xb2) how = b[5];
+    const bool c = ask(dev, (const uint8_t[16]){ 0x9e, 0x10, [13] = 32 }, 16, b, 32) && (b[8] | b[9] | b[10] | b[11]);      /* the size of a sector is never 0 */
+    ESP_LOGW(TAG, "does it take word of free sectors? %s (pages:%s; UNMAP %s; long capacity: %s)", how & 0x80 ? "YES" : c && b[14] & 0x80 ? "perhaps" : "NO",
+             l ? pages : " none", how & 0x80 ? "yes" : listed ? "no" : "not said", !c ? "no answer" : b[14] & 0x80 ? "sectors can be free" : "sectors are never free");
+}
+
 typedef struct { bool came, dead; uint8_t address; msc_host_device_handle_t dev; } what_t;       /* dead: it is in, and says nothing any more */
+#define STICK_VOLUME 0                   /* FatFs's number for it: there is no other on this board */
 static QueueHandle_t            s_what;
 static SemaphoreHandle_t        s_tried;        /* given each time a stick that came was mounted, or couldn't be */
 static msc_host_device_handle_t s_dev;
@@ -107,12 +152,19 @@ static void on_msc(const msc_host_event_t *e, void *arg)
     xQueueSend(s_what, &w, 0);
 }
 
-static void let_go(void)
+static bool                     s_left;         /* one that was mounted is gone */
+/* Only when nobody is at it any more: others read from it at any moment, and its memory was freed under them, and the file system's locks with it
+ * (the deck crashed). So the file system stays, without a way in (app/gate.h). What is read just now ends by itself: the port is off. False: it didn't */
+static bool let_go(void)
 {
-    if (s_vfs) msc_host_vfs_unregister(s_vfs);
+    if (s_vfs) {
+        s_left = true;
+        s_vfs = NULL;
+        if (!disk_lost(STICK_VOLUME)) { ESP_LOGE(TAG, "somebody is still at it: it can't be let go"); return false; }
+    }
     if (s_dev) msc_host_uninstall_device(s_dev);
-    s_vfs = NULL;
     s_dev = NULL;
+    return true;
 }
 
 void usb_stick_again(void);
@@ -128,20 +180,31 @@ static void stick_task(void *arg)
     (void)arg;
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
         if (s_closed) continue;
-        if (w.dead) {                                /* the port off: then it is gone, and comes back as one that is put in */
-            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); s_gone = true; usb_stick_again(); }
+        if (w.dead) {                                /* the port off: then it is gone. On again when it has been let go, below: not before, the host refuses it */
+            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); s_gone = true; usb_host_lib_set_root_port_power(false); }
             continue;
         }
         if (!w.came) {
             if (w.dev != s_dev) continue;
-            let_go(); s_anew = true; ESP_LOGE(TAG, "the stick is gone: put it back"); td_post(TD_EVT_SD_REMOVED, NULL, 0);
+            s_anew = true;
+            const bool gone = let_go();
+            ESP_LOGE(TAG, "the stick is gone: put it back");
+            td_post(TD_EVT_SD_REMOVED, NULL, 0);
+            if (!gone) continue;
             /* pulled, or it is still in and stopped answering: then the port off and on may bring it back, once */
             if (xQueuePeek(s_what, &w, pdMS_TO_TICKS(3000)) != pdTRUE) usb_stick_again();
             continue;
         }
+        if (s_left) {                                /* as below: it is read at the start. Not again and again without a moment in between */
+            ESP_LOGW(TAG, "a stick is there again: the deck starts anew to read it");
+            const int64_t up = esp_timer_get_time() / 1000;
+            vTaskDelay(pdMS_TO_TICKS(up < 20000 ? 20300 - up : 300));
+            esp_restart();
+        }
         if (s_dev) { ESP_LOGW(TAG, "a second stick: left alone"); continue; }
         const esp_vfs_fat_mount_config_t mount = { .format_if_mount_failed = false, .max_files = s_files, .allocation_unit_size = 16 * 1024 };
         esp_err_t e = msc_host_install_device(w.address, &s_dev);
+        if (e == ESP_OK) ask_unmap(s_dev);
         if (e == ESP_OK) e = msc_host_vfs_register(s_dev, s_root, &mount, &s_vfs);
         if (e != ESP_OK) {
             static int again;                    /* one that answers but can't be read may be read after the port was off: twice at most */
@@ -170,7 +233,6 @@ bool usb_stick_there(void) { return s_vfs != NULL; }
 /* Before every restart but one after a crash (esp_restart calls it): a stick that is cut off in the middle of a transfer may wait for the
  * rest of it, and answer nothing until it is pulled. So whoever is at the file system finishes, nobody comes after them, and the stick
  * sees the port go off, with a moment for what it still has to write down. */
-#define STICK_VOLUME 0                   /* FatFs's number for it: there is no other on this board */
 static void stick_close(void)
 {
     if (!s_vfs || s_closed) return;
@@ -194,11 +256,12 @@ void usb_stick_again(void)
     if (atomic_exchange(&busy, true)) return;
     if (done && esp_timer_get_time() - done < 4000000) { busy = false; return; }
     ESP_LOGW(TAG, "the USB port off and on again");
-    const esp_err_t off = usb_host_lib_set_root_port_power(false);
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    const esp_err_t on = usb_host_lib_set_root_port_power(true);
-    if (off != ESP_OK || on != ESP_OK) ESP_LOGE(TAG, "the port: off %s, on %s", esp_err_to_name(off), esp_err_to_name(on));
-    done = esp_timer_get_time();
+    usb_host_lib_set_root_port_power(false);     /* refused if it is off */
+    /* The host turns the port on only when the stick that was there has been let go, and its own task has seen that */
+    esp_err_t on = ESP_FAIL;
+    for (int i = 0; i < 10 && on != ESP_OK; i++) { vTaskDelay(pdMS_TO_TICKS(i ? 500 : 1000)); on = usb_host_lib_set_root_port_power(true); }
+    if (on != ESP_OK) ESP_LOGE(TAG, "the port stays off: %s", esp_err_to_name(on));
+    if (on == ESP_OK) done = esp_timer_get_time();
     busy = false;
 }
 

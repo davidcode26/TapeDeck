@@ -509,6 +509,7 @@ int main(int argc, char **argv)
     uint64_t mark = library_mark();
     library_played(b, "", "", "", 7000, 3);
     CHECK(library_mark() == mark && library_scan(NULL) == 0 && library_mark() == mark);
+    library_lend_name(0, "deck-1"); library_lend_name(2, "iphone-2"); CHECK(library_mark() == mark); library_lend_name(0, ""); library_lend_name(2, ""); CHECK(library_mark() == mark);      /* what the others are called */
     CHECK(library_label(b, "AAA Rehearsal", "Kitchen", false) && library_find(b) == id && library_count() == 5 && library_named(id));
     CHECK(library_mark() != mark); mark = library_mark();
     CHECK(library_label(b, "AAB Rehearsal", "Kitchen", false) && library_mark() != mark); mark = library_mark();      /* the title alone */
@@ -557,6 +558,32 @@ int main(int argc, char **argv)
         library_shelf_free(&all);
         CHECK(library_shelf(LIB_BY_PLAYS, NULL, 0, &all) && all.n >= 2 && all.ids[0] == two[0]);
         library_shelf_free(&all);
+        /* the same history again: the table isn't written anew. Another play: it is. And more plays than are kept in memory */
+        {
+            char tbl[700], in[700], at[LIB_PATH_MAX];
+            snprintf(tbl, sizeof tbl, "%s/libtest/Tables/heard.tbl", out); snprintf(in, sizeof in, "%s/libtest/Tables/heard.in.tmp", out);
+            struct stat was, is;
+            lib_track_t t;
+            CHECK(stat(tbl, &was) == 0);
+            for (int turn = 0; turn < 3; turn++) {
+                library_unheard();
+                for (k = 0; k < 2; k++) library_played(library_path(two[k], at), "", "", "", 5000 + k, (k ? 2 : 18) + (turn == 1 && !k));
+                CHECK(access(in, F_OK) != 0);
+                library_heard_done();
+                CHECK(stat(tbl, &is) == 0 && (is.st_ino == was.st_ino && is.st_mtime == was.st_mtime) == !turn);
+                was = is;
+                CHECK(library_get(two[0], &t) && t.plays == 18 + (turn == 1));
+            }
+            library_unheard();
+            for (k = 0; k < 20000; k++) library_played(library_path(two[k & 1], at), "", "", "", 5000 + k, 1);
+            CHECK(access(in, F_OK) == 0);
+            library_heard_done();
+            CHECK(access(in, F_OK) != 0 && library_get(two[0], &t) && t.plays == 10000 && library_get(two[1], &t) && t.plays == 10000);
+            library_unheard();
+            for (k = 0; k < 2; k++) library_played(library_path(two[k], at), "", "", "", 5000 + k, k ? 2 : 18);
+            library_heard_done();
+            CHECK(library_get(two[0], &t) && t.plays == 18);
+        }
         int sooner = 0, evenly = 0;
         for (uint32_t seed = 1; seed <= 4000; seed++) for (int often = 0; often < 2; often++) {
             lib_shuffle_t *s = library_shuffle(seed * 2654435761u, often);

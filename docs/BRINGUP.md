@@ -20,7 +20,7 @@ The ear, the making of prints, and fetching a song's lyrics worked here too, and
 | **Internet radio** | Under *FILTER*, *Radio*: stations by location, genre, name or tag, and the most popular ones; the favorites are a heading at the top of all of them. MP3, AAC and AAC+, also in pieces (HLS). Undo list, restart and swiping as for songs |
 | **Outputs** | The board's own speaker, or a Bluetooth speaker, which it calls by itself the next time |
 | **Recording** | From a phone over Bluetooth, each song as it arrives, with title, artist and cover, into `Library/Recorded`. The + beside it in the list of outputs lets a new phone in |
-| **Web page** | The screen in any browser: taps, scrolling, typing. *ADD FILES* and *ADD FOLDER* under it put songs on the stick; *DOWNLOAD* under the i of a song or a heading saves them on the computer |
+| **Web page** | The screen in any browser: taps, scrolling, typing. While a phone's own keyboard is up, only the part above the deck's keyboard is shown. Its Enter is the key with the tick. *ADD FILES* and *ADD FOLDER* under it put songs on the stick; *DOWNLOAD* under the i of a song or a heading saves them on the computer |
 | **Wi-Fi** | Its own open network when it can join none, for the first setup. A name for each deck. BOOT held for 3 s forgets the networks |
 | **Settings** | The Tape Deck group, Wi-Fi, the clock and the time zone. Built, not tried on the board: sharing in a group |
 | **BOOT button, LED** | Play, pause, stop; the LED shows recording and pairing |
@@ -206,9 +206,14 @@ Now, with 1,361 songs and the radio: 10 MB free after the start, 8.4 MB while a 
 
 ### The memory stick
 
+- **Silence of 10 to 40 s, and everything else waiting, too (2027-01-01).** FatFs looks for room from where it found some last. When a file is written anew it sets that back to the file's old place, to use the hole; the next file that is longer than the hole makes it read its table from there on, past all that is stored: some 4,000 reads in one go for 17 GB, with the volume locked. The log said so as soon as it had who waits for whom ("waited 3327 ms for "group": 3638 reads"). `app/disk.c` wraps `f_open` and puts the place back: 3 reads instead of 4,153, with FatFs itself on a made-up stick of 128 GB.
+- The same log lines stay: who waited for the stick for more than 3 s and for whom, and each read or write that took the stick 0.12 s or more, with its sector.
 - FatFs is built with file locking (`CONFIG_FATFS_FS_LOCK`): a file open for writing cannot be opened a second time. The workbench kept `slices.bin` open for writing, so the ear could never open it and reported that no song had a print. Both now open it only for a moment.
 - The stick sometimes does not answer after the board restarts, and sometimes stops under a lot of writing. Why is not known.
-- What the deck does about it (`src/board/usb_stick.c`): a request without an answer is followed by the USB storage standard's own reset, and asked again, up to three times. If that doesn't help, the port is switched off and on (`usb_stick_again()`, console command `stick`), which brings back a stick that is merely confused in about 2 s. One that has truly hung still has to be pulled out. `/mem` counts how often it happened.
+- While one answer of it takes longer than 50 ms, or it is gone, a small drive stands beside what plays (`disk_waits`). The screen itself never reads from it (`src/lib/lines.h`); if it ever does, the log says "the SCREEN waits for the card".
+- **Slow spells.** For half a minute to two minutes single reads take 0.15 to 1.5 s, then all is quick again; the log says when one begins and ends, and what was written before. They come after small writes, but one came 25 s after a start with 5 KB written. Why is not known: the stick tidying up inside, or a weak stick.
+- **The test stick (04e8:6300) can't be told which sectors are free again** (TRIM, for SCSI *UNMAP*). FatFs says so when a file is deleted, but ESP-IDF's driver for sticks has no such command. The board asks the stick after power-on or flashing, and logs `does it take word of free sectors?`; on 2027-01-01 this one said NO. A stick that was full once may therefore go on keeping all of it. It isn't asked after a restart of the deck's own, as a stick may hang on a question it doesn't know.
+- What the deck does about it (`src/board/usb_stick.c`): a request without an answer is followed by the USB storage standard's own reset, and asked again, up to three times. If that doesn't help, the port is switched off and on (`usb_stick_again()`, console command `stick`), which brings back a stick that is merely confused in about 2 s. Before that the lost stick is let go of, and only when nobody reads from it any more: its file system's way in is shut for good (`src/app/gate.h`; it used to be taken away under its readers, and the deck crashed). Songs and lists then end with an error, and when a stick is there again the deck starts anew. One that has truly hung still has to be pulled out. `/mem` counts how often it happened.
 - Before a planned restart (an update, a stick put in) `stick_close` waits until nobody is at the file system, keeps everybody away from it, and switches the port off half a second before. Until 2027-01-01 nothing waited: after an update the stick had hung, maybe cut off in a transfer. A crash, a power cut and flashing over the cable still cut it off.
 - One transfer may be 128 KB less a byte at most. A cover of 150 KB in one piece was refused, and the stick said nothing more until it was pulled. Reads and writes now go in pieces of 64 KB.
 - One suspect is the stick browning out: the socket's 5 V is limited to 0.5 A, and the test stick is a 128 GB one. Not shown yet. A powered hub or a smaller stick would tell.
@@ -405,6 +410,7 @@ On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling
 - Recording from a phone with the saved speaker left on.
 - The larger cover in the song's and album's sheets, the names on the outputs list's rows, the blue lamp on the pairing screens: built, not all seen on the board.
 - Sharing with a Tape Deck group: built, not tried on a board.
+- Another stick, one that was never full: does it have slow spells, too?
 - Why the stick stops answering: watch TP1, try a powered hub or a smaller stick.
 - A song listened to with the 40 ms I2S buffers and minimp3.
 - Typing, and the iPhone keyboard on the web page.

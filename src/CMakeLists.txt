@@ -38,8 +38,10 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_USB_SOUND=1)
 # Nor a greeting while it starts: the screen is plain until the library is there.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE TD_NO_BOOT_SCREEN=1)
 
-# app/disk.c times the card
-target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sdmmc_read_sectors" "-Wl,--wrap=sdmmc_write_sectors" "-Wl,--wrap=ff_mutex_take")
+# app/disk.c times the card, and keeps FatFs from looking for room from the front again
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=sdmmc_read_sectors" "-Wl,--wrap=sdmmc_write_sectors" "-Wl,--wrap=sdmmc_erase_sectors" "-Wl,--wrap=ff_mutex_take" "-Wl,--wrap=f_open" "-Wl,--wrap=f_close" "-Wl,--wrap=f_open_spot" "-Wl,--wrap=f_read" "-Wl,--wrap=f_write" "-Wl,--wrap=f_lseek" "-Wl,--wrap=f_sync")
+# app/power.c: the memory's speed is left alone while the processor's changes
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=mspi_timing_change_speed_mode_cache_safe")
 # play/aac_room.c: loud bass in AAC+ has room in the chip maker's decoder
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=calc_sbr_anafilterbank" "-Wl,--wrap=calc_sbr_synfilterbank")
 # board/usb_stick.c: a read or write of a memory stick goes in pieces of 64 KB

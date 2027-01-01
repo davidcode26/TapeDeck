@@ -17,6 +17,10 @@ int main(void)
     /* its list */
     knows_begin(p, "mac-1"); knows_far(p, "mac-1", "mac-1", FAR(0, 500), true); knows_far(p, "mac-1", "iphone-1", FAR(0, 60), true);
     CHECK(knows_changed(p) && !knows_changed(p) && knows_count(p) == 1 && knows_lacks(p, "mac-1") && knows_waited(p, 0, 0));
+    /* the same list again is nothing to save; a file that it doesn't have any more is */
+    knows_begin(p, "mac-1"); knows_far(p, "mac-1", "mac-1", FAR(0, 500), true); knows_far(p, "mac-1", "iphone-1", FAR(0, 60), true); CHECK(!knows_changed(p));
+    knows_begin(p, "mac-1"); knows_far(p, "mac-1", "mac-1", FAR(0, 500), true); CHECK(knows_changed(p) && !knows_changed(p));
+    knows_far(p, "mac-1", "iphone-1", FAR(0, 60), true); CHECK(knows_changed(p) && !knows_changed(p));
     knows_far(p, "mac-1", "iphone-1", FAR(0, 100), false); CHECK(!knows_lacks(p, "mac-1"));           /* fetched the rest */
     knows_far(p, "mac-1", "iphone-1", FAR(0, 80), false); CHECK(!knows_lacks(p, "mac-1"));            /* old news */
     knows_far(p, "iphone-1", "iphone-1", FAR(1, 5), true); CHECK(knows_lacks(p, "mac-1"));            /* the history was erased: less, and yet new */

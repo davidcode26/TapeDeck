@@ -11,7 +11,8 @@
  * songs sound like (lib/sounds.h) comes last: far more than all the rest, and it goes on where it broke off.
  *
  * Everything is sealed (net/seal.h) with a key made of the group's key and a random number from each side: nobody else can read it,
- * or play it again. Memory: a share_t, SHARE_PIECE and a bit. What the other has is kept on the card while it is gone through.
+ * or play it again. Memory: a share_t, SHARE_PIECE and a bit. What the other has is kept in the share_t while it is gone through, on the card only if it is
+ * longer than SHARE_LIST: devices that only look at each other write nothing.
  * Portable C; the connection comes from outside.
  */
 #include "netkit/seal.h"
@@ -38,12 +39,16 @@ typedef struct {
     void (*told)(int64_t utc, const char *zone);
     const share_knows_t *knows;              /* or NULL */
 } share_io_t;
+#ifndef SHARE_LIST
+#define SHARE_LIST 8192                                        /* some 200 files */
+#endif
 typedef struct {
     share_io_t io;
     uint8_t    key[SEAL_KEY];
     uint64_t   in, out;                                        /* the next piece's number, each way */
     size_t     n;
     uint8_t    buf[SHARE_PIECE + SEAL_MORE + 1];
+    char       list[SHARE_LIST];                               /* only for asking: the other's list */
 } share_t;
 typedef enum { SHARE_OK, SHARE_BROKE_OFF, SHARE_STRANGER, SHARE_CARD } share_end_t;     /* STRANGER: another group, or none of ours */
 typedef struct { uint32_t files, bytes, extras, sounds; bool more; } share_got_t;       /* what was new; extras: covers and lyrics. sounds: bytes of what songs sound like, not in bytes. more: there are more of those, ask again */

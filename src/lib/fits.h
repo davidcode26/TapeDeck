@@ -26,6 +26,7 @@ uint32_t    fits_made(void);                                 /* another number: 
 typedef struct fits_look fits_look_t;
 fits_look_t *fits_look(void);                                /* Waits for fits_init. NULL: no tables yet, or no memory */
 void         fits_look_done(fits_look_t *l);
+uint32_t     fits_look_made(const fits_look_t *l);            /* which big table that is, also after a restart */
 uint32_t    *fits_look_rows(fits_look_t *l, uint32_t *rows);  /* the file of each row; LIB_NONE: gone, or in another row. Once only: free() it */
 /* fn is given the column of each tag, a byte a row (tags.h), one after the other. False: the tables are other ones now: look again */
 bool         fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx);

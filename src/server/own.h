@@ -33,7 +33,9 @@ typedef struct {
 #define OWN_WORDS  "TDlyrics1\n"
 typedef struct { uint64_t file; uint32_t ms; uint16_t blocks, none; } own_slices_t;
 #define OWN_LIST "TDhave02"
+#ifndef OWN_ROWS
 #define OWN_ROWS 1024                        /* at once */
+#endif
 typedef struct { uint32_t age, next, rows; } own_list_t;      /* age: with another one the songs have other numbers. next: to go on from; 0: that was all */
 typedef struct { uint64_t file, song; uint32_t ms, none; } own_row_t;
 

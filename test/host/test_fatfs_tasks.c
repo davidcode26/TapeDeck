@@ -43,6 +43,7 @@ DRESULT ff_disk_write(BYTE d, const BYTE *b, LBA_t s, UINT n)
     atomic_fetch_sub(&s_in_disk, 1);
     return ok ? RES_OK : RES_ERROR;
 }
+static _Atomic unsigned long s_freed;        /* sectors */
 DRESULT ff_disk_ioctl(BYTE d, BYTE cmd, void *buf)
 {
     (void)d;
@@ -50,6 +51,17 @@ DRESULT ff_disk_ioctl(BYTE d, BYTE cmd, void *buf)
     case CTRL_SYNC: return RES_OK;
     case GET_SECTOR_COUNT: *(LBA_t *)buf = s_sectors; return RES_OK;
     case GET_SECTOR_SIZE: *(WORD *)buf = 512; return RES_OK;
+    case CTRL_TRIM: {                        /* what was in them is gone: if one of them still belongs to somebody, that shows */
+        const LBA_t *const rt = buf;
+        static _Thread_local BYTE junk[64 * 512];
+        memset(junk, 0xA5, sizeof junk);
+        for (LBA_t at = rt[0]; at <= rt[1];) {
+            const UINT n = rt[1] - at + 1 < 64 ? (UINT)(rt[1] - at + 1) : 64;
+            if (ff_disk_write(d, junk, at, n) != RES_OK) return RES_ERROR;
+            at += n; s_freed += n;
+        }
+        return RES_OK;
+    }
     default: return RES_PARERR;
     }
 }
@@ -288,6 +300,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < s_recs; i++) { snprintf(p, sizeof p, "/T/Rec/rec %03d.opus", i); verify(p, 1000 + (uint32_t)i, REC); }
     for (uint32_t i = 0; i < SONGS; i++) { snprintf(p, sizeof p, "/T/Lib/Some Artist With A Long Name/song %u.m4a", i); verify(p, i, SONG); }
     CHECK(f_mount(NULL, "0:", 0) == FR_OK);
+    CHECK(s_freed);
+    printf("%lu MB told to be free, and overwritten\n", s_freed / 2048);
     printf("test_fatfs_tasks OK\n");
     return 0;
 }

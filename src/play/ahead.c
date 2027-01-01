@@ -24,14 +24,23 @@ typedef struct ahead {
     uint32_t turn, step;                     /* turn: another one after a jump: what is being read then is for nobody */
     bool     busy, bad;                      /* bad: no more can be read from hi on */
     uint8_t *ring;
+    uint64_t (*have)(void *ctx);             /* it is still coming */
+    void    *ctx;
 } ahead_t;
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  s_more = PTHREAD_COND_INITIALIZER, s_came = PTHREAD_COND_INITIALIZER;
 static ahead_t        *s_files;              /* the song that plays, and the one after it while that is opened */
 static bool            s_runs;
+static _Atomic uint64_t s_at;                /* ahead_at */
 
-static uint32_t room(const ahead_t *a) { return a->hi >= a->size || a->bad ? 0 : ROOM - (uint32_t)(a->hi - a->lo); }
+/* As far as it can be read now. Lost: to the end, where it turns out that there is nothing */
+static uint64_t end_of(const ahead_t *a)
+{
+    const uint64_t n = a->have ? a->have(a->ctx) : a->size;
+    return n < a->size ? n : a->size;
+}
+static uint32_t room(const ahead_t *a) { return a->hi >= end_of(a) || a->bad ? 0 : ROOM - (uint32_t)(a->hi - a->lo); }
 
 static void *work(void *arg)
 {
@@ -41,11 +50,11 @@ static void *work(void *arg)
         ahead_t *a = NULL;                   /* the one that has the least */
         for (ahead_t *x = s_files; x; x = x->next) if (room(x) >= x->step && (!a || x->hi - x->lo < a->hi - a->lo)) a = x;
         if (!a) { pthread_cond_wait(&s_more, &s_lock); continue; }
-        const uint64_t at = a->hi;
+        const uint64_t at = a->hi, end = end_of(a);           /* it only grows */
         const uint32_t turn = a->turn, from = (uint32_t)(at % ROOM);
         uint32_t n = a->step;
         if (n > ROOM - from) n = ROOM - from;
-        if (n > a->size - at) n = (uint32_t)(a->size - at);
+        if (n > end - at) n = (uint32_t)(end - at);
         a->busy = true;
         pthread_mutex_unlock(&s_lock);
         bf_seek(a->f, at);
@@ -90,6 +99,7 @@ static size_t take(void *ctx, uint64_t at, void *b, size_t n)
         at += k;
         if (at > a->lo + BEHIND) a->lo = at - BEHIND;
     }
+    if (a->have) s_at = at;
     if (room(a) >= a->step) pthread_cond_signal(&s_more);
     pthread_mutex_unlock(&s_lock);
     return done;
@@ -114,17 +124,36 @@ static bool begin(void) { return xTaskCreatePinnedToCoreWithCaps(task, "ahead", 
 static bool begin(void) { pthread_t t; if (pthread_create(&t, NULL, work, NULL)) return false; pthread_detach(t); return true; }
 #endif
 
-bf_t *ahead_open(const char *path)
+/* f, read ahead. NULL: no memory for it */
+static bf_t *put(bf_t *f, uint64_t (*have)(void *ctx), void *ctx)
 {
-    static const bf_source_t of = { .read = take, .size = size_of, .close = done_with, .near = true };
-    bf_t *f = bf_open(path, BF_READ), *b = NULL;
-    ahead_t *a = f ? calloc(1, sizeof *a) : NULL;
-    if (!a) return f;
-    *a = (ahead_t){ .f = f, .size = bf_size(f), .step = FIRST, .ring = BIG(ROOM) };
+    const bf_source_t of = { .read = take, .size = size_of, .close = done_with, .near = !have };
+    bf_t *b = NULL;
+    ahead_t *a = calloc(1, sizeof *a);
+    if (!a) return NULL;
+    *a = (ahead_t){ .f = f, .size = bf_size(f), .step = FIRST, .ring = BIG(ROOM), .have = have, .ctx = ctx };
     pthread_mutex_lock(&s_lock);
     if (a->ring && !s_runs) s_runs = begin();
-    if (a->ring && s_runs && (b = bf_from(&of, a))) { a->next = s_files; s_files = a; }
+    if (a->ring && s_runs && (b = bf_from(&of, a))) { a->next = s_files; s_files = a; if (have) s_at = 0; }
     pthread_mutex_unlock(&s_lock);
-    if (!b) { free(a->ring); free(a); return f; }
+    if (!b) { free(a->ring); free(a); }
     return b;
 }
+bf_t *ahead_open(const char *path)
+{
+    bf_t *f = bf_open(path, BF_READ), *b = f ? put(f, NULL, NULL) : NULL;
+    return b ? b : f;
+}
+bf_t *ahead_early(const bf_source_t *of, void *ctx, uint64_t (*have)(void *ctx))
+{
+    bf_t *f = bf_from(of, ctx), *b = f ? put(f, have, ctx) : NULL;
+    if (!b) { if (f) bf_close(f); else of->close(ctx); }
+    return b;
+}
+void ahead_more(void)
+{
+    pthread_mutex_lock(&s_lock);
+    pthread_cond_signal(&s_more);
+    pthread_mutex_unlock(&s_lock);
+}
+uint64_t ahead_at(void) { return s_at; }

@@ -213,6 +213,7 @@ static struct {
     bool     on, have, placed;
     uint32_t song;
     int64_t  first, shift;                  /* when it was named; where it was told to be, less `fed` */
+    int64_t  mark[SLICES_PLACES]; int marks;        /* the places that were told, less `fed` */
 } e;
 
 static bool song_of(uint64_t file, lib_track_t *t)
@@ -241,6 +242,38 @@ static void write_down(bool gone)
     free(t);
 }
 
+/* Until only one place in the song is left: all where it may be, whenever there are others. Then that one, for whoever goes along with it */
+static void tell_where(long best)
+{
+    long at[SLICES_PLACES], heard;
+    bool settled;
+    const int n = slices_find_places(e.f, at, &heard, &settled);
+    if (settled) {
+        e.marks = 0;
+        const int64_t shift = (int64_t)best - e.fed;
+        if (e.placed && llabs(shift - e.shift) <= MOVED) return;
+        const td_nearby_at_t is = { library_of_file(lib.song[e.song].file), (uint32_t)(best > 0 ? best / (SLICES_RATE / 1000) : 0) + mic_late_ms(), e.when };
+        if (is.id == LIB_NONE) return;
+        ESP_LOGI(TAG, "it is %u s into it", (unsigned)(is.ms / 1000));
+        td_post(TD_EVT_NEARBY_AT, &is, sizeof is);
+        e.placed = true;
+        e.shift = shift;
+        return;
+    }
+    bool other = n != e.marks;
+    for (int i = 0; i < n && !other; i++) {
+        other = true;
+        for (int k = 0; k < n && other; k++) other = llabs((int64_t)at[i] - e.fed - e.mark[k]) > MOVED;
+    }
+    if (!other || !n) return;
+    td_nearby_places_t p = { .when = e.when, .heard_ms = (uint32_t)(heard / (SLICES_RATE / 1000)) };
+    for (int i = 0; i < n && p.n < TD_PLACES; i++) p.ms[p.n++] = (uint32_t)(at[i] > 0 ? at[i] / (SLICES_RATE / 1000) : 0) + mic_late_ms();
+    for (int i = 0; i < n; i++) e.mark[i] = (int64_t)at[i] - e.fed;
+    e.marks = n;
+    e.placed = false;
+    ESP_LOGI(TAG, "it may be at %d places in it, the best one %u s into it", n, (unsigned)(p.ms[0] / 1000));
+    td_post(TD_EVT_NEARBY_PLACES, &p, sizeof p);
+}
 static void second(void)
 {
     slices_hit_t hit;
@@ -251,6 +284,7 @@ static void second(void)
             write_down(false);
             e.on = e.have = true;
             e.placed = false;
+            e.marks = 0;
             e.song = hit.song;
             e.first = e.fed;
             lib_track_t *t = malloc(sizeof *t);
@@ -258,11 +292,7 @@ static void second(void)
             free(t);
             ESP_LOGI(TAG, "a song of the library, %ld s into it, after %ld s of listening", hit.at / SLICES_RATE, (long)(e.fed / SLICES_RATE));
         }
-        const int64_t shift = (int64_t)hit.at - e.fed;
-        if (!e.placed || llabs(shift - e.shift) > MOVED) {
-            const td_nearby_at_t at = { library_of_file(lib.song[e.song].file), (uint32_t)(hit.at > 0 ? hit.at / (SLICES_RATE / 1000) : 0) + mic_late_ms(), e.when };
-            if (at.id != LIB_NONE) { td_post(TD_EVT_NEARBY_AT, &at, sizeof at); e.placed = true; e.shift = shift; }
-        }
+        tell_where(hit.at);
         return;
     }
     if (e.on) { e.on = false; write_down(now == SLICES_OFF); show(LIB_NONE); }

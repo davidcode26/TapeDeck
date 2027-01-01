@@ -66,7 +66,7 @@ static volatile int16_t s_x, s_y;
 #define DID 64
 #define QUICK_MS 30000                        /* after a touch the radio stays awake for so long: another one may follow */
 #define DRAWS_MS 66                          /* 15 pictures a second: nobody sees more of them over the Wi-Fi. The finger is looked at more often */
-static struct { int16_t x, y; bool down; uint32_t t; } s_did[DID] IN_PSRAM;
+static struct { int16_t x, y; bool down, paged; uint32_t t; } s_did[DID] IN_PSRAM;
 static unsigned     s_did_in, s_did_out;
 static portMUX_TYPE s_did_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t s_frames;             /* so often the screen was drawn anew: who has that one needs no other */
@@ -79,18 +79,26 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     lv_display_flush_ready(d);
 }
 static void redraw(lv_event_t *e) { (void)e; lvgl_port_task_wake(LVGL_PORT_EVENT_DISPLAY, NULL); }
+static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+/* A page says every 120 ms that its finger still rests. As long as it has said nothing, what it did is on its way, and no time has gone by for the
+ * finger: else each drag over a slow Wi-Fi would begin with a long press. After QUIET_MS the time goes on without it */
+#define QUIET_MS 1500
 static void finger(lv_indev_t *i, lv_indev_data_t *d)
 {
     static int16_t x, y;
-    static bool down;
+    static bool down, paged;
+    static uint32_t at, came;                    /* the last point's time, and when it was taken */
     (void)i;
     taskENTER_CRITICAL(&s_did_lock);
     if (s_did_out != s_did_in) {
         const unsigned k = s_did_out++ % DID;
         x = s_did[k].x; y = s_did[k].y; down = s_did[k].down;
-        d->timestamp = s_did[k].t;
+        d->timestamp = at = s_did[k].t;
+        paged = s_did[k].paged;
+        came = lvgl_ms();
         d->continue_reading = s_did_out != s_did_in;
     }
+    else if (down && paged && lvgl_ms() - came < QUIET_MS) d->timestamp = at;
     taskEXIT_CRITICAL(&s_did_lock);
     d->point.x = x;
     d->point.y = y;
@@ -105,20 +113,19 @@ void headless_turn(bool upright)
     lv_obj_invalidate(lv_display_get_screen_active(s_disp));
 }
 
-static uint32_t lvgl_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 /* ---- the finger ---- */
-static void touch_at(int x, int y, bool down, uint32_t t)
+static void touch_at(int x, int y, bool down, uint32_t t, bool paged)
 {
     s_x = (int16_t)x;
     s_y = (int16_t)y;
     taskENTER_CRITICAL(&s_did_lock);
     if (s_did_in - s_did_out == DID) s_did_in--;            /* full: the newest instead of the one before it */
-    s_did[s_did_in % DID].x = (int16_t)x; s_did[s_did_in % DID].y = (int16_t)y; s_did[s_did_in % DID].down = down; s_did[s_did_in % DID].t = t ? t : 1;
+    s_did[s_did_in % DID].x = (int16_t)x; s_did[s_did_in % DID].y = (int16_t)y; s_did[s_did_in % DID].down = down; s_did[s_did_in % DID].t = t ? t : 1; s_did[s_did_in % DID].paged = paged;
     s_did_in++;
     taskEXIT_CRITICAL(&s_did_lock);
     lvgl_port_task_wake(LVGL_PORT_EVENT_USER, NULL);        /* its timer looks at it: ui_glide counts on that */
 }
-static void touch(int x, int y, bool down) { touch_at(x, y, down, lvgl_ms()); }
+static void touch(int x, int y, bool down) { touch_at(x, y, down, lvgl_ms(), false); }
 static void wait_ms(int ms) { vTaskDelay(pdMS_TO_TICKS(ms < 1 ? 1 : ms)); }
 static void swipe(int x1, int y1, int x2, int y2, int ms)
 {
@@ -322,57 +329,67 @@ static const char k_page[] =
 "body{display:flex;flex-direction:column;align-items:center}"
 /* as large as the screen of 4.3 inches is in the hand: 233 of its points are an inch. How many of the page's points an inch has, the
  * browser doesn't say: 127 on a MacBook's own screen */
-"canvas{flex:none;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}"
+"#w{flex:none;overflow:hidden}canvas{display:block;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}"
 "#k{flex:none;padding:6px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center}"
 "button{background:#222;color:#f5a623;border:1px solid #f5a623;border-radius:4px;padding:6px 10px;font:inherit}"
 "#no{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center}#no[hidden]{display:none}#re{font-size:20px;padding:16px 28px}"
 "#u,#ub{flex-basis:100%;text-align:center}#u:empty{display:none}#ub{accent-color:#f5a623;height:8px;max-width:480px}</style>"
-"<canvas id=c width=480 height=800></canvas><div id=no hidden><button id=re>REFRESH</button></div>"
+"<div id=w><canvas id=c width=480 height=800></canvas></div><div id=no hidden><button id=re>REFRESH</button></div>"
 /* a line nobody sees: a phone shows its keyboard only for one of these, and only when a finger has just touched the page */
-"<input id=t autocapitalize=off autocomplete=off autocorrect=off spellcheck=false style='position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px'>"
+"<input id=t enterkeyhint=go autocapitalize=off autocomplete=off autocorrect=off spellcheck=false style='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px'>"
 "<div id=k><span id=pb style='display:none'><button id=po>OPEN IN BROWSER</button> or type tapedeck-" DIGITS ".local there</span><span id=s>connecting</span> <button id=kb style='display:none'>KEYBOARD</button> <button id=af>ADD FILES</button><button id=ad>ADD FOLDER</button><span id=u></span><progress id=ub max=1 value=0 hidden></progress><input id=ff type=file multiple hidden><input id=fd type=file webkitdirectory hidden></div>"
 "<script>"
-"const c=document.getElementById('c'),g=c.getContext('2d'),s=document.getElementById('s'),k=document.getElementById('k');"
+"const $=i=>document.getElementById(i),c=document.getElementById('c'),g=c.getContext('2d'),s=document.getElementById('s'),k=document.getElementById('k');"
 /* what DOWNLOAD was tapped for has a number. The one that is there when the page comes is an old one */
 "let gave=null;function save(n){if(gave===null||n==='0'){if(gave===null)gave=n;return}if(n===gave)return;gave=n;"
 "const a=document.createElement('a');a.href='/download?n='+n;a.download='';document.body.append(a);a.click();a.remove()}"
-"const $=i=>document.getElementById(i),rest=n=>new Promise(f=>setTimeout(f,n));"
+"const rest=n=>new Promise(f=>setTimeout(f,n));"
 "let have=0,down=false,busy=false,wh=null,wt=0;"
 /* on a phone as large as the page lets it be, whole; elsewhere as large as the screen of 4.3 inches is in the hand */
 /* a phone that joined the deck's own network shows this page in a window for signing in, which can do less than its browser. The deck is told
  * first that this phone is content, or the phone leaves the network with the window */
 "const portal=location.search=='?portal';if(portal){document.getElementById('pb').style.display='';document.getElementById('po').onclick=async()=>{"
-"try{await fetch('/open')}catch(e){}open('http://tapedeck-" DIGITS ".local/','_blank')}}"
-"function fit(){let w=c.width/233*127;if(matchMedia('(pointer:coarse)').matches)w=Math.min(innerWidth,(innerHeight-Math.max(30,k.offsetHeight))*c.width/c.height);"
-"c.style.width=w+'px';c.style.height=w*c.height/c.width+'px'}"
+"try{await fetch('/open')}catch(e){}window.open('http://tapedeck-" DIGITS ".local/','_blank')}}"
+/* While a phone's keyboard is up, only what is above the deck's own keyboard is shown, in the room that is left: where that room is, the browser
+ * says, which would rather push the page up. Whether it is up is seen by the room it takes: some browsers make the page smaller, others don't */
+"const t=$('t'),w=$('w'),vv=window.visualViewport,phone=matchMedia('(pointer:coarse)').matches;let open=false,keys_at=0,tall=0,wide=0;"
+"function up(){const h=vv?vv.height:innerHeight;if(wide!=innerWidth){wide=innerWidth;tall=0}tall=Math.max(tall,h);return h<tall-120}"
+"function fit(){const part=up()&&phone&&open&&keys_at>0,h=part?keys_at:c.height;let z=127/233;"
+"if(phone)z=part?Math.min(innerWidth/c.width,vv?vv.height/h:innerHeight/h):Math.min(innerWidth/c.width,(innerHeight-Math.max(30,k.offsetHeight))/h);"
+"c.style.width=c.width*z+'px';c.style.height=c.height*z+'px';w.style.height=h*z+'px';k.style.visibility=part?'hidden':'';"
+"w.style.cssText+=part?';position:fixed;top:'+(vv?vv.offsetTop:0)+'px;left:'+((vv?vv.offsetLeft:0)+(innerWidth-c.width*z)/2)+'px':';position:static'}"
+"if(vv){vv.addEventListener('resize',fit);vv.addEventListener('scroll',fit)}"
 "addEventListener('resize',fit);"
 "fit();"
 /* the picture comes as a JPEG the chip made, with its number in a header: who has that one is told so, and asks again a little later */
 /* asked once, answered when the screen has changed (or after 20 s that it hasn't): nothing is asked again and again */
 /* No answer for longer than that, or none to a tap within 3 s: the browser has lost the connection without saying so. Then it is asked for
- * the picture as such, which comes at once; if it doesn't, twice, the page stops, takes no touches, and shows a key to go on */
-"let live=false,lp=[0,0],ask=null,probe=false,again=null;const no=$('no');"
+ * the picture as such, which comes at once; if it doesn't, twice, the page stops, takes no touches, and shows a key to go on. It stays
+ * dark after that until the first picture is there */
+"let live=false,lp=[0,0],ask=null,probe=false,again=null;const no=$('no'),re=$('re');"
 "function dead(){if(live){wend();if(down){down=false;put(lp[0],lp[1],0,performance.now())}}live=false}"
 "function look(){const a=ask;if(a)setTimeout(()=>{if(ask===a){probe=true;a.abort()}},3000)}"
 "async function screen(){for(let bad=0;;){const a=ask=new AbortController(),y=setTimeout(()=>a.abort(),have?25000:5000);try{"
 "const r=await fetch('http://'+location.hostname+':81/frame?have='+have,{cache:'no-store',signal:a.signal});ask=null;"
-"if(r.status==200){const n=+r.headers.get('X-N'),b=await createImageBitmap(await r.blob());have=n;save(r.headers.get('X-D'));field(r.headers.get('X-K')==='1');"
+"if(r.status==200){const n=+r.headers.get('X-N'),b=await createImageBitmap(await r.blob());have=n;save(r.headers.get('X-D'));keys_at=+r.headers.get('X-T');field(r.headers.get('X-K')==='1');"
 "if(c.width!=b.width||c.height!=b.height){c.width=b.width;c.height=b.height;fit()}"
-"g.drawImage(b,0,0);b.close();s.textContent='Tape Deck " DIGITS "'}else if(r.status!=204)throw 0;bad=0;live=true}"
-"catch(e){have=0;if(probe)bad=0;else{dead();s.textContent='no answer';if(++bad>1){ask=null;clearTimeout(y);no.hidden=false;await new Promise(f=>again=f);no.hidden=true;s.textContent='connecting';bad=0}"
+"g.drawImage(b,0,0);b.close();no.hidden=true;s.textContent='Tape Deck " DIGITS "'}else if(r.status!=204)throw 0;bad=0;live=true}"
+"catch(e){have=0;if(probe)bad=0;else{dead();s.textContent='no answer';if(++bad>1){ask=null;clearTimeout(y);no.hidden=false;re.disabled=false;re.textContent='REFRESH';await new Promise(f=>again=f);re.disabled=true;re.textContent=s.textContent='CONNECTING';bad=0}"
 "else await rest(1000)}}"
 "clearTimeout(y);ask=null;probe=false}}"
-"$('re').onclick=()=>again&&again();"
+"re.onclick=()=>again&&again();"
 "function at(e){const r=c.getBoundingClientRect(),z=Math.min(r.width/c.width,r.height/c.height),"
 "x=(e.clientX-r.left-(r.width-c.width*z)/2)/z,y=(e.clientY-r.top-(r.height-c.height*z)/2)/z;"
 "return[Math.max(0,Math.min(c.width-1,Math.round(x))),Math.max(0,Math.min(c.height-1,Math.round(y)))]}"
 /* Every point goes to the deck with its time, as many at once as there are by when the last ones have arrived: the way there takes longer
  * than a finger takes from one point to the next, and how fast it was when it let go is what a list is thrown with */
-"let q=[],t0=0;"
+"let q=[],t0=0,moved=0;"
 "async function send(){if(busy)return;busy=true;while(q.length){const b=q.splice(0,24);try{await fetch('/touch?p='+b.map(p=>p.join(',')).join(';'))}"
 "catch(e){const l=b[b.length-1];if(!l[2])q.unshift(l);await new Promise(f=>setTimeout(f,300))}}busy=false}"
-"function put(x,y,d,t,first){if(first)t0=t;q.push([x,y,d,Math.max(0,Math.round(t-t0))]);send()}"
+"function put(x,y,d,t,first){moved=performance.now();if(first)t0=t;q.push([x,y,d,Math.max(0,Math.round(t-t0))]);send()}"
 "function touch(e,d,first){const p=lp=at(e);put(p[0],p[1],d,e.timeStamp,first)}"
+/* a finger that rests says so, too: the deck can't tell one from points that are still on their way, and would take a drag for a long press */
+"setInterval(()=>{if(down&&performance.now()-moved>110)put(lp[0],lp[1],1,performance.now())},120);"
 "c.onpointerdown=e=>{if(!live)return;c.setPointerCapture(e.pointerId);wend();down=true;touch(e,1,1);e.preventDefault()};"
 "c.onpointermove=e=>{if(down)touch(e,1)};"
 "c.onpointerup=c.onpointercancel=e=>{if(down){down=false;touch(e,0);look()}};"
@@ -407,9 +424,9 @@ static const char k_page[] =
 "const s=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(i=>i),l=[];for(const i of s)await walk(i,l);add(l)});"
 "addEventListener('beforeunload',e=>{if(ups)e.preventDefault()});"
 /* the computer's keys, one after the other in the order they were pressed */
-"let keys=Promise.resolve(),open=false;"
+"let keys=Promise.resolve();"
 "function key(n){if(!live)return;keys=keys.then(()=>fetch('/type?c='+n).catch(()=>{}))}"
-"const t=document.getElementById('t'),kb=document.getElementById('kb'),phone=matchMedia('(pointer:coarse)').matches;"
+"const kb=$('kb');"
 "document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;"
 "if(e.target===t){if(e.key==='Enter'){key(13);e.preventDefault()}return}"
 "const n=e.key==='Backspace'?8:e.key==='Enter'?13:[...e.key].length===1?e.key.codePointAt(0):0;if(!n)return;e.preventDefault();key(n)});"
@@ -418,11 +435,10 @@ static const char k_page[] =
 "t.addEventListener('input',e=>{if(e.inputType&&e.inputType.startsWith('delete'))key(8);else if(e.inputType==='insertLineBreak')key(13);"
 "else for(const ch of(e.data||''))key(ch.codePointAt(0));t.value=' '});"
 /* a line to type into came up on the deck or went: the phone's keyboard with it, where the browser lets it come by itself; else the key */
-/* Whether the keyboard really came is seen by the room it takes, not by where the focus is: an iPhone gives the unseen line the
+/* Whether the keyboard really came is seen by the room it takes (up), not by where the focus is: an iPhone gives the unseen line the
  * focus when the page asks for it outside a touch, and shows no keyboard; the key was hidden then, and nothing could be typed */
-"const vv=window.visualViewport,up=()=>vv?vv.height<innerHeight-120:document.activeElement===t;"
 "function key_or_not(){kb.style.display=open&&phone&&!up()?'':'none'}"
-"function field(on){if(on===open)return;open=on;if(!phone)return;if(on){t.focus({preventScroll:true});setTimeout(key_or_not,500)}"
+"function field(on){if(on===open)return;open=on;fit();if(!phone)return;if(on){t.focus({preventScroll:true});setTimeout(key_or_not,500)}"
 "else{t.blur();kb.style.display='none'}}"
 "kb.onclick=()=>{t.blur();t.focus({preventScroll:true});setTimeout(key_or_not,500)};"
 "t.onblur=()=>setTimeout(key_or_not,300);"
@@ -645,11 +661,11 @@ static void on_page_gone(httpd_handle_t h, int fd)
     for (int i = 0; i < PAGES; i++) if (s_page[i].fd == fd) page_done(&s_page[i]);
     close(fd);
 }
-#define FOR_ALL "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-N, X-K, X-D\r\n"
+#define FOR_ALL "Cache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: X-N, X-K, X-T, X-D\r\n"
 #define NO_NEWS "HTTP/1.1 204 No Content\r\n" FOR_ALL "\r\n"
 #define NO_GOOD "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n" FOR_ALL "\r\n"
 /* The screen as a JPEG, and the number of what is in it. false: it can't be made */
-static bool picture(const uint8_t **b, uint32_t *size, uint32_t *n, bool *field)
+static bool picture(const uint8_t **b, uint32_t *size, uint32_t *n, int *keys)
 {
     static jpeg_encoder_handle_t enc;
     static uint8_t *out;
@@ -664,7 +680,11 @@ static bool picture(const uint8_t **b, uint32_t *size, uint32_t *n, bool *field)
     const int w = lv_display_get_horizontal_resolution(s_disp), h = lv_display_get_vertical_resolution(s_disp);
     lv_refr_now(s_disp);
     *n = s_frames ? s_frames : 1;
-    *field = keys_in(lv_layer_top()) || keys_in(lv_screen_active());      /* a line to type into is up: a phone shows its keyboard */
+    lv_obj_t *k = keys_in(lv_layer_top());                   /* a line to type into is up: a phone shows its keyboard, and only what is above ours */
+    if (!k) k = keys_in(lv_screen_active());
+    lv_area_t at = { 0 };
+    if (k) lv_obj_get_coords(k, &at);
+    *keys = !k ? -1 : at.y1 > 0 ? (int)at.y1 : 0;
     lvgl_port_unlock();
     const jpeg_encode_cfg_t cfg = { .height = (uint32_t)h, .width = (uint32_t)w, .src_type = JPEG_ENCODE_IN_FORMAT_RGB565, .sub_sample = JPEG_DOWN_SAMPLING_YUV420, .image_quality = 60 };
     /* Straight from what LVGL draws into, which is made the way the encoder wants its input (headless_start): no copy of
@@ -698,16 +718,16 @@ static void answer_pages(void *arg)
     last = now;
     const uint8_t *b = NULL;
     uint32_t size = 0, n = 0;
-    bool field = false;
-    const bool ok = picture(&b, &size, &n, &field);
+    int keys = -1;                                           /* where the keyboard on the screen begins, -1: there is none */
+    const bool ok = picture(&b, &size, &n, &keys);
     for (int i = 0; i < PAGES; i++) {
         page_t *p = &s_page[i];
         if (!p->fd || p->have == n) continue;
         const int fd = p->fd;
         page_done(p);
         if (!ok) { to_page(fd, NO_GOOD, sizeof NO_GOOD - 1); continue; }
-        const int k = snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n" FOR_ALL "X-N: %u\r\nX-K: %d\r\nX-D: %u\r\n\r\n",
-                               (unsigned)size, (unsigned)n, field, s_give_to == peer_of(fd) ? (unsigned)s_give_n : 0u);
+        const int k = snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n" FOR_ALL "X-N: %u\r\nX-K: %d\r\nX-T: %d\r\nX-D: %u\r\n\r\n",
+                               (unsigned)size, (unsigned)n, keys >= 0, keys > 0 ? keys : 0, s_give_to == peer_of(fd) ? (unsigned)s_give_n : 0u);
         if (!to_page(fd, head, (size_t)k) || !to_page(fd, b, size)) httpd_sess_trigger_close(s_pics, fd);      /* it got half of it */
     }
 }
@@ -743,7 +763,7 @@ static esp_err_t touch_get(httpd_req_t *r)
         for (const char *c = p; sscanf(c, "%d,%d,%d,%u%n", &x, &y, &d, &t, &n) == 4; c += n + (c[n] == ';')) {
             if (d && !on && t <= last) from = now - last;     /* a new touch has a new clock */
             on = d != 0;
-            touch_at(x, y, on, (int32_t)(from + t - now) > 0 ? now : from + t);
+            touch_at(x, y, on, (int32_t)(from + t - now) > 0 ? now : from + t, true);
         }
     } else touch(asked(r, "x", s_x), asked(r, "y", s_y), asked(r, "d", 0) != 0);
     httpd_resp_set_status(r, "204 No Content");
@@ -765,7 +785,7 @@ static bool typed(uint32_t c)
     lv_obj_t *t = k ? lv_keyboard_get_textarea(k) : NULL;
     if (t) {
         if (c == 8) lv_textarea_delete_char(t);
-        else if (c == 13) lv_obj_send_event(k, LV_EVENT_READY, NULL);
+        else if (c == 13) { if (lv_obj_send_event(k, LV_EVENT_READY, NULL) == LV_RESULT_OK) lv_obj_send_event(t, LV_EVENT_READY, NULL); }      /* as its OK key does: some wait for it at the keys, some at the line. Not OK: the keys are gone, and the line with them */
         else if (c >= 32) lv_textarea_add_char(t, c);
     }
     lvgl_port_unlock();

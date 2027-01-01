@@ -2,6 +2,7 @@
  * parts that fit, what sounds like a song, a part, an artist of two styles, what is played most, sets as text, and an answer nobody waits for */
 #include "audiofiles/media_read.h"
 #include "lib/finder.h"
+#include "lib/kept.h"
 #include "lib/fits.h"
 #include "lib/library.h"
 #include "lib/sounds.h"
@@ -48,6 +49,7 @@ void library_reading(bool on) { (void)on; }
 uint16_t library_year(uint32_t id) { const int k = (int)id - FIRST; return k < 100 ? 1999 : k < 150 ? 1984 : 0; }
 /* this device has all but the last 100, the phone every second song, and place 3, which nobody is at any more, all */
 static bool s_group;
+uint32_t library_decks(void) { return s_group ? 6 : 0; }
 uint32_t library_on(uint32_t id) { const int k = (int)id - FIRST; return !s_group ? 1 : k < 0 || k >= N ? 0 : (k < N - 100) | (k % 2 == 0) << 2 | 1 << 3; }
 bool library_deck(uint32_t place, char name[LIB_DECK_NAME]) { strcpy(name, !s_group ? "" : place == 0 ? "mac-1" : place == 2 ? "iphone-2" : place == 5 ? "deck-5" : ""); return *name; }
 bool library_scape(uint32_t id) { (void)id; return false; }
@@ -114,6 +116,88 @@ static uint32_t slowly(finder_t *f, find_term_t *t, int n, const int *by, int le
     for (uint32_t i = 0; i < m; i++) { const uint32_t k = (id[i] & ~FIND_OUT) - FIRST; if ((id[i] & FIND_OUT && !whole) || had[k]) continue; had[k] = 1; out[at++] = k + FIRST; }
     free(id);
     return at;
+}
+/* a file's bytes, and back */
+static char *whole_file(const char *path, long *size) { FILE *x = fopen(path, "rb"); OK(x); fseek(x, 0, SEEK_END); *size = ftell(x); rewind(x); char *b = malloc((size_t)*size + 1); OK(fread(b, 1, (size_t)*size, x) == (size_t)*size); fclose(x); return b; }
+static void put_file(const char *path, const char *b, long size) { FILE *x = fopen(path, "wb"); OK(x && fwrite(b, 1, (size_t)size, x) == (size_t)size); fclose(x); }
+static finder_t *anew(finder_t *f, const char *root) { finder_close(f); sounds_close(); f = finder_open(root); OK(f); return f; }
+static void same_answer(finder_t *f, find_term_t *t, const uint32_t *id, uint32_t n) { uint32_t m, *now = finder_songs(f, t, 1, &m); OK(now && m == n && !memcmp(now, id, n * sizeof *id)); free(now); }
+/* What sounds like something is kept on the card: the same answer comes without the sounds being read, and with what came since */
+static finder_t *kept(finder_t *f, const char *root)
+{
+    char rec[400], tbl[400]; snprintf(rec, sizeof rec, "%s/Sync/dev-0/sounds.rec", root); snprintf(tbl, sizeof tbl, "%s/Tables/alike.tbl", root);
+    const find_term_t who = term(FK_ARTIST, "Band 20");
+    for (int kind = 0; kind < 3; kind++) {
+        find_term_t t[1]; uint32_t n, hn; int parts; bool asked; find_head_t *h = NULL, *h2; long size;
+        OK(kind == 0 ? finder_like(t, FIRST + 7, -1) : kind == 1 ? finder_like(t, FIRST + 250, 0) : finder_near(t, &who));
+        const int like_it = kind ? 250 : 7; size_t rs, rs2; uint8_t *r = record(like_it, &rs), *r2 = record(1900, &rs2);
+        OK(sounds_open(root) && sounds_add(key_of(like_it), 200000, TAG_MODEL, r, rs));
+        remove(tbl); finder_close(f); f = finder_open(root); OK(f);      /* with the sounds open, as while songs are listened to */
+        uint32_t *id = finder_songs(f, t, 1, &n); OK(id && n >= 300);
+        h = finder_heads(f, t, 1, kind == 2 ? FK_ARTIST : FK_ALBUM, &hn); OK(h && hn);
+        char *b = whole_file(rec, &size), *none = calloc(1, (size_t)size);
+        put_file(rec, none, size); f = anew(f, root);         /* no sound can be read: the answer is the kept one */
+        same_answer(f, t, id, n);
+        uint32_t m; h2 = finder_heads(f, t, 1, kind == 2 ? FK_ARTIST : FK_ALBUM, &m); OK(h2 && m == hn); for (uint32_t i = 0; i < m; i++) OK(h[i].song == h2[i].song && h[i].songs == h2[i].songs); finder_heads_free(h2, m);
+        put_file(rec, b, size); f = anew(f, root);
+        find_part_t *q = finder_parts(f, id[3], t, 1, &parts, &asked); OK(q && asked); free(q);
+        /* damaged: it is looked for again */
+        { long k; char *x = whole_file(tbl, &k); OK(k <= 96 * 1024); x[k / 2] ^= 1; put_file(tbl, x, k); free(x); } f = anew(f, root); same_answer(f, t, id, n);
+        /* other sounds, as many: not those it was made of any more */
+        put_file(rec, b, size / 2); f = anew(f, root); uint32_t *less = finder_songs(f, t, 1, &m); OK(less && (m != n || memcmp(less, id, n * 4))); free(less);
+        put_file(rec, b, size); remove(tbl); f = anew(f, root); same_answer(f, t, id, n); f = anew(f, root);
+        if (kind < 2) {                                       /* a song comes that is the very same, and one that was near is something else now */
+            const int other = (int)(id[5] - FIRST);
+            OK(sounds_open(root) && sounds_add(key_of(1555), 200000, TAG_MODEL, r, rs) && sounds_add(key_of(other), 200000, TAG_MODEL, r2, rs2));
+            char *now = whole_file(rec, &size); char *tail = calloc(1, (size_t)size);
+            f = anew(f, root); uint32_t *id2 = finder_songs(f, t, 1, &m); OK(id2 && m == n && (id2[0] == FIRST + 1555 || id2[1] == FIRST + 1555)); OK(id2[5] != FIRST + (uint32_t)other || id2[4] != id[4]);
+            put_file(rec, tail, size); f = anew(f, root); same_answer(f, t, id2, m);      /* and that was written down */
+            put_file(rec, now, size); remove(tbl); f = anew(f, root); same_answer(f, t, id2, m);      /* as if it was all looked for anew */
+            free(tail); free(now); free(id2);
+        }
+        free(r); free(r2);
+        free(none); free(b); free(id); finder_heads_free(h, hn); finder_drop(t, 1);
+    }
+    return f;
+}
+/* What is found by sound is kept as well, whole and with how well each fits: the same songs in the same order, without the table being read for it */
+static finder_t *kept_best(finder_t *f, const char *root)
+{
+    char tbl[400], grid[400]; snprintf(tbl, sizeof tbl, "%s/Tables/best.tbl", root); snprintf(grid, sizeof grid, "%s/Tables/fits.grid", root);
+    remove(tbl);
+    for (int c = 0; c < 4; c++) {
+        find_term_t t[3] = { term(FK_MOOD, "Sad"), c == 1 ? term(FK_GENRE, "Trip Hop\x1fRock") : c == 2 ? term(FK_INSTRUMENT, "Percussion/Bells") : term(FK_PLAYS, NULL), term(FK_ALBUM, NULL) };
+        const int k = c ? 2 : 1;
+        uint32_t n, m, o, now; long size;
+        f = anew(f, root);
+        uint32_t *id = finder_songs(f, t, k, &n); OK(id && n);
+        for (uint32_t i = 0; i < n; i++) if (c == 1) OK(genre((int)(id[i] - FIRST))[0]);      /* the filters still go together */
+        t[k] = term(FK_ALBUM, NULL); uint32_t *all = finder_order(f, t, k + 1, true, &o); OK(all && o == n);
+        char *b = whole_file(tbl, &size); free(b); const long had = size;
+        /* nothing can be read of the table but what it is: only the kept answer can be this one */
+        long gs; char *g = whole_file(grid, &gs), *bad = malloc((size_t)gs); memcpy(bad, g, (size_t)gs);
+        finder_close(f); f = finder_open(root); OK(f);
+        memset(bad + gs / 2, 0, (size_t)(gs - gs / 2)); put_file(grid, bad, gs);
+        uint32_t *id2 = finder_songs(f, t, k, &m); OK(id2 && m == n && !memcmp(id, id2, n * sizeof *id)); free(id2);
+        uint32_t *all2 = finder_order(f, t, k + 1, true, &m); OK(all2 && m == o && !memcmp(all, all2, o * sizeof *all)); free(all2);
+        put_file(grid, g, gs); free(g); free(bad);
+        free(whole_file(tbl, &size)); OK(size == had);              /* and it isn't written again */
+        /* damaged: worked out again */
+        { long s; char *x = whole_file(tbl, &s); x[s - 1] ^= 1; x[s / 2] ^= 1; put_file(tbl, x, s); free(x); } f = anew(f, root); id2 = finder_songs(f, t, k, &m); OK(id2 && m == n && !memcmp(id, id2, n * sizeof *id)); free(id2);
+        /* a song's facts are other ones now: not the kept answer of before */
+        if (c == 1) { char was[30]; strcpy(was, s_artist[7]); strcpy(s_artist[7], "Changed"); f = anew(f, root); id2 = finder_songs(f, t, k, &now); OK(id2 && now == n); free(id2); strcpy(s_artist[7], was); f = anew(f, root); }
+        free(id); free(all);
+    }
+    return f;
+}
+static void places(const char *root)
+{
+    char path[400], name[20], big[KEPT_NAME + 2]; snprintf(path, sizeof path, "%s/kept.tbl", root); size_t n; long size; uint8_t *d = malloc(KEPT_DATA + 1); memset(d, 7, KEPT_DATA + 1);
+    OK(!kept_get(path, "a", &n) && !kept_put("/nowhere/at/all", "a", d, 5) && !kept_put(path, "a", d, KEPT_DATA + 1));
+    memset(big, 'x', sizeof big); big[KEPT_NAME + 1] = 0; OK(!kept_put(path, big, d, 5)); big[KEPT_NAME] = 0; OK(kept_put(path, big, d, KEPT_DATA)); uint8_t *x = kept_get(path, big, &n); OK(x && n == KEPT_DATA && !memcmp(x, d, n)); free(x);
+    for (int i = 0; i < 100; i++) { snprintf(name, sizeof name, "result %d", i); d[0] = (uint8_t)i; OK(kept_put(path, name, d, 1000 + (size_t)i)); x = kept_get(path, "result 0", &n); OK(x && n == 1000 && !x[0]); free(x); }      /* one that is wanted all the time stays */
+    for (int i = 1; i < 100; i++) { snprintf(name, sizeof name, "result %d", i); x = kept_get(path, name, &n); OK(!x == (i < 100 - KEPT_MOST + 1)); OK(!x || (n == 1000 + (size_t)i && x[0] == i)); free(x); }
+    free(whole_file(path, &size)); OK(size <= KEPT_MOST * KEPT_ROOM); remove(path); free(d);
 }
 static _Atomic bool s_opened;
 static void *opens(void *root) { finder_t *f = finder_open(root); s_opened = true; return f; }
@@ -240,6 +324,8 @@ int main(int argc, char **argv)
     t[0] = term(FK_DECK, "deck-9"); id = finder_songs(f, t, 1, &n); OK(!n); free(id);                                        /* one that has left */
     t[0] = term(FK_DECK, NULL); id = finder_order(f, t, 1, false, &n); OK(id && n == N); free(id);
     of = finder_values(f, NULL, 0, FK_DECK, NULL, &n); OK(of && n == 2); for (uint32_t i = 0; i < n; i++) OK(of[i].songs == (strcmp(of[i].value, "mac-1") ? N / 2 : N - 100)); finder_values_free(of, n);
+    /* what is said about a song: each device that has it, not the others */
+    for (uint32_t k = 1; k < 3; k++) { find_term_t *y = finder_about(f, FIRST + 200 + k, NULL, 0, &n); bool mac = false, phone = false; OK(y); for (uint32_t i = 0; i < n; i++) if (y[i].kind == FK_DECK) { mac |= !strcmp(y[i].text, "mac-1"); phone |= !strcmp(y[i].text, "iphone-2"); } OK(mac && phone == (k == 2)); finder_drop(y, (int)n); free(y); }
     { char w[200]; t[0] = term(FK_DECK, "iphone-2"); OK(finder_write(t, 1, w, sizeof w) && !strcmp(w, "Sync group=iphone-2")); find_term_t r[FIND_TERMS]; OK(finder_read(w, r) == 1 && finder_same(&r[0], &t[0])); finder_drop(r, 1);
       finder_says(t, w, sizeof w); OK(!strcmp(w, "Songs that are on that device")); t[0] = term(FK_DECK, "mac-1"); finder_says(t, w, sizeof w); OK(!strcmp(w, "Songs that are on this device")); }
     s_group = false; s_mark++; finder_close(f); f = finder_open(argv[1]); OK(f);
@@ -293,6 +379,24 @@ int main(int argc, char **argv)
         id = finder_order(f, a, k + parts, only, &n); OK(id && n && n == m && !memcmp(id, want, n * sizeof *id)); free(id);
     }
 
+    /* and the same of what sounds like a song, an artist or a word, where the best comes first */
+    { find_term_t l[3]; const find_term_t who = term(FK_ARTIST, "Band 20"); OK(finder_like(&l[0], FIRST + 7, -1) && finder_near(&l[1], &who)); l[2] = term(FK_MOOD, "Sad");
+      for (int c = 0; c < 72; c++) {
+        static const int BY[3][2] = { { FK_ALBUM }, { FK_ARTIST }, { FK_ARTIST, FK_ALBUM } };
+        static uint8_t had[N]; static uint32_t want[N];
+        const int how = c % 3, parts = how == 2 ? 2 : 1, also = c / 9 % 4; const bool only = c / 36;
+        find_term_t a[8]; int k = 0;
+        a[k++] = l[c / 3 % 3];
+        if (also == 1) a[k++] = term(FK_PLAYS, NULL);
+        if (also == 2) a[k++] = term(FK_ADDED, NULL);
+        if (also == 3) a[k++] = term(FK_FORMAT, "FLAC");
+        memset(had, 0, sizeof had);
+        const uint32_t m = slowly(f, a, k, BY[how], parts, !only && how != 1, had, want, 0);
+        for (int i = 0; i < parts; i++) a[k + i] = term(BY[how][i], NULL);
+        id = finder_order(f, a, k + parts, only, &n); OK(id && n && n == m && !memcmp(id, want, n * sizeof *id)); free(id);
+      }
+      finder_drop(l, 2); }
+
     /* ---- folders, a layer at a time: each song is in one of them, or loose beside them */
     { find_head_t *a = finder_heads(f, NULL, 0, FK_PATH, &n), *b, *c; uint32_t bn, cn; OK(a && n == 1 && !strcmp(a[0].term.text, "\x1dsdcard") && a[0].songs == N && finder_finer(&a[0].term));
       b = finder_inner(f, &a[0].term, 1, &bn); OK(b && bn == 1 && !strcmp(b[0].term.text, "\x1dsdcard/Music")); finder_heads_free(b, bn);
@@ -329,6 +433,7 @@ int main(int argc, char **argv)
     id = finder_songs(f, t, 1, &n); OK(id); const uint32_t a = of_kind(id, 60, s_sad), b = of_kind(id, 60, s_talk); printf("like an artist of two styles: %u of one and %u of the other among 60\n", a, b); OK(a > 20 && b > 20); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) / 20 != 20); free(id);
     h = finder_heads(f, t, 1, FK_ARTIST, &n); OK(h && n > 20); int one = 0, two = 0; for (int i = 0; i < 12; i++) { one += like((int)h[i].song - FIRST) == s_sad; two += like((int)h[i].song - FIRST) == s_talk; } OK(one > 3 && two > 3); finder_heads_free(h, n); finder_drop(t, 1);
 
+    places(argv[1]);
     /* ---- what it is like */
     find_term_t *w = finder_about(f, FIRST + 7, NULL, 0, &n); OK(w && n > 2 && w[0].kind == FK_ARTIST && w[1].kind == FK_GENRE); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_MOOD && !strcmp(w[i].text, "Sad"); OK(in); finder_drop(w, (int)n); free(w);
     t[0] = term(FK_ARTIST, "Band 12"); w = finder_about(f, LIB_NONE, t, 1, &n); OK(w && n && !strcmp(w[0].text, "Trip Hop")); in = false; for (uint32_t i = 0; i < n; i++) in |= w[i].kind == FK_INSTRUMENT && !strcmp(w[i].text, "Percussion/Bells"); OK(in); finder_drop(w, (int)n); free(w);
@@ -353,6 +458,8 @@ int main(int argc, char **argv)
 
     /* ---- nobody waits for it any more: no answer, and the next one is right */
     OK(finder_like(&t[0], FIRST + 9, -1)); s_left = 5; finder_on(f, few, NULL); id = finder_songs(f, t, 1, &n); OK(!id && !n); finder_on(f, NULL, NULL); id = finder_songs(f, t, 1, &n); OK(id && n >= 300); free(id); finder_drop(t, 1);
+    f = kept(f, argv[1]);
+    f = kept_best(f, argv[1]);
     /* the tables were made anew meanwhile */
     s_title[0][0] = 0; snprintf(p, sizeof p, "%s/Tables/fits.grid", argv[1]); remove(p); t[0] = term(FK_TEMPO, "Slow"); id = finder_songs(f, t, 1, &n); OK(!id && finder_old(f));
     finder_close(f); sounds_close(); printf("finder: OK\n"); return 0;

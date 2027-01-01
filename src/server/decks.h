@@ -11,9 +11,11 @@
  * Their slices (lib/slicebook.h) are fetched, too, a few songs at a time: then such a song is recognized when it is on in the room (audio/ear).
  *
  * To be played, a song's file is fetched as it is, all of it, into TapeDeck/.lent, and then it is a file like any other: every format,
- * winding, cross-fades. The next one is fetched while one plays. Only the last few stay, until the deck restarts: nothing is
+ * winding, cross-fades. It can be begun before (decks_early). The next one is fetched while one plays. Only the last few stay, until the deck restarts: nothing is
  * copied into the library.
  */
+#include "audiofiles/bigfile.h"
+#include "audiofiles/media_read.h"
 #include "lib/library.h"
 #include "net/group.h"
 
@@ -50,3 +52,15 @@ typedef enum { DECKS_COMING, DECKS_HERE, DECKS_GONE } decks_song_t;      /* GONE
 /* The player's: these two are wanted, the first one first; LIB_NONE: none. One that was GONE is tried again. Ones that aren't lent are left out */
 void         decks_want(uint32_t now, uint32_t next);
 decks_song_t decks_song(uint32_t id, char path[DECKS_PATH]);              /* path: only if it is HERE */
+
+/* A song that is COMING, played before all of it is there: MP3, FLAC, WAV, and M4A if what is in it stands at its beginning. Ready: so much
+ * has come that it can go on from ms to its end if the rest comes as fast. Somewhere in the middle: not FLAC, which is searched all over for
+ * that. Any task */
+typedef struct decks_early decks_early_t;
+#define DECKS_LOST UINT64_MAX
+extern const bf_source_t decks_early_file;                /* its ctx: what decks_early gave; closing it gives that back */
+bool           decks_early_ready(uint32_t id, uint32_t ms);
+decks_early_t *decks_early(uint32_t id, media_fmt_t *fmt);  /* NULL: not ready */
+uint64_t       decks_early_have(void *early);              /* so many bytes of it; its size: all; DECKS_LOST: no more is coming, not for this one */
+bool           decks_early_enough(const decks_early_t *e, uint64_t at);     /* as ready, from this byte on */
+void           decks_early_tell(void (*more)(void));       /* called whenever there is more, or it is lost; by the task that fetches */

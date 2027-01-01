@@ -26,6 +26,7 @@
 #include "play/play_queue.h"
 #include "play/player.h"
 #include "lib/library.h"
+#include "lib/lines.h"
 #include "audio/mic.h"
 #include "audio/usb_mic.h"
 #include "audio/vu.h"
@@ -97,7 +98,7 @@ static struct {
     char      heard[200];                    /* ui_heard */
     bool      near, near_placed;             /* the tape shown is a song that is on in the room; it is known where in it */
     uint32_t  near_begin;                    /* lv_tick: when it began */
-    struct { uint32_t id, pos, queue_pos, queue_len, queue_gen; uint16_t fm; char station[sizeof ((station_t *)0)->name]; } was;       /* the tape that is really in */
+    struct { uint32_t id, pos, queue_pos, queue_len, queue_gen; uint16_t fm; char station[sizeof ((station_t *)0)->name]; td_track_meta_t meta; } was;       /* the tape that is really in */
     lv_obj_t *find_btn, *find_l;        /* on words without times */
     ui_find_t find, find_art;
     lv_obj_t *art_btn, *art_l;          /* between LYRICS and SING, while the song has no cover */
@@ -209,7 +210,8 @@ static uint32_t rec_kbps(void)
 static void tape_left(char *b, size_t n, uint32_t kbps)
 {
     uint64_t total, free_bytes;
-    if (!board_sd_space(&total, &free_bytes)) { snprintf(b, n, "no card"); return; }
+    bool known = false;
+    if (!lines_space(&total, &free_bytes, &known)) { snprintf(b, n, known ? "no card" : "..."); return; }
     const unsigned long min = (unsigned long)(free_bytes * 8 / 1000 / kbps / 60);
     snprintf(b, n, min < 60 ? "%lu min of blank tape" : "%lu h of blank tape", min < 60 ? min : min / 60);
 }
@@ -596,8 +598,8 @@ static void photo_cb(lv_event_t *e)
 /* what the song on the tape is stored as; M4A and Opus are what the deck makes of a phone's music: two types of tape */
 static const char *song_type(void)
 {
-    lib_track_t t;
-    if (u.song_id == LIB_NONE || !library_get(u.song_id, &t)) return "TYPE I";
+    if (u.song_id == LIB_NONE || !library_has(u.song_id)) return "TYPE I";
+    const struct { uint8_t format; } t = { library_format(u.song_id) };
     return t.format == MF_OPUS ? "TYPE II" : t.format == MF_MP3 ? "MP3" : t.format == MF_WAV ? "WAV" : t.format == MF_AIFF ? "AIFF" : t.format == MF_FLAC ? "FLAC" : t.format == MF_SCAPE ? "SYNTH" : t.format == MF_ALAC ? "ALAC" : t.format == MF_VORBIS ? "VORBIS" : t.format == MF_WMA ? "WMA" : "TYPE I";
 }
 
@@ -1602,18 +1604,24 @@ void ui_covers_changed(void)
     board_display_unlock();
 }
 
-static void put_song(uint32_t id)
+/* What the library has of a song, looked up before the display is locked: that may wait for the card. To be freed; NULL: none */
+static lib_track_t *look_up(uint32_t id)
 {
-    static lib_track_t t IN_PSRAM;                           /* large; the display is locked */
+    lib_track_t *t = id == LIB_NONE ? NULL : malloc(sizeof *t);
+    if (t && !library_get(id, t)) { free(t); t = NULL; }
+    return t;
+}
+static void put_song(const lib_track_t *t)                   /* NULL: none */
+{
     memset(&u.meta, 0, sizeof u.meta);
-    u.song_id = library_get(id, &t) ? id : LIB_NONE;
-    if (u.song_id == LIB_NONE) { u.queue_len = 0; u.play_pos = 0; set_art(NULL); return; }
-    snprintf(u.meta.title, sizeof u.meta.title, "%s", t.title);
-    snprintf(u.meta.artist, sizeof u.meta.artist, "%s", t.artist);
-    snprintf(u.meta.album, sizeof u.meta.album, "%s", t.album);
-    u.meta.track_no = t.track_no;
-    u.meta.track_total = t.track_total;
-    u.meta.duration_ms = t.duration_ms;
+    u.song_id = t ? t->id : LIB_NONE;
+    if (!t) { u.queue_len = 0; u.play_pos = 0; set_art(NULL); return; }
+    snprintf(u.meta.title, sizeof u.meta.title, "%s", t->title);
+    snprintf(u.meta.artist, sizeof u.meta.artist, "%s", t->artist);
+    snprintf(u.meta.album, sizeof u.meta.album, "%s", t->album);
+    u.meta.track_no = t->track_no;
+    u.meta.track_total = t->track_total;
+    u.meta.duration_ms = t->duration_ms;
 }
 
 /* ---- the tape shows what is on in the room ---- */
@@ -1624,11 +1632,9 @@ static void near_words(lyrics_t *l, ui_find_t find)
     u.near_placed = false;
 }
 
-static void near_put(uint32_t id)
+static void near_put(void)                                   /* of the song that was put in */
 {
-    set_art(NULL);
-    put_song(id);
-    if (u.song_id != LIB_NONE) player_cover(id);                       /* comes in a moment */
+    if (u.song_id != LIB_NONE) player_cover(u.song_id);                       /* comes in a moment */
     ui_cassette_set_heard(u.cassette, u.near);
     refresh_state();
 }
@@ -1648,36 +1654,44 @@ static void near_away(bool back)
     u.queue_gen = u.was.queue_gen;
     u.fm = u.was.fm;
     snprintf(u.station, sizeof u.station, "%s", u.was.station);
-    near_put(u.was.id);
+    set_art(NULL);
+    u.song_id = u.was.id != LIB_NONE && library_has(u.was.id) ? u.was.id : LIB_NONE;
+    if (u.song_id == LIB_NONE) { memset(&u.meta, 0, sizeof u.meta); u.queue_len = 0; u.play_pos = 0; } else u.meta = u.was.meta;
+    near_put();
 }
 
 void ui_library_changed(void)
 {
+    const uint32_t id = u.song_id;
+    lib_track_t *t = look_up(id);
     board_display_lock(0);
     ui_history_names_changed();
     ui_find_library_changed();
     ui_next_changed();
     if (rests()) {                                  /* it may have another name now, or be gone */
-        put_song(u.song_id);
+        if (id == u.song_id) put_song(t);           /* else another one has come in meanwhile */
         refresh_state();
     }
     board_display_unlock();
+    free(t);
 }
 
 void ui_set_last(uint32_t id, uint32_t pos_ms)
 {
+    lib_track_t *t = look_up(id);
     board_display_lock(0);
     u.play_pos = pos_ms;
     u.station[0] = 0;
-    put_song(id);
+    put_song(t);
     refresh_state();
     board_display_unlock();
+    free(t);
 }
 
 void ui_set_last_station(const char *name, uint16_t fm)
 {
     board_display_lock(0);
-    put_song(LIB_NONE);
+    put_song(NULL);
     snprintf(u.station, sizeof u.station, "%s", name[0] ? name : "Radio");
     u.fm = fm;
     refresh_state();
@@ -1987,14 +2001,16 @@ void ui_set_nearby_at(uint32_t ms)
 }
 void ui_set_nearby(const char *title, const char *artist, uint32_t id)
 {
+    lib_track_t *t = title && library_has(id) ? look_up(id) : NULL;
     board_display_lock(0);
     ui_history_now(title, artist, id, true);
     ui_find_heard(title, id);
     if (!title) near_away(true);
-    else if ((u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) && library_has(id)) {
+    else if ((u.state == DECK_STOPPED || u.state == DECK_SPEAKER_PICK) && t) {
         near_words(NULL, FIND_CANT);
         if (!u.near) {
             u.was.id = u.song_id;
+            u.was.meta = u.meta;
             u.was.pos = u.play_pos;
             u.was.queue_pos = u.queue_pos;
             u.was.queue_len = u.queue_len;
@@ -2005,9 +2021,12 @@ void ui_set_nearby(const char *title, const char *artist, uint32_t id)
         u.near = true;
         u.station[0] = 0;
         u.play_pos = u.queue_len = 0;
-        near_put(id);
+        set_art(NULL);
+        put_song(t);
+        near_put();
     }
     board_display_unlock();
+    free(t);
 }
 
 void ui_set_heard_words(lyrics_t *l, ui_find_t find, uint32_t ms)

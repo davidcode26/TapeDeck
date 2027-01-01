@@ -25,6 +25,13 @@ for s in thread address,undefined; do
      "$FF/src/ff.c" "$FF/src/ffunicode.c" "$ROOT/components/audiofiles/src/bigfile.c" "$HERE/test_fatfs_tasks.c" -o "$OUT/t_${s%%,*}"
 done
 export TSAN_OPTIONS=halt_on_error=0:exitcode=66
+# a stick that is gone while they are at it; each run at another moment
+for s in thread address,undefined; do
+  cc -std=gnu11 -O1 -g -fsanitize=$s -fno-sanitize=alignment -Wall -Wextra -include sys/param.h -include "$OUT/inc/freertos/FreeRTOS.h" -I"$OUT/inc" -I"$FF/src" -I"$FF/diskio" -I"$ROOT/src" \
+     "$FF/src/ff.c" "$FF/src/ffunicode.c" "$ROOT/src/app/gate.c" "$HERE/test_gone.c" -o "$OUT/g_${s%%,*}"
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do "$OUT/g_${s%%,*}" $i || { echo "gone: $s sanitizer, run $i"; exit 1; }; done
+done
+echo "== a stick that is gone: OK"
 T="exfat-thread exfat-address fat32-thread fat32-address"
 for t in $T; do
   truncate -s 4g "$OUT/$t.img"

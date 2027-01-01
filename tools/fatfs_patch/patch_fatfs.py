@@ -312,6 +312,12 @@ int ff_spot_from_path (const char* path, FF_SPOT* spot)
 SKIP = shutil.ignore_patterns("test_apps", "host_test", "test_*", "__pycache__")
 
 
+# ESP-IDF tells only eMMC chips which sectors are free again: it asks sdmmc_can_trim(), which no SD card passes, though the next function knows the
+# SD cards' way (discard). Not the plain erase for cards without it: they may take long over it, each time a file is removed.
+D_AT = "            if (sdmmc_can_trim(card) != ESP_OK) {\n"
+D_NEW = "            if (sdmmc_can_trim(card) != ESP_OK && (card->is_mmc || sdmmc_can_discard(card) != ESP_OK)) {\t/* Tape Deck patch: SD cards, too */\n"
+
+
 def fingerprint(src, script):
     h = hashlib.sha256()
     for base, dirs, files in os.walk(src):
@@ -368,6 +374,13 @@ def generate(idf_path, project_dir, script):
         raise SystemExit("fatfs patch: f_open's line not found in " + vfs)
     with open(vfs, "w", encoding="utf-8") as f:
         f.write(text.replace(V_AT, V_NEW))
+    card = os.path.join(dst, "diskio", "diskio_sdmmc.c")
+    with open(card, encoding="utf-8") as f:
+        text = f.read()
+    if text.count(D_AT) != 1:
+        raise SystemExit("fatfs patch: the trim's condition not found in " + card)
+    with open(card, "w", encoding="utf-8") as f:
+        f.write(text.replace(D_AT, D_NEW))
     with open(stamp, "w") as f:
         f.write(fp + "\n")
     print("Tape Deck: generated components/fatfs (exFAT enabled, folders opened where a listing found them)")

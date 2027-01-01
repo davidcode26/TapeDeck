@@ -34,6 +34,8 @@ NOTHING(board_has_volume_keys)
 NOTHING(board_panel)
 NOTHING(board_sd_space)
 NOTHING(library_files)
+__attribute__((weak)) intptr_t lines_space(void); intptr_t lines_space(void) { return 0; }
+__attribute__((weak)) intptr_t library_format(void); intptr_t library_format(void) { return 0; }
 __attribute__((weak)) intptr_t library_get(void); intptr_t library_get(void) { return 0; }      /* test_case.c has its own */
 NOTHING(library_lent)
 _Bool decks_reach(uint32_t id); _Bool decks_reach(uint32_t id) { (void)id; return 1; }

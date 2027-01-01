@@ -31,6 +31,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
+#include <ctype.h>
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -80,7 +81,7 @@ static void idle(int ms) { vTaskDelay(pdMS_TO_TICKS(ms)); if (power_rest()) { po
 static void tell(uint8_t news) { td_post(TD_EVT_GROUP, &news, sizeof news); }
 
 /* ---- a connection ---- */
-typedef struct { int fd; uint32_t asked; int quiet_s; uint8_t ip[4]; } wire_t;       /* ip: who called */
+typedef struct { int fd; uint32_t asked; int quiet_s; uint8_t ip[4]; uint32_t sent; char what[64]; } wire_t;       /* ip: who called; what: it wants of the music server, and sent: bytes, for the log */
 static bool ready(const wire_t *w, bool out)                               /* a second at a time, so that leaving doesn't have to wait */
 {
     for (int i = 0; i < w->quiet_s; i++) {
@@ -108,12 +109,12 @@ static bool wire_read(void *arg, void *buf, size_t n)
 }
 static bool wire_write(void *arg, const void *buf, size_t n)
 {
-    const wire_t *w = arg;
+    wire_t *w = arg;
     for (const uint8_t *b = buf; n;) {
         if (!ready(w, true)) return false;
         const ssize_t k = send(w->fd, b, n, 0);
         if (k < 0 && errno != EAGAIN && errno != EINTR) return false;
-        if (k > 0) { b += k; n -= (size_t)k; }
+        if (k > 0) { b += k; n -= (size_t)k; w->sent += (uint32_t)k; }
     }
     return true;
 }
@@ -164,12 +165,29 @@ static int take_call(int fd, bool *lost, uint8_t ip[4])
     no_waiting(c);
     return c;
 }
+/* "GET /rest/stream?u=..&id=.. ": stream, and which song. Nothing else of it: the login is in there, too */
+static void wants(wire_t *w, const char *b, size_t n)
+{
+    static const char REST[] = "/rest/";
+    size_t at = 0, k = 0, end = 0;
+    while (at + sizeof REST - 1 < n && memcmp(b + at, REST, sizeof REST - 1)) at++;
+    if (at + sizeof REST - 1 >= n) return;
+    for (at += sizeof REST - 1; at < n && isalnum((unsigned char)b[at]) && k < 24; at++) w->what[k++] = b[at];
+    w->what[k] = 0;
+    for (end = at; end < n && b[end] != ' '; end++) { }
+    for (; at + 4 < end; at++) if ((b[at] == '?' || b[at] == '&') && !memcmp(b + at + 1, "id=", 3)) {
+        w->what[k++] = ' ';
+        for (at += 4; at < end && (isalnum((unsigned char)b[at]) || b[at] == '-') && k < sizeof w->what - 1; at++) w->what[k++] = b[at];
+        w->what[k] = 0;
+        return;
+    }
+}
 static int wire_some(void *arg, void *buf, size_t n)
 {
-    const wire_t *w = arg;
+    wire_t *w = arg;
     while (ready(w, false)) {
         const ssize_t k = recv(w->fd, buf, n, 0);
-        if (k > 0) return (int)k;
+        if (k > 0) { if (!w->what[0]) wants(w, buf, (size_t)k); return (int)k; }
         if (k == 0 || (errno != EAGAIN && errno != EINTR)) break;
     }
     return 0;
@@ -177,10 +195,10 @@ static int wire_some(void *arg, void *buf, size_t n)
 static void calm(void *arg) { (void)arg; for (int i = 0; i < 50 && player_lead_ms() < LEAD_LOW; i++) vTaskDelay(pdMS_TO_TICKS(20)); }
 
 /* ---- who is in the group: by their addresses, as they were found, and of those that have synced (they know the key) ---- */
-static struct { uint8_t ip[4]; int64_t when; } s_met[2 * GROUP_MOST];      /* with the lock; when: 0: none */
+static struct { uint8_t ip[4]; int64_t when; char name[24]; } s_met[2 * GROUP_MOST];      /* with the lock; when: 0: none */
 static _Atomic uint32_t s_seen;              /* how often it was looked who is there */
 static _Atomic int64_t s_seen_at;
-static void met(const uint8_t ip[4])
+static void met(const uint8_t ip[4], const char *name)       /* name: NULL: not known here */
 {
     int at = 0;
     lock();
@@ -188,12 +206,21 @@ static void met(const uint8_t ip[4])
         if (s_met[i].when && !memcmp(s_met[i].ip, ip, 4)) { at = i; break; }
         if (s_met[i].when < s_met[at].when) at = i;
     }
+    if (memcmp(s_met[at].ip, ip, 4)) s_met[at].name[0] = 0;
     memcpy(s_met[at].ip, ip, 4);
+    if (name) snprintf(s_met[at].name, sizeof s_met[at].name, "%s", name);
     s_met[at].when = esp_timer_get_time();
     unlock();
 }
 /* Not too long ago. While it is still asking those it found, which takes minutes the first time, they count however long ago that was */
 static bool lately(int64_t when) { return when && ((s_busy && when >= s_seen_at) || esp_timer_get_time() - when < MET_S * 1000000ll); }
+static void who_is(const uint8_t ip[4], char out[24])
+{
+    snprintf(out, 24, "somebody at .%u", ip[3]);
+    lock();
+    for (int i = 0; i < 2 * GROUP_MOST; i++) if (s_met[i].when && s_met[i].name[0] && !memcmp(s_met[i].ip, ip, 4)) snprintf(out, 24, "%s", s_met[i].name);
+    unlock();
+}
 static bool have_met(const uint8_t ip[4])
 {
     bool yes = false;
@@ -232,7 +259,11 @@ static void player_in_task(void *arg)
         snprintf(me, sizeof me, "%s", s_info.me);
         music_pass(s_key, pass);
         unlock();
+        const int64_t from = esp_timer_get_time();
         own_answer(&(own_io_t){ wire_some, wire_write, calm, &w }, pass, me);
+        char who[24];
+        who_is(w.ip, who);
+        ESP_LOGI(TAG, "%s asked for %s: %u bytes in %u ms", who, w.what[0] ? w.what : "nothing", (unsigned)w.sent, (unsigned)((esp_timer_get_time() - from) / 1000));
         shutdown(w.fd, SHUT_WR);
         close(w.fd);
     }
@@ -375,9 +406,13 @@ static void answer_task(void *arg)
         share_t *s = new_share();
         if (s) {
             bool news;
+            const int64_t from = esp_timer_get_time();
             const share_end_t e = share_answer(s, &(share_io_t){ wire_read, wire_write, by_chance, &w, say_time, NULL, &k_knows }, key, root, me, &news);
             if (e == SHARE_STRANGER) ESP_LOGW(TAG, "a stranger asked");
-            else if (e == SHARE_OK) { met(w.ip); s_synced++; s_has = short_of(have()); }
+            else if (e == SHARE_OK) { met(w.ip, NULL); s_synced++; s_has = short_of(have()); }
+            char who[24];
+            who_is(w.ip, who);
+            ESP_LOGI(TAG, "%s compared its lists with ours: %d, %u bytes to it, in %u ms%s", who, (int)e, (unsigned)w.sent, (unsigned)((esp_timer_get_time() - from) / 1000), news ? ", it has news" : "");
             if (news) group_now();
         }
         heap_caps_free(s);
@@ -536,7 +571,7 @@ static void ask_task(void *arg)
         ESP_LOGI(TAG, "%d others here", n);
         bool shut = false;
         s_seen_at = esp_timer_get_time();
-        for (int i = 0; i < n; i++) { met(peer[i].ip); seen(peer[i].name); shut |= !peer[i].music; }
+        for (int i = 0; i < n; i++) { met(peer[i].ip, peer[i].name); seen(peer[i].name); shut |= !peer[i].music; }
         s_seen++;
         bool came = false;
         for (int i = 0; i < n; i++) came |= peer[i].music && decks_heard(peer[i].name, true);

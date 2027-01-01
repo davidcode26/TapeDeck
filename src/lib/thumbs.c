@@ -200,12 +200,29 @@ static struct { uint64_t key; uint32_t id; bool large; } s_req[NREQ] IN_PSRAM;  
 static uint32_t s_nreq, s_clock;
 static _Atomic uint32_t s_gen;
 
-static uint64_t key_of(uint32_t id)
+/* The soundscapes' paths. All else that a key is made of is in memory, but a path is on the card, and the screen's task doesn't read that: it gets 0
+ * for one that isn't here, and the worker looks */
+#define NSCAPES 32
+static struct { uint32_t id1; uint64_t path; } s_scape[NSCAPES] IN_PSRAM;
+static uint32_t s_scapes;
+static uint64_t key_of(uint32_t id, bool read)
 {
     const char *a = library_text(id, LIB_ALBUM), *p = library_text(id, LIB_FOLDER);
-    lib_track_t t;
     uint64_t h = 14695981039346656037ull;
-    if (library_get(id, &t) && t.format == MF_SCAPE) h = library_path_hash(id);      /* they share an album, but each is painted for itself */
+    if (library_format(id) == MF_SCAPE) {        /* they share an album, but each is painted for itself */
+        bool is = false;
+        LOCK();
+        for (int i = 0; i < NSCAPES && !is; i++) if (s_scape[i].id1 == id + 1) { h = s_scape[i].path; is = true; }
+        UNLOCK();
+        if (!is) {
+            if (!read) return 0;
+            h = library_path_hash(id);
+            LOCK();
+            s_scape[s_scapes % NSCAPES].id1 = id + 1;
+            s_scape[s_scapes++ % NSCAPES].path = h;
+            UNLOCK();
+        }
+    }
     else for (; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
     h *= 1099511628211ull;
     for (; *a; a++) h = (h ^ (uint8_t)*a) * 1099511628211ull;
@@ -281,6 +298,14 @@ static bool work_one(void)
     bool large = any && s_req[s_nreq - 1].large;
     UNLOCK();
     if (!any) return false;
+    if (!key) {                                  /* a soundscape: now it has one, and who asked for it asks again */
+        key_of(id, true);
+        LOCK();
+        for (uint32_t i = 0; i < s_nreq;) if (!s_req[i].key && s_req[i].id == id) memmove(&s_req[i], &s_req[i + 1], (--s_nreq - i) * sizeof s_req[0]); else i++;
+        s_gen++;
+        UNLOCK();
+        return true;
+    }
 
     int state = 0;
     for (uint32_t i = 0; i < s_nrec && !state; i++) {
@@ -348,6 +373,7 @@ void thumbs_init(const char *dir)
 #else
     s_loaded = false;
     s_nrec = s_slots = s_nreq = 0;
+    memset(s_scape, 0, sizeof s_scape);
     for (int i = 0; i < NSMALL; i++) s_small[i].state = 0;
     for (int i = 0; i < NLARGE; i++) s_large[i].state = 0;
 #endif
@@ -359,16 +385,20 @@ int thumbs_get(uint32_t id, bool large, uint16_t *px)
 #ifdef ESP_PLATFORM
     if (!s_task) return -1;
 #endif
-    uint64_t key = key_of(id);
+#ifdef ESP_PLATFORM
+    const uint64_t key = key_of(id, false);
+#else
+    const uint64_t key = key_of(id, true);
+#endif
     int r = 0;
     LOCK();
-    slot_t *t = mem_find(key, large);
+    slot_t *t = key ? mem_find(key, large) : NULL;
     if (t) {
         t->used = ++s_clock;
         r = t->state;
         if (r > 0) memcpy(px, t->px, large ? BYTES_L : BYTES_S);
     } else {
-        for (uint32_t i = 0; i < s_nreq; i++) if (s_req[i].key == key && s_req[i].large == large) goto asked;
+        for (uint32_t i = 0; i < s_nreq; i++) if (s_req[i].key == key && s_req[i].large == large && (key || s_req[i].id == id)) goto asked;
         if (s_nreq == NREQ) memmove(&s_req[0], &s_req[1], --s_nreq * sizeof s_req[0]);     /* the oldest has scrolled away */
         s_req[s_nreq].key = key;
         s_req[s_nreq].id = id;
@@ -392,7 +422,7 @@ void thumbs_offer(uint32_t id, const uint8_t *img, size_t len)
 #ifdef ESP_PLATFORM
     if (!s_task) return;
 #endif
-    const uint64_t key = key_of(id);
+    const uint64_t key = key_of(id, true);
     uint8_t *own = malloc(len);
     if (!own) return;
     memcpy(own, img, len);

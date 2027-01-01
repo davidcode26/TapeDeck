@@ -30,7 +30,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 static const char *TAG = "lib";
-/* s_lock: the tables; held only briefly, so the UI never waits. s_file: writing songs.tbl, its notes and titles.tbl. s_read: reading from them.
+/* s_lock: the tables. Mostly held briefly, but some read the card with it, so the screen's task doesn't take it: it asks lib/lines.h. s_brief: who has
+ * which song and what the decks are called; nothing else is done while it is held, and it is taken last. s_file: writing songs.tbl, its notes and titles.tbl. s_read: reading from them.
  * Taken in this order: s_file, s_lock, s_read. */
 #define BIG(n)   heap_caps_malloc(n, MALLOC_CAP_SPIRAM)
 #ifdef LIB_SPINLOCKS
@@ -41,7 +42,7 @@ static const char *TAG = "lib";
 #include <stdatomic.h>
 #include "freertos/task.h"
 typedef struct { _Atomic(TaskHandle_t) by; int deep; } spin_t;
-static spin_t s_lock, s_file, s_read, s_way;
+static spin_t s_lock, s_file, s_read, s_way, s_brief;
 static void spin_take(spin_t *m)
 {
     const TaskHandle_t me = xTaskGetCurrentTaskHandle();
@@ -57,7 +58,7 @@ static void spin_give(spin_t *m) { if (--m->deep == 0) atomic_store_explicit(&m-
 #define TAKE(m)  spin_take(&(m))
 #define GIVE(m)  spin_give(&(m))
 #else
-static SemaphoreHandle_t s_lock, s_file, s_read, s_way;
+static SemaphoreHandle_t s_lock, s_file, s_read, s_way, s_brief;
 #define TAKE(m)  do { if (m) xSemaphoreTakeRecursive(m, portMAX_DELAY); } while (0)
 #define GIVE(m)  do { if (m) xSemaphoreGiveRecursive(m); } while (0)
 #endif
@@ -67,8 +68,13 @@ static SemaphoreHandle_t s_lock, s_file, s_read, s_way;
 #include <dirent.h>
 #include <pthread.h>
 #define BIG(n)   malloc(n)
-static pthread_mutex_t s_lock, s_file, s_read, s_way;       /* real ones here too: the tests look for races */
+static pthread_mutex_t s_lock, s_file, s_read, s_way, s_brief;       /* real ones here too: the tests look for races */
+#ifdef LIB_WATCH                             /* test/ui/test_board.c: who takes those that are held while the card is read? */
+void lib_watch(const char *what);
+#define TAKE(m)  do { if (&(m) != &s_brief) lib_watch(#m); pthread_mutex_lock(&(m)); } while (0)
+#else
 #define TAKE(m)  pthread_mutex_lock(&(m))
+#endif
 #define GIVE(m)  pthread_mutex_unlock(&(m))
 #define LOGI(...) do { printf(__VA_ARGS__); putchar('\n'); } while (0)
 #endif
@@ -626,13 +632,24 @@ static const char *title_of(uint32_t id, char *out)
 /* ---- how often each song was heard, and when last ----
  * Tables/heard.tbl has a row for each song that was played: key: the song, n: how often, at: when last, as library_played's order.
  * It is made anew from the history at each start: library_unheard, then all of the history through library_played, then
- * library_heard_done. What is played after that is in memory until the next start: s_hot. */
+ * library_heard_done, and written only if it isn't what it was. What is played after that is in memory until the next start: s_hot. */
 #define HEARD_HEAD 0x31484454u                    /* "TDH1" */
 typedef struct { uint64_t song; uint32_t plays, heard; } hot_t;
 static hot_t      *s_hot;                         /* by song; s_lock */
 static uint32_t    s_nhot, s_hot_cap, s_heard_last;
 static flow_list_t *s_heard_tbl;                      /* s_read held for it */
-static flow_out_t *s_heard_in;                    /* while the history is read: its plays as they come */
+#define HEARD_ROOM 8192
+static hot_t      *s_heard_rows;                  /* while the history is read: its plays as they come. HEARD_ROOM of them; if there are more: */
+static uint32_t    s_nheard;
+static flow_out_t *s_heard_in;                    /* all of them, on the card */
+static void hearing_ends(void)                    /* lock held */
+{
+    if (s_heard_in) flow_done(s_heard_in, false);
+    s_heard_in = NULL;
+    free(s_heard_rows);
+    s_heard_rows = NULL;
+    s_nheard = 0;
+}
 
 static uint32_t hot_at(uint64_t song)
 {
@@ -704,8 +721,7 @@ static void heard_open(void)
 }
 static void heard_close(void)
 {
-    if (s_heard_in) flow_done(s_heard_in, false);
-    s_heard_in = NULL;
+    hearing_ends();
     flow_list_free(s_heard_tbl);
     s_heard_tbl = NULL;
     free(s_hot);
@@ -887,7 +903,7 @@ uint64_t library_path_hash(uint32_t id) { char p[LIB_PATH_MAX]; return known(id)
 static uint16_t *s_bits;
 static uint32_t s_nbits;
 static uint32_t s_decks_on;                                  /* library_decks */
-static uint32_t s_on_pass;                                   /* another number: they are others */
+static uint32_t s_on_pass;                                   /* another number: songs of others came into the lists, or went. Who has which, and what the decks are called, isn't in it */
 static _Atomic uint32_t s_shadows;                           /* so many lent songs are here as well */
 static uint64_t s_lent_ms;                                   /* how long the others are */
 static uint32_t s_spare, s_spares;                           /* ids that were nobody's when the songs were loaded, so nothing knows them: lent songs take them */
@@ -900,16 +916,19 @@ static bool bits_set(uint32_t id, uint16_t to)               /* lock held */
     if (bits_of(id) == to) return true;
     if (id >= s_nbits) {
         const uint32_t n = (s_slots > id ? s_slots : id + 1) + 1024;
-        uint16_t *b = BIG(n * sizeof *b);
+        uint16_t *b = BIG(n * sizeof *b), *was = s_bits;
         if (!b) return false;
         if (s_nbits) memcpy(b, s_bits, s_nbits * sizeof *b);
         memset(b + s_nbits, 0, (n - s_nbits) * sizeof *b);
-        free(s_bits);
+        TAKE(s_brief);
         s_bits = b;
         s_nbits = n;
+        GIVE(s_brief);
+        free(was);
     }
+    TAKE(s_brief);
     s_bits[id] = to;
-    s_on_pass++;
+    GIVE(s_brief);
     return true;
 }
 
@@ -947,9 +966,12 @@ static void free_all(void)
     s_ntracks = 0;
     s_twins_old = true;
     s_slots = s_served_slots = s_nx = s_n_served = s_sorted_cap = 0;
+    TAKE(s_brief);
     free(s_bits);
     s_bits = NULL;
-    s_nbits = s_decks_on = s_shadows = s_spare = s_spares = 0;
+    s_nbits = 0;
+    GIVE(s_brief);
+    s_decks_on = s_shadows = s_spare = s_spares = 0;
     s_lent_ms = 0;
     s_lending = s_lent_new = false;
     memset(s_lender, 0, sizeof s_lender);
@@ -3702,6 +3724,7 @@ static void init_tables(const char *lib_dir, const char *index_path)
         pthread_mutex_init(&s_file, &a);
         pthread_mutex_init(&s_read, &a);
         pthread_mutex_init(&s_way, &a);
+        pthread_mutex_init(&s_brief, &a);
         made = true;
     }
 #endif
@@ -3710,6 +3733,7 @@ static void init_tables(const char *lib_dir, const char *index_path)
     if (!s_file) s_file = xSemaphoreCreateRecursiveMutex();
     if (!s_read) s_read = xSemaphoreCreateRecursiveMutex();
     if (!s_way) s_way = xSemaphoreCreateRecursiveMutex();
+    if (!s_brief) s_brief = xSemaphoreCreateRecursiveMutex();
 #endif
     snprintf(s_dir, sizeof s_dir, "%s", lib_dir);
     snprintf(s_index, sizeof s_index, "%s", index_path ? index_path : "");
@@ -4118,25 +4142,25 @@ void library_serve_begin(void) { LOCK(); s_serve_pass++; UNLOCK(); }
 uint32_t library_decks(void) { LOCK(); find_twins(); const uint32_t has = s_decks_on; UNLOCK(); return has; }
 uint32_t library_on(uint32_t id)
 {
-    LOCK();
+    TAKE(s_brief);
     const uint32_t is = alive(id) && id < SERVED_ID ? (uint32_t)bits_of(id) << 1 | (!lent(E(id)) || shadow(E(id))) : 0;
-    UNLOCK();
+    GIVE(s_brief);
     return is;
 }
 void library_lend_name(uint32_t place, const char *name)
 {
     if (place > LIB_DECKS) return;
     LOCK();
-    if (strcmp(s_deck[place], name)) { snprintf(s_deck[place], sizeof s_deck[place], "%s", name); s_on_pass++; }
+    if (strcmp(s_deck[place], name)) { TAKE(s_brief); snprintf(s_deck[place], sizeof s_deck[place], "%s", name); GIVE(s_brief); }
     UNLOCK();
 }
 bool library_deck(uint32_t place, char name[LIB_DECK_NAME])
 {
     *name = 0;
     if (place > LIB_DECKS) return false;
-    LOCK();
+    TAKE(s_brief);
     strcpy(name, s_deck[place]);
-    UNLOCK();
+    GIVE(s_brief);
     return *name != 0;
 }
 
@@ -4251,8 +4275,10 @@ static void lent_load(void)
     flow_free(f);
     if (ok) {
         memcpy(s_lender, h->of, sizeof s_lender);
+        TAKE(s_brief);
         for (int i = 0; i < LIB_DECKS; i++) if (s_lender[i].name[0]) snprintf(s_deck[i + 1], sizeof s_deck[i + 1], "%.*s", LIB_DECK_NAME - 1, s_lender[i].name);
-    } else if (s_nbits) memset(s_bits, 0, s_nbits * sizeof *s_bits);
+        GIVE(s_brief);
+    } else if (s_nbits) { TAKE(s_brief); memset(s_bits, 0, s_nbits * sizeof *s_bits); GIVE(s_brief); }
     s_lent_new = !ok && n;
     free(h);
 }
@@ -4497,8 +4523,9 @@ void library_lend_done(bool all)
     if (n || s_lend_gone || s_lent_new) flush_index();
     /* Many go straight into the tables. Few wait in memory as any new song does, and all if there is no card to have tables on */
     if ((ids && n > most) || s_lend_gone > most) relist(ids, ids ? n : 0);
-    s_lend_gone = 0;
     LOCK();
+    if (n || s_lend_gone) s_on_pass++;            /* they are shown from here on, and weren't when they came */
+    s_lend_gone = 0;
     uint32_t left = 0;
     for (uint32_t i = 0; ids && i < n; i++) if (E(ids[i])->seen & LIMBO) { E(ids[i])->seen &= (uint8_t)~LIMBO; ids[left++] = ids[i]; }
     if (left > 64) fill_extras_with(ids, left);
@@ -4576,6 +4603,7 @@ uint32_t library_served_count(void)
 void       library_show(lib_from_t from)   { s_from = from; }
 lib_from_t library_shown(void)             { return s_from; }
 
+uint8_t library_format(uint32_t id) { return known(id) ? E(id)->of->format : 0; }
 bool library_scape(uint32_t id) { return known(id) && E(id)->of->format == MF_SCAPE; }
 const char *library_text(uint32_t id, lib_text_t what)
 {
@@ -4913,6 +4941,7 @@ done:
 bool library_shelf(lib_by_t by, const uint32_t *within, uint32_t n, lib_shelf_t *out) { return shelf_of(by, within, n, LIB_FILES, out); }
 bool library_shelf_shown(lib_by_t by, lib_shelf_t *out) { return shelf_of(by, NULL, 0, s_from, out); }
 static uint64_t mix(uint64_t h, uint64_t v) { h = (h ^ v) * 0x9e3779b97f4a7c15ull; return h ^ h >> 32; }
+void library_news(uint32_t of[2]) { LOCK(); of[0] = s_nchg; of[1] = s_on_pass; UNLOCK(); }
 uint64_t library_mark(void)
 {
     uint64_t h = mix(1, s_from);
@@ -4994,6 +5023,24 @@ static uint32_t find_names(const char *artist, const char *title)
     return id;
 }
 
+/* lock held. Nothing is written as long as there is room in memory */
+static void heard_add(uint64_t song, uint32_t n, uint32_t at)
+{
+    if (!s_heard_in && s_nheard < HEARD_ROOM) { s_heard_rows[s_nheard++] = (hot_t){ song, n, at }; return; }
+    bool ok = true;
+    if (!s_heard_in) {
+        char p[240];
+        const uint32_t head = HEARD_HEAD;
+        s_heard_in = table_name(p, sizeof p, "heard.in") ? flow_out(p, &head, sizeof head) : NULL;
+        ok = s_heard_in != NULL;
+        for (uint32_t i = 0; ok && i < s_nheard; i++) ok = flow_put(s_heard_in, &(flow_row_t){ .key = s_heard_rows[i].song, .n = s_heard_rows[i].plays, .at = s_heard_rows[i].heard });
+        free(s_heard_rows);
+        s_heard_rows = NULL;
+        s_nheard = 0;
+    }
+    if (!ok || !flow_put(s_heard_in, &(flow_row_t){ .key = song, .n = n, .at = at })) hearing_ends();
+}
+
 void library_played(const char *path, const char *track, const char *artist, const char *title, uint32_t order, uint32_t times)
 {
     if (!*path || !times) return;                           /* the radio: no song of the library's */
@@ -5007,10 +5054,8 @@ void library_played(const char *path, const char *track, const char *artist, con
     else if (song_id_read(&t, track)) { now_is(&t, NULL); song = song_of(&t); }
     else if (*title && (id = find_names(artist, title)) != LIB_NONE && named(E(id), title)) song = E(id)->song;
     if (song) {
-        if (s_heard_in) {                         /* all of the history comes by: summed up when that is over */
-            const flow_row_t r = { .key = song, .n = times, .at = order };
-            if (!flow_put(s_heard_in, &r)) { flow_done(s_heard_in, false); s_heard_in = NULL; }
-        } else {
+        if (s_heard_in || s_heard_rows) heard_add(song, times, order);      /* all of the history comes by: summed up when that is over */
+        else {
             const hot_t h = heard_of(song);
             heard_put(song, h.plays + times - (order > 1 && order == h.heard), order > h.heard ? order : h.heard);     /* 1: without a date. A song that ends while the history is read comes twice */
         }
@@ -5022,12 +5067,10 @@ void library_heard(const char *path, const char *track, const char *artist, cons
 
 void library_unheard(void)
 {
-    char p[240];
-    const uint32_t head = HEARD_HEAD;
     LOCK();
-    if (s_heard_in) flow_done(s_heard_in, false);
-    s_heard_in = s_index[0] && table_name(p, sizeof p, "heard.in") ? flow_out(p, &head, sizeof head) : NULL;
-    if (!s_heard_in) {                            /* no card to put it on: all of it is kept in memory */
+    hearing_ends();
+    s_heard_rows = s_index[0] ? BIG(HEARD_ROOM * sizeof *s_heard_rows) : NULL;
+    if (!s_heard_rows) {                          /* no card to put it on: all of it is kept in memory */
         TAKE(s_read);
         flow_list_free(s_heard_tbl);
         s_heard_tbl = NULL;
@@ -5038,41 +5081,94 @@ void library_unheard(void)
     UNLOCK();
 }
 
+typedef struct { hot_t *a; uint32_t n, i; } heard_rows_t;
+static bool heard_row(void *arg, flow_row_t *r)
+{
+    heard_rows_t *w = arg;
+    if (w->i == w->n) return false;
+    const hot_t *h = &w->a[w->i++];
+    *r = (flow_row_t){ .key = h->song, .n = h->plays, .at = h->heard, .text = "" };
+    return true;
+}
+static int by_song_heard(const void *x, const void *y)
+{
+    const hot_t *a = x, *b = y;
+    return a->song != b->song ? (a->song > b->song) - (a->song < b->song) : (a->heard > b->heard) - (a->heard < b->heard);
+}
+/* Rows by song: one for each. The same moment twice counts once */
+typedef struct { flow_t *f; flow_row_t next; bool begun, has; } heard_sum_t;
+static bool heard_sum(heard_sum_t *s, flow_row_t *sum)
+{
+    if (!s->begun) { s->begun = true; s->has = flow_next(s->f, &s->next); }
+    if (!s->has) return false;
+    *sum = (flow_row_t){ .key = s->next.key, .text = "" };
+    do {
+        sum->n += s->next.n - (s->next.at > 1 && s->next.at == sum->at && sum->n);
+        if (s->next.at > sum->at) sum->at = s->next.at;
+    } while ((s->has = flow_next(s->f, &s->next)) && s->next.key == sum->key);
+    return true;
+}
+static bool heard_same(heard_rows_t *w, const char *tbl)      /* the table says just that */
+{
+    uint32_t head = 0;
+    flow_t *t = flow_table(tbl, &head, sizeof head), *f = t ? flow_calls(heard_row, w) : NULL;
+    heard_sum_t s = { .f = f };
+    flow_row_t is, was;
+    bool same = f && head == HEARD_HEAD;
+    w->i = 0;
+    while (same && heard_sum(&s, &is)) same = flow_next(t, &was) && was.key == is.key && was.n == is.n && was.at == is.at;
+    same = same && !flow_next(t, &was) && flow_ok(t);
+    flow_free(f);
+    flow_free(t);
+    w->i = 0;
+    return same;
+}
+
 void library_heard_done(void)
 {
-    char in[240], tbl[240], tmp[240];
+    char in[240], tbl[240], tmp[240], made[240];
     uint32_t head = HEARD_HEAD;
     LOCK();
     flow_out_t *was = s_heard_in;
+    heard_rows_t w = { s_heard_rows, s_nheard, 0 };
     s_heard_in = NULL;
+    s_heard_rows = NULL;
+    s_nheard = 0;
     UNLOCK();
-    if (!was || !table_name(in, sizeof in, "heard.in") || !table_name(tbl, sizeof tbl, "heard.tbl") || !table_name(tmp, sizeof tmp, "heard.sort")) return;
-    bool ok = flow_done(was, true);
-    flow_t *f = ok ? flow_sort(flow_table(in, &head, sizeof head), SORT_ROOM, tmp) : NULL;
-    head = HEARD_HEAD;
-    flow_out_t *o = f ? flow_out_list(tbl, &head, sizeof head) : NULL;
-    flow_row_t r, sum = { 0 };
-    ok = o != NULL;
-    while (ok && flow_next(f, &r)) {
-        if (sum.n && r.key != sum.key) { ok = flow_put(o, &sum); sum = (flow_row_t){ 0 }; }
-        sum.n += r.n - (r.at > 1 && r.at == sum.at && sum.n);
-        sum.key = r.key;
-        if (r.at > sum.at) sum.at = r.at;
+    if (!was && !w.a) return;
+    if (!table_name(in, sizeof in, "heard.in") || !table_name(tbl, sizeof tbl, "heard.tbl") || !table_name(tmp, sizeof tmp, "heard.sort") || !table_name(made, sizeof made, "heard.new")) {
+        if (was) flow_done(was, false);
+        free(w.a);
+        return;
     }
-    if (ok && sum.n) ok = flow_put(o, &sum);
-    ok = ok && flow_ok(f);
-    flow_free(f);
+    if (w.a) qsort(w.a, w.n, sizeof *w.a, by_song_heard);
+    const bool same = w.a && heard_same(&w, tbl);
+    bool ok = same;
+    if (!same) {                                  /* written and closed before anybody is waited for */
+        flow_t *f = w.a ? flow_calls(heard_row, &w) : flow_done(was, true) ? flow_sort(flow_table(in, &head, sizeof head), SORT_ROOM, tmp) : NULL;
+        head = HEARD_HEAD;
+        flow_out_t *o = f ? flow_out_list(made, &head, sizeof head) : NULL;
+        heard_sum_t s = { .f = f };
+        flow_row_t sum;
+        ok = o != NULL;
+        while (ok && heard_sum(&s, &sum)) ok = flow_put(o, &sum);
+        ok = ok && flow_ok(f);
+        flow_free(f);
+        if (o) ok = flow_done(o, ok) && ok;
+        if (!w.a) remove(in);
+    }
+    free(w.a);
     LOCK();
     TAKE(s_read);
-    flow_list_free(s_heard_tbl);
-    s_heard_tbl = NULL;
-    if (o) ok = flow_done(o, ok) && ok;
-    if (!ok) remove(tbl);                         /* nobody knows: better than what was */
-    else s_heard_tbl = flow_list(tbl);
+    if (!same || !s_heard_tbl) {
+        flow_list_free(s_heard_tbl);
+        s_heard_tbl = NULL;
+        if (!same) { remove(tbl); ok = ok && rename(made, tbl) == 0; }        /* if not: nobody knows, better than what was */
+        if (ok) s_heard_tbl = flow_list(tbl);
+    }
     GIVE(s_read);
     s_nhot = 0;
     UNLOCK();
-    remove(in);
 }
 
 /* Already mixed: puts the never heard first and then the longest ago, and loosens that up again.

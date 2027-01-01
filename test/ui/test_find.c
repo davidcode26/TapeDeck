@@ -57,7 +57,14 @@ static void heard_long(uint32_t id)
     free(r);
 }
 /* the worker is a real thread, and the time here is a pretended one */
-static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) return; } NEED(!"no answer"); }
+static bool s_waits;
+bool disk_waits(void) { return s_waits; }
+static bool drive(lv_obj_t *o) { if (lv_obj_is_hidden(o)) return false; if (lv_obj_get_width(o) == 18 && lv_obj_get_height(o) == 13) return true; for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (drive(lv_obj_get_child(o, (int32_t)i))) return true; return false; }
+#ifndef COME
+#define AS_ON_A_BOARD 0
+#define COME() do { } while (0)                              /* test_board.c: what is on the card comes a moment later */
+#endif
+static void answers(void) { for (int i = 0; i < 400; i++) { run(50); usleep(3000); if (i > 12 && !sees("Looking...")) { COME(); return; } } NEED(!"no answer"); }
 static bool adding(void) { return sees("Order by plays") && sees("Sound group") && sees("BACK"); }        /* the Filter window */
 static void clear(void) { tap_text("FILTER"); tap_text("Everything"); }        /* all songs again */
 static void fresh(void) { clear(); tap_text("FILTER"); answers(); OK(adding()); tap_text("BACK"); answers(); OK(!adding()); }     /* it asks for the first filter at once; closed without one, all songs are there, and NEW still is */
@@ -85,7 +92,7 @@ static void change(const char *head)
     tap(s_w - 32, a.y2); answers(); OK(sees("REMOVE")); lv_obj_t *b = seen("Filter ", 0, false); if (!b) b = seen("Change...", 0, false); NEED(b); lv_obj_get_coords(b, &a); tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2); answers();
 }
 /* the heading in the list, not the header at the top of the same name */
-static void tap_heading(const char *t) { lv_refr_now(NULL); lv_obj_t *o, *low = NULL; lv_area_t a, b; for (int i = 0; (o = seen(t, i, true)); i++) { lv_obj_get_coords(o, &a); if (low) lv_obj_get_coords(low, &b); if (a.y1 < s_h - 70 && (!low || a.y1 > b.y1)) low = o; } if (!low) shot("fail"); NEED(low); tap_on(low); }
+static void tap_heading(const char *t) { lv_refr_now(NULL); lv_obj_t *o, *low = NULL; lv_area_t a, b; for (int i = 0; (o = seen(t, i, true)); i++) { if (strstr(lv_label_get_text(o), "none of these")) continue; lv_obj_get_coords(o, &a); if (low) lv_obj_get_coords(low, &b); if (a.y1 < s_h - 70 && (!low || a.y1 > b.y1)) low = o; } if (!low) { printf("no heading %s\n", t); shot("fail"); } NEED(low); tap_on(low); }
 static void swipe_by(int dy) { down(240, dy < 0 ? 600 : 220); for (int i = 1; i <= 10; i++) { s_at.y = (dy < 0 ? 600 : 220) + dy * i / 10; run(20); } run(60); up(); run(100); }
 static void tap_play(void)                                   /* of the first header, under the filters: the list goes back to its start */
 {
@@ -191,6 +198,7 @@ int main(int n_, char **v_)
     clear(); tap_text("FILTER"); answers(); OK(adding()); tap_text("BACK"); answers(); OK(sees("All your songs") && sees("FILTER"));      /* and once more, from there */
     tap(159, 24); run(250); OK(sees("Earlier searches")); tap_text("Sad"); answers(); OK(sees("Sad") && sees(LV_SYMBOL_SAVE "  SAVE") && sees("FILTER") && a_song());
     /* a new version: the tables are to be made again. The list says so, and comes by itself when they are there */
+    remove(TD_ROOT "/Tables/best.tbl");                      /* else the kept answer is shown meanwhile */
     remove(TD_ROOT "/Tables/fits.grid"); s_tabled = false; ui_find_library_changed(); ui_find_open(); answers(); run(1000); answers(); shot("search_tables");
     OK(sees("Working out which songs fit") && !sees("Nothing fits") && !sees("Tune "));
     NEED(fits_update(yes, NULL)); s_tabled = true; run(300); answers(); OK(!sees("Working out") && sees("Tune"));
@@ -200,7 +208,7 @@ int main(int n_, char **v_)
     for (int i = 0; i < 20; i++) swipe_by(260); run(1500); OK(sees("FILTER"));
 
     /* ---- divided: by artist, closed; opened by hand it stays so */
-    add("Artist", NULL); covers(); shot("search_artists"); OK(sees("Crew") && !sees("Tracks") && sees("songs") && !a_song());
+    add("Artist", NULL); covers(); shot("search_artists"); OK(sees("Crew") && !sees("Tracks") && !a_song());
     tap_nth("Crew", 0); answers(); shot("search_artist_open"); OK(a_song()); tap_nth("Crew", 0); answers(); OK(!a_song()); tap_nth("Crew", 0); answers(); OK(a_song());
     add("Album", NULL); OK(sees("Albums") && earlier());
     OK(sees("Artists") && sees("Whoever made the music") && sees("Songs that came out together")); tap_nth("Crew", 0); answers(); shot("search_albums"); OK(sees("Record"));
@@ -258,9 +266,13 @@ int main(int n_, char **v_)
       HAVE(0); run(500); answers(); OK(!sees("Tape Deck (66fe)") && sees("Mac (5e6f)"));
       tap_heading("Tape Deck (1a2b)"); answers(); for (int i = 0; i < 3; i++) swipe_by(-250); run(1500); answers();
       lv_obj_t *o = seen("Tune ", 1, true); NEED(o); char at[60]; snprintf(at, sizeof at, "%s", lv_label_get_text(o)); lv_area_t a1, a2; lv_obj_get_coords(o, &a1);
-      HAVE(1); run(500); answers(); run(500); o = seen(at, 0, true); OK(o); if (o) { lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1); }
+      HAVE(1); run(500); answers(); run(500); for (int i = 0; i < 100 && !seen(at, 0, true); i++) { usleep(5000); run(20); } o = seen(at, 0, true); OK(o); if (o) { lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1); }
       for (int i = 0; i < 30; i++) swipe_by(260); run(1500); answers(); HAVE(0); run(500); answers(); library_lend_name(3, "");
       clear(); answers(); add("Sync group", "iPhone (3c4d)"); shot("search_group_one"); OK(sees("iPhone (3c4d)") && !sees("Mac (5e6f)") && a_song());
+      /* the (i) of a song: every device that has it, and a tap on one asks for that one's songs as well */
+      tap_i("Tune "); answers(); shot("search_group_info"); OK(sees("Mac (5e6f)") || sees("Tape Deck (1a2b)")); tap_text(sees("Mac (5e6f)") ? "Mac (5e6f)" : "Tape Deck (1a2b)"); answers(); shot("search_group_both"); OK(sees("iPhone (3c4d)") && a_song());
+      clear(); answers(); add("Sync group", "iPhone (3c4d)");
+      add("Album", NULL); shot("search_album_part"); OK(sees(" of 6 songs"));      /* how many are on it is said where some don't fit */
       for (uint32_t i = 0; i < 3; i++) library_lend_name(i, "");
       lend_begin(); lend_end(); ui_find_library_changed(); clear(); answers(); } int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
     fresh(); tap_text("SAVED"); shot("search_saved_two"); tap_nth("Bells | Percussion", k_); answers(); shot("search_saved_open"); OK(sees("Albums") && sees("Tune 19") && !sees(LV_SYMBOL_SAVE "  SAVE"));
@@ -279,7 +291,7 @@ int main(int n_, char **v_)
     tap_box("Soul", false); answers(); OK(sees("Order by plays") && sees("Songs whose files are labeled so"));
     change("Soul"); shot("search_genres"); OK(sees("Rock") && sees("120") && sees("REMOVE")); tap_text("OR ANOTHER"); answers(); tap_text("Rock"); answers(); shot("search_or"); OK(sees("Soul or Rock or..."));
     tap_text("CLOSE"); answers(); OK(sees("Soul or Rock"));
-    change("Soul or Rock"); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("Genres") && sees("Rock") && sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
+    change("Soul or Rock"); tap_text("GROUP BY"); answers(); shot("search_headings"); OK(sees("Genres") && sees("Rock") && !sees("120 songs") && sees("Other") && sees("Genres") && sees("The kind of music, as"));
     tap(s_w - 32, 324); answers(); shot("search_head_info"); OK(sees("ONLY THIS") && box("Songs whose files are labeled so", false)); tap(s_w - 32, 324); answers();
 
     /* ---- a header opens what can be done with it: what was chosen becomes a way to divide in the same place, and then goes */
@@ -308,7 +320,7 @@ int main(int n_, char **v_)
     /* what fits is orange under a heading, too, not only with a filter; on an album by itself there is nothing to fit */
     { const lv_color_t orange = lv_obj_get_style_text_color(seen("FILTER", 0, false), 0);
       clear(); answers(); add("Album", NULL); tap_heading("Record 00"); answers(); OK(sees("Tune 000") && !lv_color_eq(lv_obj_get_style_text_color(seen("Tune 000", 0, true), 0), orange));
-      clear(); answers(); add("Genre", NULL); add("Album", NULL); tap_heading("Soul"); answers(); tap_heading("Record 00"); answers(); shot("search_fits_heading"); OK(sees("Tune 000") && lv_color_eq(lv_obj_get_style_text_color(seen("Tune 000", 0, true), 0), orange));
+      clear(); answers(); add("Genre", NULL); add("Album", NULL); tap_heading("Soul"); answers(); tap_heading("Record 00"); answers(); shot("search_fits_heading"); OK(!sees("6 songs")); OK(sees("Tune 000") && lv_color_eq(lv_obj_get_style_text_color(seen("Tune 000", 0, true), 0), orange));
       clear(); answers(); add("Artist", NULL); }
     /* there is nothing to choose of an order */
     add("Newest first", NULL); tap_text("Newest first"); run(300); shot("search_edit_order"); OK(sees("REMOVE") && !sees("GROUP BY")); tap_text("REMOVE"); answers(); OK(!sees("Newest first") && sees("Artists"));
@@ -443,7 +455,7 @@ int main(int n_, char **v_)
         lv_obj_get_coords(seen("Record 02", 0, false), &a);
         s_last = -1; down(36, a.y1 + 14); s_down = false; run(ms);
         if (!posted(TD_EVT_UI_PLAY_LIST)) { late++; ui_find_rest(true); answers(); ui_find_rest(false); answers(); OK(!posted(TD_EVT_UI_PLAY_LIST)); }
-        if (ms == 170) OK(late);
+        if (ms == 170 && !AS_ON_A_BOARD) OK(late);           /* there the clock is slower than the search */
     }
     clear(); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 02", 0, false), &a); tap(36, a.y1 + 14); } answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 6);
     plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Tune 013") && !lit("Record 02") && !lit("Record 01") && sees("Tune 012"));
@@ -467,9 +479,13 @@ int main(int n_, char **v_)
       s_left_is = 0; run(1000); OK(FAR() > 380); s_left_is = 1; s_left_n = 39131; run(1000); OK(FAR() > 380); s_left_is = 2; s_left_sure = 10; run(2000); OK(FAR() == few);      /* the next search goes on from there; less sure, and it goes back */
       s_left_is = 0; run(6000); OK(FAR() < 12); s_left_is = 2; run(1000);
       ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); OK(!sees("Searching")); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
+      /* the light of the disk: over the end of a long title, only while the card takes its time */
+      OK(!drive(lv_screen_active())); s_waits = true; run(100); shot("search_disk"); OK(drive(lv_screen_active())); s_waits = false; run(100); OK(!drive(lv_screen_active()));
       ui_set_nearby_places((uint32_t[]){ 4000, 9000, 16000 }, 3, 2500); run(300); shot("search_heard_places"); OK(played("Tune 030") == 0 && lit("Tune 030"));
       ui_set_nearby_places((uint32_t[]){ 6000, 11000 }, 2, 4500); run(300); shot("search_heard_places2");
       ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }
+      /* it was the wrong place after all: again all where it may be, and then the right one */
+      ui_set_nearby_places((uint32_t[]){ 2000, 15000 }, 2, 9000); run(300); OK(played("Tune 030") == 0 && lit("Tune 030")); ui_set_nearby_at(15500); run(3000); { const int32_t w = played("Tune 030"); OK(w > 385); }
       ui_set_nearby(NULL, "", LIB_NONE); run(1000); shot("search_heard_over"); OK(lit("Tune 030") && played("Tune 030") > 420);      /* over: it stays, and is full */
       /* a search that doesn't have it: then all songs by album. And when something plays again it is the arrow, for that song */
       clear(); answers(); add("Track", NULL); NEED(type_in(lv_screen_active(), "tune 00")); run(300); tap(435, s_h - 35); answers(); ui_set_nearby("Tune 200", "Crew 16", s_first + 200); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard_all"); OK(!sees("tune 00") && lit("Tune 200") && !lit("Tune 030"));

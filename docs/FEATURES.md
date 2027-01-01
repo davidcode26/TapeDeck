@@ -396,6 +396,8 @@ default).
 ├── Tables/narrow.tbl, wide.tbl       (what each song sounds like, about 12 KB a song; deleted, they are made again, which takes long)
 ├── Tables/twins.tbl                  (which songs are copies of which; deleted, they are compared again)
 ├── Tables/fits.grid, fits-new.grid   (which songs fit "Sad" or "Bells", a byte for each song and tag; and those that came since. Made of the lines below)
+├── Tables/alike.tbl                  (the last 16 answers to "sounds like this", so they needn't be looked for again; never above 1.5 MB, may be deleted at any time)
+├── Tables/best.tbl                   (the same for the last 16 searches by sound, such as a mood with a genre: every song that fits and how well. Worked out again when songs, their tags or their sounds change)
 ├── History/2026-12.tsv                (the same from earlier versions; still shown, no longer written)
 ├── .rec/                               (in-progress files; recovered on boot after power loss)
 ├── thumbs.idx, thumbs.bin              (small covers, one per album; made once)
@@ -413,6 +415,11 @@ default).
   On exFAT a folder that outgrows its first cluster (about 340 files at 32 KB) while it is being listed ends the listing with an error;
   the library scan then reads that folder again, and never takes songs off its list after a scan that wasn't complete.
   `test/host/fatfs_tasks.sh` runs six tasks against that driver, on exFAT and FAT32, under ThreadSanitizer and AddressSanitizer.
+- **Sectors that are free again:** when a file is deleted, the card is told (*discard*), so it doesn't go on keeping what nobody needs, which
+  can make a card that was once full slow. Only cards that say they have discard, which is optional; the log says at the start whether this one does.
+  ESP-IDF asks for something only eMMC chips have, so the patch above changes that. Three answers over 0.1 s, or one error, and the card isn't told
+  any more until the next start. Not yet tried on a real card. In `fatfs_tasks.sh` all that is told to be free is overwritten at once, and no file may notice.
+  USB memory sticks aren't told: ESP-IDF's driver has no command for it.
 - **Files over 2 GB:** the toolchain's C library and ESP-IDF's file layer use 32-bit positions, so the .opus writer,
   its crash repair and the player go to FatFs directly through `audiofiles/bigfile`. Repair reads only the last
   megabyte or two, and seeking halves the file instead of walking it. On FAT32 a recording goes on in a new file

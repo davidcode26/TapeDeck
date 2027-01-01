@@ -14,6 +14,22 @@ static uint8_t of(uint64_t i) { return (uint8_t)((i * 2654435761u) >> 13 ^ i); }
 _Atomic int slow_us;                                     /* each read of the card: __wrap of pread below */
 ssize_t slow_pread(int fd, void *b, size_t n, off_t at) { if (slow_us) usleep((useconds_t)slow_us); return pread(fd, b, n, at); }
 
+#define COMES 1000000u
+static _Atomic uint64_t s_come; static _Atomic int s_closed, s_cut;
+static size_t c_read(void *x, uint64_t at, void *b, size_t n) { (void)x; const uint64_t is = s_come; if (is == AHEAD_LOST) return 0; CHECK(at < is); if (n > is - at) n = (size_t)(is - at); for (size_t i = 0; i < n; i++) ((uint8_t *)b)[i] = of(at + i); return n; }
+static uint64_t c_size(void *x) { (void)x; return COMES; }
+static void c_close(void *x) { (void)x; s_closed++; }
+static const bf_source_t k_coming = { .read = c_read, .size = c_size, .close = c_close };
+static uint64_t came(void *x) { (void)x; return s_come; }
+static void *coming(void *x)
+{
+    (void)x;
+    const uint64_t end = s_cut ? (uint64_t)s_cut : COMES;
+    while (s_come < end) { usleep(2000); s_come = s_come + 20000 < end ? s_come + 20000 : end; ahead_more(); }
+    if (s_cut) { usleep(300000); s_come = AHEAD_LOST; ahead_more(); }
+    return NULL;
+}
+
 static void *reads(void *arg)
 {
     const char *path = arg;
@@ -66,6 +82,18 @@ int main(int argc, char **argv)
     CHECK(most < 0.2);
     slow_us = 0;
     bf_close(f);
+    /* one that is still coming, in pieces: what hasn't come is waited for; and it may not come at all */
+    for (int lose = 0; lose < 2; lose++) {
+        s_come = 0; s_closed = 0; s_cut = lose ? 700000 : 0;
+        f = ahead_early(&k_coming, NULL, came); CHECK(f && bf_far(f) && bf_size(f) == COMES);
+        pthread_t c; CHECK(!pthread_create(&c, NULL, coming, NULL));
+        size_t at = 0;
+        for (size_t k; (k = bf_read(f, b, sizeof b)) > 0; at += k) for (size_t i = 0; i < k; i++) CHECK(b[i] == of(at + i));
+        CHECK(at == (lose ? 700000 : COMES) && ahead_at() == at);
+        if (!lose) for (uint64_t to = COMES - 300; to > 100000; to = to * 2 / 3) { bf_seek(f, to); CHECK(bf_read(f, b, 300) == 300); for (size_t i = 0; i < 300; i++) CHECK(b[i] == of(to + i)); }
+        pthread_join(c, NULL);
+        bf_close(f); CHECK(s_closed == 1);
+    }
     printf("ahead: OK\n");
     return 0;
 }

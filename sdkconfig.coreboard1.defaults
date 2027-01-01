@@ -18,10 +18,14 @@ CONFIG_LWIP_TCP_SND_BUF_DEFAULT=64800
 # What comes in lies in the radio's dynamic buffers until it is read, also what waits for a piece that was lost before it. With 32 of
 # them, fewer than the window has pieces, those took them all: the lost piece itself found none, and the deck heard nothing from
 # anybody for 8 s at a time (4 of 5 pings lost while a phone sent songs). So: many more than one connection can fill
-CONFIG_LWIP_TCP_WND_DEFAULT=46080
-CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=24
-CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=128
-CONFIG_LWIP_TCP_RECVMBOX_SIZE=48
+# While Bluetooth is on, and it nearly always is, the radio has to nap between its turns, and an answer takes 0.1 to 0.2 s (measured). A window of
+# 46 KB was 240 KB a second then: a song from another device took 23 s. So it is 127 KB, 90 pieces, and there are buffers for nearly three times as much
+CONFIG_LWIP_WND_SCALE=y
+CONFIG_LWIP_TCP_RCV_SCALE=2
+CONFIG_LWIP_TCP_WND_DEFAULT=129600
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=64
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=256
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=96
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_TX_BA_WIN=16

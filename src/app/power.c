@@ -212,6 +212,22 @@ static void power_task(void *arg)
     }
 }
 
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
+#include "esp_attr.h"
+/* ESP-IDF 6.1.1 sets the speed of flash and PSRAM anew each time the processor's speed changes, although it stays the same down to 80 MHz. It shuts
+ * both off for that and, on the S31, lets the other core run on: if that one wants something from there just then, both hang until the watchdog
+ * restarts the board. So it is done only where the speed does change: for light sleep, when the other core stands still. */
+void __real_mspi_timing_change_speed_mode_cache_safe(bool down);
+void __wrap_mspi_timing_change_speed_mode_cache_safe(bool down);
+void IRAM_ATTR __wrap_mspi_timing_change_speed_mode_cache_safe(bool down)
+{
+    static DRAM_ATTR bool s_down;           /* it starts at full speed */
+    if (down == s_down) return;
+    __real_mspi_timing_change_speed_mode_cache_safe(down);
+    s_down = down;
+}
+#endif
+
 void power_init(void)
 {
     s_flags = xEventGroupCreate();

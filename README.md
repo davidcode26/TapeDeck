@@ -122,7 +122,7 @@ The deck's own network has no password, so anyone near it can open its screen wh
 ### Known so far
 
 - Recording from a phone works with an iPhone. With the one iPad tried, the Bluetooth link ends soon after the music starts.
-- The memory stick sometimes stops answering. The deck tries to bring it back by itself; if that fails, pull it out and put it back.
+- The memory stick sometimes stops answering. The deck tries to bring it back by itself; if that fails, pull it out and put it back. Some sticks also have slow spells; a small drive beside the song's title shows when the deck waits.
 - With a Bluetooth speaker left on while recording from a phone, the Bluetooth controller has hung once.
 
 The whole list, with what was measured: [docs/BRINGUP.md](docs/BRINGUP.md).

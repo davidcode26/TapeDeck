@@ -186,7 +186,8 @@ uint8_t *extras_give(const extras_want_t *w, size_t *len)
 static struct {
     char     peer[40], *line;
     uint32_t at[2], from[2];                 /* so far through songs.tsv and extras.tsv; from: where the line at hand begins */
-    uint32_t edition, looked;
+    uint32_t edition, looked, saved[3];      /* saved: what its file says: edition and at */
+    bool     is_saved;
     int      in;
     FILE    *f;
     bool     on, words_too;
@@ -216,7 +217,10 @@ static bool begin(const char *peer)
     s.edition = edition();
     at_name(p);
     FILE *f = fopen(p, "rb");
-    if (f) { if (fscanf(f, "%u %u %u", &e, &a, &b) != 3 || e != s.edition) a = b = 0; fclose(f); }
+    s.is_saved = f && fscanf(f, "%u %u %u", &e, &a, &b) == 3;
+    if (f) fclose(f);
+    s.saved[0] = e; s.saved[1] = a; s.saved[2] = b;
+    if (!s.is_saved || e != s.edition) a = b = 0;
     s.at[0] = s.from[0] = a;
     s.at[1] = s.from[1] = b;
     s.in = -1;
@@ -234,6 +238,7 @@ void extras_stop(bool all)
     s.on = false;
     s_nsame = 0;
     const uint32_t *to = all && !s.words_too ? s.at : s.from;
+    if (s.is_saved && s.saved[0] == s.edition && s.saved[1] == to[0] && s.saved[2] == to[1]) return;     /* nothing new */
     at_name(p);
     snprintf(tmp, sizeof tmp, "%s.tmp", p);
     FILE *f = fopen(tmp, "wb");

@@ -35,8 +35,9 @@ static _Atomic uint32_t s_at, s_fed; static _Atomic int s_off; static _Atomic in
 static struct { uint32_t when, fed; } s_then[4096]; static _Atomic uint32_t s_thens;
 static void feeds(uint32_t ms) { s_clock += 20000; s_fed = ms; s_then[s_thens % 4096].fed = ms; s_then[s_thens % 4096].when = (uint32_t)(esp_timer_get_time() / 1000); s_thens++; }
 static uint32_t fed_by(uint32_t when) { for (uint32_t i = s_thens, n = 0; i && n < 4000; n++) if ((int32_t)(s_then[--i % 4096].when - when) <= 0) return s_then[i % 4096].fed; return 0; }
-static td_nearby_places_t s_may; static uint32_t s_may_fed;
-esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)fed_by(a->when); s_ats++; return ESP_OK; } if (id == TD_EVT_NEARBY_PLACES) { CHECK(n == sizeof s_may); memcpy(&s_may, d, n); s_may_fed = s_fed; CHECK(s_may.n && s_may.n <= TD_PLACES && s_shown != LIB_NONE); return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
+static _Atomic bool s_is;                               /* music is on, not only noise */
+static td_nearby_places_t s_may; static _Atomic int s_several, s_lost;       /* lost: the right one wasn't among them */
+esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { if (id == TD_EVT_NEARBY_AT) { CHECK(n == sizeof(td_nearby_at_t)); const td_nearby_at_t *a = d; CHECK(library_one_song(a->id - 99, s_shown - 99)); s_at = a->ms; s_off = (int)a->ms - (int)fed_by(a->when); s_ats++; return ESP_OK; } if (id == TD_EVT_NEARBY_PLACES) { CHECK(n == sizeof s_may); memcpy(&s_may, d, n); if (s_may.n > 1) s_several++; bool is = false; for (uint32_t i = 0; i < s_may.n; i++) is |= abs((int)s_may.ms[i] - (int)fed_by(s_may.when)) <= 300; if (!is && s_is) s_lost++; CHECK(s_may.n && s_may.n <= TD_PLACES && s_shown != LIB_NONE); return ESP_OK; } CHECK(id == TD_EVT_NEARBY && n == 4); const uint32_t i = *(const uint32_t *)d; CHECK(i != s_shown); s_shown = i; if (i != LIB_NONE) { s_told_id = i; s_told++; } return 0; }
 /* a song's file ID is its number + 1, its library id the number + 100. 10 and 11 are files of one song, and 11 is the better one */
 /* 0 has a file on another deck, too: 0x1000. The library takes it for another song, and only the slices tell that it isn't */
 #define THERE 0x1000
@@ -90,6 +91,7 @@ static unsigned s_pace = 1;                                 /* TD_TEST_PACE: so 
 static void play(int which, double from, double secs, double noise)
 {
     static int16_t b[5760 * 2];                              /* a value of the tones */
+    s_is = which >= 0;
     for (double t = 0; t < secs; t += 0.12) {
         const mic_tap_t tap = s_tap;
         if (tap) { sound(which, from + t, noise, b, 5760); for (int i = 0; i < 6; i++) { feeds((uint32_t)((from + t + (i + 1) * 0.02) * 1000)); give(b + i * 960 * 2, 960); usleep(100 * s_pace); } }
@@ -111,6 +113,8 @@ int main(int argc, char **argv)
     if (getenv("TD_TEST_PACE")) s_pace = (unsigned)atoi(getenv("TD_TEST_PACE")) ? (unsigned)atoi(getenv("TD_TEST_PACE")) : 1;
     CHECK(argc == 2 && slicebook_open(argv[1]));
     for (int s = 0; s <= SONGS; s++) { s_seed = (uint32_t)s * 7919 + 1; for (int n = 0; n < 400; n++) for (int v = 0; v < 3; v++) s_f[s][v][n] = 220 * pow(2, v + chance()); }
+    for (int n = 0; n < 400; n++) for (int v = 0; v < 3; v++) s_f[2][v][n] = round(s_f[2][v][n] * 29.76) / 29.76;                  /* whole waves, so that it is the same sound */
+    for (int n = 0; n < 96; n++) for (int v = 0; v < 3; v++) if (n < 96 / (v + 1)) s_f[2][v][n + 96 / (v + 1)] = s_f[2][v][n];         /* 2: its first 29.76 s come twice */
     memcpy(s_f[11], s_f[4], sizeof s_f[4]);
     memcpy(s_f[10], s_f[3], sizeof s_f[3]);
     ear_ask(false);
@@ -150,6 +154,10 @@ int main(int argc, char **argv)
     s_gone[1] = true; on(true); ear_ask(false); on(false); on(true); { const int told = s_told; play(1, 0, 60, 0); play(-1, 0, 45, 0.01); CHECK(s_told == told && s_n == 7); }
     /* wherever the listening begins, its place is right to 0.15 s: lyrics go by it */
     for (int k = 0; k < 3; k++) { const int was = s_ats; play(5 + k % 3, 20 + k * 0.6, 25, 0.2); fprintf(stderr, "begun %d ms later: %d ms off\n", k * 120, s_off); CHECK(s_ats == was + 1 && s_off >= -150 && s_off <= 150); play(-1, 0, 45, 0.01); }
+    /* it is in what comes twice: both places are told until it is out of it, and then the right one, once */
+    s_pace *= 4;                                             /* the whole song is laid on every second as long as that isn't clear */
+    for (int k = 0; k < 2; k++) { const int was = s_ats, may = s_several; play(2, 1 + k * 29.76, 50, 0.2); fprintf(stderr, "twice in it: told %d times of several places, %d without the right one, %d times of one, %d ms off\n", s_several - may, s_lost, s_ats - was, s_off); CHECK(s_several > may && s_ats == was + 1 && !s_lost && s_off >= -150 && s_off <= 150); play(-1, 0, 45, 0.01); }
+    s_pace /= 4;
     ear_ask(false); on(false); CHECK(!s_work);
     /* also while a song is paused; not once that plays, nor afterwards by itself */
     s_deck = DECK_PAUSED; usleep(1500000); CHECK(!s_tap); ear_ask(true); on(true); names(5, 20, 40, 0.1); CHECK(ear_asked() == EAR_ON);

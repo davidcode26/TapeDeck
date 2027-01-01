@@ -39,3 +39,9 @@ uint8_t  *sounds_look_get(const sounds_t *l, uint64_t song, uint16_t model);    
 bool      sounds_look_some(const sounds_t *l, const uint64_t *song, uint32_t n, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);
 /* Every record, in the order they are read fastest. fn returns false: enough. False: that, or no memory */
 bool      sounds_look_each(const sounds_t *l, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);
+/* How far each device's file went. Files are only added to: later, what came since is behind that */
+typedef struct { uint64_t dev; uint32_t end; } sounds_end_t;
+int       sounds_look_ends(const sounds_t *l, sounds_end_t out[SOUNDS_DEVICES]);      /* returns how many */
+/* Every record that came since then, and e (room for SOUNDS_DEVICES) says how far they go now. False: more than `most` bytes came, or a file is another
+ * one, or fn said that's enough. fn NULL: only whether it is that little; e stays. Without a look: that is a pass through all files */
+bool      sounds_since(const char *root, sounds_end_t *e, int *n, uint64_t most, uint16_t model, bool (*fn)(void *ctx, uint64_t song, const uint8_t *rec), void *ctx);

@@ -190,6 +190,7 @@ fits_look_t *fits_look(void)
     return NULL;
 }
 void fits_look_done(fits_look_t *l) { if (l) free(l->id); free(l); }
+uint32_t fits_look_made(const fits_look_t *l) { return l->made; }
 uint32_t *fits_look_rows(fits_look_t *l, uint32_t *rows) { uint32_t *id = l->id; l->id = NULL; *rows = l->rows; return id; }
 bool fits_look_read(const fits_look_t *l, const int *tags, int count, void (*fn)(void *ctx, int k, const uint8_t *col), void *ctx)
 {

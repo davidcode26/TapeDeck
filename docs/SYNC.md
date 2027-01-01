@@ -345,7 +345,7 @@ Sync/
 └── mac-07de/2026-12.tsv
 ```
 
-- **Syncing (built, `net/share` and `net/group`: history and play counts between the apps) is asking "what do you have after byte 41200?"** for each file. A device asks once a minute, and tells the others at once when it has written something. It takes 4 KB of memory. iOS stops an app some seconds after it has left the screen, unless it plays, records or listens: the iPhone app then leaves the network, so that nobody waits for it, and asks at once when it is back.  Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
+- **Syncing (built, `net/share` and `net/group`: history and play counts between the apps) is asking "what do you have after byte 41200?"** for each file. A device asks once a minute, and tells the others at once when it has written something. It takes 12 KB of memory: a piece, and the other's list, which goes to the card only if it is longer than 8 KB. When nothing is new, nothing is written at all: `test/host/test_idle.c` lets three Tape Decks sync and then sit there, and counts what they ask each other and which files they write. iOS stops an app some seconds after it has left the screen, unless it plays, records or listens: the iPhone app then leaves the network, so that nobody waits for it, and asks at once when it is back.  Cut off halfway, it goes on from there. Nothing can conflict, and nothing is sent twice.
 - **News travels through others.** A board that was off for a month gets it all from whichever device it meets first. No device is in charge.
 - **History** shows all files together, by time. An entry can say where it was played.
 - **Tapes and mixes (built: `lib/tapes`, only in a group; not tried on a board).** The `.m3u8` file stays what plays. Two kinds of comments in it say which tape it is, in which version, and which song (track ID) each line is, so nothing else has to report a change: about once a minute, and at once after a change on the screen, the files are compared with that. What is new is written whole to `Sync/<device>/tapes.tsv`, with the version it was made from.
@@ -465,6 +465,8 @@ A board has about 8.6 MB free with a small library, and 3 of them have to stay f
 - A music server's songs keep theirs in memory: they aren't in the index.
 
 **The files of slices** (`lib/slicebook`, `lib/book`): a song's slices lie one after the other in `narrow.tbl` and `wide.tbl`; where each song's begin is in a `.list` beside it, 24 bytes a song. In memory are 5 to 9 bytes a song, which find its row. Songs are only added, many at once. A `.list` is made of its `.tbl` when it is missing or damaged. `twins.tbl`, of what a song is a copy, is such a file, too.
+
+**Who has which slices** (`tapeDeckSliced`, `server/decks.c`) is a list that only gets longer, 24 bytes a song: 800 KB from a large library. So each device keeps in `Tables/sliced-<deck>-<0 or 1>.tbl` how far it has looked through another one's list, and the rows whose song it doesn't know yet, and asks only for what has come since. After a start it asks for the last page once more, to see that it is still the same list; once a week, or if that page is another one, for all of it.
 
 **The songs of the group's other devices** (`lib/library`, `server/decks`) are rows of the same tables since 2027-01-01, not a list in memory. A board whose phone had 34,000 songs had run out of memory and started over.
 
@@ -647,7 +649,7 @@ Apps find each other on the Wi-Fi with Bonjour. That works with a free Apple acc
 - **Not solved:** a device that never comes back, or an app that was deleted and installed again under a new name, leaves its songs in the group, faded, unless another device has them.
 - **Away** is a deck that wasn't found twice in a row, which takes up to two minutes, or at once without a network.
 - **Its songs count once:** one that is here already, by its track ID, isn't shown a second time. If several decks have it, one that is here now is asked.
-- **Playing:** the song's file is fetched while it plays, and the next one ahead. The last three are kept in `.lent`, and nothing is added to the library's folders.
+- **Playing:** the song's file is fetched, and the next one ahead. A board begins to play an MP3, FLAC, WAV or M4A once so much of it is there that the rest comes sooner than it is needed; other kinds, an M4A with its index at its end, and the apps wait for all of it. The last three are kept in `.lent`, and nothing is added to the library's folders.
 - **Who else has it:** if no deck that is there has the song, the same one (by its track ID) is played from the connected music server. If that has none either, the board that has it is woken, which may take 45 seconds. A board that can be woken counts as there, so its songs aren't faded.
 - **Its port is open only while it is needed:** if only the group may play, the server starts when another device of the group is there, and stops some minutes after the last one has gone. Otherwise it is always on. Finding each other and syncing don't need it.
 - **Prints** come along, 16 files at a time, so a song of another deck is recognized in the room and counted as *nearby*. Copies are looked for only among a deck's own songs.
