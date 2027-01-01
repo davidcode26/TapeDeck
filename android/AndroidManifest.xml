@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- package, versions and SDKs: build.sh -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.tapedeck.android">
+    <!-- the music goes on when the screen is off -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application android:label="Tape Deck" android:icon="@mipmap/icon" android:theme="@style/Deck" android:hasFragileUserData="true"
         android:allowBackup="false" android:extractNativeLibs="false" android:appCategory="audio">
         <!-- One window, which stays through every turn: the deck draws itself anew -->
@@ -12,5 +16,6 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service android:name="tapedeck.Player" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
     </application>
 </manifest>

@@ -1,6 +1,6 @@
 # Tape Deck for Android: a plan
 
-*Steps 0 and 1 are done: the app opens, and its screens work; it has no sound yet. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
+*Steps 0 and 1 are done: the app opens, and its screens work. Step 2, sound, works: on a Pixel 11 every format plays with the screen off and without dropouts. Still to be tried on a real phone: an hour at a stretch, calls, headphones and other apps' sound. Written on December 31, 2026, from the code as it was then and Android's documentation of that day.*
 
 **The goal:** the features of the iPhone app that is in the App Store, on Android phones and tablets, from the same code: the library with its search and filters, the player, internet radio, the ear, the group. No deck, no recording, no music servers and no looking for lyrics; `TD_STORE` leaves them out.
 
@@ -56,8 +56,8 @@ Linked together, the shared code lacks 110 functions, and the parts below supply
 | Calls, other apps' sound, volume, choice of output | `ios/devices.m` | Audio focus, `AudioManager` |
 | Playing on in the background, lock screen buttons, cover | `mac/remote.m` | A `mediaPlayback` service with a `MediaSession` |
 | Files | `ios/card.c` | **There:** `android/card.c`, with real folders and paths, as on the iPhone (§4) |
-| AAC, both ways | Apple's | Android's (`MediaCodec`); every phone has to have it |
-| MP3 | Apple's | Android's, too. If its delay gets in the way of songs without gaps, a small C decoder |
+| AAC | Apple's | Android's (`MediaCodec`, `android/codecs.c`); every phone has to have it. It holds two packets back, which are fetched at the end of a song (`decoder_rest`); without that 46 ms were missing between songs. Only recordings need the other way, and the app makes none |
+| MP3, Apple Lossless | Apple's | `src/play/minimp3.h`, as on the boards, and a decoder of our own (`android/alac.c`). Compared with Apple's: lossless is the same to the last bit, MP3 and AAC differ by 1 or 2 of 65,536 steps, AAC+ by up to 26 |
 | Apple Lossless | Apple's | **Not among Android's formats.** Apple's own decoder is open source (Apache 2.0) |
 | Opus, Vorbis, FLAC, WMA, WAV, AIFF | Ours | **There:** the same code |
 | https | Apple's | mbedTLS, which the boards use; whether a certificate is good is left to Android |

@@ -337,3 +337,13 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
     }
     return 0;
 }
+
+#ifdef __ANDROID__
+bool and_aac_rest(void *h, esp_audio_dec_out_frame_t *out);         /* android/codecs.c */
+void decoder_rest(decoder_t *d, decoder_out_t give, void *ctx)
+{
+    if (d->fmt != MF_M4A) return;
+    esp_audio_dec_out_frame_t out = { .buffer = (uint8_t *)d->pcm, .len = (uint32_t)d->cap };
+    while (and_aac_rest(d->h, &out)) give(ctx, d->pcm, out.decoded_size / (2u * d->ch), d->ch);
+}
+#endif

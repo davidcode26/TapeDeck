@@ -27,7 +27,7 @@ static JavaVM *s_vm;
 static jclass s_java;
 static pthread_key_t s_leaves;
 static void leaves(void *vm) { (*(JavaVM *)vm)->DetachCurrentThread(vm); }
-static JNIEnv *java(void)
+JNIEnv *and_java(void)
 {
     JNIEnv *e = NULL;
     if ((*s_vm)->GetEnv(s_vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) return e;
@@ -37,7 +37,7 @@ static JNIEnv *java(void)
 }
 static void call(const char *name, int v)
 {
-    JNIEnv *e = java();
+    JNIEnv *e = and_java();
     if (!e) return;
     (*e)->CallStaticVoidMethod(e, s_java, (*e)->GetStaticMethodID(e, s_java, name, "(I)V"), (jint)v);
     if ((*e)->ExceptionCheck(e)) { (*e)->ExceptionDescribe(e); (*e)->ExceptionClear(e); }
@@ -47,6 +47,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *x)
     (void)x;
     s_vm = vm;
     pthread_key_create(&s_leaves, leaves);
+    JNIEnv *e;
+    if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) and_remote_load(e);
     return JNI_VERSION_1_6;
 }
 
@@ -234,6 +236,7 @@ static void start(void)
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_create(&id, &a, (void *(*)(void *))(void *)app_main, NULL);
     pthread_attr_destroy(&a);
+    and_remote_start();
     if (s_new) xTaskCreatePinnedToCore(about_task, "about", 0, NULL, 3, NULL, 0);
 }
 

@@ -44,3 +44,6 @@ void decoder_reset(decoder_t *d);                           /* after a seek */
 void decoder_close(decoder_t *d);                           /* keeps its buffers for the next song */
 void decoder_free(decoder_t *d);                            /* closes, and those too */
 int  decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t out, void *ctx);   /* -1: a bad frame */
+#ifdef __ANDROID__
+void decoder_rest(decoder_t *d, decoder_out_t out, void *ctx);      /* after the file's last frame: what Android's AAC decoder still holds back, 46 ms. Then only reset or close */
+#endif

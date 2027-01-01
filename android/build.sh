@@ -45,7 +45,7 @@ CC := $CLANG --target=aarch64-linux-android30 -g -O2 -fPIC
 CONF := -DLV_CONF_SKIP=1 -DLV_FONT_MONTSERRAT_14=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_40=1 -DLV_USE_STDLIB_MALLOC=1 -DLV_USE_SNAPSHOT=1 -DLV_USE_QRCODE=1 -DLV_USE_TJPGD=1 \
         -DLV_DEF_REFR_PERIOD=10  # at each turn of LVGL's task: mac_frame()
 # TD_STORE: the library alone, without the deck's screen, recording and music servers, as the iPhone's app for the App Store
-APP := -DTD_STORE -DTD_RADIO_FIND -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DGROUP_FIND -DMAC_NAME='"the phone"' -DAPP_KIND='"Android"' -DTD_NET='"This phone"' \
+APP := -DTD_STORE -DTD_RADIO_FIND -DSPK_LEAD_US=400000 -DSPK_QUEUE_MS=500 -DSPK_SWAP_MS=220 -DTD_ANY_WIDTH -DTD_PLAIN_FILES -DBIGFILE_PLAIN -DGROUP_FIND -DMAC_NAME='"the phone"' -DAPP_KIND='"Android"' -DTD_NET='"This phone"' \
        -DTD_SAVE_DIR='TD_LIB_DIR "/Recordings"' -DTD_COPY_DIR='TD_LIB_DIR "/From Servers"' -DSCREEN_OFF_MS=UINT32_MAX
 C := -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \$(CONF) \$(APP) -DTAPEDECK_BOARD_WS43C -I$OUT/chip -I$HERE -I\$(S) \$(PARTS:%=-I\$(P)/%/include) -isystem \$(LV) \
      -isystem $CODEC/include -isystem $CODEC/include/encoder -isystem $CODEC/include/decoder -isystem \$(OP)/include -isystem \$(VB)/include -isystem \$(OG)/include
@@ -56,10 +56,12 @@ include \$(OP)/opus_sources.mk \$(OP)/celt_sources.mk \$(OP)/silk_sources.mk
 OO := \$(patsubst %.c,o/op/%.o,\$(OPUS_SOURCES) \$(OPUS_SOURCES_FLOAT) \$(CELT_SOURCES) \$(SILK_SOURCES) \$(SILK_SOURCES_FLOAT))
 VO := \$(patsubst \$(VB)/lib/%.c,o/vb/%.o,\$(wildcard \$(VB)/lib/*.c)) o/vb/ogg/bitwise.o
 libtapedeck.so: \$(O) \$(LO) \$(OO) \$(VO)
-	@echo \$^ > o/all; \$(CC) -shared -Wl,--no-undefined -Wl,--gc-sections -o \$@ @o/all -llog -landroid -ljnigraphics -lm
+	@echo \$^ > o/all; \$(CC) -shared -Wl,--no-undefined -Wl,--gc-sections -o \$@ @o/all -llog -landroid -ljnigraphics -laaudio -lmediandk -lm
 # they go through every song
 o/p/audioprints/src/%.o o/p/songparts/src/%.o o/p/soundcategories/src/%.o: C += -O3
 o/src/main.o: C += -Dapp_state_init=mac_state_init
+o/src/app/app_controller.o: C += -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
+o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page
 o/op/%.o: \$(OP)/%.c Makefile
 	@mkdir -p \$(@D); \$(CC) -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@

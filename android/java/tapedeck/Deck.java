@@ -68,7 +68,7 @@ public final class Deck extends Activity {
         setContentView(screen);
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         turned();
-        if (!opened) { opened = true; begin(getApplicationContext()); }
+        if (!opened) { opened = true; Player.begin(getApplicationContext()); begin(getApplicationContext()); }
     }
     @Override protected void onDestroy() { if (on == this) on = null; super.onDestroy(); }
     @Override protected void onStart() { super.onStart(); seen = true; if (ready) { away(false); lookAtZone(); } Choreographer.getInstance().postFrameCallback(screen); }

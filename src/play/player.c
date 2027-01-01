@@ -1072,6 +1072,9 @@ static bool pump(void)
             else continue;
         }
         /* end of this track: on to the next, gapless (the FIFO carries over) */
+#ifdef __ANDROID__
+        decoder_rest(&s_dec, decoded, NULL);
+#endif
         track_t prev_mode = s_cur;
         (void)prev_mode;
         if (!advance(false)) {

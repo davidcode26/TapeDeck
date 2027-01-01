@@ -2,59 +2,9 @@
 #include "chip.h"
 #include "mac.h"
 #include "board/board.h"
-#include "bt/bt_avrc_play.h"
 #include "net/group.h"
 #include "net/near.h"
-#include "decoder/impl/esp_aac_dec.h"
-#include "decoder/impl/esp_alac_dec.h"
-#include "decoder/impl/esp_mp3_dec.h"
-#include "encoder/impl/esp_aac_enc.h"
 #include <errno.h>
-
-/* ---- step 2: sound ---- a speaker that nobody hears, and takes as long as a real one: a song runs, and the needles move */
-struct chip_codec { esp_codec_dev_sample_info_t f; bool open; int64_t due; };       /* due: what was written has been played then */
-esp_codec_dev_handle_t board_codec(void) { static struct chip_codec c; return &c; }
-int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f) { if (d->open) return -1; d->f = *f; d->open = true; d->due = 0; return 0; }
-int esp_codec_dev_close(esp_codec_dev_handle_t d) { d->open = false; return 0; }
-int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v) { (void)d; (void)v; return 0; }
-int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db) { (void)d; (void)db; return 0; }
-int chip_codec_reg(int reg, int v) { (void)reg; (void)v; return 0; }
-static int64_t us(esp_codec_dev_handle_t d, int n) { return (int64_t)n / 2 / d->f.channel * 1000000 / d->f.sample_rate; }
-static void wait_for(int64_t t) { const int64_t left = t - esp_timer_get_time(); if (left > 0) usleep((useconds_t)left); }
-int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
-{
-    (void)p;
-    if (!d->open) return -1;
-    const int64_t now = esp_timer_get_time();
-    d->due = (d->due > now ? d->due : now) + us(d, n);
-    wait_for(d->due - SND_QUEUE_MS * 1000);
-    return 0;
-}
-int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
-{
-    if (!d->open) return -1;
-    memset(p, 0, (size_t)n);
-    usleep((useconds_t)us(d, n));
-    return 0;
-}
-
-/* ---- step 2: AAC, MP3 and Apple Lossless ---- */
-#define NO return ESP_AUDIO_ERR_NOT_SUPPORT
-esp_audio_err_t esp_aac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = NULL; NO; }
-esp_audio_err_t esp_aac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; NO; }
-esp_audio_err_t esp_aac_dec_close(void *h) { (void)h; return ESP_AUDIO_ERR_OK; }
-esp_audio_err_t esp_mp3_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = NULL; NO; }
-esp_audio_err_t esp_mp3_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; NO; }
-esp_audio_err_t esp_mp3_dec_reset(void *h) { (void)h; return ESP_AUDIO_ERR_OK; }
-esp_audio_err_t esp_mp3_dec_close(void *h) { (void)h; return ESP_AUDIO_ERR_OK; }
-esp_audio_err_t esp_alac_dec_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = NULL; NO; }
-esp_audio_err_t esp_alac_dec_decode(void *h, esp_audio_dec_in_raw_t *i, esp_audio_dec_out_frame_t *o, esp_audio_dec_info_t *f) { (void)h; (void)i; (void)o; (void)f; NO; }
-esp_audio_err_t esp_alac_dec_reset(void *h) { (void)h; return ESP_AUDIO_ERR_OK; }
-esp_audio_err_t esp_alac_dec_close(void *h) { (void)h; return ESP_AUDIO_ERR_OK; }
-esp_audio_err_t esp_aac_enc_open(void *c, uint32_t n, void **h) { (void)c; (void)n; *h = NULL; NO; }
-esp_audio_err_t esp_aac_enc_process(void *h, esp_audio_enc_in_frame_t *i, esp_audio_enc_out_frame_t *o) { (void)h; (void)i; (void)o; NO; }
-esp_audio_err_t esp_aac_enc_get_frame_size(void *h, int *in, int *out) { (void)h; *in = *out = 0; NO; }
-void esp_aac_enc_close(void *h) { (void)h; }
 
 /* ---- step 4: the network ---- a Wi-Fi that finds nothing */
 ESP_EVENT_DEFINE_BASE(WIFI_EVENT);
@@ -96,6 +46,3 @@ void near_add(const char *code) { (void)code; }
 bool near_there(const char *name) { (void)name; return false; }
 bool near_wake(const char *name, wake_ask_t what, uint8_t minutes, bool (*go_on)(void *), void *arg) { (void)name; (void)what; (void)minutes; (void)go_on; (void)arg; return false; }
 void near_ask(wake_ask_t what, uint8_t minutes, bool only, void (*then)(bool yes)) { (void)what; (void)minutes; (void)only; if (then) then(false); }
-
-/* ---- step 2: the cover on the lock screen ---- */
-void bt_avrc_play_set_art(const uint8_t *jpeg, size_t len, uint32_t id) { (void)jpeg; (void)len; (void)id; }
