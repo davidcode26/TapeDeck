@@ -998,7 +998,9 @@ The interactive mockups on the design canvas are the visual reference. Summary:
   **CHECK FOR UPDATE** (Settings, ABOUT; on the boards only where there is https, which is the Function-CoreBoard-1); there is no login and nothing is sent. Without Wi-Fi the tap leads to the Wi-Fi page.
 - **Is it newer?** Each firmware file says which board it is for and when its commit was made (`tools/version/stamp.py`), 288 bytes from its start, so the deck reads only the first few KB to
   know. Same or older: "This is the newest". A build of one's own from files not yet committed counts as its last commit.
-- **Installing** (`app/update`) stops what plays. It needs a finished recording and no copying or workbench job; the transport keys are dead meanwhile. The file goes into the OTA slot that isn't running
+- **Installing** (`app/update`) stops what plays. It needs a finished recording and no copying or workbench job; the transport keys are dead meanwhile. So is
+  whatever was asked for before: a PLAY whose songs are still being looked for is forgotten, the library is asked nothing, and the sync group rests. On a board with a web page no browser may be sending or saving songs.
+  If it fails, all of that goes on, except what played. The file goes into the OTA slot that isn't running
   and is started only once all of it has come and ESP-IDF has checked its SHA-256 checksum. A power cut on the way costs nothing.
 - **Fallback:** the bootloader starts the new one on trial (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). If it hasn't run for ten seconds after booting, the next start brings the old one back, and
   the deck says so when that version is offered again. The bootloader itself and the partition table are never updated this way.

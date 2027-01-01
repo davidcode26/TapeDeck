@@ -484,6 +484,7 @@ void update_install(void) { note("installs"); }
 void update_info(up_info_t *o) { memset(o, 0, sizeof *o); o->state = s_up; }
 bool update_installing(void) { return s_up == UP_INSTALLING || s_up == UP_READY; }
 const char *update_version(void) { return "1"; }
+void group_rest(bool rest) { static bool was; if (was != rest) note(rest ? "group rests" : "group is back"); was = rest; }
 void ui_update_changed(const char *why) { if (why) note("not now"); }
 bool jobs_busy(void) { return s_jobs; }
 static uint32_t s_wanted; void listener_want(uint32_t id); void listener_want(uint32_t id) { s_wanted = id; }
@@ -597,8 +598,15 @@ static void firmware(void)
     stop(); s_jobs = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_jobs = false;
     s_copying = true; clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("not now") && !did("installs")); s_copying = false;
     clear(); event(TD_EVT_UI_UPDATE, &install, 1); OK(did("installs"));
-    s_up = UP_INSTALLING; clear(); event(TD_EVT_UPDATE, NULL, 0); key(TD_KEY_REC); key(TD_KEY_PLAY); IS(DECK_STOPPED); OK(!did("restart") && !did("mic on") && !strstr(s_log, "play "));
-    s_up = UP_FAILED; clear(); event(TD_EVT_UPDATE, NULL, 0); OK(!did("restart")); key(TD_KEY_REC); IS(DECK_REC_STANDBY); stop();
+    s_up = UP_INSTALLING; clear(); event(TD_EVT_UPDATE, NULL, 0); key(TD_KEY_REC); key(TD_KEY_PLAY); IS(DECK_STOPPED); OK(!did("restart") && !did("mic on") && !strstr(s_log, "play ") && did("group rests"));
+    {                                                        /* a PLAY from before, whose songs took their time to be found */
+        uint32_t *ids = malloc(2 * sizeof *ids); ids[0] = 1; ids[1] = 2;
+        const td_list_req_t late = { .ids = ids, .n = 2, .first = UINT32_MAX };
+        const uint32_t one = 1;
+        clear(); event(TD_EVT_UI_PLAY_LIST, &late, sizeof late); IS(DECK_STOPPED); OK(!strstr(s_log, "play"));
+        event(TD_EVT_UI_PLAY_TRACK, &one, sizeof one); IS(DECK_STOPPED); OK(!strstr(s_log, "play"));
+    }
+    s_up = UP_FAILED; clear(); event(TD_EVT_UPDATE, NULL, 0); OK(!did("restart") && did("group is back")); key(TD_KEY_REC); IS(DECK_REC_STANDBY); stop();
     s_up = UP_READY; clear(); event(TD_EVT_UPDATE, NULL, 0); OK(times("restart") == 1); s_up = UP_IDLE;
 }
 

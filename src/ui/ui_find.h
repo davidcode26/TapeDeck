@@ -20,6 +20,7 @@ void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
 void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */
 void      ui_find_library_changed(void);
+void      ui_find_rest(bool rest);                   /* new firmware is being put in: no question is asked, the one being answered is broken off, and a PLAY that waits for its songs is forgotten */
 void      ui_find_reach(void);                           /* another deck may have come or gone: the rows in view are compared with that */
 extern bool ui_find_follows;                    /* set at the start by a phone: the list in view takes in by itself what comes into the library */
 void      ui_find_back(void);                        /* the app is in front again */

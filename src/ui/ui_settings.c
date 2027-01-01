@@ -1,5 +1,6 @@
 #include "ui/ui_width.h"
 #include "ui/ui_settings.h"
+#include "ui/ui_find.h"
 #include "work/listener.h"
 #include "work/twins.h"
 #include "work/slicer.h"
@@ -330,7 +331,8 @@ void ui_settings_update(const char *why_not)
     lv_obj_set_state(s.up_btn, LV_STATE_DISABLED, i.state == UP_CHECKING);
     ui_label(s.up_say, why_not ? why_not : i.state == UP_NEWEST ? "This is the newest" : i.state == UP_FAILED ? trouble[i.trouble] : "");
     const bool ask = i.state == UP_THERE && !why_not, goes = i.state == UP_INSTALLING || i.state == UP_READY;
-    lv_obj_set_hidden(s.up, !ask && !goes);
+    lv_obj_set_hidden(s.up, !ask && !goes);                  /* it lies over the whole screen: nothing else can be touched */
+    ui_find_rest(goes);
     lv_obj_set_hidden(s.up_yes, goes);
     lv_obj_set_hidden(s.up_no, goes);
     if (ask) {

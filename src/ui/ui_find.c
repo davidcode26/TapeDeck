@@ -240,7 +240,13 @@ static struct {
 static void choose(find_kind_t k, int term, bool either);
 
 /* ---- the worker: one question at a time ---- */
-static bool wanted(void *ctx) { (void)ctx; return s.job.what == J_PLAY || s.job.gen == atomic_load(&s.gen); }
+static _Atomic bool s_rest, s_cut;                           /* ui_find_rest; cut: the answer isn't whole */
+static bool wanted(void *ctx)
+{
+    (void)ctx;
+    if (s_rest) { s_cut = true; return false; }
+    return s.job.what == J_PLAY || s.job.gen == atomic_load(&s.gen);
+}
 
 static void put_together(job_t *j)                           /* what was tapped plays with its heading; before it and after it comes what is there in the list */
 {
@@ -2995,11 +3001,16 @@ static void hunt(void)                                       /* for the song tha
     if ((s.follow || show) && !s.by_hand) s.reveal = true;
 }
 static void settle(void);
+void ui_find_rest(bool rest)
+{
+    if (s_rest != rest) { finder_drop(s.play.t, s.play.n); s.play.n = 0; free(s.play.mine); s.play.mine = NULL; s.play.on = false; s.dirty = true; }
+    s_rest = rest;
+}
 static void ask_next(void)
 {
     find_term_t t[TERMS + 1];
     int n;
-    if (s.busy || s_takes) return;
+    if (s.busy || s_takes || s_rest) return;
     if (s.play.on) {
         ask(J_PLAY, s.play.t, s.play.n);
         s.job.mine = s.play.mine; s.job.mines = s.play.mines; s.job.first = s.play.first; s.job.ms = s.play.ms; s.job.only = s.play.only;
@@ -3142,7 +3153,8 @@ static void take_answer(void)
     s.busy = false;
     s_takes = true;
     if (j->what != J_CLOSE) s.heard = j->heard;
-    if (j->what == J_PLAY) {
+    if (atomic_exchange(&s_cut, false) || (s_rest && j->what == J_PLAY)) { }      /* asked again when it goes on; what was to play isn't */
+    else if (j->what == J_PLAY) {
         if (j->ok && j->count && list_goes(j->ids, j->count, j->first, j->ms)) j->ids = NULL;      /* it is the receiver's now */
     } else if (j->gen == atomic_load(&s.gen)) {
         const item_t a = anchor(&dy);

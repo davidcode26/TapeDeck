@@ -435,6 +435,16 @@ int main(int n_, char **v_)
     tap_nth("Sad", 0); answers(); run(300); shot("search_finer"); OK(sees(" | Sad") && !seen("Dark", 1, true)); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen(" | Sad", 0, false), &a); tap(s_w - 71, a.y2); } answers(); shot("search_finest"); OK(sees("Tune "));
 
     /* ---- a closed album that is played opens, and the song is lit; closed by hand it stays closed, and its heading is lit, until the next song; how long a song is stands under its i */
+    /* new firmware is put in while a PLAY waits for the songs of a heading that is closed: it is forgotten, whether it has been asked already or not */
+    for (int ms = 50, late = 0; ms <= 170; ms += 20) {
+        clear(); answers(); add("Album", NULL);
+        lv_refr_now(NULL);
+        lv_area_t a;
+        lv_obj_get_coords(seen("Record 02", 0, false), &a);
+        s_last = -1; down(36, a.y1 + 14); s_down = false; run(ms);
+        if (!posted(TD_EVT_UI_PLAY_LIST)) { late++; ui_find_rest(true); answers(); ui_find_rest(false); answers(); OK(!posted(TD_EVT_UI_PLAY_LIST)); }
+        if (ms == 170) OK(late);
+    }
     clear(); answers(); add("Album", NULL); { lv_refr_now(NULL); lv_area_t a; lv_obj_get_coords(seen("Record 02", 0, false), &a); tap(36, a.y1 + 14); } answers(); OK(posted(TD_EVT_UI_PLAY_LIST) && l->n == 6);
     plays(s_first + 13, "Tune 013"); answers(); run(1500); shot("search_follow_closed"); OK(lit("Tune 013") && !lit("Record 02") && !lit("Record 01") && sees("Tune 012"));
     plays(s_first + 100, "Tune 100"); answers(); run(1500); shot("search_follow_opened"); OK(lit("Tune 100") && !lit("Record 16") && !lit("Record 02"));

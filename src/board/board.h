@@ -49,6 +49,7 @@ bool      board_sd_sleep(bool on);                     /* unmounts and switches 
 esp_err_t board_sd_mount(void);                        /* at BOARD_SD_ROOT; never formats */
 bool      board_sd_space(uint64_t *total, uint64_t *free_bytes);   /* false: no card */
 esp_codec_dev_handle_t board_codec(void);              /* speaker and microphones, one device; NULL on failure */
+void      board_codec_look(char *out, size_t n);           /* the Function-CoreBoard-1, for the console: what the codec and its amplifier are set to */
 void      board_amp_off(void);                         /* until the codec is next opened */
 
 /* Physical buttons: presses arrive through td_key(). */

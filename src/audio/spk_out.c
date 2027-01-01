@@ -107,6 +107,7 @@ static void who_ran(uint32_t wrote_ms)
 }
 #define WHO_RAN 1
 #endif
+static _Atomic int s_loud;                  /* spk_out_loudest */
 static _Atomic uint32_t s_slow[3];           /* see spk_out_slowest */
 static cm_t *s_cm;                          /* only where the output isn't stereo */
 static uint8_t *s_raw;                      /* 10 ms of the USB microphone, up to 32 channels: in PSRAM */
@@ -190,6 +191,9 @@ static void mix_task(void *arg)
             cm_run(s_cm, out, STEP, s_one);
             for (int i = 0; i < STEP; i++) out[2 * i] = out[2 * i + 1] = s_one[i];
         }
+        int most = s_loud;
+        for (int i = 0; i < 2 * STEP; i++) { const int v = out[i] < 0 ? -out[i] : out[i]; if (v > most) most = v; }
+        s_loud = most;
         const int64_t t2 = NOW_US();
 #ifdef WHO_RAN
         if (!s_me) peek_start();
@@ -292,6 +296,7 @@ void spk_out_stop(void)
 
 /* ms, the longest since last asked: reading the codec, mixing, writing to it */
 void spk_out_slowest(uint32_t ms[3]) { for (int i = 0; i < 3; i++) ms[i] = atomic_exchange(&s_slow[i], 0); }
+int spk_out_loudest(void) { return atomic_exchange(&s_loud, 0); }
 static _Atomic uint32_t s_waited;            /* ms spent waiting for room in the queue */
 uint32_t spk_out_waited_ms(void) { return atomic_exchange(&s_waited, 0); }
 

@@ -101,6 +101,20 @@ static bool on_tx_sent(i2s_chan_handle_t h, i2s_event_data_t *e, void *u)
 }
 uint32_t board_i2s_gap_ms(void) { return atomic_exchange(&s_tx_gap, 0) / 1000; }
 
+/* Silence while a song plays on (2027-01-01): has the codec lost its settings, is the amplifier off? 00 is 80 while it runs, 0D 01, 12 00,
+ * 31 00 (60: muted), 32 the volume (BF: as it is) */
+void board_codec_look(char *out, size_t n)
+{
+    static const uint8_t regs[] = { 0x00, 0x01, 0x02, 0x06, 0x09, 0x0A, 0x0D, 0x0E, 0x12, 0x13, 0x14, 0x31, 0x32, 0x37, 0xFD };
+    gpio_input_enable(PIN_AMP);                             /* what is on the pin, not what was asked for */
+    size_t at = (size_t)snprintf(out, n, "amplifier %d;", gpio_get_level(PIN_AMP));
+    for (size_t i = 0; i < sizeof regs && at + 12 < n; i++) {
+        int v = -1;
+        const int e = esp_codec_dev_read_reg(board_codec(), regs[i], &v);
+        at += (size_t)(e ? snprintf(out + at, n - at, " %02X ??", regs[i]) : snprintf(out + at, n - at, " %02X %02X", regs[i], v & 0xFF));
+    }
+}
+
 esp_codec_dev_handle_t board_codec(void)
 {
     static esp_codec_dev_handle_t dev;

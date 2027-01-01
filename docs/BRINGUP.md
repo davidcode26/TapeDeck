@@ -198,6 +198,12 @@ Now, with 1,361 songs and the radio: 10 MB free after the start, 8.4 MB while a 
 - Comparing in whole numbers with SIMD instead of float spectra was twice as slow on the board.
 - One song (295 s long) on a quiet board: 46.3 s at the start of this work, 38.3 s with float sums; shorter spectra took off roughly another quarter of the block time. A clean final timing has not been taken. The whole library still takes hours.
 
+### A song plays and nothing is heard
+
+- On 2027-01-01 the board's speaker fell silent in the middle of a song, and the songs went on. It was the speaker's wires: loose, and touching each other. Look there first.
+- What the log showed meanwhile: a song took exactly as long as it is, so the I2S ran; the codec answered; opening it anew with another song changed nothing.
+- The console command `codec` tells the two apart: the loudest sample that went to the codec since it was last asked, the level at the amplifier's pin, and the codec's settings. If those are right, it is the wires.
+
 ### The memory stick
 
 - FatFs is built with file locking (`CONFIG_FATFS_FS_LOCK`): a file open for writing cannot be opened a second time. The workbench kept `slices.bin` open for writing, so the ear could never open it and reported that no song had a print. Both now open it only for a moment.

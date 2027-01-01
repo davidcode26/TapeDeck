@@ -27,6 +27,9 @@
 #include "esp_flash.h"
 #include "bt/bt_core.h"
 #include "app/disk.h"
+#include "app/update.h"
+#include "audio/spk_out.h"
+#include "board/board.h"
 #include "audiofiles/bigfile.h"
 #include "lib/library.h"
 #include "lib/zip_out.h"
@@ -211,6 +214,12 @@ static void line_in(char *l)
     }
     if (!strcmp(l, "shot")) { shot(); return; }
     if (!strcmp(l, "ip")) { where(); return; }
+    if (!strcmp(l, "codec")) {                  /* the song goes on and nothing is heard: where is it lost? */
+        static char m[200] IN_PSRAM;
+        board_codec_look(m, sizeof m);
+        printf("TD OK codec loudest since the last time %d of 32767; %s\n", spk_out_loudest(), m);
+        return;
+    }
     if (!strcmp(l, "stick")) { usb_stick_again(); vTaskDelay(pdMS_TO_TICKS(4000)); printf("TD OK stick %s\n", usb_stick_there() ? "there" : "none"); return; }
     if (!strncmp(l, "ls ", 3)) {                 /* what a folder of the stick holds: names, sizes, dates */
         DIR *d = opendir(l + 3);
@@ -276,7 +285,7 @@ static void line_in(char *l)
     else if ((ms = 300, sscanf(l, "swipe %d %d %d %d %d", &a, &b, &c, &d, &ms)) >= 4) swipe(a, b, c, d, ms > 10000 ? 10000 : ms);
     else if ((ms = 80, sscanf(l, "tap %d %d %d", &a, &b, &ms)) >= 2) { touch(a, b, true); wait_ms(ms > 10000 ? 10000 : ms); touch(a, b, false); }
     else if ((how[0] = 0, sscanf(l, "key %15s %7s", name, how)) >= 1 && key(name, !strcmp(how, "long"))) { }
-    else { printf("TD ERR what is \"%s\"? size, tap, down, move, up, swipe, key, shot, wifi, forget, ip, mem\n", l); return; }
+    else { printf("TD ERR what is \"%s\"? size, tap, down, move, up, swipe, key, shot, wifi, forget, ip, mem, codec\n", l); return; }
     printf("TD OK %s\n", l);
 }
 
@@ -576,12 +585,13 @@ static void give_task(void *arg)                /* only there for as long as it 
     s_giving--;
     vTaskDeleteWithCaps(NULL);
 }
+bool headless_busy(void) { return s_giving || web_putting(); }
 static esp_err_t give_get(httpd_req_t *r)
 {
     give_t *g = NULL;
     httpd_req_t *own = NULL;
     lvgl_port_lock(0);
-    if (s_give.ids && s_give.n && (uint32_t)asked(r, "n", 0) == s_give_n && s_giving < 2 && (g = malloc(sizeof *g))) {
+    if (s_give.ids && s_give.n && (uint32_t)asked(r, "n", 0) == s_give_n && s_giving < 2 && !update_installing() && (g = malloc(sizeof *g))) {
         *g = s_give;
         if ((g->ids = malloc(s_give.n * sizeof *g->ids))) memcpy(g->ids, s_give.ids, s_give.n * sizeof *g->ids); else { free(g); g = NULL; }
     }

@@ -13,6 +13,7 @@
  *   wifi <name><tab><password> switches the Wi-Fi on and joins that network; the deck keeps it. A space will do if the name has none
  *   forget <name>              a saved network is no longer known
  *   ip                         where the deck is on the network
+ *   codec                      how loud what goes to the speaker was, and what the codec and the amplifier are set to
  * Each is answered with "TD OK ..." or "TD ERR ...". The picture's bytes are runs of three: how many pixels less one,
  * then the pixel (RGB565, low byte first); the CRC is that of the bytes before base64, as zlib counts it.
  * Lines of the log may come between the picture's lines, never inside one.
@@ -25,6 +26,7 @@ esp_err_t headless_start(void);                 /* LVGL in its own task, the dis
 /* After net_init: the same over the Wi-Fi. http://tapedeck.local/ (Bonjour) or http://<the deck's address>/ shows the screen, and a click
  * or a drag on it is a finger */
 void      headless_web_start(void);
+bool      headless_busy(void);                   /* a browser is sending songs, or saving some */
 /* The browser whose finger was on the screen last saves these songs (malloc'd ids of the library; taken over), those that are files here:
  * one as it is, or all as name.zip. In LVGL's task */
 void      headless_give(uint32_t *ids, uint32_t n, bool zip, const char *name);

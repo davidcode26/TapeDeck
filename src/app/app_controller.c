@@ -59,6 +59,9 @@
 #include "esp_app_desc.h"
 #include "esp_system.h"
 #include "app/update.h"
+#ifdef TD_HEADLESS
+#include "board/headless.h"
+#endif
 #include "esp_idf_version.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -529,7 +532,8 @@ static void settings_info(void)
     ui_settings_info(st, ab);
 }
 
-/* new firmware: the deck restarts at the end, so nothing may be going on */
+/* New firmware: the deck restarts at the end, so nothing may be going on, and until then nothing begins: not what was tapped before and
+ * took its time either (handle). The screen asks nothing of the library meanwhile (ui_settings_update) */
 static void update_asked(bool install)
 {
     const deck_state_t st = app_state_get();
@@ -538,6 +542,9 @@ static void update_asked(bool install)
     if (!install) { ui_update_changed(NULL); update_check(); }
     else if ((st != DECK_STOPPED && !is_play_state(st)) || recorder_radio()) ui_update_changed("Finish the recording first, then try again");
     else if (s_scanning || g.busy || jobs_busy()) ui_update_changed("Songs are still being worked on. Try again later");
+#ifdef TD_HEADLESS
+    else if (headless_busy()) ui_update_changed("A browser is still sending or saving songs. Try again later");
+#endif
     else {
         if (st != DECK_STOPPED && st != DECK_SPEAKER_PICK) go(DECK_STOPPED);        /* the boards have no key for it on the screen */
         update_install();
@@ -549,6 +556,7 @@ static void update_moved(void)
     up_info_t i;
     update_info(&i);
     ui_update_changed(NULL);
+    group_rest(i.state == UP_INSTALLING || i.state == UP_READY);
     if (i.state != UP_READY) return;
     app_resume_flush();
     vTaskDelay(pdMS_TO_TICKS(1500));                /* to be read */
@@ -1151,6 +1159,16 @@ static void handle(int32_t id, void *data)
     deck_state_t st = app_state_get();
     char msg[160];
 
+    if (update_installing()) switch (id) {
+    case TD_EVT_UI_PLAY_LIST: case TD_EVT_UI_MIX: {
+        const td_list_req_t *r = data;
+        free(r->ids);
+        pick_free(r->picks, r->npicks);
+        return;
+    }
+    case TD_EVT_UI_PLAY_TRACK: case TD_EVT_UI_TUNE: case TD_EVT_UI_FX: case TD_EVT_UI_RADIO: case TD_EVT_UI_REBUILD_LIBRARY: case TD_EVT_SPEAKER_REMOTE: return;
+    default: break;
+    }
     switch ((td_event_id_t)id) {
     case TD_EVT_KEY: {
         const td_key_event_t *k = data;

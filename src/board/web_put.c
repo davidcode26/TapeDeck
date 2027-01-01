@@ -3,6 +3,7 @@
 #include "board/web_put.h"
 #include "app/app_events.h"
 #include "app/disk.h"
+#include "app/update.h"
 #include "audiofiles/bigfile.h"
 #include "board/board.h"
 #include "esp_heap_caps.h"
@@ -135,11 +136,12 @@ static void put_task(void *arg)                 /* only there for as long as it 
     atomic_store(&s_taking, false);
     vTaskDeleteWithCaps(NULL);
 }
+bool web_putting(void) { return atomic_load(&s_taking); }
 esp_err_t web_put(httpd_req_t *r)
 {
     httpd_req_t *own = NULL;
     if (!ours(r)) return ESP_FAIL;
-    if (!atomic_exchange(&s_taking, true)) {
+    if (!update_installing() && !atomic_exchange(&s_taking, true)) {
         if (httpd_req_async_handler_begin(r, &own) == ESP_OK) {
             if (xTaskCreatePinnedToCoreWithCaps(put_task, "upload", 8192, own, 2, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) return ESP_OK;
             httpd_req_async_handler_complete(own);
