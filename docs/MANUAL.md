@@ -625,7 +625,7 @@ In the code all of that is behind `TD_STORE`. `STORE=1 sh test/ui/run.sh` tries 
 
 <p align="center">
   <img src="screens/iphone-lock.png" width="300" alt="An iPhone's lock screen: an album's cover, before it a cassette with the song's title and artist written on its label by hand, its reels turning, and iOS's player below"><br>
-  On the lock screen, the reels turn while a song plays
+  On the lock screen, the reels turn while a song plays (tap the small cover if the large picture isn't there)
 </p>
 
 *Taken in the simulator, an iPhone 16 Pro, but for the lock screen: that is a screenshot from a real iPhone, with the turning reels put in afterwards. The songs are the demo songs that come with the app, written by AI, with covers drawn by AI.*
@@ -677,7 +677,7 @@ The cable is only for the first time. After that the command finds the phone ove
   A screen of its own in CarPlay needs Apple's leave.
 - **Siri:** say the app's name with it. *Start Tape Deck* (or *Resume*, *Play*, *Continue*) goes on with what you heard last; *Stop Tape Deck* stops. *Next song in Tape Deck* and *Previous song in Tape Deck* skip. *Find music in Tape Deck* asks what, and plays an artist, an album, a tape or a song. *Play something in Tape Deck*, *Shuffle Tape Deck* or *Play my favorites in Tape Deck* plays the songs you played most, in any order. *What's playing in Tape Deck* says the song that plays, or the one that is heard in the room. *Record with Tape Deck* records from the microphones, and a saved radio station can be asked for by its name; neither is in the app for the App Store. With iOS 27 Siri also takes *play* and the name of an artist, an album, a tape or a song, and *add this song to the tape Summer*. All of these are in the Shortcuts app as well.
   For that the app tells iOS the names of what you have, and what begins to play. It stays on the iPhone, in iOS's own index, where the phone's search finds your artists, albums and tapes too; Tape Deck sends it to nobody.
-  With iOS 26 the lock screen's large picture is the cover with the cassette before it, its reels turning: a loop of 4 seconds that iOS plays by itself. While paused they stand still. The deck's own screen is off while the app isn't in front.
+  With iOS 26 the lock screen's large picture is the cover with the cassette before it, its reels turning: a loop of 4 seconds that iOS plays by itself. If you see only iOS's small player, tap the little cover in it: that opens the large picture. While paused they stand still. The deck's own screen is off while the app isn't in front.
 - **Music servers:** give a DLNA server's address by hand. To find one by itself an app needs a permission from Apple that free accounts don't get.
 - **Not in it:** the deck's Bluetooth and USB, SD cards and drives. It can't record other apps; iOS doesn't let it.
 
