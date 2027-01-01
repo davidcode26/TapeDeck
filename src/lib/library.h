@@ -126,6 +126,13 @@ void     library_lend_begin(void);
 void     library_lend_end(void);             /* those not served since begin are gone */
 bool     library_lent(uint32_t id);
 void     library_lend_file(uint32_t id, uint64_t file);                         /* the ID its file has there, by which its print is found */
+/* A song can be on several of them, and here as well. Between begin and end it is said of each song who has it (place: 1 to LIB_DECKS), which
+ * counts from the end on, for all at once. Two bytes a song, and none where there is no group */
+void     library_lend_on(uint32_t id, uint32_t place);
+#define LIB_DECK_NAME 40
+void     library_lend_name(uint32_t place, const char *name);                   /* who that is; place 0: this deck. "": nobody */
+bool     library_deck(uint32_t place, char name[LIB_DECK_NAME]);                /* false: nobody. In no group there is nobody at all */
+uint32_t library_on(uint32_t id);                                               /* bit 0: this deck has it; bit 1 to LIB_DECKS: those places. A music server's: 0 */
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms);        /* the first one from this id on, LIB_NONE: that was all. from: 0 at first */
 /* The songs that are on this card, each once, in browse order; malloc'd. Returns how many */
 uint32_t library_card_songs(uint32_t **ids);

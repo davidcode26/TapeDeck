@@ -1,8 +1,11 @@
 /* As stubs.c, for the tests with all the pages: what they call, but none of these tests needs. The music server isn't there. */
+#include <string.h>
 #include <stdint.h>
 #define NOTHING(f) intptr_t f(void); intptr_t f(void) { return 0; }
 
 _Bool s_reach = 1;                                     /* the other Tape Decks are here */
+char stub_gone[40];                                      /* a deck that isn't here */
+_Bool decks_reach_name(const char *name); _Bool decks_reach_name(const char *name) { return !!strcmp(name, stub_gone); }
 _Bool decks_reach(uint32_t id); _Bool decks_reach(uint32_t id) { (void)id; return s_reach; }
 NOTHING(decks_song)
 int s_ear;                                             /* the ear button */

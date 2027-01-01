@@ -180,6 +180,17 @@ bool md_answer(md_found_t *f, const uint8_t *p, size_t len)
     return news;
 }
 
+void md_said(const uint8_t *p, size_t len, const char *service, void (*on)(const char *name, bool here))
+{
+    record_t r;
+    char to[MD_NAME], first[64];
+    unsigned left = 0;
+    for (size_t at = 0; next(p, len, &at, &left, &r);) {
+        if (r.type != MD_PTR || strcasecmp(r.name, service) || !name_at(p, len, r.data, to, first) || !first[0]) continue;
+        on(first, u16(p + r.data - 6) || u16(p + r.data - 4));       /* how long it may be believed: 0 s is a goodbye (RFC 6762, 10.1) */
+    }
+}
+
 bool md_address(const uint8_t *p, size_t len, const char *host, uint8_t ip[4])
 {
     record_t r;

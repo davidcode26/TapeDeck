@@ -124,7 +124,7 @@ The model is about 70 MB and not in the repository.
 | Lock screen, Control Center | The media notification |
 | Moving cassette cover (iOS 26) | None; the still cover |
 | Live Activity: what is on in the room | A notification that stays while the app listens |
-| Listening with the ear | The same. Android only lets it start while the app is open |
+| Listening with the ear | **There,** while the app is open, as on the iPhone. Android asks for the microphone at the first tap on the ear (`android/sound.c`) |
 | Siri, the car | Android Auto, for which the app has to offer its library as a list. Voice requests to be looked into |
 | Shortcuts, Spotlight | App shortcuts. Search from the home screen: later |
 | Songs and links shared from other apps | **There:** Android's Share menu |
@@ -143,7 +143,7 @@ Each ends with something to try on a phone. The one after it isn't started befor
 | 3 | **Your songs:** import, taking in what is shared, and the Music folder without copying. *Done* | A library of 1,000 songs is in, and is found again after a restart |
 | 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other. *Built, and tried between two copies of the app* | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
 | 5 | **The AI:** the model in C, comparison, then sections, filters by mood, "similar". *Built, and measured on a Pixel 11* | The comparison of §5 is passed, or it is decided that Android doesn't share |
-| 6 | **The ear:** recognizing songs through the microphone | Songs in the room are recognized about as often as by an iPhone beside it |
+| 6 | **The ear:** recognizing songs through the microphone. *Built, and it recognizes songs on a Pixel 11. In the emulator, given two songs as its microphone's sound, it named both within 10 s. Not yet compared with an iPhone* | Songs in the room are recognized about as often as by an iPhone beside it |
 | 7 | **The rest of §6:** Android Auto, boards over Bluetooth, shortcuts | Each by itself |
 | 8 | **The store** | See below |
 

@@ -52,4 +52,5 @@ void group_scan(void);                       /* joins, as TD_EVT_UI_GROUP */
 /* ---- finding each other: Bonjour, by mac/bonjour.c in the apps, net/group_find.c on the boards ---- */
 typedef struct { char name[40]; uint8_t ip[4]; uint16_t port, music; } group_peer_t;     /* music: where its music server is; 0: it has none */
 void group_show(const char *name, const char *tag, uint16_t port, uint16_t music);       /* port 0: no longer */
+void group_heard(const char *name, bool here);       /* from there, any task: one has said that it is here, or that it goes */
 int  group_look(const char *me, const char *tag, group_peer_t out[GROUP_MOST], bool (*go_on)(void));      /* waits a few seconds */

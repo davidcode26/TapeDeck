@@ -46,6 +46,10 @@ const char *library_path(uint32_t id, char *out)
 }
 void library_reading(bool on) { (void)on; }
 uint16_t library_year(uint32_t id) { const int k = (int)id - FIRST; return k < 100 ? 1999 : k < 150 ? 1984 : 0; }
+/* this device has all but the last 100, the phone every second song, and place 3, which nobody is at any more, all */
+static bool s_group;
+uint32_t library_on(uint32_t id) { const int k = (int)id - FIRST; return !s_group ? 1 : k < 0 || k >= N ? 0 : (k < N - 100) | (k % 2 == 0) << 2 | 1 << 3; }
+bool library_deck(uint32_t place, char name[LIB_DECK_NAME]) { strcpy(name, !s_group ? "" : place == 0 ? "mac-1" : place == 2 ? "iphone-2" : place == 5 ? "deck-5" : ""); return *name; }
 bool library_scape(uint32_t id) { (void)id; return false; }
 uint64_t library_song_key(uint32_t id) { return key_of((int)id - FIRST); }
 uint64_t library_song_now(uint64_t key) { return key; }
@@ -209,6 +213,21 @@ int main(int argc, char **argv)
     t[0] = term(FK_FORMAT, "AIFF"); id = finder_songs(f, t, 1, &n); OK(id && n == N / 40); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 40 == 2); free(id);
     of = finder_values(f, NULL, 0, FK_FORMAT, "", &n); OK(of && n == 4); kinds = 0; for (uint32_t i = 0; i < n; i++) kinds += (!strcmp(of[i].value, "AIFF") || !strcmp(of[i].value, "WMA")) && of[i].songs == N / 40;
     OK(kinds == 2); finder_values_free(of, n);
+    /* the devices of the group: a song is under each that has it, and plays once */
+    h = finder_heads(f, NULL, 0, FK_DECK, &n); OK(h && !n); finder_heads_free(h, n);
+    s_group = true; s_mark++; finder_close(f); f = finder_open(argv[1]); OK(f);
+    h = finder_heads(f, NULL, 0, FK_DECK, &n); OK(h && n == 3 && !strcmp(h[0].term.text, "mac-1") && h[0].songs == N - 100 && h[0].song == FIRST && !strcmp(h[1].term.text, "iphone-2") && h[1].songs == N / 2 && h[2].term.other && h[2].songs == 50);
+    OK(finder_under(f, h, n, FIRST + 2) == 0 && finder_under(f, h, n, FIRST + N - 2) == 1 && finder_under(f, h, n, FIRST + N - 1) == 2); finder_heads_free(h, n);
+    t[0] = term(FK_DECK, "iphone-2"); id = finder_songs(f, t, 1, &n); OK(id && n == N / 2); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 2 == 0); free(id);
+    t[1] = term(FK_DECK, "mac-1"); id = finder_songs(f, t, 2, &n); OK(id && n == N / 2 - 50); free(id);                       /* on both */
+    h = finder_heads(f, t, 1, FK_DECK, &n); OK(h && n == 2 && !strcmp(h[0].term.text, "mac-1") && h[0].songs == N / 2 - 50 && h[1].term.other && h[1].songs == 50); finder_heads_free(h, n);
+    t[0] = term(FK_DECK, "mac-1\x1fiphone-2"); id = finder_songs(f, t, 1, &n); OK(id && n == N - 50); free(id);               /* on one of them */
+    t[0] = term(FK_DECK, "deck-9"); id = finder_songs(f, t, 1, &n); OK(!n); free(id);                                        /* one that has left */
+    t[0] = term(FK_DECK, NULL); id = finder_order(f, t, 1, false, &n); OK(id && n == N); free(id);
+    of = finder_values(f, NULL, 0, FK_DECK, NULL, &n); OK(of && n == 2); for (uint32_t i = 0; i < n; i++) OK(of[i].songs == (strcmp(of[i].value, "mac-1") ? N / 2 : N - 100)); finder_values_free(of, n);
+    { char w[200]; t[0] = term(FK_DECK, "iphone-2"); OK(finder_write(t, 1, w, sizeof w) && !strcmp(w, "Sync group=iphone-2")); find_term_t r[FIND_TERMS]; OK(finder_read(w, r) == 1 && finder_same(&r[0], &t[0])); finder_drop(r, 1);
+      finder_says(t, w, sizeof w); OK(!strcmp(w, "Songs that are on that device")); t[0] = term(FK_DECK, "mac-1"); finder_says(t, w, sizeof w); OK(!strcmp(w, "Songs that are on this device")); }
+    s_group = false; s_mark++; finder_close(f); f = finder_open(argv[1]); OK(f);
     /* inside of Sad there are its own kinds, and those beside it, but not itself */
     t[0] = term(FK_MOOD, "Sad"); h = finder_heads(f, t, 1, FK_MOOD, &n); OK(h); bool in = false; for (uint32_t i = 0; i < n; i++) { OK(strcmp(h[i].term.text, "Sad")); in |= !strcmp(h[i].term.text, "Sad/Bittersweet"); } OK(in); finder_heads_free(h, n);
     /* the sad ones first; an artist's covers are of different albums */

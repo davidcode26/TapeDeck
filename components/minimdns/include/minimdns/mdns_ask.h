@@ -30,6 +30,8 @@ size_t md_question(uint8_t *out, size_t cap, const char *name, const char *insta
 bool   md_answer(md_found_t *f, const uint8_t *p, size_t len);                    /* true: something new in it */
 bool   md_address(const uint8_t *p, size_t len, const char *host, uint8_t ip[4]);
 bool   md_txt(const md_service_t *s, const char *key, char *out, size_t cap);    /* what it says of itself. false: not that, or it doesn't fit */
+/* Who says in this packet that it offers the service, or (here false) that it no longer does. Each is told with its name as people see it */
+void   md_said(const uint8_t *p, size_t len, const char *service, void (*on)(const char *name, bool here));
 bool   md_is_local(const char *host);        /* ends in .local */
 
 /* ---- on the network; they wait, for a task of its own ---- */

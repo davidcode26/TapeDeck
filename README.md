@@ -11,7 +11,7 @@
 
 *The app, in its App Store version. The songs and their covers were made with AI for these pictures; the radio stations are real ones.*
 
-![Checklist comparing Tape Deck on the S31 board and Tape Deck from the App Store with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Both find songs by mood, style and instrument; for that the app listens to the songs first, and the board has it from the app. Only the app knows the sections of a song, and the song playing in the room without the internet. Your devices share what they know of your songs (tags, plays and lists) over your own Wi-Fi; the songs themselves aren't copied, but can be streamed from one to the other. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
+![Checklist comparing Tape Deck on the S31 board and the Tape Deck app for iPhone, Mac and Android with an internet radio, a media player and a phone with apps. Both Tape Decks play your music files, internet radio and to a Bluetooth speaker, and show covers and lyrics in time; both have no ads, account or tracking and are open source. Only the board records what a phone is playing, and it takes songs from any browser. Both find songs by mood, style and instrument; for that the app listens to the songs first, and the board has it from the app. Only the app knows the sections of a song, and the song playing in the room without the internet. Your devices share what they know of your songs (tags, plays and lists) over your own Wi-Fi; the songs themselves aren't copied, but can be streamed from one to the other. Tape Deck isn't a finished gadget, isn't a microphone recorder yet, and isn't a music service.](docs/comparison.png)
 
 ## Two versions
 
@@ -50,7 +50,7 @@ It has no account, no ads and no tracking, and it doesn't record. How to use it:
 
 Tap that link on the phone, and open **TapeDeck.apk** when it is there. Android asks whether the browser may install apps: allow it. Older builds are kept for 14 days with [the runs that made them](https://github.com/davidcode26/TapeDeck/actions/workflows/android.yml), under **Artifacts**, for those who are signed in to GitHub.
 
-The ear, which recognizes songs in the room, isn't in the Android app yet, and neither are voice requests. Two more things are different from the version that is meant for Google Play:
+Voice requests aren't in the Android app yet. Two more things are different from the version that is meant for Google Play:
 
 - **It doesn't listen to your songs,** because the AI for that isn't in the project. What the iPhone or Mac app of the same [group](#the-app) has found out about them, it uses.
 - **To install a newer build, remove the old one first.** Each is signed with a key of its own. That also deletes the songs in the app, so keep them elsewhere too.

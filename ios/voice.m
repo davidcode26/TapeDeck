@@ -497,6 +497,18 @@ static void used(const char *path, const char *track, const char *artist, const 
     if (path && *path) ios_voice_used(path);
 }
 
+/* A song of each album, as of when they were last listed. To look for one means going through the whole library, and the system asks for the
+ * covers of thousands of albums, several at a time: so the window stood still for half a minute, for want of its turn at the library */
+static NSDictionary<NSString *, NSNumber *> *s_song_of;      /* under @synchronized(one()) */
+static uint32_t album_song(const char *name)
+{
+    NSNumber *at = nil;
+    bool listed;
+    @synchronized (one()) { listed = s_song_of != nil; at = s_song_of[@(name) ?: @""]; }
+    if (at && library_has(at.unsignedIntValue) && !strcmp(library_text(at.unsignedIntValue, LIB_ALBUM), name)) return at.unsignedIntValue;
+    return listed && !at ? LIB_NONE : first_of(PICK_ALBUM, name);
+}
+
 char *ios_list(int kind)
 {
     ios_start();
@@ -549,6 +561,7 @@ char *ios_list(int kind)
     } else {
         pick_rows_t *v = pick_rows(kind == VOICE_SONG ? LIB_BY_SONG : kind == VOICE_ALBUM ? LIB_BY_ALBUM : LIB_BY_ARTIST, NULL, 0);
         pick_row_t r;
+        NSMutableDictionary<NSString *, NSNumber *> *song_of = kind == VOICE_ALBUM ? [NSMutableDictionary new] : nil;
         while (v && pick_rows_next(v, &r)) {
             if (cap - n < 1200) { char *b = realloc(out, cap *= 2); if (!b) break; out = b; }
             if (kind == VOICE_SONG) { char *o = out + n; song_line(&o, out + cap, r.song); n = (size_t)(o - out); continue; }
@@ -556,11 +569,14 @@ char *ios_list(int kind)
             snprintf(name, sizeof name, "%s", library_text(r.song, kind == VOICE_ALBUM ? LIB_ALBUM : LIB_ARTIST));
             snprintf(artist, sizeof artist, "%s", kind == VOICE_ALBUM ? library_text(r.song, LIB_ARTIST) : "");
             if (!*name) continue;
+            NSString *is = song_of ? @(name) : nil;
+            if (is && !song_of[is]) song_of[is] = @(r.song);
             char *o = out + n;
             line(&o, out + cap, kind, name, name, artist, "");
             n = (size_t)(o - out);
         }
         if (v) pick_rows_free(v);
+        if (v && song_of) @synchronized (one()) { s_song_of = song_of; }
     }
     [one() unlock];
     return out;
@@ -734,19 +750,17 @@ bool ios_voice_cover(int kind, const char *id, uint8_t **img, size_t *len)
     *img = NULL;
     *len = 0;
     if (!mac_ready) return false;
+    static NSLock *l;                        /* one at a time: the system asks for many at once, and the files and the library are the window's too */
+    static dispatch_once_t o;
+    dispatch_once(&o, ^{ l = [NSLock new]; });
+    [l lock];
     uint32_t song = LIB_NONE;
     if (kind == VOICE_SONG) song = library_find(id);
-    else if (kind == VOICE_ALBUM) {
-        pick_t p = { 0 };
-        if (pick_named(&p, PICK_ALBUM, id, NULL)) {
-            picked_t *c = picked_open(&p, 1);
-            if (c) { if (!picked_next(c, &song)) song = LIB_NONE; picked_close(c); }
-            pick_drop(&p);
-        }
-    }
+    else if (kind == VOICE_ALBUM) song = album_song(id);
     lib_track_t *t = song == LIB_NONE ? NULL : malloc(sizeof *t);
     const bool is = t && library_get(song, t) && cover_load(t, img, len) && *img && *len;
     if (!is) { free(*img); *img = NULL; }
     free(t);
+    [l unlock];
     return is;
 }

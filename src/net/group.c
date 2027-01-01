@@ -462,6 +462,20 @@ static share_end_t ask(const group_peer_t *p, const uint8_t *key, const char *ro
     return e;
 }
 
+static atomic_bool s_came;                   /* somebody, since it was last looked: the round ends with the one it is at */
+/* Said without being asked. Both count at once. One that comes is then looked for, which takes a few seconds. What is said often is no reason to look all the time */
+void group_heard(const char *name, bool here)
+{
+    static _Atomic int64_t last;
+    if (!s_in || !decks_heard(name, here)) return;
+    const int64_t now = esp_timer_get_time();
+    ESP_LOGI(TAG, "%s %s", name, here ? "comes" : "goes");
+    tell(0);
+    if (here && last && now - last < 10 * 1000000ll) return;
+    if (here) { last = now; s_came = true; }
+    group_now();
+}
+
 static void on_net(bool up, void *arg)
 {
     (void)arg;
@@ -484,7 +498,8 @@ static void ask_task(void *arg)
         if (mine_of != s_asked) { mine_of = s_asked; all_mine = false; }
         after_them();
         const bool may = s_in && may_hold();
-        s_naps = s_in && !may;
+        const bool naps = s_in && !may;
+        if (naps != s_naps) { s_naps = naps; tell(0); }        /* then nobody counts as gone */
         if (may && !s_hold) s_hold = net_acquire(on_net, NULL);
         if (!may && s_hold) { net_release(s_hold); s_hold = NULL; s_net = false; }
         if (!there()) {                      /* without a network, what changes is still written down when it does */
@@ -512,12 +527,17 @@ static void ask_task(void *arg)
         unlock();
         share_tag(key, tag);
         s_busy = true;
+        s_came = false;
+        decks_asking();
         const int n = group_look(me, tag, peer, look_on);
         ESP_LOGI(TAG, "%d others here", n);
         bool shut = false;
         for (int i = 0; i < n; i++) { met(peer[i].ip); seen(peer[i].name); shut |= !peer[i].music; }
         s_seen_at = esp_timer_get_time();
         s_seen++;
+        bool came = false;
+        for (int i = 0; i < n; i++) came |= peer[i].music && decks_heard(peer[i].name, true);
+        if (came) tell(0);                   /* the screen needn't wait until they have all been asked */
         char pass[OWN_PASS];
         music_pass(key, pass);
         uint8_t news = tapes();
@@ -530,6 +550,7 @@ static void ask_task(void *arg)
         const uint32_t own = own_news();
         bool bad = false, good = false, more = false;
         for (int i = 0; i < n && look_on(); i++) {
+            if (s_came) { bad = true; break; }
             share_got_t got;
             const share_end_t e = ask(&peer[i], key, root, me, asked, own != told, &got);
             ESP_LOGI(TAG, "%s: %d, %u files, %u bytes, %u covers and lyrics, %u bytes of sounds", peer[i].name, e, (unsigned)got.files, (unsigned)got.bytes, (unsigned)got.extras, (unsigned)got.sounds);
@@ -555,7 +576,7 @@ static void ask_task(void *arg)
         tell(news);
         again = shut ? again + 1 : 0;
         if (shut && again < 3) { ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(3000)); continue; }
-        for (int i = 0; !more && i < (reach_held() ? 5 : EVERY_S / 2) && own_news() == own && !ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000)) && !after_them(); i++)
+        for (int i = 0; !more && i < (decks_doubt() ? 2 : reach_held() ? 5 : EVERY_S / 2) && own_news() == own && !ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000)) && !after_them(); i++)
             if (s_in && !may_hold()) break;
     }
 }

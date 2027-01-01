@@ -1,6 +1,6 @@
 #!/bin/sh
 # The reader of QR codes against those that LVGL makes, and how many songs are listened to at once, and the speaker with an output that
-# fetches as over Bluetooth: sh android/test/run.sh. Needs tools/libs/fetch.py run once, and for the last one the NDK's header
+# fetches as over Bluetooth, and the microphone: sh android/test/run.sh. Needs tools/libs/fetch.py run once, and for the last one the NDK's headers
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -15,6 +15,7 @@ NDK=$(ls -d "${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"/ndk/
 H=$(find "${NDK:-/nowhere}/toolchains" -name AAudio.h 2>/dev/null | head -1)
 [ -n "$H" ] || { echo "sound: not tested, no NDK here"; exit 0; }
 mkdir -p "$T/aaudio"
+cp "$(dirname "$(dirname "$H")")/jni.h" "$T/"
 sed -E 's/__INTRODUCED_IN\([^)]*\)//g; /sys\/cdefs.h/d' "$H" > "$T/aaudio/AAudio.h"
 cc -std=gnu11 -O1 -g -w -DTD_PLAIN_FILES -DTD_ON_A_MAC "-DSOUND_C=\"$HERE/../sound.c\"" -I"$T" -I"$ROOT/mac" -I"$ROOT/src" -o "$T/sound" "$HERE/test_sound.c" -lm
 "$T/sound"

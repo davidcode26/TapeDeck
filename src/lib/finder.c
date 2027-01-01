@@ -35,7 +35,7 @@
 static const struct { const char *name; bool heard; } KIND[FK_KINDS] = {
     [FK_ALBUM] = { "Album", 0 }, [FK_ARTIST] = { "Artist", 0 }, [FK_COPY] = { "Copy", 0 }, [FK_DECADE] = { "Decade", 1 }, [FK_FORMAT] = { "Format", 0 },
     [FK_GENRE] = { "Genre", 0 }, [FK_GROUP] = { "Group", 1 }, [FK_INSTRUMENT] = { "Instrument", 1 }, [FK_MOOD] = { "Mood", 1 }, [FK_ADDED] = { "Newest first", 0 }, [FK_PLAYS] = { "Order by plays", 0 }, [FK_PATH] = { "Path", 0 },
-    [FK_SOUND] = { "Sound", 1 }, [FK_STYLE] = { "Style", 1 }, [FK_TEMPO] = { "Tempo", 1 }, [FK_TITLE] = { "Track", 0 }, [FK_VOICE] = { "Voice", 1 }, [FK_YEAR] = { "Year", 0 },
+    [FK_SOUND] = { "Sound", 1 }, [FK_STYLE] = { "Style", 1 }, [FK_DECK] = { "Sync group", 0 }, [FK_TEMPO] = { "Tempo", 1 }, [FK_TITLE] = { "Track", 0 }, [FK_VOICE] = { "Voice", 1 }, [FK_YEAR] = { "Year", 0 },
     [FK_LIKE] = { "Like", 0 }, [FK_PART] = { "Part", 0 }, [FK_NEAR_ARTIST] = { "NearArtist", 0 }, [FK_NEAR_ALBUM] = { "NearAlbum", 0 },
 };
 static bool heard(int k)   { return KIND[k].heard; }
@@ -120,6 +120,13 @@ static int tag_of(int kind, const char *v)
     snprintf(p, sizeof p, "%s/%s", KIND[kind].name, v);
     return tags_find(p);
 }
+/* The device of this name as library_on has it, or 0 */
+static uint32_t deck_of(const char *v)
+{
+    char name[LIB_DECK_NAME];
+    for (uint32_t i = 0; i <= LIB_DECKS; i++) if (library_deck(i, name) && !strcmp(name, v)) return 1u << i;
+    return 0;
+}
 /* the album of the songs that have none */
 static bool no_album(const char *v) { return !*v || *v == FIND_BY; }
 void finder_says(const find_term_t *t, char *out, size_t cap)
@@ -133,7 +140,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
             [FK_COPY] = "Songs you have more than once, with their files", [FK_DECADE] = "The time a song sounds like, whatever year it is from",
             [FK_FORMAT] = "The kind of file a song is in", [FK_GENRE] = "The kind of music, as the song's file is labeled",
             [FK_GROUP] = "Songs that sound alike", [FK_INSTRUMENT] = "What you can hear being played", [FK_MOOD] = "The feeling that the music has", [FK_PATH] = "The folders that the files are in, as they are on the card",
-            [FK_SOUND] = "What the music sounds like: warm, bright, noisy", [FK_STYLE] = "The kind of music, by how it sounds",
+            [FK_SOUND] = "What the music sounds like: warm, bright, noisy", [FK_STYLE] = "The kind of music, by how it sounds", [FK_DECK] = "The devices of your sync group, each with the songs it has",
             [FK_TEMPO] = "How fast the beat is", [FK_VOICE] = "Who sings, or that nobody does", [FK_YEAR] = "The year it came out, as the song's file is labeled" };
         snprintf(out, cap, "%s", t->kind < FK_CHOICES && IS[t->kind] ? IS[t->kind] : "");
         return;
@@ -162,6 +169,7 @@ void finder_says(const find_term_t *t, char *out, size_t cap)
     case FK_GROUP:       snprintf(out, cap, "Songs that sound alike"); return;
     case FK_GENRE:       snprintf(out, cap, "Songs whose files are labeled so"); return;
     case FK_YEAR:        snprintf(out, cap, "Songs whose files say they came out then. On a collection that can be its own year"); return;
+    case FK_DECK:        snprintf(out, cap, "%s", several ? "Songs that one of these devices has" : deck_of(t->text) == 1 ? "Songs that are on this device" : "Songs that are on that device"); return;
     case FK_TITLE:       snprintf(out, cap, "Tracks with this in their name"); return;
     case FK_PATH:        snprintf(out, cap, "Files with this in the name of a folder or their own"); return;
     case FK_FORMAT:
@@ -926,6 +934,11 @@ static bool fill(finder_t *f, const find_term_t *t, col_t *c)
                 free(ids);
             }
             break;
+        case FK_DECK: {
+            const uint32_t who = deck_of(v);
+            for (uint32_t i = 0; who && i < f->n; i++) c->in[i] |= (library_on(get(f->id, i)) & who) != 0;
+            break;
+        }
         case FK_TITLE: {
             char title[LIB_TITLE_MAX];
             all_t a = { .f = f, .c = c, .v = v, .seen = calloc(f->n / 8 + 1, 1) };
@@ -1145,6 +1158,25 @@ static find_head_t *crowds(finder_t *f, const find_term_t *t, int n, find_kind_t
 
 /* the values there are of a kind: what is heard by its place in the list, a genre by its number, a format */
 typedef struct { char text[120]; uint32_t songs, first; } cand_t;
+/* the devices that have some of these songs, and how many */
+static cand_t *decks(const finder_t *f, const uint8_t *in, uint32_t *count)
+{
+    cand_t *c = calloc(LIB_DECKS + 1, sizeof *c);
+    *count = 0;
+    if (!c) return NULL;
+    for (uint32_t i = 0; i < f->n; i++) {
+        const uint32_t on = in[i] ? library_on(get(f->id, i)) : 0;
+        for (uint32_t k = 0; on >> k; k++) if (on >> k & 1 && !c[k].songs++) c[k].first = get(f->id, i);
+    }
+    for (uint32_t k = 0; k <= LIB_DECKS; k++) {
+        char name[LIB_DECK_NAME];
+        if (!c[k].songs || !library_deck(k, name)) continue;
+        cand_t x = c[k];
+        snprintf(x.text, sizeof x.text, "%s", name);
+        c[(*count)++] = x;
+    }
+    return c;
+}
 static bool begins(const char *t, const char *with) { const size_t n = strlen(with); return !strncmp(t, with, n) && t[n] == '/'; }
 static int more_first(const void *a, const void *b) { const cand_t *x = a, *y = b; return x->songs != y->songs ? (x->songs > y->songs ? -1 : 1) : strcmp(x->text, y->text); }
 
@@ -1270,7 +1302,7 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
     if (by == FK_PATH) { find_head_t *h = folders(f, t, n, &s, count); set_drop(&s); return h; }
     uint32_t all = 0, most = 0, e = 0;
     for (uint32_t i = 0; i < f->n; i++) all += s.in[i];
-    const uint32_t enough = by == FK_FORMAT || by == FK_COPY || by == FK_YEAR || by == FK_GROUP ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
+    const uint32_t enough = by == FK_FORMAT || by == FK_COPY || by == FK_YEAR || by == FK_GROUP || by == FK_DECK ? 1 : all >= 40 ? 4 : all >= 12 ? 2 : 1;
     cand_t *c = NULL;
     int *tag = NULL;
     bool ok = true;
@@ -1345,6 +1377,15 @@ static find_head_t *heads(finder_t *f, const find_term_t *t, int n, find_kind_t 
             bool use = songs != 0;
             for (int i = 0; use && i < n; i++) if (t[i].kind == FK_FORMAT && t[i].text && !t[i].other && !strcmp(t[i].text, FORMATS[k])) use = false;
             if (use) { snprintf(c[e].text, sizeof c[e].text, "%s", FORMATS[k]); c[e].songs = songs; c[e++].first = first; }
+        }
+    }
+    else if (by == FK_DECK) {                                /* a song is under each that has it */
+        c = decks(f, s.in, &most);
+        ok = c != NULL;
+        for (uint32_t k = 0; ok && k < most; k++) {
+            bool use = true;
+            for (int i = 0; use && i < n; i++) if (t[i].kind == FK_DECK && t[i].text) { char v[300]; for (const char *q = t[i].text; value(&q, v, sizeof v);) if (!strcmp(v, c[k].text)) use = false; }
+            if (use) { const cand_t x = c[k]; c[e++] = x; }
         }
     }
     /* the large ones get a heading; a single small one too, more of them are what Other is for */
@@ -1644,6 +1685,13 @@ find_value_t *finder_values(finder_t *f, const find_term_t *t, int n, find_kind_
         v = y ? calloc(c + 1, sizeof *v) : NULL;
         while (v && c--) { char is[8]; snprintf(is, sizeof is, "%u", y[c].year); if ((v[m].value = strdup(is))) { v[m].song = LIB_NONE; v[m++].songs = y[c].songs; } }      /* the latest first */
         free(y);
+    } else if (of == FK_DECK) {
+        uint32_t c;
+        cand_t *d = decks(f, s.in, &c);
+        v = d ? calloc(c + 1, sizeof *v) : NULL;
+        for (uint32_t i = 0; v && i < c; i++) if ((v[m].value = strdup(d[i].text))) { v[m].song = LIB_NONE; v[m++].songs = d[i].songs; }
+        free(d);
+        if (v) qsort(v, m, sizeof *v, by_value);
     } else if (of == FK_FORMAT && (v = calloc((size_t)FORMAT_N, sizeof *v))) {
         for (int k = 0; k < FORMAT_N; k++) {
             uint32_t *ids, c = FORMATS[k] ? library_of_format((uint8_t)k, true, &ids) : (ids = NULL, 0), songs = 0;

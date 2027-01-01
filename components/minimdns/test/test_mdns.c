@@ -16,6 +16,8 @@ static bool whole(const md_found_t *f)
            md_txt(s, "group", v, sizeof v) && !strcmp(v, "0123456789abcdef") && md_txt(s, "NAME", v, sizeof v) && !strcmp(v, "board-07de") && md_txt(s, "music", v, 5) && !strcmp(v, "4540") &&
            !md_txt(s, "music", v, 4) && !md_txt(s, "nam", v, sizeof v) && !md_txt(s, "path", v, sizeof v);
 }
+static char s_said[80];
+static void said(const char *name, bool here) { snprintf(s_said, sizeof s_said, "%c%s", here ? '+' : '-', name); }
 int main(void)
 {
     ms_what_t w = { .service = SV, .name = "board-07de", .port = 5000 };
@@ -44,6 +46,10 @@ int main(void)
     n = ms_news(a, &w, false); md_found_t f = { .service = SV }; CHECK(md_answer(&f, a, n) && whole(&f) && a[7] == 4);
     CHECK(!ms_answer(c, &w, a, n, false));                                                       /* its own, coming back */
     n = ms_news(a, &w, true); CHECK(n && a[7] == 1 && !memcmp(a + 12 + sizeof SV + 1 + 4, "\0\0\0\0", 4));       /* goodbye: 0 s */
+    /* what others hear of it: it is here, it goes; not from a question, nor of another service */
+    ms_news(a, &w, false); s_said[0] = 0; md_said(a, ms_news(a, &w, false), SV, said); CHECK(!strcmp(s_said, "+board-07de"));
+    s_said[0] = 0; md_said(a, ms_news(a, &w, true), SV, said); CHECK(!strcmp(s_said, "-board-07de"));
+    s_said[0] = 0; md_said(a, ms_news(a, &w, true), "_http._tcp.local", said); md_said(q, md_question(q, sizeof q, SV, NULL, MD_PTR), SV, said); CHECK(!s_said[0]);
     /* a second name, which other decks may answer to as well: only its address, and not as ours alone */
     w.also = "tapedeck"; CHECK(md_address(a, ms_answer(a, &w, q, md_question(q, sizeof q, "TapeDeck.local", NULL, MD_A), false), "tapedeck.local", ip) && !memcmp(ip, IP, 4) && a[7] == 1);
     { const size_t cls = 12 + sizeof "\x8tapedeck\x5local" + 2; CHECK(!a[cls] && a[cls + 1] == 1); }
@@ -57,6 +63,7 @@ int main(void)
         memcpy(b, q, m);
         for (int k = rand() % 6; m && k; k--) b[(size_t)rand() % m] = (uint8_t)rand();
         CHECK(ms_answer(a, &w, b, m, rand() & 1) <= MS_MOST);
+        md_said(b, m, SV, said);
         free(b);
     }
     puts("being found on the network: ok");

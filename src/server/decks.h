@@ -30,8 +30,14 @@ bool decks_ready(void);                      /* they have been read, or it was s
 #define DECKS_PATH 128
 bool decks_reach(uint32_t id);               /* a lent song: is a deck that has it there, or can it be woken (net/near.h)? */
 
+bool decks_reach_name(const char *name);     /* the same of a deck by its name (library_deck). This one: always */
+
 /* Lent songs for the workbench, apart from what the player wants (work/listener.h). Is the deck there now that has it? No deck is woken for this */
 bool     decks_here(uint32_t id);
+/* What the others say without being asked (group_heard). true: that is news, so the group is to look again. Any task */
+bool     decks_heard(const char *name, bool here);
+void     decks_asking(void);                 /* the asking task, before it looks who is there: who has left before now may be back */
+bool     decks_doubt(void);                  /* somebody was missed the last time, and counts once more: look again soon */
 uint32_t decks_there(void);                  /* another number: one has come or gone */
 /* Fetches such a song's file, in the caller's task: to is the path without its ending, path gets the whole of it, and the caller deletes the file.
  * Any task, but not more than two at a time: a deck answers three, and one is for playing. false: it didn't come, or on said to stop */

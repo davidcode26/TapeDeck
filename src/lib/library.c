@@ -764,6 +764,8 @@ static void waiting(uint32_t id, uint64_t *file, uint16_t *kbps)
     if (kbps) *kbps = w.kbps;
 }
 static uint64_t waiting_file(uint32_t id) { uint64_t f; waiting(id, &f, NULL); return f; }
+/* The same with the lock held, for going through all of them: tens of thousands are in memory anyway, when other decks have them */
+static uint64_t waits_as(uint32_t id) { return E(id)->flags & F_CARD ? waiting_file(id) : E(id)->rest->file; }
 static uint16_t waiting_kbps(uint32_t id) { uint16_t k; waiting(id, NULL, &k); return k; }
 static uint32_t s_seen_ms;                    /* the scan's: how long the file is that it looked at last */
 static uint64_t s_sum_ms, s_all_ms;           /* what it has added up so far; and what the last whole one had, with what was added since */
@@ -868,6 +870,13 @@ bool library_is_at(uint32_t id, const char *path)          /* also one that is g
 }
 uint64_t library_path_hash(uint32_t id) { char p[LIB_PATH_MAX]; return known(id) && path_of(id, p) ? hash_path(p) : 0; }
 
+/* who has a song: a bit for each place, by the song's id. The new ones are made beside those that count */
+typedef struct { uint16_t *bit; uint32_t n; } on_t;
+static on_t s_on[2], s_on_new[2];                            /* of the card's, of the served ones */
+static uint32_t s_on_pass;                                   /* another number: they are others */
+static char s_deck[LIB_DECKS + 1][LIB_DECK_NAME];
+static void on_drop(on_t on[2]) { for (int i = 0; i < 2; i++) { free(on[i].bit); on[i] = (on_t){ 0 }; } }
+
 static void free_all(void)
 {
     for (uint32_t i = 0; i < s_slots; i++) if (!(E(i)->flags & F_CARD)) free(E(i)->rest);
@@ -902,6 +911,8 @@ static void free_all(void)
     s_ntracks = 0;
     s_twins_old = true;
     s_slots = s_served_slots = s_nx = s_n_served = s_sorted_cap = 0;
+    on_drop(s_on);
+    on_drop(s_on_new);
 }
 
 /* ---- browse order ------------------------------------------------------------------ */
@@ -2724,11 +2735,11 @@ static void files_each(uint64_t file, bool (*fn)(uint32_t id, void *arg), void *
     if (!file) return;
     for (uint32_t i = 0; i < s_nx; i++) {
         const uint32_t id = s_sorted[i];
-        if (!(E(id)->flags & F_DEAD) && waiting_file(id) == file && !fn(id, arg)) return;
+        if (!(E(id)->flags & F_DEAD) && waits_as(id) == file && !fn(id, arg)) return;
     }
     for (uint32_t i = 0; i < s_nbatch; i++) {     /* read by the scan, in no list yet */
         const uint32_t id = s_batch[i].id;
-        if (!(E(id)->flags & F_DEAD) && waiting_file(id) == file && !fn(id, arg)) return;
+        if (!(E(id)->flags & F_DEAD) && waits_as(id) == file && !fn(id, arg)) return;
     }
     uint32_t ids[RUN_MAX], n = 0, at = 0;
     flow_row_t r;
@@ -2770,7 +2781,7 @@ uint64_t library_song_now(uint64_t key) { LOCK(); const same_t *x = same_of(key)
 uint32_t library_of_file(uint64_t file) { LOCK(); const uint32_t id = file ? find_file(file) : LIB_NONE; UNLOCK(); return id; }
 static void file_waits(uint32_t id, const uint64_t *file, uint32_t n, uint32_t *ids)
 {
-    const uint64_t f = E(id)->flags & F_DEAD ? 0 : waiting_file(id);
+    const uint64_t f = E(id)->flags & F_DEAD ? 0 : waits_as(id);
     uint32_t lo = 0, hi = n;
     if (!f) return;
     while (lo < hi) { const uint32_t mid = (lo + hi) / 2; if (file[mid] < f) lo = mid + 1; else hi = mid; }
@@ -3939,7 +3950,74 @@ static uint32_t find_served(const lib_track_t *t)
 }
 
 void library_serve_begin(void) { LOCK(); s_serve_pass++; UNLOCK(); }
-void library_lend_begin(void)  { LOCK(); s_lend_pass++; UNLOCK(); }
+void library_lend_begin(void)  { LOCK(); s_lend_pass++; on_drop(s_on_new); UNLOCK(); }
+void library_lend_on(uint32_t id, uint32_t place)
+{
+    LOCK();
+    const bool served = id != LIB_NONE && id >= SERVED_ID;
+    on_t *o = &s_on_new[served];
+    const uint32_t at = served ? id - SERVED_ID : id;
+    if (known(id) && place && place <= LIB_DECKS) {
+        if (at >= o->n) {                                    /* for all there are now; of the served ones more come meanwhile */
+            const uint32_t have = served ? s_served_slots : s_slots, n = have > o->n + o->n / 2 ? have : o->n + o->n / 2;
+            uint16_t *b = BIG(n * sizeof *b);
+            if (b) {
+                if (o->n) memcpy(b, o->bit, o->n * sizeof *b);
+                memset(b + o->n, 0, (n - o->n) * sizeof *b);
+                free(o->bit);
+                *o = (on_t){ b, n };
+            }
+        }
+        if (at < o->n) o->bit[at] |= (uint16_t)(1u << (place - 1));
+    }
+    UNLOCK();
+}
+static bool on_same(const on_t *a, const on_t *b)            /* what is behind the end of one is 0 */
+{
+    if (a->n > b->n) { const on_t *x = a; a = b; b = x; }
+    for (uint32_t i = a->n; i < b->n; i++) if (b->bit[i]) return false;
+    return !a->n || !memcmp(a->bit, b->bit, a->n * sizeof *a->bit);
+}
+static void on_take(void)
+{
+    LOCK();
+    if (!on_same(&s_on[0], &s_on_new[0]) || !on_same(&s_on[1], &s_on_new[1])) s_on_pass++;
+    on_drop(s_on);
+    memcpy(s_on, s_on_new, sizeof s_on);
+    memset(s_on_new, 0, sizeof s_on_new);
+    UNLOCK();
+}
+uint32_t library_on(uint32_t id)
+{
+    uint32_t is = 0;
+    LOCK();
+    if (alive(id)) {
+        const bool served = id >= SERVED_ID;
+        const on_t *o = &s_on[served];
+        const uint32_t at = served ? id - SERVED_ID : id;
+        if (!served) is = 1;
+        else if (lent(E(id))) is = 1u << E(id)->rest->mtime;
+        if (is && at < o->n) is |= (uint32_t)o->bit[at] << 1;
+    }
+    UNLOCK();
+    return is;
+}
+void library_lend_name(uint32_t place, const char *name)
+{
+    if (place > LIB_DECKS) return;
+    LOCK();
+    if (strcmp(s_deck[place], name)) { snprintf(s_deck[place], sizeof s_deck[place], "%s", name); s_on_pass++; }
+    UNLOCK();
+}
+bool library_deck(uint32_t place, char name[LIB_DECK_NAME])
+{
+    *name = 0;
+    if (place > LIB_DECKS) return false;
+    LOCK();
+    strcpy(name, s_deck[place]);
+    UNLOCK();
+    return *name != 0;
+}
 
 uint32_t library_serve(const lib_track_t *t, uint32_t n)
 {
@@ -4005,7 +4083,7 @@ static void serve_end(bool all, bool decks)
 }
 void library_serve_end(void) { serve_end(false, false); }
 void library_unserve(void)   { serve_end(true, false); }
-void library_lend_end(void)  { serve_end(false, true); }
+void library_lend_end(void)  { serve_end(false, true); on_take(); }
 bool library_lent(uint32_t id) { const uint32_t by = library_served_by(id); return by && by <= LIB_DECKS; }
 void library_lend_file(uint32_t id, uint64_t file) { LOCK(); if (alive(id) && lent(E(id))) E(id)->rest->file = file; UNLOCK(); }      /* a served one: all of it is in memory */
 uint32_t library_lent_next(uint32_t from, uint64_t *file, uint32_t *ms)
@@ -4404,6 +4482,7 @@ uint64_t library_mark(void)
     uint64_t h = mix(1, s_from);
     LOCK();
     find_twins();
+    h = mix(h, s_on_pass);
     h = mix(h, s_nchg);                                      /* also if only a title is another one: that is on the card */
     UNLOCK();
     for (int served = 0; served < 2; served++) for (uint32_t i = 0;; ) {

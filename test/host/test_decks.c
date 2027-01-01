@@ -265,6 +265,7 @@ static int files(void) { DIR *d = opendir(TD_ROOT "/.lent"); int n = 0; for (str
 
 /* ================ lists that come by way of others ================ */
 #define HAVE_C TD_ROOT "/Sync/deck-c/have.tsv"
+#define HAVE_E TD_ROOT "/Sync/deck-e/have.tsv"
 static void who(const char *name) { CHECK(rf_mkdirs(TD_ROOT "/Sync") == 0); FILE *f = fopen(TD_ROOT "/device.txt", "wb"); CHECK(f && fprintf(f, "%s\n", name) > 0 && !fclose(f)); }
 static int lines(const char *p, const char *with) { FILE *f = fopen(p, "rb"); CHECK(f); char l[1000]; int n = 0; while (fgets(l, sizeof l, f)) n += strstr(l, with) != NULL; fclose(f); return n; }
 static void add_to(const char *p, const char *text) { FILE *f = fopen(p, "ab"); CHECK(f && fputs(text, f) >= 0 && !fclose(f)); }
@@ -288,6 +289,22 @@ static void write_c(void)                     /* writes down what it has */
     CHECK(decks_own() == 2 && lines(HAVE_C, "\t") == 35 && lines(HAVE_C, "-\t") == 1 && SHAPE(HAVE_C, SHAPE_UUID "(\t" SHAPE_TEXT "){9}", "-\t" SHAPE_UUID, "torn off", "#y\t1984") && lines(HAVE_C, "Came later") == 1 && lines(HAVE_C, "torn off\n") == 1);
     decks_write(); CHECK(decks_own() == 2);
 }
+static uint32_t on_deck(const char *name) { char is[LIB_DECK_NAME]; for (uint32_t i = 0; i <= LIB_DECKS; i++) if (library_deck(i, is) && !strcmp(is, name)) return 1u << i; return 0; }
+/* a song is on each deck that has it, though it stands in the library once */
+static void who_has(void)
+{
+    const uint32_t c = on_deck("deck-c"), both = by_title("On both"), x = by_title("See 07");
+    CHECK(on_deck("deck-d") == 1 && c > 1 && !on_deck("deck-e") && !library_lent(both) && library_on(both) == (1 | c) && library_on(x) == c && !library_on(LIB_NONE) && !library_on(99999));
+    const uint64_t mark = library_mark();
+    CHECK(!alone() && library_mark() == mark);
+    CHECK(rf_mkdirs(TD_ROOT "/Sync/deck-e") == 0 && system("cp " HAVE_C " " HAVE_E) == 0 && alone() && lent() == 31);
+    const uint32_t e = on_deck("deck-e");
+    CHECK(e > 1 && e != c && library_on(both) == (1 | c | e) && library_on(x) == (c | e) && library_mark() != mark);
+    char tr[SONG_ID_TEXT], l[100]; CHECK(library_track(x, tr)); snprintf(l, sizeof l, "-\t%s\n", tr); add_to(HAVE_E, l);
+    CHECK(alone() && library_on(x) == c && library_on(both) == (1 | c | e));
+    CHECK(decks_reach_name("deck-d") && !decks_reach_name("deck-c") && !decks_reach_name("deck-x"));
+    CHECK(!remove(HAVE_E) && alone() && library_on(both) == (1 | c) && library_on(x) == c);
+}
 static void read_d(void)                      /* has never met it: the file came from a third one */
 {
     CHECK(mkdir("d", 0775) == 0 && chdir("d") == 0);
@@ -299,6 +316,7 @@ static void read_d(void)                      /* has never met it: the file came
     const uint32_t x = by_title("See 07"); lib_track_t t; char tr[SONG_ID_TEXT], l[400];
     CHECK(library_get(x, &t) && !strcmp(t.artist, "Cee") && !strcmp(t.album, "First") && t.duration_ms == 3000 && t.format == MF_WAV && library_track(x, tr));
     CHECK(library_year(x) == 1984 && !library_year(by_title("See 06")));       /* the year came along */
+    who_has();
     /* half a line is waited for; a song labelled anew; one that is gone */
     snprintf(l, sizeof l, "%s\t0000000000000001\t3000\t9\twav\t3\tNew na", tr); add_to(HAVE_C, l); alone(); CHECK(lent() == 31 && by_title("See 07") != LIB_NONE && by_title("New na") == LIB_NONE);
     add_to(HAVE_C, "me\tCee\tFirst\tPop\n"); CHECK(alone() && lent() == 31 && by_title("See 07") == LIB_NONE && by_title("New name") != LIB_NONE);
@@ -311,7 +329,8 @@ static void again_d(void)                     /* started again, without a networ
 {
     CHECK(chdir("d") == 0); open_library();
     decks_expect(); CHECK(!lent() && alone() && lent() == 30 && by_title("New name") != LIB_NONE && !reach());
-    CHECK(decks_forget() && !lent() && access(HAVE_C, F_OK) && !access(TD_ROOT "/Sync/deck-d/have.tsv", F_OK));
+    CHECK(library_on(by_title("On both")) > 1);
+    CHECK(decks_forget() && library_on(by_title("On both")) == 1 && !on_deck("deck-c") && !on_deck("deck-d") && !lent() && access(HAVE_C, F_OK) && !access(TD_ROOT "/Sync/deck-d/have.tsv", F_OK));
 }
 static void on_its_own(void (*fn)(void)) { const pid_t p = fork(); int st; if (!p) { fn(); _exit(0); } waitpid(p, &st, 0); CHECK(WIFEXITED(st) && !WEXITSTATUS(st)); }
 
@@ -498,9 +517,17 @@ int main(int argc, char **argv)
       decks_look(&p, 1, PASS, false, on);
       decks_look(&p, 1, "wrong password", false, on); CHECK(lent() == all);
       const group_peer_t bad = { .name = "../../x", .ip = { 127, 0, 0, 1 }, .music = p.music }; const group_peer_t two[2] = { p, bad }; decks_look(two, 2, PASS, false, on); CHECK(lent() == all); }
+    /* a goodbye counts at once, also against a look that began before it; who comes is looked for, and whoever isn't known is nobody */
+    look(); CHECK(reach() == all && !decks_heard("deck-a", true) && !decks_heard("deck-z", true) && !decks_heard("deck-z", false) && !decks_heard("", false));
+    CHECK(decks_heard("deck-a", false) && !reach() && !decks_heard("deck-a", false) && look() && !reach() && lent() == all);
+    /* it is back: it counts at once, also while a look goes on that began before; then it has to be found */
+    CHECK(decks_heard("deck-a", true) && reach() == all && !decks_heard("deck-a", true)); decks_look(NULL, 0, PASS, false, on); CHECK(reach() == all && !decks_there());
+    decks_asking(); CHECK(look() && reach() == all && decks_there() && !decks_doubt());
+    decks_heard("deck-a", false); decks_heard("deck-a", true); CHECK(reach() == all); decks_asking(); decks_look(NULL, 0, PASS, false, on); CHECK(!reach());
+    decks_heard("deck-a", true); CHECK(decks_heard("deck-a", false) && !reach()); decks_asking(); look(); CHECK(reach() == all);
     /* missed once is still there; missed twice is away: its songs stay, but can't be had. sure is away at once */
     CHECK(!decks_look(NULL, 0, PASS, false, on) && reach() == all);
-    look(); CHECK(!decks_look(NULL, 0, PASS, false, on) && reach() == all && decks_look(NULL, 0, PASS, false, on) && !reach() && lent() == all);
+    look(); CHECK(!decks_look(NULL, 0, PASS, false, on) && decks_doubt() && reach() == all && decks_look(NULL, 0, PASS, false, on) && !reach() && lent() == all);
     CHECK(!decks_look(NULL, 0, "", true, on));
     { const int64_t t0 = esp_timer_get_time(); const uint32_t s3 = by_title("Song 200"); decks_want(s3, LIB_NONE); CHECK(wait_for(s3, path) == DECKS_GONE && esp_timer_get_time() - t0 < 1000000); }
     CHECK(look() && reach() == all && by_title("Big one") == big);

@@ -538,21 +538,33 @@ static void prints(ask_t *a)
     flush(a);
     free(b);
 }
+#define LOOKED 256
+typedef struct { uint64_t file; uint32_t ms; } look_t;
+typedef struct { look_t p[LOOKED]; uint64_t file[LOOKED]; uint32_t id[LOOKED]; } looked_t;
+static int by_file(const void *a, const void *b) { const uint64_t x = ((const look_t *)a)->file, y = ((const look_t *)b)->file; return x < y ? -1 : x > y; }
 static void printed(ask_t *a)
 {
     own_row_t *r = malloc(OWN_ROWS * sizeof *r);
-    if (!r) { refuse(a, "503 Service Unavailable"); return; }
+    looked_t *l = malloc(sizeof *l);
+    if (!r || !l) { free(r); free(l); refuse(a, "503 Service Unavailable"); return; }
     uint32_t i = number(a, "from", 0, UINT32_MAX);
     const uint32_t all = prints_count();
     own_list_t h = { .age = prints_age() };
     print_info_t p;
-    for (; i < all && h.rows < OWN_ROWS; i++) {
-        if (i % 256 == 0) a->io->calm(a->io->arg);
-        if (!prints_get(i, &p) || !p.file || !p.steps) continue;
-        const uint32_t id = library_of_file(p.file);
-        const uint64_t song = id == LIB_NONE ? 0 : library_song_key(id);
-        if (song) r[h.rows++] = (own_row_t){ p.file, song, p.ms, 0 };
+    /* looked up many at a time: one by one each goes through all the songs that other decks have, and whoever searches waited for that */
+    while (i < all && h.rows < OWN_ROWS) {
+        uint32_t n = 0;
+        a->io->calm(a->io->arg);
+        for (; i < all && n < LOOKED && h.rows + n < OWN_ROWS; i++) if (prints_get(i, &p) && p.file && p.steps) l->p[n++] = (look_t){ p.file, p.ms };
+        qsort(l->p, n, sizeof *l->p, by_file);         /* library_of_files wants them so */
+        for (uint32_t k = 0; k < n; k++) l->file[k] = l->p[k].file;
+        library_of_files(l->file, n, l->id);
+        for (uint32_t k = 0; k < n; k++) {
+            const uint64_t song = l->id[k] == LIB_NONE ? 0 : library_song_key(l->id[k]);
+            if (song) r[h.rows++] = (own_row_t){ l->file[k], song, l->p[k].ms, 0 };
+        }
     }
+    free(l);
     h.next = i < all ? i : 0;
     say(a, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n%s", (unsigned long)(sizeof OWN_LIST - 1 + sizeof h + h.rows * sizeof *r), OWN_LIST);
     put(a, (const char *)&h, sizeof h);

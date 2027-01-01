@@ -56,6 +56,7 @@ void group_show(const char *name, const char *tag, uint16_t port, uint16_t music
     memset(&s_say, 0, sizeof s_say);
     s_say.service = SERVICE;
     s_say.port = port;
+    s_say.others = group_heard;
     snprintf(s_say.name, sizeof s_say.name, "%s", name);
     if (!ms_txt(&s_say, "group", tag) || !ms_txt(&s_say, "name", name) || !ms_txt(&s_say, "music", m)) s_say.port = 0;
     s_said++;

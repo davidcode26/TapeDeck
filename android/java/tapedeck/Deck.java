@@ -128,7 +128,18 @@ public final class Deck extends Activity {
     private static void musicIs(Context c, boolean yes) { kept(c).edit().putBoolean("music", yes).apply(); folder(yes ? phones() : null); }
     @SuppressWarnings("deprecation")
     private static String phones() { return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).getPath(); }
+    /* ---- the microphone, for the ear ---- */
+    private static final String MIC = "android.permission.RECORD_AUDIO";
+    private static final int MAY_HEAR = 51;
+    private static native void micMay(boolean yes);
+    static void mic(int x) {
+        main.post(() -> {
+            if (on == null) { micMay(false); return; }
+            if (on.checkSelfPermission(MIC) == PackageManager.PERMISSION_GRANTED) micMay(true); else on.requestPermissions(new String[] { MIC }, MAY_HEAR);
+        });
+    }
     @Override public void onRequestPermissionsResult(int what, String[] asked, int[] said) {
+        if (what == MAY_HEAR) { micMay(said.length > 0 && said[0] == PackageManager.PERMISSION_GRANTED); return; }      // none: put away without an answer
         if (what != MAY_READ || said.length == 0) return;             // none: put away without an answer
         if (may(this)) musicIs(this, true); else Import.tell("Tape Deck may not read the phone's music: see its permissions in Android's settings");
     }

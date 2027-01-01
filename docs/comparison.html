@@ -41,7 +41,7 @@
 </style>
 <main>
   <h1>What is Tape Deck?</h1>
-  <p class="sub">A music library with internet radio, in two versions: firmware for an <b>ESP32-S31 board</b>,<br>and an <b>app</b> for the iPhone and the Mac. This is what each of them does today.</p>
+  <p class="sub">A music library with internet radio, in two versions: firmware for an <b>ESP32-S31 board</b>,<br>and an <b>app</b> for iPhone, Mac and Android. This is what each of them does today.</p>
 </main>
 <script>
 /* what it does, a few more words, and for each column: y yes, s some models, or for Tape Deck partly, n no. Only what those two versions do now */
@@ -69,7 +69,7 @@ const PICTURES = [
     ${["#d9502f", "#3f7f6e", "#f0993a", "#4a68b0", "#8a5a9c", "#58a05a", "#c9527c", "#5f6b7d", "#d0a53a"].map((c, i) => `<rect x="${44 + i % 3 * 10.600}" y="${17 + Math.floor(i / 3) * 12}" width="8.800" height="8.800" rx="2.200" fill="${c}"/>`).join("")}
     <rect x="43" y="67" width="32" height="13" rx="4" fill="#c3cee4"/><rect x="46" y="69.500" width="8" height="8" rx="2" fill="#58a05a"/><rect x="55.500" y="69.500" width="8" height="8" rx="2" fill="#4a68b0"/><rect x="65" y="69.500" width="8" height="8" rx="2" fill="#d9502f"/></svg>`,
 ];
-const COLUMNS = ["Tape Deck<small>S31 board</small>", "Tape Deck<small>App Store</small>", "Internet<br>radio", "Media<br>player", "Phone<br>with apps"];
+const COLUMNS = ["Tape Deck<small>S31 board</small>", "Tape Deck<small style=\"font-size: 12.5px; line-height: 18px; white-space: nowrap\">iPhone, Mac, Android</small>", "Internet<br>radio", "Media<br>player", "Phone<br>with apps"];
 const ROWS = [
   "WHAT YOU KNOW FROM OTHERS",
   ["Plays your music files", "MP3, AAC, FLAC, Apple Lossless, Opus, Ogg Vorbis, WMA, WAV, AIFF", "yysyy"],

@@ -4,6 +4,7 @@
 #include "chip.h"
 #include "mac.h"
 #include "app/app_state.h"
+#include "audio/ear.h"
 #include "board/board.h"
 #include "net/group.h"
 #include "ui/ui.h"
@@ -36,6 +37,7 @@ JNIEnv *and_java(void)
     pthread_setspecific(s_leaves, s_vm);                /* Android stops an app whose thread ends without leaving */
     return e;
 }
+JNIEXPORT void JNICALL Java_tapedeck_Deck_micMay(JNIEnv *e, jclass c, jboolean yes) { (void)e; (void)c; and_mic_may(yes); }
 void and_call(const char *name, int v)
 {
     JNIEnv *e = and_java();
@@ -323,6 +325,7 @@ JAVA(void, away)(JNIEnv *e, jclass c, jboolean away)
 {
     (void)e; (void)c;
     s_away = away;
+    if (away) ear_ask(false);                            /* Android would only give it silence now */
     if (mac_ready) { ui_away(away); if (!away) ui_wake(); } else if (s_started) xTaskCreatePinnedToCore(away_task, "away", 0, NULL, 3, NULL, 0);
     mac_redraw();
 }

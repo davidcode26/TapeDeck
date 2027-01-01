@@ -23,6 +23,7 @@ typedef struct {
     uint8_t     ip[4];
     uint8_t     txt[MS_TXT];                 /* as it is sent: a length, then "key=value" */
     size_t      n_txt;
+    void      (*others)(const char *name, bool here);     /* ms_serve: another one says that it offers the service, or no longer does. It hears that anyway. NULL: not wanted */
 } ms_what_t;
 bool   ms_txt(ms_what_t *w, const char *key, const char *value);
 

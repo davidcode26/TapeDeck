@@ -131,6 +131,10 @@ static const char *end_of(uint8_t format)
 #define SYNC    TD_ROOT "/Sync"
 static char s_dev[LIB_DECKS][40] IN_PSRAM;            /* the asking task's: whose lists there are. Song's mtime: the place here, from 1 */
 static _Atomic uint32_t s_there;             /* a bit for each: it is here now */
+static _Atomic uint32_t s_left;              /* and of these, who has said goodbye since it was last asked who is there */
+static _Atomic uint32_t s_said;              /* who has said that it is here, or was just found. It counts as here until the asking task has looked, which may be busy for half a minute */
+static uint32_t s_said_then;                 /* the asking task's: as of when it began to look */
+static atomic_bool s_doubt, s_news;          /* missed once; somebody left: what is lent by whom is to be made anew */
 static atomic_bool s_loaded, s_expect, s_told;
 
 void decks_none(void)          { s_told = true; }
@@ -140,7 +144,14 @@ bool decks_ready(void)         { return s_told && (!s_expect || s_loaded); }
 bool decks_reach(uint32_t id)
 {
     const uint32_t by = library_served_by(id);
-    return by && by <= LIB_DECKS && (s_there >> (by - 1) & 1 || group_naps() || near_there(s_dev[by - 1]));
+    return by && by <= LIB_DECKS && ((s_there | s_said) >> (by - 1) & 1 || group_naps() || near_there(s_dev[by - 1]));
+}
+
+bool decks_reach_name(const char *name)
+{
+    char is[LIB_DECK_NAME];
+    for (uint32_t i = 0; i <= LIB_DECKS; i++) if (library_deck(i, is) && !strcmp(is, name)) return !i || (s_there | s_said) >> (i - 1) & 1 || group_naps() || near_there(is);
+    return false;
 }
 
 static bool good_name(const char *s) { return s[0] && s[strspn(s, "abcdefghijklmnopqrstuvwxyz0123456789-")] == 0; }        /* it comes from the network, and becomes a file's */
@@ -364,12 +375,13 @@ static bool write_own(void)
 }
 
 /* ---- all lists into the library, but for the songs that are here ---- */
-static song_id_t *own_songs(uint32_t *n)
+typedef struct { song_id_t track; uint32_t id; } own_t;      /* the track first: by_id */
+static own_t *own_songs(uint32_t *n)
 {
     uint32_t *ids, k = 0;
     *n = library_card_songs(&ids);
-    song_id_t *own = ids ? heap_caps_malloc((*n + 1) * sizeof *own, MALLOC_CAP_SPIRAM) : NULL;
-    for (uint32_t i = 0; own && i < *n; i++) { char track[SONG_ID_TEXT]; if (library_track(ids[i], track) && song_id_read(&own[k], track)) k++; }
+    own_t *own = ids ? heap_caps_malloc((*n + 1) * sizeof *own, MALLOC_CAP_SPIRAM) : NULL;
+    for (uint32_t i = 0; own && i < *n; i++) { char track[SONG_ID_TEXT]; if (library_track(ids[i], track) && song_id_read(&own[k].track, track)) own[k++].id = ids[i]; }
     free(ids);
     *n = k;
     if (own) qsort(own, k, sizeof *own, by_id);
@@ -378,10 +390,12 @@ static song_id_t *own_songs(uint32_t *n)
 static bool lend_all(talk_t *t)
 {
     uint32_t n_own, lent = 0;
-    song_id_t *own = own_songs(&n_own);
+    own_t *own = own_songs(&n_own);
     char *line = malloc(LINE);
     bool room = own && line;
     if (room) library_lend_begin();
+    library_lend_name(0, own_name());
+    for (uint32_t i = 0; i < LIB_DECKS; i++) library_lend_name(i + 1, s_dev[i]);
     for (int round = 0; round < 2; round++) for (int i = 0; room && i < LIB_DECKS; i++) {        /* who is here comes first */
         if (!s_dev[i][0] || (s_there >> i & 1) != (round == 0)) continue;
         char p[PATH];
@@ -406,11 +420,15 @@ static bool lend_all(talk_t *t)
                 lib_track_t *l = &t->put[k];
                 memset(l, 0, sizeof *l);
                 const row_t *r = n == 10 && song_id_read(&id, c[0]) ? bsearch(&id, rows, n_rows, sizeof *rows, by_id) : NULL;
-                if (r && r->at == at && (l->format = format_of(c[4])) != MF_UNKNOWN && !bsearch(&id, own, n_own, sizeof id, by_id)) {
+                const own_t *here = r && r->at == at ? bsearch(&id, own, n_own, sizeof *own, by_id) : NULL;
+                if (here) library_lend_on(here->id, i + 1);
+                else if (r && r->at == at && (l->format = format_of(c[4])) != MF_UNKNOWN) {
                     char track[SONG_ID_TEXT];
                     song_id_text(&id, track);              /* a name of a file is made of it */
                     snprintf(l->path, sizeof l->path, LIB_LENT "%s", track);
-                    if (library_serve_has(l->path) == LIB_NONE) {
+                    const uint32_t other = library_serve_has(l->path);
+                    if (other != LIB_NONE) library_lend_on(other, i + 1);
+                    else {
                         t->file[k] = strtoull(c[1], NULL, 16);
                         l->duration_ms = (uint32_t)strtoul(c[2], NULL, 10);
                         l->size = strtoull(c[3], NULL, 10);
@@ -596,7 +614,6 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     static uint32_t had_own;                 /* own_stamp, as the library was made */
     static uint32_t prints_of[LIB_DECKS];    /* how many it had when it was asked for all; its number and 1 */
     static uint64_t seen[LIB_DECKS];         /* their files, as the library was made */
-    static bool missed;
     if (!s_lock) { SemaphoreHandle_t l = xSemaphoreCreateMutex(); if (!l) return false; s_lock = l; }
     lock();
     s_n = n;
@@ -610,6 +627,7 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     if (!t) return false;
     s_go_on = still;
     bool changed = !s_loaded;
+    if (atomic_exchange(&s_news, false)) changed = true;
     look_for_lists();
     uint32_t there = 0, own = s_own ? s_own : (s_own = own_stamp(NULL));
     unsigned has[LIB_DECKS] = { 0 };
@@ -628,8 +646,9 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
         stamp_of(s_dev[dev], stamp);
         if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) { changed = true; prints_of[dev] = 0; }
     }
-    if (s_there & ~there && !sure && !missed) { missed = true; there |= s_there; }
-    else missed = false;
+    there &= ~s_left;
+    if (s_there & ~there && !sure && !s_doubt) { s_doubt = true; there |= s_there; }
+    else s_doubt = false;
     uint64_t now[LIB_DECKS];
     for (int i = 0; i < LIB_DECKS; i++) if ((now[i] = s_dev[i][0] ? have_seen(s_dev[i]) : 0) != seen[i]) {
         changed = true;
@@ -640,6 +659,9 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     }
     if (there != s_there || own != had_own) changed = true;
     s_there = there;
+    s_there &= ~s_left;                      /* just now */
+    s_said &= sure ? 0 : ~s_said_then;       /* now it has been looked */
+    s_said_then = 0;
     if (changed && lend_all(t)) { had_own = own; memcpy(seen, now, sizeof seen); s_loaded = true; }
     /* a board makes none and needs none, but keeps them all the same: whoever is only ever on together with it gets them from it */
     if (changed) memset(far, 0, sizeof far); /* there are other songs that a print may be of */
@@ -667,10 +689,12 @@ bool decks_forget(void)
         s_dev[i][0] = 0;
         any = true;
     }
-    s_there = 0;
+    s_there = s_left = s_said = 0;
+    s_doubt = false;
     s_expect = false;
     s_loaded = false;                        /* perhaps it joins another one */
     if (s_lock) { lock(); s_n = 0; unlock(); }
+    for (uint32_t i = 0; i <= LIB_DECKS; i++) library_lend_name(i, "");
     if (any) { library_lend_begin(); library_lend_end(); }
     return any;
 }
@@ -780,11 +804,11 @@ static bool fetch_song(const char *track)
             }
             const uint32_t from = library_served_by(id);
             const char *name = from && from <= LIB_DECKS && !(s_there >> (from - 1) & 1) ? s_dev[from - 1] : NULL;
-            const bool woken = !ok && !round && wanted(g) && library_elsewhere(id) == LIB_NONE && (napped || (name && near_there(name) && near_wake(name, WAKE_USUAL, 10, wanted, g)));
+            const bool woken = !ok && !round && wanted(g) && library_elsewhere(id) == LIB_NONE && (napped || (name && s_said >> (from - 1) & 1) || (name && near_there(name) && near_wake(name, WAKE_USUAL, 10, wanted, g)));
             if (ok || round || !wanted(g) || (!woken && !s_n && esp_timer_get_time() - s_looked < FRESH_MS * 1000ll)) break;      /* nobody is there: that was looked up just now */
             const uint32_t by = from;
-            if (woken) {                     /* it has to join the Wi-Fi first, and be found there */
-                ESP_LOGI(TAG, "woke %s", by && by <= LIB_DECKS ? s_dev[by - 1] : "?");
+            if (woken) {                     /* it has to join the Wi-Fi first, and be found there. Or it has just come */
+                ESP_LOGI(TAG, "waiting for %s", by && by <= LIB_DECKS ? s_dev[by - 1] : "?");
                 const int64_t until = esp_timer_get_time() + WAKE_MS * 1000ll;
                 for (int i = 0; !(by && by <= LIB_DECKS && s_there >> (by - 1) & 1) && wanted(g) && esp_timer_get_time() < until; i++) {
                     if (i % 40 == 0) group_now();
@@ -812,6 +836,22 @@ static bool fetch_song(const char *track)
     return ok;
 }
 
+bool decks_heard(const char *name, bool here)
+{
+    for (int i = 0; name[0] && i < LIB_DECKS; i++) {
+        const uint32_t bit = 1u << i;
+        if (strcmp(s_dev[i], name)) continue;
+        if (here) return !(atomic_fetch_or(&s_said, bit) & bit) && !(s_there & bit);
+        s_left |= bit;
+        const uint32_t was = atomic_fetch_and(&s_there, ~bit) | atomic_fetch_and(&s_said, ~bit);
+        if (!(was & bit)) return false;
+        s_news = true;
+        return true;
+    }
+    return false;
+}
+void decks_asking(void) { s_left = 0; s_said_then = s_said; }
+bool decks_doubt(void)  { return s_doubt; }
 uint32_t decks_there(void) { return s_there; }
 bool     decks_here(uint32_t id)
 {

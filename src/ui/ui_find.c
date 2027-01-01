@@ -131,7 +131,7 @@ typedef struct {
     lv_obj_t *bar; int32_t bar_w;                            /* a song that plays: its background as far as it has played */
     lv_image_dsc_t dsc;
     uint32_t  id, cover[4];
-    bool      used, stays, wait, plays, redo, far;           /* far: a song of a deck that isn't here, when the row was made */
+    bool      used, stays, wait, plays, redo, far;           /* far: a song of a deck that isn't here, or the heading of one, when the row was made */
     int       shown;                                         /* the part that was brought into view, from 1 */
 } row_t;
 
@@ -197,6 +197,7 @@ static struct {
     uint32_t  newest;                                        /* the recording ended then: the last song of it is still to come. 0: no */
     bool      titled;                                        /* something plays, or is paused */
     bool      wanted;                                        /* the key for it was pressed: a search without what plays gives way to one that has it */
+    bool      reach;                         /* ui_find_reach */
     bool      dirty, rebar, none, busy_rows, moving, follow, reveal, hunt, active, by_hand;       /* by_hand: the list was moved by a finger since it last went along */
 
     uint32_t  song, pos, dur; bool playing, waits;           /* what plays, or is on in the room */
@@ -325,6 +326,7 @@ static void worker(void *arg)
 
 /* ---- terms ---- */
 static bool single(int k) { return k >= FK_LIKE || k == FK_COPY || FIND_ORDERS(k); }                /* there is one of it at most */
+static bool counted(int k) { return k == FK_GENRE || k == FK_FORMAT || k == FK_YEAR || k == FK_DECK; }      /* its values are looked up, with how many songs each has */
 static bool named(int k)  { return k == FK_ARTIST || k == FK_ALBUM; }
 static bool divides(int k) { return !FIND_ORDERS(k) && k != FK_TITLE; }       /* without a value */
 static bool several(const char *t) { return t && strchr(t, FIND_OR); }
@@ -515,7 +517,18 @@ static lv_obj_t *word(lv_obj_t *p, int h, const char *t, bool on, lv_event_cb_t 
     }
     return o;
 }
-/* text: what is chosen of the kind, or NULL. A soundscape has a desk fan, the machine for that before there were any */
+/* a heading of a device: it isn't here now. Of several: none of them is */
+static bool gone(const find_term_t *t)
+{
+    if (t->kind != FK_DECK || !t->text || t->other) return false;
+    for (const char *p = t->text; p; p = strchr(p, FIND_OR), p = p ? p + 1 : NULL) {
+        char v[LIB_DECK_NAME];
+        snprintf(v, sizeof v, "%.*s", (int)strcspn(p, (char[]){ FIND_OR, 0 }), p);
+        if (decks_reach_name(v)) return false;
+    }
+    return true;
+}
+/* text: what is chosen of the kind, or NULL. A device has the sender that its songs have, too, crossed out while it isn't here. A soundscape has a desk fan, the machine for that before there were any */
 static lv_obj_t *kind_icon(lv_obj_t *p, int kind, const char *text, lv_color_t c)
 {
     static const uint8_t is[FK_KINDS] = {
@@ -524,6 +537,14 @@ static lv_obj_t *kind_icon(lv_obj_t *p, int kind, const char *text, lv_color_t c
         [FK_SOUND] = UI_ICON_SOUND, [FK_STYLE] = UI_ICON_STYLE, [FK_TEMPO] = UI_ICON_TEMPO, [FK_TITLE] = UI_ICON_TRACK, [FK_VOICE] = UI_ICON_VOICE, [FK_YEAR] = UI_ICON_DECADE,
         [FK_LIKE] = UI_ICON_LIKE, [FK_PART] = UI_ICON_LIKE, [FK_NEAR_ARTIST] = UI_ICON_LIKE, [FK_NEAR_ALBUM] = UI_ICON_LIKE,
     };
+    if (kind == FK_DECK) {
+        lv_obj_t *l = lv_label_create(p);
+        lv_obj_set_style_text_font(l, up_font_14(), 0);
+        lv_obj_set_style_text_color(l, c, 0);
+        lv_obj_set_style_pad_top(l, 1, 0);                   /* as high as the others are */
+        lv_label_set_text(l, gone(&(find_term_t){ (uint8_t)kind, false, (char *)(uintptr_t)text }) ? UP_NO_AIR : UP_AIR);
+        return l;
+    }
     lv_obj_t *i = lv_image_create(p);
     lv_image_set_src(i, &ui_icons[kind == FK_FORMAT && text && !strcmp(text, "Soundscape") ? UI_ICON_FAN : is[kind]]);
     lv_obj_set_style_image_recolor(i, c, 0);
@@ -637,7 +658,7 @@ static void shelf_read(void) { free(s.set); s.set = filters_all(&s.sets); if (!s
 
 static const char *many_of(int k)
 {
-    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Duplicates", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "Folders", "Sounds", "Styles", "Tempos", "", "Voices", "Release years" };
+    static const char *const many[FK_CHOICES] = { "Albums", "Artists", "Duplicates", "Decades", "Formats", "Genres", "Sound groups", "Instruments", "Moods", "", "", "Folders", "Sounds", "Styles", "Sync group", "Tempos", "", "Voices", "Release years" };
     return k < FK_CHOICES ? many[k] : "";
 }
 static void top(const find_term_t *t, int from)              /* one more header over the list, for the filter from */
@@ -1300,6 +1321,7 @@ static int32_t make_head(row_t *r, int x, int w)
     group_t *g = r->is.g;
     char b[600];
     const bool pic = named(g->term.kind) && g->song != LIB_NONE, file = !g->top && g->term.kind == FK_COPY;
+    r->far = gone(&g->term);
     r->o = up_box(s.box, x, 0, w, HEAD_H, C_BAR, 6);
     const bool kind = g->top && !g->term.text;
     if (g->top) {                                            /* a filter or a group by: a line under it and no box, so that it doesn't look like one of those in the list */
@@ -2153,7 +2175,7 @@ static void choose(find_kind_t k, int term, bool either)
         lv_obj_add_event_cb(s.field, on_typed, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(s.field, on_enter, LV_EVENT_READY, NULL);
         lv_obj_add_event_cb(s.keys, on_pan_close, LV_EVENT_CANCEL, NULL);
-    } else if (k != FK_GENRE && k != FK_FORMAT && k != FK_YEAR) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
+    } else if (!counted(k)) {            /* what is heard: always all of it. The large ones, and what is in them beside them */
         s.value = finder_values(NULL, NULL, 0, k, NULL, &s.values);
         lv_obj_t *o = s.pan_body = pan_flow(y, FH - y);
         lv_obj_set_style_pad_bottom(o, 14, 0);
@@ -2232,13 +2254,17 @@ static void on_everything(lv_event_t *e) { (void)e; const bool is = !s.now.n && 
 static void add_panel(void)
 {
     find_kind_t k[FK_CHOICES];
-    for (int i = 0; i < FK_CHOICES; i++) k[i] = (find_kind_t)i;
-    qsort(k, FK_CHOICES, sizeof *k, by_name);
+    int kinds = 0;
+    char who[LIB_DECK_NAME];
+    bool group = false;                      /* the devices are only asked for where there are others */
+    for (uint32_t i = 1; i <= LIB_DECKS; i++) group |= library_deck(i, who);
+    for (int i = 0; i < FK_CHOICES; i++) if (i != FK_DECK || group) k[kinds++] = (find_kind_t)i;
+    qsort(k, (size_t)kinds, sizeof *k, by_name);
     ADD_OPEN
     lv_obj_t *l;                             /* no filter at all: every song */
     up_lit(up_button(s.pan, (FW - ADD_MID) / 2, ADD_Y, ADD_MID, 44, "Everything", &l, on_everything, NULL), l, !s.now.n && !air_on());
     lv_obj_t *o = pan_flow(ADD_Y + 56, FH - ADD_Y - 56);
-    for (int i = 0; i < FK_CHOICES; i++) {
+    for (int i = 0; i < kinds; i++) {
         bool on = false;
         for (int j = 0; j < s.now.n; j++) on |= s.now.t[j].kind == k[i];
         lv_obj_t *w = kind_word(o, 56, (int)k[i], NULL, finder_kind(k[i]), on, on_kind, (void *)(intptr_t)k[i]);
@@ -2946,7 +2972,7 @@ static void ask_next(void)
     }
     if (!s.active) { if (s.close) { s.close = false; ask(J_CLOSE, NULL, 0); off(); } return; }
     if (s.look) {
-        if (((named(s.kind) || s.kind == FK_TITLE) && *s.typed) || s.kind == FK_GENRE || s.kind == FK_FORMAT || s.kind == FK_YEAR) {
+        if (((named(s.kind) || s.kind == FK_TITLE) && *s.typed) || counted(s.kind)) {
             n = 0;
             for (int i = 0; i < s.now.n; i++) if (s.now.t[i].text && i != s.term) t[n++] = s.now.t[i];
             ask(J_VALUES, t, n);
@@ -3215,10 +3241,9 @@ static void on_timer(lv_timer_t *t)
         if (s.none && !none()) s.rebar = true;               /* the first songs */
         words_go();
         if (s.rebar) bar();
-        static uint32_t looked;
-        if (!s.moving && lv_tick_elaps(looked) > 1000) {     /* another deck has come or gone: its songs say so */
-            looked = lv_tick_get();
-            for (int i = 0; i < ROWS; i++) { row_t *r = &s.row[i]; if (r->used && r->is.kind == I_SONG && r->far != away(r->id)) r->redo = s.dirty = true; }
+        if (s.reach && !s.moving) {                          /* another deck has come or gone: its songs say so */
+            s.reach = false;
+            for (int i = 0; i < ROWS; i++) { row_t *r = &s.row[i]; if (r->used && ((r->is.kind == I_SONG && r->far != away(r->id)) || (r->is.kind == I_HEAD && r->far != gone(&r->is.g->term)))) r->redo = s.dirty = true; }
         }
         if (s.dirty) { rows(); lost(); }
         if (s.reveal) reveal();
@@ -3421,6 +3446,7 @@ void ui_find_newest(void)
     search(t, 2, 0);
     s.newest = lv_tick_get() | 1;
 }
+void ui_find_reach(void) { s.reach = true; }
 void ui_find_library_changed(void)
 {
     s.stale = true;

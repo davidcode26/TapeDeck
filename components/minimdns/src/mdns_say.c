@@ -185,6 +185,7 @@ void ms_serve(const ms_what_t *what, bool (*address)(uint8_t ip[4]), bool (*go_o
         socklen_t k = sizeof from;
         const ssize_t n = recvfrom(fd, in, sizeof in, 0, (struct sockaddr *)&from, &k);
         if (n <= 0) continue;
+        if (w.others) md_said(in, (size_t)n, w.service, w.others);
         const bool direct = ntohs(from.sin_port) != 5353;
         send_to(fd, out, ms_answer(out, &w, in, (size_t)n, direct), direct ? &from : NULL);
     }

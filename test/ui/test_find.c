@@ -177,7 +177,7 @@ int main(int n_, char **v_)
     ui_show_deck(); run(500); shot("search_button"); tap_text("LIBRARY"); OK(posted(TD_EVT_UI_FIND)); ui_show_find(); run(500); shot("search_empty"); OK(s_w == 480);
     answers(); shot("search_all"); OK(sees("All your songs") && sees("All your songs  -  ") && sees(" minutes") && sees("Tune ") && earlier() && sees("FILTER"));
     tap(187, 24); run(300); OK(sees("No previous filters")); tap_text("CLOSE");      /* the key for the earlier ones is always there */
-    tap_text("FILTER"); shot("search_add"); OK(sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("BACK");
+    tap_text("FILTER"); shot("search_add"); OK(!sees("Sync group") && sees("Album") && sees("Voice") && sees("Order by plays") && sees("Sound group")); tap_text("BACK");
 
     /* ---- a filter, and a list that has no end to ask for */
     put_in("Mood"); OK(sees("Moods") && sees("The feeling that")); tap_text("Moods"); shot("search_values"); tap_text("Sad"); answers(); covers(); shot("search_sad");
@@ -242,7 +242,17 @@ int main(int n_, char **v_)
     /* how far it was opened is saved too, in place of the same filters closed, and comes back with them */
     plays(s_first + 223, "Tune 223"); answers();             /* the player names it, too */
     add("Album", NULL); OK(!sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); tap_text("+/-"); answers(); OK(sees("Tune 19")); tap_text(LV_SYMBOL_SAVE "  SAVE"); run(200); OK(!sees(LV_SYMBOL_SAVE "  SAVE"));
-    n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 2); int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
+    n = 0; char (*set)[FILTERS_TEXT] = filters_all(&n); OK(n == 2);
+    { /* in a group: its devices, and a song under each that has it */
+      uint32_t *ids, all = library_card_songs(&ids); OK(all > 20);
+      library_lend_name(0, "deck-1a2b"); library_lend_name(1, "iphone-3c4d"); library_lend_name(2, "mac-5e6f");
+      library_lend_begin(); for (uint32_t i = 0; i < all; i++) { if (i % 2) library_lend_on(ids[i], 1); if (i % 3 == 0) library_lend_on(ids[i], 2); } library_lend_end(); free(ids);
+      ui_find_library_changed(); answers(); clear(); answers(); tap_text("FILTER"); shot("search_add_group"); OK(sees("Sync group")); tap_text("BACK");
+      add("Sync group", NULL); shot("search_group"); OK(sees("deck-1a2b") && sees("iphone-3c4d") && sees("mac-5e6f") && sees("Sync group") && sees(UP_AIR) && !sees(UP_NO_AIR));
+      extern char stub_gone[40]; strcpy(stub_gone, "mac-5e6f"); ui_find_reach(); run(200); shot("search_group_gone"); OK(sees(UP_NO_AIR) && sees(UP_AIR)); *stub_gone = 0; ui_find_reach(); run(200); OK(!sees(UP_NO_AIR));
+      clear(); answers(); add("Sync group", "iphone-3c4d"); shot("search_group_one"); OK(sees("iphone-3c4d") && !sees("mac-5e6f") && a_song());
+      for (uint32_t i = 0; i < 3; i++) library_lend_name(i, "");
+      library_lend_begin(); library_lend_end(); ui_find_library_changed(); clear(); answers(); } int k_ = 0; while (k_ < n && !strstr(set[k_], ";Open=1")) k_++; OK(k_ < n); free(set);
     fresh(); tap_text("SAVED"); shot("search_saved_two"); tap_nth("Bells | Percussion", k_); answers(); shot("search_saved_open"); OK(sees("Albums") && sees("Tune 19") && !sees(LV_SYMBOL_SAVE "  SAVE"));
     fresh(); tap_text("SAVED"); shelf_x("Albums", 0); run(200); tap_text("DELETE"); run(200); tap(240, 700); run(200); free(filters_all(&n)); OK(n == 1);
 
@@ -344,8 +354,8 @@ int main(int n_, char **v_)
     { extern _Bool s_reach;
       const lib_track_t lent = { .path = LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178", .title = "Distant Tune", .artist = "Somebody Else", .album = "Far", .duration_ms = 200000, .served = true, .mtime = 1 };
       library_lend_begin(); NEED(library_serve(&lent, 1) == 1); library_lend_end(); ui_library_changed(); clear(); answers(); put_in("Track"); NEED(type_in(lv_screen_active(), "distant")); run(300); tap(435, s_h - 35); answers();
-      OK(sees("Distant Tune") && !sees(UP_NO_AIR)); s_reach = false; run(1300); shot("search_far"); OK(sees("Distant Tune") && sees(UP_NO_AIR));
-      s_reach = true; run(1300); OK(!sees(UP_NO_AIR)); library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); clear(); answers(); }
+      OK(sees("Distant Tune") && !sees(UP_NO_AIR)); s_reach = false; ui_find_reach(); run(200); shot("search_far"); OK(sees("Distant Tune") && sees(UP_NO_AIR));
+      s_reach = true; ui_find_reach(); run(200); OK(!sees(UP_NO_AIR)); library_lend_begin(); library_lend_end(); library_unserve(); ui_library_changed(); clear(); answers(); }
 
     /* ---- songs that come while one looks: on a phone the list takes them in by itself, at its top or once one is back in the app */
     { char p[3][300]; const uint32_t was = library_count();

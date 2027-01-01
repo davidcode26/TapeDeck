@@ -12,6 +12,7 @@ It is part of [Tape Deck](../../README.md), whose Mac and iPhone apps find music
 ## What it does
 
 - **Asks from a port of its own,** so the answers come back to it alone and nothing has to keep listening on the mDNS port. `md_browse` asks again every little while for as long as you give it; `md_find_host` turns a `name.local` into an address.
+- **Hears who comes and goes:** while `ms_serve` runs, it passes on what other devices say about the same service, goodbyes too, if you set `others`.
 - **Believes nothing.** Answers come from anybody on the network. The reader takes them apart without trusting a length or a pointer in them, and the tests feed it damaged ones.
 - **Announces one service,** with its TXT entries, and goes on while your `go_on` says yes. It looks once a second whether the device still has an address, and tells the network when it leaves.
 - **Making and reading packets is separate from sending them:** `md_question`, `md_answer`, `ms_answer` and `ms_news` work on bytes and can be used with a network stack of your own.

@@ -27,6 +27,7 @@ static const char *TAG = "near";
 @property (strong) CBPeripheral *p;
 @property (strong) NSData *air;
 @property CFAbsoluteTime at;
+@property bool old;                          /* and that was said */
 @end
 @implementation Seen
 @end
@@ -40,6 +41,7 @@ static const char *TAG = "near";
 @property (strong) NSData *once;             /* gives a board the group's code: the key from its QR code */
 @property wake_ask_t what;
 @property uint8_t minutes;
+@property bool aging;                        /* the timer of age runs. Under @synchronized, too */
 @property unsigned turn;                     /* which connection: a late timeout is of an earlier one */
 @end
 
@@ -72,7 +74,29 @@ static void news(void) { td_post(TD_EVT_GROUP, &(uint8_t){ 0 }, 1); }
     [self.central scanForPeripheralsWithServices:@[ UUID(WAKE_SERVICE) ] options:@{ CBCentralManagerScanOptionAllowDuplicatesKey: @YES }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, LISTEN_S * NSEC_PER_SEC), s_q, ^{ if (!s_look && !s_away) [self.central stopScan]; });
 }
-- (void)every { [self listen]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, EVERY_S * NSEC_PER_SEC), s_q, ^{ [self every]; }); }
+/* What was heard gets too old: one timer, for the one that does so first. Whoever shows it is told then */
+- (void)age
+{
+    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    CFAbsoluteTime next = 0;
+    bool gone = false;
+    @synchronized (self) {
+        for (Seen *s in self.seen.allValues) {
+            if (s.old) continue;
+            if (now - s.at >= GONE_S) s.old = gone = true;
+            else if (!next || s.at + GONE_S < next) next = s.at + GONE_S;
+        }
+        self.aging = next != 0;
+    }
+    if (gone) news();
+    if (next) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((next - now + .1) * NSEC_PER_SEC)), s_q, ^{ [self age]; });
+}
+- (void)every
+{
+    const double since = CFAbsoluteTimeGetCurrent() - s_asked;
+    if (since > ASKED_S / 2 && since < ASKED_S) news();      /* whoever still shows one asks again, and it goes on listening */
+    [self listen]; dispatch_after(dispatch_time(DISPATCH_TIME_NOW, EVERY_S * NSEC_PER_SEC), s_q, ^{ [self every]; });
+}
 #if TARGET_OS_IPHONE
 - (void)centralManager:(CBCentralManager *)c willRestoreState:(NSDictionary<NSString *, id> *)d { (void)c; (void)d; }       /* it listens anew, that is enough */
 #endif
@@ -89,7 +113,7 @@ static void news(void) { td_post(TD_EVT_GROUP, &(uint8_t){ 0 }, 1); }
 {
     (void)c; (void)rssi;
     NSData *air = d[CBAdvertisementDataManufacturerDataKey];
-    bool new = false;
+    bool new = false, age;
     @synchronized (self) {
         Seen *s = self.seen[p.identifier];
         if (!s) {
@@ -104,8 +128,12 @@ static void news(void) { td_post(TD_EVT_GROUP, &(uint8_t){ 0 }, 1); }
             new = true;
         }
         if (air) { new |= ![air isEqualToData:s.air]; s.air = air; }
+        new |= s.old;                        /* it is back */
+        s.old = false;
         s.at = CFAbsoluteTimeGetCurrent();
+        age = !self.aging;
     }
+    if (age) [self age];
     if (new) news();
 #if TARGET_OS_IPHONE
     static CFAbsoluteTime last;

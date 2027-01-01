@@ -2038,6 +2038,7 @@ void ui_net_changed(void)
 void ui_group_news(void)
 {
     board_display_lock(0);
+    ui_find_reach();
     ui_group_changed();
     ui_settings_refresh();
     board_display_unlock();

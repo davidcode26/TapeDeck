@@ -1,6 +1,10 @@
 /* The board's speaker: AAudio. As on the iPhone (mac/sound.c) some sound is kept ready while a song plays, because Android fetches it in
  * pieces and may be late with the screen off: a whole piece (over Bluetooth 170 ms) and SND_MORE_MS, at least SND_KEEP_MS. When headphones come or go Android ends the stream, and the next sound opens one to what is there
- * then. The microphone comes with the ear: until then it hears nothing. */
+ * then.
+ * The microphone is open only while the ear listens: reading it then sets the pace, and else the speaker does. Android asks the user the
+ * first time, and until that is answered nothing else happens here. It is the sound as speech recognition gets it: of that Android wants
+ * that nothing is taken out of it and nobody rides its level, which would make of music something else. */
+#include "android.h"
 #include "chip.h"
 #include "mac.h"
 #include <aaudio/AAudio.h>
@@ -115,8 +119,104 @@ int esp_codec_dev_open(esp_codec_dev_handle_t d, esp_codec_dev_sample_info_t *f)
     d->open = true;
     return 0;
 }
+
+/* ---- the microphone ---- */
+#define MIC_KEEP_MS 300                                 /* may wait here before some is lost */
+static AAudioStream *s_in;                              /* one task at a time has it: whoever started the microphones, or reads them */
+static bool s_wants;                                    /* they are to be on */
+static int64_t s_tried;
+static _Atomic uint32_t s_in_late = 30;
+enum { MAY_NOT = 1, MAY };
+static pthread_mutex_t s_may_m = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_may_c = PTHREAD_COND_INITIALIZER;
+static int s_may;                                       /* 0: not answered */
+void and_mic_may(bool yes) { pthread_mutex_lock(&s_may_m); s_may = yes ? MAY : MAY_NOT; pthread_cond_broadcast(&s_may_c); pthread_mutex_unlock(&s_may_m); }
+static bool may_listen(void)                            /* asks, and waits for the answer. Without one it is no */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    t.tv_sec += 60;
+    pthread_mutex_lock(&s_may_m);
+    s_may = 0;
+    pthread_mutex_unlock(&s_may_m);
+    and_call("mic", 0);
+    pthread_mutex_lock(&s_may_m);
+    while (!s_may && !pthread_cond_timedwait(&s_may_c, &s_may_m, &t)) {}
+    const bool yes = s_may == MAY;
+    pthread_mutex_unlock(&s_may_m);
+    return yes;
+}
+static void in_shut(void)
+{
+    if (!s_in) return;
+    AAudioStream_requestStop(s_in);
+    AAudioStream_close(s_in);
+    s_in = NULL;
+}
+static void in_start(uint32_t rate)
+{
+    AAudioStreamBuilder *b;
+    s_tried = esp_timer_get_time();
+    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return;
+    AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
+    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+    AAudioStreamBuilder_setSampleRate(b, (int32_t)rate);
+    AAudioStreamBuilder_setChannelCount(b, 1);
+    AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_VOICE_RECOGNITION);
+    AAudioStreamBuilder_setBufferCapacityInFrames(b, (int32_t)(rate / 1000 * MIC_KEEP_MS));
+    AAudioStream *st = NULL;
+    aaudio_result_t e = AAudioStreamBuilder_openStream(b, &st);
+    AAudioStreamBuilder_delete(b);
+    if (e == AAUDIO_OK && (e = AAudioStream_requestStart(st)) != AAUDIO_OK) { AAudioStream_close(st); st = NULL; }
+    if (e != AAUDIO_OK) { chip_log('E', "sound", "the microphone doesn't start: %s", AAudio_convertResultToText(e)); return; }
+    chip_log('I', "sound", "the microphone is on: Android gives %d ms at once", (int)(AAudioStream_getFramesPerBurst(st) * 1000 / (int)rate));
+    s_in = st;
+}
+/* How old the newest sound is when it gets here: Android says when one of them was at the microphone */
+static void in_late(uint32_t rate)
+{
+    static float mean;
+    int64_t frame, ns;
+    if (AAudioStream_getTimestamp(s_in, CLOCK_MONOTONIC, &frame, &ns) != AAUDIO_OK) return;
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const double ms = (double)((int64_t)t.tv_sec * 1000000000 + t.tv_nsec - ns) / 1e6 - (double)(AAudioStream_getFramesRead(s_in) - frame) * 1000 / rate;
+    if (ms < 0 || ms > 500) return;
+    mean = mean > 0 ? mean + ((float)ms - mean) / 50 : (float)ms;
+    s_in_late = (uint32_t)mean;
+}
+uint32_t mac_in_late_ms(void);
+uint32_t mac_in_late_ms(void) { return s_in_late; }
+static bool in_read(esp_codec_dev_handle_t d, int16_t *o, size_t frames)        /* one channel, for all of them */
+{
+    size_t n = 0;
+    while (n < frames) {
+        const aaudio_result_t r = AAudioStream_read(s_in, o + n, (int32_t)(frames - n), 500000000);
+        if (r <= 0) {                                   /* a headset came or went, or somebody else has it: the next one opens it anew */
+            if (r) chip_log('W', "sound", "the microphone is gone: %s", AAudio_convertResultToText(r));
+            in_shut();
+            return false;
+        }
+        n += (size_t)r;
+    }
+    in_late(d->f.sample_rate);
+    for (size_t i = frames; i--;) for (int c = d->f.channel; c--;) o[i * d->f.channel + (size_t)c] = o[i];
+    return true;
+}
+/* The deck sets its level only when it is going to listen */
+int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db)
+{
+    (void)db;
+    if (!d->open || s_wants) return 0;
+    s_wants = may_listen();
+    if (s_wants) in_start(d->f.sample_rate);
+    return 0;
+}
+
 int esp_codec_dev_close(esp_codec_dev_handle_t d)
 {
+    s_wants = false;
+    in_shut();
     shut();                                             /* nothing is fetched any more when this returns */
     pthread_mutex_lock(&s_m);
     free(s_d);
@@ -127,7 +227,6 @@ int esp_codec_dev_close(esp_codec_dev_handle_t d)
     return 0;
 }
 int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t d, int v) { (void)d; s_gain = v ? powf(10, (-50 + (float)v / 2) / 20) : 0; return 0; }
-int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t d, float db) { (void)d; (void)db; return 0; }
 int chip_codec_reg(int reg, int v) { (void)reg; (void)v; return 0; }
 
 int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
@@ -158,10 +257,15 @@ int esp_codec_dev_write(esp_codec_dev_handle_t d, void *p, int n)
     shut();                                             /* the next sound opens it anew */
     return -1;
 }
-/* The speaker's clock: until there is room for the next piece. The first time more room is made, filled up with silence */
+/* The microphone, or else the speaker's clock: until there is room for the next piece. The first time more room is made, filled up with silence */
 int esp_codec_dev_read(esp_codec_dev_handle_t d, void *p, int n)
 {
     if (!d->open) return -1;
+    if (s_wants) {
+        if (!s_in && esp_timer_get_time() - s_tried > 1000000) in_start(d->f.sample_rate);
+        if (!s_in) return -1;
+        return in_read(d, p, (size_t)n / 2 / d->f.channel) ? 0 : -1;
+    }
     memset(p, 0, (size_t)n);
     if (!s_st || s_dead) { usleep((useconds_t)((size_t)n / 2 / d->f.channel * 1000000 / d->f.sample_rate)); return 0; }
     const size_t want = d->f.sample_rate / 1000 * s_keep * (size_t)s_ch;

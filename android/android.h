@@ -26,4 +26,5 @@ void and_net_close(int fd);                             /* net.c: a socket of ch
 bool and_importing(void);
 void and_take_load(JNIEnv *e);                          /* take.c: likewise */
 float and_heat(bool *light);                            /* screen.c: how near the phone is to slowing down much, 1: there. NAN: it doesn't say. light: it slows down a little */
+void and_mic_may(bool yes);                             /* sound.c: what the user said to Android about the microphone */
 void and_call(const char *name, int v);                 /* screen.c: Deck.java's function of that name */
