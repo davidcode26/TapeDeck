@@ -238,7 +238,7 @@ bool queue_change(const uint32_t *ids, uint32_t n)
 {
     uint32_t *mine = malloc((n + 1) * sizeof *mine);
     if (!mine) return true;
-    memcpy(mine, ids, n * sizeof *mine);
+    if (n) memcpy(mine, ids, n * sizeof *mine);
     free(s_own);
     s_own = mine;
     s_nown = n;

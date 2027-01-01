@@ -285,6 +285,7 @@ static void look(const block_t *b, int c, int edge_y, int edge_x, work_t *w)    
     linear(&b->v.w, b->v.plus, w->x, c, PLACES, w->v, c, w->room);
     const bool sme = has_sme();
     float *tq = w->room, *tk = w->room + PLACES * MOST / 4;
+    (void)tq; (void)tk;                                      /* without a matrix unit */
     if (sme) { turn_sme(w->q, c, PLACES, c, tq); turn_sme(w->k, c, PLACES, c, tk); }
     for (int h = 0; h < c / HEAD; h++) {
         wide_t part[PLACES], sees[PLACES][PLACES / WIDE];
