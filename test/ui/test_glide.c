@@ -16,6 +16,7 @@ static int s_taps, s_ends;
 static float s_y[600];                                      /* where the list is, each 10 ms */
 static void tapped(lv_event_t *e) { (void)e; s_taps++; }
 static void ended(lv_event_t *e)  { (void)e; s_ends++; }
+static void changes(lv_timer_t *t) { (void)t; lv_obj_t *o = lv_obj_create(s_list); lv_obj_set_size(o, 9, 9); lv_obj_delete(o); }     /* as the library drops its rows */
 
 static int far(void) { int n = 0; while (n < 600 && (ui_glides(s_list) || !n)) { s_y[n++] = (float)lv_obj_get_scroll_y(s_list); run(10); } for (int i = n; i < 600; i++) s_y[i] = (float)lv_obj_get_scroll_y(s_list); return n * 10; }
 /* the largest difference to what was seen, with the start of the clock where it fits best: the two weren't started together */
@@ -99,6 +100,26 @@ int main(void)
     OK(where() == 0 && OFF(k_back) < 6 && abs(ms - 620) < 200);
     printf("pulled to %d, back in %d ms, off by %.1f\n", over, ms, (double)OFF(k_back));
     down(100, 100); drag(100, 300, 400); drag(100, 100, 400); OK(abs(where()) <= 12); up(); far();       /* there and back under the finger */
+
+    /* pulled over the end, and the finger goes back a little as it lets go: to the end, and it stays there. At both ends, slow and fast */
+    const int last = 60000 - 874;
+    for (int k = 0; k < 6; k++) {
+        const int pull = k < 3 ? 60 : 200, back = (int[]){ 4, 12, pull * 2 / 5 }[k % 3];      /* in 40 ms */
+        at(0); down(100, 300); drag(100, 300 + pull, 150); drag(100, 300 + pull - back, 40); const int top = where(); s_down = false; run(10); far(); const int t = where();
+        at(last); down(100, 400); drag(100, 400 - pull, 150); drag(100, 400 - pull + back, 40); const int low = where() - last; s_down = false; run(10); far();
+        printf("over by %d and %d, let go %d pixels back: rests %d and %d away\n", -top, low, back, t, last - where());
+        OK(top < 0 && low > 0 && !t && where() == last);
+    }
+
+    /* the same, pulled and thrown, in a list that drops rows meanwhile: LVGL puts such a one back to its lower end */
+    lv_timer_t *rows = lv_timer_create(changes, 50, NULL);
+    for (int k = 0; k < 2; k++) {
+        at(last); down(100, 700); drag(100, 100, k ? 120 : 250); const int low = where() - last; s_down = false; run(10); rest(); far();
+        float most = 0, jump = 0; for (int i = 0; i < 100; i++) { most = fmaxf(most, s_y[i] - (float)last); if (i) jump = fmaxf(jump, s_y[i - 1] - s_y[i]); }
+        printf("thrown over the lower end by %d: rests %d away, at most %.0f in 10 ms\n", low, last - where(), (double)jump);
+        OK(low > 140 && most > (float)low - 40 && where() == last && jump < 30);
+    }
+    lv_timer_delete(rows);
 
     /* a finger that rests before it lets go throws nothing */
     at(5000); down(100, 450); drag(100, 312, 100); run(120); up(); ms = where(); run(500); OK(where() == ms && !ui_glides(s_list));

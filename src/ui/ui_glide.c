@@ -3,10 +3,12 @@
  * 30. This does what a UIScrollView does, by the clock. Its numbers were measured on one (iOS 18, December 2026), to 0.2 points:
  *   it coasts:         the speed falls by 0.2 % each ms, UIScrollView's "normal" deceleration, and it ends below 10 points a second
  *   it meets the end:  a spring that is just not swinging, 10.9 a second
+ *                      back from there it stops at the end, however fast the finger went back (a choice, not measured)
  *   it is pulled over: a finger x beyond the end takes it x * 0.55 / (1 + x * 0.55 / height) there
  * LVGL still finds what is scrolled, and scrolls it under the finger.
  */
 #include "ui/ui_glide.h"
+#include "src/core/lv_obj_private.h"
 #include "src/core/lv_obj_scroll_private.h"
 #include "src/indev/lv_indev_private.h"
 #include "src/misc/lv_timer_private.h"
@@ -27,6 +29,7 @@ static struct {
     lv_obj_t *o;                            /* dragged or coasting */
     bool hor, drag, caught;
     float at, v;                            /* where it is, or would be if there were no end; pixels a ms */
+    float over;                             /* so far beyond the end at is */
     int32_t set, finger;                    /* where it was put; where the finger was */
     uint32_t t;
     struct { int32_t x, y; uint32_t t; } p[POINTS];
@@ -45,12 +48,16 @@ static float pulled(float x) { const float d = size(), b = fabsf(x) * PULL; retu
 static float unpulled(float b) { const float d = size(), a = fminf(fabsf(b), d * 0.9f); return copysignf(a * d / (PULL * (d - a)), b); }
 
 static void on_gone(lv_event_t *e) { (void)e; g.o = NULL; }
+/* After a row was deleted, LVGL puts a list that is over its lower end back to it, without the bounce. Lists here drop the rows that have gone
+ * out of sight: it happened with every other throw, and the list went on from there at the bounce's speed, up to its start */
+static void on_less(lv_event_t *e) { if (g.over > 0) ((lv_obj_t *)lv_event_get_current_target(e))->readjust_scroll_after_layout = 0; }
 static void take(lv_obj_t *o)
 {
     if (g.o == o) return;
-    if (g.o) lv_obj_remove_event_cb(g.o, on_gone);
+    if (g.o) { lv_obj_remove_event_cb(g.o, on_gone); lv_obj_remove_event_cb(g.o, on_less); }
+    g.over = 0;
     g.o = o;
-    if (o) lv_obj_add_event_cb(o, on_gone, LV_EVENT_DELETE, NULL);
+    if (o) { lv_obj_add_event_cb(o, on_gone, LV_EVENT_DELETE, NULL); lv_obj_add_event_cb(o, on_less, LV_EVENT_CHILD_DELETED, NULL); }
 }
 static void put(float to)                   /* it may be gone afterwards: its list hears of it */
 {
@@ -58,11 +65,18 @@ static void put(float to)                   /* it may be gone afterwards: its li
     if (by) lv_obj_scroll_by_raw(g.o, g.hor ? by : 0, g.hor ? 0 : by);
     if (g.o) g.set = place();
 }
+static void moved(int32_t now)              /* since it was put there: something came in above, or the list got another size and LVGL put it back */
+{
+    const int32_t m = most();
+    if (g.over > 0 && now != g.set && now == m) g.at = (float)m + g.over;
+    else g.at += (float)(now - g.set);
+}
 static void stop(void)
 {
     lv_obj_t *o = g.o;
     if (!o) return;
     const float m = (float)most();
+    g.over = 0;
     if (beyond((float)place(), m) != 0) put(place() < 0 ? 0 : m);
     take(NULL);
     if (lv_obj_is_valid(o)) lv_obj_send_event(o, LV_EVENT_SCROLL_END, NULL);
@@ -112,7 +126,7 @@ static void on_read(lv_indev_t *i, lv_indev_data_t *d)
         g.drag = false;
         g.at = (float)(g.set = place());
         g.v = speed(d->timestamp);
-        const float x = beyond(g.at, (float)most()), back = -x * BACK;
+        const float x = g.over = beyond(g.at, (float)most()), back = -x * BACK;
         if (x > 0 ? g.v > back : x < 0 && g.v < back) g.v = back;
         g.t = lv_tick_get();
         i->pointer.scroll_obj = NULL;
@@ -123,9 +137,9 @@ static void on_read(lv_indev_t *i, lv_indev_data_t *d)
 
 static void coast(void)
 {
-    const float m = (float)most();
     if (lv_obj_is_scrolling(g.o)) { take(NULL); return; }                   /* the program scrolls it to somewhere */
-    g.at += (float)(place() - g.set);                                       /* something came in above */
+    const float m = (float)most();
+    moved(place());
     uint32_t ms = lv_tick_elaps(g.t);
     g.t += ms;
     for (ms = ms > 1000 ? 1000 : ms; ms; ms--) {
@@ -133,8 +147,10 @@ static void coast(void)
         if (x == 0) g.v *= KEEPS;
         else g.v -= SPRING * (SPRING * x + 2 * g.v);
         g.at += g.v;
+        /* From beyond the end it comes back to the end, and no further. A finger that lets go there is mostly on its way back already, and would throw it away from the end */
+        if (x != 0 && x * (g.at - (x < 0 ? 0 : m)) <= 0) { g.at = x < 0 ? 0 : m; g.v = 0; break; }
     }
-    const float x = beyond(g.at, m);
+    const float x = g.over = beyond(g.at, m);
     if (x == 0 ? fabsf(g.v) < ENDS : fabsf(x) < 0.5f && fabsf(g.v) < ENDS) { stop(); return; }
     put(g.at);
 }
@@ -156,10 +172,12 @@ static void on_turn(lv_timer_t *t)
             const float m = (float)most(), x = beyond((float)place(), m);
             const bool in = beyond((float)(place() + (hor ? i->pointer.vect.x : i->pointer.vect.y)), m) == 0;      /* before this first step */
             g.at = (float)place() - x + (in ? x : unpulled(x));
+            g.over = beyond(g.at, m);
             put(g.at - beyond(g.at, m) + pulled(beyond(g.at, m)));
         } else {
-            g.at += (float)(before - g.set) - (float)(finger - g.finger);
-            const float x = beyond(g.at, (float)most());
+            moved(before);
+            g.at -= (float)(finger - g.finger);
+            const float x = g.over = beyond(g.at, (float)most());
             if (x != 0 || beyond((float)place(), (float)most()) != 0) put(g.at - x + pulled(x));
             else g.set = place();
         }
