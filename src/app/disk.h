@@ -9,5 +9,6 @@ void disk_back(void);                       /* the calling task works in the bac
 bool disk_free(void);                       /* before its next piece: false: wait 20 ms and ask again */
 bool disk_now(disk_use_now_t *out);         /* false: nothing is counted here */
 void disk_log(void);
+void disk_did(uint64_t from, bool write, uint32_t bytes);      /* for a stick's driver: one piece, begun at esp_timer_get_time() == from */
 typedef struct { uint64_t read, written; uint32_t reads, writes; } disk_sum_t;
 void disk_sum(disk_sum_t *out);              /* what went from and to the card since switching on: bytes, in whole sectors, and in how many pieces */

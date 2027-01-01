@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include "audio/usb_client.h"
 #include "app/app_events.h"
+#include "app/disk.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -34,34 +35,51 @@ esp_err_t __real_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t secto
  * switches the port off and on. ESP_FAIL is the stick's own answer: it is in step, and can't do that. */
 #define STICK_TRIES 3                    /* each may take 20 s */
 static uint32_t s_stalls, s_stall_ms, s_lost;
+static volatile bool s_gone;             /* pulled, or its port was switched off: nothing is asked again until one is there */
 static void __attribute__((noinline)) stick_dead(void *dev);
+/* A stick that doesn't even answer that it is to begin anew: the driver waits for it without an end, and with it everybody who wants something of the
+ * file system. With the port off it gives up */
+#define STICK_RESET_MS 8000
+static esp_timer_handle_t s_slow;
+static void begin_anew(void *dev)
+{
+    const esp_timer_create_args_t a = { .callback = stick_dead, .arg = dev, .name = "stick" };
+    const bool timed = esp_timer_create(&a, &s_slow) == ESP_OK && esp_timer_start_once(s_slow, STICK_RESET_MS * 1000ull) == ESP_OK;
+    msc_host_reset_recovery(dev);
+    if (timed) esp_timer_stop(s_slow);
+    if (s_slow) esp_timer_delete(s_slow);
+    s_slow = NULL;
+}
 static bool once_more(void *dev, esp_err_t e, int *tries, int64_t *since)
 {
     if (e == ESP_OK || e == ESP_FAIL) {
         if (*tries) { s_stall_ms = (uint32_t)((esp_timer_get_time() - *since) / 1000); ESP_LOGW(TAG, "it answers again, after %u ms", (unsigned)s_stall_ms); }
         return false;
     }
+    if (s_gone) return false;
     if (!*tries) { *since = esp_timer_get_time(); s_stalls++; }
     ESP_LOGW(TAG, "no answer (%s): it is told to begin anew", esp_err_to_name(e));
-    if (++*tries < STICK_TRIES) { msc_host_reset_recovery(dev); return true; }
+    if (++*tries < STICK_TRIES) { begin_anew(dev); return !s_gone; }
     s_lost++;
     stick_dead(dev);
     return false;
 }
 void usb_stick_stalls(uint32_t *n, uint32_t *ms, uint32_t *lost) { *n = s_stalls; *ms = s_stall_ms; *lost = s_lost; }
-#define IN_PIECES(real) \
+#define IN_PIECES(real, write) \
     const uint32_t most = size && size <= STICK_MOST ? STICK_MOST / size : 1; \
     esp_err_t e = ESP_OK; \
     int tries = 0; \
     int64_t since = 0; \
     for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) { \
         k = n < most ? n : most; \
+        const int64_t from = esp_timer_get_time(); \
         do e = real(dev, data, sector, k, size); while (once_more(dev, e, &tries, &since)); \
+        disk_did((uint64_t)from, write, k * size); \
         if (e == ESP_OK) tries = 0; \
     } \
     return e;
-esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10) }
-esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10) }
+esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10, false) }
+esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10, true) }
 
 typedef struct { bool came, dead; uint8_t address; msc_host_device_handle_t dev; } what_t;       /* dead: it is in, and says nothing any more */
 static QueueHandle_t            s_what;
@@ -82,6 +100,7 @@ static void on_msc(const msc_host_event_t *e, void *arg)
 {
     (void)arg;
     what_t w = { .came = e->event == MSC_DEVICE_CONNECTED };
+    s_gone = !w.came;
     if (w.came) w.address = e->device.address; else w.dev = e->device.handle;
     xQueueSend(s_what, &w, 0);
 }
@@ -107,7 +126,7 @@ static void stick_task(void *arg)
     (void)arg;
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
         if (w.dead) {                                /* the port off: then it is gone, and comes back as one that is put in */
-            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); usb_stick_again(); }
+            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); s_gone = true; usb_stick_again(); }
             continue;
         }
         if (!w.came) {

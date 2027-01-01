@@ -19,6 +19,7 @@ typedef struct {
     size_t   (*read)(void *ctx, uint64_t at, void *buf, size_t n);
     uint64_t (*size)(void *ctx);
     void     (*close)(void *ctx);                        /* may be NULL */
+    bool     near;                                       /* it is a file here after all: jumping about in it is no slower than in any */
 } bf_source_t;
 bf_t    *bf_from(const bf_source_t *s, void *ctx);       /* NULL: no memory, and nothing is closed */
 bool     bf_far(const bf_t *f);                          /* it is one of those: jumping about in it is slow */

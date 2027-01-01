@@ -206,7 +206,7 @@ static bool whole_takes(const pick_t *p, uint32_t n, const bits_t *b, const ex_t
 static lib_all_t *every(void) { lib_all_t *a = library_all(false, LIB_NONE); library_all_aside(a); return a; }      /* takes() has the say */
 static lib_all_t *ordered(const pick_t *p, uint32_t n) { lib_all_t *a = n && p[0].order ? library_by((lib_by_t)(p[0].order - 1)) : NULL; library_all_aside(a); return a; }
 
-struct picked { const pick_t *p; uint32_t n, at, i, nl, one; bool open; ex_t ex; bits_t bits; lib_all_t *all; uint32_t *list; uint8_t *had, *has; uint32_t room; };      /* had: a bit for each song of the picks before this one; has: of this one */
+struct picked { const pick_t *p; uint32_t n, at, i, nl, one; bool open; ex_t ex; bits_t bits; lib_all_t *all; uint32_t *list; uint8_t *had, *has; uint32_t room, beats; void (*beat)(void); };      /* had: a bit for each song of the picks before this one; has: of this one */
 
 picked_t *picked_open(const pick_t *p, uint32_t n)
 {
@@ -242,6 +242,9 @@ static void shut(picked_t *c)
     c->open = false;
 }
 
+void picked_beat(picked_t *c, void (*beat)(void)) { if (c) c->beat = beat; }
+static bool beat(picked_t *c) { if (c->beat && !(++c->beats % 32)) c->beat(); return true; }
+
 bool picked_next(void *picked, uint32_t *id)
 {
     picked_t *c = picked;
@@ -249,7 +252,7 @@ bool picked_next(void *picked, uint32_t *id)
         if (!c->open) { c->open = true; bits_open(&c->bits, c->p, c->n); c->all = ordered(c->p, c->n); }
         bool got = false;
         library_reading(true);
-        while (!got && c->all && library_all_next(c->all, id)) got = whole_takes(c->p, c->n, &c->bits, &c->ex, *id);
+        while (!got && c->all && beat(c) && library_all_next(c->all, id)) got = whole_takes(c->p, c->n, &c->bits, &c->ex, *id);
         library_reading(false);
         return got;
     }
@@ -267,10 +270,10 @@ bool picked_next(void *picked, uint32_t *id)
         if (c->all) {
             library_reading(true);
             bool got = false;
-            while (!got && library_all_next(c->all, id)) got = takes(p, *id) && mark(c, *id);
+            while (!got && beat(c) && library_all_next(c->all, id)) got = takes(p, *id) && mark(c, *id);
             library_reading(false);
             if (got) return true;
-        } else while (c->i < c->nl) {
+        } else while (c->i < c->nl && beat(c)) {
             *id = c->list[c->i++];
             if (library_has(*id) && mark(c, *id)) return true;
         }

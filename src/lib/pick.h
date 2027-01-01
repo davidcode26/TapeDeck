@@ -59,6 +59,7 @@ typedef struct picked picked_t;
 picked_t *picked_open(const pick_t *p, uint32_t n);
 bool      picked_next(void *picked, uint32_t *id);        /* fits queue_next_fn */
 void      picked_close(picked_t *c);
+void      picked_beat(picked_t *c, void (*beat)(void));   /* called at every few songs that are looked at, given or not: for what mustn't wait for thousands of them */
 
 /* The songs one pick takes, in the library's order. Not for PICK_TAPE and PICK_SONGS */
 typedef struct pick_view pick_view_t;

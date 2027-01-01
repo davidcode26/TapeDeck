@@ -132,7 +132,7 @@ bf_t *bf_from(const bf_source_t *s, void *ctx)
     f->failed = true;                                       /* so nothing is ever written to it */
     return f;
 }
-bool bf_far(const bf_t *f) { return f->src.read; }
+bool bf_far(const bf_t *f) { return f->src.read && !f->src.near; }
 
 static size_t get(bf_t *f, uint64_t at, void *b, size_t n) { return f->src.read ? f->src.read(f->ctx, at, b, n) : raw_read(&f->raw, at, b, n); }
 

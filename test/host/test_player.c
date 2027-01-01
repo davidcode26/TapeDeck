@@ -220,6 +220,8 @@ bool library_get(uint32_t id, lib_track_t *t)
 }
 static _Atomic bool s_here, s_off; static _Atomic uint32_t s_want[2];
 static uint32_t s_other = LIB_NONE;          /* the music server has GONE's song, too */
+static _Atomic int s_firsts;
+void library_first(bool on) { s_firsts += on ? 1 : -1; if (s_firsts < 0 || s_firsts > 1) { puts("library_first: not in turn"); abort(); } }
 uint32_t library_elsewhere(uint32_t id) { return id == GONE ? s_other : LIB_NONE; }
 static bool s_not_lent;                      /* they are other songs then */
 bool library_lent(uint32_t id) { return !s_not_lent && (id == LENT || id == GONE); }
@@ -233,7 +235,8 @@ decks_song_t decks_song(uint32_t id, char path[DECKS_PATH])
     CHECK(snprintf(path, DECKS_PATH, "%s", s_path[OPUS]) < DECKS_PATH);
     return DECKS_HERE;
 }
-bool library_has(uint32_t id) { return id < SONGS; }
+static _Atomic int s_has, s_has_us;                       /* so often it was asked; and how long that takes */
+bool library_has(uint32_t id) { s_has++; if (s_has_us) usleep((useconds_t)s_has_us); return id < SONGS; }
 uint32_t library_count(void) { return SONGS; }
 static _Atomic uint32_t s_sung = SUNG;                                 /* the copy, or a file that isn't one */
 uint32_t library_karaoke(uint32_t id) { return id == OPUS || id == SUNG ? s_sung : LIB_NONE; }
@@ -601,6 +604,23 @@ int main(int argc, char **argv)
     voices(OPUS, WAV, true, "a song with a karaoke copy");
     voices(WAV, OPUS, false, "one without");
     voiceless();
+
+    /* a tape that takes more than half a second to go through: put in another order while it plays, without a gap */
+    enum { MANY = 20000 };
+    uint32_t *many = malloc(MANY * sizeof *many); for (int i = 0; i < MANY; i++) many[i] = i % 2 ? OPUS : WAV;
+    s_song = LIB_NONE; CHECK(player_play_list(many, MANY, WAV, false) == ESP_OK); SOON(s_song == WAV); SOON(now_sound() > 1000);
+    s_has_us = 20;
+    for (int k = 0; k < 4; k++) {
+        const int asked = s_has;
+        int still = 0, most = 0, done = 0;
+        forget();
+        player_set_shuffle(!(k % 2));
+        for (int was = 0, i = 0; i < 400; i++) { usleep(5000); pthread_mutex_lock(&s_m); const int n = (int)s_n; pthread_mutex_unlock(&s_m); still = n == was ? still + 5 : 0; was = n; if (still > most) most = still; if (!done && s_has - asked >= MANY) done = i * 5; }
+        fprintf(stderr, "  another order of %d songs: %d ms to go through them, the sound stood still for %d ms\n", MANY, done, most);
+        CHECK(k % 2 || (s_has - asked >= MANY && done > 200));        /* back in order: nothing to go through */
+        CHECK(most < 200);
+    }
+    s_has_us = 0; player_stop(); SOON(s_state == TD_PLAY_STOPPED);
 
     /* a music server's song: nothing at all */
     play(SERVED, 0);

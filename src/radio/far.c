@@ -106,7 +106,7 @@ static void far_close(void *ctx) { (void)ctx; hang_up(); }
 
 bf_t *far_open(air_t *a, const far_ask_t *ask)
 {
-    static const bf_source_t src = { far_read, far_size, far_close };
+    static const bf_source_t src = { .read = far_read, .size = far_size, .close = far_close };
     if (!s_kept && !(s_kept = heap_caps_malloc(KEPT, MALLOC_CAP_SPIRAM))) return NULL;
     s_air = a;
     s_ask = *ask;

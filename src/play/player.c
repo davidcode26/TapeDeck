@@ -1,5 +1,7 @@
 #include "app/psram.h"
 #include "play/player.h"
+#include "play/ahead.h"
+#include "app/disk.h"
 #include "play/play_queue.h"
 #include "audio/vu.h"
 #include "play/decoder.h"
@@ -186,6 +188,7 @@ static bt_src_link_t s_usb = { .codec = TD_CODEC_UNKNOWN };                /* fi
 static const bt_src_link_t *out_link(void) { return usb_spk_selected() ? &s_usb : spk_out_selected() ? &k_spk : bt_source_link(); }
 static bool out_streaming(void) { return usb_spk_selected() ? usb_spk_running() : spk_out_selected() ? spk_out_running() : bt_source_streaming(); }
 static bool out_connected(void) { return usb_spk_selected() ? usb_spk_ready() : spk_out_selected() || bt_source_connected(); }
+static bool s_reads_tape;                   /* the songs of the tape are gone through right now: see play_on */
 static bool s_restarted;                    /* the next sound goes to an output that may be another than before */
 static void out_start(void) { s_restarted = true; if (usb_spk_selected()) usb_spk_start(); else if (spk_out_selected()) spk_out_start(); else bt_source_stream_start(); }
 static void out_stop(void) { usb_spk_stop(); spk_out_stop(); bt_source_stream_stop(); }
@@ -406,8 +409,9 @@ static void net_ahead(void)
     if (s_radio || s_net_next != LIB_NONE || (s_cur.net ? radio_state() != RADIO_DONE : !s_cur.mi.duration_ms || s_pos_ms + NET_AHEAD_MS < s_cur.mi.duration_ms)) return;
     const uint32_t p = queue_next(app_settings()->repeat, false);
     uint32_t id = p == QUEUE_NONE ? LIB_NONE : queue_fetch(p);
-    const uint32_t copy = s_voice < 100 && id != LIB_NONE ? copy_of(id) : LIB_NONE;
-    if (copy != LIB_NONE) id = copy;                          /* if that is a file it isn't the tuner's */
+    static uint32_t of = LIB_NONE, now = LIB_NONE, copy = LIB_NONE;      /* looked up on the card: once, not with every piece of the last 20 seconds */
+    if (s_voice < 100 && (of != id || now != s_cur.t.id)) { copy = id != LIB_NONE ? copy_of(id) : LIB_NONE; of = id; now = s_cur.t.id; }
+    if (s_voice < 100 && copy != LIB_NONE) id = copy;                          /* if that is a file it isn't the tuner's */
     static lib_track_t t IN_PSRAM;
     static radio_file_t f;
     if (!library_served(id) || library_lent(id) || !library_get(id, &t) || !net_file(&t, false, 0, 0, &f)) return;
@@ -438,12 +442,22 @@ static void lent_ahead(void)
 
 static void tail_out(void);
 
+/* On a deck the card is shared with much that reads and writes it */
+static media_reader_t *song_open(const char *path, media_info_t *mi)
+{
+#ifndef TD_APP
+    bf_t *f = ahead_open(path);
+    return f ? mr_open_from(f, media_fmt_from_path(path), mi) : NULL;
+#else
+    return mr_open(path, mi);
+#endif
+}
 static bool open_copy(void)
 {
     static lib_track_t t IN_PSRAM;
     if (s_copy == LIB_NONE || library_served(s_copy)) return false;
     s_copy_on = s_copy;                                       /* said before looking, as s_cur_id is */
-    if (library_get(s_copy, &t) && (s_cur.r = mr_open(t.path, &s_cur.mi)) && s_cur.mi.stems) { net_off(); return true; }
+    if (library_get(s_copy, &t) && (s_cur.r = song_open(t.path, &s_cur.mi)) && s_cur.mi.stems) { net_off(); return true; }
     mr_close(s_cur.r);
     s_cur.r = NULL;
     s_cur.mi = (media_info_t){ 0 };
@@ -487,7 +501,7 @@ static bool open_track(uint32_t qpos, bool announce)
         s_lent_for = LIB_NONE;
         decks_want(id, LIB_NONE);
         const decks_song_t is = decks_song(id, file);
-        if (is != DECKS_HERE || !(s_cur.r = mr_open(file, &s_cur.mi))) {
+        if (is != DECKS_HERE || !(s_cur.r = song_open(file, &s_cur.mi))) {
             /* the loop opens it once it is here, or says that it can't be had */
             s_cur.wait = true;
             s_cur.mi = (media_info_t){ .fmt = (media_fmt_t)s_cur.t.format, .sample_rate = 44100, .channels = 2, .file_channels = 2, .duration_ms = s_cur.t.duration_ms };
@@ -495,7 +509,7 @@ static bool open_track(uint32_t qpos, bool announce)
         }
     } else {
         net_off();
-        s_cur.r = mr_open(s_cur.t.path, &s_cur.mi);
+        s_cur.r = song_open(s_cur.t.path, &s_cur.mi);
     }
     if (!has_track()) { ESP_LOGW(TAG, "can't read %s", s_cur.t.path); close_track(); return false; }
     if (!media_playable(&s_cur.mi)) {
@@ -1012,8 +1026,7 @@ static void last_out(void)
 static bool pump(void)
 {
     if (s_wind_dir) return wind_pump();
-    net_ahead();
-    lent_ahead();
+    if (!s_reads_tape) { net_ahead(); lent_ahead(); }
     if (s_radio) {
         for (int i = 0; s_fifo_n < s_enc_frame_samples; i++) {
             if (i == RADIO_AT_ONCE) return true;              /* whatever it sends: look at the keys in between */
@@ -1059,7 +1072,7 @@ static bool pump(void)
             return true;
         }
         /* end of track (or an oversized frame, which we treat as the end) */
-        return advance(false);
+        return s_reads_tape || advance(false);
     }
 
     /* transcode: fill the FIFO to one encoder frame */
@@ -1078,6 +1091,7 @@ static bool pump(void)
             if (s_cur.end && s_cur.in_samples >= s_cur.end) rc = 0;     /* trimmed to the end */
             else continue;
         }
+        if (s_reads_tape) return true;
         /* end of this track: on to the next, gapless (the FIFO carries over) */
 #ifdef __ANDROID__
         decoder_rest(&s_dec, decoded, NULL);
@@ -1106,6 +1120,9 @@ typedef struct { lib_all_t *all; picked_t *picked; } tape_src_t;
 static bool           s_any;                   /* also those of a Tape Deck that isn't here now */
 static uint32_t       s_asked = LIB_NONE;      /* the file that was asked for: it plays, not a better one of the same song */
 static lib_shuffle_t *s_sh;                    /* while they are read */
+/* Going through 35,000 songs takes a third of a second and more, and the speaker has less than a tenth in hand: in between, the song that
+ * plays goes on. Not over its end, as what comes next is being found out */
+static void play_on(void);
 static void *tape_open(void *arg)
 {
     (void)arg;
@@ -1113,19 +1130,25 @@ static void *tape_open(void *arg)
     if (!t) return NULL;
     if (s_list) t->picked = picked_open(s_list, s_nlist); else t->all = library_all(s_shuffle, s_asked);
     if (!t->picked && !t->all) { free(t); return NULL; }
+    s_reads_tape = true;
+    picked_beat(t->picked, play_on);
+    library_first(true);                        /* the song that was asked for, or the next one, waits for this */
     if (s_shuffle) s_sh = library_shuffle(s_seed, s_list && s_nlist && s_list[0].often);
     return t;
 }
 static bool tape_next(void *arg, uint32_t *id)
 {
     tape_src_t *t = arg;
-    while (t->all ? library_all_next(t->all, id) : picked_next(t->picked, id))
+    static uint32_t count;
+    while ((!t->all || ++count % 32 || (play_on(), true)) && (t->all ? library_all_next(t->all, id) : picked_next(t->picked, id)))
         if (s_any || *id == s_asked || !library_lent(*id) || decks_reach(*id) || library_elsewhere(*id) != LIB_NONE) return true;
     return false;
 }
 static void tape_close(void *arg)
 {
     tape_src_t *t = arg;
+    library_first(false);
+    s_reads_tape = false;
     library_all_free(t->all);
     picked_close(t->picked);
     free(t);
@@ -1609,6 +1632,13 @@ static bool lent_came(void)
     return true;
 }
 
+static void play_on(void)
+{
+    if (!s_cur.r || s_radio || s_cur.net || s_cur.wait || s_wind_dir || s_state != TD_PLAY_PLAYING || !s_have_enc || !s_t0_us || s_restarted || !out_streaming()) return;
+    const int64_t lead = usb_spk_selected() ? USB_LEAD_US : spk_out_selected() ? SPK_LEAD_US : LEAD_US;
+    for (int i = 0; i < 8 && ahead_us() < lead * 3 / 4; i++) pump();
+}
+
 static void player_task(void *arg)
 {
     (void)arg;
@@ -1672,6 +1702,7 @@ static void player_task(void *arg)
                 uint32_t slow[3];
                 spk_out_slowest(slow);
                 if (late > 5) ESP_LOGW(TAG, "the sound ran dry: %d ms late (longest pass %u ms, %u ms waiting for the speaker; its task: read %u, mix %u, write %u ms)", late, (unsigned)s_pass_most, (unsigned)spk_out_waited_ms(), (unsigned)slow[0], (unsigned)slow[1], (unsigned)slow[2]);
+                if (late > 300) disk_log();                    /* was it the card? */
 #else
                 if (late > 5) ESP_LOGW(TAG, "the sound ran dry: %d ms late", late);
 #endif
