@@ -4,7 +4,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # The codec on this board
 CONFIG_CODEC_ES8311_SUPPORT=y
 # The web page of board/headless.c has its sockets beside the deck's own
-CONFIG_LWIP_MAX_SOCKETS=20
+CONFIG_LWIP_MAX_SOCKETS=28
 # A memory stick is read in pieces of up to the size the deck asks for, and each needs one block for the USB controller: PSRAM has it
 CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
 
