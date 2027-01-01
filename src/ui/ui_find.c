@@ -2927,6 +2927,7 @@ static void ask(job_kind_t what, const find_term_t *t, int n)       /* then fill
     s.stale = false;
 }
 static lv_timer_t *s_soon;
+static bool s_takes;                                         /* an answer is being put into the list: that may scroll it, and then nothing else is asked, as both are in s.job */
 static void off(void) { s.busy = true; xSemaphoreGive(s.go); if (s_soon) lv_timer_resume(s_soon); }
 static void look_into(group_t *g)
 {
@@ -2998,7 +2999,7 @@ static void ask_next(void)
 {
     find_term_t t[TERMS + 1];
     int n;
-    if (s.busy) return;
+    if (s.busy || s_takes) return;
     if (s.play.on) {
         ask(J_PLAY, s.play.t, s.play.n);
         s.job.mine = s.play.mine; s.job.mines = s.play.mines; s.job.first = s.play.first; s.job.ms = s.play.ms; s.job.only = s.play.only;
@@ -3139,6 +3140,7 @@ static void take_answer(void)
     int32_t dy;
     atomic_store(&s.done, false);
     s.busy = false;
+    s_takes = true;
     if (j->what != J_CLOSE) s.heard = j->heard;
     if (j->what == J_PLAY) {
         if (j->ok && j->count && list_goes(j->ids, j->count, j->first, j->ms)) j->ids = NULL;      /* it is the receiver's now */
@@ -3216,6 +3218,7 @@ static void take_answer(void)
     if (j->first_of) finder_drop(j->first_of, j->firsts);
     free(j->first_of);
     j->first_of = NULL;
+    s_takes = false;
 }
 
 /* ---- all the time ---- */
