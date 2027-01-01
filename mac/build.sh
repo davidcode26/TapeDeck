@@ -3,6 +3,9 @@
 # The deck's own code is in it unchanged, but for Bluetooth, USB and the boards. Needs the command line tools, and the
 # libraries that tools/libs/fetch.py gets: LVGL, the codecs' headers, Opus and Vorbis. SAN=address or SAN=thread builds it with that sanitizer.
 # sh mac/build.sh store: as for the App Store, with only the library, and internet radio in it as on the boards (TD_RADIO_FIND): no deck, recording or music servers, no looking for lyrics or covers, and nobody but the group plays (TD_STORE).
+# It takes the full one's place in /Applications, with the same library; sh mac/build.sh brings that back.
+# BUNDLE_ID=com.you.tapedeck sh mac/build.sh store: the same under the name it has at Apple. It has a library and settings of its own then, goes to
+# /Applications as "Tape Deck Store", and stands beside the full one.
 set -eu
 STORE=; [ "${1:-}" != store ] || { STORE=1; shift; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -11,6 +14,7 @@ SAN=${SAN:-}
 CACHE=$HOME/Library/Caches/tapedeck-mac       # not in the project: iCloud marks folders in Documents, and codesign refuses those marks
 OUT=$CACHE/build${SAN:+-$SAN}${STORE:+-store}${SLICES:+-slices}
 CARD=$HERE
+ID=${BUNDLE_ID:-$(plutil -extract CFBundleIdentifier raw "$HERE/Info.plist")}
 . "$HERE/headers.sh"
 # the Live Activity needs the SDK of macOS 27.3; without it the app is built without that
 SDK=$(xcrun --sdk macosx --show-sdk-path) NEARBY=
@@ -105,6 +109,7 @@ FINAL="$OUT/Tape Deck.app"
 # Where it is used from: Siri and Shortcuts can't reach an app in a cache folder ("sandbox_extension_issue_file failed" in linkd's log),
 # so one that is signed by a developer and gets opened is copied to /Applications and opened there
 USED=/Applications/Tape\ Deck.app
+[ -z "${BUNDLE_ID:-}" ] || USED=/Applications/Tape\ Deck\ Store.app
 if pgrep -qf "^($FINAL|$USED)/Contents/MacOS/"; then echo "Tape Deck is open, so it wasn't replaced. Quit it and run this again." >&2; exit 3; fi
 # It is put together and signed beside its place, and moved there whole: macOS starts an app that Siri can ask as soon as it sees
 # it, and started a half-made one, unsigned and so outside its sandbox
@@ -114,6 +119,7 @@ rm -rf "$OUT/stage" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -cR "$CACHE/songs/Library" "$APP/Contents/Resources/"
 cp -R "$ROOT/docs/soundscapes" "$APP/Contents/Resources/Library/Soundscapes"
 cp "$HERE/Info.plist" "$APP/Contents/"
+plutil -replace CFBundleIdentifier -string "$ID" "$APP/Contents/Info.plist"
 if [ -n "${STORE:-}" ]; then            # the store's app doesn't record and knows no music servers
   plutil -replace NSMicrophoneUsageDescription -string "To hear which song of your library is on in the room, after you tap the ear. Nothing is recorded." "$APP/Contents/Info.plist"
   plutil -replace NSLocalNetworkUsageDescription -string "To find the other devices of your Tape Deck group, and to share with them what is known about your songs." "$APP/Contents/Info.plist"
@@ -131,7 +137,7 @@ if [ -n "$NEARBY" ]; then                      # what Siri and Shortcuts can ask
   printf '%s\n' "$OUT/o/ios/TapeDeck.swiftconstvalues" > "$OUT/o/ios/const.list"
   : > "$OUT/o/ios/none.list"
   "$TC/usr/bin/appintentsmetadataprocessor" --toolchain-dir "$TC" --module-name TapeDeck --sdk-root "$SDK" --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
-    --platform-family macOS --deployment-target 14.0 --bundle-identifier "$(plutil -extract CFBundleIdentifier raw "$HERE/Info.plist")" --output "$APP/Contents/Resources" \
+    --platform-family macOS --deployment-target 14.0 --bundle-identifier "$ID" --output "$APP/Contents/Resources" \
     --target-triple arm64-apple-macosx14.0 --binary-file "$OUT/deck" --dependency-file "$OUT/o/deck.dat" --stringsdata-file "$OUT/o/ios/shortcuts.stringsdata" \
     --source-file-list "$OUT/o/ios/swift.list" --metadata-file-list "$OUT/o/ios/none.list" --static-metadata-file-list "$OUT/o/ios/none.list" --swift-const-vals-list "$OUT/o/ios/const.list" \
     --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization > "$OUT/intents.log" 2>&1 || { grep -a "error" "$OUT/intents.log" >&2; exit 1; }
@@ -141,6 +147,7 @@ if [ -n "$NEARBY" ]; then                      # what draws the Live Activity; m
   mkdir -p "$X/Contents/MacOS"
   cp "$HERE/nearby/Info.plist" "$X/Contents/"
   cp "$OUT/o/ios/widget" "$X/Contents/MacOS/Nearby"
+  plutil -replace CFBundleIdentifier -string "$ID.nearby" "$X/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$V" "$X/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$V" "$APP/Contents/Info.plist"
   codesign -s "$SIGN" -f -o runtime --entitlements "$HERE/nearby/entitlements.plist" "$X" 2>"$OUT/sign.log" || { cat "$OUT/sign.log" >&2; exit 1; }
@@ -153,8 +160,8 @@ APP=$FINAL
 echo "$APP"
 [ "${1:-}" != -n ] || exit 0
 LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-if [ "$SIGN" != - ] && [ -z "$SAN$STORE" ] && [ -w /Applications ] &&
-   { [ ! -e "$USED" ] || [ "$(plutil -extract CFBundleIdentifier raw "$USED/Contents/Info.plist" 2>/dev/null)" = "$(plutil -extract CFBundleIdentifier raw "$HERE/Info.plist")" ]; }; then
+if [ "$SIGN" != - ] && [ -z "$SAN" ] && [ -w /Applications ] &&
+   { [ ! -e "$USED" ] || [ "$(plutil -extract CFBundleIdentifier raw "$USED/Contents/Info.plist" 2>/dev/null)" = "$ID" ]; }; then
   rm -rf "$USED" && cp -cR "$APP" "$USED"
   "$LSR" -u "$APP" > /dev/null 2>&1 || true          # only the one in /Applications is the app, to the system
   APP=$USED
@@ -163,5 +170,5 @@ fi
 # macOS finds the extension of an app that was just replaced late, or not at all
 [ -z "$NEARBY" ] || "$LSR" -f -R "$APP" || true
 # and it keeps the old extension running, which goes on drawing the Live Activity the old way: this app's own, so that the new one is started
-[ -z "$NEARBY" ] || pkill -f "Tape Deck.app/Contents/PlugIns/Nearby.appex/Contents/MacOS/Nearby" || true
+[ -z "$NEARBY" ] || pkill -f "^$APP/Contents/PlugIns/Nearby.appex/Contents/MacOS/Nearby" || true
 open "$APP"

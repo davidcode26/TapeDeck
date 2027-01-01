@@ -58,7 +58,11 @@ static NSURL *pick(NSString *at)                        /* nil: cancelled */
         p.canChooseFiles = NO;
         p.canChooseDirectories = p.canCreateDirectories = YES;
         p.prompt = @"Use This Folder";
-        p.message = @"All music in this folder and the folders in it will be in the library. Recordings go there too.";
+        p.message = @"All music in this folder and the folders in it will be in the library."
+#ifndef TD_STORE
+            " Recordings go there too."
+#endif
+            ;
         p.directoryURL = [NSURL fileURLWithPath:at];
         [NSApp activate];
         if ([p runModal] == NSModalResponseOK) u = p.URL;

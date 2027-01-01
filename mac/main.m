@@ -239,7 +239,11 @@ static void mic_mode(void)
     said = true;
     up = [NSAlert new];
     up.messageText = @"The microphone is on Voice Isolation";
+#ifdef TD_STORE
+    up.informativeText = @"Tape Deck may not recognize music that way. Choose Standard in the Mic Mode menu.";
+#else
     up.informativeText = @"Tape Deck may not recognize music that way, and recordings can sound wrong. Choose Standard in the Mic Mode menu.";
+#endif
     [up addButtonWithTitle:@"Open Mic Mode Menu"];
     [up addButtonWithTitle:@"Not Now"];
     if (mac_scripted) fprintf(stderr, "warned: %s\n", up.messageText.UTF8String);
@@ -450,8 +454,10 @@ int main(int argc, const char **argv)
         [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Choose the Music Folder…" action:@selector(useFolder:) keyEquivalent:@"f"];
         [m addItemWithTitle:@"Show the Music Folder in the Finder" action:@selector(showMusic:) keyEquivalent:@"o"];
+#ifndef TD_STORE
         [m addItem:NSMenuItem.separatorItem];
         [m addItemWithTitle:@"Take a Picture" action:@selector(picture:) keyEquivalent:@"s"];
+#endif
         for (NSMenuItem *top in NSApp.mainMenu.itemArray) for (NSMenuItem *i in top.submenu.itemArray) if ([app respondsToSelector:i.action]) i.target = app;
 
         const NSRect r = NSMakeRect(0, 0, LCD_W + 2 * RIM, LCD_H + 2 * RIM);
