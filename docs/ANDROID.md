@@ -72,7 +72,9 @@ The group's protocol has nothing of Apple's in it. An Android phone should be ab
 
 **First as on the iPhone:** the app has its own folder, and songs are copied into it: single ones, whole folders, from cloud apps through Android's file picker, or shared from other apps. Everything then works unchanged: covers and `.lrc` files beside songs, changing tags, playlists.
 
-- A long import goes on in the background through `WorkManager`, and picks up where it stopped.
+- A long import goes on in the background as a service with a notification, and picks up where it stopped when the app is opened again. Android gives such a service six hours a day.
+- Single songs, shared or picked, come without their folders, so their tags say where they go: `Artist/Album`, or `Various Artists/Album` if songs that came together have one album, several artists, and no track number twice. Without an artist: `From Other Apps`. Whole folders stay as they are.
+- From a computer: `python3 android/songs.py ~/Music/Erasure` copies over USB. What is there already is passed over, and so is what OneDrive or iCloud only has in the cloud.
 - **Uninstalling deletes that folder.** Android can offer to keep it (`hasFragileUserData`), and the app should say so once.
 
 **Then the phone's own Music folder, without copying.** Many Android phones have music there already, and copying needs the room twice. With permission to read audio, songs there can be opened by their path. It would be read only: a changed tag or a cover found online is kept in the app's folder instead of in the file. Lyrics and covers beside the songs need trying: the permission is for audio files.
@@ -114,7 +116,7 @@ Each ends with something to try on a phone. The one after it isn't started befor
 | 0 | **Prepare:** §2's changes; Android's tools on the Mac. *Done* | All tests pass; boards and Apple apps behave as before |
 | 1 | **It opens:** C code built with the NDK, screens, finger, keyboard, tablets. *Done:* `sh android/build.sh install` | You can go through all screens with the demo songs |
 | 2 | **It plays:** sound, all formats, background, lock screen, calls and headphones | An album without gaps plays for an hour with the phone locked, on a cheap phone too |
-| 3 | **Your songs:** import, share, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
+| 3 | **Your songs:** import and taking in what is shared (done 2026-12-31, tried on the virtual phone only); sharing out, tags. Then the Music folder without copying | A library of 1,000 songs is in, and is found again after a restart |
 | 4 | **Radio and the group:** https, stations, joining by QR code, sync, streaming from each other | A phone joins a group of an iPhone, a Mac and a board, and each plays the others' songs |
 | 5 | **The AI:** export, comparison, then sections, filters by mood, "similar" | The comparison of §5 is passed, or it is decided that Android doesn't share |
 | 6 | **The ear:** recognizing songs through the microphone | Songs in the room are recognized about as often as by an iPhone beside it |
@@ -128,7 +130,7 @@ Steps 5 and 6 don't depend on each other. The comparison in step 5 only needs a 
 ## 8. Testing
 
 - **The tests there are** run the shared code and need no change.
-- **GitHub** builds the app in a workflow of its own, on Linux, only when code changes.
+- **GitHub** builds the app in a workflow of its own, on Linux, only when code changes (`.github/workflows/android.yml`). Each run keeps its APK for 14 days. That app is called `local.tapedeck.test` inside and stands beside the one built at home, because each run signs with a key of its own.
 - **In the emulator:** screens, import, codecs. Every format is decoded and compared with what the Mac makes of it.
 - **Only on real phones:** skipping sound, battery, playing on in the background, Bluetooth, the microphone. Makers stop background apps in different ways. One Pixel and one cheap Samsung would cover most of it.
 

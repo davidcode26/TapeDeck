@@ -91,6 +91,9 @@ static struct {
     lv_obj_t *scr, *list;
     lv_obj_t *val[N_ITEMS];
     lv_obj_t *storage, *about;
+#ifdef TD_BACKUP
+    lv_obj_t *backup, *backup_l;
+#endif
     lv_obj_t *ask;                      /* "Erase all history?" */
     lv_obj_t *forget_l; bool forget_sure;       /* the key that forgets every Wi-Fi network: asked once */
     lv_obj_t *up_btn, *up_l, *up_say;
@@ -165,6 +168,17 @@ static void on_forget_nets(lv_event_t *e)
     ui_label(s.forget_l, net_known() ? LV_SYMBOL_TRASH "  FORGET WI-FI NETWORKS" : "NO NETWORK IS SAVED NOW");
 }
 #endif
+#ifdef TD_BACKUP                            /* a device whose system makes backups of what is on it */
+bool TD_BACKUP(void);
+void TD_BACKUP_SET(bool in);
+static void backup_says(void)
+{
+    const bool in = TD_BACKUP();
+    ui_label(s.backup, in ? "Backups of this device have\nall your songs in them" : "Backups have only your recordings,\nnone of your other songs");
+    ui_label(s.backup_l, in ? LV_SYMBOL_CLOSE "  LEAVE SONGS OUT OF BACKUPS" : LV_SYMBOL_SAVE "  PUT SONGS IN BACKUPS");
+}
+static void on_backup(lv_event_t *e) { (void)e; TD_BACKUP_SET(!TD_BACKUP()); backup_says(); }
+#endif
 static void on_rebuild(lv_event_t *e) { (void)e; td_post(TD_EVT_UI_REBUILD_LIBRARY, NULL, 0); }
 #ifdef TD_IMPORT                            /* a device that has other places with songs: it asks which folder, and copies it here */
 void TD_IMPORT(void);
@@ -172,6 +186,11 @@ bool TD_IMPORTING(void);
 /* The button stops one that goes on, also one that went on by itself when the app was opened: so it says which of the two it does */
 static void import_says(lv_timer_t *t) { ui_label(lv_timer_get_user_data(t), TD_IMPORTING() ? LV_SYMBOL_STOP "  STOP THE IMPORT" : LV_SYMBOL_DOWNLOAD "  IMPORT A FOLDER"); }
 static void on_import(lv_event_t *e) { (void)e; TD_IMPORT(); }
+#ifdef TD_IMPORT_FILES                      /* single ones, too: not every place there lets one pick a folder */
+void TD_IMPORT_FILES(void);
+static void on_import_files(lv_event_t *e) { (void)e; TD_IMPORT_FILES(); }
+static void files_says(lv_timer_t *t) { lv_obj_set_hidden(lv_obj_get_parent(lv_timer_get_user_data(t)), TD_IMPORTING()); }
+#endif
 #endif
 
 void ui_settings_refresh(void)
@@ -483,6 +502,13 @@ lv_obj_t *ui_settings_create(void)
     frame_button(y, on_rebuild, &rb_l);
     ui_label(rb_l, LV_SYMBOL_REFRESH "  REBUILD LIBRARY");
     y += 66;
+#ifdef TD_BACKUP
+    s.backup = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
+    y += 56;
+    frame_button(y, on_backup, &s.backup_l);
+    backup_says();
+    y += 66;
+#endif
 #ifdef TD_FEW_SETTINGS
     frame_button(y, on_forget_nets, &s.forget_l);
     s.forget_sure = false;
@@ -490,12 +516,25 @@ lv_obj_t *ui_settings_create(void)
     y += 66;
 #endif
 #ifdef TD_IMPORT
-    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "Copy a folder of songs from the Files app:\niCloud, OneDrive, Google Drive, a drive");
+    txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, 
+#ifdef TD_IMPORT_FILES
+        "Copy songs here from the phone or\nOneDrive: a folder, or single songs"
+#else
+        "Copy a folder of songs from the Files app:\niCloud, OneDrive, Google Drive, a drive"
+#endif
+        );
     y += 56;
     lv_obj_t *im_l;
     frame_button(y, on_import, &im_l);
     import_says(lv_timer_create(import_says, 500, im_l));
     y += 66;
+#ifdef TD_IMPORT_FILES
+    lv_obj_t *if_l;
+    frame_button(y, on_import_files, &if_l);
+    ui_label(if_l, LV_SYMBOL_AUDIO "  IMPORT SONGS");
+    files_says(lv_timer_create(files_says, 500, if_l));
+    y += 66;
+#endif
 #endif
     dymo(s.list, y, "ABOUT"); y += HEAD;
     s.about = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");

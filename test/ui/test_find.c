@@ -339,6 +339,19 @@ int main(int n_, char **v_)
       ui_library_changed(); clear(); answers(); put_in("Duplicate"); shot("search_copies"); OK(sees("Duplicates") && sees("3 files") && sees("Opus  -  ") && sees("Compilations/") && sees("Again/") && !sees("card/"));
       for (int i = 0; i < 2; i++) { library_remove(to[i]); remove(to[i]); } ui_library_changed(); clear(); answers(); put_in("Duplicate"); shot("search_copies_none"); OK(sees("No song is here more than once")); free(t); }
 
+    /* ---- songs that come while one looks: on a phone the list takes them in by itself, at its top or once one is back in the app */
+    { char p[3][300]; const uint32_t was = library_count();
+      #define COMES(i, t) ({ lib_track_t *t_ = malloc(sizeof *t_); const uint32_t id_ = put("Came", t, "Aaron", t, "Soul", 20, false, "grey"); NEED(library_get(id_, t_)); snprintf(p[i], sizeof p[i], "%s", t_->path); free(t_); ui_library_changed(); })
+      clear(); answers(); add("Album", NULL); OK(sees("Record 00"));
+      COMES(0, "AAA one"); run(1000); answers(); OK(!sees("AAA one"));                         /* a board: as it was */
+      ui_find_follows = true; COMES(1, "AAA two"); run(300); answers(); shot("search_came"); OK(sees("AAA one") && sees("AAA two"));
+      for (int i = 0; i < 3; i++) swipe_by(-250); run(1500); lv_obj_t *o = seen("Record ", 1, true); NEED(o); char at[60]; snprintf(at, sizeof at, "%s", lv_label_get_text(o)); lv_area_t a1, a2; lv_obj_get_coords(o, &a1);
+      COMES(2, "ZZZ three"); run(1000); answers(); o = seen(at, 0, true); NEED(o); lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1);   /* further down nothing moves */
+      ui_find_back(); run(300); answers(); run(500); o = seen(at, 0, true); NEED(o); lv_obj_get_coords(o, &a2); OK(a1.y1 == a2.y1);      /* nor when one is back: it keeps its place */
+      for (int i = 0; i < 12; i++) swipe_by(-250); run(1500); shot("search_came_end");
+      for (int i = 0; i < 3; i++) { library_remove(p[i]); remove(p[i]); } ui_library_changed(); for (int i = 0; i < 20; i++) swipe_by(260); run(1500); answers(); OK(!sees("AAA one"));
+      ui_find_follows = false; NEED(library_count() == was); }
+
     /* ---- the words of the song that plays: a button beside its name opens them over the player. The list gets shorter, stays usable, and what plays is in view in it */
     { extern int s_ear; const char *const w = "[00:01.00]One for the road\n[00:11.00]Two for the show\n[00:30.00]Three\n"; lyrics_t l; char page[1600] = "";
       #define ROW_BOTTOM(t) ({ lv_refr_now(NULL); lv_obj_t *o_ = seen(t, 0, true); lv_area_t a_ = { 0 }; if (o_) lv_obj_get_coords(o_, &a_); a_.y2; })

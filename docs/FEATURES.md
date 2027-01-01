@@ -933,7 +933,7 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 > **As built in M4:** the Settings screen (gear on the deck's top bar) has, in large type,
 > split on track change, keep partial songs, REC lamp on the board LED,
 > history on/off, **Erase all history** (asks first), clock, time zone, Wi-Fi, music server, keep the server songs I play, microphones start the tape at PAUSE or 5 s before, karaoke voice and reverb,
-> storage (free space, songs, **Rebuild library**, and on the iPhone **Import a folder**, which copies a folder of songs from a cloud drive in the Files app) and About (version, **Check for update**, §9.3). Tap a row to step through its
+> storage (free space, songs, **Rebuild library**, and on the iPhone **Import a folder**, which copies a folder of songs from a cloud drive in the Files app; on Android also **Import songs** for single ones; on the iPhone and the Mac **Leave songs out of backups**, which keeps the library out of iCloud's backup or Time Machine, but never the recordings) and About (version, **Check for update**, §9.3). Tap a row to step through its
 > choices. No settings: it always resumes and calls the last speaker, songs under 10 s from a phone aren't kept, Opus is used if a phone sends no AAC, and
 > the microphone level is set on the deck, which remembers it. After a minute the screen goes black (the backlight also goes off on the Waveshare board); any
 > tap or key brings it back, and each new song for 10 s. It stays on while recording or playing (the cassette shows the

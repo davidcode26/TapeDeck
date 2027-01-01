@@ -54,7 +54,9 @@
 #define KEEP_LATE 200
 #define FW     UI_UP_W                                       /* it is upright */
 #define FH     UI_UP_H
-#ifdef TD_ON_A_PHONE
+#if defined(TD_ON_A_PHONE) && defined(TD_STORE)
+#define NO_SONGS "No songs yet. Import some: the gear above, then STORAGE.%.0s"
+#elif defined(TD_ON_A_PHONE)
 #define NO_SONGS "No songs yet. Import a folder of them (DECK, then the gear), or record some with REC on the deck.%.0s"
 #else
 #define NO_SONGS "No songs yet. Press REC on the deck, connect your phone to \"%s\" and play something, or copy music to TapeDeck/Library on the SD card from a computer."
@@ -218,6 +220,8 @@ static struct {
 
     job_t     job;
     bool      busy, stale, close;
+    bool      news;                                          /* songs came or went: take_in */
+    uint32_t  in_front;                                      /* lv_tick: the app came to the front then */
     lv_obj_t *fourth;                                        /* the key to the deck, or the gear */
     atomic_uint gen;
     atomic_bool done;
@@ -2600,7 +2604,7 @@ static void ear_look(void)
     s.ear = now;
     tool_look();
 #ifdef TD_ON_A_PHONE
-    if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent. Is it allowed in the iPhone's settings?");
+    if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent. Is it allowed in the phone's settings?");
 #else
     if (now == EAR_NO_SOUND) ui_find_note("The microphone is silent, or can't be used");
 #endif
@@ -3119,6 +3123,7 @@ static void forget(group_t *g, uint32_t id)
     }
 }
 static void near_goes_on(void);
+static void take_in(void);
 static void on_timer(lv_timer_t *t)
 {
     (void)t;
@@ -3150,6 +3155,7 @@ static void on_timer(lv_timer_t *t)
         ear_says();
         if (!s.hours && library_ms()) { s.hours = true; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_HEAD && s.row[i].is.g->every) s.row[i].redo = s.dirty = true; }
         near_goes_on();
+        take_in();
         bury();
         if (s.none && !none()) s.rebar = true;               /* the first songs */
         words_go();
@@ -3300,7 +3306,25 @@ void ui_find_pos(uint32_t ms)
     letter();
     show_pos();
 }
-/* The next question sees it; the list in view stays as it is. But not an empty one: where the card is read anew at each start
+/* On a phone the library is always what one looks at, and never opened anew: so the list takes in what has come by itself, and keeps its place.
+ * But not under a finger, nor while one reads further down: then only once one comes back to the app */
+bool ui_find_follows;
+#define BACK_MS 10000                                        /* back: for so long, as the library is looked through only then */
+static void take_in(void)
+{
+    for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) if (lv_indev_get_state(i) == LV_INDEV_STATE_PRESSED) { s.in_front = 0; return; }
+    if (s.in_front && lv_tick_elaps(s.in_front) > BACK_MS) s.in_front = 0;
+    if (!s.news || s.busy || s.moving || air_on()) return;
+    const int32_t y = lv_obj_get_scroll_y(s.box);
+    if (!s.in_front && y >= HEAD_H) return;
+    s.news = false;
+    s.stale = true;
+    s.now.y = y;
+    begin();
+}
+void ui_find_back(void) { if (s.scr) s.in_front = lv_tick_get() | 1; }
+
+/* The next question sees it; the list in view stays as it is, except on a phone (above). But not an empty one: where the card is read anew at each start
  * (a memory stick, whose index isn't kept), the first answer comes before the first song, and "nothing fits" stayed for good. */
 static bool by_newest(void) { return !air_on() && s.now.n == 2 && s.now.t[0].kind != s.now.t[1].kind && !s.now.t[0].text && !s.now.t[1].text && (s.now.t[0].kind == FK_ADDED || s.now.t[1].kind == FK_ADDED) && (s.now.t[0].kind == FK_ALBUM || s.now.t[1].kind == FK_ALBUM); }
 void ui_find_newest(void)
@@ -3314,6 +3338,7 @@ void ui_find_newest(void)
 void ui_find_library_changed(void)
 {
     s.stale = true;
+    s.news = ui_find_follows;
     if (s.newest && lv_tick_elaps(s.newest) < 30000 && s.active && by_newest() && lv_obj_get_scroll_y(s.box) < HEAD_H) { begin(); return; }
     if (s.active && s.root.there && !s.root.songs && !s.root.kids && !s.root.n) begin();
 }
@@ -3325,7 +3350,7 @@ void ui_find_open(void)
     shelf_read();                                            /* another device may have saved one */
     s.rebar = true;
     if (!s.read) kept_read();
-    if (s.stale) { s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
+    if (s.stale || s.news) { s.news = false; s.stale = true; s.now.y = lv_obj_get_scroll_y(s.box); begin(); }
     else redo_all();
     ui_find_modes();
 }

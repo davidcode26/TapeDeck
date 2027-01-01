@@ -62,7 +62,8 @@ o/p/audioprints/src/%.o o/p/songparts/src/%.o o/p/soundcategories/src/%.o: C += 
 o/src/main.o: C += -Dapp_state_init=mac_state_init
 o/src/app/app_controller.o: C += -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
-o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page
+o/src/ui/ui_find.o: C += -DTD_ON_A_PHONE
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page -DTD_IMPORT=and_import_folder -DTD_IMPORT_FILES=and_import_files -DTD_IMPORTING=and_importing
 o/op/%.o: \$(OP)/%.c Makefile
 	@mkdir -p \$(@D); \$(CC) -w -DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF -DHAVE_STDINT_H -DFLOAT_APPROX -DENABLE_HARDENING -I\$(OP)/include -I\$(OP)/celt -I\$(OP)/silk -I\$(OP)/silk/float -I\$(OP) -c \$< -o \$@
 o/vb/ogg/%.o: \$(OG)/src/%.c Makefile

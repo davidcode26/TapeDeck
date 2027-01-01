@@ -11,6 +11,7 @@
 #include "net/near.h"
 #include "app/app_events.h"
 #include "ios.h"
+#include "backup.h"
 #include "voice.h"
 #include "mac.h"
 #include "board/board.h"
@@ -148,6 +149,7 @@ void ios_start(void)
         if (!s_wide) {
             const NSInteger w = [NSUserDefaults.standardUserDefaults integerForKey:@"wide"];
             if (w >= 800 && w <= LCD_MOST) ui_width = (int)w;
+            ui_find_follows = true;
             const CGSize s = UIScreen.mainScreen.bounds.size;        /* which way it is held, nobody knows yet */
             const CGFloat l = MAX(s.width, s.height), b = MIN(s.width, s.height);
             ui_tall = tall_for(l, b, (l - ui_width * b / 480) / 2);
@@ -479,9 +481,9 @@ bool board_battery_read(board_battery_t *o) { (void)o; return false; }
         ui_show_history();
     });
 }
-- (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); s_away = true; ear_ask(false); if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
+- (void)sceneDidEnterBackground:(UIScene *)s { ios_import_later(); backup_look(); s_away = true; ear_ask(false); if (mac_ready) { ui_away(true); near_away(true); } group_look_out(); }
 - (void)sceneWillEnterForeground:(UIScene *)s { s_away = false; if (mac_ready) { ui_away(false); near_away(false); mac_zone_look(); group_look_out(); } }
-- (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) { ui_wake(); ios_scan_soon(); } dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_sent_look(); }); }
+- (void)sceneDidBecomeActive:(UIScene *)s { if (mac_ready) ui_wake(); dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ ios_sent_look(); }); }
 @end
 
 @interface App : UIResponder <UIApplicationDelegate>
@@ -512,6 +514,7 @@ int main(int argc, char **argv)
         freopen("log.txt", "w", stderr);
         setvbuf(stderr, NULL, _IOLBF, 0);
         ios_files_start();
+        backup_start(ios_docs);
         ios_devices_start();
         ios_import_start();
         ios_voice_index();

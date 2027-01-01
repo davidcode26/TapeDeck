@@ -2099,6 +2099,7 @@ void ui_away(bool away)
 {
     board_display_lock(0);
     s_away = away;
+    if (!away) ui_find_back();
     lv_display_trigger_activity(NULL);
     if (u.blank && lv_obj_is_hidden(u.blank) == away) set_blank(away);
     board_display_unlock();

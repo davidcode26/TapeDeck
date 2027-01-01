@@ -15,3 +15,6 @@ void and_zone_look(const char *name, const int *min, int64_t t);        /* it ma
 JNIEnv *and_java(void);                                 /* screen.c: for calls into Java, on any thread */
 void and_remote_load(JNIEnv *e);                        /* remote.c: finds its half in Java, on the thread that loads the library */
 void and_remote_start(void);
+bool and_importing(void);
+void and_take_load(JNIEnv *e);                          /* take.c: likewise */
+void and_call(const char *name, int v);                 /* screen.c: Deck.java's function of that name */

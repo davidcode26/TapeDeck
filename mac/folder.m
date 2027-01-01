@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include "chip.h"
 #include "mac.h"
+#include "../ios/backup.h"
 #include "app/app_events.h"
 #undef time
 
@@ -147,6 +148,7 @@ static void changed(ConstFSEventStreamRef s, void *a, size_t n, void *paths, con
 void mac_folder_watch(const char *dir)
 {
     s_q = dispatch_queue_create("folder", DISPATCH_QUEUE_SERIAL);
+    if (!mac_home_given) backup_start(dir);
     /* not what the deck itself does there: the library knows of that */
     FSEventStreamRef s = FSEventStreamCreate(NULL, changed, NULL, (__bridge CFArrayRef)@[@(dir)], kFSEventStreamEventIdSinceNow, 1,
                                              kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagIgnoreSelf);

@@ -20,6 +20,8 @@ void      ui_find_pos(uint32_t ms);
 void      ui_find_modes(void);                       /* shuffle or repeat has changed */
 void      ui_find_keys(void);                  /* UI_UP_KEYS has changed */
 void      ui_find_library_changed(void);
+extern bool ui_find_follows;                    /* set at the start by a phone: the list in view takes in by itself what comes into the library */
+void      ui_find_back(void);                        /* the app is in front again */
 void      ui_find_newest(void);                      /* all songs by album, the latest first; one that is saved in the next moments comes in, too */
 void      ui_find_stations_changed(void);            /* the favorites of the radio */
 /* The lyrics, in a panel between the list and the player: the list gets shorter, and what plays comes into view in what is left of it */

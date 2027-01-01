@@ -49,7 +49,7 @@ o/p/audioprints/src/%.o o/p/songparts/src/%.o o/p/soundcategories/src/%.o: C += 
 # ios/devices.m stands in for these, as mac/devices.c does in the Mac app
 o/src/app/app_controller.o: C += -Dui_pick_speaker=mac_pick_speaker -Dvolume_get=mac_volume_get -Dspk_out_volume=mac_spk_volume
 o/src/main.o: C += -Dapp_state_init=mac_state_init
-o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page -DTD_IMPORT=ios_import_pick -DTD_IMPORTING=ios_importing
+o/src/ui/ui_settings.o: C += -DTD_ABOUT=mac_project_page -DTD_GUIDE=mac_guide_page -DTD_IMPORT=ios_import_pick -DTD_IMPORTING=ios_importing -DTD_BACKUP=backup_songs -DTD_BACKUP_SET=backup_songs_set
 o/src/play/player.o o/src/audio/spk_out.o: C += -DTD_ON_A_MAC
 o/src/ui/ui_next.o: C += -DTD_SEND=ios_send
 o/src/ui/ui_find.o: C += -DTD_ON_A_PHONE

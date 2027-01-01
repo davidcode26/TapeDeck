@@ -35,7 +35,7 @@ JNIEnv *and_java(void)
     pthread_setspecific(s_leaves, s_vm);                /* Android stops an app whose thread ends without leaving */
     return e;
 }
-static void call(const char *name, int v)
+void and_call(const char *name, int v)
 {
     JNIEnv *e = and_java();
     if (!e) return;
@@ -48,7 +48,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *x)
     s_vm = vm;
     pthread_key_create(&s_leaves, leaves);
     JNIEnv *e;
-    if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) and_remote_load(e);
+    if ((*vm)->GetEnv(vm, (void **)&e, JNI_VERSION_1_6) == JNI_OK) { and_remote_load(e); and_take_load(e); }
     return JNI_VERSION_1_6;
 }
 
@@ -112,7 +112,7 @@ static void draw(void)
 }
 static void draw_task(void *arg) { (void)arg; for (;;) { xSemaphoreTake(s_draw, portMAX_DELAY); draw(); } }
 void mac_redraw(void) { if (s_draw && !s_away) xSemaphoreGive(s_draw); }
-void mac_turned(void) { call("turn", mac_up); }
+void mac_turned(void) { and_call("turn", mac_up); }
 
 /* ---- the finger ---- */
 static void touch(bool down, float x, float y)
@@ -125,7 +125,7 @@ static void touch(bool down, float x, float y)
 
 /* ---- Android's keyboard ---- */
 static _Atomic int s_keys;                              /* OWN_...: what the deck wants */
-void ios_keys(int want) { s_keys = want; call("keys", want); }
+void ios_keys(int want) { s_keys = want; and_call("keys", want); }
 static void keys_high(void)                             /* the upright page ends where it begins. Lying, there is as much room as for the deck's own */
 {
     if (!mac_up || !s_keys || !mac_ready) return;
@@ -197,8 +197,8 @@ static bool back(void)
 void mac_says(bool asleep, bool on);
 void mac_says(bool asleep, bool on) { (void)asleep; (void)on; }
 void esp_restart(void) { fprintf(stderr, "restart\n"); exit(0); }
-void mac_project_page(void) { call("page", 0); }
-void mac_guide_page(void) { call("page", 1); }
+void mac_project_page(void) { and_call("page", 0); }
+void mac_guide_page(void) { and_call("page", 1); }
 /* No sign of the battery: Android shows it itself. To the deck the phone is plugged in: Android decides when it sleeps */
 bool board_battery_read(board_battery_t *o) { (void)o; return false; }
 
@@ -218,6 +218,7 @@ static void away_task(void *arg) { (void)arg; while (!mac_ready) vTaskDelay(100)
 /* The deck runs once for as long as the app's process, however often its window comes and goes */
 static void start(void)
 {
+    ui_find_follows = true;
     /* The first window is upright. How wide the deck will be when it lies follows from it: all of the phone but the camera's end, on both sides */
     const int l = s_in.w > s_in.h ? s_in.w : s_in.h, b = s_in.w > s_in.h ? s_in.h : s_in.w;
     const int up = 480 * (l - s_in.t - s_in.b) / b & ~1, wide = 480 * (l - 2 * s_in.t) / b & ~1;

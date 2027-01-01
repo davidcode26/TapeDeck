@@ -68,12 +68,25 @@ public final class Deck extends Activity {
         setContentView(screen);
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         turned();
+        if (b == null) came(getIntent());
         if (!opened) { opened = true; Player.begin(getApplicationContext()); begin(getApplicationContext()); }
     }
     @Override protected void onDestroy() { if (on == this) on = null; super.onDestroy(); }
     @Override protected void onStart() { super.onStart(); seen = true; if (ready) { away(false); lookAtZone(); } Choreographer.getInstance().postFrameCallback(screen); }
     @Override protected void onStop() { super.onStop(); seen = false; if (ready) away(true); }
     @Override public void onBackPressed() { goBack(); }           // before Android 13
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); came(i); }
+    /* what another app shared or opened: taken in once the deck is there */
+    private static Intent waits;
+    private static void came(Intent i) {
+        if (i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;      // from the list of apps, it has been taken in already
+        if (ready) Import.sent(i); else waits = i;
+    }
+    @Override protected void onActivityResult(int what, int how, Intent i) {
+        super.onActivityResult(what, how, i);
+        if (how == RESULT_OK && i != null && what >= Import.WANTED) Import.picked(what - Import.WANTED, i);
+    }
+    static void pick(int what) { main.post(() -> { if (on != null) Import.pick(on, what); }); }
     private void goBack() { if (!ready || !back()) moveTaskToBack(true); }
 
     /* ---- start ---- */
@@ -89,6 +102,8 @@ public final class Deck extends Activity {
                 final long t = System.currentTimeMillis() / 1000;
                 open(home.getPath(), docs.getPath(), fresh, TimeZone.getDefault().getID(), minutes(t), t);
                 ready = true;
+                Import.begin(c, docs);
+                if (waits != null) { Import.sent(waits); waits = null; }
                 if (on != null) { if (on.screen.shown != null) surface(on.screen.shown); away(!on.seen); on.screen.measure(); }
             });
         }, "first songs").start();
