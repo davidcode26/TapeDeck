@@ -10,6 +10,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
+#include "ff.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -88,6 +89,7 @@ static msc_host_device_handle_t s_dev;
 static msc_host_vfs_handle_t    s_vfs;
 static const char              *s_root;
 static int                      s_files;
+static volatile bool            s_closed;       /* the deck starts anew in a moment: whatever the port says, nobody does anything about it */
 static volatile bool            s_anew;         /* the deck runs without a stick: when one comes, it starts anew */
 
 static void stick_dead(void *dev)
@@ -125,6 +127,7 @@ static void stick_task(void *arg)
 {
     (void)arg;
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
+        if (s_closed) continue;
         if (w.dead) {                                /* the port off: then it is gone, and comes back as one that is put in */
             if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); s_gone = true; usb_stick_again(); }
             continue;
@@ -164,6 +167,21 @@ static void stick_task(void *arg)
 
 bool usb_stick_there(void) { return s_vfs != NULL; }
 
+/* Before every restart but one after a crash (esp_restart calls it): a stick that is cut off in the middle of a transfer may wait for the
+ * rest of it, and answer nothing until it is pulled. So whoever is at the file system finishes, nobody comes after them, and the stick
+ * sees the port go off, with a moment for what it still has to write down. */
+#define STICK_VOLUME 0                   /* FatFs's number for it: there is no other on this board */
+static void stick_close(void)
+{
+    if (!s_vfs || s_closed) return;
+    const int64_t from = esp_timer_get_time();
+    const bool mine = ff_mutex_take(STICK_VOLUME);       /* never given back. Not within 10 s: then the restart doesn't wait for it any longer */
+    s_closed = true;
+    usb_host_lib_set_root_port_power(false);
+    ESP_LOGI(TAG, "%s after %u ms: the port is off", mine ? "nobody is at it" : "STILL IN USE", (unsigned)((esp_timer_get_time() - from) / 1000));
+    vTaskDelay(pdMS_TO_TICKS(500));
+}
+
 /* The port off and on again, which the stick sees as being put in anew, as far as the board can do that: there is no switch
  * in the socket's 5 V, so a stick that has stopped for want of power stays stopped. One that answers again is mounted by
  * stick_task as any that comes. */
@@ -192,6 +210,7 @@ esp_err_t usb_stick_mount(const char *root, int max_files, uint32_t wait_ms)
         s_what = xQueueCreate(4, sizeof(what_t));
         s_tried = xSemaphoreCreateBinary();
         if (!s_what || !s_tried) return ESP_ERR_NO_MEM;
+        esp_register_shutdown_handler(stick_close);
         esp_err_t e = uc_install();              /* the same host the USB microphones and speakers are at */
         if (e == ESP_OK) e = uc_run();
         if (e != ESP_OK) return e;

@@ -202,6 +202,11 @@ static int run(const char *music, const char *root, const char *mock_txt, const 
     twice("Decades by sound", ask_heads, NULL, 0, FK_DECADE);
     twice("Every album", ask_heads, NULL, 0, FK_ALBUM);
     twice("Every artist", ask_heads, NULL, 0, FK_ARTIST);
+    /* play on the whole list: thousands of headings, which are not to be a search each */
+    t[0] = term(FK_ADDED, NULL); t[1] = term(FK_ALBUM, NULL);
+    twice("Newest first, by album: the order for playing", ask_order, t, 2, 0);
+    t[1] = term(FK_ARTIST, NULL); t[2] = term(FK_ALBUM, NULL);
+    twice("Newest first, by artist and album: the order for playing", ask_order, t, 3, 0);
 
     if (mock("artist_many", name, sizeof name)) {
         t[0] = term(FK_ARTIST, name);

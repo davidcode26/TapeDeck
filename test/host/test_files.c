@@ -53,6 +53,15 @@ int main(int argc, char **argv)
     CHECK(rf_unique_path(p, sizeof p, dir, "03 Midnight Static", "m4a") == 0);
     CHECK(strstr(p, "/03 Midnight Static (2).m4a"));
 
+    /* the first free number of an album: a gap is filled before it goes on behind the last one */
+    snprintf(dir, sizeof dir, "%s/Library/Numbers", argv[1]);
+    CHECK(rf_free_number(dir) == 1 && rf_mkdirs(dir) == 0 && rf_free_number(dir) == 1);
+    static const struct { const char *name; unsigned next; } NO[] = { { "01 One.m4a", 2 }, { "02 Two.opus", 3 }, { "04 Four.m4a", 3 }, { "cover.jpg", 3 }, { "7 Seconds.m4a", 3 }, { "1999.m4a", 3 }, { "1984 x.m4a", 3 }, { "00 x.m4a", 3 }, { "03 Three.m4a", 5 }, { "100 Hundred.m4a", 5 } };
+    for (size_t i = 0; i < sizeof NO / sizeof *NO; i++) { snprintf(p, sizeof p, "%s/%s", dir, NO[i].name); CHECK(rf_write_file(p, "x", 1) == 0); CHECK(rf_free_number(dir) == NO[i].next); }
+    snprintf(p, sizeof p, "%s/01 One.m4a", dir); CHECK(remove(p) == 0 && rf_free_number(dir) == 1);
+    for (unsigned i = 1; i < 1000; i++) { snprintf(p, sizeof p, "%s/%02u y.m4a", dir, i); CHECK(rf_write_file(p, "x", 1) == 0); }
+    CHECK(rf_free_number(dir) == 0);
+
     snprintf(p, sizeof p, "%s/Tape 07.m3u8", argv[1]);
     CHECK(rf_m3u_append(p, "../Library/a.m4a", 221, "A", "T1") == 0);
     CHECK(rf_m3u_append(p, "../Library/b.m4a", 199, "B", "T2") == 0);

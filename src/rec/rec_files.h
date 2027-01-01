@@ -18,6 +18,8 @@ int      rf_mkdirs(const char *dir);                      /* mkdir -p; 0 on succ
 bool     rf_exists(const char *path);
 /* out = "<dir>/<stem>.<ext>", or "<dir>/<stem> (N).<ext>" if taken. 0 on success. */
 int      rf_unique_path(char *out, size_t cap, const char *dir, const char *stem, const char *ext);
+/* The lowest number from 1 on that no file in dir begins with ("03 Title.m4a"): 1 if there is no such folder, 0 if all are taken */
+unsigned rf_free_number(const char *dir);
 int      rf_write_file(const char *path, const void *data, size_t len);
 /* Appends an #EXTINF entry, creating the playlist with #EXTM3U if needed. */
 int      rf_m3u_append(const char *playlist, const char *entry_path, uint32_t seconds,

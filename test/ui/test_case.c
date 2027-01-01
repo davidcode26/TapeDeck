@@ -199,6 +199,13 @@ int main(void)
     run(1000); ui_show_deck(); run(500);
     OK(!k.pic);
 
+    /* from the search to the settings goes across a corner: where neither of them is, it is dark, not LVGL's white */
+    u.scr_find = lv_obj_create(NULL); u.scr_settings = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(u.scr_find, C_FACE, 0); lv_obj_set_style_bg_color(u.scr_settings, C_FACE, 0);
+    lv_screen_load(u.scr_find); run(100); go(u.scr_settings);
+    for (int i = 0; i < 25; i++) { run(10); lv_refr_now(NULL); int light = 0; for (int p = 0; p < s_w * s_h; p++) light += s_px[p] == 0xFFFF; OK(!light); }
+    OK(lv_screen_active() == u.scr_settings);
+
     printf("case: %s\n", s_bad ? "FAILED" : "ok");
     return s_bad != 0;
 }

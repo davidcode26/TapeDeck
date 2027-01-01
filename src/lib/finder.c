@@ -1527,6 +1527,44 @@ static void give_album(order_t *o, uint32_t g, const uint8_t *in)
 {
     for (uint32_t i = 0; i < o->f->album[g].count; i++) { const uint32_t p = get(o->f->on_album, o->f->album[g].first + i); if (o->whole || in[p]) give(o, p); }
 }
+/* Newest or most played first: the songs under one heading in that order, as finder_songs has them */
+static sort_t ranked(const finder_t *f, const set_t *s, uint32_t p) { return (sort_t){ s->added ? f->added[p] : 0, s->played ? f->plays[p] : 0, p, 0 }; }
+static void give_ranked(order_t *o, sort_t *x, uint32_t n)
+{
+    if (n > 1) qsort(x, n, sizeof *x, best_first);
+    for (uint32_t i = 0; i < n; i++) give(o, x[i].i);
+}
+static uint32_t rank_album(const finder_t *f, const set_t *s, uint32_t g, const uint8_t *in, sort_t *x)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < f->album[g].count; i++) { const uint32_t p = get(f->on_album, f->album[g].first + i); if (in[p]) x[n++] = ranked(f, s, p); }
+    return n;
+}
+/* What is in r->own of an artist, by album: that album first that has the newest song, or the most plays, and what is of none last */
+static void give_by_album(order_t *o, const set_t *s, bool plays, room_t *r, uint32_t e, sort_t *x)
+{
+    finder_t *f = o->f;
+    uint32_t a = 0, m = 0;
+    for (uint32_t k = 0; k < e; k++) { const uint32_t g = get(f->album_of, r->own[k]); if (g != LIB_NONE && *album_name(f, g)) r->list[a++] = g; r->is[r->own[k]] = 1; }
+    qsort(r->list, a, sizeof *r->list, by_number);
+    for (uint32_t k = 0; k < a; k++) {
+        if (k && r->list[k] == r->list[k - 1]) continue;
+        sort_t *one = &x[m++];
+        *one = (sort_t){ .i = r->list[k] };
+        for (uint32_t i = 0; i < f->album[one->i].count; i++) {
+            const uint32_t p = get(f->on_album, f->album[one->i].first + i);
+            if (!r->is[p]) continue;
+            const sort_t song = ranked(f, s, p);
+            one->plays += song.plays;
+            if (song.added > one->added) one->added = song.added;
+        }
+    }
+    qsort(x, m, sizeof *x, best_first);
+    for (uint32_t k = 0; k < m; k++) if (plays) give_ranked(o, x + m, rank_album(f, s, x[k].i, r->is, x + m)); else give_album(o, x[k].i, r->is);     /* there is room: each album has a song of its own */
+    m = 0;
+    for (uint32_t k = 0; k < e; k++) { const uint32_t p = r->own[k], g = get(f->album_of, p); if (g == LIB_NONE || !*album_name(f, g)) x[m++] = ranked(f, s, p); r->is[p] = 0; }
+    give_ranked(o, x, m);
+}
 static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int left, bool *done)
 {
     finder_t *f = o->f;
@@ -1534,7 +1572,12 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
     *done = false;
     if (!two && !(left == 1 && (by[0] == FK_ALBUM || by[0] == FK_ARTIST))) return true;
     if (by[0] == FK_ARTIST && !two && o->whole) return true;
-    for (int i = 0; i < n; i++) if (FIND_ORDERS(t[i].kind) || (t[i].text && (similar(t[i].kind) || t[i].kind == FK_ALBUM))) return true;
+    bool order = false, played = false;                      /* the songs come in an order of their own; an album keeps its own, but not when what is played most comes first */
+    for (int i = 0; i < n; i++) {
+        if (t[i].text && (similar(t[i].kind) || t[i].kind == FK_ALBUM)) return true;
+        order |= FIND_ORDERS(t[i].kind);
+        played |= t[i].kind == FK_PLAYS;
+    }
     set_t s;
     if (!through(f, t, n, &s)) return false;
     uint32_t m = 0;
@@ -1542,6 +1585,8 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
     find_head_t *h = NULL;
     bool ok = true;
     if (s.scored) { set_drop(&s); return true; }
+    sort_t *x = order ? malloc((f->n + 1) * sizeof *x) : NULL;
+    if (order && !x) { set_drop(&s); return false; }
     *done = true;
     if (by[0] == FK_ALBUM) {
         h = crowds(f, t, n, FK_ALBUM, &s, &m);
@@ -1551,9 +1596,12 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
             for (uint32_t g = no_album(v) ? LIB_NONE : album_first(f, v); g != LIB_NONE; g = album_next(f, g, v)) {
                 bool some = false;
                 for (uint32_t k = 0; !some && k < f->album[g].count; k++) some = s.in[get(f->on_album, f->album[g].first + k)];
-                if (some) give_album(o, g, s.in);
+                if (some && played) give_ranked(o, x, rank_album(f, &s, g, s.in, x));
+                else if (some) give_album(o, g, s.in);
             }
-            if (no_album(v)) for (uint32_t p = 0; p < f->n; p++) if (s.in[p] && !*library_text(get(f->id, p), LIB_ALBUM)) give(o, p);
+            uint32_t e = 0;
+            if (no_album(v)) for (uint32_t p = 0; p < f->n; p++) if (s.in[p] && !*library_text(get(f->id, p), LIB_ALBUM)) { if (order) x[e++] = ranked(f, &s, p); else give(o, p); }
+            if (e) give_ranked(o, x, e);
         }
     } else {
         h = crowds(f, t, n, FK_ARTIST, &s, &m);
@@ -1567,6 +1615,9 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
             for (uint32_t k = 0; k < c; k++) if (s.in[r.list[k]]) { r.is[r.list[k]] = 1; r.own[e++] = r.list[k]; }
             for (uint32_t k = 0; k < lines; k++) for (uint32_t q = 0; q < f->artist[line[k]].count; q++) { const uint32_t p = f->artist[line[k]].first + q; if (s.in[p] && !r.is[p]) { r.is[p] = 1; r.own[e++] = p; } }
             for (uint32_t k = 0; k < e; k++) r.is[r.own[k]] = 0;
+            if (i % 64 == 63 && !on(f)) ok = false;
+            if (order && two) { give_by_album(o, &s, played, &r, e, x); continue; }
+            if (order) { for (uint32_t k = 0; k < e; k++) x[k] = ranked(f, &s, r.own[k]); give_ranked(o, x, e); continue; }
             qsort(r.own, e, sizeof *r.own, by_number);
             if (!two) { for (uint32_t k = 0; k < e; k++) give(o, r.own[k]); continue; }
             uint32_t a = 0;                                  /* its albums, in their order, and then what is of none */
@@ -1574,11 +1625,11 @@ static bool many(order_t *o, find_term_t *t, int n, const find_kind_t *by, int l
             qsort(r.list, a, sizeof *r.list, by_number);
             for (uint32_t k = 0; k < a; k++) if (!k || r.list[k] != r.list[k - 1]) give_album(o, r.list[k], s.in);
             for (uint32_t k = 0; k < e; k++) { const uint32_t g = get(f->album_of, r.own[k]); if (g == LIB_NONE || !*album_name(f, g)) give(o, r.own[k]); }
-            if (i % 64 == 63 && !on(f)) ok = false;
         }
         free(r.is); free(r.list); free(r.own);
     }
     finder_heads_free(h, m);
+    free(x);
     set_drop(&s);
     return ok;
 }

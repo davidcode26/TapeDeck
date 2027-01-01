@@ -101,7 +101,7 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 17. **The volume slider moves the phone's**, too, while a phone is recorded. On the board, not yet tried with a phone.
 18. **Restarts between two songs** traced to a fault in the C library, and mended (details below).
 19. **WMA files**, with a decoder made from FFmpeg's (`components/wma`). On the Mac it plays real songs without errors; its load on the chip isn't measured, and it hasn't been heard on the board.
-20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. The first try on the board, on 2027-01-01, crashed; the cause is found (details below), but no update has gone through yet.
+20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. The first try on the board, on 2027-01-01, crashed (details below); with that mended, an update went through the same day.
 
 All of it is committed on `main`. The memory check that found the restarts' cause was never committed, and is taken out of the source again since 2026-12-31; the firmware on the board has it until the next flash.
 
@@ -127,7 +127,7 @@ More went the same day, to make a small deck of it. These are also names in `src
 | `TD_FEW_SETTINGS` | All settings but the Tape Deck group, Wi-Fi, the clock and the time zone. What is played is always written down. The music server page and the list of phones and speakers |
 | `TD_NO_DLNA` | Finding and asking DLNA servers in the house |
 | `TD_NO_USB_SOUND` | USB microphones and USB speakers |
-| `TD_NO_UPDATE` | New firmware from GitHub, which is https. Not set on the Function-CoreBoard-1 any more since 2026-12-31: Settings, *ABOUT*, *CHECK FOR UPDATE*. The first try crashed, see below |
+| `TD_NO_UPDATE` | New firmware from GitHub, which is https. Not set on the Function-CoreBoard-1 any more since 2026-12-31: Settings, *ABOUT*, *CHECK FOR UPDATE*. Works since 2027-01-01 |
 | `TD_NO_BOOT_SCREEN` | The greeting while it starts |
 
 All seven of the first table made the firmware about 250 KB smaller (5.18 MB to 4.93 MB); in fixed variables that is about 0.4 KB of internal memory and 4 KB of PSRAM, so the gain is in what they no longer take while running. With the radio back the firmware is 5.08 MB.
@@ -203,6 +203,7 @@ Now, with 1,361 songs and the radio: 10 MB free after the start, 8.4 MB while a 
 - FatFs is built with file locking (`CONFIG_FATFS_FS_LOCK`): a file open for writing cannot be opened a second time. The workbench kept `slices.bin` open for writing, so the ear could never open it and reported that no song had a print. Both now open it only for a moment.
 - The stick sometimes does not answer after the board restarts, and sometimes stops under a lot of writing. Why is not known.
 - What the deck does about it (`src/board/usb_stick.c`): a request without an answer is followed by the USB storage standard's own reset, and asked again, up to three times. If that doesn't help, the port is switched off and on (`usb_stick_again()`, console command `stick`), which brings back a stick that is merely confused in about 2 s. One that has truly hung still has to be pulled out. `/mem` counts how often it happened.
+- Before a planned restart (an update, a stick put in) `stick_close` waits until nobody is at the file system, keeps everybody away from it, and switches the port off half a second before. Until 2027-01-01 nothing waited: after an update the stick had hung, maybe cut off in a transfer. A crash, a power cut and flashing over the cable still cut it off.
 - One transfer may be 128 KB less a byte at most. A cover of 150 KB in one piece was refused, and the stick said nothing more until it was pulled. Reads and writes now go in pieces of 64 KB.
 - One suspect is the stick browning out: the socket's 5 V is limited to 0.5 A, and the test stick is a 128 GB one. Not shown yet. A powered hub or a smaller stick would tell.
 - The firmware cannot cut the stick's power as the board is built. The socket's 5 V goes through a TPS2051C switch (U5) whose enable pin is tied to 5 V through R25; the net `VBUS_EN` goes to no pin of the chip. A wire from the unfitted R29's pad on that net to a transistor driven by a spare GPIO would add the control.
@@ -360,7 +361,7 @@ On 2027-01-01 the first update from GitHub on the board ended in a restart (`Loa
 - **How it was found.** A test firmware wrote the slot that wasn't running, sector by sector, while tasks read constants and the Mac kept asking for the web page's pictures. So busy, the board crashed within seconds; idle, it hardly ever did.
 - **Cause.** The chip lets a core wait for a read for 65535 ticks; then the read counts as failed (`HP_SYSTEM_CORE_IBUS_TIMEOUT_CONF_REG` and the one for `DBUS`, on after a reset; ESP-IDF 6.1.1 doesn't touch them). With `CONFIG_SPI_FLASH_AUTO_SUSPEND` the flash is erased and written while the firmware goes on reading it, and some reads wait longer than that. It hit reads of the PSRAM as well as of the flash.
 - **Fix.** `wait_for_reads` in `src/main.c` switches the limit off as the first thing at the start. A core that waits for ever is left to the watchdog. Only for builds with that setting, so only the Function-CoreBoard-1: the others stop all reads while they write.
-- **Numbers.** Under that load, writing 64 KB at a time: with the limit 9 of 30 runs crashed, without it none of 61, nor did 4 MB in one go; all that was written and read was right. A real update from GitHub hasn't been done with it yet.
+- **Numbers.** Under that load, writing 64 KB at a time: with the limit 9 of 30 runs crashed, without it none of 61, nor did 4 MB in one go; all that was written and read was right. The same day a real update from GitHub went through: fetched, written and started in about a minute.
 - **Not the cause.** Giving the flash more time to pause, or asking it whether it has: both seemed to help, and then the second crashed too. A fixed processor speed: crashed as well. Writing with all reads stopped locks this build up, as its interrupt code is in the flash.
 
 ### Stutter while scrolling: found and fixed

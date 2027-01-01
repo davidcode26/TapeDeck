@@ -385,6 +385,34 @@ int main(void)
         else CHECK(!s_vu_aac && s_nsaved == 2 && s_saved[0].duration_ms == 12800 && s_saved[1].duration_ms == 12800 && s_saved[1].heard_ms + 1 >= 12800);
         s_nsaved = s_ndisc = 0;
     }
+    /* a phone's songs get the first free number of their album, whatever number the phone says; what was skipped takes none */
+    for (int sbc = 0; sbc < 2; sbc++) {
+        const td_codec_info_t c = { .codec = sbc ? TD_CODEC_SBC : TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };
+        uint8_t au[8] = { 2 };
+        char gap[400] = "";
+        s_set.keep_partial_tracks = true; s_phone = true; recorder_set_input_codec(&c);
+        for (int round = 0; round < 2; round++) {
+            s_nsaved = s_ndisc = 0;
+            CHECK(recorder_start(REC_IN_PHONE, NULL, false) == 0);
+            static const char *const SONG[2][4] = { { "One", "Skipped", "Two", "Three" }, { "Two again", "Four", NULL, NULL } };
+            for (int k = 0; k < 4 && SONG[round][k]; k++) {
+                td_track_meta_t m = { .track_no = (uint16_t)(40 + k) };
+                strcpy(m.title, SONG[round][k]); strcpy(m.artist, "Numbers"); strcpy(m.album, sbc ? "By Opus" : "By AAC");
+                if (k) recorder_mark_track_boundary();
+                recorder_push_meta(&m);
+                for (int i = 0; i < (k == 1 && !round ? 100 : 600); i++) { recorder_push_encoded(au, 8, 1, 0); usleep(300); }
+            }
+            recorder_stop();
+            static const char *const FILE_OF[2][3] = { { "/01 One.", "/02 Two.", "/03 Three." }, { "/02 Two again.", "/04 Four.", NULL } };
+            CHECK(s_nsaved == 3 - round && s_ndisc == !round);
+            for (int k = 0; k < s_nsaved; k++) {
+                if (!strstr(s_saved[k].path, FILE_OF[round][k])) fprintf(stderr, "%s\n", s_saved[k].path);
+                CHECK(strstr(s_saved[k].path, FILE_OF[round][k]) && media_probe(s_saved[k].path, &mi) == 0 && mi.track_no == atoi(FILE_OF[round][k] + 1));
+            }
+            if (!round) { strcpy(gap, s_saved[1].path); CHECK(remove(gap) == 0); }          /* and the number of one that was deleted is free again */
+        }
+        s_phone = false; s_set.keep_partial_tracks = false; s_nsaved = s_ndisc = 0;
+    }
     /* how much of a phone's song was heard: what came while the monitor was on */
     for (int kind = 0; kind < 3; kind++) {
         const td_codec_info_t c = { .codec = TD_CODEC_AAC, .sample_rate = 48000, .channels = 2, .bits_per_sample = 16 };

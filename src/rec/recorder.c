@@ -84,6 +84,7 @@ typedef struct {
     uint8_t        *art;
     size_t          art_len;
     bool            partial;
+    uint16_t        no;             /* on its album, once it is done (free_spot) */
     uint64_t        hash;
     /* .m4a */
     m4a_writer_t   *mw;
@@ -438,21 +439,35 @@ static uint32_t heard_ms(const track_t *t, uint32_t dur)
     return ms < dur ? (uint32_t)ms : dur;
 }
 
-/* Moves a finished file into Library/Recorded/<Artist>/<Album>/, keeps the biggest cover
- * seen as cover.jpg, appends it to the current tape's playlist and announces it.
- * Neither the name nor the tags get a track number: what a phone says over Bluetooth is the song's place in what it plays, not on its album. */
-static void file_into_library(const char *tmp, const char *ext, const names_t *n,
-                              const uint8_t *art, size_t art_len, uint32_t dur_ms, uint32_t heard_ms, bool partial)
+static void album_dir(char *out, size_t cap, const names_t *n)
 {
-    char artist[RF_NAME_MAX + 1], album[RF_NAME_MAX + 1], title[RF_NAME_MAX + 1];
+    char artist[RF_NAME_MAX + 1], album[RF_NAME_MAX + 1];
     rf_sanitize(artist, sizeof artist, n->artist, "Unknown Artist");
     rf_sanitize(album, sizeof album, n->album, "Unknown Album");
+    snprintf(out, cap, "%s/%s/%s", TD_SAVE_DIR, artist, album);
+}
+/* The number a phone's song gets: the first one that no recorded song of its album has, so what was skipped or deleted is filled again.
+ * What the phone says over Bluetooth is no use: that is the song's place in what it plays. */
+static uint16_t free_spot(const names_t *n)
+{
+    char dir[384];
+    album_dir(dir, sizeof dir, n);
+    return (uint16_t)rf_free_number(dir);
+}
+
+/* Moves a finished file into Library/Recorded/<Artist>/<Album>/, keeps the biggest cover
+ * seen as cover.jpg, appends it to the current tape's playlist and announces it. no: on its album, 0: none */
+static void file_into_library(const char *tmp, const char *ext, const names_t *n, unsigned no,
+                              const uint8_t *art, size_t art_len, uint32_t dur_ms, uint32_t heard_ms, bool partial)
+{
+    char title[RF_NAME_MAX + 1];
     rf_sanitize(title, sizeof title, n->title, "Untitled");
 
     static char dir[384], dest[384], extra[384];   /* only the rec task / init get here */
-    snprintf(dir, sizeof dir, "%s/%s/%s", TD_SAVE_DIR, artist, album);
-    char stem[RF_NAME_MAX + 8];
-    snprintf(stem, sizeof stem, "%s", title);
+    album_dir(dir, sizeof dir, n);
+    char stem[RF_NAME_MAX + 16];
+    if (no) snprintf(stem, sizeof stem, "%02u %s", no, title);
+    else snprintf(stem, sizeof stem, "%s", title);
 
     bool filed = rf_mkdirs(dir) == 0 && rf_unique_path(dest, sizeof dest, dir, stem, ext) == 0 && rename(tmp, dest) == 0;
     if (!filed && rf_exists(tmp)) {                /* a name the card won't take: a plain one, the tags have the real one */
@@ -590,6 +605,7 @@ static void m4a_finish(track_t *t, const names_t *n)
         announce_discard(t, n, dur);
         return;
     }
+    if (!s_radio) t->no = free_spot(n);
     char comment[160], id[20], when[24], from[64];
     get_source(from);
     snprintf(comment, sizeof comment, "Recorded by Tape Deck%s%s · AAC %" PRIu32 " kbps", from[0] ? " from " : "", from,
@@ -599,10 +615,10 @@ static void m4a_finish(track_t *t, const names_t *n)
     rec_tags_t tags = {
         .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
         .comment = comment, .source = from, .from = from_word(), .url = s_radio ? s_url : NULL, .encoder = FW_NAME, .track_id = id, .recorded = when,
-        .partial = t->partial, .cover_jpeg = t->art, .cover_len = t->art_len,
+        .track_no = t->no, .partial = t->partial, .cover_jpeg = t->art, .cover_len = t->art_len,
     };
     if (m4a_close(t->mw, &tags) == 0) {
-        file_into_library(t->tmp, "m4a", n, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
+        file_into_library(t->tmp, "m4a", n, t->no, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
     } else {
         ESP_LOGE(TAG, "finishing %s failed; journal kept for recovery", t->tmp);
         card_failed(false);
@@ -621,7 +637,7 @@ static void opus_tags(const track_t *t, const names_t *n, rec_tags_t *g, char *c
     *g = (rec_tags_t){
         .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
         .comment = comment, .source = from, .from = from_word(), .encoder = FW_NAME, .track_id = id, .recorded = when,
-        .partial = t->partial,
+        .track_no = t->no, .partial = t->partial,
         .cover_jpeg = with_art ? t->art : NULL, .cover_len = with_art ? t->art_len : 0,
     };
 }
@@ -811,6 +827,7 @@ static void opus_finish(track_t *t, const names_t *n)
     opus_encode_frame(t);
     if (!t->ow && (s_sd_failed || !opus_file_open(t))) return;
 
+    if (!is_mic() && !s_radio) t->no = free_spot(n);
     rec_tags_t g;
     char comment[160], id[20], when[24], from[64];
     opus_tags(t, n, &g, comment, sizeof comment, id, when, from, true);
@@ -821,7 +838,7 @@ static void opus_finish(track_t *t, const names_t *n)
     }
     bool fit = false;
     if (oo_close(t->ow, &g, t->real_samples, &fit) == 0) {
-        file_into_library(t->tmp, "opus", n, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
+        file_into_library(t->tmp, "opus", n, t->no, t->art, t->art_len, dur, heard_ms(t, dur), t->partial);
     } else {
         ESP_LOGE(TAG, "finishing %s failed; will be repaired on next boot", t->tmp);
         card_failed(false);
@@ -875,7 +892,7 @@ static void wav_finish(track_t *t, const names_t *n)
     rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre,
                      .comment = comment, .source = from, .from = from_word(), .encoder = FW_NAME, .recorded = when };
     const bool flac = t->fw != NULL;
-    if ((flac ? flac_close(t->fw, &g) : wav_close(t->ww, &g)) == 0) file_into_library(t->tmp, flac ? "flac" : "wav", n, NULL, 0, dur, 0, false);
+    if ((flac ? flac_close(t->fw, &g) : wav_close(t->ww, &g)) == 0) file_into_library(t->tmp, flac ? "flac" : "wav", n, 0, NULL, 0, dur, 0, false);
     else wav_fail();                              /* repaired at the next start */
 }
 
@@ -919,7 +936,7 @@ static void mp3_finish(track_t *t, const names_t *n)
     now_iso(when, sizeof when);
     const rec_tags_t g = { .title = n->title, .artist = n->artist, .album = n->album, .genre = t->meta.genre, .comment = comment, .source = s_station, .from = from_word(),
                            .url = s_url, .encoder = FW_NAME, .track_id = id, .recorded = when, .partial = t->partial };
-    if (mp3w_close(t->pw, &g) == 0) file_into_library(t->tmp, "mp3", n, NULL, 0, dur, heard_ms(t, dur), t->partial);
+    if (mp3w_close(t->pw, &g) == 0) file_into_library(t->tmp, "mp3", n, 0, NULL, 0, dur, heard_ms(t, dur), t->partial);
     else wav_fail();                              /* repaired at the next start */
 }
 
@@ -1264,10 +1281,12 @@ static void recover_pending(void)
         if (tr.tape_no) s_tape_no = tr.tape_no;
         make_names(&tr.meta, &n);
         uint32_t dur = 0;
+        const bool phone = !tr.url[0] && !wav && !flac && !mp3 && strcmp(tr.meta.genre, "Field Recording");
+        const unsigned no = phone ? free_spot(&n) : 0;
         rec_tags_t tags = { .title = n.title, .artist = n.artist, .album = n.album, .genre = tr.meta.genre,
                             .encoder = FW_NAME, .comment = "Recovered after power loss", .source = tr.source, .url = tr.url,
                             .from = media_from_word(tr.url[0] ? FROM_RADIO : wav || flac || !strcmp(tr.meta.genre, "Field Recording") ? FROM_LIVE : FROM_BLUETOOTH),
-                            .partial = true };
+                            .track_no = (uint16_t)no, .partial = true };
         int rc;
         if (opus) {
             rc = oo_recover(path, &tags, &dur);
@@ -1286,7 +1305,7 @@ static void recover_pending(void)
             continue;
         }
         ESP_LOGI(TAG, "recovered %s (%" PRIu32 " s)", path, dur / 1000);
-        file_into_library(path, opus ? "opus" : wav ? "wav" : flac ? "flac" : mp3 ? "mp3" : "m4a", &n, NULL, 0, dur, 0, true);
+        file_into_library(path, opus ? "opus" : wav ? "wav" : flac ? "flac" : mp3 ? "mp3" : "m4a", &n, no, NULL, 0, dur, 0, true);
         if (!rf_exists(path)) remove_tag_sidecar(path);
     }
     heap_caps_free(names);

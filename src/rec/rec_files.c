@@ -83,6 +83,21 @@ int rf_unique_path(char *out, size_t cap, const char *dir, const char *stem, con
     return -1;
 }
 
+unsigned rf_free_number(const char *dir)
+{
+    uint8_t had[125] = { 1 };                                /* a bit for each up to 999; there is no 0 */
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        unsigned no = 0;
+        int k = 0;
+        for (; k < 4 && e->d_name[k] >= '0' && e->d_name[k] <= '9'; k++) no = no * 10 + (unsigned)(e->d_name[k] - '0');
+        if ((k == 2 || k == 3) && e->d_name[k] == ' ') had[no / 8] |= (uint8_t)(1u << no % 8);
+    }
+    if (d) closedir(d);
+    for (unsigned no = 1; no < 1000; no++) if (!(had[no / 8] >> no % 8 & 1)) return no;
+    return 0;
+}
+
 int rf_write_file(const char *path, const void *data, size_t len)
 {
     FILE *f = fopen(path, "wb");

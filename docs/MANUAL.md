@@ -73,6 +73,10 @@ Files land in `/TapeDeck/Library/Recorded/<Artist>/<Album>/` with `cover.jpg` (t
 up to 1000 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
 options → Bluetooth audio codec picks AAC or SBC.
 
+A song from a phone gets the first number that no recorded song of its album has, from 1 on: `01 Title`, `02 Title`. A song that is skipped
+takes no number, and a gap, after one was deleted, is filled by the next song. The number the phone sends isn't used: it is the place in
+its playlist.
+
 ## Record with the microphones
 
 1. Pick **Microphones** from the left list in the top bar, then press **REC**. The meter

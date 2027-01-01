@@ -499,7 +499,7 @@ static void set_art(artwork_t *a)               /* takes ownership */
 static bool placed(const lv_obj_t *s, int *x, int *y)
 {
     const struct { const lv_obj_t *s; int x, y; } at[] = {
-#ifdef TD_STORE                             /* only the library and, left of it, the settings */
+#if defined(TD_STORE) || defined(TD_NO_DECK) /* only the library and, left of it, the settings */
         { u.scr_find, 0, 0 },
 #else
         { u.scr_deck, 0, 0 }, { u.scr_case, 0, -1 }, { u.scr_find, 0, 1 }, { u.scr_history, 1, 0 },
@@ -1289,6 +1289,7 @@ esp_err_t ui_init(void)
     u.song_id = LIB_NONE;
     board_display_turn(true);
     ui_glide_start(lv_indev_get_next(NULL));
+    lv_obj_set_style_bg_color(lv_layer_bottom(), C_FACE, 0);      /* LVGL's own is white: seen where no screen is, while two of them go across a corner */
     boot_screen();
     u.scr_case = ui_case_create(case_away, case_song, case_volume, case_pause);
     build_deck();

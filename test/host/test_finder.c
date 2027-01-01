@@ -100,6 +100,21 @@ static int s_left; static bool few(void *c) { (void)c; return s_left-- > 0; }
 static find_term_t term(int kind, const char *text) { return (find_term_t){ (uint8_t)kind, false, (char *)(uintptr_t)text }; }
 static uint32_t of_kind(const uint32_t *id, uint32_t n, int tag) { uint32_t m = 0; for (uint32_t i = 0; i < n; i++) m += like((int)(id[i] & ~FIND_OUT) - FIRST) == tag; return m; }
 
+/* what plays, each heading asked for by itself: finder_order answers the same out of one search */
+static uint32_t slowly(finder_t *f, find_term_t *t, int n, const int *by, int left, bool whole, uint8_t *had, uint32_t *out, uint32_t at)
+{
+    uint32_t m;
+    if (left) {
+        find_head_t *h = finder_heads(f, t, n, (find_kind_t)*by, &m); OK(h);
+        for (uint32_t i = 0; i < m; i++) { t[n] = h[i].term; at = slowly(f, t, n + 1, by + 1, left - 1, whole, had, out, at); }
+        finder_heads_free(h, m);
+        return at;
+    }
+    uint32_t *id = finder_songs(f, t, n, &m); OK(id);
+    for (uint32_t i = 0; i < m; i++) { const uint32_t k = (id[i] & ~FIND_OUT) - FIRST; if ((id[i] & FIND_OUT && !whole) || had[k]) continue; had[k] = 1; out[at++] = k + FIRST; }
+    free(id);
+    return at;
+}
 static _Atomic bool s_opened;
 static void *opens(void *root) { finder_t *f = finder_open(root); s_opened = true; return f; }
 int main(int argc, char **argv)
@@ -262,6 +277,21 @@ int main(int argc, char **argv)
     t[0] = term(FK_FORMAT, "FLAC"); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, true, &n); OK(id && n == N / 4); for (uint32_t i = 0; i < n; i++) OK((id[i] - FIRST) % 4 == 0); free(id);
     t[1] = term(FK_ARTIST, NULL); t[2] = term(FK_ALBUM, NULL); id = finder_order(f, t, 3, true, &n); OK(id && n == N / 4); free(id); id = finder_order(f, t, 3, false, &n); OK(id && n == N - 7); free(id);
     t[0] = term(FK_MOOD, NULL); t[1] = term(FK_ALBUM, NULL); id = finder_order(f, t, 2, false, &n); OK(id && n == N); { static uint8_t had[N]; for (uint32_t i = 0; i < n; i++) OK(!had[id[i] - FIRST]++); } free(id);
+
+    /* newest or most played first, divided by album, artist or both: the same songs in the same order as heading by heading */
+    for (int c = 0; c < 36; c++) {
+        static const int BY[3][2] = { { FK_ALBUM }, { FK_ARTIST }, { FK_ARTIST, FK_ALBUM } };
+        static uint8_t had[N]; static uint32_t want[N];
+        const int how = c % 3, parts = how == 2 ? 2 : 1, first = c / 3 % 3; const bool flac = c / 9 % 2, only = c / 18;
+        find_term_t a[8]; int k = 0;
+        if (first != 1) a[k++] = term(FK_ADDED, NULL);
+        if (first != 0) a[k++] = term(FK_PLAYS, NULL);
+        if (flac) a[k++] = term(FK_FORMAT, "FLAC");
+        memset(had, 0, sizeof had);
+        const uint32_t m = slowly(f, a, k, BY[how], parts, !only && how != 1, had, want, 0);
+        for (int i = 0; i < parts; i++) a[k + i] = term(BY[how][i], NULL);
+        id = finder_order(f, a, k + parts, only, &n); OK(id && n && n == m && !memcmp(id, want, n * sizeof *id)); free(id);
+    }
 
     /* ---- folders, a layer at a time: each song is in one of them, or loose beside them */
     { find_head_t *a = finder_heads(f, NULL, 0, FK_PATH, &n), *b, *c; uint32_t bn, cn; OK(a && n == 1 && !strcmp(a[0].term.text, "\x1dsdcard") && a[0].songs == N && finder_finer(&a[0].term));
