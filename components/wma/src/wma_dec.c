@@ -246,6 +246,9 @@ struct wma {
     float wave[WAVE + WAVE / 4];
     uint8_t *last;                           /* the frame that goes on in the next block; last_len bytes, the first last_bitoffset bits aren't its */
     int last_bitoffset, last_len;
+    const uint8_t *block;                    /* the caller's, while frames of it are left */
+    int left;
+    bool lost, bad, hole;                    /* the rest of it can't be read; something in it couldn't; the frame that goes on in the next one is lost */
     float *noise_table;                      /* these two only where they are used */
     int noise_index;
     float noise_mult;
@@ -436,7 +439,8 @@ void wma_close(wma_t *s)
 
 void wma_reset(wma_t *s)
 {
-    s->last_bitoffset = s->last_len = 0;
+    s->last_bitoffset = s->last_len = s->left = 0;
+    s->hole = false;
     /* Without the reservoir only the very first block says all three lengths. Behind a jump: most likely they are long ones */
     s->reset_block_lengths = s->use_bit_reservoir;
     s->next_block_len_bits = s->block_len_bits = s->frame_len_bits;
@@ -739,48 +743,78 @@ static void quiet(wma_t *s, int frames, wma_out_t out, void *ctx)
     }
 }
 
-int wma_run(wma_t *s, const uint8_t *buf, size_t size, wma_out_t out, void *ctx)
+/* All of its frames are out: what is behind them begins the next one */
+static int block_end(wma_t *s)
 {
+    if (!s->lost) {
+        s->last_bitoffset = (int)(s->gb.at & 7);
+        s->last_len = s->align - (int)(s->gb.at >> 3);
+        memcpy(s->last, s->block + (s->gb.at >> 3), (size_t)s->last_len);
+    }
+    s->hole = s->lost;
+    return s->bad ? -1 : 0;
+}
+int wma_next(wma_t *s, wma_out_t out, void *ctx)
+{
+    if (!s->left) return 0;
+    s->left--;
+    if (s->lost) quiet(s, 1, out, ctx);
+    else if (!decode_frame(s, out, ctx)) { s->last_len = 0; s->lost = s->bad = true; }
+    return s->left ? 1 : block_end(s);
+}
+int wma_begin(wma_t *s, const uint8_t *buf, size_t size, wma_out_t out, void *ctx)
+{
+    s->left = 0;
+    s->bad = s->lost = false;
     if ((int)size < s->align) return -1;
     const int len = s->align;
     if (!s->use_bit_reservoir) {                             /* single frame decode */
         bits_of(&s->gb, buf, (uint32_t)len * 8);
         return decode_frame(s, out, ctx) ? 0 : -1;
     }
-    int left = (buf[0] & 15) - (s->last_len <= 0);
+    const bool hole = s->hole;
+    if (hole && !(buf[0] & 15)) return 0;                    /* more of the lost one */
+    const int left = (buf[0] & 15) - (s->last_len <= 0 && !hole);
     if (left <= 0) {                                         /* all of it belongs to a frame that ends in a later one */
-        if (left < 0 || len < 2 || s->last_len + len - 1 > SUPER_MAX) { s->last_len = 0; return -1; }
+        if (left < 0 || len < 2 || s->last_len + len - 1 > SUPER_MAX) { s->hole = s->last_len > 0; s->last_len = 0; return -1; }
         memcpy(s->last + s->last_len, buf + 1, (size_t)len - 1);
         s->last_len += len - 1;
         return 0;
     }
+    s->block = buf;
+    s->left = left;
     bits_of(&s->gb, buf, (uint32_t)len * 8);
     skip(&s->gb, 8);
     const int bit_offset = (int)get(&s->gb, s->byte_offset_bits + 3), pos = 8 + s->byte_offset_bits + 3 + bit_offset;
-    bool good = true;
-    if (bit_offset > bits_left(&s->gb)) goto lost;
-    if (s->last_len > 0) {                                   /* this frame is stored in the last block and in the current one */
-        if (s->last_len + ((bit_offset + 7) >> 3) > SUPER_MAX) goto lost;
+    if (bit_offset > bits_left(&s->gb) || (s->last_len > 0 && s->last_len + ((bit_offset + 7) >> 3) > SUPER_MAX)) {
+        s->last_len = 0;
+        s->lost = s->bad = true;
+        return wma_next(s, out, ctx);
+    }
+    const bool joint = s->last_len > 0;
+    if (joint) {                                             /* this frame is stored in the last block and in the current one */
         uint8_t *q = s->last + s->last_len;
         int n = bit_offset;
         for (; n > 7; n -= 8) *q++ = (uint8_t)get(&s->gb, 8);
         if (n > 0) *q++ = (uint8_t)(get(&s->gb, n) << (8 - n));
         bits_of(&s->gb, s->last, (uint32_t)(s->last_len * 8 + bit_offset));
         skip(&s->gb, s->last_bitoffset);
-        good = decode_frame(s, out, ctx);
-        left--;
+        s->bad = !decode_frame(s, out, ctx);
+        s->left--;
+    } else if (hole) {                                       /* or its beginning was lost: silence, so that the time stays right */
+        quiet(s, 1, out, ctx);
+        s->left--;
     }
     bits_of(&s->gb, buf, (uint32_t)len * 8);
     skip(&s->gb, pos);
     s->reset_block_lengths = true;
-    for (; left > 0; left--) if (!decode_frame(s, out, ctx)) { left--; goto lost; }
-    /* the beginning of the next one */
-    s->last_bitoffset = (int)(s->gb.at & 7);
-    s->last_len = len - (int)(s->gb.at >> 3);
-    memcpy(s->last, buf + (s->gb.at >> 3), (size_t)s->last_len);
-    return good ? 0 : -1;
-lost:
-    s->last_len = 0;
-    quiet(s, left, out, ctx);
-    return -1;
+    if (!joint && !hole) return wma_next(s, out, ctx);
+    return s->left ? 1 : block_end(s);
 }
+int wma_run(wma_t *s, const uint8_t *buf, size_t size, wma_out_t out, void *ctx)
+{
+    int rc = wma_begin(s, buf, size, out, ctx);
+    while (rc > 0) rc = wma_next(s, out, ctx);
+    return rc;
+}
+bool wma_more(const wma_t *s) { return s->left > 0; }

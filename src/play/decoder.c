@@ -338,6 +338,13 @@ int decoder_run(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t giv
     return 0;
 }
 
+int decoder_begin(decoder_t *d, const uint8_t *data, size_t len, decoder_out_t give, void *ctx)
+{
+    return d->fmt == MF_WMA ? wma_begin(d->h, data, len, give, ctx) : decoder_run(d, data, len, give, ctx);      /* the others' frames are short */
+}
+bool decoder_more(const decoder_t *d) { return d->fmt == MF_WMA && wma_more(d->h); }
+int decoder_next(decoder_t *d, decoder_out_t give, void *ctx) { return wma_next(d->h, give, ctx); }
+
 #ifdef __ANDROID__
 bool and_aac_rest(void *h, esp_audio_dec_out_frame_t *out);         /* android/codecs.c */
 void decoder_rest(decoder_t *d, decoder_out_t give, void *ctx)

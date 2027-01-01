@@ -24,7 +24,7 @@ Tape Deck contains the decoder, in the apps as well as in the firmware. Whoever 
 
 ## How to use it
 
-`wma_open` gets the `WAVEFORMATEX` that is in the file, with the bytes behind it. Then `wma_run` gets block after block, each of `nBlockAlign` bytes, and calls back with samples. After a jump: `wma_reset`. Taking the blocks out of a file is somebody else's work, in Tape Deck that of [AudioFiles](../audiofiles/README.md).
+`wma_open` gets the `WAVEFORMATEX` that is in the file, with the bytes behind it. Then `wma_run` gets block after block, each of `nBlockAlign` bytes, and calls back with samples. A block may hold most of a second; `wma_begin` and `wma_next` give it one frame at a time instead, 2048 samples at most. After a jump: `wma_reset`. Taking the blocks out of a file is somebody else's work, in Tape Deck that of [AudioFiles](../audiofiles/README.md).
 
 On an ESP32 its memory, about 200 KB, comes from PSRAM. In ESP-IDF it is a component; anywhere else compile `src/wma_dec.c` with `-Iinclude`.
 

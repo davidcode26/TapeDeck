@@ -599,7 +599,10 @@ static void mix_tail(int16_t *b, size_t frames)
 
 static void fifo_put(int16_t *pcm, size_t frames)
 {
-    if (s_fifo_n + frames > s_fifo_cap) frames = s_fifo_cap - s_fifo_n;
+    if (s_fifo_n + frames > s_fifo_cap) {
+        ESP_LOGW(TAG, "%u ms of sound don't fit: left out", (unsigned)((s_fifo_n + frames - s_fifo_cap) * 1000 / s_out_rate));
+        frames = s_fifo_cap - s_fifo_n;
+    }
     if (s_fx) fx_process(s_fx, pcm, frames);
     cm_run(s_cm_out, pcm, frames, s_fifo + s_fifo_n * s_out_ch);
     if (s_mix_n && !s_swap) mix_tail(s_fifo + s_fifo_n * s_out_ch, frames);
@@ -873,6 +876,7 @@ static void net_info(const radio_info_t *i)
 
 static radio_got_t net_take(void)
 {
+    if (decoder_more(&s_dec)) { decoder_next(&s_dec, decoded, NULL); return RADIO_FRAME; }
     air_fmt_t f;
     radio_song_t none;
     size_t len;
@@ -902,7 +906,7 @@ static radio_got_t net_take(void)
         if (!other && s_cur.rate != f.rate) { s_cur.in_samples = (uint64_t)s_pos_ms * f.rate / 1000; s_cur.rate = f.rate; }      /* until now it was a guess */
         if (!decoder_open(&s_dec, &s_cur.mi)) ESP_LOGE(TAG, "no decoder for this song");
     }
-    if (decoder_run(&s_dec, s_frame, len, decoded, NULL) < 0) {
+    if (decoder_begin(&s_dec, s_frame, len, decoded, NULL) < 0) {
         ESP_LOGD(TAG, "bad frame");                           /* after a jump the first ones lack what was before them: they count */
         s_cur.skip -= s_cur.skip < f.samples ? s_cur.skip : f.samples;
     }
@@ -1061,12 +1065,14 @@ static bool pump(void)
     while (s_fifo_n < (s_swap ? s_out_rate * SPK_SWAP_MS / 1000 : s_enc_frame_samples)) {
         size_t len;
         uint32_t samples;
-        int rc = mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples);
-        if (rc == 1 && len <= FRAME_MAX) {
-            if (decoder_run(&s_dec, s_frame, len, decoded, NULL) < 0) {
+        const bool more = decoder_more(&s_dec);
+        int rc = more ? 1 : mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples);
+        if (more || (rc == 1 && len <= FRAME_MAX)) {
+            if (more) decoder_next(&s_dec, decoded, NULL);
+            else if (decoder_begin(&s_dec, s_frame, len, decoded, NULL) < 0) {
                 ESP_LOGD(TAG, "bad frame");
                 /* right after an MP3 seek the first frames lack their predecessors: they still count */
-                s_cur.skip -= s_cur.skip < samples ? s_cur.skip : samples;
+                if (s_cur.mi.fmt != MF_WMA) s_cur.skip -= s_cur.skip < samples ? s_cur.skip : samples;      /* its decoder gives silence for them */
             }
             if (s_cur.end && s_cur.in_samples >= s_cur.end) rc = 0;     /* trimmed to the end */
             else continue;
@@ -1175,8 +1181,9 @@ static void leave_song_as(bool soon)
     while (s_cur.r && !s_cur.pass && s_fifo_n < want) {
         size_t len;
         uint32_t samples;
-        if (mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples) != 1 || len > FRAME_MAX) break;
-        decoder_run(&s_dec, s_frame, len, decoded, NULL);
+        if (decoder_more(&s_dec)) decoder_next(&s_dec, decoded, NULL);
+        else if (mr_read(s_cur.r, s_frame, FRAME_MAX, &len, &samples) != 1 || len > FRAME_MAX) break;
+        else decoder_begin(&s_dec, s_frame, len, decoded, NULL);
         if (s_cur.end && s_cur.in_samples >= s_cur.end) break;
     }
     s_quiet = false;

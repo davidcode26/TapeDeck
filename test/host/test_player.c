@@ -27,19 +27,21 @@
 #define SOON(c) do { for (int i_ = 0; i_ < 3000 && !(c); i_++) usleep(1000); CHECK(c); } while (0)
 
 /* ---- songs ---- */
-enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPUS_B, SUNG, SONGS };          /* _A, _B: two short ones, for the join between two songs */
+enum { WAV, OPUS, MP3, AAC, SERVED, SCAPE, LENT, GONE, WAV_A, WAV_B, OPUS_A, OPUS_B, SUNG, BLOCKS, SONGS };          /* _A, _B: two short ones, for the join between two songs */
 #define SHORT_MS 2000
 /* LENT: another Tape Deck's; GONE: one that nobody gives out */
 static _Atomic bool s_two;                                            /* its two sides differ */
 #define LONG_MS 60000
 static char s_path[SONGS][300];
-static uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS, MF_OPUS };       /* SUNG: OPUS with the voice apart */
+static uint8_t k_fmt[SONGS] = { MF_WAV, MF_OPUS, MF_MP3, MF_M4A, MF_MP3, MF_SCAPE, MF_OPUS, MF_OPUS, MF_WAV, MF_WAV, MF_OPUS, MF_OPUS, MF_OPUS, MF_WMA };       /* SUNG: OPUS with the voice apart. BLOCKS: 370 ms in each, and only noise */
 static int16_t at_ms(double ms) { return ms < 0 ? 0 : (int16_t)(ms / 2); }
 
+#include "make_wma.h"
 static void make(const char *dir)
 {
-    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape", NULL, NULL, "wav", "wav", "opus", "opus", "opus" };
+    static const char *const ext[SONGS] = { "wav", "opus", "mp3", "m4a", "mp3", "scape", NULL, NULL, "wav", "wav", "opus", "opus", "opus", "wma" };
     for (int i = 0; i < SONGS; i++) snprintf(s_path[i], sizeof s_path[i], "%s/%d.%s", dir, i, ext[i]);
+    asf_per = 8; asf_make(s_path[BLOCKS], 4, false, (const uint8_t *)"\xFF\xD8\xFF\xD9", 4);
     FILE *t = fopen(s_path[SCAPE], "w"); CHECK(t && fputs("scene = surf\nlength = 60 s\nseed = 3\nfade = 0\n", t) >= 0 && !fclose(t));
     const wav_fmt_t f = { 48000, 2, 16, false };
     wav_writer_t *w = wav_open(s_path[WAV], &f); CHECK(w);
@@ -354,6 +356,30 @@ static void gapless(uint32_t a, uint32_t b, const char *what)
     for (size_t i = j + all; i < s_n; i++) CHECK(!s_out[i]);  /* and nothing but silence behind the second */
     pthread_mutex_unlock(&s_m);
 }
+/* A block of WMA is far longer than what the player asks for at once. All of it is heard: as long as the file says, and then the next song */
+static void wma_whole(void)
+{
+    media_info_t mi;
+    mr_close(mr_open(s_path[BLOCKS], &mi)); s_skip = 0;
+    CHECK(mi.duration_ms > 110000);
+    const uint32_t from = mi.duration_ms - 6000;      /* the player takes none nearer to the end than 5000 */
+    uint32_t *ids = malloc(2 * sizeof *ids);
+    ids[0] = BLOCKS; ids[1] = WAV_A;
+    forget();
+    s_two = true;
+    s_song = LIB_NONE; s_ended = 0;
+    CHECK(player_play_list_at(ids, 2, LIB_NONE, false, from) == ESP_OK);
+    for (int i = 0; i < 20000 && !s_ended; i++) usleep(1000);
+    CHECK(s_ended == 1);
+    SOON(s_state == TD_PLAY_STOPPED);
+    usleep(200000);
+    pthread_mutex_lock(&s_m);
+    const int ms = (int)(s_n / 48) - 6000 - SHORT_MS;
+    pthread_mutex_unlock(&s_m);
+    printf("  WMA in long blocks: %d ms more than it should be\n", ms);
+    s_two = false;
+    CHECK(ms > -60 && ms < 60);
+}
 static void forget(void) { pthread_mutex_lock(&s_m); s_n = 0; pthread_mutex_unlock(&s_m); }
 static bool enough(size_t n) { pthread_mutex_lock(&s_m); const bool b = s_n > n; pthread_mutex_unlock(&s_m); return b; }
 static int now_sound(void) { int v = 0; pthread_mutex_lock(&s_m); if (s_n > 400) v = s_out[s_n - 400]; pthread_mutex_unlock(&s_m); return v; }
@@ -568,6 +594,7 @@ int main(int argc, char **argv)
     gapless(WAV_A, WAV_B, "WAV to WAV");
     gapless(OPUS_A, OPUS_B, "Opus to Opus");
     gapless(WAV_A, OPUS_B, "WAV to Opus");
+    wma_whole();
     puts("  gapless ok");
     voices(OPUS, WAV, true, "a song with a karaoke copy");
     voices(WAV, OPUS, false, "one without");

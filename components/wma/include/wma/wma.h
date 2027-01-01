@@ -29,6 +29,11 @@ int    wma_frame_len(const uint8_t *fmt);                    /* samples that alw
 int    wma_block_frames(const uint8_t *fmt, const uint8_t *block, size_t len, bool first);
 /* One block of nBlockAlign bytes. -1: damaged; what couldn't be read is silent, so that the time stays right */
 int    wma_run(wma_t *w, const uint8_t *block, size_t len, wma_out_t out, void *ctx);
+/* The same, one frame at a time, where there is no room for a whole block's: that may be most of a second. 1: there are more of them in this
+ * block, which has to stay as it is until wma_next has given them. 0 and -1: that was the last one */
+int    wma_begin(wma_t *w, const uint8_t *block, size_t len, wma_out_t out, void *ctx);
+int    wma_next(wma_t *w, wma_out_t out, void *ctx);
+bool   wma_more(const wma_t *w);
 void   wma_reset(wma_t *w);                                  /* after a jump */
 void   wma_close(wma_t *w);
 

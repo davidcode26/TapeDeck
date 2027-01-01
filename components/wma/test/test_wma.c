@@ -262,7 +262,11 @@ int main(void)
         CHECK(w);
         s_n = 0;
         size_t said = 0;
-        for (int i = 0; i < n; i++) { said += (size_t)wma_block_frames(fmt, b + (size_t)i * a, a, !i) * len; CHECK(wma_run(w, b + (size_t)i * a, a, take, NULL) == 0 && s_n == said); }
+        for (int i = 0; i < n; i++) { said += (size_t)wma_block_frames(fmt, b + (size_t)i * a, a, !i) * len; 
+            int rc; size_t had = s_n;                         /* one frame at a time */
+            for (rc = wma_begin(w, b + (size_t)i * a, a, take, NULL); rc > 0; had = s_n, rc = wma_next(w, take, NULL)) CHECK(s_n == had + len && wma_more(w));
+            CHECK(rc == 0 && s_n <= had + len && !wma_more(w) && s_n == said);
+        }
         CHECK(s_n == FRAMES * len);
         const double db = clean(len, (FRAMES - 1) * len, 0);
         printf("version %d, %d x %d Hz, %d kbit/s, flags %x: %d blocks, %.0f dB\n", P.version, P.channels, P.rate, P.bytes / 125, P.flags, n, db);
