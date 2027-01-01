@@ -20,6 +20,7 @@ typedef struct {
     int16_t *mix;                           /* all channels together; kept like pcm */
     size_t   mix_cap;
     uint8_t *pkt;
+    bool     rush;                          /* set before decoder_open: a song is gone through, not played. What comes may be late; decoder_rest gives the end */
     bool     stems;                         /* the second stream is the voice: it is mixed in, as loud as decoder_hush says */
     float    hush, hushed;                  /* how much of it stays away, and so far: 0, all of it is heard */
     pconv_t *conv;                          /* ALAC: 24 bits to 16, 96 kHz to 48 */

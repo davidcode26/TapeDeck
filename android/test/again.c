@@ -37,7 +37,7 @@ static void one_of_them(void *arg)
         char path[LIB_PATH_MAX];
         songparts_t *s = NULL;
         size_t size;
-        if (!*library_path(s_again[i].id, path) || render_sound(path, &s, on_and_on, NULL) != RN_OK) continue;
+        if (!*library_path(s_again[i].id, path) || render_sound(path, &s, NULL, on_and_on, NULL) != RN_OK) continue;
         uint8_t *rec = songparts_describe(s, s_with, &size);
         songparts_destroy(s);
         if (rec) { s_audio += s_again[i].ms / 1000; s_good++; }
