@@ -5,6 +5,7 @@
 #import <UIKit/UIKit.h>
 #else
 #import <Cocoa/Cocoa.h>
+#import <Vision/Vision.h>
 #endif
 #include "app/app_events.h"
 #include "net/group.h"
@@ -12,19 +13,31 @@
 #include "ui/ui.h"
 #include "mac.h"
 
-@interface Scanner : NSObject <AVCaptureMetadataOutputObjectsDelegate>
+/* The iPhone's camera reads QR codes itself. A Mac's says it can't (macOS 27), so there the pictures go through Vision */
+@interface Scanner : NSObject
+#if TARGET_OS_IPHONE
+    <AVCaptureMetadataOutputObjectsDelegate>
+#else
+    <AVCaptureVideoDataOutputSampleBufferDelegate>
+#endif
 @property (strong) AVCaptureSession *session;
 @property (strong) AVCaptureVideoPreviewLayer *seen;
 @property (copy) void (^close)(void);
 @end
 static Scanner *s_scan;                      /* the main thread's */
+static void tell(NSString *what);
 
 @implementation Scanner
 - (BOOL)begin
 {
     AVCaptureDevice *d = [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo];
     AVCaptureDeviceInput *in = d ? [AVCaptureDeviceInput deviceInputWithDevice:d error:nil] : nil;
+#if TARGET_OS_IPHONE
     AVCaptureMetadataOutput *out = [AVCaptureMetadataOutput new];
+#else
+    AVCaptureVideoDataOutput *out = [AVCaptureVideoDataOutput new];
+    out.alwaysDiscardsLateVideoFrames = YES;
+#endif
     self.session = [AVCaptureSession new];
 #if TARGET_OS_IPHONE
     self.session.automaticallyConfiguresApplicationAudioSession = NO;         /* the music goes on */
@@ -32,9 +45,13 @@ static Scanner *s_scan;                      /* the main thread's */
     if (!in || ![self.session canAddInput:in] || ![self.session canAddOutput:out]) return NO;
     [self.session addInput:in];
     [self.session addOutput:out];
+#if TARGET_OS_IPHONE
     if (![out.availableMetadataObjectTypes containsObject:AVMetadataObjectTypeQRCode]) return NO;
     out.metadataObjectTypes = @[ AVMetadataObjectTypeQRCode ];
     [out setMetadataObjectsDelegate:self queue:dispatch_get_main_queue()];
+#else
+    [out setSampleBufferDelegate:self queue:dispatch_queue_create("scan", DISPATCH_QUEUE_SERIAL)];
+#endif
     self.seen = [AVCaptureVideoPreviewLayer layerWithSession:self.session];
     self.seen.videoGravity = AVLayerVideoGravityResizeAspectFill;
     AVCaptureSession *s = self.session;
@@ -48,28 +65,45 @@ static Scanner *s_scan;                      /* the main thread's */
     if (self.close) self.close();
     if (s_scan == self) s_scan = nil;
 }
-- (void)captureOutput:(AVCaptureOutput *)o didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject *> *)found fromConnection:(AVCaptureConnection *)c
+/* On the main thread: what a QR code says */
+- (void)read:(NSString *)t
 {
-    (void)o; (void)c;
-    if (s_scan != self) return;
-    for (AVMetadataObject *m in found) {
-        NSString *t = [m isKindOfClass:AVMetadataMachineReadableCodeObject.class] ? ((AVMetadataMachineReadableCodeObject *)m).stringValue : nil;
-        uint8_t key[SEAL_KEY];
-        char tidy[SHARE_CODE];
-        if ([t hasPrefix:@BOARD_QR] && share_code_read([t substringFromIndex:strlen(BOARD_QR)].UTF8String, key, tidy)) {        /* a board that wants to join */
-            group_info_t g;
-            group_info(&g);
-            if (g.state == GROUP_NONE) ui_flash("Start or join a group first, then add the board");
-            else near_add(tidy);
-            [self end];
-            return;
-        }
-        if (![t hasPrefix:@GROUP_QR] || !share_code_read([t substringFromIndex:strlen(GROUP_QR)].UTF8String, key, tidy)) continue;      /* some other QR code */
-        td_post(TD_EVT_UI_GROUP, tidy, strlen(tidy) + 1);
+    uint8_t key[SEAL_KEY];
+    char tidy[SHARE_CODE];
+    if (s_scan != self || !t) return;
+    if ([t hasPrefix:@BOARD_QR] && share_code_read([t substringFromIndex:strlen(BOARD_QR)].UTF8String, key, tidy)) {        /* a board that wants to join */
+        group_info_t g;
+        group_info(&g);
+        if (g.state == GROUP_NONE) tell(@"Start or join a group first, then add the board");
+        else near_add(tidy);
         [self end];
         return;
     }
+    if (![t hasPrefix:@GROUP_QR] || !share_code_read([t substringFromIndex:strlen(GROUP_QR)].UTF8String, key, tidy)) return;      /* some other QR code */
+    td_post(TD_EVT_UI_GROUP, tidy, strlen(tidy) + 1);
+    [self end];
 }
+#if TARGET_OS_IPHONE
+- (void)captureOutput:(AVCaptureOutput *)o didOutputMetadataObjects:(NSArray<__kindof AVMetadataObject *> *)found fromConnection:(AVCaptureConnection *)c
+{
+    (void)o; (void)c;
+    for (AVMetadataObject *m in found) if ([m isKindOfClass:AVMetadataMachineReadableCodeObject.class]) [self read:((AVMetadataMachineReadableCodeObject *)m).stringValue];
+}
+#else
+- (void)captureOutput:(AVCaptureOutput *)o didOutputSampleBuffer:(CMSampleBufferRef)b fromConnection:(AVCaptureConnection *)c
+{
+    (void)o; (void)c;
+    CVImageBufferRef p = CMSampleBufferGetImageBuffer(b);
+    if (!p) return;
+    VNDetectBarcodesRequest *r = [VNDetectBarcodesRequest new];
+    r.symbologies = @[ VNBarcodeSymbologyQR ];
+    if (![[[VNImageRequestHandler alloc] initWithCVPixelBuffer:p options:@{}] performRequests:@[ r ] error:nil]) return;
+    for (VNBarcodeObservation *q in r.results) {
+        NSString *t = q.payloadStringValue;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self read:t]; });
+    }
+}
+#endif
 @end
 
 #if TARGET_OS_IPHONE
@@ -121,7 +155,15 @@ static void show(Scanner *s)
     s.close = ^{ [p dismissViewControllerAnimated:YES completion:nil]; };
     [top presentViewController:p animated:YES completion:nil];
 }
-#define WHERE "The camera isn't allowed: see Tape Deck in the iPhone's Settings"
+static void tell(NSString *what)             /* ui_flash would be behind the page of the group */
+{
+    UIViewController *top = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) if ([sc isKindOfClass:UIWindowScene.class]) top = ((UIWindowScene *)sc).windows.firstObject.rootViewController;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:nil message:what preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [top presentViewController:a animated:YES completion:nil];
+}
+#define WHERE @"The camera isn't allowed: see Tape Deck in the iPhone's Settings"
 #else
 @interface ScanWindow : NSObject <NSWindowDelegate>
 @end
@@ -144,7 +186,14 @@ static void show(Scanner *s)
     [w makeKeyAndOrderFront:nil];
     s.close = ^{ w.delegate = nil; [w close]; };
 }
-#define WHERE "The camera isn't allowed: see Privacy & Security in the Mac's settings"
+static void tell(NSString *what)             /* ui_flash would be behind the page of the group */
+{
+    NSAlert *a = [NSAlert new];
+    a.messageText = what;
+    NSWindow *w = NSApp.mainWindow;
+    if (w) [a beginSheetModalForWindow:w completionHandler:nil]; else [a runModal];
+}
+#define WHERE @"The camera isn't allowed: see Privacy & Security in the Mac's settings"
 #endif
 
 bool group_can_scan(void) { return [AVCaptureDevice defaultDeviceWithMediaType:AVMediaTypeVideo] != nil; }
@@ -153,9 +202,9 @@ void group_scan(void)
     [AVCaptureDevice requestAccessForMediaType:AVMediaTypeVideo completionHandler:^(BOOL yes) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (s_scan) return;
-            if (!yes) { ui_flash(WHERE); return; }
+            if (!yes) { tell(WHERE); return; }
             Scanner *s = [Scanner new];
-            if (![s begin]) { ui_flash("The camera can't be used now"); return; }
+            if (![s begin]) { tell(@"The camera can't be used now"); return; }
             s_scan = s;
             show(s);
         });
