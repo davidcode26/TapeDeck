@@ -553,7 +553,8 @@ static void client(void)
     CHECK(sv_get_state(&a, NULL) == GET_NO);                                          /* though an album has the same id */
     sv_open(&a); settle(SV_SONGS); CHECK(sv_song_count() == 3 && sv_song(1, &so, &here) && here && sv_song(0, &so, &here) && !here);
     for (int i = 0; i < 2; i++) {
-        CHECK(sv_get(&a, NULL)); /* not by s_over: that of the hurry above can still be on its way */ UNTIL(!info().busy && sv_get_state(&a, NULL) != GET_WAITING && sv_get_state(&a, NULL) != GET_RUNNING); g = info(); CHECK(g.got == (i ? 0 : 1) && g.had == (i ? 2 : 1) && g.failed == 1);
+        /* s_over is read while this one is held up: then that of the hurry above, or of the one before, has come and isn't taken for this one's */
+        s_deck = DECK_RECORDING; CHECK(sv_get(&a, NULL)); UNTIL(info().hold == GET_HOLD_REC); o = s_over; s_deck = DECK_STOPPED; copied(o); g = info(); CHECK(g.got == (i ? 0 : 1) && g.had == (i ? 2 : 1) && g.failed == 1);
         playlist_t *l; uint32_t *ids; CHECK(playlist_list(TD_TAPE_DIR, &l) == 1 && !strcmp(l[0].name, "Road _ trip") && playlist_load(TD_TAPE_DIR, l[0].name, &ids) == 2);
         CHECK(ids[0] == library_find(TD_LIB_DIR "/Various/Sampler/09 Guest.flac") && ids[1] == library_find(in(7, "01 First.mp3"))); free(l); free(ids);
     }
