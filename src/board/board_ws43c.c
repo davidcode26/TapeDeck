@@ -113,7 +113,8 @@ static esp_lcd_panel_handle_t s_panel;
 static void                  *s_fb[2];
 static lv_display_t          *s_disp;
 static SemaphoreHandle_t      s_vsync;
-static uint16_t              *s_up;                          /* upright, LVGL draws here, and it is turned into the framebuffer that isn't shown */
+static uint16_t              *s_up;                          /* upright, LVGL draws stripes here, and they are turned into the framebuffer that isn't shown */
+static uint32_t               s_up_n;
 static bool                   s_turned;
 static int                    s_shown;
 
@@ -162,7 +163,6 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     (void)a;
     if (s_panel && lv_display_flush_is_last(d)) {
-        if (s_turned) { turn_upright((const uint16_t *)(const void *)px, s_fb[!s_shown], LCD_W, LCD_H); px = s_fb[!s_shown]; }
         s_shown = px == s_fb[1];
         esp_lcd_panel_draw_bitmap(s_panel, 0, 0, LCD_W, LCD_H, px);
         xSemaphoreTake(s_vsync, 0);
@@ -170,14 +170,22 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     }
     lv_display_flush_ready(d);
 }
+static void flush_up(lv_display_t *d, const lv_area_t *a, uint8_t *px)
+{
+    if (s_panel) turn_put(a, px, s_fb[!s_shown], LCD_W, LCD_H);
+    flush(d, a, s_fb[!s_shown]);
+}
+static void sync_up(lv_display_t *d, const lv_area_t *a) { turn_copy(a, s_fb[s_shown], s_fb[!s_shown], LCD_W, LCD_H); lv_display_sync_ready(d); }
 
 void board_display_turn(bool upright)
 {
     if (!s_disp || upright == s_turned) return;
-    if (upright && !s_up && !(s_up = heap_caps_aligned_alloc(128, LCD_W * LCD_H * 2, MALLOC_CAP_SPIRAM))) { ESP_LOGE(TAG, "no memory to turn the display"); return; }
+    if (upright && !s_up && !(s_up = turn_stripe(LCD_H, &s_up_n))) { ESP_LOGE(TAG, "no memory to turn the display"); return; }
     s_turned = upright;
-    if (upright) lv_display_set_buffers(s_disp, s_up, NULL, LCD_W * LCD_H * 2, LV_DISPLAY_RENDER_MODE_FULL);
+    if (upright) lv_display_set_buffers(s_disp, s_up, NULL, s_up_n, LV_DISPLAY_RENDER_MODE_PARTIAL);
     else lv_display_set_buffers(s_disp, s_fb[!s_shown], s_fb[s_shown], LCD_W * LCD_H * 2, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_flush_cb(s_disp, upright ? flush_up : flush);
+    lv_display_set_sync_cb(s_disp, upright ? sync_up : NULL);
     lv_display_set_rotation(s_disp, upright ? LV_DISPLAY_ROTATION_90 : LV_DISPLAY_ROTATION_0);
 }
 

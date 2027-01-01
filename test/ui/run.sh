@@ -57,6 +57,8 @@ TESTS="case words"; PAGES="deck song find history settings radio workbench"
 for t in $TESTS; do (rc=0; run "$t" stubs "$@" > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 GLIDE=glide; [ -z "${STORE:-}" ] || GLIDE=
 [ -z "$GLIDE" ] || (rc=0; run glide "" "$OUT/o/ui_glide.o" > "$OUT/run/glide.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/glide.rc") &
+TURN=turn; [ -z "${STORE:-}${WIDE:-}" ] || TURN=                            # the boards' upright screen
+[ -z "$TURN" ] || (rc=0; run turn "" -I"$HERE/fake" "$ROOT/src/board/turn.c" > "$OUT/run/turn.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/turn.rc") &
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 AIR=air                                                                  # the radio on the search screen: the boards and the apps for the App Store. phone: where the sound goes and is recorded from: only the boards
 [ -n "${STORE:-}" ] || AIR="air phone"
@@ -74,7 +76,7 @@ if [ "$(uname)" = Darwin ] && [ -z "${STORE:-}" ]; then                  # it ma
 fi
 wait
 bad=0
-for t in $TESTS $GLIDE $PAGES $AIR ${LAST:-}; do
+for t in $TESTS $GLIDE $TURN $PAGES $AIR ${LAST:-}; do
   grep -v "songs (.* read, " "$OUT/run/$t.log" || true
   [ ! -f "$OUT/run/$t/fail.ppm" ] || mv "$OUT/run/$t/fail.ppm" "$OUT/pictures/fail_$t.ppm"
   [ "$(cat "$OUT/run/$t.rc")" = 0 ] || { grep -q "^$t: FAILED" "$OUT/run/$t.log" || echo "$t: FAILED, stopped early"; bad=1; }

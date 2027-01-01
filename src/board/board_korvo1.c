@@ -20,20 +20,23 @@ const char *board_name(void) { return "ESP32-S31-Korvo-1"; }
 static lv_display_t *s_disp;
 
 /* LVGL draws into the panel's two framebuffers, and the panel's driver only shows one or the other: it turns nothing. So, upright, LVGL
- * draws into a third one, which is turned into the one that isn't shown. To LVGL it is a display of that size, and touches are turned here. */
-static uint16_t             *s_up;
+ * draws in stripes, which are turned into the one that isn't shown. To LVGL it is a display of that size, and touches are turned here. */
+static uint16_t             *s_up;                           /* a stripe */
+static uint32_t              s_up_n;
 static void                 *s_fb[2];                        /* the one that is shown is the second */
 static bool                  s_turned;
 static lv_display_flush_cb_t s_show;
 static lv_indev_read_cb_t    s_read;
 static void flush_up(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
-    turn_upright((const uint16_t *)(const void *)px, s_fb[0], BSP_LCD_H_RES, BSP_LCD_V_RES);
+    turn_put(a, px, s_fb[0], BSP_LCD_H_RES, BSP_LCD_V_RES);
+    if (!lv_display_flush_is_last(d)) { lv_display_flush_ready(d); return; }
     void *const now = s_fb[0];
     s_fb[0] = s_fb[1];
     s_fb[1] = now;
     s_show(d, a, now);
 }
+static void sync_up(lv_display_t *d, const lv_area_t *a) { turn_copy(a, s_fb[1], s_fb[0], BSP_LCD_H_RES, BSP_LCD_V_RES); lv_display_sync_ready(d); }
 static void read_up(lv_indev_t *i, lv_indev_data_t *d)
 {
     s_read(i, d);
@@ -48,7 +51,7 @@ void board_display_turn(bool upright)
     lv_indev_t *touch = bsp_display_get_input_dev();
     if (!s_disp || upright == s_turned) return;
     if (upright) {
-        if (!s_up && !(s_up = heap_caps_aligned_alloc(128, bytes, MALLOC_CAP_SPIRAM))) { ESP_LOGE("board", "no memory to turn the display"); return; }
+        if (!s_up && !(s_up = turn_stripe(BSP_LCD_V_RES, &s_up_n))) { ESP_LOGE("board", "no memory to turn the display"); return; }
         lv_draw_buf_t *hidden = s_disp->buf_act;             /* LVGL would draw into it next */
         s_fb[0] = hidden->data;
         s_fb[1] = (hidden == s_disp->buf_1 ? s_disp->buf_2 : s_disp->buf_1)->data;
@@ -57,7 +60,9 @@ void board_display_turn(bool upright)
     }
     s_turned = upright;
     lv_display_set_resolution(s_disp, upright ? BSP_LCD_V_RES : BSP_LCD_H_RES, upright ? BSP_LCD_H_RES : BSP_LCD_V_RES);
-    lv_display_set_buffers(s_disp, upright ? s_up : s_fb[0], upright ? NULL : s_fb[1], bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    if (upright) lv_display_set_buffers(s_disp, s_up, NULL, s_up_n, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    else lv_display_set_buffers(s_disp, s_fb[0], s_fb[1], bytes, LV_DISPLAY_RENDER_MODE_FULL);
+    lv_display_set_sync_cb(s_disp, upright ? sync_up : NULL);
     lv_display_set_flush_cb(s_disp, upright ? flush_up : s_show);
 }
 esp_err_t board_display_start(void)
