@@ -101,7 +101,7 @@ Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboa
 17. **The volume slider moves the phone's**, too, while a phone is recorded. On the board, not yet tried with a phone.
 18. **Restarts between two songs** traced to a fault in the C library, and mended (details below).
 19. **WMA files**, with a decoder made from FFmpeg's (`components/wma`). On the Mac it plays real songs without errors; its load on the chip isn't measured, and it hasn't been heard on the board.
-20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. Not yet tried on the board.
+20. **New firmware from GitHub**: Settings, ABOUT, CHECK FOR UPDATE is back. The first try on the board, on 2027-01-01, crashed; the cause is found (details below), but no update has gone through yet.
 
 All of it is committed on `main`. The memory check that found the restarts' cause was never committed, and is taken out of the source again since 2026-12-31; the firmware on the board has it until the next flash.
 
@@ -127,7 +127,7 @@ More went the same day, to make a small deck of it. These are also names in `src
 | `TD_FEW_SETTINGS` | All settings but the Tape Deck group, Wi-Fi, the clock and the time zone. What is played is always written down. The music server page and the list of phones and speakers |
 | `TD_NO_DLNA` | Finding and asking DLNA servers in the house |
 | `TD_NO_USB_SOUND` | USB microphones and USB speakers |
-| `TD_NO_UPDATE` | New firmware from GitHub, which is https. Not set on the Function-CoreBoard-1 any more since 2026-12-31: Settings, *ABOUT*, *CHECK FOR UPDATE*. Not tried on it yet |
+| `TD_NO_UPDATE` | New firmware from GitHub, which is https. Not set on the Function-CoreBoard-1 any more since 2026-12-31: Settings, *ABOUT*, *CHECK FOR UPDATE*. The first try crashed, see below |
 | `TD_NO_BOOT_SCREEN` | The greeting while it starts |
 
 All seven of the first table made the firmware about 250 KB smaller (5.18 MB to 4.93 MB); in fixed variables that is about 0.4 KB of internal memory and 4 KB of PSRAM, so the gain is in what they no longer take while running. With the radio back the firmware is 5.08 MB.
@@ -352,6 +352,16 @@ KIIS sounded clipped in the bass, at any volume. It sends HE-AAC v2 at 48 kbit/s
 - With that setting a task of the lowest priority also looked over all of the memory every 2 s (taken out again since; `heap_caps_check_integrity_all` does the work); `/mem` said "in order" or since when it wasn't. A look took 4.2 ms at most, with the memory locked meanwhile. In this case the setting alone had found the damage first, as the block was given back.
 - What was lost: the songs that were done were all saved. Of the one just begun, the first time 139 s could be recovered; the second time it was 0.3 s old, and its file stays unreadable in `.rec`.
 - With the fix, on 2026-12-31: 16 songs of an album recorded one after the other from an iPhone, 65 minutes after the start and still running. No restart, the memory in order each time it was looked over, and the stick never stopped answering. The two restarts had come after 34 and 50 minutes. One packet of AAC, 26 s into "Ok Pal", couldn't be decoded for the speaker; it is in the file as it came. Why isn't known.
+
+### A crash while an update was written: a core may not wait long for a read
+
+On 2027-01-01 the first update from GitHub on the board ended in a restart (`Load access fault`) about 45 s after the check. The old firmware came up again, undamaged.
+
+- **How it was found.** A test firmware wrote the slot that wasn't running, sector by sector, while tasks read constants and the Mac kept asking for the web page's pictures. So busy, the board crashed within seconds; idle, it hardly ever did.
+- **Cause.** The chip lets a core wait for a read for 65535 ticks; then the read counts as failed (`HP_SYSTEM_CORE_IBUS_TIMEOUT_CONF_REG` and the one for `DBUS`, on after a reset; ESP-IDF 6.1.1 doesn't touch them). With `CONFIG_SPI_FLASH_AUTO_SUSPEND` the flash is erased and written while the firmware goes on reading it, and some reads wait longer than that. It hit reads of the PSRAM as well as of the flash.
+- **Fix.** `wait_for_reads` in `src/main.c` switches the limit off as the first thing at the start. A core that waits for ever is left to the watchdog. Only for builds with that setting, so only the Function-CoreBoard-1: the others stop all reads while they write.
+- **Numbers.** Under that load, writing 64 KB at a time: with the limit 9 of 30 runs crashed, without it none of 61, nor did 4 MB in one go; all that was written and read was right. A real update from GitHub hasn't been done with it yet.
+- **Not the cause.** Giving the flash more time to pause, or asking it whether it has: both seemed to help, and then the second crashed too. A fixed processor speed: crashed as well. Writing with all reads stopped locks this build up, as its interrupt code is in the flash.
 
 ### Stutter while scrolling: found and fixed
 

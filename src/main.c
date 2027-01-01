@@ -45,8 +45,22 @@
 #include "work/jobs.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
+#ifdef CONFIG_SPI_FLASH_AUTO_SUSPEND
+#include "soc/hp_system_reg.h"
+#endif
 
 static const char *TAG = "tapedeck";
+
+#ifdef CONFIG_SPI_FLASH_AUTO_SUSPEND
+/* The chip lets a core wait for a read for 65535 ticks, and then it is a load access fault. While the flash is written and paused
+   for every read in between, some take longer: the deck crashed while it wrote an update (docs/BRINGUP.md). So they may take as
+   long as they need; a core that waits for ever is the watchdog's business. */
+static void wait_for_reads(void)
+{
+    REG_CLR_BIT(HP_SYSTEM_CORE_IBUS_TIMEOUT_CONF_REG, HP_SYSTEM_CORE_IBUS_TIMEOUT_PROTECT_EN);
+    REG_CLR_BIT(HP_SYSTEM_CORE_DBUS_TIMEOUT_CONF_REG, HP_SYSTEM_CORE_DBUS_TIMEOUT_PROTECT_EN);
+}
+#endif
 
 /* Every ten minutes: if memory leaked or went to pieces, these numbers would creep down over days. */
 static void log_memory(void *arg)
@@ -82,6 +96,9 @@ static void perf_task(void *arg)
 
 void app_main(void)
 {
+#ifdef CONFIG_SPI_FLASH_AUTO_SUSPEND
+    wait_for_reads();                    /* before anything is written to the flash */
+#endif
     media_scape_init();
 #ifdef TD_PERF
     xTaskCreatePinnedToCore(perf_task, "perf", 32768, NULL, 5, NULL, 1);      /* on one core: perf_esp.c counts that one's cycles */
