@@ -13,7 +13,7 @@
 #include "radio/directory.h"
 #include "radio/radio.h"
 
-#define AIR_BOX  50                          /* the place for the check mark, beside the i */
+#define AIR_BOX  50                          /* the place for the heart, beside the i */
 #define GOES_MS  2000                        /* a favorite that was unchecked is still there for so long */
 
 typedef struct { station_t s; uint32_t gone; } fav_t;       /* gone: when it was unchecked, 0: it wasn't */
@@ -38,7 +38,7 @@ static struct {
     lv_obj_t  *list, *top, *mid, *space, *favs_say, *favs_arrow;
     lv_obj_t  *head[6];                      /* the headers that divide them, by AIR_H_. NULL: that one isn't there */
     int32_t    mid_h;
-    lv_obj_t  *row[UL_ROWS], *i[UL_ROWS], *round[UL_ROWS], *icon[UL_ROWS], *play[UL_ROWS], *name[UL_ROWS], *sub[UL_ROWS], *arrow[UL_ROWS], *box[UL_ROWS], *tick[UL_ROWS];
+    lv_obj_t  *row[UL_ROWS], *i[UL_ROWS], *round[UL_ROWS], *icon[UL_ROWS], *play[UL_ROWS], *name[UL_ROWS], *sub[UL_ROWS], *arrow[UL_ROWS], *box[UL_ROWS], *heart[UL_ROWS];
     uint32_t   at[UL_ROWS];                  /* which row of the list it shows. UINT32_MAX: none */
     uint32_t   rows, from, n_st;             /* rows: with the favorites. After those, n_st are stations, from that one on; the others headings */
     fav_t     *favs;
@@ -114,8 +114,8 @@ static station_t *air_station(uint32_t i, browse_row_t *r)   /* NULL: a heading,
 static bool air_plays(const station_t *t) { return air.was != RADIO_OFF && station_same(&air.now, t); }
 static void air_check(int row, bool on)
 {
-    lv_obj_set_hidden(air.tick[row], !on);
-    lv_obj_set_style_border_color(lv_obj_get_parent(air.tick[row]), on ? C_AMBER : C_MUTED, 0);
+    lv_image_set_src(air.heart[row], &ui_icons[on ? UI_ICON_LOVED : UI_ICON_HEART]);
+    lv_obj_set_style_image_recolor(air.heart[row], on ? C_AMBER : C_MUTED, 0);
 }
 /* As the songs' list has it (make_head, make_song): headings in boxes of HEAD_H, stations of ROW_H, each level 8 further in. What stands
  * where songs have their play key is the icon of the kind; a station has the play key */
@@ -322,7 +322,7 @@ static void on_air_check(lv_event_t *e)
         return;
     }
     const bool full = saved_find(st) < 0 && saved_count() >= ST_SAVED;
-    if (!full) air_check(row, lv_obj_is_hidden(air.tick[row]));              /* at once; the card may take a moment */
+    if (!full) air_check(row, lv_image_get_src(air.heart[row]) == &ui_icons[UI_ICON_HEART]);              /* at once; the card may take a moment */
     air.hold = true;
     air_keep(st);
 }
@@ -412,10 +412,11 @@ static void air_list(void)
         lv_obj_set_style_bg_opa(air.box[i], LV_OPA_TRANSP, 0);
         lv_obj_set_clickable(air.box[i], true);
         lv_obj_add_event_cb(air.box[i], on_air_check, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        c = up_box(air.box[i], (AIR_BOX - 26) / 2, (ROW_H - 4 - 26) / 2, 26, 26, C_FACE, 4);
-        lv_obj_set_style_border_width(c, 2, 0);
-        air.tick[i] = up_text(c, 0, 0, 0, F14, C_AMBER, LV_SYMBOL_OK);
-        lv_obj_center(air.tick[i]);
+        air.heart[i] = lv_image_create(air.box[i]);
+        lv_image_set_src(air.heart[i], &ui_icons[UI_ICON_HEART]);
+        lv_obj_set_style_image_recolor(air.heart[i], C_MUTED, 0);
+        lv_obj_set_style_image_recolor_opa(air.heart[i], LV_OPA_COVER, 0);
+        lv_obj_center(air.heart[i]);
     }
     air.under = flex(l, 0, 0, 100, 8);
     lv_obj_set_hidden(air.under, true);

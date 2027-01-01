@@ -33,6 +33,8 @@ ICON = {
     'name': '<path d="M2.5 19L8 5L13.5 19M4.6 14.2h6.8"/><path d="M18.5 3.5v17M16 3.5h5M16 20.5h5"/>',          # a letter and the cursor beside it: typed
     'heart': '<path d="M12 20.5C5 15 2.5 11.8 2.5 8.4C2.5 5.5 4.7 3.5 7.2 3.5C9.2 3.5 11 4.6 12 6.8C13 4.6 14.8 3.5 16.8 3.5C19.3 3.5 21.5 5.5 21.5 8.4C21.5 11.8 19 15 12 20.5"/>',
 }
+# the heart filled in: smaller ones inside it
+ICON['loved'] = ICON['heart'] + ''.join(re.sub(r'[\d.]+ [\d.]+(?=[C ]|")', lambda m: '%.2f %.2f' % tuple(c + (float(v) - c) * k for v, c in zip(m[0].split(), (12, 11))), ICON['heart']).replace('<path', '<path stroke-width="3.6"') for k in (.82, .64, .46, .28, .1))
 
 
 def curve(p, a, b, c):
