@@ -21,7 +21,7 @@ bool     thumbs_first(void (*job)(void));                    /* a board: this jo
 /* A song of another Tape Deck's plays, and its picture came with it: its album has one from now on, if it had none. Any task; img stays the caller's */
 void     thumbs_offer(uint32_t song_id, const uint8_t *img, size_t len);
 uint32_t thumbs_offered(void);                              /* changes with that: an album that was said to have none may have one */
-void     thumbs_retry_missing(void);                        /* look again for albums that had no cover */
+void     thumbs_retry_missing(void);                        /* look again for albums that had no cover; lists on screen do so, too */
 
 /* JPEG → both sizes, centre-cropped. false if it can't be decoded. */
 bool     thumb_make(const uint8_t *jpeg, size_t len, uint16_t *s, uint16_t *l);

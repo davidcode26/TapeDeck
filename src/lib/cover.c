@@ -10,6 +10,16 @@
 
 #define COVER_MAX (4l * 1024 * 1024)
 
+/* What Windows Media Player put into an album's folder when it had no cover for it: always the same film strip with a note */
+#define NO_COVER     19460u
+#define NO_COVER_SUM 0xf85d9e96u
+static bool no_cover(const uint8_t *b, size_t n)
+{
+    uint32_t sum = 2166136261u;
+    if (n != NO_COVER) return false;
+    for (size_t i = 0; i < n; i++) sum = (sum ^ b[i]) * 16777619u;
+    return sum == NO_COVER_SUM;
+}
 static bool from_file(const char *p, uint8_t **img, size_t *len)
 {
     FILE *f = fopen(p, "rb");
@@ -24,7 +34,7 @@ static bool from_file(const char *p, uint8_t **img, size_t *len)
         at += k;
     }
     fclose(f);
-    if (ok) { *len = (size_t)n; return true; }
+    if (ok && !no_cover(*img, (size_t)n)) { *len = (size_t)n; return true; }
     free(*img);
     *img = NULL;
     return false;

@@ -84,7 +84,8 @@ static char *words_beyond(const char *song)
 }
 
 /* Until December 2026 a folder's picture went for every album in it, and so to the other devices. Once: the covers that came from them go, and
- * everything is looked through anew. Those found online here stay: they are in this device's extras.tsv */
+ * everything is looked through anew. Those found online here stay: they are in this device's extras.tsv.
+ * A second time in January 2027: some had been put beside songs, outside Known, and went on from there */
 static bool found_here(const char *list, const char *track)
 {
     const size_t n = strlen(track);
@@ -95,7 +96,7 @@ static void renew(void)
 {
     char p[PATH], dir[240], mark[PATH];
     snprintf(p, sizeof p, "%s/Known", s_root);
-    snprintf(mark, sizeof mark, "%s/Known/.renewed", s_root);
+    snprintf(mark, sizeof mark, "%s/Known/.renewed2", s_root);
     if (!s_root[0] || there(mark)) return;
     mkdir(p, 0775);                          /* a new device has nothing to renew, and says so */
     DIR *d = opendir(p);

@@ -1,5 +1,6 @@
 /* Covers and lyrics between two Tape Decks, each a program of its own with real songs. The asker (deck-0002) meets the other again and
  * again; sometimes it breaks off, or a byte is changed:  test_extras DIR COVERS [SEED] */
+#include "../lend.h"
 #include "../host/shape.h"
 #include "lib/device.h"
 #include "lib/artwork.h"
@@ -222,7 +223,7 @@ int main(int argc, char **argv)
     {
         lib_track_t *k = calloc(1, sizeof *k);
         snprintf(k->path, sizeof k->path, LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"); strcpy(k->title, "Far"); strcpy(k->artist, "Away"); k->duration_ms = 61000; k->mtime = 1; k->served = true; k->format = MF_FLAC;
-        library_lend_begin(); CHECK(library_serve(k, 1) == 1); library_lend_end();
+        lend_begin(); CHECK(lend_put(k, 1) == 1); lend_end();
         const uint32_t far = library_find(k->path); char to[LIB_BESIDE];
         CHECK(library_lent(far) && !lyrics_load(k->path, &l) && extras_keep_words(far, TIMED) && lyrics_load(k->path, &l) && l.timed); lyrics_free(&l);
         CHECK(same(known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".lrc"), "[length:1:01.00]\n" TIMED));
@@ -267,7 +268,7 @@ int main(int argc, char **argv)
     /* covers that came from others before that was so go once; what was found here, and all words, stay */
     {
         char keep[500], go[500], mark[500];
-        snprintf(keep, sizeof keep, "%s", known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".jpg")); snprintf(go, sizeof go, "%s", known(many, ".jpg")); snprintf(mark, sizeof mark, "%s/Known/.renewed", s_root);
+        snprintf(keep, sizeof keep, "%s", known("3f5fc00f-76c8-5b15-b434-eab50058e178", ".jpg")); snprintf(go, sizeof go, "%s", known(many, ".jpg")); snprintf(mark, sizeof mark, "%s/Known/.renewed2", s_root);
         CHECK(there(mark) && there(keep) && there(go) && there(known(in, ".lrc")));
         extras_init(s_root); CHECK(there(go));                           /* once */
         extras_found(library_find(LIB_LENT "3f5fc00f-76c8-5b15-b434-eab50058e178"), false); remove(mark); extras_init(s_root);

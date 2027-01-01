@@ -126,7 +126,7 @@ bool thumb_make(const uint8_t *jpeg, size_t len, uint16_t *s, uint16_t *l)
 #define BYTES_S (THUMB_S * THUMB_S * 2)
 #define BYTES_L (THUMB_L * THUMB_L * 2)
 typedef struct { uint64_t key; uint32_t slot, magic; } rec_t;     /* slot NO_SLOT: no cover */
-#define REC_MAGIC 0x32485454u                                     /* "TTH2": bump when sizes change, or which cover is whose */
+#define REC_MAGIC 0x33485454u                                     /* "TTH3": bump when sizes change, or which cover is whose */
 static char     s_idx[220], s_bin[220];
 static rec_t   *s_rec;                                            /* used by the worker only */
 static uint32_t s_nrec, s_rec_cap, s_slots;
@@ -417,6 +417,8 @@ void thumbs_retry_missing(void)
     for (int i = 0; i < NSMALL; i++) if (s_small[i].state < 0) s_small[i].state = 0;
     for (int i = 0; i < NLARGE; i++) if (s_large[i].state < 0) s_large[i].state = 0;
     s_retry = true;
+    s_gen++;                                               /* and the rows that are on screen ask again */
+    s_offered++;
     UNLOCK();
 #ifdef ESP_PLATFORM
     xTaskNotifyGive(s_task);
