@@ -547,12 +547,22 @@ static bool labels(void)
 }
 
 /* ---- when there is nothing on the bench ---- */
+/* A board's card is the recorder's as long as it records, or is about to: a slow one has enough to do with that */
+static bool tape_first(void)
+{
+#ifdef TD_APP
+    return false;
+#else
+    const deck_state_t st = app_state_get();
+    return st == DECK_RECORDING || st == DECK_REC_STANDBY || st == DECK_REC_PAUSED || recorder_radio();
+#endif
+}
 static bool print_on(void *ctx)
 {
     const uint32_t *before = ctx;
     read_messages(0);
-    while (!disk_free() && s_got == *before && !power_rest()) read_messages(pdMS_TO_TICKS(20));
-    return s_got == *before && !power_rest();
+    while (!disk_free() && s_got == *before && !power_rest() && !tape_first()) read_messages(pdMS_TO_TICKS(20));
+    return s_got == *before && !power_rest() && !tape_first();
 }
 /* false: there is nothing to do there either */
 static bool prints(void)
@@ -583,7 +593,7 @@ static void jobs_task(void *arg)
         next = NULL;
 #endif
         if (next && !s_paused) run(next);
-        else if (s_paused || !prints()) read_messages(s_paused || wait < pdMS_TO_TICKS(LOOK_AGAIN_MS) ? wait : pdMS_TO_TICKS(LOOK_AGAIN_MS));
+        else if (s_paused || tape_first() || !prints()) read_messages(s_paused || wait < pdMS_TO_TICKS(LOOK_AGAIN_MS) ? wait : pdMS_TO_TICKS(LOOK_AGAIN_MS));
         read_messages(0);
     }
 }

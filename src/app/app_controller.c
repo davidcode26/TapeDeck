@@ -603,12 +603,25 @@ static void update_asked(bool install)
     }
 }
 
+/* The group rests while new firmware is put in, and on a board from the moment it waits for something to record until that is over: the card, which
+ * may be slow, and the antenna are the tape's. The others hear that it goes, and ask it for nothing. */
+static bool s_updating;
+static void group_too(void)
+{
+#ifdef TD_APP
+    group_rest(s_updating);
+#else
+    group_rest(s_updating || is_rec_state(app_state_get()) || recorder_radio());
+#endif
+}
+
 static void update_moved(void)
 {
     up_info_t i;
     update_info(&i);
     ui_update_changed(NULL);
-    group_rest(i.state == UP_INSTALLING || i.state == UP_READY);
+    s_updating = i.state == UP_INSTALLING || i.state == UP_READY;
+    group_too();
     if (i.state != UP_READY) return;
     app_resume_flush();
     vTaskDelay(pdMS_TO_TICKS(1500));                /* to be read */
@@ -2054,6 +2067,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     const deck_state_t st = app_state_get();
     if (st == DECK_REC_STANDBY || st == DECK_RECORDING || st == DECK_REC_PAUSED) s_rest = LIB_NONE;      /* a new tape */
     rest_finds();
+#ifndef TD_APP
+    group_too();
+#endif
     power_leave();
 }
 

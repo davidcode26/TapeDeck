@@ -29,7 +29,7 @@ uint32_t decks_there(void) { return 0; }
 
 /* ---- the rest of the deck ---- */
 static _Atomic deck_state_t s_deck = DECK_STOPPED; deck_state_t app_state_get(void) { return s_deck; }
-static _Atomic int s_at_work; static _Atomic bool s_rest; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_at_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
+static _Atomic int s_at_work; static _Atomic bool s_rest; static _Atomic int s_works; void power_work(bool on) { if (on) while (s_rest) usleep(1000); s_works += on; s_at_work += on ? 1 : -1; } bool power_rest(void) { return s_rest; }
 uint32_t recorder_radio(void) { return 0; }
 static _Atomic uint32_t s_playing = LIB_NONE; uint32_t player_current_id(void) { return s_playing; } uint32_t player_copy_id(void) { return LIB_NONE; }
 static _Atomic int s_done, s_failed, s_events;
@@ -407,7 +407,16 @@ int main(int argc, char **argv)
     chmod(DEL, 0755); jobs_retry(l[n - 1].id); usleep(300000); CHECK(!exists(DEL "/n58.opus") && !exists(DEL "/n59.opus") && list(l) == before && exists(DEL "/n54.opus") && s_failed == bad + 1);
     /* taken off the list: the tape and its songs are there again */
     ON("Tape 12", 53); ON("Tape 12", 54); s_deck = DECK_RECORDING; CHECK(jobs_delete_tape("Tape 12")); usleep(100000); n = list(l); CHECK(library_find(DEL "/n53.opus") == LIB_NONE); jobs_cancel(l[n - 1].id); usleep(100000);
-    CHECK(playlist_load(TD_TAPE_DIR, "Tape 12", &ids) == 2); free(ids); s_deck = DECK_STOPPED;
+    CHECK(playlist_load(TD_TAPE_DIR, "Tape 12", &ids) == 2); free(ids);
+    /* a board that records, or waits to: what isn't on the bench waits, however often it is woken */
+    for (int k = 0; k < 3; k++) {
+        s_deck = (deck_state_t[]){ DECK_REC_STANDBY, DECK_RECORDING, DECK_REC_PAUSED }[k]; usleep(300000);
+        const int was = s_works;
+        for (int i = 0; i < 5; i++) { CHECK(jobs_label(DEL "/n54.opus", "N", "Del")); usleep(40000); }
+        CHECK(s_works == was);
+        s_deck = DECK_STOPPED;
+        for (int i = 0; s_works == was; i++) { CHECK(i < 15000); usleep(1000); }
+    }
     s_look = false; pthread_join(t, NULL);
     puts("test_jobs OK");
     return 0;

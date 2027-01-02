@@ -405,6 +405,8 @@ join with its code of 16 letters and digits, or by scanning the QR code beside i
 - **Tapes and mixes:** make, rename or delete one on any device, and the others follow. Songs that a device doesn't have stay on its tape, are skipped, and play as soon as they
   are there. If a tape was changed on two devices before they met, the later one stays, and the other is kept as *Road Trip (iPhone)*. Recorded tapes keep their number: the phone's *Tape 07* is
   *iPhone Tape 07* on the Mac. Deleting a song on one device doesn't take it off the others' tapes.
+- **A board that records has time for nothing else:** from the moment it waits for your phone until the recording is over, it syncs with nobody and plays its songs to nobody, other Subsonic players
+  included. What is playing from it on another device then stops. Afterwards it catches up by itself. Macs and phones go on as usual.
 - **Nobody is forgotten:** each device keeps track of what every other one has. As soon as one comes near that lacks something, they sync. The group's page names who doesn't have the newest yet.
 - **By itself:** they find each other on the same Wi-Fi and exchange what is new, at once or within a minute. Tape Deck has to be running on both. The phone's is
   there while it is open, or plays, records or listens in the background.

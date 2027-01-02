@@ -366,7 +366,10 @@ static void winding(void)
     play(SERVED); wind(1); wind(-1); OK(!did("wind 1") && !did("wind -1") && silent() && !did("next")); wind(0);
     tune(0); clear(); wind(1); OK(!did("wind 1") && silent()); wind(0);
     stop(); wind(1); OK(!did("wind 1")); wind(0);
-    set(TD_SET_REC_SOURCE, REC_SRC_PHONE); key(TD_KEY_REC); event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING);
+    /* the group leaves the card alone from the moment a phone is waited for until the tape is over */
+    set(TD_SET_REC_SOURCE, REC_SRC_PHONE); clear(); key(TD_KEY_REC); IS(DECK_REC_STANDBY); OK(did("group rests"));
+    event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING); OK(!did("group is back")); key(TD_KEY_STOP); IS(DECK_STOPPED); OK(did("group is back")); stop();
+    key(TD_KEY_REC); event(TD_EVT_SINK_STREAM_STARTED, NULL, 0); IS(DECK_RECORDING);
     s_phone = true; clear(); wind(1); wind(0); OK(!did("wind 1") && !did("phone next") && silent()); s_phone = false;
 }
 
