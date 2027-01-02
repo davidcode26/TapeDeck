@@ -604,14 +604,15 @@ static void update_asked(bool install)
 }
 
 /* The group rests while new firmware is put in, and on a board from the moment it waits for something to record until that is over: the card, which
- * may be slow, and the antenna are the tape's. The others hear that it goes, and ask it for nothing. */
-static bool s_updating;
+ * may be slow, and the antenna are the tape's. The others hear that it goes, and ask it for nothing. And as long as its card is gone: it tried to
+ * write down 36,000 songs it couldn't read, over and over. A card that comes back is a new start */
+static bool s_updating, s_no_card;
 static void group_too(void)
 {
 #ifdef TD_APP
     group_rest(s_updating);
 #else
-    group_rest(s_updating || is_rec_state(app_state_get()) || recorder_radio());
+    group_rest(s_updating || s_no_card || is_rec_state(app_state_get()) || recorder_radio());
 #endif
 }
 
@@ -2050,6 +2051,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_BT_REST: bt_rest(st); break;
 #endif
     case TD_EVT_SD_REMOVED:
+        s_no_card = true;
         if (st != DECK_STOPPED) go(DECK_STOPPED);
         ui_flash("Insert an SD card to record");
         break;

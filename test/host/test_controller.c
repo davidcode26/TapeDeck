@@ -680,6 +680,14 @@ static void soundscapes(void)
     remove(first); remove(s_added);
 }
 
+/* Without its card it has nothing to say to the others, and can't write down what they say. The last one: only a new start ends it */
+static void card_gone(void)
+{
+    stop(); event(TD_EVT_UPDATE, NULL, 0); clear();          /* firmware() left it with an update that was ready, for which it rests as well */
+    event(TD_EVT_SD_REMOVED, NULL, 0); IS(DECK_STOPPED); OK(did("group rests"));
+    clear(); key(TD_KEY_STOP); OK(!did("group is back"));
+}
+
 int main(void)
 {
     app_state_init();
@@ -704,6 +712,7 @@ int main(void)
 #endif
     firmware();
     soundscapes();
+    card_gone();
     if (!s_bad) puts("test_controller OK");
     return s_bad != 0;
 }
