@@ -107,8 +107,8 @@ int main(int argc, char **argv)
     static uint8_t a[2][200 * SLICE_WIDE], b[2][200 * SLICE_WIDE], oa[200], ob[200]; int na, nb;
     CHECK(render_slices(song, a[0], a[1], 200, &na, tick, NULL) == RN_OK && render_slices(out, b[0], b[1], 200, &nb, tick, NULL) == RN_OK && abs(na - nb) <= 1);
     slices_plan_t plan; CHECK(slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1)); slices_outline(plan, a[0], na, oa); slices_outline(plan, b[0], nb, ob);
-    const float alike = slices_outlines(oa, na, ob, nb), same = slices_same(&(slices_song_t){ a[0], na, SLICE_NARROW }, &(slices_song_t){ a[1], na, SLICE_WIDE }, &(slices_song_t){ b[0], nb, SLICE_NARROW }, &(slices_song_t){ b[1], nb, SLICE_WIDE });
-    printf("slices of %d and %d blocks: the same places in %.2f of them, the same in %.2f of the song\n", na, nb, alike, same);
+    const float alike = slices_outlines(oa, na, ob, nb), same = slices_same(&(slices_song_t){ a[0], na, SLICE_NARROW }, &(slices_song_t){ b[0], nb, SLICE_NARROW });
+    printf("slices of %d and %d blocks: the same places in %.2f of them, alike in %.2f of those\n", na, nb, alike, same);
     CHECK(alike >= SLICES_MAYBE && same >= SLICES_SAME);
     CHECK(e4 < -20 && e4 < e1 + 3 && left < -20);
     puts("vocals_test OK");

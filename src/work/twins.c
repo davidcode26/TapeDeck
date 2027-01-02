@@ -18,7 +18,7 @@ void twins_rest(void) { }
 static const char *TAG = "twins";
 
 #define APART_MS 11000                                       /* copies are as long to that */
-#define MAGIC    0x314E5754u                                 /* "TWN1": bump when what counts as a copy changes; all are compared again then */
+#define MAGIC    0x324E5754u                                 /* "TWN2": bump when what counts as a copy changes; all are compared again then */
 #define AT_ONCE  256                                         /* between two looks whether there is a message */
 
 /* What a song is compared by first: a byte for each of its blocks, p.line + at. Of all that were looked at, and only while there is something to do */
@@ -30,11 +30,10 @@ static struct {
     line_t  *song;
     uint8_t *line;
     uint32_t songs, song_room, bytes, line_room, from;       /* from: library ids before this one are in there, if they were looked at */
-    uint8_t *own[SLICES_KINDS], *other[SLICES_KINDS];
+    uint8_t *own, *other;                                    /* slices of two songs, the narrow ones */
     uint32_t looked, linked;
 } p;
 static slices_plan_t s_plan;
-static const size_t k_size[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
 
 static _Atomic uint32_t s_done, s_all;
 static void count(void) { const uint32_t n = library_files_between(0, p.next); s_done = n; s_all = n + library_files_between(p.next, LIB_NONE); }
@@ -58,12 +57,12 @@ static bool grown(void **at, uint32_t *room, uint32_t want, size_t size)
     return true;
 }
 static uint32_t has_slices(void) { return book_count(slicebook(SLICES_NARROW)); }
-/* its slices of that width in b; 0: there are none */
-static int slices_of(slices_kind_t kind, uint64_t file, uint32_t ms, uint8_t *b)
+/* its slices in b; 0: there are none */
+static int slices_of(uint64_t file, uint32_t ms, uint8_t *b)
 {
     book_song_t is;
-    const uint32_t i = book_find(slicebook(kind), file, ms);
-    return i != BOOK_NONE && book_get(slicebook(kind), i, &is) && is.n && book_read(slicebook(kind), i, 0, is.n, b, true) == is.n ? (int)is.n : 0;
+    const uint32_t i = book_find(slicebook(SLICES_NARROW), file, ms);
+    return i != BOOK_NONE && book_get(slicebook(SLICES_NARROW), i, &is) && is.n && book_read(slicebook(SLICES_NARROW), i, 0, is.n, b, true) == is.n ? (int)is.n : 0;
 }
 static bool remember(uint64_t file, uint32_t ms, const uint8_t *narrow, int n)
 {
@@ -96,18 +95,17 @@ static uint32_t versions(uint64_t file)
 #define SAME_THOUGH 0.95f
 
 /* The file of which this is a copy, and they are one song from now on; 0: there is none */
-static uint64_t find_twin(uint64_t file, uint32_t ms, int n, int wide)
+static uint64_t find_twin(uint64_t file, uint32_t ms, int n)
 {
     static uint8_t line[SLICES_LONGEST];
-    slices_outline(s_plan, p.own[SLICES_NARROW], n, line);
-    const slices_song_t a = { p.own[SLICES_NARROW], n, SLICE_NARROW }, aw = { p.own[SLICES_WIDE], wide, SLICE_WIDE };
+    slices_outline(s_plan, p.own, n, line);
+    const slices_song_t a = { p.own, n, SLICE_NARROW };
     for (uint32_t i = 0; i < p.songs; i++) {
         const line_t *q = &p.song[i];
         if (q->file == file || q->ms > ms + APART_MS || ms > q->ms + APART_MS || slices_outlines(line, n, p.line + q->at, q->n) < SLICES_MAYBE) continue;
-        const int m = slices_of(SLICES_NARROW, q->file, q->ms, p.other[SLICES_NARROW]), mw = m ? slices_of(SLICES_WIDE, q->file, q->ms, p.other[SLICES_WIDE]) : 0;
-        if (!mw) continue;
-        const slices_song_t b = { p.other[SLICES_NARROW], m, SLICE_NARROW }, bw = { p.other[SLICES_WIDE], mw, SLICE_WIDE };
-        const float same = slices_same(&a, &aw, &b, &bw);
+        const int m = slices_of(q->file, q->ms, p.other);
+        if (!m) continue;
+        const float same = slices_same(&a, &(slices_song_t){ p.other, m, SLICE_NARROW });
         if (same >= SLICES_SAME && (same >= SAME_THOUGH || versions(file) == versions(q->file)) && library_same(q->file, file)) return q->file;
     }
     return 0;
@@ -124,12 +122,13 @@ static void close_up(void)                                   /* nothing to do: n
     free(p.song); free(p.line);
     p.song = NULL; p.line = NULL;
     p.songs = p.song_room = p.bytes = p.line_room = p.from = p.looked = p.linked = 0;
-    for (int k = 0; k < SLICES_KINDS; k++) { free(p.own[k]); free(p.other[k]); p.own[k] = p.other[k] = NULL; }
+    free(p.own); free(p.other);
+    p.own = p.other = NULL;
 }
 static bool opened(void)
 {
     if (p.tried) return p.book != NULL;
-    if (!slicebook(SLICES_NARROW) || !slicebook(SLICES_WIDE)) return false;      /* the slicer opens it */
+    if (!slicebook(SLICES_NARROW)) return false;      /* the slicer opens it */
     p.tried = true;
     char path[220];
     snprintf(path, sizeof path, "%s/Tables/twins", TD_ROOT);
@@ -166,21 +165,19 @@ bool twins_work(bool (*on)(void *), void *ctx)
         p.slices = now;
         return false;
     }
-    for (int k = 0; k < SLICES_KINDS; k++) {
-        if (!p.own[k]) p.own[k] = malloc(SLICES_LONGEST * k_size[k]);
-        if (!p.other[k]) p.other[k] = malloc(SLICES_LONGEST * k_size[k]);
-        if (!p.own[k] || !p.other[k]) { close_up(); return false; }
-    }
+    if (!p.own) p.own = malloc(SLICES_LONGEST * SLICE_NARROW);
+    if (!p.other) p.other = malloc(SLICES_LONGEST * SLICE_NARROW);
+    if (!p.own || !p.other) { close_up(); return false; }
     /* first those that were */
     for (uint32_t k = 0, of, its; (of = library_next_file(p.from, &twin, &its)) != LIB_NONE; k++) {
         if (k % 32 == 31 && !on(ctx)) return true;
-        if (book_find(p.book, twin, its) != BOOK_NONE && !remember(twin, its, p.other[0], slices_of(SLICES_NARROW, twin, its, p.other[0]))) { close_up(); return false; }
+        if (book_find(p.book, twin, its) != BOOK_NONE && !remember(twin, its, p.other, slices_of(twin, its, p.other))) { close_up(); return false; }
         p.from = of + 1;
     }
     for (int k = 0; k < 16 && id != LIB_NONE && on(ctx); k++) {
-        const int n = slices_of(SLICES_NARROW, file, ms, p.own[SLICES_NARROW]), wide = n ? slices_of(SLICES_WIDE, file, ms, p.own[SLICES_WIDE]) : 0;
-        twin = wide ? find_twin(file, ms, n, wide) : 0;
-        if (!book_add(p.book, file, ms, (const uint8_t *)&twin, twin != 0) || !remember(file, ms, p.own[SLICES_NARROW], n)) { ESP_LOGE(TAG, "that a song was compared wasn't kept"); close_up(); return false; }
+        const int n = slices_of(file, ms, p.own);
+        twin = n ? find_twin(file, ms, n) : 0;
+        if (!book_add(p.book, file, ms, (const uint8_t *)&twin, twin != 0) || !remember(file, ms, p.own, n)) { ESP_LOGE(TAG, "that a song was compared wasn't kept"); close_up(); return false; }
         p.looked++;
         p.linked += twin != 0;
         p.next = id + 1;
