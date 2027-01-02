@@ -9,10 +9,14 @@ part "Bottom plate" {
   let bx = -shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) + 65 mm
   let by = shell.deep - 4 mm
   let t = shell.wall
+  let right = shell.width / 2 + shell.side
+  let mid = shell.side / 2
+  // why: the speaker hangs at the top of the case, so bars carry the foam to 1.5 mm behind its back (21 mm deep)
+  let bar_h = shell.high - 2 * t - 24 mm
 
   // Plate inside the shell's rim, with a tongue that closes the port bay below the sockets
   sketch plan on xy {
-    plate = rect(shell.width - 2 * t - 2 * gap, shell.deep - 2 * t - 2 * gap, center: [0, shell.deep / 2], corner: 3.3 mm)
+    plate = rect(shell.width + shell.side - 2 * t - 2 * gap, shell.deep - 2 * t - 2 * gap, center: [mid, shell.deep / 2], corner: 3.3 mm)
     tongue = rect(6 mm, 32 mm, center: [-shell.width / 2 + 3 mm, by - 20.9 mm])
     outline = plate + tongue
   }
@@ -30,17 +34,26 @@ part "Bottom plate" {
   board_screws = hole(plate.bottom, at: [[bx - 61.5 mm, -by + 3.5 mm], [bx - 61.5 mm, -by + 51.5 mm]], d: 2.9 mm, countersink_d: 5.2 mm)
 
   // Case screws, M3 countersunk, from below
-  case_screws = hole(plate.bottom, at: [[shell.width / 2 - 6 mm, -shell.deep + 6 mm], [-shell.width / 2 + 6 mm, -6.8 mm], [shell.width / 2 - 6 mm, -6.8 mm]], d: 3.4 mm, countersink_d: 6.2 mm)
+  case_screws = hole(plate.bottom, at: [[right - 6 mm, -shell.deep + 6 mm], [-shell.width / 2 + 6 mm, -6.8 mm], [right - 6 mm, -6.8 mm]], d: 3.4 mm, countersink_d: 6.2 mm)
 
+  // Two bars behind the speaker for the foam strips
+  sketch bar_plan on plate.top { bars = repeat(rect(9 mm, 26 mm, corner: 1.5 mm), at: [[-32 mm, 37.5 mm], [32 mm, 37.5 mm]]) }
+  bars = extrude(bar_plan, bar_h)
+
+  // Air intake under the amplifier
+  sketch amp_vent_plan on plate.top {
+    slots = repeat(slot(from: [-10 mm, 0], to: [10 mm, 0], width: 2 mm), at: row(from: [right - 19 mm, 26 mm], to: [right - 19 mm, 66 mm], count: 9))
+  }
+  amp_vents = cut(amp_vent_plan)
   // Air intake under the board
   sketch vent_plan on plate.top {
     slots = repeat(slot(from: [0, -12 mm], to: [0, 12 mm], width: 2 mm), at: row(from: [-32 mm, by - 27.5 mm], to: [12 mm, by - 27.5 mm], count: 9))
   }
   vents = cut(vent_plan)
   // Shallow seats for 10 mm stick-on rubber feet
-  sketch feet_plan on plate.bottom { feet = repeat(circle(d: 10.6 mm), at: [[-38 mm, -14 mm], [38 mm, -14 mm], [-38 mm, -78 mm], [38 mm, -115 mm]]) }
+  sketch feet_plan on plate.bottom { feet = repeat(circle(d: 10.6 mm), at: [[-38 mm, -14 mm], [right - 20 mm, -14 mm], [-38 mm, -78 mm], [right - 20 mm, -115 mm]]) }
   feet = cut(feet_plan, depth: 0.5 mm)
 
-  frame print_bed = place(plate.bottom, at: [0, -shell.deep / 2])
+  frame print_bed = place(plate.bottom, at: [mid, -shell.deep / 2])
   frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
 }

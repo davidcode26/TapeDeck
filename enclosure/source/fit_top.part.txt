@@ -3,12 +3,13 @@ part "Fit test, top" {
   material "PETG"
   color "#3a3d42"
   made by print(walls: 3, infill: 15)
+  use shell = part("shell.part")
   // Only the walls and face around the ports, PLAY key, lamp and microphone, cut out of the real shell
   whole = import("shell.part")
   sketch region on xy { keep_this = rect(80 mm, 60 mm, center: [-17 mm, 103.5 mm]) }
   corner_only = cut(region, outside: true)
-  sketch window_plan on xy(28.8 mm) { window = rect(60.5 mm, 21 mm, center: [-15.75 mm, 108 mm]) }
+  sketch window_plan on xy(shell.high) { window = rect(60.5 mm, 21 mm, center: [-15.75 mm, 108 mm]) }
   window = cut(window_plan, depth: 2.6 mm)
-  frame print_bed = place(origin: [-17 mm, 100 mm, 28.8 mm], z: [0, 0, 1])
+  frame print_bed = place(origin: [-17 mm, 100 mm, shell.high], z: [0, 0, 1])
   frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
 }

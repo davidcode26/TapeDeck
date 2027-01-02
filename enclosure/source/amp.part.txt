@@ -1,0 +1,41 @@
+partdown 3
+part "Amplifier stand-in" {
+  // rough: InnoMaker AMP Pro Mini. Outline, socket and height are stated by InnoMaker, holes are the Pi Zero's, the rest is read off product photos
+  material "FR4" (density: 1900 kg/m3)
+  color "#26282b"
+  bought
+  mass 35 g
+  use shell = part("shell.part")
+  // x runs along the edge with the connectors, from the jack's end. y runs from that edge to the pin header
+  sketch pcb_plan on xy {
+    board = rect(65 mm, 30 mm, center: [32.5 mm, 15 mm], corner: 3 mm)
+    holes = repeat(circle(d: 2.75 mm), at: grid(center: [32.5 mm, 15 mm], count: [2, 2], step: [58 mm, 23 mm]))
+    outline = board - holes
+  }
+  pcb = extrude(pcb_plan, 1.6 mm)
+  sketch socket_plan on xy(0.1 mm) { socket = rect(50.8 mm, 5.1 mm, center: [32.5 mm, 26.5 mm]) }
+  socket = extrude(socket_plan, 14.1 mm, down: true)
+  sketch header_plan on xy(1.5 mm) { header = rect(50.8 mm, 5.1 mm, center: [32.5 mm, 26.5 mm]) }
+  header = extrude(header_plan, 2.6 mm)
+  sketch pin_plan on header.end { pins = repeat(rect(0.64 mm, 0.64 mm), at: grid(center: [32.5 mm, 26.5 mm], count: [20, 2], step: [2.54 mm, 2.54 mm])) }
+  pins = extrude(pin_plan, 6 mm)
+  sketch jack_plan on xy(1.5 mm) { jack = rect(9 mm, 14.4 mm, center: [shell.jack_at, 5.9 mm]) }
+  jack = extrude(jack_plan, 11.1 mm)
+  sketch jack_hole_plan on jack.front { opening = circle(d: 6.3 mm, center: [shell.jack_at, 8.1 mm]) }
+  jack_hole = cut(jack_hole_plan, depth: 9 mm)
+  sketch clamp_plan on xy(1.5 mm) { clamps = rect(30.5 mm, 10.3 mm, center: [shell.clamps_at + 15.25 mm, 4.65 mm]) }
+  clamps = extrude(clamp_plan, 12.6 mm)
+  sketch screw_plan on clamps.end { screws = repeat(circle(d: 3.8 mm), at: row(from: [shell.clamps_at + 2.5 mm, 5 mm], to: [shell.clamps_at + 28 mm, 5 mm], count: 6)) }
+  clamp_screws = cut(screw_plan, depth: 2 mm)
+  sketch wire_plan on clamps.front { wires = repeat(rect(3 mm, 3.4 mm), at: row(from: [shell.clamps_at + 2.5 mm, 6.1 mm], to: [shell.clamps_at + 28 mm, 6.1 mm], count: 6)) }
+  clamp_wires = cut(wire_plan, depth: 6 mm)
+  sketch cap_plan on xy(1.5 mm) { caps = repeat(circle(d: 10 mm), at: [[29.5 mm, 16.3 mm], [55 mm, 16.3 mm]]) }
+  caps = extrude(cap_plan, 13 mm)
+  sketch chip_plan on xy(1.5 mm) { chip = rect(9 mm, 9 mm, center: [42.5 mm, 16.5 mm]) }
+  chip = extrude(chip_plan, 1.1 mm)
+  sketch coil_plan on xy(1.5 mm) { coil = rect(7 mm, 7 mm, center: [6 mm, 17 mm]) }
+  coil = extrude(coil_plan, 4.1 mm)
+  color clamps.sides + clamps.end "#7fbf7a"
+  color caps.sides + caps.end "#c9a24b"
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

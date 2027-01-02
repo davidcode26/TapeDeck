@@ -4,9 +4,10 @@ part "Top shell" {
   color "#3a3d42"
   made by print(walls: 4, infill: 20, supports: false)
 
-  param width = 112 mm in 110..130 mm "Width"
+  param width = 112 mm in 110..130 mm "Width of the deck without the amplifier"
+  param side = 34 mm in 34..50 mm "Extra width for the amplifier, on the right"
   param deep = 131 mm in 129..145 mm "Depth, front to back"
-  param high = 28.8 mm in 27..40 mm "Height"
+  param high = 41 mm in 41..46 mm "Height"
   param wall = 2.4 mm in 2..3.2 mm "Wall thickness"
   param key_slope = 12 mm in 8..13 mm "Size of the sloped key row"
   // rough: measure with calipers, Waveshare states only 100 x 45 x 21 mm
@@ -22,9 +23,21 @@ part "Top shell" {
   param usb_over = 0 mm in 0..11 mm "USB-A socket past the board's edge"
   param usb_h = 13.8 mm in 12..16 mm "USB-A socket height above the board"
   param pcb_t = 1.6 mm in 1.4..2.2 mm "Board thickness"
-  param stand = 5 mm in 4..7 mm "Board above the bottom plate"
+  param stand = 10 mm in 9..11 mm "Board above the bottom plate"
+
+  // InnoMaker states 65 x 30 mm, 28.5 mm high, of which the socket below the board is 14 mm
+  // rough: holes as on a Pi Zero, connector positions read off a product photo with those holes as the scale
+  param amp_stand = 14.7 mm in 14.3..16 mm "Amplifier above the bottom plate"
+  param jack_at = 18.5 mm in 12..24 mm "Power jack from the amplifier's end"
+  param clamps_at = 28 mm in 24..32 mm "Green terminals from the amplifier's end"
 
   let spk_y = 37.5 mm
+  let right = width / 2 + side
+  let mid = side / 2
+  // The amplifier lies lengthwise behind the right wall, its jack and terminals toward it
+  let amp_x = right - wall - 1.8 mm
+  let amp_y = 12 mm
+  let amp_top = wall + amp_stand + 1.6 mm
   let inner_top = high - wall
   // The board lies turned by 180 degrees: its USB-C edge faces back, its antenna right.
   let bx = -width / 2 + max(wall + 0.5 mm, usb_over - 0.5 mm) + 65 mm
@@ -32,12 +45,12 @@ part "Top shell" {
   let pcb_top = wall + stand + pcb_t
 
   // Side profile with the sloped front for the piano keys
-  sketch profile on yz {
+  sketch profile on yz(-width / 2) {
     outline = polygon([[0, 0], [deep, 0], [deep, high], [key_slope, high], [0, high - key_slope]])
   }
-  body = extrude(profile, width, both: true)
+  body = extrude(profile, width + side)
   // Rounds the four upright corners
-  sketch footprint on xy { outline = rect(width, deep, center: [0, deep / 2], corner: 6 mm) }
+  sketch footprint on xy { outline = rect(width + side, deep, center: [mid, deep / 2], corner: 6 mm) }
   round_plan = cut(footprint, outside: true)
   // Hollow from below, with a thicker slope to take the grooves
   hollow = shell(open: body.bottom, wall: wall, except: [[body.side(edge[3]), 4 mm]])
@@ -47,8 +60,7 @@ part "Top shell" {
   // Gaps between the piano keys
   frame slope = place(origin: [0, key_slope / 2, high - key_slope / 2], z: [0, -1, 1], x: [1, 0, 0])
   sketch gap_plan on slope {
-    gaps = repeat(rect(1.6 mm, key_slope * 1.2), at: row(from: [-32 mm, 0], to: [32 mm, 0], count: 5))
-    ends = repeat(rect(1.6 mm, key_slope * 1.2), at: [[-48 mm, 0], [48 mm, 0]])
+    gaps = repeat(rect(1.6 mm, key_slope * 1.2), at: row(from: [-48 mm, 0], to: [80 mm, 0], count: 9))
   }
   key_gaps = cut(gap_plan, depth: 1.4 mm)
   // One key stands pressed in, like PLAY on a running deck
@@ -77,15 +89,15 @@ part "Top shell" {
 
   // Screw posts for the bottom plate
   sketch post_plan on xy(wall + 0.2 mm) {
-    back = repeat(circle(d: 6.4 mm), at: [[width / 2 - 6 mm, deep - 6 mm]])
+    back = repeat(circle(d: 6.4 mm), at: [[right - 6 mm, deep - 6 mm]])
   }
   back_posts = extrude(post_plan, high - 2 * wall + 0.6 mm)
   sketch front_post_plan on xy(wall + 0.2 mm) {
-    front = repeat(circle(d: 6.4 mm), at: [[-width / 2 + 6 mm, 6.8 mm], [width / 2 - 6 mm, 6.8 mm]])
+    front = repeat(circle(d: 6.4 mm), at: [[-width / 2 + 6 mm, 6.8 mm], [right - 6 mm, 6.8 mm]])
   }
-  front_posts = extrude(front_post_plan, 16 mm)
-  back_pilots = hole(back_posts.start, at: [[width / 2 - 6 mm, -deep + 6 mm]], d: 2.6 mm, depth: 11 mm)
-  front_pilots = hole(front_posts.start, at: [[-width / 2 + 6 mm, -6.8 mm], [width / 2 - 6 mm, -6.8 mm]], d: 2.6 mm, depth: 11 mm)
+  front_posts = extrude(front_post_plan, high - 12.8 mm)
+  back_pilots = hole(back_posts.start, at: [[right - 6 mm, -deep + 6 mm]], d: 2.6 mm, depth: 11 mm)
+  front_pilots = hole(front_posts.start, at: [[-width / 2 + 6 mm, -6.8 mm], [right - 6 mm, -6.8 mm]], d: 2.6 mm, depth: 11 mm)
 
   // Four posts that the board lies on while the case is open. Long screws go up through plate and board into the left two,
   // why: plain plastic on the right two, since the antenna is beside them
@@ -95,6 +107,13 @@ part "Top shell" {
   board_posts = extrude(board_post_plan, high - 1 mm - pcb_top - 0.1 mm, down: true)
   long_pilots = hole(board_posts.end, at: [[bx - 61.5 mm, -by + 3.5 mm], [bx - 61.5 mm, -by + 51.5 mm]], d: 2.1 mm, depth: 12 mm)
   pin_bores = hole(board_posts.end, at: [[bx - 3.5 mm, -by + 3.5 mm], [bx - 3.5 mm, -by + 51.5 mm]], d: 3.2 mm, depth: 3 mm)
+
+  // Four posts that the amplifier is screwed to from its back
+  sketch amp_post_plan on xy(high - 1 mm) {
+    posts = repeat(circle(d: 5 mm), at: grid(center: [amp_x - 15 mm, amp_y + 32.5 mm], count: [2, 2], step: [23 mm, 58 mm]))
+  }
+  amp_posts = extrude(amp_post_plan, high - 1 mm - amp_top, down: true)
+  amp_pilots = hole(amp_posts.end, at: [[amp_x - 26.5 mm, -amp_y - 3.5 mm], [amp_x - 3.5 mm, -amp_y - 3.5 mm], [amp_x - 26.5 mm, -amp_y - 61.5 mm], [amp_x - 3.5 mm, -amp_y - 61.5 mm]], d: 2.1 mm, depth: 9 mm)
 
   // Two reels over the two cones: rings cut in three, round a toothed hub
   sketch reel_plan on body.top {
@@ -116,6 +135,25 @@ part "Top shell" {
     words = text("TAPE DECK", height: 6 mm, font: bold, at: [0, 61.5 mm], align: center)
   }
   cassette = cut(cassette_plan, depth: 0.8 mm)
+
+  // Panel over the amplifier: warm air out, and a wide slot for a screwdriver to reach the green terminals
+  sketch amp_panel_plan on body.top {
+    shape = rect(30 mm, 58 mm, center: [71 mm, 44 mm], corner: 3 mm)
+    border = shape - offset(shape, -1.2 mm)
+  }
+  amp_panel = cut(amp_panel_plan, depth: 0.8 mm)
+  sketch amp_vent_plan on body.top {
+    low = repeat(slot(from: [0, -11 mm], to: [0, 11 mm], width: 1.8 mm), at: row(from: [60.5 mm, 31.5 mm], to: [72.5 mm, 31.5 mm], count: 4))
+    up = repeat(slot(from: [0, -11 mm], to: [0, 11 mm], width: 1.8 mm), at: row(from: [60.5 mm, 57.5 mm], to: [72.5 mm, 57.5 mm], count: 4))
+    screws = slot(from: [amp_x - 5 mm, amp_y + clamps_at + 2.5 mm], to: [amp_x - 5 mm, amp_y + clamps_at + 28 mm], width: 5 mm)
+  }
+  amp_vents = cut(amp_vent_plan, depth: wall + 0.1 mm)
+  // Power plug, and three windows for the wires: supply, right, left
+  sketch amp_side_plan on body.right {
+    jack = rect(14 mm, 14 mm, center: [amp_y + jack_at, amp_top + 6.5 mm], corner: 4 mm)
+    wires = repeat(rect(8.4 mm, 8 mm, corner: 1.5 mm), at: row(from: [amp_y + clamps_at + 5.1 mm, amp_top + 4.5 mm], to: [amp_y + clamps_at + 25.4 mm, amp_top + 4.5 mm], count: 3))
+  }
+  amp_side = cut(amp_side_plan, depth: wall + 0.2 mm)
 
   // Guide and opening for the PLAY key, which presses the board's BOOT button
   sketch key_guide_plan on xy(high - 1 mm) { guide = rect(21.4 mm, 9.4 mm, center: [bx - 20.5 mm, by - 45 mm], corner: 1.5 mm) }
@@ -143,11 +181,11 @@ part "Top shell" {
   sketch mic_plan on body.top { dots = repeat(circle(d: 1.2 mm), at: [[bx - 14.95 mm, by - 35.9 mm], [bx - 13.05 mm, by - 35.9 mm], [bx - 16.85 mm, by - 35.9 mm], [bx - 14.95 mm, by - 34 mm], [bx - 14.95 mm, by - 37.8 mm]]) }
   mic_dots = cut(mic_plan, depth: wall + 0.1 mm)
   sketch mic_bore_plan on xy(inner_top) { bore = circle(d: 5 mm, center: [bx - 14.95 mm, by - 35.9 mm]) }
-  mic_bore = cut(mic_bore_plan, depth: 20 mm)
+  mic_bore = cut(mic_bore_plan, depth: inner_top - pcb_top)
 
   // Ribbed vents over the board
   sketch vent_plan on body.top {
-    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 1.8 mm), at: grid(center: [0, 109.5 mm], count: [3, 6], step: [31 mm, 4 mm]))
+    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 1.8 mm), at: grid(center: [mid, 109.5 mm], count: [4, 6], step: [31 mm, 4 mm]))
   }
   vents = cut(vent_plan, depth: wall + 0.1 mm)
 
@@ -160,6 +198,6 @@ part "Top shell" {
   sketch usb_c_plan on body.back { port = rect(14 mm, 9 mm, center: [-(bx - 43.7 mm), pcb_top + 1.65 mm], corner: 3 mm) }
   usb_c = cut(usb_c_plan, depth: wall + 0.2 mm)
 
-  frame print_bed = place(body.top, at: [0, deep / 2])
+  frame print_bed = place(body.top, at: [mid, deep / 2])
   frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
 }
