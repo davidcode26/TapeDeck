@@ -56,6 +56,8 @@ CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # and what encryption needs: some 40 KB for each https connection (the radio)
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# The deck only calls out over https (radio, lyrics, covers, updates); its own pages are plain http. No TLS server is built
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_EXTRA_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
