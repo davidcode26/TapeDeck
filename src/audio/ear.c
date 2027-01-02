@@ -10,11 +10,10 @@ bool      ear_left(uint32_t *files, int *sure) { (void)files; (void)sure; return
  *
  *     microphones ─ mono at 8 kHz, a ring of some seconds ─▶ this task: slices_find. While no song is on, a scan of all narrow slices
  *                                                        every 5 s, layer by layer; the songs it names are confirmed with what
- *                                                        comes next and with their wide ones. A song that is on is followed.
+ *                                                        comes next. A song that is on is followed.
  *
- * The slices are in lib/slicebook.h, also those of songs that only other decks have. The narrow ones are read into memory when the listening
- * begins, the wide ones from the file when a song is to be confirmed. Of most songs of others there are no wide ones: such a song is listened to a
- * little longer. Songs that have none yet can't be heard. */
+ * The slices are in lib/slicebook.h, also those of songs that only other decks have. Only the narrow ones are used, and read into
+ * memory when the listening begins: since January 2027 they name a song as soon and as surely as with the wide ones. Songs that have none yet can't be heard. */
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -108,9 +107,9 @@ static void lib_close(void)
     memset(&lib, 0, sizeof lib);
 }
 /* As many of a song's blocks as there are; -1: there is nothing of it. Found anew each time: when a book is tidied, its songs get other numbers */
-static int blocks_of(slices_kind_t kind, const song_t *s, uint32_t first, uint32_t n, uint8_t *out)
+static int blocks_of(const song_t *s, uint32_t first, uint32_t n, uint8_t *out)
 {
-    book_t *b = slicebook(kind);
+    book_t *b = slicebook(SLICES_NARROW);
     const uint32_t at = book_find(b, s->file, s->ms);
     return at == BOOK_NONE ? -1 : n ? (int)book_read(b, at, first, n, out, false) : 0;
 }
@@ -135,7 +134,7 @@ static bool layers_open(void)
                 const song_t *s = &lib.song[i];
                 if (s->n <= from) continue;
                 const uint32_t n = s->n - from < deep ? s->n - from : deep;
-                ok = blocks_of(SLICES_NARROW, s, from, n, b + (size_t)i * deep * SLICE_NARROW) == (int)n;
+                ok = blocks_of(s, from, n, b + (size_t)i * deep * SLICE_NARROW) == (int)n;
             }
             for (uint32_t k = 0; ok && k < deep && from + k < lib.layers; k++)
                 for (uint32_t i = 0; ok && i < lib.songs; i++)
@@ -156,7 +155,7 @@ static bool layers_open(void)
 static bool lib_open(void)
 {
     book_t *b = slicebook(SLICES_NARROW);
-    const uint32_t all = b && slicebook(SLICES_WIDE) ? book_count(b) : 0;
+    const uint32_t all = b ? book_count(b) : 0;
     const int64_t began = esp_timer_get_time(); (void)began;
     size_t blocks = 0;
     if (!all || !(lib.song = heap_caps_malloc(all * sizeof *lib.song, MALLOC_CAP_SPIRAM))) return false;
@@ -176,7 +175,7 @@ static bool lib_open(void)
     for (uint32_t i = 0; ok && i < lib.songs; i++) {
         song_t *s = &lib.song[i];
         /* one that can't be read is never found: 0 is a block without a slice */
-        if (blocks_of(SLICES_NARROW, s, 0, s->n, to) != (int)s->n) memset(to, 0, (size_t)s->n * SLICE_NARROW);
+        if (blocks_of(s, 0, s->n, to) != (int)s->n) memset(to, 0, (size_t)s->n * SLICE_NARROW);
         s->narrow = to;
         to += (size_t)s->n * SLICE_NARROW;
     }
@@ -190,15 +189,9 @@ static int read_narrow(void *arg, uint32_t song, int first, int n, uint8_t *out)
     if (song >= lib.songs || first < 0 || n <= 0 || (uint32_t)first >= lib.song[song].n) return 0;
     const song_t *s = &lib.song[song];
     const int got = (uint32_t)(first + n) > s->n ? (int)s->n - first : n;
-    if (!s->narrow) return blocks_of(SLICES_NARROW, s, (uint32_t)first, (uint32_t)got, out);
+    if (!s->narrow) return blocks_of(s, (uint32_t)first, (uint32_t)got, out);
     memcpy(out, s->narrow + (size_t)first * SLICE_NARROW, (size_t)got * SLICE_NARROW);
     return got;
-}
-/* -1: there are none of that song */
-static int read_wide(void *arg, uint32_t song, int first, int n, uint8_t *out)
-{
-    (void)arg;
-    return song >= lib.songs ? -1 : blocks_of(SLICES_WIDE, &lib.song[song], (uint32_t)(first < 0 ? 0 : first), first < 0 || n <= 0 ? 0 : (uint32_t)n, out);
 }
 static bool kin(void *arg, uint32_t a, uint32_t b) { (void)arg; return a == b || (a < lib.songs && b < lib.songs && library_one_song(lib.song[a].file, lib.song[b].file)); }
 
@@ -277,7 +270,7 @@ static void tell_where(long best)
 static void second(void)
 {
     slices_hit_t hit;
-    const int now = slices_find_now(e.f, read_narrow, read_wide, NULL, kin, NULL, &hit);
+    const int now = slices_find_now(e.f, read_narrow, NULL, NULL, kin, NULL, &hit);
     s_sure = hit.worth <= 0 ? 0 : hit.worth >= 0.99f ? 99 : (int)(hit.worth * 100);
     if (now == SLICES_ON && hit.song < lib.songs) {
         if (!e.on || e.song != hit.song) {
@@ -343,13 +336,13 @@ static void stop(void)
 /* EAR_ON: it listens */
 static ear_now_t start(void)
 {
-    slices_plan_t narrow, wide;
+    slices_plan_t narrow;
     power_work(true);                       /* waits here while the deck sleeps */
     memset(&e, 0, sizeof e);
     s_wr = 0;
     s_sound = false;
-    if (!slices_plan_make(&narrow, 20, 1) || !slices_plan_make(&wide, 160, 1) || !lib_open()) { stop(); return EAR_NO_PRINTS; }
-    e.f = slices_find_create(narrow, wide, lib.songs);
+    if (!slices_plan_make(&narrow, SLICES_SCAN_WIDTH, 1) || !lib_open()) { stop(); return EAR_NO_PRINTS; }
+    e.f = slices_find_create(narrow, (slices_plan_t){ 0 }, lib.songs);
     m.rs = rs_create_rate(1, 48000, SLICES_RATE);
     s_ring = heap_caps_malloc(RING * sizeof *s_ring, MALLOC_CAP_SPIRAM);
     if (e.f && m.rs && s_ring) {
