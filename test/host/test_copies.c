@@ -51,17 +51,15 @@ static void make(const char *rel, int which, double gap, double secs, double lou
 /* instead of work/slicer: a song's slices, in the book */
 static void slice(const char *path, uint64_t file, uint32_t ms)
 {
-    static uint8_t out[2][SLICES_LONGEST * SLICE_WIDE]; static int16_t b[8000];
-    int n[2] = { 0 };
-    for (int k = 0; k < 2; k++) {
-        slices_plan_t p; CHECK(slices_plan_make(&p, k ? SLICES_CONFIRM_WIDTH : SLICES_SCAN_WIDTH, 1));
-        slices_t *s = slices_create(p, SLICES_LOWEST, SLICES_HIGHEST); CHECK(s);
-        FILE *f = fopen(path, "rb"); CHECK(f); fseek(f, 44, SEEK_SET);
-        for (size_t got; (got = fread(b, 2, 8000, f));) { const int16_t *q = b; while (slices_put(s, &q, &got, out[k] + (size_t)n[k] * slices_record(p))) n[k]++; }
-        while (slices_end(s, out[k] + (size_t)n[k] * slices_record(p))) n[k]++;
-        fclose(f); slices_destroy(s);
-    }
-    CHECK(n[0] == n[1] && slicebook_add(file, ms, out[0], out[1], strstr(path, "broken") ? 0 : (uint32_t)n[0]));
+    static uint8_t out[SLICES_LONGEST * SLICE_NARROW]; static int16_t b[8000];
+    int n = 0;
+    slices_plan_t p; CHECK(slices_plan_make(&p, SLICES_SCAN_WIDTH, 1));
+    slices_t *s = slices_create(p, SLICES_LOWEST, SLICES_HIGHEST); CHECK(s);
+    FILE *f = fopen(path, "rb"); CHECK(f); fseek(f, 44, SEEK_SET);
+    for (size_t got; (got = fread(b, 2, 8000, f));) { const int16_t *q = b; while (slices_put(s, &q, &got, out + (size_t)n * SLICE_NARROW)) n++; }
+    while (slices_end(s, out + (size_t)n * SLICE_NARROW)) n++;
+    fclose(f); slices_destroy(s);
+    CHECK(slicebook_add(file, ms, out, strstr(path, "broken") ? 0 : (uint32_t)n));
 }
 static int slice_all(const char *but)
 {

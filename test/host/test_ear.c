@@ -67,23 +67,22 @@ static void sound(int which, double t, double noise, int16_t *o, int frames)    
     }
 }
 /* a song's slices, of its sound at 8 kHz */
-static uint8_t s_slices[SLICES_KINDS][SLICES_LONGEST * SLICE_WIDE]; static int s_blocks;
+static uint8_t s_slices[SLICES_LONGEST * SLICE_NARROW]; static int s_blocks;
 static void slices_of(int which)
 {
     static int16_t b[480 * 2], mono[480], low[160];
-    const size_t size[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
-    slices_plan_t plan[SLICES_KINDS]; slices_t *s[SLICES_KINDS]; int n[SLICES_KINDS] = { 0 };
-    CHECK(slices_plan_make(&plan[0], SLICES_SCAN_WIDTH, 1) && slices_plan_make(&plan[1], SLICES_CONFIRM_WIDTH, 1));
-    for (int k = 0; k < SLICES_KINDS; k++) CHECK((s[k] = slices_create(plan[k], SLICES_LOWEST, SLICES_HIGHEST)) != NULL);
+    slices_plan_t plan; slices_t *s; int n = 0;
+    CHECK(slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1) && (s = slices_create(plan, SLICES_LOWEST, SLICES_HIGHEST)) != NULL);
     rs_t *r = rs_create_rate(1, 48000, SLICES_RATE); CHECK(r);
     for (int i = 0; i < SECS * 100; i++) {
         sound(which, i * 0.01, 0, b, 480); for (int f = 0; f < 480; f++) mono[f] = b[2 * f];
         const size_t got = rs_process(r, mono, 480, low, 160);
-        for (int k = 0; k < SLICES_KINDS; k++) { const int16_t *p = low; size_t left = got; while (slices_put(s[k], &p, &left, s_slices[k] + size[k] * (size_t)n[k])) n[k]++; }
+        const int16_t *p = low; size_t left = got; while (slices_put(s, &p, &left, s_slices + SLICE_NARROW * (size_t)n)) n++;
     }
     rs_destroy(r);
-    for (int k = 0; k < SLICES_KINDS; k++) { while (slices_end(s[k], s_slices[k] + size[k] * (size_t)n[k])) n[k]++; slices_destroy(s[k]); }
-    CHECK(n[0] == n[1] && n[0] >= SECS / 5); s_blocks = n[0];
+    while (slices_end(s, s_slices + SLICE_NARROW * (size_t)n)) n++;
+    slices_destroy(s);
+    CHECK(n >= SECS / 5); s_blocks = n;
 }
 
 static unsigned s_pace = 1;                                 /* TD_TEST_PACE: so many times slower, for a computer that can't keep up with 90 s of sound a second */
@@ -121,12 +120,11 @@ int main(int argc, char **argv)
     CHECK(ear_init());
     usleep(1500000); CHECK(!ear_listening());                /* off: nothing listens; nor without slices */
     ear_ask(true); for (int i = 0; ear_asked() == EAR_ON; i++) { CHECK(i < 2000); usleep(1000); } CHECK(ear_asked() == EAR_NO_PRINTS && !s_tap); ear_ask(false); CHECK(ear_asked() == EAR_OFF);
-    /* 9 is another deck's, which sent only the narrow ones; 8 can't be listened to */
+    /* 8 can't be listened to */
     for (int s = 0; s < SONGS; s++) {
         if (s == 3 || s == 4) continue;
         slices_of(s);
-        if (s == 9) CHECK(book_add(slicebook(SLICES_NARROW), 10, SECS * 1000, s_slices[0], (uint32_t)s_blocks));
-        else CHECK(slicebook_add((uint64_t)s + 1, SECS * 1000, s_slices[0], s_slices[1], s == 8 ? 0 : (uint32_t)s_blocks));
+        CHECK(slicebook_add((uint64_t)s + 1, SECS * 1000, s_slices, s == 8 ? 0 : (uint32_t)s_blocks));
     }
     CHECK(slicebook_keep());
     on(true); CHECK(s_work == 1);
@@ -136,7 +134,6 @@ int main(int argc, char **argv)
     written(1); CHECK(s_shown == LIB_NONE); heard(5, 80);
     /* one after another, without a pause */
     names(7, 0, 110, 0.3); names(6, 0, 40, 0.3); play(-1, 0, 45, 0.01); written(3); CHECK(s_log[1].song == 7); heard(6, 40);
-    /* the one that has no wide ones is named, too */
     names(9, 10, 60, 0.3); play(-1, 0, 45, 0.01); written(4); heard(9, 60);
     /* not in the library, or never listened to: never another */
     { const int told = s_told; uint32_t n; int sure; play(SONGS, 0, 12, 0); CHECK(ear_left(&n, &sure) && n <= SONGS && sure >= 0 && sure < 100); play(SONGS, 12, 60, 0); play(8, 0, 60, 0); play(-1, 0, 45, 0.01); CHECK(s_told == told && s_n == 4); }
@@ -148,7 +145,7 @@ int main(int argc, char **argv)
     names(6, 10, 70, 0.3); mic_ear(NULL); for (int i = 0; ear_listening(); i++) { CHECK(i < 3000); usleep(1000); } written(6); CHECK(s_log[5].song == 6); on(true);
     s_rest = true; on(false); CHECK(!s_work); s_rest = false; on(true);
     /* the files are tidied while it listens: what it has goes on meaning the same songs */
-    play(-1, 0, 5, 0.01); for (int k = 0; k < SLICES_KINDS; k++) book_tidy(slicebook(k), all_but_first, go_on, NULL);
+    play(-1, 0, 5, 0.01); book_tidy(slicebook(), all_but_first, go_on, NULL);
     names(7, 30, 40, 0.3); play(-1, 0, 45, 0.01); written(7); heard(7, 40);
     /* deleted, but its slices are still there */
     s_gone[1] = true; on(true); ear_ask(false); on(false); on(true); { const int told = s_told; play(1, 0, 60, 0); play(-1, 0, 45, 0.01); CHECK(s_told == told && s_n == 7); }

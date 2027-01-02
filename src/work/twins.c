@@ -56,13 +56,13 @@ static bool grown(void **at, uint32_t *room, uint32_t want, size_t size)
     *room = n;
     return true;
 }
-static uint32_t has_slices(void) { return book_count(slicebook(SLICES_NARROW)); }
+static uint32_t has_slices(void) { return book_count(slicebook()); }
 /* its slices in b; 0: there are none */
 static int slices_of(uint64_t file, uint32_t ms, uint8_t *b)
 {
     book_song_t is;
-    const uint32_t i = book_find(slicebook(SLICES_NARROW), file, ms);
-    return i != BOOK_NONE && book_get(slicebook(SLICES_NARROW), i, &is) && is.n && book_read(slicebook(SLICES_NARROW), i, 0, is.n, b, true) == is.n ? (int)is.n : 0;
+    const uint32_t i = book_find(slicebook(), file, ms);
+    return i != BOOK_NONE && book_get(slicebook(), i, &is) && is.n && book_read(slicebook(), i, 0, is.n, b, true) == is.n ? (int)is.n : 0;
 }
 static bool remember(uint64_t file, uint32_t ms, const uint8_t *narrow, int n)
 {
@@ -128,7 +128,7 @@ static void close_up(void)                                   /* nothing to do: n
 static bool opened(void)
 {
     if (p.tried) return p.book != NULL;
-    if (!slicebook(SLICES_NARROW)) return false;      /* the slicer opens it */
+    if (!slicebook()) return false;      /* the slicer opens it */
     p.tried = true;
     char path[220];
     snprintf(path, sizeof path, "%s/Tables/twins", TD_ROOT);

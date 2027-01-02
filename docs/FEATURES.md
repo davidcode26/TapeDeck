@@ -393,7 +393,7 @@ default).
 ├── Tables/heard.tbl                  (how often each song was heard and when last; made from the history at each start)
 ├── Tables/same.notes                 (pairs of songs that turned out to be one)
 ├── Tables/plays.tbl                  (how often each song was played, made from the lines above; may be deleted at any time)
-├── Tables/narrow.tbl, wide.tbl       (what each song sounds like, about 12 KB a song; deleted, they are made again, which takes long)
+├── Tables/narrow.tbl                 (what each song sounds like, about 1.4 KB a song; deleted, they are made again, which takes long)
 ├── Tables/twins.tbl                  (which songs are copies of which; deleted, they are compared again)
 ├── Tables/fits.grid, fits-new.grid   (which songs fit "Sad" or "Bells", a byte for each song and tag; and those that came since. Made of the lines below)
 ├── Tables/alike.tbl                  (the last 16 answers to "sounds like this", so they needn't be looked for again; never above 1.5 MB, may be deleted at any time)

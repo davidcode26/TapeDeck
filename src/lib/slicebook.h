@@ -1,25 +1,23 @@
 #pragma once
 /*
- * The slices of songs (audioprints/slices.h), of this device's own and of those that others have: two files in TapeDeck/Tables (lib/book.h).
+ * The slices of songs (audioprints/slices.h), of this device's own and of those that others have: Tables/narrow.tbl in TapeDeck (lib/book.h). They are
+ * 20 Hz wide, about 1.4 KB for 4 minutes, and there are some of every song on every device: songs are known by them in the room (audio/ear.h), and
+ * copies (work/twins.h). Until January 2027 there were some of 160 Hz as well, seven times as large, which nothing needs any more: their
+ * files are deleted when this one is opened.
  *
- *     narrow.tbl   20 Hz, with which a library is searched. About 1.4 KB for 4 minutes; of every song, so they go to every device
- *     wide.tbl     160 Hz, for the closer look. About 10 KB; of this device's own songs, and of those it has made for others
- *
- * A song is made in both widths at once, block for block. Slices lie where a phone's microphone and a small speaker both carry sound:
- * when that range changes, so must the marks of the files, which are then begun anew. Any task.
+ * Slices lie where a phone's microphone and a small speaker both carry sound:
+ * when that range changes, so must the mark of the file, which is then begun anew. Any task.
  */
 #include "lib/book.h"
 
 #define SLICES_LOWEST  300                                   /* Hz */
 #define SLICES_HIGHEST 3500
 #define SLICES_LONGEST 720                                   /* blocks of 5 s: an hour of a song at most */
-typedef enum { SLICES_NARROW, SLICES_WIDE, SLICES_KINDS } slices_kind_t;
 #define SLICE_NARROW 27                                      /* bytes of a block: slices_record, which slicebook_open makes sure of */
-#define SLICE_WIDE   202
 
 bool     slicebook_open(const char *root);                   /* the TapeDeck folder; once, and again if it was false: no memory, or the card can't be read */
-book_t  *slicebook(slices_kind_t kind);                      /* NULL until then */
+book_t  *slicebook(void);                                    /* NULL until then */
 void     slicebook_rest(void);                               /* before the deck sleeps */
-bool     slicebook_has(uint64_t file, uint32_t ms);          /* its narrow ones, or that there are none */
-bool     slicebook_add(uint64_t file, uint32_t ms, const uint8_t *narrow, const uint8_t *wide, uint32_t blocks);
+bool     slicebook_has(uint64_t file, uint32_t ms);          /* those of it, or that there are none */
+bool     slicebook_add(uint64_t file, uint32_t ms, const uint8_t *slices, uint32_t blocks);
 bool     slicebook_keep(void);

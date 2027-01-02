@@ -8,12 +8,12 @@ bool      ear_left(uint32_t *files, int *sure) { (void)files; (void)sure; return
 #else
 /* The ear, as ear.h says.
  *
- *     microphones ─ mono at 8 kHz, a ring of some seconds ─▶ this task: slices_find. While no song is on, a scan of all narrow slices
+ *     microphones ─ mono at 8 kHz, a ring of some seconds ─▶ this task: slices_find. While no song is on, a scan of all slices
  *                                                        every 5 s, layer by layer; the songs it names are confirmed with what
  *                                                        comes next. A song that is on is followed.
  *
- * The slices are in lib/slicebook.h, also those of songs that only other decks have. Only the narrow ones are used, and read into
- * memory when the listening begins: since January 2027 they name a song as soon and as surely as with the wide ones. Songs that have none yet can't be heard. */
+ * The slices are in lib/slicebook.h, also those of songs that only other decks have. They are read into memory when the
+ * listening begins. Songs that have none yet can't be heard. */
 #include "audio/ear.h"
 #include "app/app_events.h"
 #include "app/app_state.h"
@@ -109,7 +109,7 @@ static void lib_close(void)
 /* As many of a song's blocks as there are; -1: there is nothing of it. Found anew each time: when a book is tidied, its songs get other numbers */
 static int blocks_of(const song_t *s, uint32_t first, uint32_t n, uint8_t *out)
 {
-    book_t *b = slicebook(SLICES_NARROW);
+    book_t *b = slicebook();
     const uint32_t at = book_find(b, s->file, s->ms);
     return at == BOOK_NONE ? -1 : n ? (int)book_read(b, at, first, n, out, false) : 0;
 }
@@ -154,7 +154,7 @@ static bool layers_open(void)
 #endif
 static bool lib_open(void)
 {
-    book_t *b = slicebook(SLICES_NARROW);
+    book_t *b = slicebook();
     const uint32_t all = b ? book_count(b) : 0;
     const int64_t began = esp_timer_get_time(); (void)began;
     size_t blocks = 0;

@@ -36,7 +36,7 @@ static bool wanted(void *ctx, uint64_t file) { (void)ctx; return library_of_file
 static void tidy(bool whole, bool (*on)(void *), void *ctx)
 {
     if (p.tidied || !whole || !decks_ready()) return;
-    for (int k = 0; k < SLICES_KINDS; k++) book_tidy(slicebook(k), wanted, on, ctx);
+    book_tidy(slicebook(), wanted, on, ctx);
     p.tidied = true;
 }
 
@@ -69,7 +69,7 @@ bool ios_on_screen(void);                                    /* ios/import.m */
 #include <unistd.h>
 #define HANDS 8
 #endif
-typedef struct { char path[LIB_PATH_MAX]; uint64_t file; uint32_t ms, id; uint8_t *a, *b; int n; rn_result_t e; _Atomic bool done; bool busy;
+typedef struct { char path[LIB_PATH_MAX]; uint64_t file; uint32_t ms, id; uint8_t *a; int n; rn_result_t e; _Atomic bool done; bool busy;
 #ifdef TD_APP
     bool runs; pthread_t task;
 #endif
@@ -83,7 +83,7 @@ typedef struct { bool (*on)(void *); void *ctx; } on_t;
 static bool tick(void *ctx, uint32_t permille) { (void)permille; const on_t *o = ctx; return o->on(o->ctx); }
 #endif
 static bool hand_tick(void *ctx, uint32_t permille) { (void)ctx; (void)permille; return !s_stop; }
-static void *hand_run(void *arg) { hand_t *h = arg; h->e = render_slices(h->path, h->a, h->b, LONG, &h->n, hand_tick, NULL); h->done = true; return NULL; }
+static void *hand_run(void *arg) { hand_t *h = arg; h->e = render_slices(h->path, h->a, LONG, &h->n, hand_tick, NULL); h->done = true; return NULL; }
 #ifdef TD_APP
 static bool hand_start(hand_t *h)
 {
@@ -139,7 +139,7 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
     s_done = library_files_between(0, id == LIB_NONE ? id : p.next);
     if (id == LIB_NONE) {
         slicebook_keep();
-        if (p.made) { ESP_LOGI(TAG, "all done: %u songs made now, %u in all", (unsigned)p.made, (unsigned)book_count(slicebook(SLICES_NARROW))); p.made = 0; }
+        if (p.made) { ESP_LOGI(TAG, "all done: %u songs made now, %u in all", (unsigned)p.made, (unsigned)book_count(slicebook())); p.made = 0; }
         tidy(st.whole, on_fn, ctx);
         const uint32_t came = sounds_arrivals();
         if (p.left && came != p.arrivals) { p.left = false; p.next = 0; }
@@ -167,14 +167,13 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
                 if (!slicebook_has(file, ms) && !listener_will(id)) break;
             if (!more) break;
             if (!h->a) h->a = malloc(LONG * SLICE_NARROW);
-            if (!h->b) h->b = malloc(LONG * SLICE_WIDE);
-            if (!h->a || !h->b || !*library_path(id, h->path)) { more = false; break; }
+            if (!h->a || !*library_path(id, h->path)) { more = false; break; }
             from = id + 1;
             h->file = file; h->ms = ms; h->id = id; h->n = 0; h->done = false;
             begun++;
 #ifndef TD_APP
             (void)hand_run;
-            h->e = render_slices(h->path, h->a, h->b, LONG, &h->n, tick, &on);
+            h->e = render_slices(h->path, h->a, LONG, &h->n, tick, &on);
             h->done = true;
 #else
             if (!hand_start(h)) { h->e = RN_ERR_MEM; h->runs = false; h->done = true; }
@@ -197,14 +196,14 @@ bool slicer_work(bool (*on_fn)(void *), void *ctx)
             h->busy = false;
             runs--;
             const bool never = h->e == RN_ERR_CODEC || h->e == RN_ERR_KIND;      /* it can't be listened to, and that is written down, too */
-            if (kept && (h->e == RN_OK || never)) kept = slicebook_add(h->file, h->ms, h->a, h->b, never ? 0 : (uint32_t)h->n);
+            if (kept && (h->e == RN_OK || never)) kept = slicebook_add(h->file, h->ms, h->a, never ? 0 : (uint32_t)h->n);
             if (!kept || (h->e != RN_OK && !never)) {        /* it may go better later */
                 if (h->id < first_bad) first_bad = h->id;
                 if (!kept && !s_stop) { ESP_LOGE(TAG, "%s: the slices weren't kept", h->path); s_stop = true; }
                 continue;
             }
             s_ready = ++wrote;
-            if (++p.made % 50 == 0) ESP_LOGI(TAG, "%u songs made now, %u in all; at library id %u", (unsigned)p.made, (unsigned)book_count(slicebook(SLICES_NARROW)), (unsigned)h->id);
+            if (++p.made % 50 == 0) ESP_LOGI(TAG, "%u songs made now, %u in all; at library id %u", (unsigned)p.made, (unsigned)book_count(slicebook()), (unsigned)h->id);
         }
         if (!on_fn(ctx)) s_stop = true;                      /* they leave their songs, which are begun again later */
 #ifdef TD_APP

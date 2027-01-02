@@ -278,16 +278,16 @@ static void status(ask_t *a)
     unsigned songs;
     const unsigned stamp = own_stamp(&songs);
     begin(a, "ok");
-    /* for the other decks. stamp: of the list of songs. slices, wide: how many it has of each kind; then their ages, and whether it makes them of its own songs.
-     * prints: an older version asks for those if there are some */
+    /* for the other decks. stamp: of the list of songs. slices: of how many songs it has some; sliceAge: of that book; and whether it makes them of its own songs.
+     * prints, wide: an older version asks for those if there are some */
 #ifdef TD_NO_PRINTS
     const int makes = 0;
 #else
     const int makes = 1;
 #endif
-    book_t *n = slicebook(SLICES_NARROW), *w = slicebook(SLICES_WIDE);
-    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"0\" slices=\"%u\" wide=\"%u\" sliceAge=\"%u\" wideAge=\"%u\" makes=\"%d\" written=\"%d\"/>", songs, stamp,
-        n ? (unsigned)book_count(n) : 0, w ? (unsigned)book_count(w) : 0, n ? (unsigned)book_age(n) : 0, w ? (unsigned)book_age(w) : 0, makes, decks_written());
+    book_t *n = slicebook();
+    say(a, "<scanStatus scanning=\"false\" count=\"%u\" stamp=\"%08x\" prints=\"0\" slices=\"%u\" wide=\"0\" sliceAge=\"%u\" wideAge=\"0\" makes=\"%d\" written=\"%d\"/>", songs, stamp,
+        n ? (unsigned)book_count(n) : 0, n ? (unsigned)book_age(n) : 0, makes, decks_written());
     end(a);
 }
 
@@ -522,22 +522,21 @@ static void file(ask_t *a)
     free(t);
 }
 
-static const size_t k_block[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
+/* An older version may ask for the wide ones, w=1: there are none */
 static void slices(ask_t *a)
 {
     uint32_t at[OWN_SLICES];
     int n = 0;
     size_t all = sizeof OWN_MAGIC - 1;
     book_song_t p;
-    const slices_kind_t kind = number(a, "w", 0, 1) ? SLICES_WIDE : SLICES_NARROW;
-    const size_t block = k_block[kind];
-    book_t *book = slicebook(kind);
-    uint8_t *b = book ? malloc(SLICES_LONGEST * block) : NULL;
-    for (int i = 0; b && i < a->params && n < OWN_SLICES; i++) {
+    const bool none = number(a, "w", 0, 1);
+    book_t *book = slicebook();
+    uint8_t *b = book ? malloc(SLICES_LONGEST * SLICE_NARROW) : NULL;
+    for (int i = 0; b && !none && i < a->params && n < OWN_SLICES; i++) {
         const uint64_t file = strcmp(a->key[i], "f") ? 0 : strtoull(a->val[i], NULL, 16);
         const uint32_t id = file ? library_of_file(file) : LIB_NONE;
         lib_track_t *t = id == LIB_NONE || (library_served(id) && !library_lent(id)) ? NULL : malloc(sizeof *t);
-        if (t && library_get(id, t) && (at[n] = book_find(book, file, t->duration_ms)) != BOOK_NONE && book_get(book, at[n], &p) && p.n) { all += sizeof(own_slices_t) + p.n * block; n++; }
+        if (t && library_get(id, t) && (at[n] = book_find(book, file, t->duration_ms)) != BOOK_NONE && book_get(book, at[n], &p) && p.n) { all += sizeof(own_slices_t) + p.n * SLICE_NARROW; n++; }
         free(t);
     }
     if (!b) { refuse(a, "503 Service Unavailable"); return; }
@@ -547,7 +546,7 @@ static void slices(ask_t *a)
         if (!book_get(book, at[i], &p) || book_read(book, at[i], 0, p.n, b, true) != p.n) { a->ok = false; break; }     /* it breaks off: the length no longer fits */
         const own_slices_t h = { p.file, p.ms, (uint16_t)p.n, 0 };
         put(a, (const char *)&h, sizeof h);
-        put(a, (const char *)b, p.n * block);
+        put(a, (const char *)b, p.n * SLICE_NARROW);
     }
     flush(a);
     free(b);
@@ -562,7 +561,7 @@ static void sliced(ask_t *a)
     looked_t *l = malloc(sizeof *l);
     if (!r || !l) { free(r); free(l); refuse(a, "503 Service Unavailable"); return; }
     uint32_t i = number(a, "from", 0, UINT32_MAX);
-    book_t *book = slicebook(number(a, "w", 0, 1) ? SLICES_WIDE : SLICES_NARROW);
+    book_t *book = number(a, "w", 0, 1) ? NULL : slicebook();
     const uint32_t all = book ? book_count(book) : 0;
     own_list_t h = { .age = book ? book_age(book) : 0 };
     book_song_t p;

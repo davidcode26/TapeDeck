@@ -24,12 +24,12 @@ typedef bool (*rn_tick_t)(void *ctx, uint32_t permille);
 /* kbps: for stereo; a file of more channels gets half of it for each. */
 rn_result_t render_convert(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);
 rn_result_t render_effects(const char *in, const char *out, rn_to_t to, unsigned kbps, const fx_params_t *fx, rn_tick_t tick, void *ctx);
-/* Its slices, both widths (lib/slicebook.h): cap blocks of each at most, n: how many there are */
-rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int cap, int *n, rn_tick_t tick, void *ctx);
+/* Its slices (lib/slicebook.h): cap blocks at most, n: how many there are */
+rn_result_t render_slices(const char *in, uint8_t *out, int cap, int *n, rn_tick_t tick, void *ctx);
 /* Any task, and several at once. What they took so far, in us, added up over all of them: in all, of that to bring the sound to 8 kHz, and to make the slices */
 void render_slices_took(uint64_t us[3]);
 /* RN_OK: out is to be destroyed. RN_ERR_KIND as above. slices: made on the way, of the same sound; NULL: they aren't wanted */
-typedef struct { uint8_t *narrow, *wide; int cap, n; } rn_slices_t;
+typedef struct { uint8_t *out; int cap, n; } rn_slices_t;
 rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices, rn_tick_t tick, void *ctx);
 rn_result_t render_vocals(const char *in, const char *out, const char *words, rn_tick_t tick, void *ctx);
 rn_result_t render_speech(const char *in, const char *out, rn_to_t to, unsigned kbps, rn_tick_t tick, void *ctx);

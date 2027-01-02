@@ -580,7 +580,7 @@ done:
 /* its parts, and what the model wants to hear of them */
 #define SOUND_LONG 1800                                      /* s. A longer one is a whole evening, and nobody looks for what it sounds like at the end */
 
-/* its slices: mono at 8 kHz into two encoders, which make their blocks at the same moments */
+/* its slices: mono at 8 kHz into the encoder */
 #include "audioprints/slices.h"
 #include "lib/slicebook.h"
 #include "esp_timer.h"
@@ -609,13 +609,12 @@ static float slice_sum(const float *a, const float *b, int n)
  * only so many ways (80 from 44.1 kHz, 1 from 48), and for each there is a row of the low pass: one sum of products a sample,
  * Accelerate's where there is one. The resampler for the deck's sound (soundkit) took half the time of a print here; it is only
  * asked for rates that fall in too many ways. */
-typedef struct { slices_t *s[2]; uint8_t *out[2]; size_t rec[2]; int n[2], cap, ch; rs_t *rs; int ways, step, taps, have, acc, shift, fine; float *h, *buf; int16_t *hq, *bq; int16_t mono[256], low[1024]; } slicejob_t;
+typedef struct { slices_t *s; uint8_t *out; int n, cap, ch; rs_t *rs; int ways, step, taps, have, acc, shift, fine; float *h, *buf; int16_t *hq, *bq; int16_t mono[256], low[1024]; } slicejob_t;
 static bool slice_begin(void *arg, uint32_t rate, int ch)
 {
     slicejob_t *j = arg;
-    slices_plan_t plan[2];
-    if (!slices_plan_make(&plan[0], 20, 1) || !slices_plan_make(&plan[1], 160, 1)) return false;
-    for (int k = 0; k < 2; k++) { j->rec[k] = slices_record(plan[k]); if (!(j->s[k] = slices_create(plan[k], SLICES_LOWEST, SLICES_HIGHEST))) return false; }
+    slices_plan_t plan;
+    if (!slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1) || !(j->s = slices_create(plan, SLICES_LOWEST, SLICES_HIGHEST))) return false;
     j->ch = ch;
     if (rate == SLICES_RATE) return true;
     uint32_t g = rate, r = SLICES_RATE;
@@ -680,14 +679,7 @@ static bool slice_begin(void *arg, uint32_t rate, int ch)
 #endif
     return true;
 }
-static void slice_give(slicejob_t *j, const int16_t *pcm, size_t n)
-{
-    for (int k = 0; k < 2; k++) {
-        const int16_t *x = pcm;
-        size_t left = n;
-        while (j->n[k] < j->cap && slices_put(j->s[k], &x, &left, j->out[k] + j->rec[k] * (size_t)j->n[k])) j->n[k]++;
-    }
-}
+static void slice_give(slicejob_t *j, const int16_t *pcm, size_t n) { while (j->n < j->cap && slices_put(j->s, &pcm, &n, j->out + SLICE_NARROW * (size_t)j->n)) j->n++; }
 static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
 {
     slicejob_t *j = arg;
@@ -745,27 +737,27 @@ static listen_t slice_feed(void *arg, const int16_t *pcm, size_t n)
         s_slices_us[1] += (uint64_t)(t1 - t0);
         s_slices_us[2] += (uint64_t)(esp_timer_get_time() - t1);
     }
-    return j->n[0] < j->cap ? LS_MORE : LS_ENOUGH;
+    return j->n < j->cap ? LS_MORE : LS_ENOUGH;
 }
 /* rc: how the listening ended. The last blocks, and all memory back */
 static int slice_over(slicejob_t *j, rn_result_t rc)
 {
-    if (rc == RN_OK || rc == RN_ERR_READ) for (int k = 0; k < 2; k++) while (j->s[k] && j->n[k] < j->cap && slices_end(j->s[k], j->out[k] + j->rec[k] * (size_t)j->n[k])) j->n[k]++;
-    for (int k = 0; k < 2; k++) slices_destroy(j->s[k]);
+    if (rc == RN_OK || rc == RN_ERR_READ) while (j->s && j->n < j->cap && slices_end(j->s, j->out + SLICE_NARROW * (size_t)j->n)) j->n++;
+    slices_destroy(j->s);
     if (j->rs) rs_destroy(j->rs);
     free(j->h);
     free(j->buf);
     free(j->hq);
     free(j->bq);
-    return rc != RN_OK && rc != RN_ERR_READ ? 0 : j->n[0] < j->n[1] ? j->n[0] : j->n[1];
+    return rc != RN_OK && rc != RN_ERR_READ ? 0 : j->n;
 }
-rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int cap, int *n, rn_tick_t tick, void *ctx)
+rn_result_t render_slices(const char *in, uint8_t *out, int cap, int *n, rn_tick_t tick, void *ctx)
 {
     slicejob_t *j = calloc(1, sizeof *j);
     listenjob_t *l = calloc(1, sizeof *l);
     *n = 0;
     if (!j || !l) { free(j); free(l); return RN_ERR_MEM; }
-    j->out[0] = narrow; j->out[1] = wide; j->cap = cap;
+    j->out = out; j->cap = cap;
     l->begin = slice_begin;
     l->feed = slice_feed;
     l->low = true;                                           /* the slices are of 8 kHz, in one channel */
@@ -803,7 +795,7 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices,
     listenjob_t *l = calloc(1, sizeof *l);
     *out = NULL;
     if (slices) slices->n = 0;
-    if (slices && (j.slices = calloc(1, sizeof *j.slices))) { j.slices->out[0] = slices->narrow; j.slices->out[1] = slices->wide; j.slices->cap = slices->cap; }
+    if (slices && (j.slices = calloc(1, sizeof *j.slices))) { j.slices->out = slices->out; j.slices->cap = slices->cap; }
     if (!l || (slices && !j.slices)) { free(l); free(j.slices); return RN_ERR_MEM; }
     l->begin = sound_begin;
     l->feed = sound_feed;

@@ -6,7 +6,7 @@
  * It only reads. A song's id is its track ID, the same on every deck; what is given out is the best file of it, as it is, from any
  * byte on. Nothing is made smaller or another format. Answers are in XML, not in JSON.
  *
- * Beside Subsonic's own requests there are some for the other decks. tapeDeckSlices?w=<0 or 1>&f=<file ID>&f=... gives the narrow (0) or wide slices of up to
+ * Beside Subsonic's own requests there are some for the other decks. tapeDeckSlices?w=0&f=<file ID>&f=... gives the slices of up to
  * OWN_SLICES files (lib/slicebook.h), those it has: OWN_MAGIC, then of each an own_slices_t and its blocks. Songs also say their file ID and exact length.
  * It gives those it has of other decks' songs, too. tapeDeckSliced?w=..&from=<n> says which there are, from its n-th on: OWN_LIST, an
  * own_list_t, and an own_row_t for each. File IDs are each device's own, so a song that both have is found by its track ID.

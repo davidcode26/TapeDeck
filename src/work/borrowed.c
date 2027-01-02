@@ -33,12 +33,12 @@ bool borrowed_lacks(uint32_t id, borrowed_t *b)
     uint64_t file;
     uint32_t ms;
     *b = (borrowed_t){ 0 };
-    return b->wanted = slicebook(SLICES_NARROW) && song(id, &file, &ms) && !slicebook_has(file, ms);
+    return b->wanted = slicebook() && song(id, &file, &ms) && !slicebook_has(file, ms);
 }
 
 static bool room(borrowed_t *b)
 {
-    if (b->wanted) b->wanted = (b->narrow = big(SLICES_LONGEST * SLICE_NARROW)) && (b->wide = big(SLICES_LONGEST * SLICE_WIDE));
+    if (b->wanted) b->wanted = (b->slices = big(SLICES_LONGEST * SLICE_NARROW)) != NULL;
     return b->wanted;
 }
 /* one that can't be listened to has none, and that is written down, too: it isn't tried again */
@@ -48,8 +48,7 @@ rn_result_t borrowed_sound(const char *path, songparts_t **out, borrowed_t *b, r
 {
     rn_slices_t s = { .cap = SLICES_LONGEST };
     if (!room(b)) return render_sound(path, out, NULL, on, ctx);
-    s.narrow = b->narrow;
-    s.wide = b->wide;
+    s.out = b->slices;
     const rn_result_t e = render_sound(path, out, &s, on, ctx);
     made(b, e, s.n);
     return e;
@@ -60,9 +59,8 @@ void borrowed_keep(uint32_t id, borrowed_t *b)
     uint64_t file;
     uint32_t ms;
     /* another deck may have sent them meanwhile */
-    if (b->wanted && song(id, &file, &ms) && !slicebook_has(file, ms) && !slicebook_add(file, ms, b->narrow, b->wide, (uint32_t)b->blocks)) ESP_LOGW(TAG, "%u: the slices weren't kept", (unsigned)id);
-    heap_caps_free(b->narrow);
-    heap_caps_free(b->wide);
+    if (b->wanted && song(id, &file, &ms) && !slicebook_has(file, ms) && !slicebook_add(file, ms, b->slices, (uint32_t)b->blocks)) ESP_LOGW(TAG, "%u: the slices weren't kept", (unsigned)id);
+    heap_caps_free(b->slices);
     *b = (borrowed_t){ 0 };
 }
 
@@ -101,7 +99,7 @@ bool borrowed_work(bool (*on)(void *), void *ctx)
         if (decks_borrow(id, DIR "/slices", path, go_on, &a)) {
             int n = 0;
             on_t o = { go_on, &a };
-            if (room(&b)) { const rn_result_t e = render_slices(path, b.narrow, b.wide, SLICES_LONGEST, &n, tick, &o); made(&b, e, n); }
+            if (room(&b)) { const rn_result_t e = render_slices(path, b.slices, SLICES_LONGEST, &n, tick, &o); made(&b, e, n); }
             remove(path);
             borrowed_keep(id, &b);
             w.made++;

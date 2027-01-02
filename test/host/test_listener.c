@@ -68,19 +68,19 @@ const char *library_path(uint32_t id, char *out) { snprintf(out, 256, "%u", (uns
 void library_status(lib_status_t *st) { *st = (lib_status_t){ .whole = true, .scanning = s_scanning, .added = s_added }; }
 /* every tenth can't be read */
 static _Atomic int s_sliced, s_along;
-static rn_result_t slices_of(int song, uint8_t *narrow, uint8_t *wide, int cap, int *n)
+static rn_result_t slices_of(int song, uint8_t *out, int cap, int *n)
 {
     OK(cap == SLICES_LONGEST);
     if (song % 10 == 9) return RN_ERR_CODEC;
-    memset(narrow, song, 12 * SLICE_NARROW); memset(wide, song, 12 * SLICE_WIDE); *n = 12;
+    memset(out, song, 12 * SLICE_NARROW); *n = 12;
     return RN_OK;
 }
-rn_result_t render_slices(const char *in, uint8_t *narrow, uint8_t *wide, int cap, int *n, rn_tick_t tick, void *ctx)
+rn_result_t render_slices(const char *in, uint8_t *out, int cap, int *n, rn_tick_t tick, void *ctx)
 {
     OK(access(in, R_OK) == 0);
     for (int i = 0; i < 5; i++) if (!tick(ctx, 0)) return RN_STOPPED;
     s_sliced++;
-    return slices_of(atoi(strrchr(in, '.') + 1), narrow, wide, cap, n);
+    return slices_of(atoi(strrchr(in, '.') + 1), out, cap, n);
 }
 rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices, rn_tick_t tick, void *ctx)
 {
@@ -92,7 +92,7 @@ rn_result_t render_sound(const char *in, songparts_t **out, rn_slices_t *slices,
     if (name) OK(access(in, R_OK) == 0);
     s_now_read--; s_read++;
     if (s_works && atoi(name ? name + 1 : in) % 10 == 9) return RN_ERR_CODEC;      /* with a model that fails all can be read: which song is first goes by the device's ID, and that is a new one each time */
-    if (slices) { s_along++; slices_of(atoi(name ? name + 1 : in), slices->narrow, slices->wide, slices->cap, &slices->n); }      /* of the same sound */
+    if (slices) { s_along++; slices_of(atoi(name ? name + 1 : in), slices->out, slices->cap, &slices->n); }      /* of the same sound */
     *out = malloc(1);
     return RN_OK;
 }
@@ -162,7 +162,7 @@ static void group(void)
 /* Songs of another deck, several at a time */
 static void lending(void)
 {
-    OK(slicebook_open(TD_ROOT)); book_t *narrow = slicebook(SLICES_NARROW), *wide = slicebook(SLICES_WIDE);
+    OK(slicebook_open(TD_ROOT)); book_t *book = slicebook();
     uint32_t done, all; int was = s_read, had = 1300;
     s_songs = had; s_at_once = 6; s_from = 1200; s_lent = 600; s_most = 0;           /* 100 of its songs are here as well */
     s_here = 0; s_added++; s_works = 1; go(); OK(s_read == was && listener_count(&done, &all) && done == all);      /* it is away: they don't count */
@@ -177,14 +177,14 @@ static void lending(void)
     s_lent = 900; s_here = 3; was = s_read; while (s_read < was + 30) OK(listener_work(on, NULL)); s_ready = 0; go(); OK(s_read < was + 50 && !s_opened); s_ready = 1; go(); s_now += 11 * 60 * 1000000ll; go(); OK(s_read == was + 200);      /* one that was broken off comes later */
     /* the slices of all that was fetched were made of the same file; of the rest, which somebody else has listened to, they are fetched for them */
     { uint32_t without = 0; for (uint32_t i = 0; i < (uint32_t)s_lent; i++) without += !slicebook_has(500000 + LENT + i, 60000);
-      OK(without >= 100 && book_count(narrow) == (uint32_t)s_lent - without && !s_sliced && s_along); const int b = s_borrowed, r = s_along, l = s_read;
+      OK(without >= 100 && book_count(book) == (uint32_t)s_lent - without && !s_sliced && s_along); const int b = s_borrowed, r = s_along, l = s_read;
       s_makes = true; for (int k = 0; k < 100; k++) borrowed_work(on, NULL); OK(s_borrowed == b); s_makes = false; s_now += 11 * 60 * 1000000ll;      /* whoever has them makes them, and they come from there */
       s_ready = 0; OK(!borrowed_work(on, NULL)); s_ready = 1; s_here = 0; OK(!borrowed_work(on, NULL)); s_here = 1;
       for (int k = 0; k < 30; k++) { s_left = k % 12; borrowed_work(on, NULL); } s_left = -1;                             /* a message comes, at any moment */
       int n = 0; while (borrowed_work(on, NULL)) OK(++n < 5000);
       printf("slices made with the listening: %d, by themselves: %u\n", r, (unsigned)without);
-      OK(book_count(narrow) == (uint32_t)s_lent && book_count(wide) == (uint32_t)s_lent && s_borrowed >= b + (int)without && s_read == l);
-      book_song_t p; OK(book_get(narrow, book_find(narrow, 500000 + LENT + 9, 60000), &p) && !p.n && book_get(wide, book_find(wide, 500000 + LENT + 10, 60000), &p) && p.n == 12);      /* one that can't be read has none, for good */
+      OK(book_count(book) == (uint32_t)s_lent && s_borrowed >= b + (int)without && s_read == l);
+      book_song_t p; OK(book_get(book, book_find(book, 500000 + LENT + 9, 60000), &p) && !p.n && book_get(book, book_find(book, 500000 + LENT + 10, 60000), &p) && p.n == 12);      /* one that can't be read has none, for good */
       const int all_b = s_borrowed; while (borrowed_work(on, NULL)) OK(++n < 5000); s_now += 11 * 60 * 1000000ll; while (borrowed_work(on, NULL)) OK(++n < 5000); OK(s_borrowed == all_b);
       OK(rmdir(TD_ROOT "/.heard") == 0 && !mkdir(TD_ROOT "/.heard", 0775)); }
     s_lent = s_here = 0; s_at_once = 1;

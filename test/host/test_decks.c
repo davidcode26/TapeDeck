@@ -159,8 +159,7 @@ static void wav(const char *path, const char *title, const char *artist, const c
     fwrite(info, 1, k, f);
     CHECK(fclose(f) == 0);
 }
-static const size_t k_size[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
-static uint8_t made_up(uint64_t file, int kind, size_t at) { return (uint8_t)((file >> at % 57) + (uint64_t)kind * 91); }
+static uint8_t made_up(uint64_t file, size_t at) { return (uint8_t)(file >> at % 57); }
 static void song_file(const char *artist, const char *album, const char *title, uint32_t secs)
 {
     char p[300]; snprintf(p, sizeof p, TD_LIB_DIR "/%s/%s/%s.wav", artist, album, title); wav(p, title, artist, album, secs);
@@ -178,11 +177,12 @@ static void sung_file(const char *artist, const char *album, const char *title, 
 static void open_library(void) { CHECK(rf_mkdirs(TD_LIB_DIR) == 0 && rf_mkdirs(TD_TAPE_DIR) == 0 && library_init_at(TD_LIB_DIR, NULL) == 0 && library_scan(NULL) == 0); }
 
 #define MANY 420
-static uint8_t s_made_of[SLICES_KINDS][SLICES_LONGEST * SLICE_WIDE];
-static void slices_for(uint64_t file, uint32_t ms, uint32_t k, bool wide)
+static const char *const k_left[6] = { TD_ROOT "/Tables/wide.tbl", TD_ROOT "/Tables/wide.list", TD_ROOT "/Tables/wide.tmp", TD_ROOT "/Tables/sliced-deck-z-1.tbl", TD_ROOT "/Tables/sliced-deck-1-0.tbl", TD_ROOT "/Tables/twins.tbl" };
+static uint8_t s_made_of[SLICES_LONGEST * SLICE_NARROW];
+static void slices_for(uint64_t file, uint32_t ms, uint32_t k)
 {
-    for (int kind = 0; kind < SLICES_KINDS; kind++) for (size_t b = 0; b < k * k_size[kind]; b++) s_made_of[kind][b] = made_up(file, kind, b);
-    CHECK(book_add(slicebook(SLICES_NARROW), file, ms, s_made_of[0], k) && (!wide || book_add(slicebook(SLICES_WIDE), file, ms, s_made_of[1], k)));
+    for (size_t b = 0; b < k * SLICE_NARROW; b++) s_made_of[b] = made_up(file, b);
+    CHECK(slicebook_add(file, ms, s_made_of, k));
     v->printed++;
 }
 static void deck_a(const char *dir, bool backwards)
@@ -204,13 +204,15 @@ static void deck_a(const char *dir, bool backwards)
     uint32_t *ids; const uint32_t n = library_card_songs(&ids);
     CHECK(n == MANY + 3 || is);
     playlist_t made; CHECK(playlist_save_mix(TD_TAPE_DIR, ids, 2, &made) == 0);
-    /* slices of all but every tenth; made up, each its own. Wide ones of even fewer */
+    /* slices of all but every tenth; made up, each its own. What an earlier version left is deleted, and nothing else */
+    if (!is) { CHECK(rf_mkdirs(TD_ROOT "/Tables") == 0); for (int i = 0; i < 6; i++) { FILE *f = fopen(k_left[i], "wb"); CHECK(f && !fclose(f)); } }
     CHECK(slicebook_open(TD_ROOT));
+    if (!is) for (int i = 0; i < 6; i++) { CHECK((access(k_left[i], F_OK) == 0) == (i > 3)); if (i > 3) remove(k_left[i]); }
     for (uint32_t j = 0; j < n; j++) {
         const uint32_t i = backwards ? n - 1 - j : j;
         uint64_t file; uint32_t ms;
         CHECK(library_next_file(ids[i], &file, &ms) == ids[i]);
-        if (i % 10) slices_for(file, ms, ids[i] == 5 ? SLICES_LONGEST : 1 + (uint32_t)(file % 60), i % 3 == 0 ? false : true);
+        if (i % 10) slices_for(file, ms, ids[i] == 5 ? SLICES_LONGEST : 1 + (uint32_t)(file % 60));
     }
     CHECK(slicebook_keep());
     free(ids);
@@ -225,7 +227,7 @@ static void deck_a(const char *dir, bool backwards)
         if (v->more) {                       /* 1: slices of one that had none. 2: a new song, and its slices */
             uint64_t file; uint32_t ms;
             if (v->more == 2) { song_file("New", "Later", "Newcomer", 4); CHECK(library_scan(NULL) == 0); }
-            for (uint32_t i = 0; i < 131072; i++) if (library_has(i) && library_next_file(i, &file, &ms) == i && !slicebook_has(file, ms) && !strncmp(library_title(i, LIB_ROOM), v->more == 1 ? "Song " : "Newcomer", 5)) { slices_for(file, ms, 7, true); break; }
+            for (uint32_t i = 0; i < 131072; i++) if (library_has(i) && library_next_file(i, &file, &ms) == i && !slicebook_has(file, ms) && !strncmp(library_title(i, LIB_ROOM), v->more == 1 ? "Song " : "Newcomer", 5)) { slices_for(file, ms, 7); break; }
             CHECK(slicebook_keep());
             v->more = 0;
         }
@@ -366,7 +368,7 @@ static void on_its_own(void (*fn)(void)) { const pid_t p = fork(); int st; if (!
 
 /* ---- its list of slices: once, and then only what is new. Each of these is a start of the same deck ---- */
 #define FAR_E(k) TD_ROOT "/Tables/sliced-deck-a-" #k ".tbl"
-static uint32_t slices_e(void) { return book_count(slicebook(SLICES_NARROW)); }
+static uint32_t slices_e(void) { return book_count(slicebook()); }
 static void start_e(void)
 {
     CHECK((access("e", F_OK) == 0 || mkdir("e", 0775) == 0) && chdir("e") == 0);
@@ -383,48 +385,48 @@ static void right_e(void)                    /* each song has its own, and all h
     static uint8_t st[SLICES_LONGEST * SLICE_NARROW];
     for (uint32_t i = 0; i < slices_e(); i++) {
         book_song_t p;
-        CHECK(book_get(slicebook(SLICES_NARROW), i, &p));
+        CHECK(book_get(slicebook(), i, &p));
         if (library_of_file(p.file) == LIB_NONE) continue;       /* from when it had another file ID */
         n++;
-        CHECK(library_lent(library_of_file(p.file)) && book_read(slicebook(SLICES_NARROW), i, 0, p.n, st, true) == p.n);
-        for (size_t b = 0; b < p.n * k_size[0]; b++) CHECK(st[b] == made_up(p.file, 0, b));
+        CHECK(library_lent(library_of_file(p.file)) && book_read(slicebook(), i, 0, p.n, st, true) == p.n);
+        for (size_t b = 0; b < p.n * SLICE_NARROW; b++) CHECK(st[b] == made_up(p.file, b));
     }
     CHECK(n == v->printed);
 }
 static void first_e(void)
 {
     start_e(); look();
-    CHECK(slices_e() == (uint32_t)v->printed && v->sliced > 5 && v->paged == 2 && !access(FAR_E(0), F_OK) && !access(FAR_E(1), F_OK));
+    CHECK(slices_e() == (uint32_t)v->printed && v->sliced > 2 && v->paged == 1 && !access(FAR_E(0), F_OK) && access(FAR_E(1), F_OK));
     right_e(); look_e(0, 0);
 }
 static void more_e(void)
 {
-    start_e(); look_e(2, 0);                 /* the page that was last, of each kind: is it the same list? */
+    start_e(); look_e(1, 0);                 /* the page that was last: is it the same list? */
     look_e(0, 0);
     const uint32_t n = slices_e();
     v->more = 1; while (v->more) usleep(2000);
-    look_e(2, 0); CHECK(slices_e() == n + 1);
+    look_e(1, 0); CHECK(slices_e() == n + 1);
     const group_peer_t none = { 0 }; decks_look(&none, 0, PASS, true, on); look_e(0, 0);      /* it leaves, and is back */
     v->hide = 1; v->more = 2; while (v->more) usleep(2000);
-    look_e(2, 0); CHECK(slices_e() == n + 1 && by_title("Newcomer") == LIB_NONE);              /* whose slices are these? */
+    look_e(1, 0); CHECK(slices_e() == n + 1 && by_title("Newcomer") == LIB_NONE);              /* whose slices are these? */
     look_e(0, 0);
 }
 static void waits_e(void)
 {
     start_e(); const uint32_t n = slices_e();
-    v->hide = 0; look_e(2, 0); CHECK(by_title("Newcomer") != LIB_NONE && slices_e() == n + 1 && n + 1 == (uint32_t)v->printed);
+    v->hide = 0; look_e(1, 0); CHECK(by_title("Newcomer") != LIB_NONE && slices_e() == n + 1 && n + 1 == (uint32_t)v->printed);
     right_e(); look_e(0, 0);
 }
 static void other_e(void)                    /* its songs have other numbers now */
 {
     start_e(); const uint32_t n = slices_e();
-    look(); CHECK(v->paged == 2 && v->sliced > 7 && slices_e() >= n); right_e(); look_e(0, 0);
+    look(); CHECK(v->paged == 1 && v->sliced > 3 && slices_e() >= n); right_e(); look_e(0, 0);
 }
 static void damaged_e(void)
 {
     start_e(); const uint32_t n = slices_e();
-    FILE *f = fopen(FAR_E(0), "r+b"); CHECK(f && !fseek(f, 5, SEEK_SET) && fputc(0x5a, f) == 0x5a && !fclose(f) && !truncate(FAR_E(1), 20));
-    look(); CHECK(v->paged == 2 && slices_e() == n); right_e(); look_e(0, 0);
+    FILE *f = fopen(FAR_E(0), "r+b"); CHECK(f && !fseek(f, 5, SEEK_SET) && fputc(0x5a, f) == 0x5a && !fclose(f));
+    look(); CHECK(v->paged == 1 && slices_e() == n); right_e(); look_e(0, 0);
     CHECK(decks_forget() && access(FAR_E(0), F_OK) && access(FAR_E(1), F_OK));
 }
 
@@ -517,13 +519,15 @@ int main(int argc, char **argv)
     CHECK(v->lends);
     /* an older version is told that there are no prints, and may ask for some all the same */
     get("getScanStatus", "", ""); CHECK(said(" prints=\"0\"") && !said(" age=") && said(" makes=\"")); get("tapeDeckPrinted", "&from=0", ""); CHECK(!said(OWN_LIST) && !said("TDhave"));
-    for (int kind = 0; kind < SLICES_KINDS; kind++) { /* which slices there are: all of them, in pieces, each under its song */
+    /* and that there are no wide slices: none of the others come in their place */
+    get("getScanStatus", "", ""); CHECK(said(" wide=\"0\"") && said(" wideAge=\"0\"") && !said(" slices=\"0\""));
+    for (int kind = 0; kind < 2; kind++) { /* which slices there are: all of them, in pieces, each under its song */
       own_list_t h; uint32_t from = 0, rows = 0, pieces = 0; const size_t m = sizeof OWN_LIST - 1;
       do { char q[40]; snprintf(q, sizeof q, "&w=%d&from=%u", kind, (unsigned)from); const size_t got = get("tapeDeckSliced", q, ""); const char *b = strstr(s_got, "\r\n\r\n"); CHECK(b && got); b += 4;
            CHECK(!memcmp(b, OWN_LIST, m)); memcpy(&h, b + m, sizeof h); CHECK(h.rows <= OWN_ROWS && got == (size_t)(b - s_got) + m + sizeof h + h.rows * sizeof(own_row_t));
            for (uint32_t i = 0; i < h.rows; i++) { own_row_t r; memcpy(&r, b + m + sizeof h + i * sizeof r, sizeof r); CHECK(r.file && r.song && r.ms); }
            rows += h.rows; pieces++; CHECK(!h.next || h.next > from); from = h.next; } while (from);
-      CHECK(pieces > 1 && (kind ? rows < (uint32_t)v->printed && rows > 200 : rows == (uint32_t)v->printed)); }
+      CHECK(kind ? pieces == 1 && !rows : pieces > 1 && rows == (uint32_t)v->printed); }
     puts("what it says: ok");
 
     /* its songs in the other's library */
@@ -537,18 +541,17 @@ int main(int argc, char **argv)
     uint32_t *ids; CHECK(library_served_ids(&ids) == 0); free(ids);
     CHECK(library_card_songs(&ids) == 1); free(ids);
     CHECK(!look() && library_count() == n && reach() == MANY + 2);
-    /* and their slices: the narrow ones */
+    /* and their slices */
     int slices = 0, own = 0;
-    for (uint32_t i = 0; i < book_count(slicebook(SLICES_NARROW)); i++) {
+    for (uint32_t i = 0; i < book_count(slicebook()); i++) {
         book_song_t p; static uint8_t st[SLICES_LONGEST * SLICE_NARROW];
-        CHECK(book_get(slicebook(SLICES_NARROW), i, &p) && book_read(slicebook(SLICES_NARROW), i, 0, p.n, st, true) == p.n && p.n);
+        CHECK(book_get(slicebook(), i, &p) && book_read(slicebook(), i, 0, p.n, st, true) == p.n && p.n);
         if (!library_served(library_of_file(p.file))) { CHECK(library_of_file(p.file) == by_title("On both") && !own++); continue; }
         CHECK(library_lent(library_of_file(p.file)));
-        for (size_t b = 0; b < p.n * k_size[0]; b++) CHECK(st[b] == made_up(p.file, 0, b));
+        for (size_t b = 0; b < p.n * SLICE_NARROW; b++) CHECK(st[b] == made_up(p.file, b));
         slices++;
     }
-    /* a board also has both of its own song, which the other has made of its copy. Nobody gets the wide ones of another's songs */
-    CHECK(book_count(slicebook(SLICES_WIDE)) <= (uint32_t)own);
+    /* a board also has those of its own song, which the other has made of its copy */
     printf("slices: %d of %d\n", slices, (int)v->printed); CHECK(slices + own >= v->printed - 1 && slices > 370);
 #ifdef TD_NO_PRINTS
     CHECK(own == 1);

@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include "work/render.h"
 
-typedef struct { uint8_t *narrow, *wide; int blocks; bool wanted; } borrowed_t;      /* wanted before, there after */
+typedef struct { uint8_t *slices; int blocks; bool wanted; } borrowed_t;      /* wanted before, there after */
 
 #ifndef TD_NO_PRINTS
 /* The workbench's task: does such a song, or one that is here, lack them? */

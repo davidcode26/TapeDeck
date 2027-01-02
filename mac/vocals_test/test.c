@@ -60,9 +60,10 @@ int main(int argc, char **argv)
     snprintf(v, sizeof v, "%s/voice.wav", argv[1]); snprintf(song, sizeof song, "%s/song.wav", argv[1]); snprintf(out, sizeof out, "%s/song.karaoke.opus", argv[1]);
     bf_t *f = bf_open(v, BF_READ); wav_info_t wi;
     CHECK(f && wav_parse(f, &wi) == 0 && wi.fmt.channels == 1 && wi.fmt.bits == 16);
-    const size_t n = (size_t)wi.frames;
+    const size_t once = (size_t)wi.frames, n = 3 * once;      /* three times, over other chords: in 30 s there is too little to tell two recordings by */
     int16_t *sung = malloc(n * 2), *all = malloc(n * 4);
-    CHECK(bf_seek(f, wi.data_off) == 0 && bf_read(f, sung, n * 2) == n * 2); bf_close(f);
+    CHECK(bf_seek(f, wi.data_off) == 0 && bf_read(f, sung, once * 2) == once * 2); bf_close(f);
+    for (size_t i = once; i < n; i++) sung[i] = sung[i - once];
     /* chords, plucked twice a second */
     static const double hz[4][4] = { { 110, 220, 277.2, 329.6 }, { 98, 196, 246.9, 293.7 }, { 82.4, 164.8, 207.7, 246.9 }, { 146.8, 293.7, 370, 440 } };
     for (size_t i = 0; i < n; i++) {
@@ -104,10 +105,10 @@ int main(int argc, char **argv)
     const double left = 20 * log10(fabs(in_none) / fabs(in_all));
     printf("one Opus stream of 128 kbps: %.1f dB off. Music and voice added up: %.1f dB off. Voice down: %.1f dB of it left. %u kbps\n", e1, e4, left, mi.kbps);
     /* its slices are those of the sum: the same recording as the song */
-    static uint8_t a[2][200 * SLICE_WIDE], b[2][200 * SLICE_WIDE], oa[200], ob[200]; int na, nb;
-    CHECK(render_slices(song, a[0], a[1], 200, &na, tick, NULL) == RN_OK && render_slices(out, b[0], b[1], 200, &nb, tick, NULL) == RN_OK && abs(na - nb) <= 1);
-    slices_plan_t plan; CHECK(slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1)); slices_outline(plan, a[0], na, oa); slices_outline(plan, b[0], nb, ob);
-    const float alike = slices_outlines(oa, na, ob, nb), same = slices_same(&(slices_song_t){ a[0], na, SLICE_NARROW }, &(slices_song_t){ b[0], nb, SLICE_NARROW });
+    static uint8_t a[200 * SLICE_NARROW], b[200 * SLICE_NARROW], oa[200], ob[200]; int na, nb;
+    CHECK(render_slices(song, a, 200, &na, tick, NULL) == RN_OK && render_slices(out, b, 200, &nb, tick, NULL) == RN_OK && abs(na - nb) <= 1);
+    slices_plan_t plan; CHECK(slices_plan_make(&plan, SLICES_SCAN_WIDTH, 1)); slices_outline(plan, a, na, oa); slices_outline(plan, b, nb, ob);
+    const float alike = slices_outlines(oa, na, ob, nb), same = slices_same(&(slices_song_t){ a, na, SLICE_NARROW }, &(slices_song_t){ b, nb, SLICE_NARROW });
     printf("slices of %d and %d blocks: the same places in %.2f of them, alike in %.2f of those\n", na, nb, alike, same);
     CHECK(alike >= SLICES_MAYBE && same >= SLICES_SAME);
     CHECK(e4 < -20 && e4 < e1 + 3 && left < -20);

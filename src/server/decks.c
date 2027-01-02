@@ -80,7 +80,7 @@ typedef struct {
     sub_xml_t    xml;
     sub_answer_t ans;
     char         url[AIR_URL], stamp[12];
-    unsigned     count, has[SLICES_KINDS], age[SLICES_KINDS];      /* its slices: of how many songs, and what own_list_t says */
+    unsigned     count, has, age;            /* its slices: of how many songs, and what own_list_t says */
     bool         makes_none;                 /* of its own songs: it has said so */
     bool         writes;                     /* its songs are in its own file, which comes with the history */
     sub_song_t   songs[PAGE];
@@ -92,11 +92,8 @@ static void on_status(void *ctx, const char *name, const char *key, const char *
     talk_t *t = ctx;
     if (!key || strcmp(name, "scanStatus")) return;
     if (!strcmp(key, "stamp")) snprintf(t->stamp, sizeof t->stamp, "%s", value);
-    static const char *const has[] = { "slices", "wide" }, *const age[] = { "sliceAge", "wideAge" };
-    for (int k = 0; k < SLICES_KINDS; k++) {
-        if (!strcmp(key, has[k])) t->has[k] = (unsigned)strtoul(value, NULL, 10);
-        if (!strcmp(key, age[k])) t->age[k] = (unsigned)strtoul(value, NULL, 10);
-    }
+    if (!strcmp(key, "slices")) t->has = (unsigned)strtoul(value, NULL, 10);
+    if (!strcmp(key, "sliceAge")) t->age = (unsigned)strtoul(value, NULL, 10);
     if (!strcmp(key, "makes")) t->makes_none = !strcmp(value, "0");
     if (!strcmp(key, "written")) t->writes = !strcmp(value, "1");
     if (!strcmp(key, "count")) t->count = (unsigned)strtoul(value, NULL, 10);
@@ -108,7 +105,7 @@ static bool status(talk_t *t, const group_peer_t *p, const char *pass)
 {
     const air_to_t to = { .ctx = t, .body = on_answer };
     t->stamp[0] = 0;
-    memset(t->has, 0, sizeof t->has);
+    t->has = 0;
     t->makes_none = false;
     t->writes = false;
     sub_xml_begin(&t->xml, on_status, t);
@@ -613,8 +610,7 @@ static bool lend_all(talk_t *t, const uint64_t now[LIB_DECKS], uint64_t was[LIB_
 }
 
 /* ---- their slices (lib/slicebook.h) ---- */
-static const size_t k_block[SLICES_KINDS] = { SLICE_NARROW, SLICE_WIDE };
-typedef struct { uint8_t *b; size_t n; slices_kind_t kind; uint64_t file[OWN_SLICES], mine[OWN_SLICES]; uint32_t ms[OWN_SLICES]; int asked, kept; bool bad; } take_t;      /* mine, ms: as the song is known here */
+typedef struct { uint8_t *b; size_t n; uint64_t file[OWN_SLICES], mine[OWN_SLICES]; uint32_t ms[OWN_SLICES]; int asked, kept; bool bad; } take_t;      /* mine, ms: as the song is known here */
 static void on_slices(void *ctx, const uint8_t *d, size_t n)
 {
     take_t *k = ctx;
@@ -624,7 +620,7 @@ static void on_slices(void *ctx, const uint8_t *d, size_t n)
         size_t need = magic;
         if (k->n >= magic) {
             need = magic + sizeof h;
-            if (k->n >= need) { memcpy(&h, k->b + magic, sizeof h); need += h.blocks * k_block[k->kind]; }
+            if (k->n >= need) { memcpy(&h, k->b + magic, sizeof h); need += h.blocks * SLICE_NARROW; }
         }
         const size_t take = need - k->n < n ? need - k->n : n;
         memcpy(k->b + k->n, d, take);
@@ -638,13 +634,13 @@ static void on_slices(void *ctx, const uint8_t *d, size_t n)
         }
         int i = 0;
         while (i < k->asked && k->file[i] != h.file) i++;
-        if (i == k->asked || !book_add(slicebook(k->kind), k->mine[i], k->ms[i], k->b + magic + sizeof h, h.blocks)) k->bad = true; else k->kept++;
+        if (i == k->asked || !slicebook_add(k->mine[i], k->ms[i], k->b + magic + sizeof h, h.blocks)) k->bad = true; else k->kept++;
         k->n = magic;
     }
 }
 static bool ask_slices(talk_t *t, const group_peer_t *p, const char *pass, take_t *k)
 {
-    if (!request(t->url, sizeof t->url, p, pass, "tapeDeckSlices", "w", k->kind == SLICES_WIDE ? "1" : "0", NULL, NULL, NULL, NULL)) return false;
+    if (!request(t->url, sizeof t->url, p, pass, "tapeDeckSlices", "w", "0", NULL, NULL, NULL, NULL)) return false;
     size_t n = strlen(t->url);
     for (int i = 0; i < k->asked; i++) n += (size_t)snprintf(t->url + n, sizeof t->url - n, "&f=%016llx", (unsigned long long)k->file[i]);      /* 19 each: there is room, AIR_URL */
     k->n = 0;
@@ -660,7 +656,7 @@ static bool ask_slices(talk_t *t, const group_peer_t *p, const char *pass, take_
  * Copies are known by their track ID, and nearly as long.
  *
  * Its list is 24 bytes for each song, 800 KB from a large library, and only ever gets longer. So how far it has been looked through is kept, in
- * Tables/sliced-<deck>-<0 or 1>.tbl, and with that the few rows whose song isn't known here (yet): when other songs have come, here or to
+ * Tables/sliced-<deck>-0.tbl, and with that the few rows whose song isn't known here (yet): when other songs have come, here or to
  * somebody else, those are all that is gone through again. Its songs get other numbers when it makes its file anew: whoever goes on
  * begins with the page that was last, and if another song is in the first place there, with the first one. And once in ALL_DAYS with
  * the first one in any case: a song may have got another file here, and then it is another song of the list that it needs. */
@@ -675,7 +671,7 @@ typedef struct {
     uint64_t first;                          /* the file in the first row of that page */
 } kept_t;                                    /* as it is in the file, before the rows */
 typedef struct { kept_t k; uint32_t age, saved; bool read, sure, look, over; } far_t;      /* sure: it is the list that k is about. look: the rows that wait are to be gone through. saved: k.at in the file */
-static far_t s_far[LIB_DECKS][SLICES_KINDS] IN_PSRAM;
+static far_t s_far[LIB_DECKS] IN_PSRAM;
 typedef struct { uint8_t *b; size_t n; bool bad; } rows_t;
 static void on_rows(void *ctx, const uint8_t *d, size_t n)
 {
@@ -684,21 +680,21 @@ static void on_rows(void *ctx, const uint8_t *d, size_t n)
     memcpy(r->b + r->n, d, n);
     r->n += n;
 }
-/* Which song here would get them, and how long it is? The narrow ones are fetched for all songs of others. Of a song on this deck's own card both are
+/* Which song here would get them, and how long it is? They are fetched for all songs of others. Of a song on this deck's own card they are
  * made here (work/slicer.h), except on the boards, which take them from the others. */
 typedef enum { NOT_KNOWN, NOT_NEEDED, LACKS } lacks_t;
-static lacks_t lacks(slices_kind_t kind, uint64_t song, uint64_t *file, uint32_t *ms)
+static lacks_t lacks(uint64_t song, uint64_t *file, uint32_t *ms)
 {
     library_let_pass();
     const uint32_t id = library_of_song(song);
     if (id == LIB_NONE) return NOT_KNOWN;
-    bool is = kind == SLICES_NARROW && library_lent_next(id, file, ms) == id;
+    bool is = library_lent_next(id, file, ms) == id;
 #ifdef TD_NO_PRINTS
     is = is || library_next_file(id, file, ms) == id;
 #endif
-    return is && *file && book_find(slicebook(kind), *file, *ms) == BOOK_NONE ? LACKS : NOT_NEEDED;
+    return is && *file && !slicebook_has(*file, *ms) ? LACKS : NOT_NEEDED;
 }
-static void far_path(char p[PATH], const char *dev, int kind, const char *end) { snprintf(p, PATH, LISTS "/sliced-%s-%d.%s", dev, kind, end); }
+static void far_path(char p[PATH], const char *dev, const char *end) { snprintf(p, PATH, LISTS "/sliced-%s-0.%s", dev, end); }
 static uint32_t far_sum(const kept_t *k, const own_row_t *r)
 {
     kept_t h = *k;
@@ -709,21 +705,21 @@ static uint32_t far_sum(const kept_t *k, const own_row_t *r)
     return x;
 }
 /* false: there is none, or it is damaged */
-static bool far_read(const char *dev, int kind, kept_t *k, own_row_t *r)
+static bool far_read(const char *dev, kept_t *k, own_row_t *r)
 {
     char p[PATH];
-    far_path(p, dev, kind, "tbl");
+    far_path(p, dev, "tbl");
     FILE *f = fopen(p, "rb");
     if (!f) return false;
     const bool ok = fread(k, sizeof *k, 1, f) == 1 && k->magic == FAR_MAGIC && k->rows <= MOST_ROWS && fread(r, sizeof *r, k->rows, f) == k->rows && far_sum(k, r) == k->sum;
     fclose(f);
     return ok;
 }
-static bool far_write(const char *dev, int kind, kept_t *k, const own_row_t *r)
+static bool far_write(const char *dev, kept_t *k, const own_row_t *r)
 {
     char p[PATH], tmp[PATH];
-    far_path(p, dev, kind, "tbl");
-    far_path(tmp, dev, kind, "tmp");
+    far_path(p, dev, "tbl");
+    far_path(tmp, dev, "tmp");
     k->magic = FAR_MAGIC;
     k->sum = far_sum(k, r);
     FILE *f = fopen(tmp, "wb");
@@ -735,8 +731,10 @@ static bool far_write(const char *dev, int kind, kept_t *k, const own_row_t *r)
 }
 static void far_forget(int dev)
 {
-    for (int k = 0; k < SLICES_KINDS; k++) { char p[PATH]; far_path(p, s_dev[dev], k, "tbl"); remove(p); }
-    memset(s_far[dev], 0, sizeof s_far[dev]);
+    char p[PATH];
+    far_path(p, s_dev[dev], "tbl");
+    remove(p);
+    s_far[dev] = (far_t){ 0 };
 }
 
 typedef struct { talk_t *t; const group_peer_t *p; const char *pass; take_t *k; int all; int64_t until; } getting_t;
@@ -746,7 +744,7 @@ static bool get_row(getting_t *g, const own_row_t *x, bool *waits)
     take_t *k = g->k;
     uint64_t file;
     uint32_t ms;
-    const lacks_t is = lacks(k->kind, x->song, &file, &ms);
+    const lacks_t is = lacks(x->song, &file, &ms);
     *waits = is == NOT_KNOWN;
     if (is != LACKS || (x->ms > ms ? x->ms - ms : ms - x->ms) > COPY_MS) return true;
     for (int c = 0; c < k->asked; c++) if (k->mine[c] == file) return true;      /* two of its files are that song */
@@ -764,28 +762,28 @@ static bool get_rest(getting_t *g, bool ok)
     g->k->asked = 0;
     return ok;
 }
-static bool fetch_slices(talk_t *t, const group_peer_t *p, const char *pass, slices_kind_t kind, far_t *far, uint32_t age, uint32_t count)
+static bool fetch_slices(talk_t *t, const group_peer_t *p, const char *pass, far_t *far, uint32_t age, uint32_t count)
 {
     const size_t magic = sizeof OWN_LIST - 1;
     const int64_t utc = time(NULL);
     const uint32_t today = utc > 1700000000 ? (uint32_t)(utc / 86400) : 0;      /* 0: it doesn't know what time it is */
     if (far->age != age) { far->age = age; far->sure = false; }
-    const bool anew = far->read && (far->k.at > count || (today && far->k.day && today - far->k.day >= ALL_DAYS) || book_count(slicebook(kind)) < far->k.have || (far->over && far->look));
+    const bool anew = far->read && (far->k.at > count || (today && far->k.day && today - far->k.day >= ALL_DAYS) || book_count(slicebook()) < far->k.have || (far->over && far->look));
     if (far->read && !anew && far->sure && far->k.at >= count && !(far->look && far->k.rows)) { far->look = false; return true; }
 
-    take_t k = { .b = heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_slices_t) + SLICES_LONGEST * k_block[kind], MALLOC_CAP_SPIRAM), .kind = kind };
+    take_t k = { .b = heap_caps_malloc(sizeof OWN_MAGIC + sizeof(own_slices_t) + SLICES_LONGEST * SLICE_NARROW, MALLOC_CAP_SPIRAM) };
     rows_t r = { .b = heap_caps_malloc(ROWS_ROOM, MALLOC_CAP_SPIRAM) };
     own_row_t *w = heap_caps_malloc(MOST_ROWS * sizeof *w, MALLOC_CAP_SPIRAM);                /* those that wait */
     getting_t g = { t, p, pass, &k, 0, esp_timer_get_time() + SLICES_US };
     bool ok = k.b && r.b && w, whole = ok, write = false;      /* whole: w is the rows of far->k */
     if (ok) {
         kept_t was;
-        const bool is = !anew && !far->over && far_read(p->name, kind, &was, w);
+        const bool is = !anew && !far->over && far_read(p->name, &was, w);
         if (far->over && !anew) far->k.rows = 0;      /* on from there; all again when there are other songs */
         else if (!is || (far->read && was.rows != far->k.rows)) far->k = (kept_t){ .day = today };
         else if (!far->read) far->k = was;
         if (!far->k.at) { far->k.rows = 0; far->over = false; far->sure = true; }
-        if (far->k.at > count || book_count(slicebook(kind)) < far->k.have) { far->k = (kept_t){ .day = today }; far->sure = true; }
+        if (far->k.at > count || book_count(slicebook()) < far->k.have) { far->k = (kept_t){ .day = today }; far->sure = true; }
         if (!far->read || anew) far->saved = far->k.at;
         far->look |= !far->read;
         far->read = true;
@@ -812,7 +810,7 @@ static bool fetch_slices(talk_t *t, const group_peer_t *p, const char *pass, sli
         snprintf(at, sizeof at, "%u", (unsigned)from);
         const air_to_t to = { .ctx = &r, .body = on_rows, .file = true };
         r.n = 0;
-        ok = request(t->url, sizeof t->url, p, pass, "tapeDeckSliced", "from", at, "w", kind == SLICES_WIDE ? "1" : "0", NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK
+        ok = request(t->url, sizeof t->url, p, pass, "tapeDeckSliced", "from", at, "w", "0", NULL, NULL) && fetch(&t->air, t->url, &to, true, go_on, NULL) == FETCH_OK
              && !r.bad && r.n >= magic + sizeof h && !memcmp(r.b, OWN_LIST, magic);
         if (!ok) break;
         memcpy(&h, r.b + magic, sizeof h);
@@ -848,14 +846,14 @@ static bool fetch_slices(talk_t *t, const group_peer_t *p, const char *pass, sli
         if (from > far->k.at) far->k.at = from;
         if (esp_timer_get_time() > g.until) break;
     }
-    if (g.all && !book_keep(slicebook(kind))) { far->over = true; far->look = true; }        /* they aren't here, then */
+    if (g.all && !slicebook_keep()) { far->over = true; far->look = true; }        /* they aren't here, then */
     if (whole && !far->over && (write || far->k.at >= far->saved + FEW || (!far->saved && far->k.at))) {
-        far->k.have = book_count(slicebook(kind));
+        far->k.have = book_count(slicebook());
         if (!far->k.day) far->k.day = today;
-        if (far_write(p->name, kind, &far->k, w)) far->saved = far->k.at;
+        if (far_write(p->name, &far->k, w)) far->saved = far->k.at;
         else far->over = true;               /* the rows aren't kept: all again, when there are other songs */
     }
-    if (g.all) ESP_LOGI(TAG, "%s slices of %d songs from %s", kind == SLICES_WIDE ? "wide" : "narrow", g.all, p->name);
+    if (g.all) ESP_LOGI(TAG, "slices of %d songs from %s", g.all, p->name);
     heap_caps_free(w);
     heap_caps_free(k.b);
     heap_caps_free(r.b);
@@ -907,7 +905,7 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     bool changed = atomic_exchange(&s_news, false);
     look_for_lists();
     uint32_t there = 0, own = s_own ? s_own : (s_own = own_stamp(NULL));
-    static struct { unsigned has[SLICES_KINDS], age[SLICES_KINDS]; } of[LIB_DECKS] IN_PSRAM;
+    static struct { unsigned has, age; } of[LIB_DECKS] IN_PSRAM;
     memset(of, 0, sizeof of);
     for (int i = 0; i < n; i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, true) : -1;      /* 0: an older version */
@@ -915,8 +913,8 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
         if (dev < 0) continue;
         there |= 1u << dev;
         if (!still() || !status(t, &peer[i], pass)) continue;
-        memcpy(of[dev].has, t->has, sizeof t->has);
-        memcpy(of[dev].age, t->age, sizeof t->age);
+        of[dev].has = t->has;
+        of[dev].age = t->age;
         if (t->makes_none) s_none |= 1u << dev; else s_none &= ~(1u << dev);
         stamp_of(s_dev[dev], stamp);
         if (!t->writes && !have_seen(s_dev[dev]) && strcmp(stamp, t->stamp) && fetch_list(t, &peer[i], pass, t->stamp, t->count)) lists = asked = true;
@@ -943,10 +941,10 @@ bool decks_look(const group_peer_t *peer, int n, const char *pass, bool sure, bo
     for (int k = 0; k < 3 && library_lend_waits(); k++) { library_lend_done(false); lists = true; }      /* again: a table may prove to be damaged on the way */
     changed |= lists;
     /* a board makes none and needs none, but keeps them all the same: whoever is only ever on together with it gets them from it */
-    if (songs || lists) for (int i = 0; i < LIB_DECKS; i++) for (int k = 0; k < SLICES_KINDS; k++) s_far[i][k].look = true;      /* there are other songs that they may be of */
+    if (songs || lists) for (int i = 0; i < LIB_DECKS; i++) s_far[i].look = true;      /* there are other songs that they may be of */
     for (int i = 0; i < n && still(); i++) {
         const int dev = peer[i].music ? place_of(peer[i].name, false) : -1;
-        for (int k = 0; dev >= 0 && k < SLICES_KINDS; k++) if (of[dev].has[k] && slicebook(k)) fetch_slices(t, &peer[i], pass, k, &s_far[dev][k], of[dev].age[k], of[dev].has[k]);
+        if (dev >= 0 && of[dev].has && slicebook()) fetch_slices(t, &peer[i], pass, &s_far[dev], of[dev].age, of[dev].has);
     }
     heap_caps_free(t);
     return changed;
