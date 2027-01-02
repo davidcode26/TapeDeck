@@ -10,6 +10,7 @@
 #include "app/app_events.h"
 #include "app/app_state.h"
 #include "board/board.h"
+#include "board/amp_pick.h"
 #ifdef TD_HEADLESS
 #include "board/headless.h"
 #endif
@@ -2966,6 +2967,11 @@ static void on_key(lv_event_t *e) { td_key((td_key_t)(intptr_t)lv_event_get_user
 /* A tap on what plays: a list that comes up from it, of where the sound goes and where it is recorded from. The deck's own speaker; a
  * Bluetooth speaker, which brings the dial to find and pair one (ui_speakers) over this screen; and Bluetooth with the red dot: what a
  * phone plays to the deck is what gets recorded */
+#ifdef TD_AMP_MA12070P                                       /* and external speakers, on an amplifier */
+enum { O_HERE, O_EXT, O_BT, O_REC, O_ALL };
+#else
+enum { O_HERE, O_BT, O_REC, O_ALL };
+#endif
 static lv_obj_t *s_outs;
 static void outs_away(void) { if (s_outs) lv_obj_delete_async(s_outs); s_outs = NULL; }
 static void on_outs_beside(lv_event_t *e) { (void)e; outs_away(); }
@@ -2984,8 +2990,11 @@ static void on_out(lv_event_t *e)
 {
     const int i = (int)(intptr_t)lv_event_get_user_data(e);
     outs_away();
-    if (i == 0) { const td_peer_t here = { .name = "This device", .rssi = -40 }; td_post(TD_EVT_UI_CONNECT_SPEAKER, &here, sizeof here); }
-    else if (i == 1) td_post(TD_EVT_UI_BT_SPEAKER, NULL, 0);
+#ifdef TD_AMP_MA12070P
+    if (i == O_EXT) { const td_peer_t ext = { .bda = { 0, 0, 0, 0, 0, 2 }, .name = "External speakers", .rssi = -40 }; td_post(TD_EVT_UI_CONNECT_SPEAKER, &ext, sizeof ext); return; }
+#endif
+    if (i == O_HERE) { const td_peer_t here = { .name = "This device", .rssi = -40 }; td_post(TD_EVT_UI_CONNECT_SPEAKER, &here, sizeof here); }
+    else if (i == O_BT) td_post(TD_EVT_UI_BT_SPEAKER, NULL, 0);
     else record_phone(false);
 }
 static void on_out_pair(lv_event_t *e) { (void)e; outs_away(); td_post(TD_EVT_UI_FIND_SPEAKER, NULL, 0); }
@@ -3006,21 +3015,27 @@ static void on_outs(lv_event_t *e)
 {
     (void)e;
     if (s_outs) return;
-    enum { ROW = 50, W = 300, TOP = 56 };                    /* TOP: the volume, over the three */
+    enum { ROW = 50, W = 300, TOP = 56 };                    /* TOP: the volume, over the rows */
     const uint8_t out = app_settings()->output;
     const deck_state_t st = app_state_get();
     const bool rec = st == DECK_RECORDING || st == DECK_REC_PAUSED || st == DECK_REC_STANDBY;      /* then nothing plays: only what is recorded is lit */
-    const bool lit[3] = { !rec && out == OUT_BOARD, !rec && out == OUT_BT, rec && app_settings()->rec_source == REC_SRC_PHONE };
-#if defined(ESP_PLATFORM) && !defined(TD_APP)  /* a board: its own speaker is called what it is; in the apps it is the Mac's or the phone's */
-    static const char *const NAME[3] = { "Internal Speaker", "Bluetooth speaker", "Record from Bluetooth" };
+#ifdef TD_AMP_MA12070P                                       /* lit is the one that really plays */
+    const bool gone = amp_missing(), ext = amp_external() && !gone;
+    const bool lit[O_ALL] = { !rec && out == OUT_BOARD && !ext, !rec && out == OUT_BOARD && ext, !rec && out == OUT_BT, rec && app_settings()->rec_source == REC_SRC_PHONE };
+    const char *const NAME[O_ALL] = { "Internal Speaker", gone ? "External Speakers: no answer" : "External Speakers", "Bluetooth speaker", "Record from Bluetooth" };
 #else
-    static const char *const NAME[3] = { "This device", "Bluetooth speaker", "Record from Bluetooth" };
+    const bool lit[O_ALL] = { !rec && out == OUT_BOARD, !rec && out == OUT_BT, rec && app_settings()->rec_source == REC_SRC_PHONE };
+#if defined(ESP_PLATFORM) && !defined(TD_APP)  /* a board: its own speaker is called what it is; in the apps it is the Mac's or the phone's */
+    static const char *const NAME[O_ALL] = { "Internal Speaker", "Bluetooth speaker", "Record from Bluetooth" };
+#else
+    static const char *const NAME[O_ALL] = { "This device", "Bluetooth speaker", "Record from Bluetooth" };
+#endif
 #endif
     s_outs = up_box(s.scr, 0, 0, FW, FH, C_FACE, 0);
     lv_obj_set_style_bg_opa(s_outs, LV_OPA_50, 0);
     lv_obj_set_clickable(s_outs, true);
     lv_obj_add_event_cb(s_outs, on_outs_beside, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *card = up_box(s_outs, 164, FH - PLAY_H - 3 * ROW - TOP - 14, W, 3 * ROW + TOP + 10, C_BAR, 8);
+    lv_obj_t *card = up_box(s_outs, 164, FH - PLAY_H - O_ALL * ROW - TOP - 14, W, O_ALL * ROW + TOP + 10, C_BAR, 8);
     lv_obj_set_clickable(card, true);
     lv_obj_set_style_border_width(card, 1, 0);
     lv_obj_set_style_border_color(card, C_AMBER3, 0);
@@ -3041,27 +3056,27 @@ static void on_outs(lv_event_t *e)
         lv_obj_set_style_bg_color(sl, C_AMBER, LV_PART_KNOB);
         lv_obj_add_event_cb(sl, on_outs_vol, LV_EVENT_VALUE_CHANGED, NULL);
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < O_ALL; i++) {
         enum { PAIR = 48 };                                  /* beside the speaker's row and the phone's: a small key to pair another one */
-        lv_obj_t *l, *b = up_button(card, 8, TOP + 6 + i * ROW, W - 18 - (i ? PAIR + 6 : 0), 44, "", &l, on_out, (void *)(intptr_t)i);
-        if (i) up_button(card, W - 10 - PAIR, TOP + 6 + i * ROW, PAIR, 44, LV_SYMBOL_PLUS, NULL, i == 1 ? on_out_pair : on_out_phone, NULL);
+        lv_obj_t *l, *b = up_button(card, 8, TOP + 6 + i * ROW, W - 18 - (i >= O_BT ? PAIR + 6 : 0), 44, "", &l, on_out, (void *)(intptr_t)i);
+        if (i >= O_BT) up_button(card, W - 10 - PAIR, TOP + 6 + i * ROW, PAIR, 44, LV_SYMBOL_PLUS, NULL, i == O_BT ? on_out_pair : on_out_phone, NULL);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 58, 0);
         /* the speaker of last time, and the phone, by their names: that is what a tap on the row calls. None yet: what the row is for */
         char own[64] = "";
-        if (i == 1) bt_source_last_name(own, sizeof own);
-        if (i == 2) {
+        if (i == O_BT) bt_source_last_name(own, sizeof own);
+        if (i == O_REC) {
             static known_t k[KNOWN_MAX] IN_PSRAM;
             const int n = known_list(k);
             for (int j = 0; j < n && !own[0]; j++) if (k[j].kind == KNOWN_PHONE) snprintf(own, sizeof own, "%s", k[j].name);
         }
-        lv_obj_set_width(l, W - 18 - 58 - 8 - (i ? PAIR + 6 : 0));
+        lv_obj_set_width(l, W - 18 - 58 - 8 - (i >= O_BT ? PAIR + 6 : 0));
         lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
         lv_obj_set_height(l, lv_font_get_line_height(F14));      /* one line: a long name ends in dots */
         ui_label(l, own[0] ? own : NAME[i]);
         up_lit(b, l, lit[i]);
-        lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, i ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, i ? 34 : 12, 0);
-        if (i == 1) lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 12, 0);      /* Bluetooth, to be heard; below it, to be recorded */
-        if (i == 2) {                                        /* the red dot of what is recorded */
+        lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, i >= O_BT ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, i >= O_BT ? 34 : 12, 0);
+        if (i == O_BT) lv_obj_align(up_text(b, 0, 0, 0, F14, lit[i] ? C_FACE : C_AMBER, LV_SYMBOL_VOLUME_MAX), LV_ALIGN_LEFT_MID, 12, 0);      /* Bluetooth, to be heard; below it, to be recorded */
+        if (i == O_REC) {                                    /* the red dot of what is recorded */
             lv_obj_t *dot = up_box(b, 0, 0, 12, 12, lv_color_hex(0xD8362B), 6);
             lv_obj_align(dot, LV_ALIGN_LEFT_MID, 12, 0);
         }

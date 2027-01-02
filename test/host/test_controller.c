@@ -240,8 +240,23 @@ void ui_show_levels(void) { note("levels"); }
 void ui_notice(const char *m) { if (m) note("says %s", m); }
 void ui_set_taping(bool on, bool paused) { note("taping %d%s", on, paused ? " waits" : ""); }
 bool power_enter(void) { return s_slept; }
-int nvs_get_blob(nvs_handle_t h, const char *k, void *v, size_t *n) { (void)h; (void)k; (void)v; (void)n; return -1; }
-int nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { (void)h; (void)k; (void)v; (void)n; return 0; }
+int nvs_get_blob(nvs_handle_t h, const char *k, void *v, size_t *n)
+{
+    (void)h; (void)n;
+    if (strcmp(k, "external")) return -1;
+    *(bool *)v = true;                      /* as it was left */
+    return 0;
+}
+int nvs_set_blob(nvs_handle_t h, const char *k, const void *v, size_t n) { (void)h; (void)n; if (!strcmp(k, "external")) note("keeps external %d", *(const bool *)v); return 0; }
+#ifdef TD_AMP_MA12070P                      /* board/amp_pick.c has a test of its own */
+static bool s_external, s_missing;
+void amp_pick(bool external) { s_external = external; s_missing = false; note("external %d", external); }
+bool amp_external(void) { return s_external; }
+bool amp_missing(void) { return s_missing; }
+#define HERE_2 1                            /* one more in the list */
+#else
+#define HERE_2 0
+#endif
 const esp_app_desc_t *esp_app_get_description(void) { static const esp_app_desc_t d = { "1", "", "" }; return &d; }
 const char *esp_get_idf_version(void) { return ""; }
 
@@ -453,10 +468,10 @@ static void keeping(void)
 static void speakers(void)
 {
     const td_peer_t here = { .name = "This device" };
-    stop(); event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3"));                         /* on a stopped deck as well */
+    stop(); event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did(HERE_2 ? "offers 4" : "offers 3"));                         /* on a stopped deck as well */
     clear(); event(TD_EVT_UI_CONNECT_SPEAKER, &here, sizeof here); IS(DECK_SPEAKER_PICK); OK(app_settings()->output == OUT_BOARD && !strstr(s_log, "play "));
     play(1); set(TD_SET_REC_SOURCE, REC_SRC_USB); IS(DECK_PLAYING); OK(!did("player stops") && app_settings()->rec_source == REC_SRC_USB); clear();       /* for the next REC */
-    event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did("offers 3") && did("This device 0") && did("Boombox 7") && did("Speaker 8"));
+    event(TD_EVT_UI_SPEAKERS, NULL, 0); OK(did(HERE_2 ? "offers 4" : "offers 3") && did("This device 0") && did("Boombox 7") && did("Speaker 8"));
     clear(); const td_peer_t p = { .bda = { 7 }, .name = "Boombox" };
     event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); IS(DECK_PLAYING); OK(did("connect 7 1") && !did("player stops"));       /* the song goes on there */
     /* once a new one is connected the deck is there, where one asked for it */
@@ -480,6 +495,23 @@ static void speakers(void)
     stop(); set(TD_SET_REC_SOURCE, REC_SRC_MIC); key(TD_KEY_REC); clear();
     event(TD_EVT_UI_SPEAKERS, NULL, 0); event(TD_EVT_UI_FIND_SPEAKER, NULL, 0); IS(DECK_REC_STANDBY); OK(!s_log[0]);
 }
+
+#ifdef TD_AMP_MA12070P
+/* the board's own speaker, or others on an amplifier */
+static void external(void)
+{
+    const td_peer_t in = { .name = "This device" }, ex = { .bda = { 0, 0, 0, 0, 0, 2 }, .name = "External speakers" }, p = { .bda = { 7 }, .name = "Boombox" };
+    stop(); event(TD_EVT_UI_CONNECT_SPEAKER, &in, sizeof in); OK(!s_external && app_settings()->output == OUT_BOARD);
+    play(1); IS(DECK_PLAYING); clear();
+    event(TD_EVT_UI_CONNECT_SPEAKER, &ex, sizeof ex); IS(DECK_PLAYING); OK(s_external && app_settings()->output == OUT_BOARD && did("keeps external 1") && did("says Playing on the external speakers") && !did("player stops"));
+    clear(); event(TD_EVT_UI_CONNECT_SPEAKER, &ex, sizeof ex); OK(did("external 1") && !did("keeps external"));       /* once more: asked again, nothing new to keep */
+    clear(); s_missing = true; event(TD_EVT_AMP, NULL, 0); OK(did("says The external speakers don't answer: playing on the internal one")); IS(DECK_PLAYING); OK(s_external);
+    clear(); s_missing = false; event(TD_EVT_AMP, NULL, 0); OK(!did("says"));
+    /* Bluetooth in between: which of the two it was stays */
+    event(TD_EVT_UI_CONNECT_SPEAKER, &p, sizeof p); OK(app_settings()->output == OUT_BT && s_external);
+    clear(); event(TD_EVT_UI_CONNECT_SPEAKER, &in, sizeof in); OK(!s_external && app_settings()->output == OUT_BOARD && did("keeps external 0")); stop();
+}
+#endif
 
 /* new firmware: only on a deck that does nothing, which then restarts and in the meantime has dead keys */
 static up_state_t s_up; static bool s_jobs, s_copying;
@@ -664,6 +696,9 @@ int main(void)
     keeping();
     speakers();
     others();
+#ifdef TD_AMP_MA12070P
+    external();
+#endif
     firmware();
     soundscapes();
     if (!s_bad) puts("test_controller OK");

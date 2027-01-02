@@ -15,7 +15,10 @@
 
 #define BOARD_SD_ROOT "/sdcard"                     /* as BIGFILE_ROOT (audiofiles/bigfile.c), which is that if nothing else is said */
 /* How many channels the deck's own speaker output really has: audiofiles/chan_mix makes them of what plays, as for a USB device */
-#if defined(TAPEDECK_BOARD_KORVO1) || defined(TD_ON_A_MAC)
+#if defined(TD_AMP_MA12070P) && !defined(TAPEDECK_BOARD_COREBOARD1)
+#error "TD_AMP_MA12070P: only board_coreboard1.c knows the MA12070P amplifier"
+#endif
+#if defined(TAPEDECK_BOARD_KORVO1) || defined(TD_ON_A_MAC) || defined(TD_AMP_MA12070P)
 #define BOARD_SPK_CHANNELS 2
 #else
 #define BOARD_SPK_CHANNELS 1             /* the Waveshare's amplifier takes the left channel only */

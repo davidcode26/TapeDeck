@@ -61,11 +61,12 @@ TURN=turn; [ -z "${STORE:-}${WIDE:-}" ] || TURN=                            # th
 [ -z "$TURN" ] || (rc=0; run turn "" -I"$HERE/fake" "$ROOT/src/board/turn.c" > "$OUT/run/turn.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/turn.rc") &
 for t in $PAGES; do (rc=0; run "$t" stubs_pages "$OUT"/o/*.o > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") & done
 AIR=air                                                                  # the radio on the search screen: the boards and the apps for the App Store. phone: where the sound goes and is recorded from: only the boards
-[ -n "${STORE:-}" ] || AIR="air phone"
+[ -n "${STORE:-}" ] || AIR="air phone outs"
 if :; then
-  mkdir -p "$OUT/o_air" "$OUT/o_phone"
+  mkdir -p "$OUT/o_air" "$OUT/o_phone" "$OUT/o_outs"
   for t in $AIR; do
     [ $t = air ] && WITH=-DTD_RADIO_FIND || WITH="-DTD_OUTS -DTD_NO_EAR -DTD_NO_PRINTS"
+    [ $t != outs ] || WITH="$WITH -UTAPEDECK_BOARD_WS43C -DTAPEDECK_BOARD_COREBOARD1 -DTD_AMP_MA12070P"       # with an amplifier for external speakers
     (rc=0; { for f in ui ui_find; do "$OUT/cc" $WITH -c "$ROOT/src/ui/$f.c" -o "$OUT/o_$t/$f.o"; done && run $t stubs_pages $WITH "$OUT/o_$t"/*.o $(ls "$OUT"/o/*.o | grep -Ev '/(ui|ui_find)[.]o$'); } > "$OUT/run/$t.log" 2>&1 || rc=$?; echo $rc > "$OUT/run/$t.rc") &
   done
 fi

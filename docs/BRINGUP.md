@@ -68,6 +68,51 @@ Pins, as found and as Espressif's schematic names them:
 
 Sources: Espressif's `esp-board-manager` (`esp_boards/esp32_s31_function_coreboard_1`) and the schematic `esp32-s31-function-coreboard-1-schematics.pdf` (V1.0, 2026-05-13).
 
+## An amplifier on the header
+
+InnoMaker's *AMP Pro* and *AMP Pro Mini* hats for the Raspberry Pi ("2x80W", Infineon MA12070P) on the Function-CoreBoard-1. **Written from the data sheets on 2027-01-02, not tried on a hat yet.** Only built with `TD_AMP_MA12070P`:
+
+`pio run -e coreboard1-amp -t upload --upload-port /dev/cu.usbmodem101`
+
+**With jumper wires only. Never push the hat onto the CoreBoard:** J2 has 40 pins too, but in another order; the hat's 5 V output would meet signal pins. Nine wires, the signals side by side on J2. Keep them short (10 cm), with a ground wire beside the clocks. J5, the jumper for measuring the current, stays on.
+
+| CoreBoard J2 | GPIO | Hat, pin of the Raspberry Pi's 40 | What |
+|---|---|---|---|
+| 1 or 2 | GND | 6 | Ground. First on, last off |
+| 8 | GND | 39 | Ground, beside the clocks |
+| 13 | 47 | 12 | I2S bit clock, which is the chip's own clock too |
+| 14 | 48 | 35 | I2S left/right clock |
+| 15 | 45 | 40 | I2S data to the amplifier |
+| 18 | 44 | 3 | I2C data |
+| 19 | 40 | 5 | I2C clock |
+| 16 | 46 | 8 | /ENABLE: high = off |
+| 17 | 43 | 10 | /MUTE: high = plays |
+
+- **4.7 kΩ each from SDA and from SCL to 3.3 V** (J2 pin 35 or 36): on a Raspberry Pi those are on the Pi, so the hat may have none. The chip's own, which are switched on, are weak for that.
+- **Not needed:** a master clock (by its manual the hat takes only the three I2S wires), 3.3 V to the hat (its manual lists no use of those pins; the chip takes 3.3 V signals), and the error pin, pin 16 in `merus-amp` (the firmware asks over I2C every 2 s). No pin needs a fixed level: the firmware drives /ENABLE and /MUTE. Until it has started, those two are open, and nobody here knows if the hat holds them.
+- All seven GPIOs are free here: the Ethernet has 5 to 19, the codec 50 to 57, the LED 60, BOOT 61.
+- Pins 8 and 10 are those of Raspberry Pi's driver for this chip (`merus-amp`), which InnoMaker tells people to use. Its manual lists them as unused, so the hat may not have them connected. The driver does without them: it mutes over I2C as well.
+- **The hat's 5 V (its pins 2 and 4) stay unconnected.** They are an output, for the Pi. With the CoreBoard on USB two supplies would work against each other. Without any USB cable they can feed the CoreBoard, to J2 pin 39 or 40; then never plug in USB.
+- **The hat's own supply:** 9 to 24 V DC on its round socket or its green terminals, never both. Wire everything first, then switch it on at the wall: InnoMaker warns that plugging in under power can destroy the chip. The plus is the terminals' pin 1; InnoMaker doesn't say which way round the plug is, so measure, or use the terminals. 12 V with 2 A or more is a good start, 19 to 20 V with 6 A is what InnoMaker names for loud playing.
+- **Speakers:** 4 to 8 Ω, each on its own pair of terminals. The order of the terminals differs between Pro and Mini: go by the print on the board. No speaker wire may touch ground or another one; both sides of each are driven.
+- **Small speakers:** a full signal is about U²/2R: at 12 V 9 W into 8 Ω, at 24 V 36 W. So full volume is held 12 dB below that, a sixteenth of the power. `-DTD_AMP_MAX_DB=0` in `build_flags` allows all of it.
+
+**Internal or external:** the list that comes up from the player has both, and Bluetooth; both can stay connected. Internal is the board's own speaker, mono with both channels mixed, and the amplifier stays off. External is the amplifier, in stereo, and the board's own speaker is off. The choice is kept over a restart, each has a volume of its own, and it can be changed while music plays. At first it is internal. The microphone is always the board's.
+
+The amplifier is switched on by the first sound and off when playing ends. If it doesn't answer, or stops doing so, the internal speaker plays, the screen says so, and the list has *External Speakers: no answer*. It is asked again when it is picked again and when the next playing begins. It can't tell whether speakers are connected to it: external without any is silent.
+
+In the source: `src/board/ma12070p.c` is the chip, `ma12070p_wire.c` the wires to it, `amp_pick.c` which speaker plays, and `board_coreboard1.c` puts them behind the codec.
+
+`codec` on the console says what the amplifier is set to and what it complains about (the last two numbers, `7C` now and `6D` since the start: 04 no usable clock, 08 supply too low, 02 over-current, 80 DC on a speaker). *CHECK FOR UPDATE* fetches the build without it: only the internal speaker plays then, until this one is flashed again.
+
+**Not known until a hat is connected:** whether it answers at 0x20, whether pins 8 and 10 and the pull-ups are on it, whether left and right are the right way round, clicks when it starts and stops, how loud it is, and how clean it sounds with a clock divided from the crystal (the audio PLL belongs to the Ethernet).
+
+The screen boards suit it less: on both, GPIO 40 and 43 to 45 drive the display, so it would need other pins, and the Korvo-1 has a stereo output already. `board.h` refuses to build it for them.
+
+Why it has I2S and I2C ports of its own: at 48 kHz the chip runs only from a bit clock of 64 times that, the codec's has 32, and the codec's pins are not on the header.
+
+Sources: [data sheet V1.1](https://www.infineon.com/assets/row/public/documents/24/49/infineon-ma12070p-datasheet-en.pdf), [InnoMaker's repository](https://github.com/INNO-MAKER/AMP-Pro) with its manual V1.2, [merus-amp-overlay.dts](https://github.com/raspberrypi/linux/blob/rpi-6.6.y/arch/arm/boot/dts/overlays/merus-amp-overlay.dts), [the CoreBoard's user guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp32-s31-function-coreboard-1/user_guide.html) for J2.
+
 ## Building and driving it
 
 - Build and flash: `pio run -e coreboard1 -t upload --upload-port /dev/cu.usbmodem101`. The env sets `TD_HEADLESS=1` and `TD_SLICES=1` and adds `sdkconfig.coreboard1.defaults`.

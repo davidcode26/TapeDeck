@@ -264,6 +264,14 @@ echo "== the memory stick's read-ahead: always what is on the stick"
 cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/board/stick_ahead.c" "$HERE/test_stick_ahead.c" -o "$OUT/test_stick_ahead"
 "$OUT/test_stick_ahead"
 
+echo "== the MA12070P amplifier: the order it wants things in, its volume, and what happens without its power"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTD_AMP_MA12070P -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/board/ma12070p.c" "$HERE/test_ma12070p.c" -o "$OUT/test_ma12070p"
+"$OUT/test_ma12070p"
+
+echo "== the board's own speaker or external ones: never both, changed while it plays, and back when they don't answer"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTD_AMP_MA12070P -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/soundscapes/include" "$ROOT/src/board/amp_pick.c" "$HERE/test_amp_pick.c" -o "$OUT/test_amp_pick"
+"$OUT/test_amp_pick"
+
 echo "== microphones to .opus: the real recorder on fake hardware"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card\"" \
    -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" "$ROOT/src/rec/recorder.c" "$ROOT/src/audio/mic.c" "$ROOT/components/soundkit/src/denoise.c" "$ROOT/src/rec/rec_files.c" \
@@ -472,8 +480,9 @@ for s in thread address,undefined; do
 done
 
 echo "== the controller: what each key does in each state, and when a server's song is kept"
-for SAN in address,undefined thread; do
-  cc -std=gnu11 -g -O1 -fsanitize=$SAN -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C "-DTD_ROOT=\"$OUT/deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" \
+for SAN in address,undefined thread amp; do
+  AMP=; WITH=$SAN; [ $SAN != amp ] || { WITH=address,undefined; AMP="-UTAPEDECK_BOARD_WS43C -DTAPEDECK_BOARD_COREBOARD1 -DTD_AMP_MA12070P"; }      # with an amplifier for external speakers
+  cc -std=gnu11 -g -O1 -fsanitize=$WITH -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C $AMP "-DTD_ROOT=\"$OUT/deck\"" -I"$HERE/fake" -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" \
      "$ROOT/src/app/app_controller.c" "$ROOT/src/app/app_state.c" "$ROOT/src/app/awake.c" "$ROOT/src/rec/rec_files.c" "$ROOT/components/soundscapes/src/scape.c" "$ROOT/components/soundscapes/src/surf.c" "$ROOT/components/soundscapes/src/rain.c" "$ROOT/components/soundscapes/src/brook.c" "$ROOT/components/soundscapes/src/synth.c" "$HERE/test_controller.c" "$HERE/stubs_controller.c" -o "$OUT/test_controller_$SAN" -lm
   "$OUT/test_controller_$SAN"
 done

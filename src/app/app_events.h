@@ -143,6 +143,9 @@ typedef enum {
     TD_EVT_SD_MOUNTED,
     TD_EVT_SD_REMOVED,
     TD_EVT_LIBRARY_UPDATED,
+#ifdef TD_AMP_MA12070P
+    TD_EVT_AMP,                    /* the external speakers don't answer, or do again: board/amp_pick.h. The last one: the others keep their numbers */
+#endif
 } td_event_id_t;
 
 typedef enum {

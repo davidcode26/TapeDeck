@@ -13,6 +13,8 @@
 #endif
 #include "board/board.h"
 #include "board/headless.h"
+#include "board/ma12070p.h"
+#include "board/amp_pick.h"
 #include "board/usb_stick.h"
 #include "app/app_events.h"
 #include "app/led.h"
@@ -39,6 +41,15 @@ static const char *TAG = "board";
 #define PIN_RGB_LED    GPIO_NUM_60      /* one WS2812 */
 #define PIN_BOOT_KEY   GPIO_NUM_61      /* low = pressed */
 #define ES8311_ADDR    0x18
+#ifdef TD_AMP_MA12070P                  /* the amplifier's seven wires, side by side: pins 13 to 19 of the header J2 */
+#define PIN_MA_BCLK    GPIO_NUM_47
+#define PIN_MA_WS      GPIO_NUM_48
+#define PIN_MA_DOUT    GPIO_NUM_45
+#define PIN_MA_ENABLE  GPIO_NUM_46
+#define PIN_MA_MUTE    GPIO_NUM_43
+#define PIN_MA_SDA     GPIO_NUM_44
+#define PIN_MA_SCL     GPIO_NUM_40
+#endif
 #define STICK_WAIT_MS  6000             /* a stick takes a second or two to answer after power */
 
 const char *board_name(void) { return "ESP32-S31-Function-CoreBoard-1"; }
@@ -86,7 +97,61 @@ static bool codec_bus(void)
     return false;
 }
 
-void board_amp_off(void) { gpio_set_level(PIN_AMP, 0); }
+#ifdef TD_AMP_MA12070P
+/* ---- the MA12070P beside the board's own speaker: which of them plays is board/amp_pick.c's business ----
+ * The codec stays what it is, for the microphone and as what sets the pace (audio/spk_out.c reads from it). Only what is written may go to the
+ * amplifier, from the first write after the codec was opened: whoever only records never switches it on. Opening, writing and closing never overlap */
+static uint32_t s_ma_rate;
+static int (*s_es_write)(const audio_codec_data_if_t *, uint8_t *, int);
+static int (*s_es_enable)(const audio_codec_data_if_t *, esp_codec_dev_type_t, bool);
+static int (*s_es_fmt)(const audio_codec_data_if_t *, esp_codec_dev_type_t, esp_codec_dev_sample_info_t *);
+static int (*s_es_vol)(const audio_codec_if_t *, float);
+static int (*s_es_mute)(const audio_codec_if_t *, bool);
+
+static void internal(bool on) { gpio_set_level(PIN_AMP, on); }
+static int ma_write(const audio_codec_data_if_t *h, uint8_t *data, int size)
+{
+    return amp_write((int16_t *)data, (size_t)size, s_ma_rate, internal) ? ESP_CODEC_DEV_OK : s_es_write(h, data, size);
+}
+static int ma_enable(const audio_codec_data_if_t *h, esp_codec_dev_type_t type, bool on)
+{
+    amp_opened();
+    return s_es_enable(h, type, on);
+}
+static int ma_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_t type, esp_codec_dev_sample_info_t *fs)
+{
+    s_ma_rate = fs->bits_per_sample == 16 && fs->channel == 2 ? fs->sample_rate : 0;
+    return s_es_fmt(h, type, fs);
+}
+static int ma_vol(const audio_codec_if_t *h, float db)
+{
+    ma12070p_volume(db);
+    return s_es_vol(h, db);
+}
+static int ma_mute(const audio_codec_if_t *h, bool on)
+{
+    ma12070p_mute(on);
+    return s_es_mute(h, on);
+}
+static void ma_take(const audio_codec_data_if_t *data, const audio_codec_if_t *codec)
+{
+    static const ma12070p_pins_t pins = { .bclk = PIN_MA_BCLK, .ws = PIN_MA_WS, .dout = PIN_MA_DOUT, .sda = PIN_MA_SDA, .scl = PIN_MA_SCL,
+                                          .enable = PIN_MA_ENABLE, .mute = PIN_MA_MUTE, .i2s_port = I2S_NUM_1, .i2c_port = I2C_NUM_1 };
+    audio_codec_data_if_t *d = (audio_codec_data_if_t *)data;           /* the library's own, on the heap */
+    audio_codec_if_t *c = (audio_codec_if_t *)codec;
+    ma12070p_wire(&pins);
+    s_es_write = d->write; s_es_enable = d->enable; s_es_fmt = d->set_fmt; s_es_vol = c->set_vol; s_es_mute = c->mute;
+    d->write = ma_write; d->enable = ma_enable; d->set_fmt = ma_fmt; c->set_vol = ma_vol; c->mute = ma_mute;
+}
+#endif
+
+void board_amp_off(void)
+{
+    gpio_set_level(PIN_AMP, 0);
+#ifdef TD_AMP_MA12070P
+    ma12070p_stop();
+#endif
+}
 
 /* The longest the speaker's I2S went between two of its interrupts (10 ms is right), for the stutter hunt: spk_out.c asks */
 static _Atomic uint32_t s_tx_gap;
@@ -114,6 +179,9 @@ void board_codec_look(char *out, size_t n)
         const int e = esp_codec_dev_read_reg(board_codec(), regs[i], &v);
         at += (size_t)(e ? snprintf(out + at, n - at, " %02X ??", regs[i]) : snprintf(out + at, n - at, " %02X %02X", regs[i], v & 0xFF));
     }
+#ifdef TD_AMP_MA12070P
+    if (at + 2 < n) { at += (size_t)snprintf(out + at, n - at, "; "); ma12070p_look(out + at, n - at); }
+#endif
 }
 
 esp_codec_dev_handle_t board_codec(void)
@@ -160,6 +228,9 @@ esp_codec_dev_handle_t board_codec(void)
     };
     const audio_codec_if_t *codec_if = es8311_codec_new(&codec);
     if (!codec_if) return NULL;
+#ifdef TD_AMP_MA12070P
+    ma_take(data_if, codec_if);
+#endif
     esp_codec_dev_cfg_t cfg = { .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT, .codec_if = codec_if, .data_if = data_if };
     return dev = esp_codec_dev_new(&cfg);
 }

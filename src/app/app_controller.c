@@ -55,6 +55,10 @@
 #include "ui/ui_speakers.h"
 #endif
 #include "board/board.h"
+#include "board/amp_pick.h"
+#ifdef TD_AMP_MA12070P
+#include "nvs.h"
+#endif
 #include "esp_log.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
@@ -79,6 +83,12 @@ static const char *TAG = "ctrl";
 static bool is_rec_state(deck_state_t s) { return s == DECK_REC_STANDBY || s == DECK_RECORDING || s == DECK_REC_PAUSED; }
 static bool mic_source(void);
 static const vol_of_t k_vol_here = { .kind = VOL_BOARD };
+#ifdef TD_AMP_MA12070P                      /* external speakers on an amplifier of their own, and as loud as was set for them */
+static const vol_of_t k_vol_ext = { .kind = VOL_BOARD, .id = { 1 } };
+static const vol_of_t *vol_here(void) { return amp_external() && !amp_missing() ? &k_vol_ext : &k_vol_here; }
+#else
+static const vol_of_t *vol_here(void) { return &k_vol_here; }
+#endif
 static vol_of_t s_vol_usb = { .kind = VOL_USB }, s_vol_bt;       /* s_vol_bt.kind is VOL_NONE while no speaker is connected */
 static esp_timer_handle_t s_vol_timer;
 static monitor_t s_mon;                    /* as asked for; kept from one tape to the next when it's a phone */
@@ -89,7 +99,7 @@ static void monitor_apply(void)
     if ((s_mon == MON_BOARD && mic_source()) || (s_mon == MON_USB && !usb_spk_ready())) s_mon = MON_OFF;
     const monitor_t to = is_rec_state(app_state_get()) ? s_mon : MON_OFF;
     if (to) {
-        spk_out_volume(volume_get(&k_vol_here));
+        spk_out_volume(volume_get(vol_here()));
         usb_spk_volume(volume_get(&s_vol_usb));
         spk_out_sing(SING_OFF, app_settings()->sing_level, app_settings()->sing_echo);
     }
@@ -130,23 +140,57 @@ static td_peer_t s_usb = { .bda = { 0, 0, 0, 0, 0, 1 }, .rssi = -40 };          
 static bool is_peer(const td_peer_t *p, const td_peer_t *q) { return !memcmp(p->bda, q->bda, sizeof p->bda); }
 static sing_t s_sing;
 
+#ifdef TD_AMP_MA12070P
+static const td_peer_t k_ext = { .bda = { 0, 0, 0, 0, 0, 2 }, .name = "External speakers", .rssi = -40 };
+static bool is_here(const td_peer_t *p) { return is_peer(p, &k_here) || is_peer(p, &k_ext); }       /* both are OUT_BOARD */
+static const char *here_name(void) { return amp_external() && !amp_missing() ? k_ext.name : k_here.name; }
+static void external_load(void)
+{
+    nvs_handle_t h;
+    bool on = false;
+    size_t len = sizeof on;
+    if (nvs_open("deck", NVS_READONLY, &h) != ESP_OK) return;
+    if (nvs_get_blob(h, "external", &on, &len) == ESP_OK && len == sizeof on) amp_pick(on);
+    nvs_close(h);
+}
+static void external_pick(bool on)
+{
+    nvs_handle_t h;
+    const bool was = amp_external();
+    spk_out_volume(volume_get(on ? &k_vol_ext : &k_vol_here));      /* first: what suits one is too loud on the other */
+    amp_pick(on);                           /* picked once more: a silent amplifier is asked again */
+    if (was == on || nvs_open("deck", NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, "external", &on, sizeof on) == ESP_OK) nvs_commit(h);
+    nvs_close(h);
+}
+#else
+static bool is_here(const td_peer_t *p) { return is_peer(p, &k_here); }
+static const char *here_name(void) { return k_here.name; }
+#endif
+
 static void speakers_clear(bool scanning)
 {
     ui_speakers_clear(scanning);
     if (spk_out_present()) ui_speaker_found(&k_here);
+#ifdef TD_AMP_MA12070P
+    if (spk_out_present()) ui_speaker_found(&k_ext);
+#endif
     if (usb_spk_ready()) ui_speaker_found(&s_usb);
 }
 
 /* the ones it can play to right away, for the list on the deck */
 static void offer_speakers(void)
 {
-    static td_peer_t p[KNOWN_EACH + 2] IN_PSRAM;
+    static td_peer_t p[KNOWN_EACH + 3] IN_PSRAM;
     static known_t k[KNOWN_MAX] IN_PSRAM;
     int n = 0;
     if (spk_out_present()) p[n++] = k_here;
+#ifdef TD_AMP_MA12070P
+    if (spk_out_present()) p[n++] = k_ext;
+#endif
     if (usb_spk_ready()) p[n++] = s_usb;
     const int all = known_list(k);
-    for (int i = 0; i < all && n < KNOWN_EACH + 2; i++) {
+    for (int i = 0; i < all && n < KNOWN_EACH + 3; i++) {
         if (k[i].kind != KNOWN_SPEAKER) continue;
         p[n] = (td_peer_t){ 0 };
         memcpy(p[n].bda, k[i].bda, sizeof p[n].bda);
@@ -184,13 +228,13 @@ static void play_to(output_t out)
     deck_settings_t *c = app_settings();
     if (c->output != out) { c->output = (uint8_t)out; app_settings_save(); }
     if (out != OUT_BOARD) set_sing(SING_OFF);
-    spk_out_volume(volume_get(&k_vol_here));
+    spk_out_volume(volume_get(vol_here()));
     usb_spk_volume(volume_get(&s_vol_usb));
     spk_out_select(out == OUT_BOARD);
     usb_spk_select(out == OUT_USB);
     if (out == OUT_BT) { bt_source_enable(); return; }
     bt_source_disconnect();
-    if (out == OUT_BOARD || usb_spk_ready()) speaker_ready(out == OUT_USB ? s_usb.name : k_here.name);
+    if (out == OUT_BOARD || usb_spk_ready()) speaker_ready(out == OUT_USB ? s_usb.name : here_name());
     else ui_set_speaker(s_usb.name, false);
 }
 
@@ -448,9 +492,9 @@ static void play_from_at(uint32_t id, uint32_t start_ms)
 static const vol_of_t *listening(void)
 {
     const deck_state_t st = app_state_get();
-    if (is_rec_state(st)) return monitor_on() == MON_USB ? &s_vol_usb : monitor_on() == MON_BOARD ? &k_vol_here : NULL;
+    if (is_rec_state(st)) return monitor_on() == MON_USB ? &s_vol_usb : monitor_on() == MON_BOARD ? vol_here() : NULL;
     switch (app_settings()->output) {
-    case OUT_BOARD: return &k_vol_here;
+    case OUT_BOARD: return vol_here();
     case OUT_USB:   return usb_spk_ready() ? &s_vol_usb : NULL;
     default:        return s_vol_bt.kind ? &s_vol_bt : NULL;
     }
@@ -1402,6 +1446,13 @@ static void handle(int32_t id, void *data)
         if (s_vol_bt.kind && is_play_state(st) && v != volume_get(&s_vol_bt)) keep_volume(&s_vol_bt, v);
         break;
     }
+#ifdef TD_AMP_MA12070P
+    case TD_EVT_AMP:                        /* the other speaker plays now, with the volume set for it */
+        spk_out_volume(volume_get(vol_here()));
+        if (amp_missing()) ui_flash("The external speakers don't answer: playing on the internal one");
+        if (is_play_state(st) && app_settings()->output == OUT_BOARD) { speaker_ready(here_name()); ui_set_volume(volume_get(vol_here())); }
+        break;
+#endif
     case TD_EVT_VOLUME_SAVE:
         volume_save();
         break;
@@ -1748,13 +1799,20 @@ static void handle(int32_t id, void *data)
         break;
     case TD_EVT_UI_CONNECT_SPEAKER: {
         const td_peer_t *p = data;
-        if (is_peer(p, &k_here) && app_settings()->output != OUT_BOARD && spk_out_present()) {      /* before it plays, or the Bluetooth speaker of last time would be called first */
+        if (is_here(p) && app_settings()->output != OUT_BOARD && spk_out_present()) {      /* before it plays, or the Bluetooth speaker of last time would be called first */
             app_settings()->output = OUT_BOARD;
             app_settings_save();
         }
+#ifdef TD_AMP_MA12070P
+        if (is_here(p)) external_pick(is_peer(p, &k_ext));
+#endif
         enter_play();
-        if (is_peer(p, &k_here)) {
+        if (is_here(p)) {
             play_to(OUT_BOARD);
+#ifdef TD_AMP_MA12070P
+            ui_set_volume(volume_get(vol_here()));
+            if (is_peer(p, &k_ext)) { ui_flash("Playing on the external speakers"); break; }
+#endif
 #if defined(ESP_PLATFORM) && !defined(TD_APP)  /* a board; in the apps it is the Mac's or the phone's own */
             ui_flash("Playing on the internal speaker");
 #else
@@ -2025,6 +2083,9 @@ void app_controller_init(void)
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);
     board_buttons_init();
     led_init();
+#ifdef TD_AMP_MA12070P
+    external_load();
+#endif
     own_speaker();
     last_speaker();
     last_headset();

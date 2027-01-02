@@ -171,6 +171,10 @@ buttons and the deck follows. Some take no volume commands; then the deck tells 
 
 **No speaker with you?** Pick **This device**, first in the speaker list, to play on the board's own speaker.
 
+**External speakers:** a Function-CoreBoard-1 with an MA12070P amplifier, and the firmware made for it, can play on a pair of them. Tap what plays and pick **Internal Speaker**
+(mono), **External Speakers** (stereo) or Bluetooth. The deck remembers it, and how loud each one was. If the amplifier has no power, the internal speaker plays and the list says
+*no answer*. How to connect it: *An amplifier on the header* in `docs/BRINGUP.md`.
+
 **USB speakers**, headsets, sound cards and audio interfaces (USB Audio Class 1.0 or 2.0) work too. Plug one in and it's in
 the list by name. Music goes there from then on, unless a song is already playing somewhere else. There's nothing to set for the channels:
 
