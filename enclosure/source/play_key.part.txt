@@ -1,0 +1,37 @@
+partdown 3
+part "PLAY key" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 4, infill: 100, layer: 0.16 mm)
+  use shell = part("shell.part")
+  // Measured by the user
+  param button_h = 2.2 mm in 1.5..7 mm "BOOT button height above the board"
+  param proud = 1.4 mm in 0.8..3 mm "Key above the face"
+
+  let pcb_top = shell.wall + shell.stand + shell.pcb_t
+  let cx = -shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) + 65 mm - 20.5 mm
+  let cy = shell.deep - 4 mm - 45 mm
+  let collar_low = shell.high - shell.wall - 5 mm
+  let tip = pcb_top + button_h + 0.2 mm
+
+  // Key cap, guided by the shell
+  sketch cap_plan on xy(collar_low - 2.8 mm) { cap = rect(18 mm, 6 mm, center: [cx, cy], corner: 0.8 mm) }
+  cap = extrude(cap_plan, shell.high + proud - collar_low + 2.8 mm)
+  // Ears that keep the key from falling out, sloped to print without support
+  sketch ear_plan on xz(-cy) {
+    ears = polygon([[cx - 9 mm, collar_low - 2.8 mm], [cx + 9 mm, collar_low - 2.8 mm], [cx + 10.6 mm, collar_low - 2.8 mm], [cx + 10.6 mm, collar_low - 2.5 mm], [cx + 9 mm, collar_low - 0.9 mm], [cx - 9 mm, collar_low - 0.9 mm], [cx - 10.6 mm, collar_low - 2.5 mm], [cx - 10.6 mm, collar_low - 2.8 mm]])
+  }
+  ears = extrude(ear_plan, 6 mm, both: true)
+  // Stem down to the button
+  sketch stem_plan on xy(tip) { stem = circle(d: 3.6 mm, center: [cx, cy]) }
+  stem = extrude(stem_plan, collar_low - 2.6 mm - tip)
+  soft_top = chamfer(edges(cap.top), 0.6 mm)
+  // Play and pause sign
+  sketch sign_plan on cap.top {
+    play = polygon([[cx - 4 mm, cy - 1.7 mm], [cx - 0.8 mm, cy], [cx - 4 mm, cy + 1.7 mm]])
+    bars = repeat(rect(0.9 mm, 3.4 mm), at: [[cx + 1.6 mm, cy], [cx + 3.5 mm, cy]])
+  }
+  sign = cut(sign_plan, depth: 0.6 mm)
+  frame print_bed = place(cap.top, at: [cx, cy])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

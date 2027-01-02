@@ -1,0 +1,13 @@
+partdown 3
+part "Memory stick stand-in" {
+  // Samsung states 15.46 x 40.05 x 12.02 mm for the sister model
+  material "Zinc" (density: 7000 kg/m3)
+  color "#9aa0a8"
+  bought
+  mass 10.9 g
+  sketch plan on yz { body = rect(12 mm, 15.5 mm, corner: 2.5 mm) }
+  stick = extrude(plan, 28 mm, down: true)
+  sketch ring_plan on xz { ring = circle(d: 7 mm, center: [-22 mm, 0]) }
+  ring = cut(ring_plan)
+  frame mouth = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

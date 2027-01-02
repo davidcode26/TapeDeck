@@ -1,0 +1,165 @@
+partdown 3
+part "Top shell" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 4, infill: 20, supports: false)
+
+  param width = 112 mm in 110..130 mm "Width"
+  param deep = 131 mm in 129..145 mm "Depth, front to back"
+  param high = 28.8 mm in 27..40 mm "Height"
+  param wall = 2.4 mm in 2..3.2 mm "Wall thickness"
+  param key_slope = 12 mm in 8..13 mm "Size of the sloped key row"
+  // rough: measure with calipers, Waveshare states only 100 x 45 x 21 mm
+  param spk_l = 100 mm in 95..102 mm "Speaker length"
+  param spk_w = 45 mm in 42..46 mm "Speaker width"
+  // rough: read off the product photo
+  param cone_gap = 43 mm in 38..50 mm "Distance between the two cones"
+  // Hole centers 90 x 36 mm and 6 mm across, as measured by the user
+  param peg_d = 5 mm in 2.5..6 mm "Pegs for the speaker's 6 mm corner holes"
+  param peg_x = 90 mm in 86..96 mm "Speaker hole spacing, long way"
+  param peg_y = 36 mm in 32..40 mm "Speaker hole spacing, short way"
+  // Measured by the user: the socket ends flush with the board and is 13.8 mm high from the board's top, 15.4 mm with the 1.6 mm board
+  param usb_over = 0 mm in 0..11 mm "USB-A socket past the board's edge"
+  param usb_h = 13.8 mm in 12..16 mm "USB-A socket height above the board"
+  param pcb_t = 1.6 mm in 1.4..2.2 mm "Board thickness"
+  param stand = 5 mm in 4..7 mm "Board above the bottom plate"
+
+  let spk_y = 37.5 mm
+  let inner_top = high - wall
+  // The board lies turned by 180 degrees: its USB-C edge faces back, its antenna right.
+  let bx = -width / 2 + max(wall + 0.5 mm, usb_over - 0.5 mm) + 65 mm
+  let by = deep - 4 mm
+  let pcb_top = wall + stand + pcb_t
+
+  // Side profile with the sloped front for the piano keys
+  sketch profile on yz {
+    outline = polygon([[0, 0], [deep, 0], [deep, high], [key_slope, high], [0, high - key_slope]])
+  }
+  body = extrude(profile, width, both: true)
+  // Rounds the four upright corners
+  sketch footprint on xy { outline = rect(width, deep, center: [0, deep / 2], corner: 6 mm) }
+  round_plan = cut(footprint, outside: true)
+  // Hollow from below, with a thicker slope to take the grooves
+  hollow = shell(open: body.bottom, wall: wall, except: [[body.side(edge[3]), 4 mm]])
+  // Bevel that prints cleanly with the face on the bed
+  face_bevel = chamfer(edges(body.top, body.back + body.left + body.right), 1.2 mm)
+
+  // Gaps between the piano keys
+  frame slope = place(origin: [0, key_slope / 2, high - key_slope / 2], z: [0, -1, 1], x: [1, 0, 0])
+  sketch gap_plan on slope {
+    gaps = repeat(rect(1.6 mm, key_slope * 1.2), at: row(from: [-32 mm, 0], to: [32 mm, 0], count: 5))
+    ends = repeat(rect(1.6 mm, key_slope * 1.2), at: [[-48 mm, 0], [48 mm, 0]])
+  }
+  key_gaps = cut(gap_plan, depth: 1.4 mm)
+  // One key stands pressed in, like PLAY on a running deck
+  sketch pressed_plan on slope { key = rect(15 mm, key_slope * 1.2, center: [-8 mm, 0]) }
+  pressed_key = cut(pressed_plan, depth: 1.2 mm)
+
+  // Pocket around the speaker, and the seat its rim presses on
+  sketch pocket_plan on xy(high - 1 mm) {
+    outer = rect(spk_l + 4 mm, spk_w + 4 mm, center: [0, spk_y])
+    inner = rect(spk_l + 0.8 mm, spk_w + 0.8 mm, center: [0, spk_y])
+    outline = outer - inner
+  }
+  pocket = extrude(pocket_plan, wall - 1 mm + 7 mm, down: true)
+  sketch seat_plan on xy(high - 1 mm) {
+    outer = rect(spk_l + 2 mm, spk_w + 2 mm, center: [0, spk_y])
+    inner = rect(spk_l - 4 mm, spk_w - 5 mm, center: [0, spk_y])
+    outline = outer - inner
+  }
+  seat = extrude(seat_plan, wall - 1 mm + 1.5 mm, down: true)
+  // Loose pegs: they only locate the speaker, the foam holds it
+  sketch peg_plan on xy(high - 1 mm) {
+    pegs = repeat(circle(d: peg_d), at: grid(center: [0, spk_y], count: [2, 2], step: [peg_x, peg_y]))
+  }
+  // why: the rings round the holes lie 9 to 11 mm behind the speaker's front, so the pegs end 2 mm past them
+  pegs = extrude(peg_plan, wall - 1 mm + 14.5 mm, down: true)
+
+  // Screw posts for the bottom plate
+  sketch post_plan on xy(wall + 0.2 mm) {
+    back = repeat(circle(d: 6.4 mm), at: [[width / 2 - 6 mm, deep - 6 mm]])
+  }
+  back_posts = extrude(post_plan, high - 2 * wall + 0.6 mm)
+  sketch front_post_plan on xy(wall + 0.2 mm) {
+    front = repeat(circle(d: 6.4 mm), at: [[-width / 2 + 6 mm, 6.8 mm], [width / 2 - 6 mm, 6.8 mm]])
+  }
+  front_posts = extrude(front_post_plan, 16 mm)
+  back_pilots = hole(back_posts.start, at: [[width / 2 - 6 mm, -deep + 6 mm]], d: 2.6 mm, depth: 11 mm)
+  front_pilots = hole(front_posts.start, at: [[-width / 2 + 6 mm, -6.8 mm], [width / 2 - 6 mm, -6.8 mm]], d: 2.6 mm, depth: 11 mm)
+
+  // Four posts that the board lies on while the case is open. Long screws go up through plate and board into the left two,
+  // why: plain plastic on the right two, since the antenna is beside them
+  sketch board_post_plan on xy(high - 1 mm) {
+    posts = repeat(circle(d: 5.4 mm), at: [[bx - 3.5 mm, by - 3.5 mm], [bx - 61.5 mm, by - 3.5 mm], [bx - 3.5 mm, by - 51.5 mm], [bx - 61.5 mm, by - 51.5 mm]])
+  }
+  board_posts = extrude(board_post_plan, high - 1 mm - pcb_top - 0.1 mm, down: true)
+  long_pilots = hole(board_posts.end, at: [[bx - 61.5 mm, -by + 3.5 mm], [bx - 61.5 mm, -by + 51.5 mm]], d: 2.1 mm, depth: 12 mm)
+  pin_bores = hole(board_posts.end, at: [[bx - 3.5 mm, -by + 3.5 mm], [bx - 3.5 mm, -by + 51.5 mm]], d: 3.2 mm, depth: 3 mm)
+
+  // Two reels over the two cones: rings cut in three, round a toothed hub
+  sketch reel_plan on body.top {
+    rings = circle(r: 17.6 mm) - circle(r: 15.6 mm) + circle(r: 14.2 mm) - circle(r: 12.2 mm) + circle(r: 10.8 mm) - circle(r: 8.8 mm)
+    spokes = spin(rect(20 mm, 3 mm, center: [10 mm, 0]), count: 3, step: 120 deg)
+    teeth = spin(rect(2.6 mm, 1.8 mm, center: [4.4 mm, 0]), count: 6)
+    hub = circle(r: 4.8 mm) - teeth
+    reel = rings - spokes + hub
+    reels = repeat(reel, at: [[-cone_gap / 2, spk_y], [cone_gap / 2, spk_y]])
+  }
+  reels = cut(reel_plan, depth: wall + 0.1 mm)
+
+  // Life-size cassette outline, label lines and lettering
+  sketch cassette_plan on body.top {
+    shape = rect(100 mm, 58 mm, center: [0, 44 mm], corner: 3 mm)
+    border = shape - offset(shape, -1.2 mm)
+    line_low = rect(88 mm, 1 mm, center: [0, 58 mm])
+    corner_dots = repeat(circle(d: 2.6 mm), at: [[-46 mm, 18.5 mm], [46 mm, 18.5 mm], [-46 mm, 69.5 mm], [46 mm, 69.5 mm]])
+    words = text("TAPE DECK", height: 6 mm, font: bold, at: [0, 61.5 mm], align: center)
+  }
+  cassette = cut(cassette_plan, depth: 0.8 mm)
+
+  // Guide and opening for the PLAY key, which presses the board's BOOT button
+  sketch key_guide_plan on xy(high - 1 mm) { guide = rect(21.4 mm, 9.4 mm, center: [bx - 20.5 mm, by - 45 mm], corner: 1.5 mm) }
+  key_guide = extrude(key_guide_plan, wall - 1 mm + 5 mm, down: true)
+  // Reset is a pinhole on purpose: a restart can hang the memory stick
+  sketch reset_tube_plan on xy(high - 1 mm) { tube = circle(d: 5 mm, center: [bx - 20.5 mm, by - 39.7 mm]) }
+  reset_tube = extrude(reset_tube_plan, high - 1 mm - pcb_top - 3.4 mm, down: true)
+  // Light tube over the RGB LED, and sound tube over the microphone
+  sketch tube_plan on xy(high - 1 mm) {
+    led = circle(d: 7.6 mm, center: [bx - 2.35 mm, by - 34 mm])
+    mic = circle(d: 7 mm, center: [bx - 14.95 mm, by - 35.9 mm])
+  }
+  tubes = extrude(tube_plan, high - 1 mm - pcb_top - 4.2 mm, down: true)
+  sketch key_hole_plan on body.top { opening = rect(18.6 mm, 6.6 mm, center: [bx - 20.5 mm, by - 45 mm], corner: 1 mm) }
+  key_hole = cut(key_hole_plan, depth: wall + 9 mm)
+  sketch top_hole_plan on body.top {
+    led = circle(d: 5 mm, center: [bx - 2.35 mm, by - 34 mm])
+    reset = circle(d: 2.2 mm, center: [bx - 20.5 mm, by - 39.7 mm])
+  }
+  top_holes = cut(top_hole_plan, depth: high - pcb_top)
+  // Lamp ring
+  sketch lamp_ring_plan on body.top { ring = circle(d: 10 mm, center: [bx - 2.35 mm, by - 34 mm]) - circle(d: 7.6 mm, center: [bx - 2.35 mm, by - 34 mm]) }
+  lamp_ring = cut(lamp_ring_plan, depth: 0.8 mm)
+  // Small holes over the microphone, too small for the reset pin
+  sketch mic_plan on body.top { dots = repeat(circle(d: 1.2 mm), at: [[bx - 14.95 mm, by - 35.9 mm], [bx - 13.05 mm, by - 35.9 mm], [bx - 16.85 mm, by - 35.9 mm], [bx - 14.95 mm, by - 34 mm], [bx - 14.95 mm, by - 37.8 mm]]) }
+  mic_dots = cut(mic_plan, depth: wall + 0.1 mm)
+  sketch mic_bore_plan on xy(inner_top) { bore = circle(d: 5 mm, center: [bx - 14.95 mm, by - 35.9 mm]) }
+  mic_bore = cut(mic_bore_plan, depth: 20 mm)
+
+  // Ribbed vents over the board
+  sketch vent_plan on body.top {
+    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 1.8 mm), at: grid(center: [0, 109.5 mm], count: [3, 6], step: [31 mm, 4 mm]))
+  }
+  vents = cut(vent_plan, depth: wall + 0.1 mm)
+
+  // Port bay, open to below. The sockets end just behind the wall, so it is wide enough for the stick's body and for fingers
+  sketch bay_plan on body.left {
+    bay = polygon([[-by + 4.5 mm, -1 mm], [-by + 4.5 mm, pcb_top + usb_h / 2 + 8.7 mm], [-by + 37.3 mm, pcb_top + usb_h / 2 + 8.7 mm], [-by + 37.3 mm, -1 mm]])
+  }
+  bay = cut(bay_plan, depth: wall + 0.2 mm)
+  // USB-C debug port, wide enough for the plug's housing
+  sketch usb_c_plan on body.back { port = rect(14 mm, 9 mm, center: [-(bx - 43.7 mm), pcb_top + 1.65 mm], corner: 3 mm) }
+  usb_c = cut(usb_c_plan, depth: wall + 0.2 mm)
+
+  frame print_bed = place(body.top, at: [0, deep / 2])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

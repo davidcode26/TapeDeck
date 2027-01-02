@@ -1,0 +1,14 @@
+partdown 3
+part "Fit test, bottom" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 3, infill: 15)
+  // Only the board's supports and the sill below the sockets, cut out of the real bottom plate
+  whole = import("bottom.part")
+  sketch region on xy { keep_this = rect(80 mm, 64 mm, center: [-17 mm, 98 mm]) }
+  board_only = cut(region, outside: true)
+  sketch window_plan on xy { window = rect(48 mm, 36 mm, center: [-13 mm, 96.5 mm]) }
+  window = cut(window_plan)
+  frame print_bed = place(origin: [-17 mm, 98 mm, 0], z: [0, 0, -1])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

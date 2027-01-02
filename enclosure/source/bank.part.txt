@@ -1,0 +1,11 @@
+partdown 3
+part "Power bank stand-in" {
+  material "ABS"
+  color "#6f757d"
+  bought
+  mass 362 g
+  use cradle = part("cradle.part")
+  sketch plan on xy { outline = rect(cradle.bank_t, cradle.bank_l, corner: 5 mm) }
+  bank = extrude(plan, 68.4 mm)
+  frame foot = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

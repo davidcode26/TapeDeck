@@ -1,0 +1,46 @@
+partdown 3
+part "Bottom plate" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 4, infill: 30)
+  use shell = part("shell.part")
+  param gap = 0.3 mm in 0.15..0.6 mm "Gap to the shell, each side"
+
+  let bx = -shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) + 65 mm
+  let by = shell.deep - 4 mm
+  let t = shell.wall
+
+  // Plate inside the shell's rim, with a tongue that closes the port bay below the sockets
+  sketch plan on xy {
+    plate = rect(shell.width - 2 * t - 2 * gap, shell.deep - 2 * t - 2 * gap, center: [0, shell.deep / 2], corner: 3.3 mm)
+    tongue = rect(6 mm, 32 mm, center: [-shell.width / 2 + 3 mm, by - 20.9 mm])
+    outline = plate + tongue
+  }
+  plate = extrude(plan, t)
+  sketch sill_plan on plate.top { sill = rect(2.2 mm, 32 mm, center: [-shell.width / 2 + 1.1 mm, by - 20.9 mm]) }
+  sill = extrude(sill_plan, shell.stand - 0.2 mm)
+
+  // Board supports: long screws on the USB side, plain pins beside the antenna
+  sketch support_plan on plate.top {
+    supports = repeat(circle(d: 5.8 mm), at: [[bx - 3.5 mm, by - 3.5 mm], [bx - 61.5 mm, by - 3.5 mm], [bx - 3.5 mm, by - 51.5 mm], [bx - 61.5 mm, by - 51.5 mm]])
+  }
+  supports = extrude(support_plan, shell.stand)
+  sketch pin_plan on plate.top { pins = repeat(circle(d: 2.7 mm), at: [[bx - 3.5 mm, by - 3.5 mm], [bx - 3.5 mm, by - 51.5 mm]]) }
+  pins = extrude(pin_plan, shell.stand + shell.pcb_t + 1.3 mm)
+  board_screws = hole(plate.bottom, at: [[bx - 61.5 mm, -by + 3.5 mm], [bx - 61.5 mm, -by + 51.5 mm]], d: 2.9 mm, countersink_d: 5.2 mm)
+
+  // Case screws, M3 countersunk, from below
+  case_screws = hole(plate.bottom, at: [[shell.width / 2 - 6 mm, -shell.deep + 6 mm], [-shell.width / 2 + 6 mm, -6.8 mm], [shell.width / 2 - 6 mm, -6.8 mm]], d: 3.4 mm, countersink_d: 6.2 mm)
+
+  // Air intake under the board
+  sketch vent_plan on plate.top {
+    slots = repeat(slot(from: [0, -12 mm], to: [0, 12 mm], width: 2 mm), at: row(from: [-32 mm, by - 27.5 mm], to: [12 mm, by - 27.5 mm], count: 9))
+  }
+  vents = cut(vent_plan)
+  // Shallow seats for 10 mm stick-on rubber feet
+  sketch feet_plan on plate.bottom { feet = repeat(circle(d: 10.6 mm), at: [[-38 mm, -14 mm], [38 mm, -14 mm], [-38 mm, -78 mm], [38 mm, -115 mm]]) }
+  feet = cut(feet_plan, depth: 0.5 mm)
+
+  frame print_bed = place(plate.bottom, at: [0, -shell.deep / 2])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

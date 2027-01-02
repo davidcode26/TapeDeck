@@ -1,0 +1,27 @@
+partdown 3
+assembly "Tape Deck enclosure" {
+  use shell = part("shell.part")
+  use bottom = part("bottom.part")
+  use key = part("play_key.part")
+  use board = part("board.part")
+  use speaker = part("speaker.part")
+  use stick = part("stick.part")
+  use cradle = part("cradle.part")
+  use bank = part("bank.part")
+
+  joint shell_place = fixed(world, shell.origin, same_way: true)
+  joint bottom_place = fixed(shell.origin, bottom.origin, same_way: true)
+  // The key slides in its guide and rests just above the BOOT button
+  joint press = prismatic(shell.origin, key.origin, limit: 0..0.2 mm, at: 0 mm, same_way: true)
+  // Board turned by 180 degrees, antenna to the right, USB-C to the back
+  frame board_seat = place(origin: [-shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) + 65 mm, shell.deep - 4 mm, shell.wall + shell.stand], z: [0, 0, 1], x: [-1, 0, 0])
+  joint board_place = fixed(board_seat, board.origin, same_way: true)
+  frame speaker_seat = place(origin: [0, 37.5 mm, shell.high - shell.wall - 1.5 mm], z: [0, 0, 1])
+  joint speaker_place = fixed(speaker_seat, speaker.face, same_way: true)
+  frame stick_seat = place(origin: [-shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) - 0.1 mm, shell.deep - 19 mm, shell.wall + shell.stand + shell.pcb_t + shell.usb_h / 2], z: [0, 0, 1])
+  joint stick_place = fixed(stick_seat, stick.mouth, same_way: true)
+  // why: the power bank is a block of metal, so it stands on the side away from the antenna, as the user asked
+  frame cradle_seat = place(origin: [-135 mm, 62 mm, 0], z: [0, 0, 1])
+  joint cradle_place = fixed(cradle_seat, cradle.origin, same_way: true)
+  joint bank_place = fixed(cradle.seat, bank.foot, same_way: true)
+}

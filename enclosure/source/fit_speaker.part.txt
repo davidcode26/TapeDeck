@@ -1,0 +1,22 @@
+partdown 3
+part "Fit test, speaker" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 2, infill: 15)
+  use shell = part("shell.part")
+  // The pocket's outline, the pegs and two rings that should frame the cones
+  let l = shell.spk_l
+  let w = shell.spk_w
+  sketch frame_plan on xy {
+    frame_ring = rect(l + 4 mm, w + 4 mm) - rect(l - 4 mm, w - 5 mm)
+    cones = repeat(circle(d: 41 mm) - circle(d: 37.5 mm), at: [[-shell.cone_gap / 2, 0], [shell.cone_gap / 2, 0]])
+    outline = frame_ring + cones
+  }
+  base = extrude(frame_plan, 1.2 mm)
+  sketch rim_plan on xy { outline = rect(l + 4 mm, w + 4 mm) - rect(l + 0.8 mm, w + 0.8 mm) }
+  rim = extrude(rim_plan, 4.2 mm)
+  sketch peg_plan on xy { pegs = repeat(circle(d: shell.peg_d), at: grid(center: [0, 0], count: [2, 2], step: [shell.peg_x, shell.peg_y])) }
+  pegs = extrude(peg_plan, 14.2 mm)
+  frame print_bed = place(base.bottom, at: [0, 0])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

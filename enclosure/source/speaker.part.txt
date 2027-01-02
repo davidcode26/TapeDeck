@@ -1,0 +1,30 @@
+partdown 3
+part "Speaker stand-in" {
+  // rough: 100 x 45 x 21 mm is stated, the holes and their 2 mm rings 9 mm behind the front are measured, corners and cones are read off a photo
+  material "ABS"
+  color "#55595f"
+  bought
+  mass 99 g
+  use shell = part("shell.part")
+  param thick = 21 mm in 18..24 mm "Speaker depth"
+  let l = shell.spk_l
+  let w = shell.spk_w
+  // Lies face up, its face at z = 0
+  sketch plan on xy { outline = rect(l, w) }
+  box = extrude(plan, thick, down: true)
+  // Measured: bevels 7.5 mm wide, so the flat part of the back is 30 mm. rough: the depth of the bevel is not measured
+  back_bevel = chamfer(edges(box.end, box.front + box.back), 7.5 mm)
+  // Recessed corners and the large holes in them
+  sketch corner_plan on box.start { corners = repeat(rect(12 mm, 12 mm), at: mirrored([[l / 2 - 3 mm, w / 2 - 3 mm]], across: both)) }
+  corners = cut(corner_plan, depth: 9 mm)
+  sketch corner_back_plan on box.end { corners = repeat(rect(12 mm, 12 mm), at: mirrored([[l / 2 - 3 mm, w / 2 - 3 mm]], across: both)) }
+  corners_back = cut(corner_back_plan, depth: thick - 11 mm)
+  sketch hole_plan on xy { holes = repeat(circle(d: 6 mm), at: mirrored([[shell.peg_x / 2, shell.peg_y / 2]], across: both)) }
+  holes = cut(hole_plan)
+  sketch cone_plan on box.start { cones = repeat(circle(d: 37 mm), at: [[-shell.cone_gap / 2, 0], [shell.cone_gap / 2, 0]]) }
+  cones = cut(cone_plan, depth: 1.5 mm)
+  sketch dome_plan on cones.floor.near([shell.cone_gap / 2, 0, -1.5 mm]) { domes = repeat(circle(d: 22 mm), at: [[-shell.cone_gap / 2, 0], [shell.cone_gap / 2, 0]]) }
+  domes = extrude(dome_plan, 1 mm)
+  color domes.end "#8f949b"
+  frame face = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

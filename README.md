@@ -85,6 +85,10 @@ The board:
 | USB | A Type-A host socket for the memory stick, limited to 0.5 A. A Type-C socket for flashing and the console |
 | Missing | Display, touch, card slot, clock chip, battery. The time comes from the network, once a time zone is picked |
 
+### A case to print
+
+[enclosure/](enclosure/README.md) has a 3D-printed case for this board and one Waveshare 8Ω 5W speaker, with a separate cradle for a Baseus EnerFill FC11 power bank. It is designed but not printed yet, so start with its small fit test. It doesn't fit the boards with a screen.
+
 ### Flash it and try it
 
 You need the board, a USB-C cable that carries data, a USB memory stick (FAT32 or exFAT), a small speaker on the board's speaker connector, and a

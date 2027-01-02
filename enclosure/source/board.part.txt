@@ -1,0 +1,45 @@
+partdown 3
+part "CoreBoard stand-in" {
+  // rough: outline, holes and positions are from Espressif's drawing, the USB-A socket and the BOOT button are measured, other heights are typical values
+  material "FR4" (density: 1900 kg/m3)
+  color "#2f6b4f"
+  bought
+  mass 45 g
+  use shell = part("shell.part")
+  let usb_over = shell.usb_over
+  sketch pcb_plan on xy {
+    board = rect(65 mm, 55 mm, center: [32.5 mm, 27.5 mm], corner: 3.5 mm)
+    holes = repeat(circle(d: 3 mm), at: [[3.5 mm, 3.5 mm], [61.5 mm, 3.5 mm], [3.5 mm, 51.5 mm], [61.5 mm, 51.5 mm]])
+    outline = board - holes
+  }
+  pcb = extrude(pcb_plan, shell.pcb_t)
+  sketch module_plan on xy(shell.pcb_t - 0.1 mm) { module = rect(30 mm, 22 mm, center: [9 mm, 20.25 mm]) }
+  module = extrude(module_plan, 0.9 mm)
+  sketch can_plan on xy(shell.pcb_t + 0.7 mm) { can = rect(23.5 mm, 21 mm, center: [12 mm, 20.25 mm]) }
+  can = extrude(can_plan, 2.5 mm)
+  sketch usb_a_plan on xy(shell.pcb_t - 0.1 mm) { socket = rect(18 mm + usb_over, 5.8 mm, center: [56 mm + usb_over / 2, 15 mm]) }
+  usb_a = extrude(usb_a_plan, 0.1 mm + shell.usb_h)
+  sketch rj45_plan on xy(shell.pcb_t - 0.1 mm) { jack = rect(15.8 mm, 16.5 mm, center: [57.1 mm, 28.25 mm]) }
+  rj45 = extrude(rj45_plan, 13.6 mm)
+  sketch usb_c_plan on xy(shell.pcb_t - 0.1 mm) { ports = repeat(rect(9 mm, 8.3 mm), at: [[31.4 mm, 4.15 mm], [43.7 mm, 4.15 mm]]) }
+  usb_c = extrude(usb_c_plan, 3.35 mm)
+  sketch header_plan on xy(shell.pcb_t - 0.1 mm) { header = rect(50.8 mm, 5.1 mm, center: [32.5 mm, 51.9 mm]) }
+  header = extrude(header_plan, 2.6 mm)
+  sketch header_pins on header.end { pins = repeat(rect(0.64 mm, 0.64 mm), at: grid(center: [32.5 mm, 51.9 mm], count: [20, 2], step: [2.54 mm, 2.54 mm])) }
+  pin_rows = extrude(header_pins, 6 mm)
+  sketch button_plan on xy(shell.pcb_t - 0.1 mm) { buttons = repeat(rect(4.2 mm, 3.2 mm), at: [[20.5 mm, 45 mm], [20.5 mm, 40 mm]]) }
+  buttons = extrude(button_plan, 1.6 mm)
+  sketch cap_plan on buttons.end { caps = repeat(circle(d: 2.4 mm), at: [[20.5 mm, 45 mm], [20.5 mm, 40 mm]]) }
+  caps = extrude(cap_plan, 0.7 mm)
+  sketch small_plan on xy(shell.pcb_t - 0.1 mm) { led = rect(3.5 mm, 3.5 mm, center: [2.35 mm, 34 mm]) }
+  led = extrude(small_plan, 1.7 mm)
+  sketch mic_plan on xy(shell.pcb_t - 0.1 mm) { mic = circle(d: 4 mm, center: [14.95 mm, 35.9 mm]) }
+  mic = extrude(mic_plan, 2.1 mm)
+  sketch spk_plan on xy(shell.pcb_t - 0.1 mm) { plug = rect(3.6 mm, 4.6 mm, center: [1.9 mm, 42.5 mm]) }
+  spk = extrude(spk_plan, 4.1 mm)
+  color module.sides + module.end "#26282b"
+  color can.sides + can.end "#b9bdc2"
+  color usb_a.sides + usb_a.end + rj45.sides + rj45.end + usb_c.sides + usb_c.end "#b9bdc2"
+  color led.end "#e4584c"
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
