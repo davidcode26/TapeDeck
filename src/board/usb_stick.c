@@ -188,7 +188,12 @@ static void stick_task(void *arg)
     for (what_t w; xQueueReceive(s_what, &w, portMAX_DELAY) == pdTRUE;) {
         if (s_closed) continue;
         if (w.dead) {                                /* the port off: then it is gone. On again when it has been let go, below: not before, the host refuses it */
-            if (w.dev == s_dev) { ESP_LOGE(TAG, "the stick answers nothing any more"); s_gone = true; usb_host_lib_set_root_port_power(false); }
+            if (w.dev != s_dev) continue;
+            ESP_LOGE(TAG, "the stick answers nothing any more");
+            /* One that left the bus by itself is let go without that. With the port off as well the host aborted, and the deck with it: hub.c takes a
+             * port without power, when its device is freed, for something that never happens. It says within a moment that one has left */
+            for (int i = 0; i < 20 && !s_gone; i++) vTaskDelay(pdMS_TO_TICKS(50));
+            if (!s_gone) { s_gone = true; usb_host_lib_set_root_port_power(false); }
             continue;
         }
         if (!w.came) {
