@@ -5,7 +5,7 @@ part "Top shell" {
   made by print(walls: 4, infill: 20, supports: false)
 
   param width = 112 mm in 110..130 mm "Width of the deck without the amplifier"
-  param side = 34 mm in 34..50 mm "Extra width for the amplifier, on the right"
+  param side = 40 mm in 40..50 mm "Extra width for the amplifier, on the right"
   param deep = 131 mm in 129..145 mm "Depth, front to back"
   param high = 41 mm in 41..46 mm "Height"
   param wall = 2.4 mm in 2..3.2 mm "Wall thickness"
@@ -31,11 +31,19 @@ part "Top shell" {
   param jack_at = 18.5 mm in 12..24 mm "Power jack from the amplifier's end"
   param clamps_at = 28 mm in 24..32 mm "Green terminals from the amplifier's end"
 
+  // Lonely Binary states 27 x 11 mm, DROK 17.5 x 12 x 4.3 mm. rough: thicknesses and the socket's overhang are typical values
+  param pd_l = 27 mm in 25..29 mm "USB-C power board, length with its socket"
+  param pd_w = 11 mm in 10.5..12 mm "USB-C power board, width"
+  param buck_l = 17.5 mm in 17..18.5 mm "5 V converter, length"
+  param buck_w = 12 mm in 11.5..13 mm "5 V converter, width"
+  param buck_h = 4.3 mm in 3.5..5.5 mm "5 V converter, height"
+
   let spk_y = 37.5 mm
   let right = width / 2 + side
   let mid = side / 2
   // The amplifier lies lengthwise behind the right wall, its jack and terminals toward it
-  let amp_x = right - wall - 1.8 mm
+  // why: 7.5 mm are free in front of the terminals, so the supply wires can turn into them inside the case
+  let amp_x = right - wall - 7.8 mm
   let amp_y = 12 mm
   let amp_top = wall + amp_stand + 1.6 mm
   let inner_top = high - wall
@@ -43,6 +51,14 @@ part "Top shell" {
   let bx = -width / 2 + max(wall + 0.5 mm, usb_over - 0.5 mm) + 65 mm
   let by = deep - 4 mm
   let pcb_top = wall + stand + pcb_t
+  // The USB-C power board lies parts down, its socket level with the debug port and 0.3 mm behind the back wall
+  let pd_x = 74 mm
+  let pd_nose = deep - wall - 0.3 mm
+  let pd_end = pd_nose - pd_l - 0.3 mm
+  let pd_face = pcb_top + 3.25 mm
+  let buck_x = 83 mm
+  let buck_y = 86 mm
+  let buck_back = 22 mm
 
   // Side profile with the sloped front for the piano keys
   sketch profile on yz(-width / 2) {
@@ -148,12 +164,36 @@ part "Top shell" {
     screws = slot(from: [amp_x - 5 mm, amp_y + clamps_at + 2.5 mm], to: [amp_x - 5 mm, amp_y + clamps_at + 28 mm], width: 5 mm)
   }
   amp_vents = cut(amp_vent_plan, depth: wall + 0.1 mm)
-  // Power plug, and three windows for the wires: supply, right, left
+  // Two windows for the wires of the speakers outside: right, left. The supply comes from inside, so the round jack stays covered
   sketch amp_side_plan on body.right {
-    jack = rect(14 mm, 14 mm, center: [amp_y + jack_at, amp_top + 6.5 mm], corner: 4 mm)
-    wires = repeat(rect(8.4 mm, 8 mm, corner: 1.5 mm), at: row(from: [amp_y + clamps_at + 5.1 mm, amp_top + 4.5 mm], to: [amp_y + clamps_at + 25.4 mm, amp_top + 4.5 mm], count: 3))
+    wires = repeat(rect(8.4 mm, 8 mm, corner: 1.5 mm), at: row(from: [amp_y + clamps_at + 15.25 mm, amp_top + 4.5 mm], to: [amp_y + clamps_at + 25.4 mm, amp_top + 4.5 mm], count: 2))
   }
   amp_side = cut(amp_side_plan, depth: wall + 0.2 mm)
+
+  // Seat of the USB-C power board: two ledges, side walls, a stop that takes the push of the plug, and two small lips that take the pull
+  sketch pd_ledge_plan on xy(high - 1 mm) {
+    ledges = repeat(rect(3.25 mm, pd_l - 8 mm), at: [[pd_x - pd_w / 2 - 0.6 mm, pd_end + pd_l / 2 - 4 mm], [pd_x + pd_w / 2 + 0.6 mm, pd_end + pd_l / 2 - 4 mm]])
+  }
+  pd_ledges = extrude(pd_ledge_plan, high - 1 mm - pd_face - 1.65 mm, down: true)
+  sketch pd_stop_plan on xy(high - 1 mm) { stop = rect(pd_w + 4.5 mm, 2.4 mm, center: [pd_x, pd_end - 1.2 mm]) }
+  pd_stop = extrude(pd_stop_plan, high - 1 mm - pd_face - 0.15 mm, down: true)
+  sketch pd_wall_plan on xy(high - 1 mm) {
+    walls = repeat(rect(2 mm, 23 mm), at: [[pd_x - pd_w / 2 - 1.25 mm, deep - 13.5 mm], [pd_x + pd_w / 2 + 1.25 mm, deep - 13.5 mm]])
+    lips = repeat(rect(1.6 mm, 1.4 mm), at: [[pd_x - pd_w / 2 - 0.05 mm, deep - 2.7 mm], [pd_x + pd_w / 2 + 0.05 mm, deep - 2.7 mm]])
+    outline = walls + lips
+  }
+  pd_walls = extrude(pd_wall_plan, high - 1 mm - pd_face + 1.2 mm, down: true)
+  // Seat of the 5 V converter. Its four corners stay free for the soldered wires
+  sketch buck_ledge_plan on xy(high - 1 mm) {
+    ledges = repeat(rect(9 mm, 3 mm), at: [[buck_x, buck_y - buck_w / 2 - 0.5 mm], [buck_x, buck_y + buck_w / 2 + 0.5 mm]])
+  }
+  buck_ledges = extrude(buck_ledge_plan, high - 1 mm - buck_back - 0.05 mm, down: true)
+  sketch buck_rim_plan on xy(high - 1 mm) {
+    sides = repeat(rect(9 mm, 1.8 mm), at: [[buck_x, buck_y - buck_w / 2 - 1.15 mm], [buck_x, buck_y + buck_w / 2 + 1.15 mm]])
+    ends = repeat(rect(1.8 mm, 4 mm), at: [[buck_x - buck_l / 2 - 1.15 mm, buck_y], [buck_x + buck_l / 2 + 1.15 mm, buck_y]])
+    outline = sides + ends
+  }
+  buck_rims = extrude(buck_rim_plan, high - 1 mm - buck_back + 1.5 mm, down: true)
 
   // Guide and opening for the PLAY key, which presses the board's BOOT button
   sketch key_guide_plan on xy(high - 1 mm) { guide = rect(21.4 mm, 9.4 mm, center: [bx - 20.5 mm, by - 45 mm], corner: 1.5 mm) }
@@ -185,7 +225,7 @@ part "Top shell" {
 
   // Ribbed vents over the board
   sketch vent_plan on body.top {
-    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 1.8 mm), at: grid(center: [mid, 109.5 mm], count: [4, 6], step: [31 mm, 4 mm]))
+    slots = repeat(slot(from: [-13 mm, 0], to: [13 mm, 0], width: 1.8 mm), at: grid(center: [mid - 15.5 mm, 109.5 mm], count: [3, 6], step: [31 mm, 4 mm]))
   }
   vents = cut(vent_plan, depth: wall + 0.1 mm)
 
@@ -197,6 +237,15 @@ part "Top shell" {
   // USB-C debug port, wide enough for the plug's housing
   sketch usb_c_plan on body.back { port = rect(14 mm, 9 mm, center: [-(bx - 43.7 mm), pcb_top + 1.65 mm], corner: 3 mm) }
   usb_c = cut(usb_c_plan, depth: wall + 0.2 mm)
+
+  // USB-C power port, and lettering that tells the two ports apart
+  sketch pd_port_plan on body.back { port = rect(14 mm, 9 mm, center: [-pd_x, pcb_top + 1.65 mm], corner: 3 mm) }
+  pd_port = cut(pd_port_plan, depth: wall + 0.2 mm)
+  sketch port_words_plan on body.back {
+    power = text("POWER", height: 4 mm, font: bold, at: [-pd_x, pcb_top + 9 mm], align: center)
+    debug = text("DEBUG", height: 4 mm, font: bold, at: [-(bx - 43.7 mm), pcb_top + 9 mm], align: center)
+  }
+  port_words = cut(port_words_plan, depth: 0.6 mm)
 
   frame print_bed = place(body.top, at: [mid, deep / 2])
   frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])

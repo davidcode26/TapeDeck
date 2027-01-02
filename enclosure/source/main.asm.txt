@@ -7,6 +7,8 @@ assembly "Tape Deck enclosure" {
   use speaker = part("speaker.part")
   use stick = part("stick.part")
   use amp = part("amp.part")
+  use pd = part("pd.part")
+  use buck = part("buck.part")
 
   joint shell_place = fixed(world, shell.origin, same_way: true)
   joint bottom_place = fixed(shell.origin, bottom.origin, same_way: true)
@@ -20,6 +22,11 @@ assembly "Tape Deck enclosure" {
   frame stick_seat = place(origin: [-shell.width / 2 + max(shell.wall + 0.5 mm, shell.usb_over - 0.5 mm) - 0.1 mm, shell.deep - 19 mm, shell.wall + shell.stand + shell.pcb_t + shell.usb_h / 2], z: [0, 0, 1])
   joint stick_place = fixed(stick_seat, stick.mouth, same_way: true)
   // Amplifier beside the speaker, as far from the antenna as the case allows, connectors toward the right wall
-  frame amp_seat = place(origin: [shell.width / 2 + shell.side - shell.wall - 1.8 mm, 12 mm, shell.wall + shell.amp_stand], z: [0, 0, 1], x: [0, 1, 0])
+  frame amp_seat = place(origin: [shell.width / 2 + shell.side - shell.wall - 7.8 mm, 12 mm, shell.wall + shell.amp_stand], z: [0, 0, 1], x: [0, 1, 0])
   joint amp_place = fixed(amp_seat, amp.origin, same_way: true)
+  // Both power boards lie with their parts toward the bottom plate
+  frame pd_seat = place(origin: [shell.pd_x, shell.pd_nose, shell.pd_face], z: [0, 0, -1], x: [-1, 0, 0])
+  joint pd_place = fixed(pd_seat, pd.origin, same_way: true)
+  frame buck_seat = place(origin: [shell.buck_x, shell.buck_y, shell.buck_back], z: [0, 0, -1], x: [1, 0, 0])
+  joint buck_place = fixed(buck_seat, buck.origin, same_way: true)
 }

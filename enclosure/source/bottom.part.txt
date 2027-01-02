@@ -40,9 +40,20 @@ part "Bottom plate" {
   sketch bar_plan on plate.top { bars = repeat(rect(9 mm, 26 mm, corner: 1.5 mm), at: [[-32 mm, 37.5 mm], [32 mm, 37.5 mm]]) }
   bars = extrude(bar_plan, bar_h)
 
+  // Posts that hold the USB-C power board in its seat: one below the socket, two below the board's end corners
+  sketch pd_front_plan on plate.top { post = rect(6 mm, 5 mm, center: [shell.pd_x, shell.pd_nose - 4.2 mm], corner: 1 mm) }
+  pd_front = extrude(pd_front_plan, shell.pd_face - 3.35 mm - t)
+  sketch pd_back_plan on plate.top {
+    posts = repeat(rect(3.4 mm, 3.4 mm, corner: 0.8 mm), at: [[shell.pd_x - shell.pd_w / 2 - 0.5 mm, shell.pd_end + 2.6 mm], [shell.pd_x + shell.pd_w / 2 + 0.5 mm, shell.pd_end + 2.6 mm]])
+  }
+  pd_back = extrude(pd_back_plan, shell.pd_face - 0.15 mm - t)
+  // Post with a bit of foam that presses the 5 V converter into its seat
+  sketch buck_post_plan on plate.top { post = rect(6 mm, 6 mm, center: [shell.buck_x - 2 mm, shell.buck_y], corner: 1 mm) }
+  buck_post = extrude(buck_post_plan, shell.buck_back - shell.buck_h - 1.5 mm - t)
+
   // Air intake under the amplifier
   sketch amp_vent_plan on plate.top {
-    slots = repeat(slot(from: [-10 mm, 0], to: [10 mm, 0], width: 2 mm), at: row(from: [right - 19 mm, 26 mm], to: [right - 19 mm, 66 mm], count: 9))
+    slots = repeat(slot(from: [-10 mm, 0], to: [10 mm, 0], width: 2 mm), at: row(from: [71 mm, 26 mm], to: [71 mm, 66 mm], count: 9))
   }
   amp_vents = cut(amp_vent_plan)
   // Air intake under the board

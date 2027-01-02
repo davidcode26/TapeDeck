@@ -4,11 +4,13 @@ assembly "Fit test" {
   use bottom = part("fit_bottom.part")
   use key = part("play_key.part")
   use amp_corner = part("fit_amp.part")
+  use power_corner = part("fit_power.part")
   use speaker_gauge = part("fit_speaker.part")
   joint top_place = fixed(world, top.origin, same_way: true)
   joint bottom_place = fixed(top.origin, bottom.origin, same_way: true)
   joint key_place = fixed(top.origin, key.origin, same_way: true)
   joint amp_place = fixed(top.origin, amp_corner.origin, same_way: true)
+  joint power_place = fixed(top.origin, power_corner.origin, same_way: true)
   frame aside = place(origin: [0, 30 mm, 0], z: [0, 0, 1])
   joint gauge_place = fixed(aside, speaker_gauge.origin, same_way: true)
 }

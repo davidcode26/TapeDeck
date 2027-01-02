@@ -1,0 +1,23 @@
+partdown 3
+part "USB-C power board stand-in" {
+  // rough: Lonely Binary USB-C PD trigger. Length and width are stated by the seller, the rest is read off product photos or typical
+  material "FR4" (density: 1900 kg/m3)
+  color "#26282b"
+  bought
+  mass 4 g
+  use shell = part("shell.part")
+  let w = shell.pd_w
+  // y = 0 is the front of the socket, the board lies behind it. Parts side at z = 0 and up
+  sketch pcb_plan on xy { board = rect(w, shell.pd_l - 1.4 mm, center: [0, -shell.pd_l / 2 - 0.7 mm]) }
+  pcb = extrude(pcb_plan, 1.6 mm, down: true)
+  sketch socket_plan on xy(-0.1 mm) { socket = rect(9 mm, 7.3 mm, center: [0, -3.65 mm]) }
+  socket = extrude(socket_plan, 3.3 mm)
+  sketch switch_plan on xy(-0.1 mm) { switch = rect(5.4 mm, 5.4 mm, center: [0, -14.5 mm]) }
+  switch = extrude(switch_plan, 2.6 mm)
+  sketch clamp_plan on xy(-0.1 mm) { clamp = rect(7 mm, 6.5 mm, center: [0, -shell.pd_l + 2.5 mm]) }
+  clamp = extrude(clamp_plan, 8.7 mm)
+  color socket.sides + socket.end "#b9bdc2"
+  color clamp.sides + clamp.end "#7fbf7a"
+  color switch.end "#c9a24b"
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

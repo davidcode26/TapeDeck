@@ -1,0 +1,13 @@
+partdown 3
+part "Fit test, power boards" {
+  material "PETG"
+  color "#3a3d42"
+  made by print(walls: 3, infill: 15)
+  use shell = part("shell.part")
+  // Only the seats of the two small power boards and the USB-C power port, cut out of the real shell
+  whole = import("shell.part")
+  sketch region on xy { keep_this = rect(30 mm, 54 mm, center: [80 mm, shell.deep - 26.9 mm]) }
+  corner_only = cut(region, outside: true)
+  frame print_bed = place(origin: [80 mm, shell.deep - 27 mm, shell.high], z: [0, 0, 1])
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

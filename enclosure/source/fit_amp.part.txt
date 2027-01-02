@@ -4,13 +4,13 @@ part "Fit test, amplifier" {
   color "#3a3d42"
   made by print(walls: 3, infill: 15)
   use shell = part("shell.part")
-  // Only the amplifier's posts, side openings and screwdriver slot, cut out of the real shell
+  // Only the amplifier's posts, speaker windows and screwdriver slot, cut out of the real shell
   whole = import("shell.part")
   let right = shell.width / 2 + shell.side
-  sketch region on xy { keep_this = rect(36 mm, 68 mm, center: [right - 17.5 mm, 45 mm]) }
+  sketch region on xy { keep_this = rect(42 mm, 66 mm, center: [right - 20.5 mm, 44 mm]) }
   corner_only = cut(region, outside: true)
-  sketch window_plan on xy(shell.high) { window = rect(14 mm, 50 mm, center: [right - 23 mm, 46 mm]) }
+  sketch window_plan on xy(shell.high) { window = rect(14 mm, 50 mm, center: [67 mm, 46 mm]) }
   window = cut(window_plan, depth: shell.wall + 0.2 mm)
-  frame print_bed = place(origin: [right - 17.5 mm, 45 mm, shell.high], z: [0, 0, 1])
+  frame print_bed = place(origin: [right - 20.5 mm, 44 mm, shell.high], z: [0, 0, 1])
   frame origin = place(origin: [0, 0, 0], z: [0, 0, 1])
 }

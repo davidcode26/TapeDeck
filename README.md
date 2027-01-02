@@ -88,7 +88,7 @@ The board:
 
 ### A case to print
 
-[enclosure/](enclosure/README.md) has a 3D-printed case for this board, an InnoMaker AMP Pro Mini amplifier (MA12070P) and one Waveshare 8Ω 5W speaker. It is designed but not printed yet, so start with its small fit test. It doesn't fit the boards with a screen.
+[enclosure/](enclosure/README.md) has a 3D-printed case for this board, an InnoMaker AMP Pro Mini amplifier (MA12070P) and one Waveshare 8Ω 5W speaker. One USB-C charger powers all of it, through two small boards in the case. It is designed but not printed yet, so start with its small fit test. It doesn't fit the boards with a screen.
 
 ### Flash it and try it
 

@@ -1,0 +1,21 @@
+partdown 3
+part "5 V converter stand-in" {
+  // rough: DROK 6-30 V to 5 V, 3 A. Outline and height are stated by the seller, the rest is read off product photos
+  material "FR4" (density: 1900 kg/m3)
+  color "#26282b"
+  bought
+  mass 2 g
+  use shell = part("shell.part")
+  sketch pcb_plan on xy {
+    board = rect(shell.buck_l, shell.buck_w)
+    holes = repeat(circle(d: 1.2 mm), at: grid(center: [0, 0], count: [2, 2], step: [shell.buck_l - 2.8 mm, shell.buck_w - 2.8 mm]))
+    outline = board - holes
+  }
+  pcb = extrude(pcb_plan, 1.2 mm)
+  sketch coil_plan on xy(1.1 mm) { coil = rect(7 mm, 6.6 mm, center: [-2.5 mm, 0], corner: 0.8 mm) }
+  coil = extrude(coil_plan, shell.buck_h - 1.1 mm)
+  sketch chip_plan on xy(1.1 mm) { chip = rect(3.9 mm, 4.9 mm, center: [3.6 mm, 0]) }
+  chip = extrude(chip_plan, 1.6 mm)
+  color coil.sides + coil.end "#8b8f95"
+  frame origin = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
