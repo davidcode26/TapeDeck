@@ -31,7 +31,7 @@
 #include "audio/usb_mic.h"
 #include "audio/vu.h"
 #include "app/app_controller.h"
-#include "app/rec_lamp.h"
+#include "app/led.h"
 #include "app/called.h"
 #include "rec/recorder.h"
 #include "board/board.h"
@@ -891,10 +891,13 @@ static void tick_cb(lv_timer_t *t)
     lights();
     /* a screen where a Bluetooth device is paired is up, the phones' or the speakers': the board's lamp blinks blue for as long */
     const bool pairs = ui_taping_waits() || ui_speakers_shown();
-    rec_lamp_blue(bt_waited() || pairs);
     ui_taping_lamp(lamp_on, bt_waited());       /* the dot of the recording screen: as the lamp, at the same moment */
     ui_taping_rests(phone_rests());
-    rec_lamp_set((pairs ? u.blink : lamp_on) && app_settings()->led_mirror);
+    const bool rec = u.taping || u.state == DECK_REC_STANDBY || u.state == DECK_RECORDING || u.state == DECK_REC_PAUSED;
+    if (!app_settings()->led_mirror) led_want(LED_REC, LED_DARK);             /* switched off: nor does the disk have it */
+    else if (pairs || rec) led_want(LED_REC, !(pairs ? u.blink : lamp_on) ? LED_DARK : pairs || bt_waited() ? LED_BLUE : LED_RED);
+    else led_want(LED_REC, LED_FREE);
+    led_stick();
 
     const bool play = is_play_role();
     const uint32_t total = recorder_elapsed_ms(), track = recorder_track_ms();
@@ -1433,7 +1436,7 @@ void ui_set_codec(const td_codec_info_t *c)
 }
 
 bool ui_taping_visible(void) { return ui_taping_shown(); }
-void ui_play_position(uint32_t ms) { ui_taping_position(ms); }
+void ui_play_position(uint32_t ms, uint32_t ago) { ui_taping_position(ms, ago); }
 bool ui_deck_visible(void)
 {
 #if defined(TD_STORE) || defined(TD_NO_DECK)
@@ -2056,6 +2059,7 @@ void ui_net_changed(void)
 {
     board_display_lock(0);
     ui_wifi_changed();
+    ui_settings_refresh();
     board_display_unlock();
 }
 

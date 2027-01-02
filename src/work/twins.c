@@ -111,7 +111,14 @@ static uint64_t find_twin(uint64_t file, uint32_t ms, int n)
     return 0;
 }
 
-static bool wanted(void *ctx, uint64_t file) { (void)ctx; const uint32_t id = library_of_file(file); return id != LIB_NONE && !library_served(id); }
+static void wanted(void *ctx, const uint64_t *file, uint32_t n, bool *yes)
+{
+    (void)ctx;
+    uint32_t *id = malloc(n * sizeof *id);
+    if (id) library_of_files(file, n, id);
+    for (uint32_t i = 0; i < n; i++) yes[i] = !id || (id[i] != LIB_NONE && !library_served(id[i]));
+    free(id);
+}
 static void close_up(void)                                   /* nothing to do: nothing stays in memory */
 {
     if (p.looked) {

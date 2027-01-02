@@ -463,6 +463,7 @@ static void start(void)
 esp_err_t bt_source_enable(void)
 {
     if (s_enabled) return ESP_OK;
+    bt_core_doze(true);
     ESP_RETURN_ON_ERROR(bt_core_init(), TAG, "bt core");
     esp_bt_gap_set_device_name(deck_called());
     esp_bt_gap_register_callback(gap_cb);

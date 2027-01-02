@@ -57,7 +57,7 @@ bool net_book_ok(const net_book_t *k)
 }
 
 static bool any(const net_brain_t *b) { return b->book.n || b->group.ssid[0]; }
-bool nb_wants(const net_brain_t *b) { return !b->broken && (b->own || (b->on && (b->look || b->has_next || b->now_new || (b->need && (any(b) || b->spare.ssid[0]))))); }
+bool nb_wants(const net_brain_t *b) { return !b->wire && !b->broken && (b->own || (b->on && (b->look || b->has_next || b->now_new || (b->need && (any(b) || b->spare.ssid[0]))))); }
 
 /* whoever changes one of these gives a driver that wouldn't start another chance */
 void nb_on(net_brain_t *b, bool on)
@@ -82,9 +82,16 @@ void nb_spare(net_brain_t *b, const net_saved_t *s)
 void nb_own(net_brain_t *b, bool own)
 {
     b->alone = false;
-    own = own && b->group.ssid[0];
+    b->kept = false;
+    own = own && b->on && b->group.ssid[0] && !b->wire;
     if (own && !b->own) { b->broken = false; b->trouble = NET_FINE; b->has_next = b->now_new = false; }
     b->own = own;
+}
+void nb_own_stays(net_brain_t *b, bool stays) { b->kept = stays && b->own; }
+void nb_wire(net_brain_t *b, bool in, bool address)
+{
+    if (!b->wire != !in) { b->own = b->alone = b->broken = false; b->trouble = NET_FINE; }     /* out: it starts afresh, and looks at once */
+    b->wire = !in ? NW_OUT : address ? NW_ADDRESS : NW_IN;
 }
 void nb_guests(net_brain_t *b, uint8_t n) { b->guests = n; b->timer = false; }
 void nb_need(net_brain_t *b, bool need, bool look)
@@ -265,7 +272,7 @@ static net_act_t scan(net_brain_t *b, int64_t now)
 net_act_t nb_next(net_brain_t *b, int64_t now)
 {
     if (b->up && b->phase == NP_OWN && !b->guests) {
-        if (!b->timer) timer_at(b, now + OWN_MS);
+        if (!b->timer || (b->kept && now >= b->at)) timer_at(b, now + OWN_MS);
         else if (now >= b->at) b->own = b->alone = false;       /* the spare one: it looks for the saved ones again, and comes back if none is there */
     }
     if (!nb_wants(b) || (b->up && b->own != (b->phase == NP_OWN))) {
@@ -342,6 +349,7 @@ int64_t nb_wait_ms(const net_brain_t *b, int64_t now)
 
 net_state_t nb_state(const net_brain_t *b)
 {
+    if (b->wire) return b->wire == NW_ADDRESS ? NET_ONLINE : NET_LOOKING;
     if (b->phase == NP_OWN) return NET_ONLINE;
     if (b->own) return NET_JOINING;
     if (!b->on) return NET_OFF;

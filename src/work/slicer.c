@@ -31,7 +31,14 @@ static bool opened(void)
     if (!p.tried) { p.tried = true; p.open = slicebook_open(TD_ROOT); if (!p.open) ESP_LOGE(TAG, "no slices: out of memory, or the card can't be written to"); else old_ones(); }
     return p.open;
 }
-static bool wanted(void *ctx, uint64_t file) { (void)ctx; return library_of_file(file) != LIB_NONE; }
+static void wanted(void *ctx, const uint64_t *file, uint32_t n, bool *yes)
+{
+    (void)ctx;
+    uint32_t *id = malloc(n * sizeof *id);
+    if (id) library_of_files(file, n, id);
+    for (uint32_t i = 0; i < n; i++) yes[i] = !id || id[i] != LIB_NONE;      /* not known: it stays */
+    free(id);
+}
 /* Only once everything is known: this runs before the first scan, and before the lists of the other decks are read */
 static void tidy(bool whole, bool (*on)(void *), void *ctx)
 {

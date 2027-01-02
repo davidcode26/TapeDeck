@@ -69,8 +69,8 @@ off. It runs about 0.2 seconds behind the phone. A Bluetooth speaker can't do th
 have answered ALLOW nothing of a new phone is recorded or shown. **Settings › Phones and speakers** lists them; one you **FORGET** has to pair again.
 A phone or speaker that has lost its own pairing (after a reset, say) must pair again too: PAIR A NEW PHONE, or tap the speaker in the list.
 
-Files land in `/TapeDeck/Library/Recorded/<Artist>/<Album>/` with `cover.jpg` (the biggest cover the phone offered,
-up to 1000 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
+Files land in `/TapeDeck/Library/Recorded/<Artist>/<Album>/` with `cover.jpg` (the small cover that the
+phone sends, 200 px), and each session adds a playlist at `/TapeDeck/Tapes/Tape NN.m3u8`. On Android, Developer
 options → Bluetooth audio codec picks AAC or SBC.
 
 A song from a phone gets the first number that no recorded song of its album has, from 1 on: `01 Title`, `02 Title`. A song that is skipped
@@ -421,7 +421,7 @@ The heart at the right of a station makes it a favorite: outlined, it isn't one;
 The rest of this section is about the decks that have a **RADIO** button.
 
 Press **RADIO** on the deck while nothing is playing. It needs [Wi-Fi](#wi-fi), a speaker as for any other music, and no account.
-If Wi-Fi is off or no network is saved yet, RADIO opens the Wi-Fi page first. Once the deck is online that page closes and the stations are there.
+If Wi-Fi is prohibited or no network is saved yet, RADIO opens the Wi-Fi page first. Once the deck is online that page closes and the stations are there.
 
 - **BROWSE** asks the free directory at [radio-browser.info](https://www.radio-browser.info/). Pick a country (it remembers) and a state, or
   **SEARCH** for a name, a city or a kind of music. The search stays on, lit and with a cross that turns it off; picking another place turns it off too. It lists up to 120 stations, those listened to most first. Tap one to play it.
@@ -481,17 +481,34 @@ A recording ends by itself while there is still room to finish its files properl
 card is full until you press a key. It says so beforehand too, when less than 10 minutes are left. Pressing REC on a full card does the same: it comes right back up.
 PLAY still works. If the card fails in the middle of a recording, the deck says that, and what was written is repaired at the next start.
 
-**A small drive beside the song's title** on the library screen means that the deck is waiting for its card or memory stick. It goes away by itself. If it stays,
-the card or stick is out or has stopped answering: take it out and put it back. If it shows up often, the card or stick is slow.
+**A dim green light** on the ESP32-S31-Function-CoreBoard-1 means that the deck is reading its memory stick, **a dim red one** that it is writing to it. While it records, or a Bluetooth device is paired, the light
+is theirs, bright red or blue. If it stays green or dim red for many seconds while nothing else happens, the stick is slow. If it blinks slowly, the stick is out or has stopped answering: take it out and put it back. The setting for the REC lamp on the board LED switches it off as well.
+**White flashes:** five slow ones as the deck starts mean that it didn't end properly before: it crashed, hung, or the power dipped. Five quick ones mean that the
+saved Wi-Fi networks are forgotten, after BOOT was held for 3 seconds.
 
 ## Wi-Fi
 
-**Settings › Wi-Fi**, off until you switch it on. Pick a network and type its password (**SHOW** lets you read it).
+**Settings › NETWORK** (on the boards) says what the deck is on: **WiFi** with the network's name, **WiFi AP** when it makes the network itself, **Ethernet**, or **Inactive**. Below that are its IP address
+and its Bonjour name, which other devices on the network can use in place of the address. A board with a screen has such a name only while it is in a Tape Deck group. Then comes the Wi-Fi's switch, which is also at the top of the page **Wi-Fi**:
+
+| | When the Wi-Fi is on |
+|---|---|
+| **PROHIBIT** | Never, also not when another Tape Deck asks for it over Bluetooth. A new deck starts with this |
+| **ALLOW** | While something on the deck needs it, or another Tape Deck has asked for it over Bluetooth |
+| **ALWAYS** | All the time, so nobody has to ask. Where it can join no saved network it makes one itself: your group's, with its password, or an open one if the deck is in no group. It keeps the deck awake, which uses up the battery |
+
+If you have the deck make its own network by hand (**Settings › Tape Deck group › WI-FI**), it ends 10 minutes after the last device has left. With **ALWAYS** it stays until you turn it off there.
+A deck without a screen is always on **ALWAYS**, whatever was set. A network cable comes before all three: while it is in, there is no Wi-Fi.
+
+Pick a network and type its password (**SHOW** lets you read it).
 A network is saved once joining it has worked. The deck remembers 16 and joins the strongest one in range; **FORGET** removes one.
 The tuning dial shows each network at its real frequency, up to 12 of them, and the list below has them all. It keeps scanning for as long as the page is open: the
 needle sweeps, and stops at the one being joined. Once that is connected, you're back where you came from.
 
-- **It connects only when something needs it.** That's the radio while it plays, a music server while it is connected or copied from, the clock for a few seconds once a day, and the radio's, the music server's and the Wi-Fi's
+- **A network cable** in the ESP32-S31-Function-CoreBoard-1 takes the place of the Wi-Fi: as soon as the cable is connected at both ends the Wi-Fi goes off, and if it is in when the deck starts, the Wi-Fi
+  never comes on. Pull it out and the Wi-Fi comes back by itself. The address by cable is another one than by Wi-Fi, the name `tapedeck.local` stays. A cable to a network that doesn't
+  work leaves the deck out of reach until it is pulled out. This board's Wi-Fi can't be switched off in the settings, because its screen comes over the network. Without a cable its Wi-Fi takes about 7 seconds to begin at the start: the deck looks for a cable first.
+- **With ALLOW it connects only when something needs it.** That's the radio while it plays, a music server while it is connected or copied from, the clock for a few seconds once a day, and the radio's, the music server's and the Wi-Fi's
   own pages while they're in use. The rest of the time the radio is off, so it hardly matters to the battery.
 - **The clock:** pick your time zone under **Settings › Time zone**. From then on the internet (`pool.ntp.org`) sets the clock and keeps it right, and
   daylight saving time begins and ends by itself, also while the deck is off. The rules are part of the firmware: if a country changes them, that takes an update.

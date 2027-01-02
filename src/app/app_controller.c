@@ -49,7 +49,7 @@
 #include "work/jobs.h"
 #include "work/listener.h"
 #include "bt/bt_mic.h"
-#include "app/rec_lamp.h"
+#include "app/led.h"
 #if defined(ESP_PLATFORM) && !defined(TD_APP)
 #include "ui/ui_taping.h"
 #include "ui/ui_speakers.h"
@@ -172,6 +172,13 @@ static void set_sing(sing_t mic)
 }
 
 /* one of the three; the others are let go */
+/* Bluetooth may have gone off since the music stopped (bt_rest): it comes back with the speaker of last time */
+static void speaker_on(void)
+{
+    if (app_settings()->output == OUT_BT && !bt_source_connected() && bt_source_enable() != ESP_OK) ui_flash("Bluetooth can't start: too little memory is free");
+}
+static void play_on(void) { speaker_on(); player_pause(false); }
+
 static void play_to(output_t out)
 {
     deck_settings_t *c = app_settings();
@@ -268,12 +275,13 @@ static void start_radio_tape(void)
     if (recorder_start(REC_IN_RADIO, NULL, false) != ESP_OK) { ui_flash("Can't record: is there an SD card?"); return; }
     app_state_request(app_state_get());
     ui_set_taping(true, false);
-    if (app_state_get() == DECK_PAUSED) player_pause(false);        /* nothing comes from a paused radio */
+    if (app_state_get() == DECK_PAUSED) play_on();        /* nothing comes from a paused radio */
 #endif
 }
 
 static void say_if_waiting(void)
 {
+    speaker_on();
     if (!player_can_start()) ui_flash("Calling the speaker. For another, tap the top right");
 }
 
@@ -737,7 +745,7 @@ static uint32_t resting(void)
 }
 
 static bool s_timed;                                        /* the song that plays has timed ones */
-static const char *offline(void) { return !net_on() ? "Wi-Fi is off in Settings" : !net_known() ? "This needs Wi-Fi: see Settings" : NULL; }
+static const char *offline(void) { return !net_on() ? "Wi-Fi is prohibited in Settings" : !net_known() ? "This needs Wi-Fi: see Settings" : NULL; }
 
 static void find_words_of(const lib_track_t *t, bool wait)
 {
@@ -755,7 +763,7 @@ static void find_words(uint32_t id)
     if (id == LIB_NONE || !library_get(id, &t) || (t.served && !library_lent(id) && id != now) || words_find_state(id, false) != FIND_CAN) return;
     if (offline()) {
         ui_details_find(id, UI_WORDS, FIND_CAN, offline());
-        ui_flash(net_on() ? "Lyrics need Wi-Fi: see Settings" : "Lyrics need Wi-Fi: it is off in Settings");
+        ui_flash(net_on() ? "Lyrics need Wi-Fi: see Settings" : "Lyrics need Wi-Fi: it is prohibited in Settings");
         return;
     }
     s_room_quiet = false;
@@ -920,7 +928,7 @@ static void find_art(uint32_t id)
     const char *text;
     bool artists;
     if (art_find_state(id, &text, &artists) != FIND_CAN) return;
-    if (offline()) { art_says(id, FIND_CAN, offline(), net_on() ? "Covers need Wi-Fi: see Settings" : "Covers need Wi-Fi: it is off in Settings"); return; }
+    if (offline()) { art_says(id, FIND_CAN, offline(), net_on() ? "Covers need Wi-Fi: see Settings" : "Covers need Wi-Fi: it is prohibited in Settings"); return; }
     const char *by = library_text(id, LIB_ARTIST);
     art_find(id, from_radio(id) ? library_title(id, LIB_ROOM) : library_text(id, LIB_ALBUM), artists || !strcmp(by, "Unknown Artist") ? "" : by);
     art_says(id, FIND_BUSY, NULL, NULL);
@@ -1044,7 +1052,7 @@ static void on_key(const td_key_event_t *k)
         break;
     case TD_KEY_PLAY:
         /* over a recording it is STOP, then PLAY. A phone that is waited for is started instead */
-        if (taping) { end_radio_tape(); if (st == DECK_PAUSED) player_pause(false); break; }
+        if (taping) { end_radio_tape(); if (st == DECK_PAUSED) play_on(); break; }
         if (st == DECK_RECORDING || st == DECK_REC_PAUSED || (st == DECK_REC_STANDBY && mic_source())) { go(DECK_STOPPED); st = app_state_get(); }
         /* fall through */
     case TD_KEY_PAUSE:
@@ -1058,7 +1066,7 @@ static void on_key(const td_key_event_t *k)
             ui_set_taping(true, p);
         }
         else if (st == DECK_PLAYING) { if (k->key == TD_KEY_PAUSE || toggle) player_pause(true); }      /* PLAY while it plays: nothing */
-        else if (st == DECK_PAUSED) player_pause(false);
+        else if (st == DECK_PAUSED) play_on();
         else if (k->key == TD_KEY_PLAY && (st == DECK_STOPPED || st == DECK_SPEAKER_PICK)) play_resume();
         break;
     case TD_KEY_STOP:
@@ -1141,15 +1149,20 @@ static void keep_served(uint32_t pos_ms)
 /* Bluetooth takes 76 KB inside the chip. Nobody needs it any more: first it hangs up, and some seconds later, when the links are
  * gone, it is switched off. Not at once: its controller hung when a link closed while something else began */
 static void bt_rest_tick(void *arg) { (void)arg; if (bt_core_up()) td_post(TD_EVT_BT_REST, NULL, 0); }
+#define SPEAKER_KEPT 30                     /* times 2 s: between two songs, or in a short pause, it needn't be called again */
+static bool s_let_go;                       /* the speaker: because nothing played, so that is nothing to tell anybody */
 static void bt_rest(deck_state_t st)
 {
     static uint8_t idle;
-    if (!bt_core_up() || is_rec_state(st) || app_settings()->output == OUT_BT || bt_source_connecting() || ui_speakers_shown() ||
-        ui_taping_waits() || near_wanted()) { idle = 0; return; }
+    const bool to_speaker = app_settings()->output == OUT_BT;
+    const uint8_t after = to_speaker ? SPEAKER_KEPT : 2;
+    if (!bt_core_up() || is_rec_state(st) || (to_speaker && st == DECK_PLAYING) || bt_source_connecting() || ui_speakers_shown() ||
+        ui_taping_waits() || (near_wanted() && bt_core_dozes())) { idle = 0; return; }      /* awake since a phone was recorded: near_keep() has it on again, dozing */
     idle++;
-    if (idle == 2) bt_source_disable();
-    if (idle < 4 || bt_source_connected()) return;
+    if (idle == after) { s_let_go = bt_source_connected(); bt_source_disable(); }
+    if (idle < after + 2 || bt_source_connected()) return;
     idle = 0;
+    bt_core_doze(true);
     bt_core_down();
 }
 #endif
@@ -1231,7 +1244,7 @@ static void handle(int32_t id, void *data)
     case TD_EVT_TRACK_CHANGED:
         ui_set_track((const td_track_meta_t *)data);
         break;
-    case TD_EVT_PLAY_POSITION: ui_play_position(*(const uint32_t *)data); break;
+    case TD_EVT_PLAY_POSITION: { const td_phone_at_t *a = data; ui_play_position(a->ms, (uint32_t)(esp_timer_get_time() / 1000) - a->when); break; }
     case TD_EVT_COVER_ART_READY: {
         const td_cover_art_t *a = data;
         ui_set_art(a->jpeg, a->len);       /* UI takes ownership */
@@ -1392,12 +1405,18 @@ static void handle(int32_t id, void *data)
     case TD_EVT_VOLUME_SAVE:
         volume_save();
         break;
-    case TD_EVT_SPEAKER_DISCONNECTED:
+    case TD_EVT_SPEAKER_DISCONNECTED: {
+#if defined(ESP_PLATFORM) && !defined(TD_APP)
+        const bool let_go = s_let_go;
+        s_let_go = false;
+#else
+        const bool let_go = false;
+#endif
         s_vol_bt.kind = VOL_NONE;
         if (app_settings()->output != OUT_BT || *(const td_spk_gone_t *)data == TD_SPK_CHANGED) break;
         ui_set_speaker(NULL, false);
         if (*(const td_spk_gone_t *)data == TD_SPK_NO_ANSWER) { if (s_picked || st == DECK_PAUSED) ui_flash("The speaker didn't answer. Is it on?"); s_picked = false; }
-        else if (st == DECK_PLAYING || st == DECK_PAUSED) ui_flash("Speaker disconnected");
+        else if ((st == DECK_PLAYING || st == DECK_PAUSED) && !let_go) ui_flash("Speaker disconnected");
         last_speaker();                        /* one that never connected isn't it */
         own_speaker();
         if (s_called) {                        /* the one of last time was asked for and isn't there: which one, then? */
@@ -1405,6 +1424,7 @@ static void handle(int32_t id, void *data)
             if (*(const td_spk_gone_t *)data == TD_SPK_NO_ANSWER && !is_rec_state(st)) find_speaker();
         }
         break;
+    }
     case TD_EVT_WIND: {                       /* a server, the radio and a phone can't: then holding does nothing */
         const int dir = *(const int8_t *)data;
         if (!dir || ((st == DECK_PLAYING || st == DECK_PAUSED) && player_can_wind())) player_wind(dir);
@@ -1500,7 +1520,7 @@ static void handle(int32_t id, void *data)
         if (r->mix && !r->shuffle && s_tape_mix && s_tape_on && (st == DECK_PLAYING || st == DECK_PAUSED)) {      /* it is in already, with every change */
             free(r->ids);
             pick_free(r->picks, r->npicks);
-            if (st == DECK_PAUSED) player_pause(false); else ui_flash("Your mix is playing");
+            if (st == DECK_PAUSED) play_on(); else ui_flash("Your mix is playing");
             break;
         }
         uint32_t np;
@@ -1645,7 +1665,7 @@ static void handle(int32_t id, void *data)
         if (st == DECK_RECORDING || st == DECK_REC_PAUSED || recorder_radio()) { ui_workbench_say("Stop recording to listen"); break; }
         enter_play();
         if (!player_can_start()) ui_workbench_say("No speaker yet: press PLAY on the deck and pick one");
-        if (player_current_id() == r->id) { player_pause(false); break; }
+        if (player_current_id() == r->id) { play_on(); break; }
         uint32_t *one = malloc(sizeof *one);
         if (!one) break;
         *one = r->id;
@@ -1836,8 +1856,9 @@ static void handle(int32_t id, void *data)
     case TD_EVT_UI_WIFI: {
         const td_wifi_req_t *r = data;
         switch (r->what) {
-        case TD_WIFI_ON:     net_switch(true); net_clock_now(); break;
-        case TD_WIFI_OFF:    net_switch(false); break;
+        case TD_WIFI_PROHIBIT: net_switch(NET_PROHIBIT); break;
+        case TD_WIFI_ALLOW:  net_switch(NET_ALLOW); net_clock_now(); break;
+        case TD_WIFI_ALWAYS: net_switch(NET_ALWAYS); net_clock_now(); break;
         case TD_WIFI_JOIN:   net_join(r->ssid, r->pass, r->hidden); break;
         case TD_WIFI_FORGET: net_forget(r->ssid); break;
         }
@@ -1908,7 +1929,7 @@ static void handle(int32_t id, void *data)
         if (!strcmp(code, "!")) { group_awake(600); near_ask(WAKE_USUAL, 10, false, NULL); group_now(); }
         else if (!strcmp(code, "-")) group_leave();
         else if (!group_join(code)) ui_flash("That isn't a group's code: 16 letters and digits");
-        else if (!net_on()) ui_flash("The group needs Wi-Fi: it is off in Settings");
+        else if (!net_on()) ui_flash("The group needs Wi-Fi: it is prohibited in Settings");
         ui_group_news();
         break;
     }
@@ -2003,7 +2024,7 @@ void app_controller_init(void)
     ESP_ERROR_CHECK(esp_timer_create(&save, &s_vol_timer));
     td_subscribe(ESP_EVENT_ANY_ID, on_event, NULL);
     board_buttons_init();
-    rec_lamp_init();
+    led_init();
     own_speaker();
     last_speaker();
     last_headset();

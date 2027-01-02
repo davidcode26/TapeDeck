@@ -87,7 +87,7 @@ def fatfs():
         return
     with tempfile.TemporaryDirectory() as t:
         fat = os.path.join(t, "components", "fatfs")
-        for name in ("src/ff.h", "src/ffconf.h", "src/diskio.h", "src/ff.c", "vfs/vfs_fat.c"):      # what the apps include, and what is patched
+        for name in ("src/ff.h", "src/ffconf.h", "src/diskio.h", "src/ff.c", "vfs/vfs_fat.c", "diskio/diskio_sdmmc.c"):      # what the apps include, and what is patched
             os.makedirs(os.path.dirname(os.path.join(fat, name)), exist_ok=True)
             with open(os.path.join(fat, name), "wb") as f:
                 f.write(get(IDF.format(locked("idf")[0]) + name))

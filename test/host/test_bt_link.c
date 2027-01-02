@@ -39,14 +39,13 @@ esp_err_t esp_a2d_source_disconnect(esp_bd_addr_t a) { s_hung = a[0]; return 0; 
 esp_err_t esp_avrc_ct_register_callback(void (*cb)(esp_avrc_ct_cb_event_t, esp_avrc_ct_cb_param_t *)) { s_c = cb; return 0; }
 esp_err_t esp_avrc_ct_send_metadata_cmd(uint8_t t, uint8_t m) { (void)t; (void)m; s_meta_asked++; return 0; }
 esp_err_t esp_avrc_ct_cover_art_get_linked_thumbnail(uint8_t *h) { (void)h; s_thumbs++; return 0; }
-esp_err_t esp_avrc_ct_cover_art_get_image_properties(uint8_t *h) { (void)h; return -1; }
-esp_err_t esp_avrc_ct_cover_art_get_image(uint8_t *h, uint8_t *d, uint16_t n) { (void)h; (void)d; (void)n; return -1; }
 esp_err_t esp_bt_gap_register_callback(void (*cb)(esp_bt_gap_cb_event_t, esp_bt_gap_cb_param_t *)) { s_g = cb; return 0; }
 esp_err_t esp_bt_gap_set_scan_mode(esp_bt_connection_mode_t c, esp_bt_discovery_mode_t d) { s_conn = c; s_disc = d; return 0; }
 esp_err_t esp_bt_gap_read_remote_name(esp_bd_addr_t a) { s_named = a[0]; return 0; }
 static _Atomic int s_services; esp_err_t esp_bt_gap_get_remote_services(esp_bd_addr_t a) { s_services = a[0]; return 0; }
 esp_err_t esp_bt_gap_remove_bond_device(esp_bd_addr_t a) { s_unbond = a[0]; return 0; }
 esp_err_t bt_core_init(void) { return 0; }
+void bt_core_doze(bool may) { (void)may; }
 void bt_avrc_play_enable(void) {}
 void bt_avrc_play_disable(void) {}
 /* one timer: the window */
@@ -71,7 +70,10 @@ void recorder_push_art(uint8_t *j, size_t n) { CHECK(n == 3000 && j[2999] == 0x5
 void recorder_set_input_codec(const td_codec_info_t *c) { (void)c; }
 void recorder_set_source(const char *n) { snprintf(s_src, sizeof s_src, "%s", n); }
 void recorder_mark_track_boundary(void) { s_marks++; }
-void recorder_note_position(uint32_t ms) { (void)ms; }
+static _Atomic uint32_t s_where; static _Atomic int s_where_asked;
+void recorder_note_position(uint32_t ms) { s_where = ms; }
+uint32_t recorder_track_ms(void) { return 0; }
+esp_err_t esp_avrc_ct_send_get_play_status_cmd(uint8_t t) { (void)t; s_where_asked++; return 0; }
 esp_err_t td_post(td_event_id_t id, const void *d, size_t n) { (void)n; if (id == TD_EVT_COVER_ART_READY) free(((const td_cover_art_t *)d)->jpeg); if (id == TD_EVT_SINK_ASK) s_asked_for = ((const td_peer_t *)d)->bda[0]; s_ev[id]++; return 0; }
 static deck_settings_t s_set = { .output = OUT_BT }; deck_settings_t *app_settings(void) { return &s_set; }
 
@@ -168,9 +170,18 @@ int main(void)
         for (int i = 0; i < 2; i++) avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3); s_d(1, &hush); CHECK(s_pushed == 4);
         avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); a2d(ESP_A2D_AUDIO_STATE_EVT, shut); plays(); s_d(1, &hush); CHECK(s_ev[TD_EVT_SINK_STREAM_SUSPENDED] > su + 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 3);
         s_d(1, &music); s_d(1, &music); CHECK(s_ev[TD_EVT_SINK_STREAM_STARTED] == st + 4); conn(1, false);
+        /* where the phone is in its song: asked for with the tags, and again when it has been silent about it for 3 s while it plays, once each time */
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, aac); int w = s_where_asked; name(1, "Mine"); CHECK(s_where_asked > w);
+        plays(); avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); const int po = s_ev[TD_EVT_PLAY_POSITION];
+        const esp_avrc_ct_cb_param_t there = { .play_status_rsp = { 200000, 83000, 1 } }, nowhere = { .play_status_rsp = { 0, UINT32_MAX, 0 } };
+        avrc(ESP_AVRC_CT_PLAY_STATUS_RSP_EVT, there); CHECK(s_where == 83000 && s_ev[TD_EVT_PLAY_POSITION] == po + 1);
+        avrc(ESP_AVRC_CT_PLAY_STATUS_RSP_EVT, nowhere); CHECK(s_where == 83000 && s_ev[TD_EVT_PLAY_POSITION] == po + 1);
+        w = s_where_asked; s_d(1, &music); CHECK(s_where_asked == w); s_now += 3100000; s_d(1, &music); s_d(1, &music); CHECK(s_where_asked == w + 1);
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, (esp_avrc_ct_cb_param_t){ .change_ntf = { .event_id = ESP_AVRC_RN_PLAY_POS_CHANGED, .event_parameter = { .play_pos = 86000 } } }); CHECK(s_where == 86000 && s_ev[TD_EVT_PLAY_POSITION] == po + 2);
+        avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_now += 3100000; s_d(1, &music); CHECK(s_where_asked == w + 1); conn(1, false);
         /* SBC: what is silence can't be seen. Two seconds after it was paused nothing more is taken, until the phone plays, also if the channel closes meanwhile */
         const esp_a2d_cb_param_t sbc = { .audio_cfg = { .mcc = { .type = ESP_A2D_MCT_SBC } } };
-        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, sbc); name(1, "Mine"); plays(); s_d(1, &music); const int s5 = s_ev[TD_EVT_SINK_STREAM_STARTED]; CHECK(s5 == st + 5);
+        conn(1, true); a2d(ESP_A2D_AUDIO_CFG_EVT, sbc); name(1, "Mine"); plays(); s_d(1, &music); const int s5 = s_ev[TD_EVT_SINK_STREAM_STARTED]; CHECK(s5 == st + 6);
         avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, paused); s_pushed = 0; s_now += 1000000; s_d(1, &music); CHECK(s_pushed == 1); s_now += 2000000; s_d(1, &music); CHECK(s_pushed == 1);
         a2d(ESP_A2D_AUDIO_STATE_EVT, shut); plays(); s_d(1, &music); CHECK(s_pushed == 1 && s_ev[TD_EVT_SINK_STREAM_STARTED] == s5);
         avrc(ESP_AVRC_CT_CHANGE_NOTIFY_EVT, says); s_d(1, &music); CHECK(s_pushed == 2 && s_ev[TD_EVT_SINK_STREAM_STARTED] == s5 + 1);

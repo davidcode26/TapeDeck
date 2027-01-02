@@ -62,7 +62,7 @@ static void firmware(void)
     OK(row("CHECK FOR UPDATE")); lv_obj_scroll_to_y(lv_obj_get_child(lv_screen_active(), 1), 3000, LV_ANIM_OFF); run(200); shot("up_idle");
     s_last = -1; s_net_saved = false;
     tap_text("CHECK FOR UPDATE"); run(300); OK(quiet() && sees("WI-FI")); tap_text("BACK"); run(300); s_net_saved = true;                  /* no network yet: there first */
-    s_net = (net_info_t){ .state = NET_IDLE, .on = true, .n = 1, .net = { { "Juniper", -48, NET_LOCKED, 1, true, true } } };
+    s_net = (net_info_t){ .state = NET_IDLE, .mode = NET_ALLOW, .n = 1, .net = { { "Juniper", -48, NET_LOCKED, 1, true, true } } };
     tap_text("CHECK FOR UPDATE"); OK(posted(TD_EVT_UI_UPDATE) && !*WITH(bool));
     s_up.state = UP_CHECKING; ui_update_changed(NULL); run(200); OK(sees("CHECKING")); s_last = -1; tap_text("CHECKING"); OK(quiet());
     s_up.state = UP_NEWEST; ui_update_changed(NULL); run(200); OK(sees("This is the newest")); shot("up_newest");
@@ -94,6 +94,23 @@ static void devices(void)
     tap_text("BACK");
 }
 
+/* what it says about the network it is on, and the Wi-Fi's switch */
+static void network(void)
+{
+    const int was = s_group.state;
+    s_group.state = GROUP_BUSY;
+    s_net = (net_info_t){ .state = NET_IDLE, .mode = NET_ALLOW }; ui_net_changed(); OK(row("NETWORK") && row("ALWAYS")); OK(sees("Inactive")); shot("set_net_none");
+    s_net = (net_info_t){ .state = NET_ONLINE, .mode = NET_ALLOW, .ssid = "Juniper", .ip = "192.168.1.42" }; ui_net_changed(); run(200); shot("set_net_wifi");
+    OK(sees("WiFi: Juniper") && sees("192.168.1.42") && sees("deck-3f2a.local") && !sees("Inactive"));
+    s_net = (net_info_t){ .state = NET_ONLINE, .mode = NET_ALWAYS, .own = true, .ssid = "Tape Deck", .ip = "192.168.4.1" }; ui_net_changed(); run(200); OK(sees("WiFi AP: Tape Deck") && sees("192.168.4.1"));
+    s_net = (net_info_t){ .state = NET_ONLINE, .mode = NET_ALWAYS, .wired = true, .ip = "192.168.1.77" }; ui_net_changed(); run(200); OK(sees("Ethernet") && sees("192.168.1.77")); shot("set_net_cable");
+    s_net.state = NET_LOOKING; s_net.ip[0] = 0; ui_net_changed(); run(200); OK(sees("Inactive: the cable gives no address yet"));
+    s_last = -1; tap_text("PROHIBIT"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_PROHIBIT);
+    s_last = -1; tap_text("ALWAYS"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_ALWAYS);
+    s_group.state = GROUP_NONE; ui_net_changed(); s_net = (net_info_t){ .state = NET_ONLINE, .mode = NET_ALLOW, .ssid = "Juniper", .ip = "192.168.1.42" }; ui_net_changed(); run(200); OK(sees("No Bonjour name"));
+    s_group.state = was; s_net = (net_info_t){ 0 }; ui_net_changed(); run(100);
+}
+
 static void networks(void)
 {
     static const net_t k[] = {
@@ -101,18 +118,29 @@ static void networks(void)
         { "A very long network name, 32 let", -63, NET_LOCKED, 11, false, true }, { "Company", -70, NET_CANT, 11, false, true },
         { "Björk 5", -80, NET_LOCKED, 6, false, true }, { "Upstairs", -85, NET_LOCKED, 13, false, true }, { "Cabin", -127, NET_LOCKED, 0, true, false } };
     OK(!net_wanted().need && !net_wanted().look);
+    network();
     OK(row("Wi-Fi"));
     tap_text("Wi-Fi"); run(300);
     shot("wifi_off");
     NEED(net_wanted().look);
     s_last = -1;
-    tap_text("OFF"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_ON);
-    s_net = (net_info_t){ .state = NET_LOOKING, .on = true }; ui_net_changed(); run(200); OK(sees("Looking for networks"));
+    tap_text("ALWAYS"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_ALWAYS); s_last = -1; tap_text("PROHIBIT"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_PROHIBIT);
+    s_last = -1; tap_text("ALLOW"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_ALLOW);
+    s_net = (net_info_t){ .state = NET_LOOKING, .mode = NET_ALLOW }; ui_net_changed(); run(200); OK(sees("Looking for networks"));
     s_net.state = NET_IDLE; memcpy(s_net.net, k, sizeof k); s_net.n = 8; ui_net_changed(); run(200); shot("wifi_list");
     tap_text("Juniper"); OK(posted(TD_EVT_UI_WIFI) && wifi()->what == TD_WIFI_JOIN && !strcmp(wifi()->ssid, "Juniper") && !wifi()->pass[0]);
     s_net.state = NET_JOINING; strcpy(s_net.ssid, "Juniper"); ui_net_changed(); run(200); OK(sees("Joining Juniper"));
     s_zone = true; s_net.state = NET_ONLINE; strcpy(s_net.ip, "192.168.1.42"); ui_net_changed(); run(200); shot("wifi_online");
     OK(sees("Connected to Juniper") && sees("192.168.1.42"));
+    {                                                               /* a network cable goes in: no list, no dial; and out again */
+        const net_info_t before = s_net;
+        s_net.wired = true; s_net.ssid[0] = 0; s_net.ip[0] = 0; s_net.state = NET_LOOKING; ui_net_changed(); run(200); OK(sees("The network cable is in") && sees("no address there yet") && !sees("Juniper"));
+        s_net.state = NET_ONLINE; strcpy(s_net.ip, "192.168.1.77"); ui_net_changed(); run(200); shot("wifi_cable"); OK(sees("Connected by cable") && sees("192.168.1.77") && !sees("Juniper"));
+        s_net = before; ui_net_changed(); run(200); OK(sees("Connected to Juniper") && sees("Company"));
+        s_net.mode = NET_ALWAYS; ui_net_changed(); run(200); shot("wifi_always"); OK(sees("It stays connected"));
+        s_net.own = true; strcpy(s_net.ssid, "Tape Deck"); strcpy(s_net.ip, "192.168.4.1"); ui_net_changed(); run(200); shot("wifi_own"); OK(sees("makes the network itself"));
+        s_net = before; ui_net_changed(); run(200);
+    }
     s_last = -1;
     tap_text("Company"); OK(quiet() && !ui_name_open());             /* we can't use that one */
     run(1300); OK(net_wanted().look);                                /* online, but nobody had picked it: the page stays */
@@ -198,7 +226,7 @@ static void group(void)
     s_group = (group_info_t){ .state = GROUP_ALONE, .code = "K7QM-2XFP-9DTR-HW4C", .me = "mac-07de", .ago_s = UINT32_MAX };
     ui_group_news(); run(200); shot("group_alone"); OK(sees("K7QM-2XFP-9DTR-HW4C") && !sees("START A GROUP") && sees("None of the others"));
     s_group.state = GROUP_FINE; s_group.n = 2; s_group.ago_s = 20; strcpy(s_group.name[0], "iphone-91bc"); strcpy(s_group.name[1], "mac-1111");
-    s_group.music = 4540; s_net = (net_info_t){ .state = NET_ONLINE, .on = true, .ip = "192.168.1.23" };
+    s_group.music = 4540; s_net = (net_info_t){ .state = NET_ONLINE, .mode = NET_ALLOW, .ip = "192.168.1.23" };
     ui_group_news(); run(200); shot("group"); OK(sees("Only this group can play its songs") && !sees("password"));
     strcpy(s_group.pass, "abcdefgh23456789"); ui_group_news(); run(200); shot("group_open"); OK(sees("http://192.168.1.23:4540, user tapedeck, password abcdefgh23456789") && sees("iPhone (91bc), Mac (1111)") && sees("Up to date"));
     s_group.waits = 1; snprintf(s_group.waits_name, sizeof s_group.waits_name, "deck-3f2a"); ui_group_news(); run(200); shot("group_unsent"); OK(sees("Tape Deck (3f2a) doesn't have the newest yet")); s_group.waits = 0;

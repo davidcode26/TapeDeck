@@ -33,6 +33,30 @@ int bt_core_forget_all(void)
     return n;
 }
 
+/* While a phone is recorded the radio doesn't doze between its packets: to see whether that is what loses an iPad 5 to 40 s after it begins to
+ * play. What the deck has to send back doesn't get out then. Espressif's example, which never dozes, held the same iPad for 4 minutes, and with
+ * Wi-Fi on for 90 s (tools/bt_sink_demo). The controller is told when it starts, so if it is on the other way it is switched off here. Not by
+ * leaving out CONFIG_BT_CTRL_SLEEP_ENABLE, without which the start stops the deck; tools/bt_patch has ESP-IDF start it that way. Awake, it keeps the processor from sleeping as well */
+#ifdef CONFIG_BT_CTRL_SLEEP_ENABLE
+extern uint16_t BTM_GetNumAclLinks(void);
+static bool s_may_doze = true, s_dozes = true;
+bool bt_core_dozes(void) { return !s_up || s_dozes; }
+void bt_core_doze(bool may)
+{
+    s_may_doze = may;
+    if (!s_up || s_dozes == may) return;
+    /* its links first: the controller hung when one closed while something else began */
+    for (int i = 0; BTM_GetNumAclLinks(); i++) {
+        if (i == 60) { ESP_LOGW(TAG, "a link is still open: the radio goes on %s", s_dozes ? "dozing" : "without dozing"); return; }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+    bt_core_down();
+}
+#else
+bool bt_core_dozes(void) { return true; }
+void bt_core_doze(bool may) { (void)may; }
+#endif
+
 esp_err_t bt_core_init(void)
 {
     if (s_up) return ESP_OK;
@@ -44,6 +68,11 @@ esp_err_t bt_core_init(void)
         return ESP_ERR_NO_MEM;
     }
     esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+#ifdef CONFIG_BT_CTRL_SLEEP_ENABLE
+    cfg.btdm.sleep_en = cfg.ble.sleep_en = s_may_doze;
+    s_dozes = s_may_doze;
+    ESP_LOGI(TAG, "between its packets the radio %s", s_dozes ? "dozes" : "stays awake");
+#endif
     net_beside_bt(true);
     esp_err_t err = esp_bt_controller_init(&cfg);
     if (err != ESP_OK) { ESP_LOGE(TAG, "controller init: %s", esp_err_to_name(err)); net_beside_bt(false); return err; }

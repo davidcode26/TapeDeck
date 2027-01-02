@@ -44,7 +44,7 @@ static bool no_wifi_yet(void) { return !net_on() || !net_known(); }
 static const char *why(sv_state_t s)
 {
     switch (s) {
-    case SV_NO_WIFI:     return !net_on() ? "Wi-Fi is switched off." : !net_known() ? "No Wi-Fi network is saved yet." : "The deck can't get online. Is a Wi-Fi network in reach?";
+    case SV_NO_WIFI:     return !net_on() ? "Wi-Fi is prohibited in the settings." : !net_known() ? "No Wi-Fi network is saved yet." : "The deck can't get online. Is a Wi-Fi network in reach?";
     case SV_NO_ANSWER:   return "The server doesn't answer. Is it running, and on the same network?";
     case SV_NO_SERVER:   return "Something answers there, but not as a music server.";
     case SV_WRONG_LOGIN: return "The server doesn't know that name and password.";

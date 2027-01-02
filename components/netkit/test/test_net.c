@@ -79,6 +79,41 @@ static void ap(const char *ssid, int rssi, net_lock_t l, const char *pass)
 }
 static ap_t *find(const char *s) { for (int i = 0; i < n_air; i++) if (!strcmp(air[i].t.ssid, s)) return &air[i]; return NULL; }
 
+/* ---- the cable ---- */
+static void wired(void)
+{
+    static net_brain_t b;
+    memset(&b, 0, sizeof b);
+    n_air = starts = owns = joins = 0;
+    up = own = joined = joining = scanning = false;
+    ap("Home", -50, NET_LOCKED, "passpass");
+    /* in from the start: the radio never comes on, whoever needs a network, and whether or not the cable leads to one */
+    nb_wire(&b, true, false); nb_on(&b, true); nb_need(&b, true, false); nb_join(&b, "Home", "passpass", false);
+    run(&b, 5000); CHECK(!starts && nb_state(&b) == NET_LOOKING);
+    nb_wire(&b, true, true); run(&b, 5000); CHECK(!starts && nb_state(&b) == NET_ONLINE);
+    nb_need(&b, true, true); run(&b, 60); CHECK(!starts);               /* nor for the list of networks */
+    nb_need(&b, true, false); nb_wire(&b, true, false); run(&b, 60); CHECK(!starts && nb_state(&b) == NET_LOOKING);      /* the address went */
+    /* out: Wi-Fi at once, and the network that was asked for meanwhile. In: off at once, address or not */
+    nb_wire(&b, false, false); run(&b, 8); CHECK(joined && nb_state(&b) == NET_ONLINE && b.book.n == 1);
+    nb_wire(&b, true, false); act(&b); CHECK(!up && nb_state(&b) == NET_LOOKING);
+    nb_wire(&b, false, false); act(&b); CHECK(up); run(&b, 8); CHECK(joined && !strcmp(with, "Home"));
+    for (int i = 0; i < 12; i++) { nb_wire(&b, true, i & 1); run(&b, i); CHECK(!up); nb_wire(&b, false, false); run(&b, i); CHECK(up); }        /* in the middle of a scan, of joining */
+    /* switched off it stays off, cable or not; the cable works all the same */
+    nb_on(&b, false); act(&b); CHECK(!up && nb_state(&b) == NET_OFF);
+    nb_wire(&b, true, true); run(&b, 60); CHECK(!up && nb_state(&b) == NET_ONLINE);
+    nb_wire(&b, false, false); run(&b, 60); CHECK(!up && nb_state(&b) == NET_OFF);
+    /* its own network goes, too, and isn't made while the cable is in */
+    static const net_saved_t spare = { .ssid = "Tape Deck" }, group = { .ssid = "Tape Deck 1234", .pass = "abcd-efgh-ijkm" };
+    nb_on(&b, true); nb_forget(&b, "Home"); nb_spare(&b, &spare); nb_group(&b, &group); n_air = 0;
+    run(&b, 60); CHECK(own && b.alone);
+    nb_wire(&b, true, true); act(&b); CHECK(!up && !b.own && nb_state(&b) == NET_ONLINE);
+    nb_own(&b, true); run(&b, 60); CHECK(!up && !b.own);
+    nb_wire(&b, false, false); run(&b, 60); CHECK(own && b.alone);      /* still no other: its own again */
+    nb_own(&b, true); run(&b, 1); CHECK(own && !b.alone); nb_wire(&b, true, false); act(&b); CHECK(!up);
+    /* a driver that wouldn't start gets another chance */
+    nb_wire(&b, false, false); nb_broken(&b); up = own = false; nb_wire(&b, true, false); act(&b); nb_wire(&b, false, false); act(&b); CHECK(up);
+}
+
 /* ---- the handles ---- */
 static atomic_int poked;
 void net_holds_changed(void) { poked++; }
@@ -157,10 +192,14 @@ static void own_net(void)
     ap("Home", -80, NET_LOCKED, "passpass"); joined = false; nb_lost(&b, NET_FAILED); run(&b, 60); CHECK(joined && !strcmp(with, "Home"));      /* the usual one first */
     n_air = 0; joined = false; nb_lost(&b, NET_FAILED); ap("Tape Deck 1234", -60, NET_LOCKED, "abcd-efgh-ijkm"); run(&b, 60); CHECK(joined);
     nb_group(&b, NULL); run(&b, 60); CHECK(!joined && nb_state(&b) != NET_ONLINE);
-    /* switched off altogether; and even if Wi-Fi was off, it can be made */
+    /* switched off altogether: then none can be made */
     nb_group(&b, &OWN); nb_own(&b, true); run(&b, 2); CHECK(own); nb_on(&b, false); run(&b, 2); CHECK(!up);
-    nb_own(&b, true); run(&b, 2); CHECK(own && nb_state(&b) == NET_ONLINE); nb_own(&b, false); run(&b, 2); CHECK(!up && nb_state(&b) == NET_OFF);
-    CHECK(owns == 6);
+    nb_own(&b, true); run(&b, 2); CHECK(!up && nb_state(&b) == NET_OFF);
+    /* on again, and nobody on it: over after ten minutes, unless it is to stay */
+    nb_on(&b, true); nb_need(&b, false, false); nb_own(&b, true); run(&b, 2); CHECK(own && nb_state(&b) == NET_ONLINE); run(&b, 700); CHECK(!up);
+    const int made = owns; nb_own(&b, true); nb_own_stays(&b, true); run(&b, 3000); CHECK(own && owns == made + 1);
+    nb_own_stays(&b, false); run(&b, 700); CHECK(!up); nb_own(&b, true); nb_own_stays(&b, true); nb_own(&b, false); run(&b, 2); CHECK(!up);
+    CHECK(owns == 7);
     n_air = 0;
 }
 
@@ -258,7 +297,8 @@ int main(void)
     srand(7);
     for (int i = 0; i < 200000; i++) {
         char s[8]; snprintf(s, sizeof s, "N%d", rand() % 24);
-        switch (rand() % 16) {
+        switch (rand() % 17) {
+        case 16: nb_wire(&b, !(rand() % 3), rand() & 1); break;
         case 14: nb_own(&b, rand() & 1); break;
         case 15: if (rand() & 1) nb_guests(&b, (uint8_t)(rand() % 3)); else nb_group(&b, rand() & 1 ? &OWN : NULL); break;
         case 0: nb_on(&b, rand() % 4); break;
@@ -271,9 +311,10 @@ int main(void)
         }
         act(&b);
     }
-    nb_need(&b, false, false); nb_on(&b, true); nb_group(&b, NULL); run(&b, 300); CHECK(!up);
+    nb_wire(&b, false, false); nb_need(&b, false, false); nb_on(&b, true); nb_group(&b, NULL); run(&b, 300); CHECK(!up);
     own_net();
     spare_net();
+    wired();
     holds();
 
     puts("wifi OK");

@@ -1,6 +1,6 @@
 /*
- * Espressif ESP32-S31-Function-CoreBoard-1: the module, an ES8311 codec with one microphone and a speaker amplifier, Ethernet (not
- * used here), a USB Type-A socket, an RGB LED and the BOOT button. No display, no touch, no card slot, no clock chip, no battery.
+ * Espressif ESP32-S31-Function-CoreBoard-1: the module, an ES8311 codec with one microphone and a speaker amplifier, Ethernet
+ * (net/net_wire.h), a USB Type-A socket, an RGB LED and the BOOT button. No display, no touch, no card slot, no clock chip, no battery.
  *   the screen: in memory, seen and touched through the console (board/headless.h)
  *   the card:   a memory stick in the USB socket (board/usb_stick.h); it shares the port with USB microphones and speakers,
  *               so those need a hub, and must be plugged in after the deck has started
@@ -15,6 +15,7 @@
 #include "board/headless.h"
 #include "board/usb_stick.h"
 #include "app/app_events.h"
+#include "app/led.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/i2s_std.h"
@@ -167,7 +168,6 @@ esp_codec_dev_handle_t board_codec(void)
  * light flashes white when that is done. Without a network the deck makes its own, so it can be brought into another one without the old one ---- */
 #define FORGET_MS 3000
 static bool s_forgot;                                       /* this press did it: no STOP when it ends. Both on the button's timer */
-static void flash_led(void);
 static void btn_down(void *h, void *arg)  { (void)h; (void)arg; s_forgot = false; }
 static void btn_held(void *h, void *arg)
 {
@@ -175,7 +175,7 @@ static void btn_held(void *h, void *arg)
     s_forgot = true;
     net_forget_all();
     ESP_LOGW(TAG, "BOOT held: every saved Wi-Fi network is forgotten");
-    flash_led();
+    led_flash(150);
 }
 static void btn_short(void *h, void *arg) { (void)h; (void)arg; td_key(TD_KEY_TOGGLE, false); }
 static void btn_long(void *h, void *arg)  { (void)h; (void)arg; if (!s_forgot) td_key(TD_KEY_STOP, true); }
@@ -195,32 +195,8 @@ void board_buttons_init(void)
 
 bool board_has_volume_keys(void) { return false; }
 
-/* ---- the RGB LED: REC red ---- */
+/* ---- the RGB LED: who has it is app/led.c's business ---- */
 static led_strip_handle_t s_led;
-static SemaphoreHandle_t s_led_lock;                        /* the screen's task and the flashes' timer */
-static esp_timer_handle_t s_flash;
-static int  s_flashes;                                      /* so many changes are left; until then the lamp waits */
-static bool s_led_on;
-static void lamp(void);
-static void flash_step(void *arg)
-{
-    (void)arg;
-    xSemaphoreTake(s_led_lock, portMAX_DELAY);
-    if (s_flashes && --s_flashes) {
-        if (s_flashes & 1) { led_strip_set_pixel(s_led, 0, 0x40, 0x40, 0x40); led_strip_refresh(s_led); } else led_strip_clear(s_led);
-    } else { esp_timer_stop(s_flash); lamp(); }
-    xSemaphoreGive(s_led_lock);
-}
-static void flash_led(void)                                 /* white, five times */
-{
-    if (!s_flash) return;
-    xSemaphoreTake(s_led_lock, portMAX_DELAY);
-    s_flashes = 11;
-    xSemaphoreGive(s_led_lock);
-    esp_timer_stop(s_flash);
-    esp_timer_start_periodic(s_flash, 150 * 1000);
-}
-
 esp_err_t board_rec_led_init(void)
 {
     const led_strip_config_t strip = { .strip_gpio_num = PIN_RGB_LED, .max_leds = 1, .led_model = LED_MODEL_WS2812,
@@ -228,28 +204,13 @@ esp_err_t board_rec_led_init(void)
     const led_strip_rmt_config_t rmt = { .resolution_hz = 10 * 1000 * 1000 };
     const esp_err_t e = led_strip_new_rmt_device(&strip, &rmt, &s_led);
     if (e != ESP_OK) { s_led = NULL; return e; }
-    s_led_lock = xSemaphoreCreateMutex();
-    if (!s_led_lock) { s_led = NULL; return ESP_ERR_NO_MEM; }
-    if (esp_timer_create(&(esp_timer_create_args_t){ .callback = flash_step, .name = "flash" }, &s_flash) != ESP_OK) s_flash = NULL;
     return led_strip_clear(s_led);
 }
-
-static bool s_led_blue;
-void board_rec_led_blue(bool blue) { s_led_blue = blue; }
-static void lamp(void)                                      /* lock held */
-{
-    const bool on = s_led_on;
-    if (on && s_led_blue) { led_strip_set_pixel(s_led, 0, 0x04, 0x10, 0x40); led_strip_refresh(s_led); }      /* Bluetooth's blue, as dim as the red */
-    else if (on) { led_strip_set_pixel(s_led, 0, 0x40, 0x00, 0x00); led_strip_refresh(s_led); }     /* red alone: with a little green and blue in it, it looked pink */
-    else led_strip_clear(s_led);
-}
-void board_rec_led_set(bool on)
+void board_rec_led(uint32_t rgb)
 {
     if (!s_led) return;
-    xSemaphoreTake(s_led_lock, portMAX_DELAY);
-    s_led_on = on;
-    if (!s_flashes) lamp();                                  /* else when the flashes are over */
-    xSemaphoreGive(s_led_lock);
+    led_strip_set_pixel(s_led, 0, rgb >> 16 & 0xFF, rgb >> 8 & 0xFF, rgb & 0xFF);
+    led_strip_refresh(s_led);
 }
 
 bool board_rtc_read(struct tm *out) { (void)out; return false; }             /* no clock chip */

@@ -102,7 +102,7 @@ static void on_one(lv_event_t *e)
         bool own;
         net_is_on(&own);
         group_awake(600);
-        net_own(!own);
+        net_own(!own, true);
     }
     ui_group_changed();
 }
@@ -129,10 +129,13 @@ static void more_changed(void)
         static net_info_t net IN_PSRAM;
         const bool on = net_is_on(&own), can = net_qr(qr, at);
         net_info(&net);
-        if (own) snprintf(b, sizeof b, "This one is a Wi-Fi network now, for your other Tape Decks. A phone or Mac joins it with this QR code, or by its name and password. It has no internet, and goes off 10 minutes after the last one has left.\n\n%s\nPassword %s\n%u on it", ssid, pass, net.guests);
+        if (net.wired) snprintf(b, sizeof b, "On a network cable, for syncing and for playing each other's songs. It makes no Wi-Fi of its own while the cable is in.");
+        else if (net.mode == NET_PROHIBIT) snprintf(b, sizeof b, "Wi-Fi is prohibited in the settings, so this one can't make its own either.");
+        else if (own) snprintf(b, sizeof b, "This one is a Wi-Fi network now, for your other Tape Decks. A phone or Mac joins it with this QR code, or by its name and password. It has no internet%s.\n\n%s\nPassword %s\n%u on it", net.mode == NET_ALWAYS ? "" : ", and goes off 10 minutes after the last one has left", ssid, pass, net.guests);
         else if (on) snprintf(b, sizeof b, "On %s.\n\nWithout a Wi-Fi around, this one can make its own, for syncing and for playing each other's songs. Meanwhile it has no internet: no radio, and no music server.", at);
         else snprintf(b, sizeof b, "Not on a Wi-Fi.\n\nThis one can make its own, for syncing and for playing each other's songs. It has no internet.");
         ui_label(m.one_l, own ? "TURN ITS WI-FI OFF" : "MAKE ITS OWN WI-FI");
+        lv_obj_set_hidden(m.one, net.wired || net.mode == NET_PROHIBIT);
         lv_obj_set_hidden(m.two, own || !can);
         if (own || !can) m.shown = false;
         show_qr(can && (own || m.shown) ? qr : NULL);

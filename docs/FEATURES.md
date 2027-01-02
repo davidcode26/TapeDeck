@@ -329,13 +329,9 @@ Registered notifications: `TRACK_CHANGE`, `PLAY_POS_CHANGED` (1 s), `PLAY_STATUS
 2. Tape Deck opens the cover-art OBEX channel (`esp_avrc_ct_cover_art_connect`) and requests the
    **linked thumbnail** at once. By spec that is a 200 × 200 JPEG and every BIP target provides
    it. It goes on the cassette label right away.
-3. In the background it calls **GetImageProperties** to list the native and alternative encodings
-   and requests the **largest JPEG up to 1000 × 1000** (configurable), the "high quality art."
-   *(Built in M2: `src/bt/bip_xml.c` picks the size and `bt_sink.c` runs thumbnail → properties →
-   image as one transfer at a time. Results are cached per image handle and dropped if the song
-   changed meanwhile. The label shows only the thumbnail; the HQ image goes into the files and
-   `cover.jpg`. In `.opus` files, art too big for the reserved tag space stays in `cover.jpg`
-   only.)*
+3. No larger one is asked for (GetImageProperties, GetImage), of any phone: an iPad never answered
+   that, and 6 seconds into the music its sound stopped. *(Until 2027-01-02 the largest JPEG up to
+   1000 × 1000 went into the files.)*
 4. Art is embedded in the file: `covr` atom (m4a) or `METADATA_BLOCK_PICTURE` (Opus, base64 in
    OpusTags), type 3 = front cover. The largest version seen for an album is also saved once as
    `cover.jpg` in the album folder.
@@ -754,7 +750,7 @@ A speaker, car head unit or headphone app shows what a phone sends it. Tape Deck
 | Cover art handle | 0x8 | 7-digit handle, new per track |
 | Play status, position | GetPlayStatus | the player |
 | Changes | notifications TRACK_CHANGED, PLAY_STATUS_CHANGED, PLAY_POS_CHANGED (1 s) | |
-| Cover art image | BIP over OBEX/L2CAP: GetImageProperties, GetImage, GetLinkedThumbnail | the file's embedded cover, else the album's `cover.jpg`; thumbnail = the album's `thumb.jpg` (recordings keep the phone's 200×200 one), else the cover |
+| Cover art image | BIP over OBEX/L2CAP: GetLinkedThumbnail | the file's embedded cover, else the album's `cover.jpg`; thumbnail = the album's `thumb.jpg` (recordings keep the phone's 200×200 one), else the cover |
 | Speaker buttons | passthrough PLAY/PAUSE/STOP/FORWARD/BACKWARD/FF/REW | STOP on the speaker pauses |
 | Volume | SetAbsoluteVolume (Tape Deck as Controller) | VOL+/VOL− |
 
@@ -954,7 +950,6 @@ The interactive mockups on the design canvas are the visual reference. Summary:
 | | Split on silence (> 8 s) | Off |
 | | Keep partial songs | On |
 | | Skip songs already in library | Off |
-| | Cover art max size | 1000 px |
 | | Tape length (auto-stop) | Off (C60/C90/C120) |
 | Playback | Brightness | 80 % |
 | Storage | Free space, rebuild library index, format card | — |

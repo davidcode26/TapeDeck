@@ -217,6 +217,7 @@ void ui_last_headset(const char *n) { note("headset %s;", n); }
 static bool s_usb; bool usb_spk_ready(void) { return s_usb; }
 int known_list(known_t o[KNOWN_MAX]) { const known_t k[] = { { { 9 }, KNOWN_PHONE, "Phone" }, { { 7 }, KNOWN_SPEAKER, "Boombox" }, { { 8 }, KNOWN_SPEAKER, "" } }; memcpy(o, k, sizeof k); return 3; }
 void ui_pick_speaker(const td_peer_t *p, int n) { note("offers %d", n); for (int i = 0; i < n; i++) note("%s %d", p[i].name, p[i].bda[0]); }
+esp_err_t bt_source_enable(void) { note("bluetooth on"); return 0; }
 esp_err_t bt_source_connect(const uint8_t bda[6], bool picked) { note("connect %d %d", bda[0], picked); return 0; }
 
 /* ---- what is seen and heard ---- */
@@ -468,6 +469,9 @@ static void speakers(void)
     s_headset = false; clear(); const uint8_t lost[6] = { 9 }; event(TD_EVT_UI_FORGET, lost, 6); OK(did("headset ;") && app_settings()->rec_source == REC_SRC_MIC);
     /* forgotten: the same */
     stop(); s_known = false; const uint8_t gone[6] = { 7 }; event(TD_EVT_UI_FORGET, gone, 6); OK(app_settings()->output == OUT_BOARD); s_known = true;
+    /* Bluetooth may have gone off in a pause: going on with the music has it on again, but only for a speaker that is there over it */
+    play(1); key(TD_KEY_PAUSE); IS(DECK_PAUSED); clear(); key(TD_KEY_PLAY); OK(!did("bluetooth on"));
+    key(TD_KEY_PAUSE); IS(DECK_PAUSED); app_settings()->output = OUT_BT; clear(); key(TD_KEY_PLAY); OK(did("bluetooth on")); stop(); app_settings()->output = OUT_BOARD;
     play(1); app_settings()->output = OUT_BT; s_known = false; event(TD_EVT_UI_FORGET, gone, 6); IS(DECK_PLAYING); OK(app_settings()->output == OUT_BOARD); s_known = true;      /* while it plays */
     /* the first one ever picked doesn't answer: back to the deck itself. One that was there before is waited for */
     const td_spk_gone_t no = TD_SPK_NO_ANSWER;

@@ -10,7 +10,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "rec/recorder.h"
-#include "bt/bip_xml.h"
 #include "esp_a2dp_api.h"
 #include "esp_avrc_api.h"
 #include "esp_gap_bt_api.h"
@@ -33,7 +32,7 @@ static bool            s_enabled, s_connected;
 static _Atomic bool    s_streams, s_aac;
 static _Atomic bool    s_pairing;
 static _Atomic bool    s_heard;          /* since the phone's sound channel is open there has been sound in it. An iPad opens it as it connects, and sends silence */
-static bool            s_plays;          /* it says it plays */
+static _Atomic bool    s_plays;          /* it says it plays */
 static _Atomic bool    s_rests;          /* there was sound, and now it says that it doesn't play */
 static _Atomic int64_t s_rest_at;        /* since when, us */
 static int64_t         s_since;          /* the phone is connected since then */
@@ -47,27 +46,25 @@ static td_track_meta_t s_meta IN_PSRAM, s_told IN_PSRAM;   /* s_told: what the o
 static td_codec_info_t s_codec;
 static bool            s_have_codec;
 
-/* Cover art (AVRCP 1.6 BIP). One OBEX transfer at a time:
- *   linked thumbnail (200x200: the cassette label, and the fallback)
- *   → GetImageProperties → GetImage of the largest JPEG up to HQ_MAX_PX (for the files)
- * Both are cached by image handle so songs from the same album don't re-download,
- * and a result is only used while its handle is still the current song's. */
-#define HQ_MAX_PX     1000
+/* Cover art (AVRCP 1.6 BIP): the linked thumbnail, 200x200, for the cassette label and the files. It is kept by its image handle, so
+ * songs from the same album don't download it again, and is only used while its handle is still the current song's.
+ * No larger one is asked for, of any phone: an iPad never answered GetImageProperties, and 6 s into the music its sound stopped. */
 #define ART_MAX_BYTES (1024 * 1024)
-typedef enum { CA_IDLE, CA_THUMB, CA_PROPS, CA_IMAGE } ca_step_t;
 typedef struct { uint8_t handle[8]; uint8_t *jpeg; size_t len; } art_cache_t;
 
 static bool        s_ca_connected;
-static ca_step_t   s_ca_step;
+static bool        s_ca_busy;            /* a transfer is in flight */
 static uint8_t     s_cur_handle[8];      /* song playing now ("" = no art) */
-static uint8_t     s_req_handle[8];      /* transfer in flight */
+static uint8_t     s_req_handle[8];      /* whose it is */
 static uint8_t     s_no_thumb_handle[8]; /* the phone has none for this one */
-static uint8_t     s_no_hq_handle[8];    /* phone offered no bigger JPEG for this one */
 static uint8_t    *s_rx;  static size_t s_rx_len, s_rx_cap;  static bool s_rx_overflow;
-static art_cache_t s_thumb, s_hq;
+static art_cache_t s_thumb;
 
-static uint8_t s_tl;
-static uint8_t next_tl(void) { s_tl = (s_tl + 1) & 0x0F; return s_tl; }
+static _Atomic uint8_t s_tl;
+static _Atomic uint32_t s_at_when, s_at_asked;      /* ms since the start: when it last said where it is, and was asked */
+static bool             s_at_new;            /* asked with a song's tags */
+static uint32_t now32(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+static uint8_t next_tl(void) { return (uint8_t)(++s_tl & 0x0F); }
 
 #define MD_MASK (ESP_AVRC_MD_ATTR_TITLE | ESP_AVRC_MD_ATTR_ARTIST | ESP_AVRC_MD_ATTR_ALBUM | \
                  ESP_AVRC_MD_ATTR_TRACK_NUM | ESP_AVRC_MD_ATTR_NUM_TRACKS | ESP_AVRC_MD_ATTR_GENRE | \
@@ -84,7 +81,7 @@ static uint8_t *copy_of(const uint8_t *p, size_t n)
 static void publish_rec(const art_cache_t *a)
 {
     uint8_t *c = copy_of(a->jpeg, a->len);
-    if (c) recorder_push_art(c, a->len);     /* a later (bigger) push replaces this one */
+    if (c) recorder_push_art(c, a->len);
 }
 
 static void publish_ui(const art_cache_t *a)
@@ -108,13 +105,10 @@ static bool same_handle(const uint8_t *a, const uint8_t *b) { return a[0] && !me
 static void forget_art(void)
 {
     heap_caps_free(s_thumb.jpeg);
-    heap_caps_free(s_hq.jpeg);
     memset(&s_thumb, 0, sizeof s_thumb);
-    memset(&s_hq, 0, sizeof s_hq);
     memset(s_cur_handle, 0, sizeof s_cur_handle);
-    memset(s_no_hq_handle, 0, sizeof s_no_hq_handle);
     memset(s_no_thumb_handle, 0, sizeof s_no_thumb_handle);
-    s_ca_step = CA_IDLE;
+    s_ca_busy = false;
 }
 
 /* ---- stream endpoints --------------------------------------------------------- */
@@ -180,6 +174,8 @@ static void on_codec_cfg(const esp_a2d_mcc_t *mcc)
 
 /* ---- who may connect ----------------------------------------------------------- */
 static void request_metadata(void);
+static void ask_where(void);
+#define SILENT_MS 3000u                      /* the phone hasn't said where it is for so long: it is asked */
 
 /* open: phones see the deck and a new one can pair. Else those that are paired can still connect. */
 static void window(bool open)
@@ -308,6 +304,7 @@ static void a2d_cb(esp_a2d_cb_event_t ev, esp_a2d_cb_param_t *p)
 static void a2d_data_cb(esp_a2d_conn_hdl_t conn, esp_a2d_audio_buff_t *buf)
 {
     (void)conn;
+    if (s_ok && s_plays && now32() - s_at_when > SILENT_MS && now32() - s_at_asked > SILENT_MS) ask_where();
     if (!s_heard && (s_aac ? buf->data_len > SILENT : !s_rests)) heard();
     /* paused: a phone may go on sending silence for hours, and that isn't part of the song. What still comes of the song's end is; where
      * silence can't be told from music (SBC), that is taken to be over after a moment */
@@ -346,20 +343,24 @@ static uint32_t attr_u32(const uint8_t *t, int n)
     return (uint32_t)strtoul(b, NULL, 10);
 }
 
-static void request_metadata(void) { memset(&s_told, 0, sizeof s_told); esp_avrc_ct_send_metadata_cmd(next_tl(), MD_MASK); }
+static void ask_where(void) { s_at_asked = now32(); esp_avrc_ct_send_get_play_status_cmd(next_tl()); }
+static void request_metadata(void)
+{
+    memset(&s_told, 0, sizeof s_told);
+    esp_avrc_ct_send_metadata_cmd(next_tl(), MD_MASK);
+    ask_where();                             /* after them: a new title has the screen forget where the song before was */
+    s_at_new = true;
+}
 
-/* Starts the next transfer the current song still needs, if the channel is free. */
+/* Asks for the current song's, if it still needs one and the channel is free. */
 static void ca_next(void)
 {
-    if (!s_ca_connected || s_ca_step != CA_IDLE || !s_cur_handle[0]) return;
+    if (!s_ca_connected || s_ca_busy || !s_cur_handle[0]) return;
+    if (same_handle(s_thumb.handle, s_cur_handle) || same_handle(s_no_thumb_handle, s_cur_handle)) return;
     memcpy(s_req_handle, s_cur_handle, sizeof s_req_handle);
     s_rx_len = 0;
     s_rx_overflow = false;
-    if (!same_handle(s_thumb.handle, s_cur_handle) && !same_handle(s_no_thumb_handle, s_cur_handle)) {
-        if (esp_avrc_ct_cover_art_get_linked_thumbnail(s_req_handle) == ESP_OK) s_ca_step = CA_THUMB;
-    } else if (!same_handle(s_hq.handle, s_cur_handle) && !same_handle(s_no_hq_handle, s_cur_handle)) {
-        if (esp_avrc_ct_cover_art_get_image_properties(s_req_handle) == ESP_OK) s_ca_step = CA_PROPS;
-    }
+    s_ca_busy = esp_avrc_ct_cover_art_get_linked_thumbnail(s_req_handle) == ESP_OK;
 }
 
 static void on_image_handle(const uint8_t *t, int n)
@@ -367,54 +368,25 @@ static void on_image_handle(const uint8_t *t, int n)
     if (n != 7) { memset(s_cur_handle, 0, sizeof s_cur_handle); return; }   /* no art for this song */
     if (same_handle(t, s_cur_handle)) { ca_next(); return; }                /* nothing new */
     copy_attr((char *)s_cur_handle, sizeof s_cur_handle, t, n);
-    /* Already have it (same album as the last song)? Hand it out again: thumbnail first, then HQ. */
+    /* Already have it (same album as the last song)? Hand it out again. */
     if (same_handle(s_thumb.handle, s_cur_handle)) { publish_ui(&s_thumb); publish_rec(&s_thumb); }
-    if (same_handle(s_hq.handle, s_cur_handle)) publish_rec(&s_hq);
     ca_next();
 }
 
 static void on_transfer_done(bool ok)
 {
-    ca_step_t step = s_ca_step;
-    s_ca_step = CA_IDLE;
-    bool current = same_handle(s_req_handle, s_cur_handle);
-
-    if (step == CA_THUMB && ok) {
+    s_ca_busy = false;
+    if (ok) {
         cache_set(&s_thumb, s_req_handle, s_rx, s_rx_len);
         ESP_LOGI(TAG, "cover thumbnail %u bytes", (unsigned)s_rx_len);
-        if (current) { publish_ui(&s_thumb); publish_rec(&s_thumb); }
-    } else if (step == CA_THUMB) {
-        memcpy(s_no_thumb_handle, s_req_handle, sizeof s_no_thumb_handle);
-    } else if (step == CA_PROPS) {
-        uint32_t w = 0, h = 0;
-        char desc[128];
-        size_t dl;
-        if (ok && bip_pick_jpeg((const char *)s_rx, s_rx_len, HQ_MAX_PX, &w, &h) && w > 200 &&
-            (dl = bip_descriptor(desc, sizeof desc, w, h)) && current) {
-            ESP_LOGI(TAG, "fetching %ux%u cover", (unsigned)w, (unsigned)h);
-            s_rx_len = 0;
-            s_rx_overflow = false;
-            if (esp_avrc_ct_cover_art_get_image(s_req_handle, (uint8_t *)desc, (uint16_t)dl) == ESP_OK) {
-                s_ca_step = CA_IMAGE;
-                return;
-            }
-        }
-        if (current) memcpy(s_no_hq_handle, s_req_handle, sizeof s_no_hq_handle);
-    } else if (step == CA_IMAGE) {
-        if (ok) {
-            cache_set(&s_hq, s_req_handle, s_rx, s_rx_len);
-            ESP_LOGI(TAG, "cover art %u bytes", (unsigned)s_rx_len);
-            if (current) publish_rec(&s_hq);
-        } else {
-            memcpy(s_no_hq_handle, s_req_handle, sizeof s_no_hq_handle);
-        }
-    }
+        if (same_handle(s_req_handle, s_cur_handle)) { publish_ui(&s_thumb); publish_rec(&s_thumb); }
+    } else memcpy(s_no_thumb_handle, s_req_handle, sizeof s_no_thumb_handle);
     ca_next();
 }
 
 static void on_art_data(const esp_avrc_ct_cb_param_t *p)
 {
-    if (s_ca_step == CA_IDLE) return;
+    if (!s_ca_busy) return;
     if (p->cover_art_data.status != ESP_BT_STATUS_SUCCESS) { on_transfer_done(false); return; }
     size_t need = s_rx_len + p->cover_art_data.data_len;
     if (need > ART_MAX_BYTES) s_rx_overflow = true;
@@ -429,6 +401,17 @@ static void on_art_data(const esp_avrc_ct_cb_param_t *p)
         s_rx_len = need;
     }
     if (p->cover_art_data.final) on_transfer_done(!s_rx_overflow && s_rx_len > 0);
+}
+
+/* Where the phone is in its song. It says so by itself about once a second; but what it says first after a new song, or after it was asked to
+ * tell, ESP-IDF keeps to itself (an "interim" answer). So it is asked as well: with every song's tags, and when it has been silent for a while */
+static void at(uint32_t ms)
+{
+    if (!s_ok || ms == UINT32_MAX) return;                  /* it plays nothing */
+    const td_phone_at_t a = { ms, now32() };
+    s_at_when = a.when;
+    recorder_note_position(ms);
+    td_post(TD_EVT_PLAY_POSITION, &a, sizeof a);
 }
 
 static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
@@ -457,7 +440,7 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
 
     case ESP_AVRC_CT_COVER_ART_STATE_EVT:
         s_ca_connected = p->cover_art_state.state == ESP_AVRC_COVER_ART_CONNECTED;
-        s_ca_step = CA_IDLE;
+        s_ca_busy = false;
         if (s_ca_connected) request_metadata();   /* image handles are only sent once connected */
         break;
 
@@ -483,6 +466,12 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
         break;
     }
 
+    case ESP_AVRC_CT_PLAY_STATUS_RSP_EVT:
+        if (s_at_new) ESP_LOGI(TAG, "the phone is at %u ms of its song, the tape at %u", (unsigned)p->play_status_rsp.song_position, (unsigned)recorder_track_ms());
+        s_at_new = false;
+        at(p->play_status_rsp.song_position);
+        break;
+
     case ESP_AVRC_CT_CHANGE_NOTIFY_EVT:
         if (p->change_ntf.event_id == ESP_AVRC_RN_TRACK_CHANGE) {
             /* Order matters: boundary first, so the new tags go to the new file. */
@@ -499,8 +488,7 @@ static void avrc_event(esp_avrc_ct_cb_event_t ev, esp_avrc_ct_cb_param_t *p)
             if (s_plays) heard(); else rests();
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_STATUS_CHANGE, 0);
         } else if (p->change_ntf.event_id == ESP_AVRC_RN_PLAY_POS_CHANGED) {
-            uint32_t ms = p->change_ntf.event_parameter.play_pos;
-            if (s_ok) { recorder_note_position(ms); td_post(TD_EVT_PLAY_POSITION, &ms, sizeof ms); }
+            at(p->change_ntf.event_parameter.play_pos);
             esp_avrc_ct_send_register_notification_cmd(next_tl(), ESP_AVRC_RN_PLAY_POS_CHANGED, 1);
         }
         break;
@@ -579,6 +567,7 @@ esp_err_t bt_sink_enable(const char *name)
         const esp_timer_create_args_t t = { .callback = on_window_end, .name = "bt_pair" };
         ESP_RETURN_ON_ERROR(esp_timer_create(&t, &s_window), TAG, "timer");
     }
+    bt_core_doze(false);
     ESP_RETURN_ON_ERROR(bt_core_init(), TAG, "bt core");
     esp_bt_gap_set_device_name(name);
     esp_bt_gap_register_callback(gap_cb);

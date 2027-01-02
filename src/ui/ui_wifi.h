@@ -10,5 +10,6 @@
 #define UI_WIFI true
 #endif
 void ui_wifi_open(lv_obj_t *screen, bool until_online);
+const char *ui_wifi_plain(char out[33], const char *ssid);      /* a network's name, in letters that the screen's font has */
 void ui_wifi_close(void);
 void ui_wifi_changed(void);                  /* the network's state or list */

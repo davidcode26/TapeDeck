@@ -1,6 +1,7 @@
 /* See usb_stick.h */
 #ifdef TAPEDECK_BOARD_COREBOARD1
 #include "board/usb_stick.h"
+#include "board/stick_ahead.h"
 #include <stdatomic.h>
 #include <stddef.h>
 #include <string.h>
@@ -82,15 +83,21 @@ static void slow(uint32_t ms, uint32_t sector, uint32_t n, bool write)
     int64_t since = 0; \
     for (uint32_t k; e == ESP_OK && n; n -= k, sector += k, data += (size_t)k * size) { \
         k = n < most ? n : most; \
-        const int64_t from = (int64_t)disk_asks(); \
+        const int64_t from = (int64_t)disk_asks(write); \
         do e = s_gone ? ESP_ERR_INVALID_STATE : real(dev, data, sector, k, size); while (once_more(dev, e, &tries, &since)); \
         disk_did((uint64_t)from, write, k * size); \
         slow((uint32_t)((esp_timer_get_time() - from) / 1000), sector, k, write); \
         if (e == ESP_OK) tries = 0; \
     } \
     return e;
-esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10, false) }
-esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10, true) }
+static esp_err_t read_pieces(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_read10, false) }
+esp_err_t __wrap_scsi_cmd_read10(void *dev, uint8_t *data, uint32_t sector, uint32_t n, uint32_t size)
+{
+    if (s_gone) return ESP_ERR_INVALID_STATE;            /* nor what is still kept of it */
+    return ahead_read(read_pieces, dev, data, sector, n, size);
+}
+static esp_err_t write_pieces(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { IN_PIECES(__real_scsi_cmd_write10, true) }
+esp_err_t __wrap_scsi_cmd_write10(void *dev, const uint8_t *data, uint32_t sector, uint32_t n, uint32_t size) { return ahead_write(write_pieces, dev, data, sector, n, size); }
 
 /* Would the stick take the notice that sectors are free again (SCSI's UNMAP)? The driver has none: what FatFs says of files that were removed never
  * reaches the stick, which goes on keeping what was in them. Only asked and written into the log, before anybody reads from it. A stick that doesn't know a
@@ -205,6 +212,8 @@ static void stick_task(void *arg)
         const esp_vfs_fat_mount_config_t mount = { .format_if_mount_failed = false, .max_files = s_files, .allocation_unit_size = 16 * 1024 };
         esp_err_t e = msc_host_install_device(w.address, &s_dev);
         if (e == ESP_OK) ask_unmap(s_dev);
+        msc_host_device_info_t size;
+        if (e == ESP_OK && msc_host_get_device_info(s_dev, &size) == ESP_OK) ahead_start(size.sector_count, size.sector_size); else ahead_stop();
         if (e == ESP_OK) e = msc_host_vfs_register(s_dev, s_root, &mount, &s_vfs);
         if (e != ESP_OK) {
             static int again;                    /* one that answers but can't be read may be read after the port was off: twice at most */

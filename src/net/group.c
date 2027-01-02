@@ -447,6 +447,7 @@ void group_awake(uint32_t s)
     if (s_naps) group_now();
 }
 bool group_naps(void) { return s_naps; }
+bool group_net_stays(void) { return net_wanted_by_others(s_hold) || power_plugged(); }
 
 /* Holds on to the others when one is near and one of the two lacks something (net/unsent.h): on a board that turns the Wi-Fi on, and an app
  * wakes the board. true: that has just begun, so look at once. The asking task's */

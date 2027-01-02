@@ -11,6 +11,7 @@
 #include "net/net_wifi.h"
 #include "net/dns_all.h"
 #include "esp_http_server.h"
+#include "board/stick_ahead.h"
 #include "board/usb_stick.h"
 #include "esp_heap_task_info.h"
 #include "minimdns/mdns_say.h"
@@ -282,7 +283,6 @@ static void line_in(char *l)
         char *pass = strchr(l + 5, '\t');
         if (!pass) pass = strchr(l + 5, ' ');
         if (pass) *pass++ = 0;
-        net_switch(true);
         net_join(l + 5, pass ? pass : "", false);
         printf("TD OK wifi %s\n", l + 5);       /* not the password */
         return;
@@ -798,16 +798,17 @@ static esp_err_t type_get(httpd_req_t *r)
 }
 static esp_err_t mem_get(httpd_req_t *r)
 {
-    char m[340];
-    uint32_t n, ms, lost;
+    char m[420];
+    uint32_t n, ms, lost, reads, asked;
     mem(m, sizeof m);
     usb_stick_stalls(&n, &ms, &lost);
+    ahead_sum(&reads, &asked);
     size_t k = strlen(m);
 #ifdef TD_RADIO_FIND
     k += (size_t)snprintf(m + k, sizeof m - k, "\nradio: state %d, trouble %d, %u ms ahead", radio_state(), radio_trouble(), (unsigned)radio_ahead_ms());
 #endif
-    snprintf(m + k, sizeof m - k, "\nstick: %u times it stopped answering (the last one for %u ms), %u times it had to be put in anew; running for %u s\n",
-             (unsigned)n, (unsigned)ms, (unsigned)lost, (unsigned)(esp_timer_get_time() / 1000000));
+    snprintf(m + k, sizeof m - k, "\nstick: %u times it stopped answering (the last one for %u ms), %u times it had to be put in anew; %u reads took %u requests; running for %u s\n",
+             (unsigned)n, (unsigned)ms, (unsigned)lost, (unsigned)reads, (unsigned)asked, (unsigned)(esp_timer_get_time() / 1000000));
     httpd_resp_set_type(r, "text/plain");
     return httpd_resp_sendstr(r, m);
 }
@@ -866,7 +867,8 @@ static void where(void)
     static net_info_t i IN_PSRAM;
     net_info(&i);
     if (i.state == NET_ONLINE) printf("TD OK ip %s: the screen is at http://" WEB_NAME "-%s.local/ and http://%s/\n", i.ip, deck_digits(), i.ip);
-    else printf("TD OK ip none: the Wi-Fi is %s. \"wifi <name> <password>\" joins a network\n", !i.on ? "off" : i.state == NET_JOINING ? "joining" : "on no network");
+    else if (i.wired) printf("TD OK ip none: the network cable is in, and nothing there has given an address yet. Without the cable the Wi-Fi comes back\n");
+    else printf("TD OK ip none: the Wi-Fi is %s. \"wifi <name> <password>\" joins a network\n", i.mode == NET_PROHIBIT ? "prohibited" : i.state == NET_JOINING ? "joining" : "on no network");
 }
 static void serve(void);
 /* ---- on a network of its own: whoever joins is shown the page ---- */
@@ -1001,7 +1003,6 @@ void headless_web_start(void)
 {
     if (!s_disp) return;
     td_subscribe(TD_EVT_WIFI, on_wifi, NULL);
-    net_acquire(NULL, NULL);                    /* for good: the Wi-Fi stays connected while it is switched on */
     on_wifi(NULL, NULL, 0, NULL);
 }
 

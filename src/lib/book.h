@@ -27,4 +27,5 @@ void     book_rest(book_t *b);                               /* that, and closes
 /* Its pieces from `from` on, up to n of them; returns how many. whole: also makes sure that they are what was written */
 uint32_t book_read(book_t *b, uint32_t i, uint32_t from, uint32_t n, uint8_t *out, bool whole);
 /* Leaves out those that aren't wanted any more, if that is worth it. tick: may wait; false gives up */
-void     book_tidy(book_t *b, bool (*wanted)(void *ctx, uint64_t file), bool (*tick)(void *ctx), void *ctx);
+typedef void (*book_wanted_t)(void *ctx, const uint64_t *file, uint32_t n, bool *yes);     /* file goes up; yes: all false before */
+void     book_tidy(book_t *b, book_wanted_t wanted, bool (*tick)(void *ctx), void *ctx);

@@ -6,6 +6,9 @@
  * Its address is by chance, and changes when the board has something new: iOS wakes an app that isn't in front only once for each address,
  * so that is how the app hears of it. At no other time, or it would be woken for nothing.
  *
+ * While the network stays by itself (found_anyway) the group finds it there, so then it isn't in the air at all, and Bluetooth, with its
+ * 73 KB, is up only for music on a speaker, a phone that is recorded, or somebody who pairs.
+ *
  * It also listens for the group's other boards, while its own Wi-Fi is off: otherwise it finds them there.
  */
 #ifndef TD_APP
@@ -188,7 +191,7 @@ static esp_gatt_status_t written(const esp_ble_gatts_cb_param_t *p)
         if (!group_key(key, me) || !wake_asked(&s_wake, key, p->write.value, p->write.len, &what, &minutes)) return ESP_GATT_WRITE_NOT_PERMIT;
         if (records_phone()) return ESP_GATT_BUSY;
         ESP_LOGI(TAG, "woken for %u minutes%s", minutes, what == WAKE_MAKE ? ", as a network" : "");
-        if (what == WAKE_MAKE) net_own(true);
+        if (what == WAKE_MAKE) net_own(true, false);
         group_awake(minutes * 60u);
         return ESP_GATT_OK;
     }
@@ -248,12 +251,24 @@ static bool start(void)
     return esp_ble_gap_register_callback(on_gap) == ESP_OK && esp_ble_gatts_register_callback(on_gatts) == ESP_OK && esp_ble_gatts_app_register(0) == ESP_OK;
 }
 
-/* Asleep it can't be there: on battery only while the screen is lit */
+#define ALONE_S  60                          /* it should be on a network and isn't, for so long: it isn't just joining one. Also at the start */
+/* The network stays without anybody asking for it over Bluetooth: by the cable, or because the deck itself needs it (one without a screen
+ * always does). Not when it is there only as long as another device has asked for: that one may want to ask for more */
+static bool found_anyway(void)
+{
+    static _Atomic uint32_t last;            /* s: when it was on one */
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000000);
+    bool own;
+    if (!net_wired() && !group_net_stays()) return false;
+    if (net_is_on(&own) && !own) { last = now; return true; }
+    return now - last < ALONE_S;
+}
+/* Where the Wi-Fi is prohibited nobody can ask for it. Asleep it can't be there: on battery only while the screen is lit */
 static bool to_be_there(void)
 {
     uint8_t key[SEAL_KEY];
     char me[40];
-    return pairing() || (group_key(key, me) && (power_plugged() || !ui_is_dark()));
+    return pairing() || (net_on() && !found_anyway() && group_key(key, me) && (power_plugged() || !ui_is_dark()));
 }
 static bool to_listen(void)
 {
@@ -274,10 +289,10 @@ static void listen(void)
     };
     esp_ble_gap_set_ext_scan_params(&p);
 }
-bool near_wanted(void) { return to_be_there(); }
+bool near_wanted(void) { return to_be_there() || s_conn >= 0; }       /* whoever is connected is let finish: Bluetooth isn't switched off under a link */
 bool near_due(void)
 {
-    if (!to_be_there()) return (s_shown >= 0 || s_listens) && bt_core_up();
+    if (!to_be_there()) return (s_shown >= 0 || s_listens || too_long()) && bt_core_up();
     return !bt_core_up() || too_long() || s_listens != to_listen() || (s_conn < 0 && (s_shown != says() || s_other_code));
 }
 void near_keep(void)
@@ -289,6 +304,8 @@ void near_keep(void)
     if (!bt_core_up()) { s_shown = s_conn = -1; s_listens = false; return; }     /* it was switched off, and everything here with it */
     if (begun == bt_core_starts()) listen();
     if (!s_on) {
+        if (begun != bt_core_starts()) { s_shown = s_conn = -1; s_listens = false; return; }       /* somebody else had it started anew */
+        if (too_long()) esp_ble_gap_disconnect(s_peer);
         if (s_shown >= 0) esp_ble_gap_ext_adv_stop(1, &(uint8_t){ SET });
         return;
     }

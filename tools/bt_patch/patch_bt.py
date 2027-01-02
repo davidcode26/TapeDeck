@@ -20,6 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else None
 BD = "host/bluedroid"
+LP = "porting_btdm/controller/btdm_common/src/btdm_lp.c"
 
 # (path inside components/bt, [(old, new), ...]); every old must occur exactly once
 REPLACE = {
@@ -102,6 +103,23 @@ REPLACE = {
          "        return;\n"
          "    }\n"
          "    /* Some device may request a connection before we are done with the HCI_Reset sequence */\n"),
+    ],
+    LP: [
+        # a controller that is told at its start not to sleep (bt_core_doze) has no memory for its sleep: what would be written there stays out. It did, and the deck crashed
+        ("void\nbtdm_lp_enable_clock(esp_bt_ctrl_btdm_config_t *cfg)\n{\n",
+         "static bool s_td_sleeps;                          /* Tape Deck patch: what the controller was told. This comes before btdm_lp_init() */\n"
+         "void\nbtdm_lp_enable_clock(esp_bt_ctrl_btdm_config_t *cfg)\n{\n    s_td_sleeps = cfg->sleep_en;\n"),
+        ("    ESP_LOGI(BTDM_LOG_TAG, \"Bluetooth modem sleep is enabled\");\n",
+         "    ESP_LOGI(BTDM_LOG_TAG, \"Bluetooth modem sleep is %s\", s_td_sleeps ? \"enabled\" : \"off\");\n    if (s_td_sleeps) {\n"),
+        ("#endif /* FREERTOS_USE_TICKLESS_IDLE */\n#endif // UC_BT_CTRL_SLEEP_ENABLE\n",
+         "#endif /* FREERTOS_USE_TICKLESS_IDLE */\n    }\n#endif // UC_BT_CTRL_SLEEP_ENABLE\n"),
+        ("    /* Create a new regdma link for BLE related register restoration */\n",
+         "    if (s_td_sleeps) {\n    /* Create a new regdma link for BLE related register restoration */\n"),
+        ("#endif /* UC_BT_CTRL_SLEEP_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE */\n#endif /* CONFIG_PM_ENABLE */\n",
+         "    }\n#endif /* UC_BT_CTRL_SLEEP_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE */\n#endif /* CONFIG_PM_ENABLE */\n"),
+        ("    esp_pm_unregister_skip_light_sleep_callback(r_btdm_sleep_should_skip_light_sleep_check);\n",
+         "    if (s_td_sleeps) {\n    esp_pm_unregister_skip_light_sleep_callback(r_btdm_sleep_should_skip_light_sleep_check);\n"),
+        ("    btdm_lp_modem_state_deinit();\n#endif", "    btdm_lp_modem_state_deinit();\n    }\n#endif"),
     ],
     BD + "/stack/btm/btm_acl.c": [
         # links that don't go to sleep, not for the other side either (esp_td_awake)

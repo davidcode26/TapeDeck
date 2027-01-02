@@ -25,7 +25,7 @@ typedef enum {
     TD_EVT_SINK_VOLUME,            /* uint8_t 0..127: as the phone wants it      */
     TD_EVT_TRACK_CHANGED,          /* td_track_meta_t (AVRCP)                    */
     TD_EVT_COVER_ART_READY,        /* td_cover_art_t  (AVRCP BIP)                */
-    TD_EVT_PLAY_POSITION,          /* uint32_t ms                                */
+    TD_EVT_PLAY_POSITION,          /* td_phone_at_t                              */
 
     /* Recorder */
     TD_EVT_REC_STARTED,
@@ -249,11 +249,12 @@ typedef struct { td_setting_t which; int32_t value; } td_setting_change_t;
 typedef struct { enum { TD_INPUT_GAIN, TD_INPUT_LINK, TD_INPUT_PICK } what; uint8_t ch; bool done; int32_t value; } td_input_change_t;
 /* pass "": open, or as saved */
 typedef enum { TD_SPK_LOST, TD_SPK_NO_ANSWER, TD_SPK_CHANGED } td_spk_gone_t;     /* CHANGED: another one is on its way */
-typedef struct { enum { TD_WIFI_ON, TD_WIFI_OFF, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
+typedef struct { enum { TD_WIFI_PROHIBIT, TD_WIFI_ALLOW, TD_WIFI_ALWAYS, TD_WIFI_JOIN, TD_WIFI_FORGET } what; bool hidden; char ssid[33], pass[65]; } td_wifi_req_t;
 typedef struct { uint32_t id; uint8_t state; bool library; } td_job_ev_t;   /* job_state_t; library: songs came or went */
 #define TD_PLACES 8
 typedef struct { uint32_t when, heard_ms, n, ms[TD_PLACES]; } td_nearby_places_t;       /* it was at one of these ms then, after that much of it had been heard */
 typedef struct { uint32_t id, ms, when; } td_nearby_at_t;    /* that file was at ms when the deck had been on for `when` ms (esp_timer) */
+typedef struct { uint32_t ms, when; } td_phone_at_t;         /* the phone was there in its song when the deck had been on for `when` ms (esp_timer): what hears of it may be late */
 typedef struct { uint32_t id; char of[96]; } td_added_t;      /* of: the album or playlist, "" for one song alone */
 /* save: call sv_save; library: songs have come or gone; cover: a picture has come; off: disconnected; over: all of it is copied, or can't be. trouble: get_trouble_t */
 typedef struct { bool save, library, cover, off, over; uint8_t trouble; uint16_t got, failed; } td_server_ev_t;
@@ -297,7 +298,7 @@ typedef enum {
 } td_key_t;
 typedef struct { td_key_t key; bool long_press; } td_key_event_t;
 
-/* Tape Deck runs its own event loop (task "td_evt", 6 KB stack) so handlers may
+/* Tape Deck runs its own event loop (task "td_evt", 12 KB stack) so handlers may
  * touch LVGL and the recorder without starving the system default loop. */
 esp_err_t td_events_init(void);
 esp_err_t td_post(td_event_id_t id, const void *data, size_t len);

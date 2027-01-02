@@ -1795,7 +1795,7 @@ static void find_twins(void)                      /* lock held */
     if (!t) return;
     s_tracks = t;
     s_ntracks = s_nx;
-    memcpy(t, s_sorted, s_nx * sizeof *t);
+    if (s_nx) memcpy(t, s_sorted, s_nx * sizeof *t);
     qsort(t, s_nx, sizeof *t, cmp_tracks);
     s_twins_old = false;                          /* the table is read with what it says now */
     cur_t *c = cur_new(BY_TRACK, s_tracks, s_ntracks, ALL);

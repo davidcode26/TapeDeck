@@ -102,7 +102,7 @@ static void written(int n) { for (int i = 0; s_n < n; i++) { if (i > 3000) { fpr
 static bool near(uint32_t ms, double want, double less, double more) { if (ms >= (want - less) * 1000 && ms <= (want + more) * 1000) return true; fprintf(stderr, "%u ms heard, not %.0f\n", (unsigned)ms, want * 1000); return false; }
 
 static bool go_on(void *ctx) { (void)ctx; return true; }
-static bool all_but_first(void *ctx, uint64_t file) { (void)ctx; return file != 1; }
+static void all_but_first(void *ctx, const uint64_t *file, uint32_t n, bool *yes) { (void)ctx; for (uint32_t i = 0; i < n; i++) yes[i] = file[i] != 1; }
 static void heard(int song, double want) { CHECK(s_log[s_n - 1].song == song && near(s_log[s_n - 1].heard, want, 26, 8)); }      /* from when it was named on */
 /* it is named, within so many seconds */
 static void names(int song, double from, double secs, double noise) { const int was = s_told; play(song, from, secs, noise); CHECK(s_told == was + 1 && s_told_id == (song == 10 ? 111u : 100u + (unsigned)song) && s_shown == s_told_id); }

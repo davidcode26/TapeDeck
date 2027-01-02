@@ -74,3 +74,7 @@ CONFIG_RTC_CLK_FUNC_IN_IRAM=n
 CONFIG_RTC_TIME_FUNC_IN_IRAM=n
 # A server on the internet proves who it is with a certificate, and that has a day on which it ends: looked at, which takes a clock that is set
 CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+
+# Ethernet (net/net_wire.c) needs 125 MHz. The PLL it takes by itself is the PSRAM's, 400 MHz, and that can't be divided to it: Ethernet
+# didn't start. The audio PLL makes exactly 125, and the sound doesn't use it: its clock is the crystal's
+CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y

@@ -1,5 +1,6 @@
 #include "ui/ui_width.h"
 #include "ui/ui_settings.h"
+#include "app/psram.h"
 #include "ui/ui_find.h"
 #include "work/listener.h"
 #include "work/twins.h"
@@ -16,6 +17,7 @@
 #include "server/server.h"
 #include "ui/ui_devices.h"
 #include "net/net_wifi.h"
+#include "net/group.h"
 #include "app/clock.h"
 #include "app/app_state.h"
 #include "app/update.h"
@@ -54,8 +56,8 @@ static const item_t k_items[] = {
 #ifdef TD_STORE                             /* only the library, with its radio: nothing to record with, no music server, no history to look at */
     { "SYNC", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
 #elif defined(TD_FEW_SETTINGS)              /* the boards: the group, Wi-Fi and the clock. What is played is always written down */
+    { "NETWORK", "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },    /* which one: also reached over the one the deck makes itself when it finds none */
     { "CONNECTIONS", "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
-    { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },         /* which network: also reached over the one the deck makes itself when it finds none */
     { "CLOCK", "Clock", TD_SET_CLOCK, 0, { 0 }, { 0 } },
     { NULL, "Time zone", TD_SET_ZONE, 0, { 0 }, { 0 } },
 #else
@@ -65,10 +67,10 @@ static const item_t k_items[] = {
     { "PLAYING", "Karaoke voice", TD_SET_SING_LEVEL, 4, { "Soft", "Normal", "Loud", "Very loud" }, { 35, 50, 70, 100 } },
     { NULL, "Reverb on the voice", TD_SET_SING_ECHO, 2, { "Off", "On" }, { 0, 1 } },
     { NULL, "REC lamp on the board LED", TD_SET_LED_MIRROR, 2, { "Off", "On" }, { 0, 1 } },
-    { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
 #ifndef TD_NET                              /* the apps use the network that is there */
-    { NULL, "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
+    { "NETWORK", "Wi-Fi", TD_SET_WIFI, 0, { 0 }, { 0 } },
 #endif
+    { "CONNECTIONS", "Phones and speakers", TD_SET_DEVICES, 0, { 0 }, { 0 } },
     { NULL, "Music server", TD_SET_SERVER, 0, { 0 }, { 0 } },
     { NULL, "Tape Deck group", TD_SET_GROUP, 0, { 0 }, { 0 } },
     { NULL, "Only my group can play my songs", TD_SET_GROUP_ONLY, 2, { "Off", "On" }, { 0, 1 } },
@@ -81,15 +83,11 @@ static const item_t k_items[] = {
 };
 #define N_ITEMS (sizeof k_items / sizeof k_items[0])
 
-#ifdef TD_HEADLESS
-#define WIFI_ON_SAYS "On"                   /* its screen is a web page: the Wi-Fi stays */
-#else
-#define WIFI_ON_SAYS "On, when needed"
-#endif
 static struct {
     lv_obj_t *scr, *list;
     lv_obj_t *val[N_ITEMS];
     lv_obj_t *storage, *about;
+    lv_obj_t *net, *mode[3], *mode_l[3];         /* the network it is on; the Wi-Fi's switch, as net_mode_t */
 #ifdef TD_BACKUP
     lv_obj_t *backup, *backup_l;
 #endif
@@ -198,16 +196,62 @@ static void files_says(lv_timer_t *t) { lv_obj_set_hidden(lv_obj_get_parent(lv_t
 #endif
 #endif
 
+#if !defined(TD_NET) && !defined(TD_STORE)
+#define NETWORK 1                           /* a board: the apps have their device's */
+/* The names other devices find this one's address by: as src/board/headless.c and net/group_find.c say them */
+static void names(char *b, size_t cap)
+{
+#ifdef TD_HEADLESS
+    snprintf(b, cap, "tapedeck-%s.local, tapedeck.local", deck_digits());
+#else
+    uint8_t key[SEAL_KEY];
+    char me[40];
+    if (group_key(key, me)) snprintf(b, cap, "%s.local", me);
+    else snprintf(b, cap, "No Bonjour name without a group");
+#endif
+}
+static void network(void)
+{
+    static net_info_t n IN_PSRAM;
+    char b[200], name[64], ssid[NET_SSID];
+    net_info(&n);
+    ui_wifi_plain(ssid, n.ssid);
+    names(name, sizeof name);
+    if (n.state != NET_ONLINE) snprintf(b, sizeof b, "Inactive%s%s", n.wired ? ": the cable gives no address yet" : n.state == NET_JOINING ? ": joining " : "", !n.wired && n.state == NET_JOINING ? ssid : "");
+    else snprintf(b, sizeof b, "%s%s\n%s\n%s", n.wired ? "Ethernet" : n.own ? "WiFi AP: " : "WiFi: ", n.wired ? "" : ssid, n.ip, name);
+    ui_label(s.net, b);
+#ifdef TD_HEADLESS
+    ui_label(s.mode_l[0], "WiFi mode: Always");
+#else
+    for (int i = 0; i < 3; i++) up_lit(s.mode[i], s.mode_l[i], n.mode == (net_mode_t)i);
+#endif
+}
+#ifndef TD_HEADLESS
+static void on_mode(lv_event_t *e)
+{
+    td_wifi_req_t r = { .what = (int)(intptr_t)lv_event_get_user_data(e) };      /* TD_WIFI_PROHIBIT and so on are as net_mode_t */
+    td_post(TD_EVT_UI_WIFI, &r, sizeof r);
+}
+#endif
+#endif
+
 void ui_settings_refresh(void)
 {
     if (!s.scr) return;
+#ifdef NETWORK
+    network();
+#endif
     for (size_t k = 0; k < N_ITEMS; k++) {
         int i = index_of(&k_items[k]);
         char b[40], server[22];
         if (k_items[k].which == TD_SET_CLOCK) clock_text(b, sizeof b);
         else if (k_items[k].which == TD_SET_GROUP) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, ui_group_line());
         else if (k_items[k].which == TD_SET_ZONE) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, clock_picked() ? clock_picked()->name : "Pick one");
-        else if (k_items[k].which == TD_SET_WIFI) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net_on() ? WIFI_ON_SAYS : "Off");
+        else if (k_items[k].which == TD_SET_WIFI) {
+            static net_info_t net IN_PSRAM;
+            net_info(&net);
+            snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, net.wired ? "Off: cable" : net.mode == NET_PROHIBIT ? "Prohibited" : "Pick a network");
+        }
         else if (k_items[k].which == TD_SET_SERVER) snprintf(b, sizeof b, "%s " LV_SYMBOL_RIGHT, !sv_server(server, sizeof server, NULL) ? "Stream or copy from it" : sv_connected() ? "Connected" : "Not connected");
         else if (k_items[k].which == TD_SET_DEVICES) snprintf(b, sizeof b, "Known to the deck " LV_SYMBOL_RIGHT);
         else if (k_items[k].which == ERASE) snprintf(b, sizeof b, "Every page " LV_SYMBOL_RIGHT);
@@ -448,16 +492,10 @@ lv_obj_t *ui_settings_create(void)
 
     int y = 10;
     if (*deck_digits()) {                                    /* not an app */
-        char b[80];
         dymo(s.list, y, "THIS TAPE DECK"); y += HEAD;
         txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, deck_called());
         y += 28;
-#ifdef TD_HEADLESS
-        snprintf(b, sizeof b, "http://tapedeck-%s.local/", deck_digits());
-#else
-        snprintf(b, sizeof b, "On the Wi-Fi and over Bluetooth");
-#endif
-        txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, b);
+        txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "On the network and over Bluetooth");
         y += 44;
     }
 #ifndef TD_NO_PRINTS
@@ -480,6 +518,20 @@ lv_obj_t *ui_settings_create(void)
     for (size_t k = 0; k < N_ITEMS; k++) {
         const item_t *it = &k_items[k];
         if (it->group) { if (k) y += 10; dymo(s.list, y, it->group); y += HEAD; }
+#ifdef NETWORK
+        if (it->which == TD_SET_WIFI) {
+            s.net = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_TEXT, "");
+            y += 3 * lv_font_get_line_height(&lv_font_montserrat_20) + 10;
+#ifdef TD_HEADLESS                           /* nothing to switch: its page comes over the network */
+            s.mode_l[0] = txt(s.list, 24, y, 432, &lv_font_montserrat_20, C_MUTED, "");
+            y += 36;
+#else
+            static const char *const k[3] = { "PROHIBIT", "ALLOW", "ALWAYS" };
+            for (int i = 0; i < 3; i++) s.mode[i] = up_button(s.list, 8 + i * 156, y, 152, 44, k[i], &s.mode_l[i], on_mode, (void *)(intptr_t)i);
+            y += 54;
+#endif
+        }
+#endif
         lv_obj_t *row = lv_obj_create(s.list);
         lv_obj_remove_style_all(row);
         lv_obj_set_pos(row, 8, y);

@@ -396,8 +396,7 @@ esp_err_t board_rec_led_init(void)
     return gpio_config(&cfg);
 }
 
-void board_rec_led_set(bool on) { gpio_set_level(PIN_USER_LED, !on); }
-void board_rec_led_blue(bool blue) { (void)blue; }
+void board_rec_led(uint32_t rgb) { gpio_set_level(PIN_USER_LED, !rgb); }
 
 /* ---- clock (PCF85063A, kept going by the coin cell) ---- */
 static bool rtc_open(i2c_master_dev_handle_t *out)

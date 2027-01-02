@@ -30,7 +30,9 @@ static bool good(uint32_t k)
     if ((p.n && book_read(b, i, 0, p.n, back, true) != p.n) || memcmp(back, steps, p.n * SIZE)) return false;
     return !p.n || (book_read(b, i, p.n - 1, 9, back, false) == 1 && !memcmp(back, steps + (p.n - 1) * SIZE, SIZE));
 }
-static bool wanted(void *c, uint64_t f) { (void)c; for (uint32_t k = 1; k <= N; k++) if (id(k) == f) return k % 3 != 0; return false; }
+static bool is_wanted(uint64_t f) { for (uint32_t k = 1; k <= N; k++) if (id(k) == f) return k % 3 != 0; return false; }
+static uint32_t s_asked;
+static void wanted(void *c, const uint64_t *f, uint32_t n, bool *yes) { (void)c; s_asked += n; for (uint32_t i = 0; i < n; i++) { CHECK(!i || f[i] >= f[i - 1]); yes[i] = is_wanted(f[i]); } }
 static int left;
 static bool tick(void *c) { (void)c; return left < 0 || left-- > 0; }
 
@@ -99,7 +101,8 @@ int main(int argc, char **argv)
 #include <time.h>
 static double ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
 static size_t heap(void) { return heap_in_use(); }
-static bool most(void *c, uint64_t f) { (void)c; return f % 3 != 0; }
+static void most(void *c, const uint64_t *f, uint32_t n, bool *yes) { (void)c; s_asked += n; for (uint32_t i = 0; i < n; i++) { CHECK(!i || f[i] >= f[i - 1]); yes[i] = f[i] % 3 != 0; } }
+static void nearly_all(void *c, const uint64_t *f, uint32_t n, bool *yes) { (void)c; s_asked += n; for (uint32_t i = 0; i < n; i++) yes[i] = f[i] % 10 != 0; }
 int many(const char *dir, uint32_t n)
 {
     const size_t h0 = heap();
@@ -114,7 +117,9 @@ int many(const char *dir, uint32_t n)
     t = ms(); for (uint32_t k = 1; k <= n; k++) CHECK(book_find(b, id(k), k) == k - 1); printf("; all found in %.0f ms", ms() - t);
     t = ms(); for (uint32_t k = 0; k < n; k++) CHECK(book_get(b, k, &p) && p.ms == k + 1); printf(", gone through in %.0f ms", ms() - t);
     t = ms(); for (uint32_t k = n + 1; k <= 2 * n; k++) CHECK(book_find(b, id(k), k) == BOOK_NONE); printf("; as many others not found in %.0f ms", ms() - t);
-    left = -1; uint32_t stay = 0; for (uint32_t k = 1; k <= n; k++) stay += id(k) % 3 != 0;
+    /* a tenth gone isn't worth it: that is seen from a few */
+    left = -1; s_asked = 0; t = ms(); book_tidy(b, nearly_all, tick, NULL); CHECK(book_count(b) == n && s_asked < 2100); printf("; %u asked for, and nothing to do, in %.0f ms", (unsigned)s_asked, ms() - t);
+    uint32_t stay = 0; for (uint32_t k = 1; k <= n; k++) stay += id(k) % 3 != 0;
     t = ms(); book_tidy(b, most, tick, NULL); CHECK(book_count(b) == stay); printf("; a third left out in %.0f ms\n", ms() - t);
     for (uint32_t k = 1; k <= n; k += 7) CHECK((book_find(b, id(k), k) != BOOK_NONE) == (id(k) % 3 != 0));
     shut();

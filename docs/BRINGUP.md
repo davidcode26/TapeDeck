@@ -40,7 +40,7 @@ What it leaves out is under "Switched off in the board builds".
 | Wi-Fi, Bonjour | works: `tapedeck.local`, and with more than one deck around `tapedeck-3f2a.local`, a name for each. A network of its own when it can join none ("Tape Deck 3f2a", open; the digits are the end of the chip's address, `src/app/called.h`): works |
 | Bluetooth to a speaker | works with one speaker (a soundcore Boom 2 Plus): found on the dial, paired, plays AAC without dropouts. It takes 76 KB of internal memory (see "Bluetooth" below) |
 | Recording from an iPhone over Bluetooth | works with one: pairs, the deck calls it by itself the next time, each song lands in the library as M4A with title, artist and cover, and is heard on the board's speaker meanwhile. On 2026-12-31 15 songs in a row, 50 minutes, until the restart that is now mended (see "Recording from a phone" and "Restarts between two songs" below) |
-| Recording from an iPad over Bluetooth | **doesn't work** with the one tried: the sound stops after 6 to 40 s (see "An iPad's link dies once sound comes in" below) |
+| Recording from an iPad over Bluetooth | worked with the one tried since no large covers are asked for, 2027-01-02 (see "An iPad's link dies once sound comes in" below) |
 | Recording from a Mac over Bluetooth | the sound arrives, but no title, artist or cover (see "A Mac sends no titles" below) |
 | Bluetooth LE (sync) | not tried |
 | Internet radio, and https for it | works on this board since 2026-12-30: stations are found, played, and kept as favorites. Two faults were found on the way (see "Radio stations that didn't answer" and "Bent bass at AAC+ stations" below) |
@@ -52,7 +52,7 @@ What it leaves out is under "Switched off in the board builds".
 
 ## The board
 
-Espressif ESP32-S31-Function-CoreBoard-1: the ESP32-S31-WROOM-3 module, an ES8311 codec with one electret microphone (J6) and an NS4150B speaker amplifier, Ethernet (not used), a USB Type-A host socket behind a 0.5 A limiter, an RGB LED and the BOOT button. No display, no touch, no card slot, no clock chip, no battery.
+Espressif ESP32-S31-Function-CoreBoard-1: the ESP32-S31-WROOM-3 module, an ES8311 codec with one electret microphone (J6) and an NS4150B speaker amplifier, gigabit Ethernet (a YT8531; `src/net/net_wire.c`, which works with a cable since 2027-01-02: put in while the deck ran, the Wi-Fi went off and an address came 2 s later; 70 pings without a loss. Started with it in, the Wi-Fi never comes on; without carrier the Wi-Fi is back within seconds, with its own address. It needs the audio PLL: the PSRAM's can't be divided to its 125 MHz. It takes about 25 KB of internal memory, cable or not), a USB Type-A host socket behind a 0.5 A limiter, an RGB LED and the BOOT button. No display, no touch, no card slot, no clock chip, no battery.
 
 The chip: two RISC-V cores, a single-precision FPU (doubles are done in software), integer SIMD (PIE) on core 1 only, 512 KB of internal RAM, and PSRAM behind a shared 64 KB cache.
 
@@ -171,7 +171,7 @@ Also changed the same day, for the web screen: its JPEG pictures are made straig
 - After both: 164 KB free at rest, 110 KB while a song plays (before: 138 to 145, and 83 to 91).
 - The 215 ms question seen in the log at a song's start is not the play key's: it is the song's sections (`J_PARTS`), asked once a song plays. It takes that long only the first time after a start; 0 ms for the songs after it. Since 2026-12-31 the boards don't ask at all.
 - An earlier guess, that the dips came from the lyrics download's secure connection, was not shown either.
-- Bluetooth was switched off for a while to free internal memory and is on again. It starts when it is first needed (a song is played, or the speaker dial is opened) and then takes 76 KB. It refuses to start with less than 92 KB free (128 at first, which a deck that had already played a song no longer had: the dial then listed nothing and said nothing; it now says why).
+- Bluetooth was switched off for a while to free internal memory and is on again. It starts when it is first needed (a song is played to a speaker, a phone is recorded, the speaker dial or a pairing page is opened) and then takes 76 KB. In a group it was up all the time, to be found by the apps; since 2027-01-02 a board does that only while its network wouldn't stay by itself, which this one's always does (`found_anyway()` in `bt_near.c`), and some 10 s after nobody needs it any more it is off. A Bluetooth speaker that is picked counts as needed while music plays and for a minute after; PLAY then calls it again (`speaker_on()` in `app_controller.c`). It refuses to start with less than 92 KB free (128 at first, which a deck that had already played a song no longer had: the dial then listed nothing and said nothing; it now says why).
 - A screen will make this tighter: frame buffers and the display driver come on top.
 
 ### PSRAM
@@ -210,8 +210,8 @@ Now, with 1,361 songs and the radio: 10 MB free after the start, 8.4 MB while a 
 - The same log lines stay: who waited for the stick for more than 3 s and for whom, and each read or write that took the stick 0.12 s or more, with its sector.
 - FatFs is built with file locking (`CONFIG_FATFS_FS_LOCK`): a file open for writing cannot be opened a second time. The workbench kept `slices.bin` open for writing, so the ear could never open it and reported that no song had a print. Both now open it only for a moment.
 - The stick sometimes does not answer after the board restarts, and sometimes stops under a lot of writing. Why is not known.
-- While one answer of it takes longer than 50 ms, or it is gone, a small drive stands beside what plays (`disk_waits`). The screen itself never reads from it (`src/lib/lines.h`); if it ever does, the log says "the SCREEN waits for the card".
-- **Slow spells.** For half a minute to two minutes single reads take 0.15 to 1.5 s, then all is quick again; the log says when one begins and ends, and what was written before. They come after small writes, but one came 25 s after a start with 5 KB written. Why is not known: the stick tidying up inside, or a weak stick.
+- **The disk light:** the RGB LED is dim (5 %) while the stick is asked for something, green for a read and red for a write (red if there was both), from the question to the answer. A timer sends that to the LED, not who reads, and looks every 30 ms (`light_look` in `src/app/disk.c`), so short accesses one after another look like one. Without a stick, or when it is lost, it blinks slowly, a second on and a second off. Who has the LED is decided in one place, `src/app/led.c`: white flashes, then REC and Bluetooth, then the missing stick, then the disk. Five slow white flashes at the start mean that a crash, a watchdog or a dip of the power ended the run before (`flash_dirty`, there too); the log says which. It replaces the small drive on the screen. The screen itself never reads from it (`src/lib/lines.h`); if it ever does, the log says "the SCREEN waits for the card".
+- **Slow spells.** For half a minute to two minutes single reads take 0.15 to 1.5 s, then all is quick again; the log says when one begins and ends, and what was written before. They come after small writes, but one came 25 s after a start with 5 KB written. Why is not known, but it is inside the stick: there is no idle time between the requests, and the driver adds none. It is strikingly regular: each request takes 0.1 s longer than the one before, up to 1.5 s, and after 16 of them it begins again, about 14 s a round, whether 1 sector is read or 11. So what counts is how many requests there are. The library's tables are read in pieces of about 5 KB, two requests each. So `src/board/stick_ahead.c` always reads the 64 KB around a sector, under the file system, and keeps the last 8 of them; writes go through to the stick and into what is kept. Not seen in a slow spell yet; `/mem` says how many reads took how many requests.
 - **The test stick (04e8:6300) can't be told which sectors are free again** (TRIM, for SCSI *UNMAP*). FatFs says so when a file is deleted, but ESP-IDF's driver for sticks has no such command. The board asks the stick after power-on or flashing, and logs `does it take word of free sectors?`; on 2027-01-01 this one said NO. A stick that was full once may therefore go on keeping all of it. It isn't asked after a restart of the deck's own, as a stick may hang on a question it doesn't know.
 - What the deck does about it (`src/board/usb_stick.c`): a request without an answer is followed by the USB storage standard's own reset, and asked again, up to three times. If that doesn't help, the port is switched off and on (`usb_stick_again()`, console command `stick`), which brings back a stick that is merely confused in about 2 s. Before that the lost stick is let go of, and only when nobody reads from it any more: its file system's way in is shut for good (`src/app/gate.h`; it used to be taken away under its readers, and the deck crashed). Songs and lists then end with an error, and when a stick is there again the deck starts anew. One that has truly hung still has to be pulled out. `/mem` counts how often it happened.
 - Before a planned restart (an update, a stick put in) `stick_close` waits until nobody is at the file system, keeps everybody away from it, and switches the port off half a second before. Until 2027-01-01 nothing waited: after an update the stick had hung, maybe cut off in a transfer. A crash, a power cut and flashing over the cable still cut it off.
@@ -292,7 +292,9 @@ From one iPhone, on 2026-12-30.
 
 ### An iPad's link dies once sound comes in
 
-From one iPad, on 2026-12-30 and 31. Not solved. The deck connects and starts to record, and then the iPad or the deck's controller hangs up. With an iPhone, the same firmware recorded a song of 5:23 and went on.
+From one iPad, on 2026-12-30 and 31. Found on 2027-01-02: **it was the question for a larger cover** (GetImageProperties), which the deck asked as soon as it had the small one. With that question the sound stopped after 6 s, four times out of four, when the iPad had been newly paired and began the link. Without it the same kind of link held twice, for 2:14 and for over a minute. In the log no answer to the question is ever seen. Why it stops everything else, in the iPad or in the stack, isn't known. No phone is asked for it any more, so recordings get the cover of 200 px. What follows is how it looked before that.
+
+The deck connects and starts to record, and then the iPad or the deck's controller hangs up. With an iPhone, the same firmware recorded a song of 5:23 and went on.
 
 **What is seen.** One of two things:
 
@@ -314,6 +316,11 @@ From one iPad, on 2026-12-30 and 31. Not solved. The deck connects and starts to
 | Bluetooth before Wi-Fi on the radio (`esp_coex_preference_set` in `bt_sink.c`) | Kept. No cure |
 | The deck stays the master of the link | No cure, taken out again |
 | The deck says that it takes no requests for transmit power (the controller's command 0xFDA5) | Accepted by the controller. No cure, taken out again |
+| The radio never dozes while phones are let in (`bt_core_doze`) | No cure, but still in, and not yet tried without since the large covers went, 2027-01-01: 6 s after the volume the sound stopped, and the link closed 20 s later. Before `tools/bt_patch` also changed `btdm_lp.c`, starting Bluetooth that way crashed |
+| Espressif's example, `tools/bt_sink_demo` | Held, 2027-01-01: over 4 minutes, and with Wi-Fi as far as it was watched, 95 s. It has no remote control (AVRCP). |
+| Without the remote control, and then with titles and volume but no covers and no place in the song | Both held, 2027-01-02: 6:40 minutes, and 3:18. One run each, with the radio awake |
+| All of the remote control, by who began the link | Called by the deck: held, 3:41 minutes, two songs saved. Begun by the iPad, newly paired: the sound stopped after 6 s, all four times on 2027-01-01 and 02. So the fault can be brought back: forget the deck on the iPad, press +, pair |
+| All but the large covers, begun by the iPad, newly paired | Held both times, 2027-01-02. The deck asks for the sizes that a cover comes in (GetImageProperties) as soon as the small one is there; in the log no answer of this iPad to that is ever seen |
 | Calling the phone back after a break | Only if the link had held for a minute: else it breaks every 30 s and leaves a silent file each time |
 
 **Not likely:** the deck's tasks starving Bluetooth. Bluetooth's run at priority 19 to 23, the sound's at 14 to 17, and the sound that comes in isn't lost. That is from the code and the log; the load was not measured.
@@ -401,7 +408,7 @@ On the board's own speaker the sound ran dry 40 to 60 times in 15 s of scrolling
 - Bluetooth: an AAC packet can still be too large on a demanding passage (see above). Watch the log for it.
 - Bluetooth: the missing least key length on this board. Try again with a newer controller from Espressif.
 - Bluetooth: more than one speaker. Everything above is from one.
-- Recording from the iPad: with the music started 40 s after connecting; then a report to Espressif with the logs, without anything personal in them.
+- Recording from the iPad: for an hour, and with the radio dozing again (`bt_core_doze`).
 - The volume slider moving the iPhone's: tried with a phone.
 - `open_memstream`: a long recording with the fix, then the memory check taken out and the fault reported to Espressif.
 - ESP-IDF 6.1.2, once it is out: the repaired Bluetooth library from Espressif itself, in place of the one in `tools/bt_patch/files`.

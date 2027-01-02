@@ -95,7 +95,7 @@ void        near_ask(wake_ask_t w, uint8_t minutes, bool only, void (*then)(bool
 bool        group_key(uint8_t key[SEAL_KEY], char me[40]) { memset(key, 7, SEAL_KEY); strcpy(me, "deck-3f2a"); return s_group.state != GROUP_NONE; }
 void        group_awake(uint32_t s) { (void)s; }
 bool        group_naps(void) { return s_naps; }
-void        net_own(bool on) { s_own = on; }
+void        net_own(bool on, bool by_hand) { (void)by_hand; s_own = on; }
 bool        net_is_on(bool *own) { *own = s_own; return s_own || s_qr; }
 bool        net_qr(char out[NET_QR], char ssid[NET_SSID]) { strcpy(out, "WIFI:T:WPA;S:Juniper;P:secret;;"); strcpy(ssid, s_own ? "Tape Deck k7qm" : "Juniper"); return s_own || s_qr; }
 void        share_wifi(const uint8_t key[SEAL_KEY], char ssid[33], char pass[65]) { (void)key; strcpy(ssid, "Tape Deck k7qm"); strcpy(pass, "abcd-efgh-ijkm"); }
@@ -147,7 +147,7 @@ int known_list(known_t o[KNOWN_MAX]) { memcpy(o, s_known, sizeof s_known); retur
 static net_info_t s_net;
 static bool s_net_saved;
 void net_info(net_info_t *o) { *o = s_net; }
-bool net_on(void)            { return s_net.on; }
+bool net_on(void)            { return s_net.mode != NET_PROHIBIT || s_net.wired; }
 bool net_known(void)         { return s_net_saved; }
 void net_holds_changed(void) {}
 

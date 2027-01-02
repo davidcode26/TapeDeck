@@ -1,6 +1,7 @@
 #include "net/net_wifi.h"
 #include "app/called.h"
 #include "net/net_clock.h"
+#include "net/net_wire.h"
 #include "app/app_events.h"
 #include "app/awake.h"
 #include "esp_heap_caps.h"
@@ -29,10 +30,11 @@ typedef struct { enum { EV_WAKE, EV_SCANNED, EV_LOST, EV_ADDRESS, EV_GUESTS } wh
 static net_brain_t      *s_brain;           /* under s_lock */
 static net_book_t       *s_book;            /* the task's, for writing the flash */
 static char              s_ip[16];
+static uint32_t          s_wire_ip;         /* the cable's; under s_lock */
 static SemaphoreHandle_t s_lock;
 static QueueHandle_t     s_queue;
 static awake_t          *s_awake;           /* the task's: from before the driver is touched until it has let go */
-static bool              s_netif, s_sntp;   /* the task's */
+static bool              s_stack, s_netif, s_sntp;   /* the task's */
 
 static int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 static void wake(void) { const ev_t e = { .what = EV_WAKE }; xQueueSend(s_queue, &e, 0); }     /* full: it is awake */
@@ -40,29 +42,51 @@ static void lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_lock); }
 
 /* ---- the flash ---- */
+static net_mode_t s_mode;
 static void load(void)
 {
     net_book_t *k = s_book;
     nvs_handle_t h;
     size_t len = sizeof *k;
-    uint8_t on = 0;
+    uint8_t mode = NET_PROHIBIT;
     if (nvs_open("wifi", NVS_READONLY, &h) != ESP_OK) return;
     if (nvs_get_blob(h, "nets", k, &len) == ESP_OK && len == sizeof *k && net_book_ok(k)) s_brain->book = *k;
-    nvs_get_u8(h, "on", &on);
+    nvs_get_u8(h, "on", &mode);
     nvs_close(h);
     memset(k, 0, sizeof *k);
-    nb_on(s_brain, on);
+    s_mode = mode <= NET_ALWAYS ? (net_mode_t)mode : NET_ALLOW;
 }
 
-static void save(const net_book_t *k, bool on)
+static void save(const net_book_t *k, net_mode_t mode)
 {
     nvs_handle_t h;
     if (nvs_open("wifi", NVS_READWRITE, &h) != ESP_OK) return;
-    esp_err_t e = nvs_set_u8(h, "on", on);
+    esp_err_t e = nvs_set_u8(h, "on", (uint8_t)mode);
     if (k && e == ESP_OK) e = nvs_set_blob(h, "nets", k, sizeof *k);
     if (e == ESP_OK) e = nvs_commit(h);
     if (e != ESP_OK) ESP_LOGE(TAG, "not saved: %s", esp_err_to_name(e));
     nvs_close(h);
+}
+
+/* ---- the time ---- in place of the library's own, which would set the clock to Greenwich's */
+void sntp_sync_time(struct timeval *tv)
+{
+    const int64_t utc = tv->tv_sec;
+    td_post(TD_EVT_UTC, &utc, sizeof utc);
+    net_clock_heard();
+}
+
+static void ask_the_time(void)
+{
+    if (s_sntp) return;
+    esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    c.wait_for_sync = false;
+    s_sntp = esp_netif_sntp_init(&c) == ESP_OK;
+}
+static void stop_the_time(void)
+{
+    if (s_sntp) esp_netif_sntp_deinit();
+    s_sntp = false;
 }
 
 /* ---- the driver ---- */
@@ -150,13 +174,23 @@ static esp_err_t be_a_net(const net_saved_t *s)
 #endif
 }
 
+/* these stay: the network stack can't be taken down again */
+static esp_err_t net_stack(void)
+{
+    if (s_stack) return ESP_OK;
+    esp_err_t e = esp_netif_init();
+    if (e != ESP_OK) return e;
+    e = esp_event_loop_create_default();
+    if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return e;
+    s_stack = true;
+    return ESP_OK;
+}
+
 static esp_err_t start_radio(const net_saved_t *own)
 {
     esp_err_t e;
-    if (!s_netif) {                         /* these stay: the network stack can't be taken down again */
-        if ((e = esp_netif_init()) != ESP_OK) return e;
-        e = esp_event_loop_create_default();
-        if (e != ESP_OK && e != ESP_ERR_INVALID_STATE) return e;
+    if ((e = net_stack()) != ESP_OK) return e;
+    if (!s_netif) {                         /* these stay, too */
         if (!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
         if ((e = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_driver, NULL)) != ESP_OK) return e;
         if ((e = esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_driver, NULL)) != ESP_OK) return e;
@@ -180,8 +214,7 @@ static esp_err_t start_radio(const net_saved_t *own)
 
 static void stop_radio(void)
 {
-    if (s_sntp) esp_netif_sntp_deinit();
-    s_sntp = false;
+    stop_the_time();
     s_wifi_up = false;
     esp_wifi_disconnect();
     esp_wifi_stop();
@@ -240,22 +273,6 @@ static void take_scan(bool failed)
     unlock();
     free(seen);
     free(r);
-}
-
-/* ---- the time ---- in place of the library's own, which would set the clock to Greenwich's */
-void sntp_sync_time(struct timeval *tv)
-{
-    const int64_t utc = tv->tv_sec;
-    td_post(TD_EVT_UTC, &utc, sizeof utc);
-    net_clock_heard();
-}
-
-static void ask_the_time(void)
-{
-    if (s_sntp) return;
-    esp_sntp_config_t c = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    c.wait_for_sync = false;
-    s_sntp = esp_netif_sntp_init(&c) == ESP_OK;
 }
 
 /* ---- the task ---- */
@@ -328,29 +345,58 @@ static void act(net_act_t a, const net_saved_t *to)
     if (e != ESP_OK) ESP_LOGE(TAG, "step %d: %s", a, esp_err_to_name(e));
 }
 
+__attribute__((unused)) static void on_wire(bool in, uint32_t ip)   /* not through the queue: that is emptied when the radio goes off */
+{
+    lock();
+    nb_wire(s_brain, in, ip != 0);
+    s_wire_ip = ip;
+    unlock();
+    wake();
+}
+static void wire_turn(bool in, uint32_t ip)
+{
+    static bool was;
+    static uint32_t was_ip;
+    if (in != was) ESP_LOGI(TAG, "%s", in ? "the network cable is in: no Wi-Fi" : "the network cable is out: Wi-Fi again");
+    if (ip && ip != was_ip) ESP_LOGI(TAG, "by cable: " IPSTR, IP2STR(&(esp_ip4_addr_t){ .addr = ip }));
+    if (ip) ask_the_time();
+    else if (was && !in) stop_the_time();   /* asked for again once there is another network */
+    was = in;
+    was_ip = ip;
+}
+
 static void wifi_task(void *arg)
 {
     (void)arg;
+#ifdef TAPEDECK_BOARD_COREBOARD1             /* before anything else: with the cable in the radio is never on */
+    if (net_stack() == ESP_OK) net_wire_start(on_wire);
+#endif
     for (;;) {
         net_act_t a;
         net_wanted_t w;
         net_state_t st;
+        bool wired;
+        uint32_t ip;
         do {
             w = net_wanted();
             lock();
             nb_need(s_brain, w.need, w.look);
             a = nb_next(s_brain, now_ms());
             net_saved_t to = s_brain->now;
-            const bool write = s_brain->save, on = s_brain->on;
+            const bool write = s_brain->save;
+            const net_mode_t mode = s_mode;
             s_brain->save = false;
             if (write) *s_book = s_brain->book;
             st = nb_state(s_brain);
+            wired = s_brain->wire != NW_OUT;
+            ip = s_wire_ip;
             unlock();
-            if (write) save(s_book, on);
+            if (write) save(s_book, mode);
             act(a, &to);
             memset(&to, 0, sizeof to);
             if (write) memset(s_book, 0, sizeof *s_book);
         } while (a != NA_NONE);
+        wire_turn(wired, ip);
         net_tell(w, st == NET_ONLINE ? NET_YES : st == NET_OFF || st == NET_IDLE ? NET_NO : NET_PERHAPS);
         td_post(TD_EVT_WIFI, NULL, 0);
         lock();
@@ -359,6 +405,30 @@ static void wifi_task(void *arg)
         ev_t e;
         if (xQueueReceive(s_queue, &e, ms == INT64_MAX ? portMAX_DELAY : (TickType_t)ms + 1)) heard(&e);
     }
+}
+
+/* The network it makes when it can join none. Without a screen that is an open one, also in a group: nobody could get to its page
+ * (http://192.168.4.1/) to say which to join, or to read a password */
+static void set_spare(void)
+{
+    net_saved_t own = { 0 };
+#ifndef TD_HEADLESS
+    own = s_brain->group;
+#endif
+    if (!own.ssid[0]) snprintf(own.ssid, sizeof own.ssid, "%s", deck_called());
+    nb_spare(s_brain, s_mode == NET_ALWAYS ? &own : NULL);
+}
+static void set_mode(void)                  /* with the lock, or before the task is there */
+{
+    nb_on(s_brain, s_mode != NET_PROHIBIT);
+    if (s_mode != NET_ALWAYS) nb_own_stays(s_brain, false);
+    set_spare();
+}
+static void keep_up(void)                   /* without the lock: the task is told */
+{
+    static net_hold_t *hold;
+    if (s_mode == NET_ALWAYS && !hold) hold = net_acquire(NULL, NULL);
+    if (s_mode != NET_ALWAYS && hold) { net_release(hold); hold = NULL; }
 }
 
 void net_init(void)
@@ -371,15 +441,14 @@ void net_init(void)
     if (!s_lock || !s_queue || !s_brain || !s_book) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); return; }
     load();
 #ifdef TD_NET                               /* the apps: the network is the computer's or the phone's, there is nothing to switch on or to pick */
-    s_brain->on = true;
+    s_mode = NET_ALLOW;
     s_brain->book = (net_book_t){ .n = 1, .s = { { .ssid = TD_NET } } };
 #endif
-#ifdef TD_HEADLESS                           /* a board without a screen: with no network it can join, nobody could get to its page to say
-                                             * which one. So it makes one itself then, open, and its page is at http://192.168.4.1/ */
-    net_saved_t own = { 0 };
-    snprintf(own.ssid, sizeof own.ssid, "%s", deck_called());
-    nb_spare(s_brain, &own);
+#ifdef TD_HEADLESS
+    s_mode = NET_ALWAYS;                    /* whatever was saved: otherwise nobody could get to its page */
 #endif
+    set_mode();
+    keep_up();
     if (xTaskCreatePinnedToCore(wifi_task, "net", 5120, NULL, 4, NULL, 0) != pdPASS) { s_queue = NULL; ESP_LOGE(TAG, "no memory for Wi-Fi"); }
 }
 
@@ -391,13 +460,16 @@ void net_info(net_info_t *o)
     lock();
     const net_brain_t *b = s_brain;
     o->state = nb_state(b);
-    o->on = b->on;
+    o->mode = s_mode;
     const char *ssid;
     o->asked = nb_asked(b, &ssid);
     if (o->state == NET_JOINING || o->state == NET_ONLINE) memcpy(o->ssid, ssid, sizeof o->ssid);
-    o->own = b->phase == NP_OWN;
+    o->wired = b->wire != NW_OUT;
+    if (o->wired) { o->asked = false; o->ssid[0] = 0; }
+    o->own = !o->wired && b->phase == NP_OWN;
     o->guests = b->guests;
     if (o->own) snprintf(o->ip, sizeof o->ip, "192.168.4.1");
+    else if (o->wired) { if (s_wire_ip) snprintf(o->ip, sizeof o->ip, IPSTR, IP2STR(&(esp_ip4_addr_t){ .addr = s_wire_ip })); }
     else if (o->state == NET_ONLINE) memcpy(o->ip, s_ip, sizeof o->ip);
     o->trouble = b->trouble;
     memcpy(o->trouble_with, b->trouble_with, sizeof o->trouble_with);
@@ -405,19 +477,26 @@ void net_info(net_info_t *o)
     unlock();
 }
 
-bool net_on(void) { return s_queue && s_brain->on; }
+bool net_on(void) { return s_queue && (s_brain->on || s_brain->wire); }
 
 bool net_known(void)
 {
     if (!s_queue) return false;
     lock();
-    const bool any = s_brain->book.n > 0;
+    const bool any = s_brain->book.n > 0 || s_brain->wire;
     unlock();
     return any;
 }
 
 #define TELL(what) do { if (!s_queue) return; lock(); what; unlock(); wake(); } while (0)
-void net_switch(bool on) { TELL(nb_on(s_brain, on); s_brain->save = true); }
+void net_switch(net_mode_t to)
+{
+#ifdef TD_HEADLESS
+    to = NET_ALWAYS;                        /* only the cable turns it off */
+#endif
+    TELL(s_mode = to; set_mode(); s_brain->save = true);
+    keep_up();
+}
 void net_join(const char *ssid, const char *pass, bool hidden) { TELL(nb_join(s_brain, ssid, pass, hidden)); }
 void net_forget(const char *ssid) { TELL(nb_forget(s_brain, ssid)); }
 void net_forget_all(void) { TELL(for (int i = 0; i < NET_SAVED && s_brain->book.n; i++) nb_forget(s_brain, s_brain->book.s[0].ssid)); }
@@ -426,16 +505,17 @@ void net_group(const char *ssid, const char *pass)
 {
     net_saved_t s = { 0 };
     if (ssid) { snprintf(s.ssid, sizeof s.ssid, "%s", ssid); snprintf(s.pass, sizeof s.pass, "%s", pass); }
-    TELL(nb_group(s_brain, ssid ? &s : NULL));
+    TELL(nb_group(s_brain, ssid ? &s : NULL); set_spare());
 }
-void net_own(bool on) { TELL(nb_own(s_brain, on)); }
+void net_own(bool on, bool by_hand) { TELL(nb_own(s_brain, on); nb_own_stays(s_brain, by_hand && s_mode == NET_ALWAYS)); }
+bool net_wired(void) { return s_queue && s_brain->wire; }
 bool net_is_on(bool *own)
 {
     *own = false;
     if (!s_queue) return false;
     lock();
     const bool on = nb_state(s_brain) == NET_ONLINE;
-    *own = s_brain->phase == NP_OWN;
+    *own = !s_brain->wire && s_brain->phase == NP_OWN;
     unlock();
     return on;
 }
@@ -451,7 +531,7 @@ bool net_qr(char out[NET_QR], char ssid[NET_SSID])
     if (!s_queue) return false;
     lock();
     const net_saved_t n = s_brain->now;
-    const bool on = nb_state(s_brain) == NET_ONLINE && n.ssid[0];
+    const bool on = nb_state(s_brain) == NET_ONLINE && !s_brain->wire && n.ssid[0];
     unlock();
     if (!on) return false;
     snprintf(ssid, NET_SSID, "%s", n.ssid);

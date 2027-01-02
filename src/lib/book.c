@@ -384,16 +384,50 @@ uint32_t book_read(book_t *b, uint32_t i, uint32_t from, uint32_t n, uint8_t *ou
     return n;
 }
 
-void book_tidy(book_t *b, bool (*wanted)(void *ctx, uint64_t file), bool (*tick)(void *ctx), void *ctx)
+/* How many songs are gone, of every so many'th one: *of is how many it looked at. All are asked for in the order of their files, some at a time: one by
+ * one is a dozen reads of the card each, and that was ten minutes and more of it at each start of a deck with 35,000. stays: a bit for each that is not gone.
+ * false: stopped, or no memory */
+typedef struct { uint64_t file; uint32_t i; } who_t;
+static int by_file(const void *a, const void *b) { const uint64_t x = ((const who_t *)a)->file, y = ((const who_t *)b)->file; return x < y ? -1 : x > y; }
+static bool look(book_t *b, uint32_t n, uint32_t every, uint32_t *gone, uint32_t *of, uint8_t *stays, book_wanted_t wanted, bool (*tick)(void *ctx), void *ctx)
 {
-    uint32_t gone = 0, all = 0;
+    enum { SOME = 256 };
+    who_t *w = BIG((n / every + 1) * sizeof *w);
+    uint64_t *f = malloc(SOME * sizeof *f);
+    bool *yes = malloc(SOME * sizeof *yes), ok = w && f && yes;
+    uint32_t m = 0, k;
+    *gone = *of = 0;
+    for (uint32_t i = 0; ok && i < n; i += every) {
+        book_song_t p;
+        if (*of % 64 == 0) ok = tick(ctx);
+        ++*of;
+        if (book_get(b, i, &p)) w[m++] = (who_t){ p.file, i }; else ++*gone;
+    }
+    if (ok) qsort(w, m, sizeof *w, by_file);
+    for (uint32_t from = 0; ok && from < m; from += k) {
+        k = m - from < SOME ? m - from : SOME;
+        if (!(ok = tick(ctx))) break;
+        for (uint32_t i = 0; i < k; i++) { f[i] = w[from + i].file; yes[i] = false; }
+        wanted(ctx, f, k, yes);
+        for (uint32_t i = 0; i < k; i++) { const uint32_t at = w[from + i].i; if (!yes[i]) ++*gone; else if (stays) stays[at / 8] |= 1 << at % 8; }
+    }
+    free(w);
+    free(f);
+    free(yes);
+    return ok;
+}
+
+#define A_FEW 1024                                           /* enough to see whether a quarter is gone */
+void book_tidy(book_t *b, book_wanted_t wanted, bool (*tick)(void *ctx), void *ctx)
+{
+    uint32_t gone, all;
     book_song_t p;
     const uint32_t n = book_count(b);
-    for (uint32_t i = 0; i < n; i++, all++) {
-        if (i % 64 == 0 && !tick(ctx)) return;
-        gone += !book_get(b, i, &p) || !wanted(ctx, p.file);
-    }
-    if (gone <= KEEP || gone < all / 4 || !book_keep(b)) return;
+    if (n >= 4 * A_FEW && (!look(b, n, n / A_FEW, &gone, &all, NULL, wanted, tick, ctx) || gone < all / 5)) return;
+    uint8_t *stays = BIG(n / 8 + 1);
+    if (!stays) return;
+    memset(stays, 0, n / 8 + 1);
+    if (!look(b, n, 1, &gone, &all, stays, wanted, tick, ctx) || gone <= KEEP || gone < all / 4 || !book_keep(b)) { free(stays); return; }
     uint8_t *d = BIG((size_t)b->most * b->size);
     bf_t *o = d ? bf_open(b->tmp, BF_CREATE) : NULL;
     bool ok = o && bf_write(o, &b->magic, 4) == 4;
@@ -402,7 +436,7 @@ void book_tidy(book_t *b, bool (*wanted)(void *ctx, uint64_t file), bool (*tick)
     bf_t *l = ok ? bf_open(b->list_tmp, BF_CREATE) : NULL;
     ok = l && bf_write(l, &kind, 4) == 4;
     for (uint32_t i = 0; ok && i < n; i++) {
-        if (!book_get(b, i, &p) || !wanted(ctx, p.file) || (p.n && !book_read(b, i, 0, p.n, d, true))) continue;
+        if (!(stays[i / 8] >> i % 8 & 1) || !book_get(b, i, &p) || (p.n && !book_read(b, i, 0, p.n, d, true))) continue;
         head_t h = { .mark = SONG, .ms = p.ms, .file = p.file, .n = p.n, .sum = fnv(FNV, d, (size_t)p.n * b->size) };
         h.check = check(&h);
         ok = tick(ctx) && bf_write(o, &h, sizeof h) == sizeof h && bf_write(o, d, (size_t)p.n * b->size) == (size_t)p.n * b->size;
@@ -412,6 +446,7 @@ void book_tidy(book_t *b, bool (*wanted)(void *ctx, uint64_t file), bool (*tick)
     }
     if (l && bf_close(l)) ok = false;
     free(d);
+    free(stays);
     if (o) {
         if (bf_sync(o)) ok = false;
         if (bf_close(o)) ok = false;

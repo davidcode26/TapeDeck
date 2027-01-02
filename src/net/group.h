@@ -41,6 +41,7 @@ void group_awake(uint32_t s);
 #define GROUP_AIR_WANTS 0x100
 int  group_air(const uint8_t *air, size_t n);
 uint8_t group_has(void);                     /* what this one says in the air: a number for all it has. Not a new one for each song that plays */
+bool group_net_stays(void);                  /* a board: the deck itself keeps the network, not only for as long as another device has asked for (group_awake) */
 bool group_naps(void);                       /* so it isn't on now, but it could be */
 
 /* ---- the code as a QR code: every device shows it, the apps read it (mac/scan.m). It is a link, so an iPhone's Camera reads it as well

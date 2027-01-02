@@ -152,7 +152,7 @@ static void show(void)
     const int have = find ? dir_count(shown_list()) : saved_count();
     const int n = areas() ? (have ? have + 1 : 0) : have;
     const bool yet = no_wifi_yet(), offline = yet || s_net == NET_NOT_THERE || ds == DIR_NO_WIFI;
-    const char *why = !net_on() ? "The radio comes over Wi-Fi, and that is switched off." : yet ? "The radio comes over Wi-Fi, and no network is saved yet."
+    const char *why = !net_on() ? "The radio comes over Wi-Fi, and that is prohibited in the settings." : yet ? "The radio comes over Wi-Fi, and no network is saved yet."
                     : "The deck can't get online. Is a Wi-Fi network in reach?";
     b[0] = 0;
     if (!find) { if (!n) snprintf(b, sizeof b, "No stations saved yet. BROWSE has thousands, from all over the world."); }

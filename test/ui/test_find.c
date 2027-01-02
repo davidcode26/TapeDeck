@@ -57,9 +57,6 @@ static void heard_long(uint32_t id)
     free(r);
 }
 /* the worker is a real thread, and the time here is a pretended one */
-static bool s_waits;
-bool disk_waits(void) { return s_waits; }
-static bool drive(lv_obj_t *o) { if (lv_obj_is_hidden(o)) return false; if (lv_obj_get_width(o) == 18 && lv_obj_get_height(o) == 13) return true; for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) if (drive(lv_obj_get_child(o, (int32_t)i))) return true; return false; }
 #ifndef COME
 #define AS_ON_A_BOARD 0
 #define COME() do { } while (0)                              /* test_board.c: what is on the card comes a moment later */
@@ -479,8 +476,6 @@ int main(int n_, char **v_)
       s_left_is = 0; run(1000); OK(FAR() > 380); s_left_is = 1; s_left_n = 39131; run(1000); OK(FAR() > 380); s_left_is = 2; s_left_sure = 10; run(2000); OK(FAR() == few);      /* the next search goes on from there; less sure, and it goes back */
       s_left_is = 0; run(6000); OK(FAR() < 12); s_left_is = 2; run(1000);
       ui_set_nearby("Tune 030", "Crew 02", s_first + 30); run(450); shot("search_ear_wiggles"); OK(!sees("Searching")); for (int i = 0; i < 4; i++) answers(); run(1500); shot("search_heard"); OK(seen("Tune 030", 0, true) && lit("Tune 030") && played("Tune 030") < 12 && !lit("Tune 100"));
-      /* the light of the disk: over the end of a long title, only while the card takes its time */
-      OK(!drive(lv_screen_active())); s_waits = true; run(100); shot("search_disk"); OK(drive(lv_screen_active())); s_waits = false; run(100); OK(!drive(lv_screen_active()));
       ui_set_nearby_places((uint32_t[]){ 4000, 9000, 16000 }, 3, 2500); run(300); shot("search_heard_places"); OK(played("Tune 030") == 0 && lit("Tune 030"));
       ui_set_nearby_places((uint32_t[]){ 6000, 11000 }, 2, 4500); run(300); shot("search_heard_places2");
       ui_set_nearby_at(10000); run(200); { const int32_t w = played("Tune 030"); OK(w > 200 && w < 260); } run(3000); shot("search_heard_at"); { const int32_t w = played("Tune 030"); OK(w > 265 && w < 330); }

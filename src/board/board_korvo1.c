@@ -150,9 +150,9 @@ esp_err_t board_rec_led_init(void)
     return ESP_OK;
 }
 
-void board_rec_led_blue(bool blue) { (void)blue; }
-void board_rec_led_set(bool on)
+void board_rec_led(uint32_t rgb)
 {
+    const bool on = rgb != 0;
     if (!s_led) return;
     if (on) led_indicator_set_rgb(s_led, 0x7FFF2A1E);
     led_indicator_set_on_off(s_led, on);

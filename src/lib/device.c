@@ -9,8 +9,10 @@
 #if defined TD_APP && defined __ANDROID__
 #define KIND "android"
 #elif defined TD_APP
+#ifdef __APPLE__                            /* the tests run on Linux, too */
 #include <TargetConditionals.h>
-#if TARGET_OS_IPHONE
+#endif
+#if defined TARGET_OS_IPHONE && TARGET_OS_IPHONE
 #define KIND "iphone"
 #else
 #define KIND "mac"

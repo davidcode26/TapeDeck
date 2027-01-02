@@ -16,7 +16,7 @@
 esp_err_t ui_init(void);                 /* display + touch, boot screen */
 void      ui_show_deck(void);
 bool      ui_deck_visible(void);
-void      ui_play_position(uint32_t ms); /* where in its song the phone is that is recorded from */
+void      ui_play_position(uint32_t ms, uint32_t ago);  /* where in its song the phone is that is recorded from */
 bool      ui_taping_visible(void);       /* over the library: what is recorded from a phone (ui_taping) */
 void      ui_set_state(deck_state_t s);
 void      ui_set_track(const td_track_meta_t *m);

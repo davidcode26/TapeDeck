@@ -114,9 +114,9 @@ static void on_timer(lv_timer_t *t)
     lv_obj_set_hidden(s.all, !known);
     lv_obj_set_hidden(s.bar, !known);
     if (known) {
-        /* where the phone is, if it says so, and on from there while it stays silent (it says it every second); else what is on the tape */
+        /* where the phone is, if it says so, and on from there while it stays silent (it says it every second, or is asked after 3); else what is on the tape */
         uint32_t on = lv_tick_elaps(s.pos_at);
-        if (!runs || s.rests) on = 0; else if (on > 3000) on = 3000;
+        if (!runs || s.rests) on = 0; else if (on > 10000) on = 10000;
         const uint32_t now = s.pos_known ? s.pos_ms + on : track;
         const uint32_t at = now < s.duration_ms ? now : s.duration_ms;
         lv_obj_set_width(s.bar, at ? 4 + (int32_t)((uint64_t)(BAR_W - 4) * at / s.duration_ms) : 0);
@@ -218,7 +218,7 @@ void ui_taping_lamp(bool lit, bool blue)
 
 void ui_taping_rests(bool rests) { s.rests = rests; }
 
-void ui_taping_position(uint32_t ms) { s.pos_ms = ms; s.pos_at = lv_tick_get(); s.pos_known = true; }
+void ui_taping_position(uint32_t ms, uint32_t ago) { s.pos_ms = ms; s.pos_at = lv_tick_get() - ago; s.pos_known = true; }
 
 void ui_taping_track(const td_track_meta_t *m)
 {

@@ -173,7 +173,7 @@ typedef struct {
 static struct {
     lv_obj_t *scr, *box, *space, *head, *back;
     lv_obj_t *tool[3], *follow_l, *ear_i;                    /* new, follow or the ear, deeper */
-    lv_obj_t *disk, *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r, *mode_b;
+    lv_obj_t *title, *who, *words, *words_in, *words_l, *words_b, *play_l, *letter, *letter_l, *letter_up, *mode_s, *mode_r, *mode_b;
     row_t     row[ROWS];
     lv_obj_t *dead[64]; int deads;                           /* rows that go when no finger is down: one of them may be what it holds on to */
     uint16_t *px;                                            /* ROWS pictures, and four to put together */
@@ -3466,8 +3466,6 @@ static void on_timer(lv_timer_t *t)
     if (s.active && !here && !ui_find_follows && ++s.away > 20) { s.active = false; s.close = true; }        /* its tables take room that others may need. Not on a phone */
     if (here) { s.active = true; s.away = 0; }
     if (here) {
-        const bool waits = disk_waits();
-        if (waits == lv_obj_is_hidden(s.disk)) lv_obj_set_hidden(s.disk, !waits);
         ear_look();
         ear_says();
         if (!s.hours && all_of().ms) { s.hours = true; for (int i = 0; i < ROWS; i++) if (s.row[i].used && s.row[i].is.kind == I_HEAD && s.row[i].is.g->every) s.row[i].redo = s.dirty = true; }
@@ -3842,13 +3840,6 @@ lv_obj_t *ui_find_create(void)
     lv_obj_set_hidden(s.words_b, true);
     s.title = up_text(b, 168, 7, FW - PLAY_END - 168, F14, C_TEXT, "");
     s.who = up_text(b, 168, 28, FW - PLAY_END - 168, F14, C_MUTED, "");
-    s.disk = up_box(b, FW - PLAY_END - 24, 4, 24, 22, C_BAR, 0);             /* like the light of a disk: the card takes its time with an answer */
-    lv_obj_t *drive = up_box(s.disk, 4, 5, 18, 13, C_BAR, 3);              /* a drive from the front, with its light: LVGL's sign for one is a tray for letters */
-    lv_obj_set_style_border_width(drive, 2, 0);
-    lv_obj_set_style_border_color(drive, C_AMBER, 0);
-    up_box(s.disk, 8, 12, 6, 2, C_AMBER, 0);
-    up_box(s.disk, 16, 11, 3, 3, C_AMBER, 1);
-    lv_obj_set_hidden(s.disk, true);
     static lv_anim_t crawl;                                  /* what is too long goes by, and stands still for a while at its beginning */
     lv_anim_init(&crawl);
     lv_anim_set_delay(&crawl, 2000);

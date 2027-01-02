@@ -20,12 +20,12 @@ static void no_network(void)
     ui_show_radio(); run(500); shot("radio_wifi_off");
     OK(net_wanted().look);                                           /* that is the Wi-Fi page, over it */
     s_last = -1;
-    tap_text("OFF"); OK(posted(TD_EVT_UI_WIFI) && WITH(td_wifi_req_t)->what == TD_WIFI_ON);
+    tap_text("ALLOW"); OK(posted(TD_EVT_UI_WIFI) && WITH(td_wifi_req_t)->what == TD_WIFI_ALLOW);
     s_dir[DIR_COUNTRIES] = DIR_NO_WIFI;
     tap_text("BACK"); run(700); shot("radio_why");
-    OK(!net_wanted().need && sees("that is switched off"));
+    OK(!net_wanted().need && sees("that is prohibited"));
     tap_text("WI-FI"); run(300); OK(net_wanted().look);                  /* its button there */
-    s_net.on = true; s_net.state = NET_IDLE; ui_net_changed(); run(700); OK(net_wanted().look);
+    s_net.mode = NET_ALLOW; s_net.state = NET_IDLE; ui_net_changed(); run(700); OK(net_wanted().look);
     s_asked = -1;
     net_tell(net_wanted(), NET_NO); run(700); OK(s_asked == -1);
 
@@ -93,9 +93,9 @@ static void mine(void)
     net_tell(net_wanted(), NET_YES); run(700);
 
     /* leaving the page lets go of the network */
-    ui_show_deck(); s_net.on = false; ui_show_radio(); run(300); OK(net_wanted().look);
+    ui_show_deck(); s_net.mode = NET_PROHIBIT; ui_show_radio(); run(300); OK(net_wanted().look);
     ui_show_deck(); run(300); OK(!net_wanted().need);
-    s_net.on = true; ui_show_radio(); run(600); net_tell(net_wanted(), NET_YES); run(600); OK(!net_wanted().look);
+    s_net.mode = NET_ALLOW; ui_show_radio(); run(600); net_tell(net_wanted(), NET_YES); run(600); OK(!net_wanted().look);
     shot("radio_mine");
 
     s_last = -1;

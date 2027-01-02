@@ -16,7 +16,7 @@
 typedef struct { char ssid[NET_SSID]; uint8_t chan; uint16_t at; lv_obj_t *o; } mark_t;
 
 static struct {
-    lv_obj_t   *over, *sw, *sw_l, *head, *sub;
+    lv_obj_t   *over, *sw[3], *sw_l[3], *head, *sub;
     ui_dial_t   dial;
     mark_t      mark[MARKS];
     int         needle;                      /* the station it is at; -1: sweeping */
@@ -98,7 +98,7 @@ static void tune(void)
     /* it sweeps for as long as it scans: always, but for the one being joined */
     int to = -1;
     if (s_i->state == NET_JOINING || w.done) { const mark_t *m = mark_of(s_i->ssid); to = m ? m->at : 0; }
-    if (!s_i->on) to = 0;
+    if (s_i->mode == NET_PROHIBIT || s_i->wired) to = 0;
     if (to == w.needle) return;
     w.needle = to;
     if (to < 0) ui_dial_sweep(&w.dial, true); else ui_dial_park(&w.dial, (uint16_t)to);
@@ -106,7 +106,7 @@ static void tune(void)
 
 /* ---- the list ---- */
 /* a network can be called anything, line breaks included */
-static const char *plain(char out[NET_SSID], const char *ssid)
+const char *ui_wifi_plain(char out[NET_SSID], const char *ssid)
 {
     int i = 0;
     for (; ssid[i] && i < NET_SSID - 1; i++) out[i] = (unsigned char)ssid[i] < ' ' ? ' ' : ssid[i];
@@ -132,7 +132,7 @@ static void fill(int r, uint32_t i)
     ui_label(w.icon[r], LV_SYMBOL_WIFI);
     lv_obj_set_style_opa(w.icon[r], !t->near ? LV_OPA_20 : t->rssi > -60 ? LV_OPA_COVER : t->rssi > -72 ? LV_OPA_70 : LV_OPA_40, 0);
     char name[NET_SSID];
-    ui_label(w.name[r], plain(name, t->ssid));
+    ui_label(w.name[r], ui_wifi_plain(name, t->ssid));
     lv_obj_set_style_text_color(w.name[r], here ? C_AMBER : t->lock == NET_CANT || !t->near ? C_MUTED : C_TEXT, 0);
     const char *what = here ? "Connected" : trying ? "Joining..." : t->saved ? t->near ? "Saved" : "Saved, not here"
                       : t->lock == NET_CANT ? "Can't be used" : t->lock == NET_OPEN ? "Open: not private" : "Password";
@@ -151,30 +151,35 @@ static void refresh(void)
     else if (s_i->state == NET_ONLINE && !w.done && (w.until_online || (w.asked[0] && !strcmp(w.asked, s_i->ssid)))) { w.done = true; w.done_at = lv_tick_get(); w.asked[0] = 0; }
     else if (s_i->state != NET_ONLINE) w.done = false;
     tune();
-    up_lit(w.sw, w.sw_l, s_i->on);
-    ui_label(w.sw_l, s_i->on ? "ON" : "OFF");
+    for (int i = 0; i < 3; i++) if (w.sw[i]) up_lit(w.sw[i], w.sw_l[i], s_i->mode == (net_mode_t)i);
+    const bool on = s_i->mode != NET_PROHIBIT, always = s_i->mode == NET_ALWAYS;
     switch (s_i->state) {
-    case NET_OFF:     ui_label(w.head, "Wi-Fi is off"); break;
-    case NET_JOINING: snprintf(b, sizeof b, "Joining %s...", plain(name, s_i->ssid)); ui_label(w.head, b); break;
-    case NET_ONLINE:  snprintf(b, sizeof b, "Connected to %s", plain(name, s_i->ssid)); ui_label(w.head, b); break;
+    case NET_OFF:     ui_label(w.head, "Wi-Fi is prohibited"); break;
+    case NET_JOINING: snprintf(b, sizeof b, "Joining %s...", ui_wifi_plain(name, s_i->ssid)); ui_label(w.head, b); break;
+    case NET_ONLINE:  snprintf(b, sizeof b, "Connected to %s", ui_wifi_plain(name, s_i->ssid)); ui_label(w.head, b); break;
     case NET_LOOKING:
     case NET_IDLE:    ui_label(w.head, s_i->trouble == NET_NO_MEMORY ? "Wi-Fi didn't start" : s_i->n ? "Pick a network" : "Looking for networks..."); break;
     }
-    const bool bad = s_i->on && s_i->trouble && s_i->trouble != NET_NO_MEMORY;
-    if (bad) snprintf(b, sizeof b, "%s: %s", plain(name, s_i->trouble_with), trouble(s_i->trouble));
-    else if (!s_i->on) snprintf(b, sizeof b, "Switched on, it connects only when something needs it. That is the radio, and the clock once a day.");
-    else if (s_i->trouble) snprintf(b, sizeof b, "There may not be enough memory just now. Stop the tape, then switch it off and on.");
+    if (s_i->wired) ui_label(w.head, s_i->state == NET_ONLINE ? "Connected by cable" : "The network cable is in");
+    const bool bad = !s_i->wired && on && s_i->trouble && s_i->trouble != NET_NO_MEMORY;
+    if (bad) snprintf(b, sizeof b, "%s: %s", ui_wifi_plain(name, s_i->trouble_with), trouble(s_i->trouble));
+    else if (s_i->wired) {
+        const char *then = on ? "Wi-Fi is off while the cable is in, and comes back without it." : "Wi-Fi is prohibited, also for when the cable is out.";
+        if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s. %s", s_i->ip, then);
+        else snprintf(b, sizeof b, "It has no address there yet. %s", then);
+    }
+    else if (!on) snprintf(b, sizeof b, "It never comes on, also not when another Tape Deck asks for it.");
+    else if (s_i->trouble) snprintf(b, sizeof b, "There may not be enough memory just now. Stop the tape, then open this page again.");
     else if (!clock_zone_known()) snprintf(b, sizeof b, "Pick your time zone in the settings. From then on the internet keeps the clock right.");
-#ifdef TD_HEADLESS                           /* its screen is a web page: the Wi-Fi stays for that */
-    else if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s.", s_i->ip);
-#else
+    else if (s_i->own) snprintf(b, sizeof b, "Address %s. This one makes the network itself.", s_i->ip);
+    else if (always && s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s. It stays connected.", s_i->ip);
+    else if (always) snprintf(b, sizeof b, "It stays on. Where it can join no saved network, it makes one itself.");
     else if (s_i->state == NET_ONLINE) snprintf(b, sizeof b, "Address %s. It disconnects when you leave this page and nothing else needs it.", s_i->ip);
-#endif
     else snprintf(b, sizeof b, "It connects only when something needs it, to the strongest saved network.");
     ui_label(w.sub, b);
     lv_obj_set_style_text_color(w.sub, bad ? C_RED : C_MUTED, 0);
-    lv_obj_set_hidden(w.dial.box, !s_i->on);
-    lv_obj_set_hidden(w.list.box, !s_i->on);
+    lv_obj_set_hidden(w.dial.box, !on || s_i->wired);
+    lv_obj_set_hidden(w.list.box, !on || s_i->wired);
     up_list_set(&w.list, (uint32_t)s_i->n + 1);
 }
 
@@ -205,7 +210,7 @@ static void on_timer(lv_timer_t *t)
     if (!want && w.hold) { net_release(w.hold); w.hold = NULL; }
 }
 
-static void on_switch(lv_event_t *e) { (void)e; ask(s_i->on ? TD_WIFI_OFF : TD_WIFI_ON, NULL); }
+__attribute__((unused)) static void on_switch(lv_event_t *e) { ask((int)(intptr_t)lv_event_get_user_data(e), NULL); }
 
 static void on_row(lv_event_t *e)
 {
@@ -248,7 +253,10 @@ void ui_wifi_open(lv_obj_t *screen, bool until_online)
     up_box(w.over, 0, 0, UI_UP_W, 48, C_BAR, 0);
     up_button(w.over, 8, 8, 98, 32, LV_SYMBOL_LEFT "  BACK", NULL, on_back, NULL);
     up_text(w.over, 124, 12, 0, &lv_font_montserrat_20, C_TEXT, "WI-FI");
-    w.sw = up_button(w.over, 336, 8, 100, 32, "", &w.sw_l, on_switch, NULL);       /* right of it: the battery */
+#ifndef TD_HEADLESS                          /* there it is always on, as the page itself comes over it */
+    static const struct { const char *name; int16_t x, w; } k[3] = { { "PROHIBIT", 194, 92 }, { "ALLOW", 290, 66 }, { "ALWAYS", 360, 76 } };      /* as net_mode_t, and TD_WIFI_...; right of them: the battery */
+    for (int i = 0; i < 3; i++) w.sw[i] = up_button(w.over, k[i].x, 8, k[i].w, 32, k[i].name, &w.sw_l[i], on_switch, (void *)(intptr_t)i);
+#endif
     w.head = up_text(w.over, 16, 58, 448, &lv_font_montserrat_20, C_TEXT, "");
     w.sub = up_text(w.over, 16, 86, 448, &lv_font_montserrat_14, C_MUTED, "");
     lv_label_set_long_mode(w.sub, LV_LABEL_LONG_MODE_WRAP);

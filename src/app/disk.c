@@ -1,10 +1,13 @@
 #include "app/disk.h"
 
 #ifdef __riscv                                               /* the linker puts these in front of the card driver and FatFs's lock: src/CMakeLists.txt */
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include "app/gate.h"
+#include "app/led.h"
 #include "app/psram.h"
+#include "board/board.h"
 #include "ff.h"
 #include "sdmmc_cmd.h"
 #include "esp_log.h"
@@ -82,23 +85,48 @@ static void spells(uint64_t from, uint64_t to, bool write, uint32_t bytes)
     if (ends) ESP_LOGW("disk", "reads are quick again after %u ms and %u reads", (unsigned)lasted, (unsigned)reads);
 }
 
-/* The light of a disk: on while one answer takes longer than this, which those of a good one never do, and then long enough to be seen */
-#define WAITS_MS 50
-#define SEEN_MS  500
-static _Atomic uint32_t s_asked, s_lit;                      /* in ms, 0: not now; the card answers one at a time */
-static _Atomic bool s_none;
-static uint32_t in_ms(uint64_t t) { const uint32_t ms = (uint32_t)(t / 1000); return ms ? ms : 1; }
-uint64_t disk_asks(void) { const uint64_t t = now(); s_asked = in_ms(t); return t; }
-bool disk_waits(void)
+/* The light of a disk: on from a question to its answer, green for a read and red for a write; where there was both since the last look, red. Most take a thousandth of a second and the LED's own message a good part of that, so
+ * who reads doesn't send it: a timer does, and looks again every 30 ms, as long as there is something to see */
+#ifdef TAPEDECK_BOARD_COREBOARD1
+#define LIT_US 30000
+static _Atomic bool s_asking, s_writing, s_looks;             /* s_writing: what is asked is a write */
+static _Atomic uint32_t s_asks, s_puts;                       /* how often; and how often to write */
+static esp_timer_handle_t s_light;                           /* whoever has set s_looks may touch it */
+static void light_look(void *arg)
 {
-    const uint32_t is = in_ms(now()), asked = s_asked, lit = s_lit;
-    return s_none || (asked && (int32_t)(is - asked) > WAITS_MS) || (lit && (int32_t)(is - lit) < SEEN_MS);
+    (void)arg;
+    static uint32_t seen, seen_puts;
+    const uint32_t n = s_asks, puts = s_puts;
+    const bool lit = s_asking || n != seen, red = (s_asking && s_writing) || puts != seen_puts;
+    seen = n;
+    seen_puts = puts;
+    led_want(LED_DISK, !lit ? LED_FREE : red ? LED_DIM_RED : LED_DIM_GREEN);
+    if (!lit) {
+        s_looks = false;
+        if (s_asks == n || atomic_exchange(&s_looks, true)) return;       /* else one came just now, and found it still looking */
+    }
+    if (esp_timer_start_once(s_light, LIT_US) != ESP_OK) s_looks = false;
 }
+static void light_asks(bool write)
+{
+    s_writing = write;
+    s_asking = true;
+    if (write) s_puts++;                     /* before s_asks: who sees that one sees this one */
+    s_asks++;
+    if (atomic_exchange(&s_looks, true)) return;
+    if (!s_light && esp_timer_create(&(esp_timer_create_args_t){ .callback = light_look, .name = "disk" }, &s_light) != ESP_OK) { s_light = NULL; return; }      /* no light, then */
+    if (esp_timer_start_once(s_light, 0) != ESP_OK) s_looks = false;
+}
+static void light_did(void) { s_asking = false; }
+#else
+static void light_asks(bool write) { (void)write; }
+static void light_did(void) { }
+#endif
+uint64_t disk_asks(bool write) { light_asks(write); return now(); }
 void disk_did(uint64_t from, bool write, uint32_t bytes)
 {
     const uint64_t to = now();
-    s_asked = 0;
-    if (to - from > WAITS_MS * 1000) s_lit = in_ms(to);
+    light_did();
     const bool back = in_back();
     spells(from, to, write, bytes);
     portENTER_CRITICAL(&s_mux);
@@ -124,7 +152,7 @@ esp_err_t __wrap_sdmmc_erase_sectors(sdmmc_card_t *card, size_t at, size_t n, sd
 {
     static int longs;                                    /* FatFs's lock is held: one at a time */
     if (longs >= FREE_LONGS) return ESP_OK;
-    const uint64_t t = disk_asks();
+    const uint64_t t = disk_asks(true);
     const esp_err_t e = __real_sdmmc_erase_sectors(card, at, n, how);
     const uint64_t took = now() - t;
     disk_did(t, true, 0);
@@ -136,7 +164,7 @@ esp_err_t __wrap_sdmmc_erase_sectors(sdmmc_card_t *card, size_t at, size_t n, sd
 esp_err_t __real_sdmmc_read_sectors(sdmmc_card_t *card, void *dst, size_t at, size_t n);
 esp_err_t __wrap_sdmmc_read_sectors(sdmmc_card_t *card, void *dst, size_t at, size_t n)
 {
-    const uint64_t t = disk_asks();
+    const uint64_t t = disk_asks(false);
     const esp_err_t e = __real_sdmmc_read_sectors(card, dst, at, n);
     disk_did(t, false, (uint32_t)n * 512);
     knows_free(card);
@@ -145,7 +173,7 @@ esp_err_t __wrap_sdmmc_read_sectors(sdmmc_card_t *card, void *dst, size_t at, si
 esp_err_t __real_sdmmc_write_sectors(sdmmc_card_t *card, const void *src, size_t at, size_t n);
 esp_err_t __wrap_sdmmc_write_sectors(sdmmc_card_t *card, const void *src, size_t at, size_t n)
 {
-    const uint64_t t = disk_asks();
+    const uint64_t t = disk_asks(true);
     const esp_err_t e = __real_sdmmc_write_sectors(card, src, at, n);
     disk_did(t, true, (uint32_t)n * 512);
     return e;
@@ -156,7 +184,7 @@ static char s_holder[FF_VOLUMES + 1][configMAX_TASK_NAME_LEN];
 static uint64_t busy_ms(void) { return (s_use.busy[0] + s_use.busy[1]) / 1000; }
 int __real_ff_mutex_take(int vol);
 static const gate_lock_t k_lock = { __real_ff_mutex_take, ff_mutex_give };
-bool disk_lost(int vol) { s_none = true; return gate_shut(&k_lock, vol, 4); }      /* 10 s each */
+bool disk_lost(int vol) { return gate_shut(&k_lock, vol, 4); }      /* 10 s each */
 /* The screen's task has nothing to do here: lib/lines.h's asks the card for it. If it is here all the same, the log says what for, but not each time */
 static TaskHandle_t s_draws;
 static uint32_t s_drew;
@@ -308,8 +336,7 @@ void disk_back(void) { }
 void disk_sum(disk_sum_t *out) { *out = (disk_sum_t){ 0 }; }
 void disk_what(char *out, size_t cap) { if (cap) *out = 0; }
 bool disk_free(void) { return true; }
-uint64_t disk_asks(void) { return 0; }
-__attribute__((weak)) bool disk_waits(void) { return false; }        /* test_find.c has its own */
+uint64_t disk_asks(bool write) { (void)write; return 0; }
 bool disk_now(disk_use_now_t *out) { (void)out; return false; }
 void disk_log(void) { }
 #endif

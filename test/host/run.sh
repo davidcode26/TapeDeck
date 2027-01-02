@@ -251,10 +251,18 @@ sh "$ROOT/components/soundkit/test/run.sh" "$OUT/soundkit"
 sh "$ROOT/components/soundscapes/test/run.sh" "$OUT/soundscapes"
 sh "$ROOT/components/webtext/test/run.sh" "$OUT/webtext"
 
-echo "== build and run cover-art (BIP) XML test"
+echo "== the pixel size of a cover"
 cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I"$ROOT/src" -I"$ROOT/components/audioprints/include" -I"$ROOT/components/streamdb/include" -I"$ROOT/components/audiofiles/include" -I"$ROOT/components/wma/include" -I"$ROOT/components/soundkit/include" -I"$ROOT/components/soundscapes/include" -I"$ROOT/components/webtext/include" -I"$ROOT/components/musicweb/include" -I"$ROOT/components/netkit/include" -I"$ROOT/components/songid/include" -I"$ROOT/components/songparts/include" -I"$ROOT/components/soundcategories/include" -I"$ROOT/components/minimdns/include" \
    "$ROOT/src/bt/bip_xml.c" "$HERE/test_bip.c" -o "$OUT/test_bip"
 "$OUT/test_bip" "$A/cover.jpg"
+
+echo "== the board's LED: who has it"
+cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/app/led.c" "$HERE/test_led.c" -o "$OUT/test_led"
+"$OUT/test_led"
+
+echo "== the memory stick's read-ahead: always what is on the stick"
+cc -std=gnu11 -g -O1 -fsanitize=address,undefined -Wall -Wextra -Werror -I"$HERE/fake" -I"$ROOT/src" "$ROOT/src/board/stick_ahead.c" "$HERE/test_stick_ahead.c" -o "$OUT/test_stick_ahead"
+"$OUT/test_stick_ahead"
 
 echo "== microphones to .opus: the real recorder on fake hardware"
 cc -std=gnu11 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DTAPEDECK_BOARD_WS43C -DSPACE_LOOK_S=4 -DRADIO_SONG_MS=2000 "-DTD_ROOT=\"$OUT/card\"" \
